@@ -1,0 +1,191 @@
+# zulv Monorepo 架构
+
+本文档记录 zulv 的 monorepo 结构、分层规则与演进路线,供后续开发参考。结构参考了 `/Users/chenkeheng/github-repo/Dispatch`(T3 Code 的 fork,下称 Dispatch)的做法,并按 zulv 当前体量做了裁剪。
+
+zulv 定位:面向 pi / omp / opencode / fx 等 coding agent 的控制面(Agent Control Plane / ADE)。
+
+## 1. Dispatch 技术架构分析(参考对象)
+
+### 1.1 技术栈
+
+| 层面      | 选型                                                                                              |
+| --------- | ------------------------------------------------------------------------------------------------- |
+| 工具链    | Vite+ (`vp`):包管理 / 任务编排 / lint(Oxlint)/ fmt(Oxfmt)/ test(Vitest);pnpm workspace + catalog  |
+| 语言      | TypeScript(ESM,`erasableSyntaxOnly`,直接 `node file.ts` 运行),少量 Rust / Swift / Kotlin 原生模块 |
+| 后端      | Node WebSocket server,基于 Effect 4(Layer / Service / Schema),SQLite 持久化                       |
+| Web       | React + Vite + TanStack Router,Tailwind                                                           |
+| Desktop   | Electron 44,内置 server,renderer 复用 web                                                         |
+| Mobile    | Expo / React Native(iOS / Android),`apps/mobile/modules/*` 为本地 native module                   |
+| Marketing | Astro                                                                                             |
+| 云端      | `infra/relay`(Cloudflare + Alchemy,T3 Connect 隧道/中继)、`infra/task-cache`(远程任务缓存)        |
+| 质量      | knip(死代码)、oxlint 自定义插件、evals(针对模型可见文本的评测)、scenarios(真实应用场景证明)       |
+
+### 1.2 顶层目录
+
+```
+apps/       可运行/可发布的产品面:server web desktop mobile marketing
+packages/   39 个内部包(contracts / shared / client-runtime / provider-* / source-control-* / secret-provider-* / ssh / tailscale / effect-acp ...)
+native/     原生代码(Rust/Swift/C):resource-monitor、apple-speech、libghostty-vt 等
+infra/      云端基础设施:relay、task-cache
+evals/      模型行为评测
+scripts/    仓库级脚本(dev-runner、打包、发布、i18n、mobile 辅助),本身是 workspace 包
+docs/       internals(架构决策)/ operations(运维手册)/ user(用户文档)
+patches/    pnpm patchedDependencies
+.github/    CI / 发布 / 预览工作流
+```
+
+规模参考(ts/tsx 文件数):server ≈1650、web ≈2200、mobile ≈1650、client-runtime ≈470、shared ≈300、contracts ≈115。
+
+### 1.3 核心架构原则(docs/internals/01_architecture.md)
+
+1. **执行归环境所有**:server 拥有 provider 进程、终端、Git、checkpoint、持久状态;web / desktop / mobile 只通过带认证的 RPC 控制它,远程客户端不得用自己的文件系统或凭据替代。
+2. **契约是唯一的线上边界**:`contracts` 用 Effect Schema 描述 wire 类型,不含重运行时逻辑。
+3. **客户端共享运行时**:`client-runtime` 承载连接管理与领域状态,web / mobile / desktop 只提供平台服务与 UI,避免重连、多环境行为分叉。
+4. **Provider 在 adapter 边界之后**:协议、账号、权限、能力差异都封在 `provider-*`;编排层与客户端只读 capability,不读 provider 名称。
+5. **事件溯源编排**:`Orchestrator`(纯决策,无 I/O)→ `EventSink`(同一事务提交事件/投影/回执/outbox)→ `EffectWorker`(提交后执行副作用,结果回灌为命令)。
+6. **Desktop 进程隔离**:原生模块不进入 Electron main 启动路径。
+
+### 1.4 包分层(依赖只向下)
+
+```
+contracts                         叶子:仅依赖 effect
+  └─ shared                       运行时工具,子路径导出,无 barrel
+       ├─ client-runtime          客户端共享(无根导出,必须 import 子路径)
+       ├─ provider-core           adapter 接口 + ./client(浏览器/RN 安全) + ./server/*
+       │    ├─ provider-acp       通用 ACP 适配器
+       │    │    └─ provider-{grok,kiro,fx,...}   基于 ACP 的专用 flavor
+       │    └─ provider-{pi,opencode,cursor,muse}  非 ACP 的原生适配器
+       ├─ source-control-core     └─ source-control-{github,gitlab,...} → source-control-definitions(聚合)
+       └─ secret-provider-core    └─ secret-provider-onepassword → secret-provider-definitions(聚合)
+apps/server  依赖 provider-* / source-control-* / contracts / shared
+apps/web / desktop / mobile  依赖 client-runtime / contracts / shared(+ 各 provider 的 ./client 与 *-definitions)
+```
+
+值得沿用的约定:
+
+- **内部包 JIT 源码导出**:`exports` 直接指向 `./src/*.ts`(`types` 与 `import` 同值),内部包不需要构建步骤。
+- **子路径导出代替 barrel**:`shared`、`client-runtime` 用子路径;root `vite.config.ts` 里用 `no-restricted-imports` 禁止 `@t3tools/client-runtime` 根导入。
+- **provider 包双入口**:`./client`(UI 定义,必须浏览器/RN 安全)与 `./server/*`(server 专用);server 只能 import `provider-core/server/*`、contracts、shared,通过 `ProviderHost` 访问宿主能力,不得反向依赖 `apps/server`。
+- **`*-definitions` 聚合包**:把一族可插拔实现(source-control、secret-provider)的元数据汇总,供 UI 无需拉取 server 代码即可枚举。
+- **依赖版本集中在 `pnpm-workspace.yaml` 的 `catalog:`**,包内一律 `catalog:` / `workspace:*`;`patches/` 管理第三方补丁。
+- **根脚本统一入口**:`dev` / `build` / `typecheck` / `test` 均通过 `vp run -r` 或 `--filter` 编排,`check:changed` 只检查改动影响面。
+
+## 2. zulv 的 monorepo 结构
+
+### 2.1 命名与基线
+
+- 包 scope 统一为 `@zulv/*`(此前的 `zulv/monorepo`、`zulv/desktop` 不是合法 npm 包名,已更正为 `@zulv/monorepo`、`@zulv/desktop`)。
+- 工具链:Vite+ `vp` + pnpm workspace(`apps/*`、`packages/*`);Node 版本由根 `devEngines` 固定。
+- 共享依赖版本放在 `pnpm-workspace.yaml` 的 `catalog`(当前:`@types/node`、`typescript`、`vite`、`vite-plus`)。
+
+### 2.2 目录
+
+```
+zulv/
+├─ apps/
+│  ├─ server/            @zulv/server   控制面守护进程:RPC、编排、provider 宿主(bin: zulv)
+│  ├─ web/               @zulv/web      UI(Vite),同时可由 server 托管
+│  └─ desktop/           @zulv/desktop  桌面壳,后续承载 web + 内置 server
+├─ packages/
+│  ├─ contracts/         @zulv/contracts        wire 契约(叶子包,无重逻辑)
+│  ├─ shared/            @zulv/shared           跨端运行时工具(子路径导出)
+│  ├─ client-runtime/    @zulv/client-runtime   客户端连接 + 领域状态(子路径导出)
+│  ├─ provider-core/     @zulv/provider-core    adapter 接口;./client 与 ./server/*
+│  └─ provider-acp/      @zulv/provider-acp     通用 ACP adapter
+├─ docs/                 架构 / 运维 / 用户文档(本文所在)
+├─ plan/                 想法与规划草稿
+├─ scripts/              仓库级脚本(尚无脚本时无需 package.json,不属于 workspace)
+├─ tsconfig.base.json    严格类型基线,无 DOM、无 types
+├─ tsconfig.web.json     extends base + DOM + vite/client(web、desktop 使用)
+├─ tsconfig.node.json    extends base + node types(server、provider-* 使用)
+├─ vite.config.ts        根 Vite+ 配置(staged、lint typeAware/typeCheck)
+└─ pnpm-workspace.yaml
+```
+
+> `shared`、`client-runtime`、`provider-acp`、`provider-core/server` 目前只有 `export {};` 占位文件,用于让 tsconfig 有输入;写入首个真实模块时删掉占位。
+
+### 2.3 依赖方向(强制)
+
+```
+contracts ← shared ← client-runtime ← web / desktop
+                 ↖
+                  provider-core ← provider-acp ← (provider-pi / omp / opencode / fx ...) ← server
+```
+
+规则:
+
+1. **只向下依赖**。`contracts` 不依赖任何内部包;`apps/*` 之间互不依赖(例如 web 不得 import server)。
+2. **跨进程只走 contracts**。server 与 web/desktop 之间的所有数据结构必须在 `contracts` 定义。
+3. **provider 差异不外泄**。编排层与 UI 只读 capability,不判断 provider 名称;每个 provider 一个包,放在 `packages/provider-<name>`。
+4. **`./client` 入口浏览器安全**。provider 包的 `./client` 不得引入 node 内置模块;server 代码放 `./server/*`。
+5. **无 barrel、无根导出滥用**。`shared` / `client-runtime` 只用子路径(`@zulv/shared/foo`);需要时在根 `vite.config.ts` 增加 `no-restricted-imports` 强制。
+6. **ACP 优先**。pi / omp / opencode / fx 先评估能否通过 `provider-acp` 接入;只有协议确实不兼容才新建原生 adapter 包。
+
+### 2.4 tsconfig 分层
+
+| 文件                 | 用途                                                                             | 使用者                              |
+| -------------------- | -------------------------------------------------------------------------------- | ----------------------------------- |
+| `tsconfig.base.json` | `strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、bundler 解析 | contracts / shared / client-runtime |
+| `tsconfig.web.json`  | + `DOM`、`vite/client`                                                           | apps/web、apps/desktop              |
+| `tsconfig.node.json` | + `node` types                                                                   | apps/server、provider-*             |
+
+包内 `tsconfig.json` 只写 `extends` 与 `include`,不重复编译选项。此前 `tsconfig.base.json` 带有 DOM 与 `vite/client`,不适合 server/contracts,已拆分。
+
+### 2.5 包约定
+
+- `package.json`:`"private": true`、`"type": "module"`、`version` 统一 `0.0.0`(发布前由发布脚本统一改写)。
+- 内部包 `exports` 指向 `./src/*.ts`,不设构建步骤;只有 `apps/server`(发布 CLI)与 `apps/web` 需要构建。
+- 通用脚本:`typecheck`(`tsc --noEmit`)、`test`(`vp test run --passWithNoTests`);app 额外有 `dev` / `build`。
+- 依赖:内部包 `workspace:*`,共享三方依赖 `catalog:`。
+- 新增三方依赖用 `vp add`,不要手改 `package.json`;新增依赖版本优先选择发布满 7 天的版本。
+
+### 2.6 根脚本
+
+| 命令                                            | 作用                                 |
+| ----------------------------------------------- | ------------------------------------ |
+| `vp run dev`                                    | 并行启动 server + web                |
+| `vp run dev:server` / `dev:web` / `dev:desktop` | 单独启动                             |
+| `vp run build`                                  | 构建 `apps/*`                        |
+| `vp run typecheck`                              | 全仓类型检查(带缓存,并发 4)          |
+| `vp run test`                                   | 全仓测试                             |
+| `vp check [--fix]`                              | 格式化 + lint + 类型检查(Vite+ 内置) |
+
+注意:`vp <name>` 是内置命令,`vp run <name>` 才是 package.json 脚本。
+
+## 3. 演进路线
+
+按需引入,避免提前堆结构(YAGNI);下列为触发条件与落点。
+
+| 阶段 | 触发条件                          | 新增                                                                                               |
+| ---- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
+| P1   | 开始接入首个 agent                | `provider-pi`、`provider-omp`、`provider-opencode`、`provider-fx`(先试 ACP,不兼容再做原生 adapter) |
+| P1   | server 有真实 RPC                 | 在 `contracts` 引入 schema 库(Dispatch 用 Effect Schema;选型需先定),`shared` 放通用工具            |
+| P2   | 需要 Git / PR / Issue 集成        | `source-control-core` + `source-control-<forge>` + `source-control-definitions`                    |
+| P2   | 需要凭据管理                      | `secret-provider-core` + 实现 + `secret-provider-definitions`                                      |
+| P2   | 远程访问                          | `packages/ssh`、`packages/tailscale`,必要时 `infra/relay`                                          |
+| P3   | 出现原生能力(Rust/Swift)          | 顶层 `native/<name>/`,由 desktop 通过隔离子进程调用,不进入 main 启动路径                           |
+| P3   | 需要官网 / 移动端                 | `apps/marketing`、`apps/mobile`(`client-runtime` 已为多端复用做好准备)                             |
+| P3   | 修改模型可见文本(prompt/工具描述) | 顶层 `evals/`                                                                                      |
+| P3   | 仓库级脚本出现                    | `scripts/` 加 `package.json` 并加入 `pnpm-workspace.yaml`                                          |
+| P3   | 包数量变多、CI 变慢               | `check:changed` 脚本(只检查受影响包)、knip、`vp run -r --cache` 远程缓存                           |
+
+### 新增 provider 包的步骤
+
+1. `packages/provider-<name>/`,`package.json` 名称 `@zulv/provider-<name>`,`exports` 提供 `./client` 与 `./server/*`。
+2. 依赖仅限 `@zulv/contracts`、`@zulv/shared`、`@zulv/provider-core`(基于 ACP 的再加 `@zulv/provider-acp`)。
+3. `tsconfig.json` extends `../../tsconfig.node.json`;`./client` 内不得使用 node API。
+4. 在 `apps/server` 的 provider 注册表登记,并在 `package.json` 增加 `workspace:*` 依赖。
+5. 如 UI 需要展示,在 web 侧通过 `./client` 的 definition 接入,不要读 provider 名称做分支。
+
+## 4. 本次改动清单
+
+- 根:`package.json` 改名 `@zulv/monorepo` 并补齐脚本;`pnpm-workspace.yaml` 增加 catalog 项;`tsconfig.base.json` 加严并拆出 `tsconfig.web.json` / `tsconfig.node.json`。
+- `apps/desktop`:包名改为 `@zulv/desktop`,补 `typecheck`、内部依赖;修复 `vite.config.ts` 未使用 import。
+- 新增:`apps/server`、`apps/web`、`packages/{contracts,shared,client-runtime,provider-core,provider-acp}`(均为可通过 `vp run typecheck` / `vp check` 的最小骨架)。
+
+## 5. 待决事项
+
+- Wire 契约 / schema 库选型(Effect Schema vs Zod 等),决定 `contracts` 与 server 的编程模型。
+- `apps/web` 的 UI 框架(目前为 Vanilla Vite 骨架)。
+- `apps/desktop` 的壳技术(Electron / Tauri);目前仍是 Vite 骨架。
+- 是否沿用 Dispatch 的事件溯源编排(`Orchestrator → EventSink → EffectWorker`),或先用简化模型。

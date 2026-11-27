@@ -1,15 +1,21 @@
 {
-  "name": "desktop",
-  "version": "0.0.0",
+  "name": "@zulv/desktop",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vp dev",
     "build": "tsc && vp build",
-    "preview": "vp preview"
+    "preview": "vp preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@zulv/client-runtime": "workspace:*",
+    "@zulv/contracts": "workspace:*",
+    "@zulv/shared": "workspace:*"
   },
   "devDependencies": {
-    "typescript": "~7.0.2",
+    "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:"
   }
