@@ -2,19 +2,29 @@
   "name": "zulv/monorepo",
   "version": "1.0.0",
   "description": "",
-  "type": "module",
-  "scripts": {},
   "keywords": [
-    "zulv",
-    "pi",
-    "opencode",
-    "omp",
-    "fx",
     "ACP",
     "ADE",
-    "Agent Control Plane"
+    "Agent Control Plane",
+    "fx",
+    "omp",
+    "opencode",
+    "pi",
+    "zulv"
   ],
-  "author": "can-dy-jack",
   "license": "MIT",
+  "author": "can-dy-jack",
+  "type": "module",
+  "scripts": {},
+  "devDependencies": {
+    "vite-plus": "^1.8.0"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "26.13.1",
+      "onFail": "download"
+    }
+  },
   "packageManager": "pnpm@10.18.0"
 }

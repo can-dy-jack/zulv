@@ -1,13 +1,7 @@
 {
   "version": "0.2",
   "language": "en",
-  "ignorePaths": [
-    ".git",
-    "node_modules",
-    "dist",
-    "coverage",
-    ".pnpm-store"
-  ],
+  "ignorePaths": [".git", "node_modules", "dist", "coverage", ".pnpm-store"],
   "dictionaryDefinitions": [
     {
       "name": "zulv",
@@ -15,7 +9,5 @@
       "addWords": true
     }
   ],
-  "dictionaries": [
-    "zulv"
-  ]
+  "dictionaries": ["zulv"]
 }
