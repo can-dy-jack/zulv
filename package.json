@@ -1,0 +1,20 @@
+{
+  "name": "zulv/monorepo",
+  "version": "1.0.0",
+  "description": "",
+  "type": "module",
+  "scripts": {},
+  "keywords": [
+    "zulv",
+    "pi",
+    "opencode",
+    "omp",
+    "fx",
+    "ACP",
+    "ADE",
+    "Agent Control Plane"
+  ],
+  "author": "can-dy-jack",
+  "license": "MIT",
+  "packageManager": "pnpm@10.18.0"
+}

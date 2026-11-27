@@ -1,0 +1,5 @@
+zulv
+opencode
+pi
+ohmypi
+omp
