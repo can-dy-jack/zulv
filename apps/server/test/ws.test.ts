@@ -31,6 +31,7 @@ async function setup(
     maxBufferedBytes?: number;
     helloTimeoutMs?: number;
     mode?: "dev" | "prod";
+    diagnostics?: boolean;
     adapter?: ReturnType<typeof fakeAgentAdapter>;
   } = {},
 ) {
@@ -87,6 +88,7 @@ describe("ws auth", () => {
     expect(await client.request("hello", { token })).toEqual({
       capabilities: { approvals: true },
       mode: "prod",
+      diagnostics: false,
       scopes: ["read", "write", "terminal", "admin"],
     });
   });
@@ -126,7 +128,21 @@ describe("ws diagnostics (dev only)", () => {
     await setup({ mode: "dev" });
     const client = await TestClient.open(server.port);
     clients.push(client);
-    expect(await client.request("hello", { token })).toMatchObject({ mode: "dev" });
+    expect(await client.request("hello", { token })).toMatchObject({
+      mode: "dev",
+      diagnostics: true,
+    });
+  });
+
+  it("can be enabled in prod", async () => {
+    await setup({ diagnostics: true });
+    const client = await TestClient.open(server.port);
+    clients.push(client);
+    expect(await client.request("hello", { token })).toMatchObject({
+      mode: "prod",
+      diagnostics: true,
+    });
+    expect(await client.request("getDiagnostics")).toMatchObject({ sessions: 0 });
   });
 
   it("is not available in prod", async () => {

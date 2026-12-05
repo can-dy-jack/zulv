@@ -191,6 +191,8 @@ export type ServerMode = typeof ServerMode.Type;
 export const ServerInfo = Schema.Struct({
   capabilities: ProviderCapabilities,
   mode: ServerMode,
+  /** 是否开放诊断接口(getDiagnostics / probeProvider);客户端据此显示诊断面板。 */
+  diagnostics: Schema.Boolean,
   /** 当前连接拥有的权限。界面据此隐藏做不了的操作(服务端仍会校验)。 */
   scopes: Schema.Array(Scope),
   /** 当前连接对应的会话 id;owner 没有。 */

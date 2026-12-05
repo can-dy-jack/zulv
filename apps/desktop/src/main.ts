@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from "e
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { resolveLocale } from "@zulv/shared/i18n";
-import { loadEnvFiles } from "@zulv/shared/node/envFile";
+import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
 import { messages, setLocale } from "./i18n.ts";
 import { loadLoginPath } from "./loginShell.ts";
 import { externalUrl, isSameOrigin } from "./navigation.ts";
@@ -14,9 +14,9 @@ import { startServer, type ServerHandle } from "./serverProcess.ts";
 
 app.setName("zulv");
 
-loadEnvFiles();
-
 const root = resolve(import.meta.dirname, "../../..");
+
+loadEnvFiles(process.env, defaultEnvFiles(undefined, undefined, root));
 const serverEntry = process.env.ZULV_SERVER_ENTRY ?? join(root, "apps/server/src/bin.ts");
 const webDist = process.env.ZULV_WEB_DIST ?? join(root, "apps/web/dist");
 
@@ -51,6 +51,8 @@ async function launchServer(): Promise<ServerHandle> {
       ZULV_PORT: String(port),
       ZULV_WEB_DIST: webDist,
       ZULV_EXIT_WITH_PARENT: "1",
+      // 未打包(`vp run desktop`)时打开诊断面板,和 `vp run dev` 一样能看到底部的开发信息
+      ...(app.isPackaged ? {} : { ZULV_DIAGNOSTICS: process.env.ZULV_DIAGNOSTICS ?? "1" }),
     },
     onLog: (line) => console.log(`[server] ${line}`),
   }).catch((error: unknown) => {

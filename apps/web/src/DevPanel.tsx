@@ -28,7 +28,7 @@ function Chip({
   );
 }
 
-/** 只在 dev 模式下出现:连接、provider、进程与队列的实时状态,以及 provider 健康检查。 */
+/** 只在服务端开放诊断时出现(dev 模式,或 ZULV_DIAGNOSTICS=1):连接、provider、进程与队列的实时状态,以及 provider 健康检查。 */
 export function DevPanel() {
   const { t } = useTranslation();
   const info = useServerInfo();
@@ -38,7 +38,7 @@ export function DevPanel() {
   const [probe, setProbe] = useState<ProbeResult | "running" | null>(null);
 
   useEffect(() => {
-    if (info?.mode !== "dev" || status !== "open") return;
+    if (info?.diagnostics !== true || status !== "open") return;
     let cancelled = false;
     const poll = () =>
       connection.request("getDiagnostics").then(
@@ -51,7 +51,7 @@ export function DevPanel() {
       cancelled = true;
       clearInterval(timer);
     };
-  }, [info?.mode, status]);
+  }, [info?.diagnostics, status]);
 
   const runProbe = useCallback(() => {
     setProbe("running");
@@ -64,7 +64,7 @@ export function DevPanel() {
     );
   }, []);
 
-  if (info?.mode !== "dev") return null;
+  if (info?.diagnostics !== true) return null;
   const live = status === "open" ? diagnostics : null;
 
   return (

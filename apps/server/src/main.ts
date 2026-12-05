@@ -6,13 +6,16 @@ import { loadOrCreateToken } from "./auth.ts";
 import { startCore } from "./core.ts";
 import { parseNetworkConfig } from "./network.ts";
 import { allowedOriginsFor } from "./origin.ts";
-import { loadEnvFiles } from "@zulv/shared/node/envFile";
+import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
 import { onAncestorGone } from "@zulv/shared/node/orphan";
 import { resolvePort } from "./network.ts";
 import { resolveProvider } from "./providers.ts";
 import { startWsServer } from "./ws.ts";
 
-loadEnvFiles();
+loadEnvFiles(
+  process.env,
+  defaultEnvFiles(undefined, undefined, fileURLToPath(new URL("../../..", import.meta.url))),
+);
 
 let network;
 try {
@@ -28,6 +31,10 @@ const PORT = await resolvePort(Number(process.env.ZULV_PORT ?? 27182));
 const DEV_WEB_PORT = 5173;
 const DEV_WEB_URL = `http://127.0.0.1:${DEV_WEB_PORT}/`;
 const devMode = process.argv.includes("--dev");
+// 诊断面板:ZULV_DIAGNOSTICS=1/0 强制开关,不设时跟随 --dev。
+// 桌面壳开发运行时靠它打开(它托管构建好的网页,不能用 --dev)。
+const diagnostics =
+  process.env.ZULV_DIAGNOSTICS === undefined ? devMode : process.env.ZULV_DIAGNOSTICS === "1";
 const SHUTDOWN_DEADLINE_MS = 8000;
 
 // 非 dev 时由服务端托管构建好的网页(`vp run build` 之后)。ZULV_WEB_DIST 可以指向别处。
@@ -59,6 +66,7 @@ const server = await startWsServer({
   host: HOST,
   port: PORT,
   mode: devMode ? "dev" : "prod",
+  diagnostics,
   provider: { id: provider.id, description: provider.description },
   allowedOrigins: new Set([
     ...allowedOriginsFor(devMode ? [PORT, DEV_WEB_PORT] : [PORT]),

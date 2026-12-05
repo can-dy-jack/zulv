@@ -56,8 +56,10 @@ export interface WsServerOptions {
   readonly port: number;
   /** 开发时访问根路径跳转到 web UI。 */
   readonly devWebUrl?: string;
-  /** dev 才开放诊断接口,并告知客户端显示诊断面板。默认 prod。 */
+  /** 默认 prod。 */
   readonly mode?: ServerMode;
+  /** 开放诊断接口,并告知客户端显示诊断面板。默认 dev 才开放。 */
+  readonly diagnostics?: boolean;
   readonly provider?: { readonly id: string; readonly description: string };
   readonly helloTimeoutMs?: number;
   readonly maxBufferedBytes?: number;
@@ -175,6 +177,7 @@ export async function startWsServer(options: WsServerOptions) {
   const maxBuffered = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
   const subscriptions = createSubscriptions(core.db, core.bus);
   const mode: ServerMode = options.mode ?? "prod";
+  const diagnosticsEnabled = options.diagnostics ?? mode === "dev";
   const startedAt = new Date().toISOString();
 
   const diagnostics = (): Diagnostics => {
@@ -287,6 +290,7 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"hello">(frame.id, {
             capabilities: core.capabilities,
             mode,
+            diagnostics: diagnosticsEnabled,
             scopes: [...current.scopes],
             ...(current.sessionId === null ? {} : { sessionId: current.sessionId }),
             ...(issuedSessionToken === undefined ? {} : { sessionToken: issuedSessionToken }),
@@ -401,12 +405,12 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"subscribeTerminal">(frame.id, {});
         }
         case "getDiagnostics":
-          if (mode !== "dev")
-            throw new RpcError("not_found", "Diagnostics are only available in dev mode.");
+          if (!diagnosticsEnabled)
+            throw new RpcError("not_found", "Diagnostics are not enabled on this server.");
           return reply<"getDiagnostics">(frame.id, diagnostics());
         case "probeProvider":
-          if (mode !== "dev")
-            throw new RpcError("not_found", "Diagnostics are only available in dev mode.");
+          if (!diagnosticsEnabled)
+            throw new RpcError("not_found", "Diagnostics are not enabled on this server.");
           return reply<"probeProvider">(frame.id, await core.probeProvider());
         case "getTurnDiff": {
           try {

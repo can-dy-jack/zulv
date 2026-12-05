@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
-import { loadEnvFiles } from "./envFile.ts";
+import { defaultEnvFiles, loadEnvFiles } from "./envFile.ts";
 
 function file(content: string): string {
   const path = join(mkdtempSync(join(tmpdir(), "zulv-env-")), ".env");
@@ -32,4 +32,16 @@ test("文件不存在就跳过", () => {
   const env: NodeJS.ProcessEnv = {};
   expect(loadEnvFiles(env, ["/nonexistent/.env"])).toEqual([]);
   expect(env).toEqual({});
+});
+
+test("默认依次读当前目录、仓库根目录、~/.zulv,重复的目录只读一次", () => {
+  expect(defaultEnvFiles("/repo/apps/desktop", "/home/me", "/repo")).toEqual([
+    "/repo/apps/desktop/.env",
+    "/repo/.env",
+    "/home/me/.zulv/.env",
+  ]);
+  expect(defaultEnvFiles("/repo", "/home/me", "/repo")).toEqual([
+    "/repo/.env",
+    "/home/me/.zulv/.env",
+  ]);
 });

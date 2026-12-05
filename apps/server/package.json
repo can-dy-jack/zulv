@@ -1,6 +1,6 @@
 {
   "name": "@zulv/server",
-  "version": "1.0.0",
+  "version": "1.0.0-alpha.0",
   "private": true,
   "bin": {
     "zulv": "./dist/bin.mjs"

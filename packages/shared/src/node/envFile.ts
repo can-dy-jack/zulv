@@ -5,9 +5,17 @@ import { parse } from "dotenv";
 
 const PREFIX = "ZULV_";
 
-/** 默认读取的 `.env`:先当前目录(开发/命令行),再 `~/.zulv/.env`(固定位置,桌面版从 Finder 启动时也能用)。 */
-export function defaultEnvFiles(cwd = process.cwd(), home = homedir()): string[] {
-  return [join(cwd, ".env"), join(home, ".zulv", ".env")];
+/**
+ * 默认读取的 `.env`:先当前目录(命令行),再仓库根目录,最后 `~/.zulv/.env`(固定位置,桌面版从 Finder 启动时也能用)。
+ * 仓库根目录要单独列:`vp run` 在包目录(apps/server、apps/desktop)里执行脚本,当前目录不是根目录。
+ */
+export function defaultEnvFiles(
+  cwd = process.cwd(),
+  home = homedir(),
+  repoRoot?: string,
+): string[] {
+  const dirs = [cwd, ...(repoRoot === undefined ? [] : [repoRoot]), join(home, ".zulv")];
+  return [...new Set(dirs.map((dir) => join(dir, ".env")))];
 }
 
 /**
