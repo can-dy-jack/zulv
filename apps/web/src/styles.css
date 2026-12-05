@@ -40,6 +40,17 @@
   padding-left: calc(var(--traffic-light-width) + var(--titlebar-controls-width));
 }
 
+/* 收起/展开侧栏时,两侧面板的 flex-grow 由分栏库一次写成目标值,用 CSS 过渡补出动画 */
+@media (prefers-reduced-motion: no-preference) {
+  .app-root[data-sidebar-animating] [data-panel] {
+    transition: flex-grow var(--duration-slow) var(--ease-out-strong);
+  }
+
+  .app-root[data-sidebar-animating] .thread-header {
+    transition: padding-left var(--duration-slow) var(--ease-out-strong);
+  }
+}
+
 .fill {
   flex: 1;
   min-height: 0;

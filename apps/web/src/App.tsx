@@ -1,6 +1,6 @@
 import { SUPPORTED_LOCALES } from "@zulv/shared/i18n";
 import { Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./commands/shortcuts.ts";
 import { DevPanel } from "./DevPanel.tsx";
@@ -38,10 +38,17 @@ export function App() {
   const draftProjectId = useSearch({ strict: false }).project ?? null;
   const sidebarRef = usePanelRef();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarAnimating, setSidebarAnimating] = useState(false);
+  const animatingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(animatingTimer.current), []);
   const toggleSidebar = () => {
     const panel = sidebarRef.current;
-    if (panel !== null)
-      withUserIntent(() => (panel.isCollapsed() ? panel.expand() : panel.collapse()));
+    if (panel === null) return;
+    // 只在按钮/快捷键触发的收起展开期间开启过渡,拖拽和窗口缩放保持跟手
+    setSidebarAnimating(true);
+    clearTimeout(animatingTimer.current);
+    animatingTimer.current = setTimeout(() => setSidebarAnimating(false), 300);
+    withUserIntent(() => (panel.isCollapsed() ? panel.expand() : panel.collapse()));
   };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
@@ -179,6 +186,7 @@ export function App() {
       className="app-root"
       data-banner={status !== "open" ? "" : undefined}
       data-sidebar={sidebarCollapsed ? "collapsed" : undefined}
+      data-sidebar-animating={sidebarAnimating ? "" : undefined}
     >
       {/* 整条工具行的拖拽区。必须是文档里最靠前的拖拽元素:后出现的 no-drag(按钮、分隔条、浮层)才能挖掉它 */}
       <div className="titlebar-drag" />

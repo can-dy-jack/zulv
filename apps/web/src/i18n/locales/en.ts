@@ -38,19 +38,19 @@ export const en = {
     noAccess:
       "No access: open this page with the full address printed after “open:” in the server terminal (contains #token=…), or with a new pairing link (contains #pair=…).",
     connecting: "Connecting to the server…",
-    newThread: "New thread",
-    newWorktreeThread: "New worktree thread",
+    newThread: "New conversation",
+    newWorktreeThread: "New worktree conversation",
   },
   groups: {
     view: "View",
-    thread: "Thread",
+    thread: "Conversation",
     appearance: "Appearance",
-    switchThread: "Switch thread",
+    switchThread: "Switch conversation",
     project: "Project",
     language: "Language",
   },
   commands: {
-    newWorktreeThreadIn: "New worktree thread ({{project}})",
+    newWorktreeThreadIn: "New worktree conversation ({{project}})",
     stopRun: "Stop the current run",
     addProject: "Add project…",
     theme: {
@@ -70,7 +70,7 @@ export const en = {
     palette: "Open command palette",
     settings: "Open settings",
     "toggle-sidebar": "Collapse/expand sidebar",
-    "new-thread": "New thread…",
+    "new-thread": "New conversation…",
     "go-back": "Back",
     "go-forward": "Forward",
     "toggle-terminal": "Show/hide terminal",
@@ -79,7 +79,7 @@ export const en = {
   },
   palette: {
     title: "Command palette",
-    placeholder: "Type a command or thread name…",
+    placeholder: "Type a command or conversation name…",
     empty: "No matching commands",
   },
   titlebar: {
@@ -91,7 +91,7 @@ export const en = {
   sidebar: {
     addProject: "Add project",
     addProjectDescription:
-      "Pick a directory on this machine as a project. Threads work inside that directory.",
+      "Pick a directory on this machine as a project. Conversations work inside that directory.",
     pathPlaceholder: "Type a path, or pick a directory below",
     directory: {
       parent: "Parent directory",
@@ -106,8 +106,8 @@ export const en = {
       hints: "↵ open · Tab complete · {{add}} add",
     },
     add: "Add",
-    newThread: "New thread",
-    searchPlaceholder: "Search threads",
+    newThread: "New conversation",
+    searchPlaceholder: "Search conversations",
     clearSearch: "Clear search",
     projectScope: "Filter by project",
     projectScopeActive: "Project: {{project}}",
@@ -115,17 +115,17 @@ export const en = {
     searchProjects: "Search projects…",
     noMatchingProjects: "No matching projects",
     noProject: "No project",
-    noThreads: "No threads yet",
-    noMatchingThreads: "No matching threads",
-    noThreadsInProject: "No threads in {{project}} yet",
+    noThreads: "No conversations yet",
+    noMatchingThreads: "No matching conversations",
+    noThreadsInProject: "No conversations in {{project}} yet",
     showAllProjects: "Show all projects",
     noProjects: "Add a local directory as a project to get started",
     settings: "Settings",
     commandPalette: "Command palette",
   },
   newThreadDialog: {
-    title: "New thread",
-    placeholder: "Start a thread in…",
+    title: "New conversation",
+    placeholder: "Start a conversation in…",
     empty: "No matching projects",
     group: "Projects",
     hintNavigate: "Navigate",
@@ -136,11 +136,11 @@ export const en = {
     modeWorktree: "Dedicated worktree",
   },
   thread: {
-    empty: "Select or create a thread",
-    emptyHint: "Pick a thread from the sidebar, or start a new one",
+    empty: "Select or create a conversation",
+    emptyHint: "Pick a conversation from the sidebar, or start a new one",
     newTitle: "What should we do in {{project}}?",
     newTitleNoProject: "What should we do?",
-    newHint: "Send a first message to start this thread",
+    newHint: "Send a first message to start this conversation",
     worktreeHint: "The worktree and branch are created when you send the first message",
     syncing: "Syncing…",
     approvalsOff:
@@ -184,15 +184,15 @@ export const en = {
     title: "Your confirmation is needed",
   },
   deleteThread: {
-    label: "Delete thread",
+    label: "Delete conversation",
     busy: "Stop the run and cancel queued messages first",
-    plain: "Delete this thread? The project directory is not affected.",
+    plain: "Delete this conversation? The project directory is not affected.",
     worktreeChanged:
-      "This thread has its own worktree {{branch}}: {{files}} file(s) with uncommitted changes, and {{ahead}} commit(s) on the branch that no other branch or remote has.",
+      "This conversation has its own worktree {{branch}}: {{files}} file(s) with uncommitted changes, and {{ahead}} commit(s) on the branch that no other branch or remote has.",
     worktreeGone:
-      "This thread has its own worktree {{branch}}: the directory no longer exists, and {{ahead}} commit(s) on the branch that no other branch or remote has.",
+      "This conversation has its own worktree {{branch}}: the directory no longer exists, and {{ahead}} commit(s) on the branch that no other branch or remote has.",
     discard: "Delete and discard the worktree and branch",
-    keep: "Delete the thread only, keep the worktree",
+    keep: "Delete the conversation only, keep the worktree",
   },
   diff: {
     title: "Changes in this turn",
@@ -284,7 +284,7 @@ export const en = {
     defaultName: "Device",
     scopes: "Permissions",
     presets: {
-      read: { label: "Read-only", hint: "Can only view threads and changes" },
+      read: { label: "Read-only", hint: "Can only view conversations and changes" },
       write: {
         label: "Operate",
         hint: "Can send messages and approve tool calls. Note: this lets the agent run commands on this machine",
@@ -321,11 +321,11 @@ export const en = {
     run: {
       restarted:
         "The server restarted; this run was interrupted and the agent's session context was reset.",
-      threadMissing: "The thread or message no longer exists.",
+      threadMissing: "The conversation or message no longer exists.",
       worktreeFailed: "Failed to create the worktree: {{detail}}",
       cwdFailed: "Failed to create the working directory: {{detail}}",
       agentStartFailed: "Failed to start the agent: {{detail}}",
-      agentMissing: 'The agent "{{agent}}" for this thread has been removed.',
+      agentMissing: 'The agent "{{agent}}" for this conversation has been removed.',
     },
     session: {
       resumed: "Resumed the previous agent session.",
@@ -344,7 +344,7 @@ export const en = {
   worktrees: {
     projects: "Per-project settings",
     defaultMode: "Default workspace mode",
-    defaultModeHint: "Used by ↵ when creating a thread; ⌘↵ always uses the other mode",
+    defaultModeHint: "Used by ↵ when creating a conversation; ⌘↵ always uses the other mode",
     modeLocal: "Project directory",
     modeWorktree: "Dedicated worktree",
     setupCommand: "Setup command",
@@ -353,7 +353,7 @@ export const en = {
     setupCommandPlaceholder: "e.g. pnpm install",
     noGitProjects: "No Git projects yet",
     kept: "Kept worktrees",
-    inUse: "In use (delete the thread to reclaim)",
+    inUse: "In use (delete the conversation to reclaim)",
     clean: "No changes",
     stats: "{{files}} uncommitted files · {{commits}} commits ahead",
     confirmRemove: "Confirm (changes are lost)",
@@ -361,13 +361,13 @@ export const en = {
   },
   agent: {
     label: "Agent",
-    pick: "Choose an agent (it cannot be changed after the thread is created)",
+    pick: "Choose an agent (it cannot be changed after the conversation is created)",
     search: "Search agents…",
     empty: "No agents available",
     notInstalled: "Not installed",
     manage: "Manage agents…",
-    locked: "A thread's agent cannot be changed after it is created",
-    removed: "The agent this thread uses has been removed, so you cannot send more messages.",
+    locked: "A conversation's agent cannot be changed after it is created",
+    removed: "The agent this conversation uses has been removed, so you cannot send more messages.",
     removedShort: "Agent removed",
   },
   agents: {

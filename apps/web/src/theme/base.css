@@ -26,6 +26,7 @@
 
   --duration-fast: 120ms;
   --duration-base: 180ms;
+  --duration-slow: 260ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   /* 减速曲线:浮层、抽屉这类滑入/弹出的表面用 */
   --ease-out-strong: cubic-bezier(0.32, 0.72, 0, 1);

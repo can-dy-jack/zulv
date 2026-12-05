@@ -6,7 +6,7 @@ type Format = (params: MessageParams) => string;
 const ENGLISH: Record<ServerMessageKey, Format> = {
   "run.restarted": () =>
     "The server restarted; this run was interrupted and the agent's session context was reset.",
-  "run.threadMissing": () => "The thread or message no longer exists.",
+  "run.threadMissing": () => "The conversation or message no longer exists.",
   "run.worktreeFailed": (p) => `Failed to create the worktree: ${p.detail ?? ""}`,
   "run.cwdFailed": (p) => `Failed to create the working directory: ${p.detail ?? ""}`,
   "run.agentStartFailed": (p) => `Failed to start the agent: ${p.detail ?? ""}`,
