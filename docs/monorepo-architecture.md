@@ -229,3 +229,12 @@ pi 不说 ACP,它的协议是 `pi --mode rpc`(stdin/stdout 上的 JSONL,命令�
 - **扩展对话框**:pi 扩展发来的 select/confirm/input/editor 请求没人能回答,适配器统一回 `cancelled`,否则回合会挂住。
 - **进程组清理**:从 `provider-acp` 里抽出 `provider-core/src/server/processGroup.ts`,两个 provider 共用。
 - 冒烟脚本:`ZULV_PROVIDER=pi node apps/server/scripts/provider-smoke.ts --cwd DIR --prompt TEXT`。
+
+### 开发进程守护(不留孤儿进程)
+
+`vp run dev` 被强杀或终端被关闭后,`node --watch` 和 pnpm 的 `node_modules/.bin/node`(其实是个 sh 包装脚本)会留下来:它们之后每次改文件都会重新拉起服务端、抢占 3002/5173 端口,表现为 `EADDRINUSE`,而且浏览器连上的是旧进程。根治办法在 `scripts/dev-supervisor.ts`:
+
+- server 和 web 的 `dev` 脚本都由它包一层;文件变化时重启子进程(监视目录用 `--watch` 指定)。
+- **祖先检测**(`packages/shared/src/node/orphan.ts`):启动时记下全部祖先进程,任何一个没了就连同子进程一起退出。只看直接父进程不够,`vp` 被杀后中间的 sh 还活着。服务端在 `--dev` 下自己也做同样的检测。
+- **按树结束**:node 一律用 `process.execPath`(绕开 sh 包装),结束子进程时连同它的全部后代,并等它们都退出后才拉起下一个,否则新进程会撞上还没释放的端口。
+- 服务端的优雅退出有 8 秒兜底,卡住也会退出;端口被占时给出带 `lsof` 提示的错误,而不是堆栈。

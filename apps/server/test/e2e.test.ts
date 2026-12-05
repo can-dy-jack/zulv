@@ -138,6 +138,36 @@ async function startStreamingRun(client: TestClient) {
 }
 
 describe("real server process", () => {
+  it("explains a port conflict instead of dumping a stack trace", async () => {
+    const port = await freePort();
+    const blocker = createServer();
+    await new Promise<void>((resolve) => blocker.listen(port, "127.0.0.1", resolve));
+    try {
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        ZULV_HOME: tempDir("ade-home-"),
+        ZULV_PORT: String(port),
+      };
+      const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", BIN], {
+        env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      children.push(child);
+      let stderr = "";
+      child.stderr!.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
+      const code = await new Promise<number | null>((resolve) =>
+        child.once("exit", (c) => resolve(c)),
+      );
+
+      expect(code).toBe(1);
+      expect(stderr).toContain(`Port ${port} on 127.0.0.1 is already in use`);
+      expect(stderr).toContain("lsof");
+      expect(stderr).not.toContain("UVExceptionWithHostPort");
+    } finally {
+      blocker.close();
+    }
+  });
+
   it("shuts down gracefully on SIGTERM and leaves no agent subprocess behind", async () => {
     const server = await startServer(tempDir("ade-home-"), await freePort());
     const client = await connect(server);

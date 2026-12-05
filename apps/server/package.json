@@ -7,7 +7,7 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/bin.ts --dev",
+    "dev": "node ../../scripts/dev-supervisor.ts --watch src --watch ../../packages/contracts/src --watch ../../packages/shared/src --watch ../../packages/provider-core/src --watch ../../packages/provider-acp/src --watch ../../packages/provider-pi/src -- node --disable-warning=ExperimentalWarning src/bin.ts --dev",
     "start": "node src/bin.ts",
     "typecheck": "tsc --noEmit",
     "test": "vp test run --passWithNoTests"
