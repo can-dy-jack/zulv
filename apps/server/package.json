@@ -13,6 +13,7 @@
     "test": "vp test run --passWithNoTests"
   },
   "dependencies": {
+    "@lydell/node-pty": "1.1.0",
     "@zulv/contracts": "workspace:*",
     "@zulv/provider-acp": "workspace:*",
     "@zulv/provider-core": "workspace:*",

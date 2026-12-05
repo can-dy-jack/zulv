@@ -161,3 +161,9 @@ temp/
 output/
 plan/
 .DS_Store
+
+# secret
+.secret
+.env
+.env.local
+.env.production
