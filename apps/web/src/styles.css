@@ -51,38 +51,12 @@
   flex-shrink: 0;
 }
 
-/* thread */
 .thread {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   background: var(--bg-panel);
-}
-
-.thread-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: max(var(--titlebar-height), 41px);
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border-subtle);
-  background: var(--bg-panel);
-}
-
-.statuses {
-  display: flex;
-  gap: 12px;
-}
-
-.status {
-  font-size: var(--font-size-sm);
-  color: var(--text-3);
-}
-
-.status-closed,
-.status-waiting-retry {
-  color: var(--danger);
 }
 
 /* 输入区底座:审批卡片和输入框共用同一条内容列(与消息列同宽) */
@@ -93,56 +67,6 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-4) var(--space-4);
   background: var(--bg-panel);
-}
-
-/* diff */
-.diff-panel {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  background: var(--bg-panel);
-}
-
-.diff-panel > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: max(var(--titlebar-height), 41px);
-  padding: 0 16px;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.patch {
-  flex: 1;
-  margin: 0;
-  padding: 8px 0;
-  overflow: auto;
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-}
-
-.diff-line {
-  padding: 0 12px;
-  white-space: pre;
-}
-
-.diff-line.add {
-  background: var(--success-subtle);
-  color: var(--success);
-}
-
-.diff-line.del {
-  background: var(--danger-subtle);
-  color: var(--danger);
-}
-
-.diff-line.hunk {
-  color: var(--link);
-}
-
-.diff-line.meta {
-  font-weight: 600;
 }
 
 /* markdown */
@@ -283,51 +207,8 @@
   font-weight: 400;
 }
 
-.delete-thread {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.delete-confirm {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--font-size-base);
-}
-
 .delete-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
-}
-
-/* terminal */
-.terminal-panel {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-height: 0;
-  background: var(--bg-inset);
-}
-
-.terminal-panel > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 12px;
-  background: var(--bg-raised);
-  color: var(--text-2);
-  font-size: var(--font-size-sm);
-}
-
-.terminal-actions {
-  display: flex;
-  gap: 6px;
-}
-
-.terminal-body {
-  flex: 1;
-  min-height: 0;
-  padding: 4px 8px;
 }

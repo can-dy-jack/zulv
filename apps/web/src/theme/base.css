@@ -105,7 +105,6 @@ body {
 input,
 textarea,
 .markdown,
-.patch,
 .xterm,
 .selectable {
   user-select: text;

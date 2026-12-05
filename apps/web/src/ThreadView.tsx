@@ -7,6 +7,8 @@ import { DeleteThread } from "./DeleteThread.tsx";
 import { DiffPanel } from "./DiffPanel.tsx";
 import { newId, useConnectionStatus, useScopes, useServerInfo, useStore } from "./hooks.ts";
 import { connection } from "./runtime.ts";
+import { ThreadHeader } from "./ThreadHeader.tsx";
+import headerStyles from "./ThreadHeader.module.css";
 import { Timeline } from "./Timeline.tsx";
 import { SplitGroup, SplitHandle, SplitPanel } from "./ui/Resizable.tsx";
 
@@ -72,45 +74,24 @@ export function ThreadView({
     >
       <SplitPanel id="thread" minSize="360px">
         <main className="thread">
-          <header className="thread-header">
-            <span>
-              {projection.thread.title}
-              {projection.thread.worktree !== undefined && (
-                <span className="branch-tag" title={projection.thread.worktree.path}>
-                  {projection.thread.worktree.branch}
-                </span>
-              )}
-            </span>
-            {scopes.has("terminal") && (
-              <button type="button" onClick={() => setTerminalOpen((open) => !open)}>
-                {terminalOpen ? "隐藏终端" : "终端"}
-              </button>
-            )}
+          <ThreadHeader
+            title={projection.thread.title}
+            worktree={projection.thread.worktree}
+            connection={connectionStatus}
+            synced={state.synced}
+            terminalOpen={scopes.has("terminal") ? terminalOpen : null}
+            onToggleTerminal={() => setTerminalOpen((open) => !open)}
+          >
             {canWrite && (
               <DeleteThread
+                className={headerStyles.iconButton}
                 threadId={threadId}
                 worktree={projection.thread.worktree}
                 busy={activeRun !== undefined || queuedRuns.length > 0}
                 onDelete={deleteThread}
               />
             )}
-            <span className="statuses">
-              <span className={`status status-${connectionStatus}`}>
-                连接:
-                {
-                  {
-                    connecting: "连接中",
-                    open: "正常",
-                    "waiting-retry": "重连中",
-                    closed: "已断开",
-                  }[connectionStatus]
-                }
-              </span>
-              <span className={`status ${state.synced ? "" : "status-closed"}`}>
-                同步:{state.synced ? "已同步" : "未同步"}
-              </span>
-            </span>
-          </header>
+          </ThreadHeader>
           {capabilities?.approvals === false && (
             <div className="capability-note">
               当前 provider 不会请求审批:工具调用由它直接执行,无法在这里拒绝。

@@ -1,0 +1,163 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-panel);
+}
+
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  min-height: max(var(--titlebar-height), 41px);
+  padding: 0 var(--space-3) 0 var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  font-weight: 500;
+}
+
+.summary {
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+
+.close {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+}
+
+.close:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-1);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.file + .file {
+  border-top: 1px solid var(--border-subtle);
+}
+
+/* 文件头粘在顶部,滚动长 diff 时始终知道在看哪个文件 */
+.fileHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px var(--space-3);
+  background: var(--bg-raised);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  list-style: none;
+}
+
+.fileHead::-webkit-details-marker {
+  display: none;
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.file[open] .chevron {
+  transform: rotate(90deg);
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dir {
+  color: var(--text-3);
+}
+
+.add {
+  flex-shrink: 0;
+  color: var(--success);
+}
+
+.del {
+  flex-shrink: 0;
+  color: var(--danger);
+}
+
+.lines {
+  min-width: max-content;
+  padding: var(--space-1) 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+}
+
+.line {
+  display: flex;
+}
+
+.no {
+  flex: none;
+  width: 44px;
+  padding-right: var(--space-2);
+  color: var(--text-disabled);
+  text-align: right;
+  user-select: none;
+}
+
+.text {
+  flex: 1;
+  padding: 0 var(--space-3) 0 var(--space-2);
+  white-space: pre;
+}
+
+.line[data-kind="add"] {
+  background: var(--success-subtle);
+}
+
+.line[data-kind="add"] .text {
+  color: var(--success);
+}
+
+.line[data-kind="del"] {
+  background: var(--danger-subtle);
+}
+
+.line[data-kind="del"] .text {
+  color: var(--danger);
+}
+
+.line[data-kind="hunk"] {
+  margin: var(--space-1) 0;
+  background: var(--accent-subtle);
+  color: var(--link);
+}
+
+.line[data-kind="meta"] {
+  color: var(--text-3);
+}

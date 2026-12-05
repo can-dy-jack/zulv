@@ -2,8 +2,10 @@ import { attachTerminal, type TerminalSession } from "@zulv/client-runtime/termi
 import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import { RotateCcw, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { connection } from "./runtime.ts";
+import styles from "./TerminalPanel.module.css";
 import { useTheme, type TerminalPalette } from "./theme/index.ts";
 
 const toXtermTheme = (palette: TerminalPalette) => ({
@@ -124,32 +126,44 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
   }, [threadId, attempt]);
 
   return (
-    <section className="terminal-panel">
-      <header>
-        <span>
+    <section className={styles.root}>
+      <header className={styles.header}>
+        <span className={styles.title}>
+          <SquareTerminal size={14} strokeWidth={1.75} aria-hidden />
           终端
-          {state.kind === "exited" && `(已退出,退出码 ${state.exitCode ?? "?"})`}
-          {state.kind === "failed" && `(${state.message})`}
+          {state.kind === "exited" && (
+            <span className={styles.state}>已退出,退出码 {state.exitCode ?? "?"}</span>
+          )}
+          {state.kind === "failed" && <span className={styles.state}>{state.message}</span>}
         </span>
-        <span className="terminal-actions">
+        <span className={styles.actions}>
           {(state.kind === "exited" || state.kind === "failed") && (
-            <button type="button" onClick={() => setAttempt((n) => n + 1)}>
-              重新打开
+            <button
+              type="button"
+              className={styles.iconButton}
+              aria-label="重新打开"
+              title="重新打开"
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
             </button>
           )}
           <button
             type="button"
+            className={styles.iconButton}
+            aria-label="结束终端"
+            title="结束终端(杀掉进程)"
             onClick={() => {
               const session = sessionRef.current;
               if (session !== null) void session.kill().then(() => setAttempt((n) => n + 1));
             }}
             disabled={state.kind !== "running"}
           >
-            结束终端
+            <X size={14} strokeWidth={1.75} aria-hidden />
           </button>
         </span>
       </header>
-      <div className="terminal-body" ref={container} />
+      <div className={styles.body} ref={container} />
     </section>
   );
 }
