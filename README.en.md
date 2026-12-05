@@ -1,0 +1,96 @@
+# zulv
+
+[中文](README.md) | **English**
+
+An Agent Control Plane (ADE) for coding agents. Manage projects and threads in one UI, drive agents such as pi and opencode, watch replies, reasoning and tool calls stream in, approve permission requests, review per-turn diffs, and use a built-in terminal.
+
+## Features
+
+- **Multiple agents**: works with any ACP agent (e.g. `opencode acp`) and has a native adapter for pi.
+- **Streaming timeline**: agent replies, collapsible reasoning, tool-call cards and change summaries; approval cards, queued input, and a stop button while a run is active.
+- **Resumable**: reload the page or reconnect and the timeline picks up where it left off. After a server crash, unfinished runs are marked "interrupted" and data stays intact.
+- **Changes and diffs**: review what each turn changed, file by file; git worktrees are supported.
+- **Terminal panel**: open a terminal right in the UI.
+- **MCP**: agents can call back into the ADE via `POST /mcp`.
+- **Web and desktop**: the same UI in the browser or as an Electron app.
+- **Themes and shortcuts**: built-in themes, custom accent color, a command palette and keyboard shortcuts.
+- **Secure by default**: listens on `127.0.0.1` only, connections require a token and origin check, and pairing links are supported.
+
+## Quick start
+
+You need [Vite+](https://viteplus.dev) (the global `vp` CLI) and Node 26.13.1, and the agent you want to use (e.g. `pi`, `opencode`) must be installed and on your `PATH`.
+
+```bash
+git clone https://github.com/can-dy-jack/zulv.git
+cd zulv
+vp install
+vp run build
+vp run --filter @zulv/server start
+```
+
+The terminal prints a URL containing a token. Open it in your browser:
+
+```text
+open: http://127.0.0.1:27182/#token=...
+```
+
+The page reads the token and immediately removes it from the address bar. Data is stored in `~/.zulv`.
+
+### Choosing an agent
+
+With no variables set, zulv uses a built-in fake agent (free, handy for trying things out).
+
+```bash
+# pi (the command defaults to "pi")
+ZULV_PROVIDER=pi vp run --filter @zulv/server start
+
+# any ACP agent
+ZULV_AGENT_COMMAND="opencode acp" vp run --filter @zulv/server start
+```
+
+The command is split on whitespace and does not go through a shell.
+
+### Desktop app
+
+```bash
+vp run --filter @zulv/desktop setup   # first time: download Electron
+vp run desktop                         # build the web UI and launch the desktop shell
+```
+
+The desktop app uses fixed port 27183, separate from the CLI default 27182, so both can run at the same time.
+
+## Configuration
+
+All settings are environment variables:
+
+| Variable               | Default              | Description                                                                |
+| ---------------------- | -------------------- | -------------------------------------------------------------------------- |
+| `ZULV_PROVIDER`        | `acp`                | `acp` or `pi`                                                              |
+| `ZULV_AGENT_COMMAND`   | built-in fake agent  | Command that starts the ACP agent, e.g. `opencode acp`                     |
+| `ZULV_PI_COMMAND`      | `pi`                 | Command that starts pi                                                     |
+| `ZULV_HOME`            | `~/.zulv`            | Data directory (SQLite, worktrees, pi sessions)                            |
+| `ZULV_PORT`            | `27182`              | Server port; `0` picks a free port                                         |
+| `ZULV_HOST`            | `127.0.0.1`          | Listen address; any non-loopback address enables remote access             |
+| `ZULV_ALLOWED_ORIGINS` | -                    | Comma-separated allowed origins; required when `ZULV_HOST` is non-loopback |
+| `ZULV_PUBLIC_URL`      | first allowed origin | Public URL, used to build pairing links                                    |
+| `ZULV_WEB_DIST`        | `apps/web/dist`      | Directory of the built web UI                                              |
+| `ZULV_DESKTOP_PORT`    | `27183`              | Desktop app port                                                           |
+
+### Remote access
+
+Opening zulv to other machines means anyone with a credential can run commands on this machine. Put TLS in front of it, and prefer scoped pairing links over the owner token:
+
+```bash
+ZULV_HOST=0.0.0.0 \
+ZULV_ALLOWED_ORIGINS=https://zulv.example.com \
+ZULV_PUBLIC_URL=https://zulv.example.com \
+vp run --filter @zulv/server start
+```
+
+## Contributing
+
+See [CONTRIBUTING.en.md](CONTRIBUTING.en.md) for the dev setup, repo layout, tests and conventions.
+
+## License
+
+[MIT](LICENSE)
