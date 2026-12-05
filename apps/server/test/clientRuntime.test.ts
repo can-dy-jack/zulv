@@ -1,6 +1,6 @@
 import type { DomainEvent, ThreadProjection } from "@zulv/contracts";
 import { createConnection, ConnectionLost, type SocketLike } from "@zulv/client-runtime/connection";
-import { applyEvent } from "@zulv/client-runtime/reducer";
+import { applyEvent, applyShellEvent } from "@zulv/client-runtime/reducer";
 import { createShellStore } from "@zulv/client-runtime/shellStore";
 import type { Store } from "@zulv/client-runtime/store";
 import { createThreadStore, type ThreadState } from "@zulv/client-runtime/threadStore";
@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { loadOrCreateToken } from "../src/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/origin.ts";
-import { loadProjection } from "../src/projection.ts";
+import { loadProjection, loadShell } from "../src/projection.ts";
 import { startWsServer, type WsServer } from "../src/ws.ts";
 import {
   createThread,
@@ -117,6 +117,16 @@ describe("reducer parity with the server projection", () => {
 
     const command = messageCommand(threadId, "think edit write");
     core.sink.dispatch(command);
+    // 排队的消息:一条会在第一轮结束后自动开始,一条被取消
+    core.sink.dispatch(messageCommand(threadId, "queued and runs"));
+    const cancelled = messageCommand(threadId, "queued and cancelled");
+    core.sink.dispatch(cancelled);
+    core.sink.dispatch({
+      type: "run.interrupt",
+      commandId: id("cmd"),
+      threadId,
+      runId: cancelled.runId,
+    });
     const waiting = await waitForProjection(core, threadId, (p) =>
       p.runtimeRequests.some((r) => r.status === "pending"),
     );
@@ -129,7 +139,7 @@ describe("reducer parity with the server projection", () => {
     });
     await waitForProjection(core, threadId, (p) => ended(p) && p.checkpoints.length > 0);
     core.sink.dispatch(messageCommand(threadId, "second"));
-    const server = await waitForProjection(core, threadId, (p) => ended(p) && p.runs.length === 2);
+    const server = await waitForProjection(core, threadId, (p) => ended(p) && p.runs.length === 4);
 
     const created = events.find((e) => e.type === "thread.created");
     if (created?.type !== "thread.created") throw new Error("no thread.created");
@@ -154,6 +164,16 @@ describe("reducer parity with the server projection", () => {
     );
     expect(folded).toEqual(loadProjection(core.db, threadId));
     expect(folded).toEqual(server);
+    expect(server.runs.map((r) => r.status)).toEqual([
+      "completed",
+      "completed",
+      "cancelled",
+      "completed",
+    ]);
+
+    // 侧栏的线程列表也必须与服务端一致(排队/取消的 run 不算最近一次)
+    const shell = events.reduce(applyShellEvent, { projects: [], threads: [] });
+    expect(shell.threads).toEqual(loadShell(core.db).threads);
   });
 });
 

@@ -76,7 +76,7 @@ describe("decide", () => {
     ]);
   });
 
-  it("rejects empty messages, unknown threads and a second active run", () => {
+  it("rejects empty messages and unknown threads", () => {
     expect(decide(state(), { ...message, text: "  " }, { now, project })).toMatchObject({
       ok: false,
     });
@@ -84,13 +84,103 @@ describe("decide", () => {
       ok: false,
       error: "Unknown thread.",
     });
-    for (const status of ["starting", "running", "waiting"] as const)
-      expect(decide(state([run({ status })]), message, { now, project })).toEqual({
-        ok: false,
-        error: "A run is already active.",
-      });
     expect(decide(state([run({ status: "completed" })]), message, { now, project })).toMatchObject({
       ok: true,
+      effects: [{ type: "provider-turn.start", runId: "r2" }],
+    });
+  });
+
+  it("queues a message while a run is active, without a user item or an effect", () => {
+    for (const status of ["starting", "running", "waiting"] as const) {
+      const decision = decide(state([run({ status })]), message, { now, project });
+      expect(decision).toMatchObject({ ok: true, effects: [] });
+      expect(decision.ok && decision.events).toHaveLength(1);
+      expect(decision.ok && decision.events[0]).toMatchObject({
+        type: "run.created",
+        payload: { id: "r2", ordinal: 2, status: "queued", queuedText: "hi" },
+      });
+    }
+  });
+
+  it("keeps queueing behind queued runs and rejects past the limit", () => {
+    const queued = (n: number) =>
+      run({ id: `q${n}`, ordinal: n + 1, status: "queued", userItemId: `qi${n}`, queuedText: "x" });
+    expect(
+      decide(state([run({ status: "completed" }), queued(1)]), message, { now, project }),
+    ).toMatchObject({
+      ok: true,
+      effects: [],
+    });
+    const full = Array.from({ length: 20 }, (_, i) => queued(i + 1));
+    expect(decide(state([run(), ...full]), message, { now, project })).toEqual({
+      ok: false,
+      error: "The queue is full.",
+    });
+  });
+
+  it("rejects an item id that a queued run already owns", () => {
+    const queued = run({
+      id: "q",
+      ordinal: 2,
+      status: "queued",
+      userItemId: "i2",
+      queuedText: "x",
+    });
+    expect(decide(state([run(), queued]), message, { now, project })).toEqual({
+      ok: false,
+      error: "Run or item id already exists.",
+    });
+  });
+
+  it("cancels a queued run without effects", () => {
+    const queued = run({
+      id: "q",
+      ordinal: 2,
+      status: "queued",
+      userItemId: "qi",
+      queuedText: "x",
+    });
+    const decision = decide(
+      state([run(), queued]),
+      { type: "run.interrupt", commandId: "c", threadId: "t", runId: "q" },
+      { now, project },
+    );
+    expect(decision).toMatchObject({ ok: true, effects: [] });
+    expect(decision.ok && decision.events).toHaveLength(1);
+    expect(decision.ok && decision.events[0]).toMatchObject({
+      payload: { id: "q", status: "cancelled" },
+    });
+    expect(decision.ok && "queuedText" in (decision.events[0]!.payload as object)).toBe(false);
+  });
+
+  it("starts the next queued run when a starting run is interrupted", () => {
+    const queued = run({
+      id: "q",
+      ordinal: 2,
+      status: "queued",
+      userItemId: "qi",
+      queuedText: "next",
+    });
+    const decision = decide(
+      state([run({ status: "starting" }), queued]),
+      { type: "run.interrupt", commandId: "c", threadId: "t", runId: "r1" },
+      { now, project },
+    );
+    expect(decision).toMatchObject({
+      ok: true,
+      effects: [{ type: "provider-turn.start", runId: "q" }],
+      cancelEffectTypes: ["provider-turn.start"],
+    });
+    expect(decision.ok && decision.events.map((e) => e.type)).toEqual([
+      "run.updated",
+      "turn-item.updated",
+      "run.updated",
+    ]);
+    expect(decision.ok && decision.events[1]).toMatchObject({
+      payload: { id: "qi", runId: "q", text: "next", type: "user_message", ordinal: 1 },
+    });
+    expect(decision.ok && decision.events[2]).toMatchObject({
+      payload: { id: "q", status: "starting" },
     });
   });
 

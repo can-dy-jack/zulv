@@ -8,6 +8,8 @@ const statusLabels: Record<string, string> = {
   completed: "已完成",
   failed: "失败",
   interrupted: "已中断",
+  queued: "排队中",
+  cancelled: "已取消",
 };
 
 interface SidebarProps {

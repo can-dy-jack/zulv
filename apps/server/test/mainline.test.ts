@@ -316,3 +316,157 @@ describe("approvals and interruption", () => {
     expect(core.sessions.get(threadId)).toBeUndefined();
   });
 });
+
+describe("queueing", () => {
+  const runOf = (p: { runs: ReadonlyArray<{ id: string }> }, runId: string) =>
+    p.runs.find((r) => r.id === runId) as
+      | { status: string; queuedText?: string; startedAt: string | null }
+      | undefined;
+
+  it("queues a message sent during a run and starts it when the run ends, in timeline order", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    const first = send(core, threadId, "first message");
+    const second = send(core, threadId, "second message");
+
+    const queued = await waitForProjection(core, threadId, () => true);
+    expect(runOf(queued, second.runId)).toMatchObject({
+      status: "queued",
+      queuedText: "second message",
+    });
+    expect(queued.turnItems.filter((i) => i.type === "user_message")).toHaveLength(1);
+
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, second.runId) === "completed",
+    );
+
+    expect(runStatus(projection, first.runId)).toBe("completed");
+    expect(projection.turnItems.map((i) => [i.type, i.runId === first.runId ? 1 : 2])).toEqual([
+      ["user_message", 1],
+      ["assistant_message", 1],
+      ["user_message", 2],
+      ["assistant_message", 2],
+    ]);
+    expect(projection.turnItems.map((i) => i.text).filter((t) => t.startsWith("echo"))).toEqual([
+      "echo: first message ",
+      "echo: second message ",
+    ]);
+    const ordinals = projection.turnItems.map((i) => i.ordinal);
+    expect(ordinals).toEqual([...ordinals].sort((a, b) => a - b));
+    expect(new Set(ordinals).size).toBe(ordinals.length);
+    expect(runOf(projection, second.runId)).not.toHaveProperty("queuedText");
+    expect(runOf(projection, second.runId)!.startedAt).not.toBeNull();
+  });
+
+  it("runs several queued messages one after another", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    send(core, threadId, "one");
+    send(core, threadId, "two");
+    const last = send(core, threadId, "three");
+
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, last.runId) === "completed",
+    );
+
+    expect(
+      projection.turnItems.filter((i) => i.type === "assistant_message").map((i) => i.text),
+    ).toEqual(["echo: one ", "echo: two ", "echo: three "]);
+    expect(projection.runs.map((r) => r.status)).toEqual(["completed", "completed", "completed"]);
+  });
+
+  it("cancels a queued message so it never reaches the agent", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    const first = send(core, threadId, "first");
+    const second = send(core, threadId, "second");
+    core.sink.dispatch({
+      type: "run.interrupt",
+      commandId: id("cmd"),
+      threadId,
+      runId: second.runId,
+    });
+
+    const projection = await waitForProjection(core, threadId, ended);
+
+    expect(runStatus(projection, first.runId)).toBe("completed");
+    expect(runStatus(projection, second.runId)).toBe("cancelled");
+    expect(runOf(projection, second.runId)).not.toHaveProperty("queuedText");
+    expect(projection.turnItems.map((i) => i.text)).not.toContain("second");
+    expect(projection.turnItems.filter((i) => i.type === "assistant_message")).toHaveLength(1);
+  });
+
+  it("starts the next queued message after the active run is interrupted", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    const first = send(core, threadId, Array.from({ length: 200 }, (_, i) => `w${i}`).join(" "));
+    const second = send(core, threadId, "after the stop");
+    await waitForProjection(core, threadId, (p) =>
+      p.turnItems.some((i) => i.type === "assistant_message"),
+    );
+
+    core.sink.dispatch({
+      type: "run.interrupt",
+      commandId: id("cmd"),
+      threadId,
+      runId: first.runId,
+    });
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, second.runId) === "completed",
+    );
+
+    expect(runStatus(projection, first.runId)).toBe("interrupted");
+    expect(projection.turnItems.at(-1)!.text).toBe("echo: after the stop ");
+    expect(projection.turnItems.some((i) => i.status === "running")).toBe(false);
+  });
+
+  it("interrupting a run that has not reached the provider starts the next queued one", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    const first = send(core, threadId, "first");
+    const second = send(core, threadId, "second");
+    core.sink.dispatch({
+      type: "run.interrupt",
+      commandId: id("cmd"),
+      threadId,
+      runId: first.runId,
+    });
+
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, second.runId) === "completed",
+    );
+
+    expect(runStatus(projection, first.runId)).toBe("interrupted");
+    // 第一条从未到达 agent;第二条在新会话里运行,所以有"新会话"的说明
+    expect(projection.turnItems.map((i) => i.text)).toEqual([
+      "first",
+      "second",
+      "已开启新的 agent 会话,它不记得此前的对话。",
+      "echo: second ",
+    ]);
+  });
+
+  it("keeps the queue moving when a run fails", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    const crashing = send(core, threadId, "crash now");
+    const next = send(core, threadId, "still here");
+
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, next.runId) === "completed",
+    );
+
+    expect(runStatus(projection, crashing.runId)).toBe("failed");
+    expect(projection.turnItems.at(-1)!.text).toBe("echo: still here ");
+  });
+});

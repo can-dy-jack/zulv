@@ -490,3 +490,27 @@ button.primary {
 .dev-error {
   color: #fca5a5;
 }
+
+.queued {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+  padding: 4px 8px;
+  border: 1px dashed #d1d5db;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.queued-label {
+  flex-shrink: 0;
+  color: #6b7280;
+}
+
+.queued-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

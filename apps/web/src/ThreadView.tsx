@@ -27,6 +27,7 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
     );
 
   const activeRun: Run | undefined = projection.runs.find((run) => isActiveRunStatus(run.status));
+  const queuedRuns = projection.runs.filter((run) => run.status === "queued");
   const pending = projection.runtimeRequests.filter((request) => request.status === "pending");
 
   const respond = (request: RuntimeRequest, optionId: string) =>
@@ -73,6 +74,10 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
         ))}
         <Composer
           activeRun={activeRun}
+          queuedRuns={queuedRuns}
+          onCancelQueued={(run) =>
+            void thread.send({ type: "run.interrupt", commandId: newId(), threadId, runId: run.id })
+          }
           unconfirmed={state.unconfirmed}
           commandError={state.commandError}
           disabled={false}

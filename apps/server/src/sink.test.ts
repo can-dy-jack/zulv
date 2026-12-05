@@ -18,21 +18,33 @@ describe("sink.dispatch", () => {
     expect(count(core.db, "effect_outbox")).toBe(1);
   });
 
-  it("rejects a message while a run is active, without writing events", () => {
+  it("rejects an empty message without writing events, and replays the rejection", () => {
+    const core = createCore();
+    const { threadId } = createThread(core);
+    const events = count(core.db, "events");
+    const empty = messageCommand(threadId, "   ");
+
+    expect(() => core.sink.dispatch(empty)).toThrow(CommandRejected);
+    expect(count(core.db, "events")).toBe(events);
+    const receipt = core.db
+      .prepare("SELECT status, error FROM command_receipts WHERE command_id = ?")
+      .get(empty.commandId);
+    expect(receipt).toMatchObject({ status: "rejected", error: "Empty message." });
+    expect(() => core.sink.dispatch(empty)).toThrow("Empty message.");
+    expect(count(core.db, "events")).toBe(events);
+  });
+
+  it("queues a message while a run is active: one run event, no new effect", () => {
     const core = createCore();
     const { threadId } = createThread(core);
     core.sink.dispatch(messageCommand(threadId));
     const events = count(core.db, "events");
-    const second = messageCommand(threadId);
+    const effects = count(core.db, "effect_outbox");
 
-    expect(() => core.sink.dispatch(second)).toThrow(CommandRejected);
-    expect(count(core.db, "events")).toBe(events);
-    const receipt = core.db
-      .prepare("SELECT status, error FROM command_receipts WHERE command_id = ?")
-      .get(second.commandId);
-    expect(receipt).toMatchObject({ status: "rejected", error: "A run is already active." });
-    expect(() => core.sink.dispatch(second)).toThrow("A run is already active.");
-    expect(count(core.db, "events")).toBe(events);
+    core.sink.dispatch(messageCommand(threadId, "later"));
+
+    expect(count(core.db, "events")).toBe(events + 1);
+    expect(count(core.db, "effect_outbox")).toBe(effects);
   });
 
   it("rolls everything back when a write fails", () => {

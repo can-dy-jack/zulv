@@ -1,3 +1,4 @@
+import { isShellVisibleRun } from "@zulv/contracts";
 import type {
   DomainEvent,
   Run,
@@ -62,8 +63,11 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
   }
 }
 
-const latest = (existing: Run | null, run: Run): Run =>
-  existing === null || run.ordinal >= existing.ordinal ? run : existing;
+// 与服务端的 loadShell 一致:排队中和排队时被取消的 run 不算"最近一次"
+const latest = (existing: Run | null, run: Run): Run | null => {
+  if (!isShellVisibleRun(run)) return existing;
+  return existing === null || run.ordinal >= existing.ordinal ? run : existing;
+};
 
 /** 侧栏用的线程列表:只关心线程创建和 run 的状态变化。 */
 export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): ShellSnapshot {

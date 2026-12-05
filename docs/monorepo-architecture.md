@@ -247,3 +247,13 @@ server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的�
 - `probeProvider`:开一个临时会话再关掉,确认 provider 真的能起来(spawn + 握手),返回耗时或错误。
 
 界面底部的 `DevPanel`(`apps/web/src/DevPanel.tsx`)每 3 秒拉一次诊断,显示 WebSocket 状态、provider 健康检查结果和这些计数。
+
+### 排队
+
+线程里已有活跃(`starting` / `running` / `waiting`)或排队的 run 时,`message.dispatch` 不再被拒绝,而是产生一个 `queued` 的 run(上限 20 条,超出才拒绝)。几条取舍:
+
+- **用户消息条目延后生成**:排队时只把正文放在 `Run.queuedText`,轮到它开始时才生成用户消息条目并分配 ordinal。否则排队消息会因为 ordinal 更小而插到当前回合后续输出的前面。
+- **下一条在同一个事务里开始**:`promoteNextQueued`(`decide.ts`,纯函数)与当前 run 的终态事件一起提交,所以不会出现"没有活跃 run、队列却卡住"的中间状态。completed / failed / interrupted、启动失败、重启恢复都走这条路。
+- **取消排队**:对 `queued` 的 run 发 `run.interrupt`,它变成 `cancelled`,不会到达 agent。
+- **停止当前 run 之后,队列里的下一条会接着开始**;要全部停掉,先取消排队再停止。
+- **侧栏**:排队中和 `cancelled` 的 run 不算线程的"最近一次 run"(`isShellVisibleRun`),服务端 `loadShell` 与客户端 reducer 保持一致。

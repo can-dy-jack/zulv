@@ -136,6 +136,29 @@ describe("crash recovery", () => {
     );
   });
 
+  it("continues with queued messages after recovering an interrupted run", async () => {
+    const dir = tempDir("ade-db-");
+    const dbPath = join(dir, "ade.sqlite");
+    const first = start(dbPath, { adapter: stuckAdapter(), flushMs: 0 });
+    const { threadId } = createThread(first);
+    const running = messageCommand(threadId, "go");
+    first.sink.dispatch(running);
+    const queued = messageCommand(threadId, "queued across the restart");
+    first.sink.dispatch(queued);
+    await waitForProjection(first, threadId, (p) => runStatus(p, running.runId) === "waiting");
+    await first.close();
+
+    const second = start(dbPath);
+    const projection = await waitForProjection(
+      second,
+      threadId,
+      (p) => runStatus(p, queued.runId) === "completed",
+    );
+
+    expect(runStatus(projection, running.runId)).toBe("interrupted");
+    expect(projection.turnItems.at(-1)!.text).toBe("echo: queued across the restart ");
+  });
+
   it("cancels process-bound effects that were still queued when the process died", async () => {
     const dir = tempDir("ade-db-");
     const dbPath = join(dir, "ade.sqlite");

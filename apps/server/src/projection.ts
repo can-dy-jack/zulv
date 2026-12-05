@@ -138,7 +138,7 @@ export function loadShell(db: Db): ShellSnapshot {
 function latestRun(db: Db, threadId: string): Run | null {
   const row = db
     .prepare(
-      "SELECT payload_json FROM projection_runs WHERE thread_id = ? ORDER BY ordinal DESC LIMIT 1",
+      "SELECT payload_json FROM projection_runs WHERE thread_id = ? AND status NOT IN ('queued', 'cancelled') ORDER BY ordinal DESC LIMIT 1",
     )
     .get(threadId) as PayloadRow | undefined;
   return row === undefined ? null : decodeRun(JSON.parse(row.payload_json));

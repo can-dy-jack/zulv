@@ -1,4 +1,5 @@
 import {
+  MAX_QUEUED_RUNS,
   isActiveRunStatus,
   type Command,
   type DomainEvent,
@@ -24,6 +25,52 @@ export interface DecideContext {
 }
 
 const reject = (error: string): Decision => ({ ok: false, error });
+
+/**
+ * 当前 run 结束时,让队列里最早的一条开始:生成它的用户消息条目(这时才分配 ordinal,
+ * 时间线顺序才对)并发起 provider-turn.start。纯函数,与 run 的终态事件放进同一个事务。
+ * `ordinalFloor`:调用方在同一事务里还要写的条目会占用的下一个 ordinal。
+ */
+export function promoteNextQueued(
+  state: ThreadProjection,
+  finishingRunId: string,
+  now: string,
+  ordinalFloor = 1,
+): { events: DomainEvent[]; effects: EffectRequest[] } | null {
+  const next = state.runs
+    .filter((run) => run.status === "queued" && run.id !== finishingRunId)
+    .sort((a, b) => a.ordinal - b.ordinal)[0];
+  if (next === undefined) return null;
+  const { queuedText, ...started } = next;
+  const ordinal = Math.max(Math.max(0, ...state.turnItems.map((i) => i.ordinal)) + 1, ordinalFloor);
+  return {
+    events: [
+      {
+        type: "turn-item.updated",
+        threadId: next.threadId,
+        occurredAt: now,
+        payload: {
+          id: next.userItemId,
+          threadId: next.threadId,
+          runId: next.id,
+          ordinal,
+          type: "user_message",
+          status: "completed",
+          text: queuedText ?? "",
+          tool: null,
+          updatedAt: now,
+        },
+      },
+      {
+        type: "run.updated",
+        threadId: next.threadId,
+        occurredAt: now,
+        payload: { ...started, status: "starting" },
+      },
+    ],
+    effects: [{ type: "provider-turn.start", runId: next.id }],
+  };
+}
 
 function runUpdated(run: Run, now: string): DomainEvent {
   return { type: "run.updated", threadId: run.threadId, occurredAt: now, payload: run };
@@ -59,13 +106,43 @@ export function decide(
     case "message.dispatch": {
       if (state === null) return reject("Unknown thread.");
       if (command.text.trim() === "") return reject("Empty message.");
-      if (state.runs.some((run) => isActiveRunStatus(run.status)))
-        return reject("A run is already active.");
       if (
-        state.runs.some((run) => run.id === command.runId) ||
+        state.runs.some((run) => run.id === command.runId || run.userItemId === command.itemId) ||
         state.turnItems.some((item) => item.id === command.itemId)
       )
         return reject("Run or item id already exists.");
+      // 线程里已有活跃或排队的 run:这条消息排队,轮到它时才生成用户消息条目
+      const busy = state.runs.some(
+        (run) => isActiveRunStatus(run.status) || run.status === "queued",
+      );
+      if (busy) {
+        if (state.runs.filter((run) => run.status === "queued").length >= MAX_QUEUED_RUNS)
+          return reject("The queue is full.");
+        const queued: Run = {
+          id: command.runId,
+          threadId: state.thread.id,
+          ordinal: state.runs.length + 1,
+          status: "queued",
+          userItemId: command.itemId,
+          stopRequested: false,
+          startedAt: null,
+          completedAt: null,
+          error: null,
+          queuedText: command.text,
+        };
+        return {
+          ok: true,
+          events: [
+            {
+              type: "run.created",
+              threadId: queued.threadId,
+              occurredAt: ctx.now,
+              payload: queued,
+            },
+          ],
+          effects: [],
+        };
+      }
       const run: Run = {
         id: command.runId,
         threadId: state.thread.id,
@@ -101,17 +178,31 @@ export function decide(
     case "run.interrupt": {
       if (state === null) return reject("Unknown thread.");
       const run = state.runs.find((r) => r.id === command.runId);
-      // 幂等:没什么可停的
-      if (run === undefined || !isActiveRunStatus(run.status) || run.stopRequested)
-        return { ok: true, events: [], effects: [] };
-      // 还没送到 provider:直接结束,并取消那条副作用
-      if (run.status === "starting")
+      // 排队中:取消它,不会开始
+      if (run?.status === "queued") {
+        const { queuedText: _text, ...rest } = run;
         return {
           ok: true,
           effects: [],
-          cancelEffectTypes: ["provider-turn.start"],
-          events: [runUpdated({ ...run, status: "interrupted", completedAt: ctx.now }, ctx.now)],
+          events: [runUpdated({ ...rest, status: "cancelled", completedAt: ctx.now }, ctx.now)],
         };
+      }
+      // 幂等:没什么可停的
+      if (run === undefined || !isActiveRunStatus(run.status) || run.stopRequested)
+        return { ok: true, events: [], effects: [] };
+      // 还没送到 provider:直接结束,并取消那条副作用;队列里的下一条接着开始
+      if (run.status === "starting") {
+        const next = promoteNextQueued(state, run.id, ctx.now);
+        return {
+          ok: true,
+          effects: next?.effects ?? [],
+          cancelEffectTypes: ["provider-turn.start"],
+          events: [
+            runUpdated({ ...run, status: "interrupted", completedAt: ctx.now }, ctx.now),
+            ...(next?.events ?? []),
+          ],
+        };
+      }
       // 已送达:只记 stopRequested,终态由 provider 确认后经 ingestor 写入
       return {
         ok: true,

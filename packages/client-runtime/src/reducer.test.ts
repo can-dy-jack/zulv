@@ -115,6 +115,33 @@ describe("applyShellEvent", () => {
     expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r1", status: "completed" });
   });
 
+  it("does not let queued or cancelled runs replace the latest visible run", () => {
+    let shell = applyShellEvent(
+      { projects: [], threads: [] },
+      { type: "thread.created", threadId: "t", occurredAt: now, payload: thread },
+    );
+    const at = (payload: Run): DomainEvent => ({
+      type: "run.updated",
+      threadId: "t",
+      occurredAt: now,
+      payload,
+    });
+    shell = applyShellEvent(shell, at(run({ status: "running" })));
+    shell = applyShellEvent(
+      shell,
+      at(run({ id: "r2", ordinal: 2, status: "queued", queuedText: "x" })),
+    );
+    expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r1", status: "running" });
+    shell = applyShellEvent(shell, at(run({ id: "r2", ordinal: 2, status: "cancelled" })));
+    expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r1" });
+    shell = applyShellEvent(
+      shell,
+      at(run({ id: "r3", ordinal: 3, status: "queued", queuedText: "y" })),
+    );
+    shell = applyShellEvent(shell, at(run({ id: "r3", ordinal: 3, status: "starting" })));
+    expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r3", status: "starting" });
+  });
+
   it("ignores events for unknown threads and unrelated event types", () => {
     const shell = { projects: [], threads: [] };
     expect(

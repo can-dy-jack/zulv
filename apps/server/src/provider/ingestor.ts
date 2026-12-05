@@ -1,6 +1,13 @@
 import type { DomainEvent, TurnItem } from "@zulv/contracts";
 import { nowIso, type Db } from "../db.ts";
-import { getThread, listRunItems, listRunRequests, maxTurnItemOrdinal } from "../projection.ts";
+import { promoteNextQueued } from "../decide.ts";
+import {
+  getThread,
+  listRunItems,
+  listRunRequests,
+  loadProjection,
+  maxTurnItemOrdinal,
+} from "../projection.ts";
 import { getProject } from "../projects.ts";
 import type { Sink } from "../sink.ts";
 import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
@@ -165,11 +172,19 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
         occurredAt: at,
         payload: { ...run, status, completedAt: at, error: options.error },
       });
+      // 队列里的下一条在同一个事务里接着开始
+      const projection = loadProjection(db, threadId);
+      const next =
+        projection === null ? null : promoteNextQueued(projection, runId, at, state.nextOrdinal);
+      events.push(...(next?.events ?? []));
       const thread = getThread(db, threadId);
       const project = thread === null ? null : getProject(db, thread.projectId);
       return {
         events,
-        effects: project?.isGit === true ? [{ type: "checkpoint.capture", runId }] : [],
+        effects: [
+          ...(project?.isGit === true ? [{ type: "checkpoint.capture" as const, runId }] : []),
+          ...(next?.effects ?? []),
+        ],
       };
     });
     drop(state);

@@ -26,15 +26,18 @@ export const Thread = Schema.Struct({
 export type Thread = typeof Thread.Type;
 
 export const RunStatus = Schema.Literals([
+  "queued",
   "starting",
   "running",
   "waiting",
   "completed",
   "failed",
   "interrupted",
+  "cancelled",
 ]);
 export type RunStatus = typeof RunStatus.Type;
 
+/** 排队中的 run 还没开始,不占用线程;"cancelled" 是在排队时被取消的 run。 */
 export const ACTIVE_RUN_STATUSES: ReadonlyArray<RunStatus> = ["starting", "running", "waiting"];
 export const isActiveRunStatus = (status: RunStatus): boolean =>
   ACTIVE_RUN_STATUSES.includes(status);
@@ -49,6 +52,8 @@ export const Run = Schema.Struct({
   startedAt: Schema.NullOr(Iso),
   completedAt: Schema.NullOr(Iso),
   error: Schema.NullOr(Schema.String),
+  /** 排队中的消息正文;轮到它开始时才生成用户消息条目(这样时间线顺序才对),之后去掉。 */
+  queuedText: Schema.optionalKey(Schema.String),
 });
 export type Run = typeof Run.Type;
 
@@ -224,3 +229,9 @@ export const EffectRequest = Schema.Union([
 ]);
 export type EffectRequest = typeof EffectRequest.Type;
 export type EffectType = EffectRequest["type"];
+
+/** 线程里最多同时排队的消息数。 */
+export const MAX_QUEUED_RUNS = 20;
+/** 侧栏显示的"最近一次 run":排队中和排队时被取消的不算。 */
+export const isShellVisibleRun = (run: Run): boolean =>
+  run.status !== "queued" && run.status !== "cancelled";

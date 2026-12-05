@@ -3,6 +3,9 @@ import { useState, type FormEvent, type KeyboardEvent } from "react";
 
 interface ComposerProps {
   readonly activeRun: Run | undefined;
+  /** 排队中的消息(按先后顺序),轮到时自动开始。 */
+  readonly queuedRuns: ReadonlyArray<Run>;
+  readonly onCancelQueued: (run: Run) => void;
   readonly unconfirmed: ReadonlyArray<Command>;
   readonly commandError: string | null;
   readonly disabled: boolean;
@@ -13,6 +16,8 @@ interface ComposerProps {
 
 export function Composer({
   activeRun,
+  queuedRuns,
+  onCancelQueued,
   unconfirmed,
   commandError,
   disabled,
@@ -25,7 +30,7 @@ export function Composer({
   function submit(event?: FormEvent) {
     event?.preventDefault();
     const text = draft.trim();
-    if (text === "" || activeRun !== undefined) return;
+    if (text === "") return;
     onSend(text);
     setDraft("");
   }
@@ -39,6 +44,15 @@ export function Composer({
 
   return (
     <form className="composer" onSubmit={submit}>
+      {queuedRuns.map((run, index) => (
+        <div key={run.id} className="queued">
+          <span className="queued-label">排队 {index + 1}</span>
+          <span className="queued-text">{run.queuedText}</span>
+          <button type="button" onClick={() => onCancelQueued(run)}>
+            取消
+          </button>
+        </div>
+      ))}
       {unconfirmed.map((command) => (
         <div key={command.commandId} className="unconfirmed">
           未确认的操作(连接中断,结果未知)
@@ -57,11 +71,10 @@ export function Composer({
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
         />
-        {activeRun === undefined ? (
-          <button type="submit" disabled={disabled || draft.trim() === ""}>
-            发送
-          </button>
-        ) : (
+        <button type="submit" disabled={disabled || draft.trim() === ""}>
+          {activeRun === undefined ? "发送" : "排队发送"}
+        </button>
+        {activeRun !== undefined && (
           <button
             type="button"
             disabled={activeRun.stopRequested}
