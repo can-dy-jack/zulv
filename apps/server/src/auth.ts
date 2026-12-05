@@ -129,7 +129,7 @@ export function createAuth(db: Db, ownerToken: string) {
       const rows = db
         .prepare(
           `SELECT session_id, label, scopes_json, created_at, last_seen_at
-           FROM auth_sessions WHERE revoked_at IS NULL ORDER BY created_at, session_id`,
+           FROM auth_sessions WHERE revoked_at IS NULL ORDER BY rowid`,
         )
         .all() as {
         session_id: string;
