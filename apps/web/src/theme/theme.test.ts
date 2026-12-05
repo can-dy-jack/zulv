@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { BOOT_KEY, createThemeController, PREFERENCE_KEY, type ThemeEnv } from "./controller.ts";
+import { deriveAccentTokens, normalizeAccent } from "./accent.ts";
 import { deriveTheme, parseThemeInput, themeToCss } from "./derive.ts";
 import { BUILTIN_THEMES, graphite, zulvDark, zulvLight } from "./themes.ts";
 import { TOKEN_NAMES } from "./tokens.ts";
@@ -10,7 +11,16 @@ function fakeEnv(initial: Record<string, string> = {}, dark = true) {
   const style = { id: "", textContent: "" };
   const root = {
     dataset: {} as Record<string, string>,
-    style: { removeProperty: () => "" },
+    style: {
+      props: {} as Record<string, string>,
+      removeProperty(name: string) {
+        delete this.props[name];
+        return "";
+      },
+      setProperty(name: string, value: string) {
+        this.props[name] = value;
+      },
+    },
   };
   const media = {
     matches: dark,
@@ -137,6 +147,7 @@ describe("theme controller", () => {
       mode: "dark",
       light: "zulv-light",
       dark: "graphite",
+      accent: null,
     });
     expect(restored.store.getState().resolved.id).toBe("graphite");
   });
@@ -148,6 +159,7 @@ describe("theme controller", () => {
       mode: "dark",
       light: "zulv-light",
       dark: "zulv-dark",
+      accent: null,
     });
   });
 
@@ -175,5 +187,47 @@ describe("theme controller", () => {
     expect(() =>
       controller.importTheme({ id: "graphite", name: "x", colorScheme: "dark" }),
     ).toThrow();
+  });
+});
+
+describe("accent", () => {
+  it("normalizeAccent only accepts #rrggbb", () => {
+    expect(normalizeAccent("#FF8800")).toBe("#ff8800");
+    for (const bad of ["red", "#fff", "#ff880", "#ff8800;x", "", null, 3])
+      expect(normalizeAccent(bad), String(bad)).toBeNull();
+  });
+
+  it("derives a full set, with readable text on light and dark accents", () => {
+    expect(deriveAccentTokens("#ffd400", "dark")["accent-fg"]).not.toBe("#ffffff");
+    expect(deriveAccentTokens("#1a3a8f", "dark")["accent-fg"]).toBe("#ffffff");
+    expect(deriveAccentTokens("#3d8bff", "dark")["accent-subtle"]).toBe("rgba(61, 139, 255, 0.14)");
+    expect(deriveAccentTokens("#3d8bff", "light")["accent-hover"]).toContain("black");
+  });
+
+  it("overrides accent tokens on <html> and restores the theme's own when cleared", () => {
+    const { env, root, data } = fakeEnv();
+    const controller = createThemeController(env);
+    const style = root.style as unknown as { props: Record<string, string> };
+    expect(style.props["--accent"]).toBeUndefined();
+    controller.setAccent("#8b6cf0");
+    expect(style.props["--accent"]).toBe("#8b6cf0");
+    expect(controller.store.getState().resolved.tokens.accent).toBe("#8b6cf0");
+    expect(JSON.parse(data.get(PREFERENCE_KEY)!).accent).toBe("#8b6cf0");
+    controller.setAccent("not a color");
+    expect(style.props["--accent"]).toBe("#8b6cf0");
+    controller.setAccent(null);
+    expect(style.props["--accent"]).toBeUndefined();
+    expect(controller.store.getState().resolved.tokens.accent).toBe(zulvDark.tokens.accent);
+  });
+
+  it("restores a stored accent and drops an invalid one", () => {
+    const stored = (accent: string) =>
+      fakeEnv({ [PREFERENCE_KEY]: JSON.stringify({ mode: "dark", accent }) });
+    expect(createThemeController(stored("#2fc4a8").env).store.getState().preference.accent).toBe(
+      "#2fc4a8",
+    );
+    expect(
+      createThemeController(stored("url(x)").env).store.getState().preference.accent,
+    ).toBeNull();
   });
 });

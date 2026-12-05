@@ -1,0 +1,53 @@
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 140px;
+  padding: 3px var(--space-2);
+  background: var(--bg-inset);
+  color: var(--text-1);
+}
+
+.trigger[data-state="open"] {
+  border-color: var(--border-strong);
+}
+
+.content {
+  composes: surface from "./Popover.module.css";
+  z-index: 70;
+  min-width: var(--radix-select-trigger-width);
+  max-height: min(320px, var(--radix-select-content-available-height));
+  overflow: hidden;
+  border-radius: var(--radius-lg);
+}
+
+.content > div {
+  padding: var(--space-1);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 5px var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  cursor: pointer;
+  outline: none;
+}
+
+.item[data-highlighted] {
+  background: var(--bg-hover);
+}
+
+.indicator {
+  display: grid;
+  color: var(--accent);
+}
+
+.item:focus-visible {
+  outline: none;
+}

@@ -14,5 +14,6 @@ export function useTheme(): ThemeState {
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
+export { ACCENT_PRESETS } from "./accent.ts";
 export type { ThemeMode, ThemePreference, ThemeState } from "./controller.ts";
 export type { ColorScheme, ThemeDefinition, ThemeInput, TerminalPalette } from "./tokens.ts";

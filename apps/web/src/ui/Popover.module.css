@@ -1,0 +1,5 @@
+/* 浮层(Dialog、Menu、Select)共用的表面:不写 border,轮廓由主题的 --shadow-popover 提供(它自带 1px 描边环) */
+.surface {
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-popover);
+}

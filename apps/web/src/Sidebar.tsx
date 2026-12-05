@@ -1,16 +1,6 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
-import {
-  ChevronRight,
-  Folder,
-  FolderPlus,
-  GitBranch,
-  Palette,
-  Plus,
-  Smartphone,
-} from "lucide-react";
+import { ChevronRight, Folder, FolderPlus, GitBranch, Plus, Settings } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { AccessPanel } from "./AccessPanel.tsx";
-import { AppearancePanel } from "./AppearancePanel.tsx";
 import { useScopes } from "./hooks.ts";
 import styles from "./Sidebar.module.css";
 import { Dialog } from "./ui/Dialog.tsx";
@@ -102,6 +92,7 @@ interface SidebarProps {
   readonly onSelect: (threadId: string) => void;
   readonly onCreateThread: (projectId: string, worktree: boolean) => void;
   readonly onAddProject: (path: string) => Promise<void>;
+  readonly onOpenSettings: () => void;
 }
 
 export function Sidebar({
@@ -111,10 +102,11 @@ export function Sidebar({
   onSelect,
   onCreateThread,
   onAddProject,
+  onOpenSettings,
 }: SidebarProps) {
   const scopes = useScopes();
   const [collapsedProjects, toggleProject] = useCollapsedProjects();
-  const [dialog, setDialog] = useState<"add-project" | "access" | "appearance" | null>(null);
+  const [dialog, setDialog] = useState<"add-project" | null>(null);
   const { projects, threads } = state.shell;
   const canWrite = scopes.has("write");
   const closeDialog = (open: boolean) => !open && setDialog(null);
@@ -231,19 +223,9 @@ export function Sidebar({
         {projects.length === 0 && <div className="empty">先添加一个本地目录作为项目</div>}
       </div>
       <footer className={styles.footer}>
-        {scopes.has("admin") && (
-          <button type="button" className={styles.footerButton} onClick={() => setDialog("access")}>
-            <Smartphone size={14} strokeWidth={1.75} aria-hidden />
-            设备与配对
-          </button>
-        )}
-        <button
-          type="button"
-          className={styles.footerButton}
-          onClick={() => setDialog("appearance")}
-        >
-          <Palette size={14} strokeWidth={1.75} aria-hidden />
-          外观
+        <button type="button" className={styles.footerButton} onClick={onOpenSettings}>
+          <Settings size={14} strokeWidth={1.75} aria-hidden />
+          设置
         </button>
       </footer>
       <AddProjectDialog
@@ -251,12 +233,6 @@ export function Sidebar({
         onOpenChange={closeDialog}
         onAddProject={onAddProject}
       />
-      <Dialog open={dialog === "access"} onOpenChange={closeDialog} title="设备与配对">
-        <AccessPanel />
-      </Dialog>
-      <Dialog open={dialog === "appearance"} onOpenChange={closeDialog} title="外观">
-        <AppearancePanel />
-      </Dialog>
     </aside>
   );
 }

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { DevPanel } from "./DevPanel.tsx";
 import { newId, useAuthError, useConnectionStatus, useStore } from "./hooks.ts";
 import { connection, shell } from "./runtime.ts";
+import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { Titlebar } from "./Titlebar.tsx";
 import {
@@ -27,7 +28,18 @@ export function App() {
     if (panel !== null)
       withUserIntent(() => (panel.isCollapsed() ? panel.expand() : panel.collapse()));
   };
+  const [settingsOpen, setSettingsOpen] = useState(false);
   useEffect(() => shell.start(), []);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === ",") {
+        event.preventDefault();
+        setSettingsOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const selectThread = (threadId: string) =>
     navigate({ to: "/threads/$threadId", params: { threadId } });
@@ -81,6 +93,7 @@ export function App() {
                 void createThread(projectId, worktree).catch(console.error)
               }
               onAddProject={async (path) => void (await shell.addProject(path))}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
           </SplitPanel>
           <SplitHandle orientation="horizontal" />
@@ -93,6 +106,7 @@ export function App() {
       {status === "open" && (
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <DevPanel />
     </div>
   );

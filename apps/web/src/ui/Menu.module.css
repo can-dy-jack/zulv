@@ -1,11 +1,9 @@
 .content {
+  composes: surface from "./Popover.module.css";
   z-index: 60;
   min-width: 160px;
   padding: var(--space-1);
-  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: var(--bg-overlay);
-  box-shadow: var(--shadow-popover);
 }
 
 .item {
@@ -22,4 +20,8 @@
 
 .item[data-highlighted] {
   background: var(--bg-hover);
+}
+
+.item:focus-visible {
+  outline: none;
 }

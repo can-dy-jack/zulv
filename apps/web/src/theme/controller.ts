@@ -1,4 +1,5 @@
 import { createStore, type Store } from "@zulv/client-runtime/store";
+import { ACCENT_TOKENS, deriveAccentTokens, normalizeAccent } from "./accent.ts";
 import { deriveTheme, parseThemeInput, themeToCss } from "./derive.ts";
 import { BUILTIN_THEMES, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from "./themes.ts";
 import type { ColorScheme, ThemeDefinition, ThemeInput } from "./tokens.ts";
@@ -10,6 +11,8 @@ export interface ThemePreference {
   /** 浅色槽 / 深色槽各自选哪个主题;mode 决定当前用哪个槽。 */
   readonly light: string;
   readonly dark: string;
+  /** 自定义强调色(#rrggbb),两个槽共用;null 表示用主题自带的。 */
+  readonly accent: string | null;
 }
 
 export interface ThemeState {
@@ -35,6 +38,7 @@ const DEFAULT_PREFERENCE: ThemePreference = {
   mode: "system",
   light: DEFAULT_LIGHT_THEME,
   dark: DEFAULT_DARK_THEME,
+  accent: null,
 };
 
 function readJson(storage: ThemeEnv["storage"], key: string): unknown {
@@ -58,6 +62,8 @@ export interface ThemeController {
   readonly store: Store<ThemeState>;
   setMode(mode: ThemeMode): void;
   setTheme(scheme: ColorScheme, id: string): void;
+  /** 设置自定义强调色(#rrggbb);null 恢复主题自带的。非法值忽略。 */
+  setAccent(accent: string | null): void;
   /** 导入自定义主题(会校验);同 id 会覆盖。内置主题不能被覆盖。 */
   importTheme(value: unknown): ThemeDefinition;
   removeTheme(id: string): void;
@@ -99,6 +105,7 @@ export function createThemeController(env: ThemeEnv): ThemeController {
       mode: raw.mode === "light" || raw.mode === "dark" ? raw.mode : "system",
       light: pick(raw.light, "light", DEFAULT_PREFERENCE.light),
       dark: pick(raw.dark, "dark", DEFAULT_PREFERENCE.dark),
+      accent: normalizeAccent(raw.accent),
     };
   }
 
@@ -107,7 +114,17 @@ export function createThemeController(env: ThemeEnv): ThemeController {
     const scheme: ColorScheme =
       preference.mode === "system" ? (env.media.matches ? "dark" : "light") : preference.mode;
     const id = scheme === "dark" ? preference.dark : preference.light;
-    const resolved = themes.find((theme) => theme.id === id) ?? baseFor(scheme);
+    const theme = themes.find((item) => item.id === id) ?? baseFor(scheme);
+    const resolved =
+      preference.accent === null
+        ? theme
+        : {
+            ...theme,
+            tokens: {
+              ...theme.tokens,
+              ...deriveAccentTokens(preference.accent, theme.colorScheme),
+            },
+          };
     return { preference, themes, resolved };
   }
 
@@ -130,6 +147,10 @@ export function createThemeController(env: ThemeEnv): ThemeController {
     root.dataset.theme = state.resolved.id;
     root.style.removeProperty("background");
     root.style.removeProperty("color-scheme");
+    // 自定义强调色以内联自定义属性覆盖主题规则里的同名 token
+    for (const name of ACCENT_TOKENS)
+      if (state.preference.accent === null) root.style.removeProperty(`--${name}`);
+      else root.style.setProperty(`--${name}`, state.resolved.tokens[name]);
     writeJson(env.storage, BOOT_KEY, {
       scheme: state.resolved.colorScheme,
       bg: state.resolved.tokens["bg-app"],
@@ -156,6 +177,11 @@ export function createThemeController(env: ThemeEnv): ThemeController {
       const state = store.getState();
       if (!state.themes.some((theme) => theme.id === id && theme.colorScheme === scheme)) return;
       update({ ...state.preference, [scheme]: id });
+    },
+    setAccent: (accent) => {
+      const next = accent === null ? null : normalizeAccent(accent);
+      if (accent !== null && next === null) return;
+      update({ ...store.getState().preference, accent: next });
     },
     importTheme(value) {
       const input = parseThemeInput(value);
