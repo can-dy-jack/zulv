@@ -1,3 +1,4 @@
+import { SCRATCH_PROJECT_ID } from "@zulv/contracts";
 import { execFileSync } from "node:child_process";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -38,6 +39,7 @@ async function setup(
     dbPath: ":memory:",
     adapter: adapter ?? fakeAgentAdapter(),
     worktreeRoot: tempDir("ade-wt-root-"),
+    scratchRoot: join(tempDir("ade-scratch-"), "scratch"),
     terminals: { shell: "/bin/sh", shellArgs: [] },
   });
   token = loadOrCreateToken(core.db);
@@ -402,6 +404,42 @@ describe("ws rpc", () => {
     await expect(
       client.request("addProject", { path: "/definitely/missing" }),
     ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("opens the scratch project idempotently; its threads get their own folder on first run", async () => {
+    await setup();
+    const client = await connect();
+    const project = await client.request("openScratchProject");
+    expect(project).toMatchObject({ id: SCRATCH_PROJECT_ID, isGit: false });
+    expect(existsSync(project.rootPath)).toBe(true);
+    expect(await client.request("openScratchProject")).toEqual(project);
+    expect(await client.request("listProjects")).toEqual([project]);
+
+    const threadId = id("thread");
+    await dispatch(client, {
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId,
+      projectId: project.id,
+      title: "t",
+    });
+    const { cwd } = loadProjection(core.db, threadId)!.thread;
+    expect(cwd.startsWith(`${project.rootPath}/`)).toBe(true);
+    expect(existsSync(cwd)).toBe(false);
+    await dispatch(client, messageCommand(threadId, "hello"));
+    const done = await waitForProjection(core, threadId, ended);
+    expect(done.runs[0]?.status).toBe("completed");
+    expect(existsSync(cwd)).toBe(true);
+    await expect(
+      dispatch(client, {
+        type: "thread.create",
+        commandId: id("cmd"),
+        threadId: id("thread"),
+        projectId: project.id,
+        title: "t",
+        worktree: true,
+      }),
+    ).rejects.toMatchObject({ code: "rejected" });
   });
 
   it("answers invalid frames and rejected commands without dropping the connection", async () => {

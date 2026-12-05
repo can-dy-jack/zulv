@@ -103,6 +103,8 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("addProject"),
     params: Schema.Struct({ path: Schema.String }),
   }),
+  /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),
   Schema.Struct({ id: Id, method: Schema.Literal("dispatchCommand"), params: Command }),
   Schema.Struct({
     id: Id,
@@ -248,6 +250,7 @@ export interface RpcResults {
   readonly hello: ServerInfo;
   readonly listProjects: ReadonlyArray<Project>;
   readonly addProject: Project;
+  readonly openScratchProject: Project;
   readonly dispatchCommand: { readonly sequence: number };
   readonly subscribeShell: Record<string, never>;
   readonly subscribeThread: Record<string, never>;

@@ -15,6 +15,11 @@ export const Project = Schema.Struct({
 });
 export type Project = typeof Project.Type;
 
+/** 服务端托管的"无项目":线程各自在它根目录下的独立子目录里工作。不是 Git 仓库。 */
+export const SCRATCH_PROJECT_ID = "scratch";
+export const isScratchProject = (project: Pick<Project, "id">): boolean =>
+  project.id === SCRATCH_PROJECT_ID;
+
 /** 线程独占的 git worktree:cwd 指向它,线程之间对同一个仓库的改动互不干扰。 */
 export const ThreadWorktree = Schema.Struct({ path: Schema.String, branch: Schema.String });
 export type ThreadWorktree = typeof ThreadWorktree.Type;
@@ -81,6 +86,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.restarted",
   "run.threadMissing",
   "run.worktreeFailed",
+  "run.cwdFailed",
   "run.agentStartFailed",
   "session.resumed",
   "session.fresh",

@@ -3,3 +3,38 @@
   background: var(--bg-overlay);
   box-shadow: var(--shadow-popover);
 }
+
+.content {
+  composes: surface;
+  z-index: 60;
+  border-radius: var(--radius-lg);
+  transform-origin: var(--radix-popover-content-transform-origin);
+}
+
+.content[data-state="open"] {
+  animation: popover-in var(--duration-fast) var(--ease);
+}
+
+.content[data-state="closed"] {
+  animation: popover-out var(--duration-fast) var(--ease) forwards;
+}
+
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes popover-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content[data-state] {
+    animation: none;
+  }
+}

@@ -19,13 +19,19 @@ import { serveMcp } from "./mcp.ts";
 import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
 import type { Core } from "./core.ts";
 import { RpcError } from "./errors.ts";
-import { messageText, ref } from "./messages.ts";
+import { ref } from "./messages.ts";
 import { isAllowedOrigin } from "./origin.ts";
 import { getThread, listActiveRuns } from "./projection.ts";
-import { addProject, getProject, listProjects } from "./projects.ts";
+import {
+  addProject,
+  ensureScratchProject,
+  ensureThreadCwd,
+  getProject,
+  listProjects,
+} from "./projects.ts";
 import { CommandRejected } from "./sink.ts";
 import { createSubscriptions } from "./subscriptions.ts";
-import { ensureWorktree, worktreeInfo } from "./worktree.ts";
+import { worktreeInfo } from "./worktree.ts";
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
 const encodeFrame = Schema.encodeSync(ServerFrameFromJson);
@@ -72,6 +78,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getTurnDiff: "read",
   getWorktreeStatus: "read",
   dispatchCommand: "write",
+  // 目录由服务端决定,不能借它指定任意路径,所以 write 就够(addProject 需要 admin)
+  openScratchProject: "write",
   openTerminal: "terminal",
   terminalInput: "terminal",
   terminalResize: "terminal",
@@ -309,6 +317,11 @@ export async function startWsServer(options: WsServerOptions) {
           }
           return reply<"addProject">(frame.id, project);
         }
+        case "openScratchProject":
+          return reply<"openScratchProject">(
+            frame.id,
+            ensureScratchProject(core.db, core.scratchRoot),
+          );
         case "dispatchCommand":
           return reply<"dispatchCommand">(frame.id, core.sink.dispatch(frame.params));
         case "subscribeShell": {
@@ -345,12 +358,8 @@ export async function startWsServer(options: WsServerOptions) {
           const thread = getThread(core.db, frame.params.threadId);
           if (thread === null) throw new RpcError("not_found", "Unknown thread.");
           try {
-            // worktree 是惰性创建的:终端的 cwd 必须已经存在
-            if (thread.worktree !== undefined) {
-              const project = getProject(core.db, thread.projectId);
-              if (project === null) throw new Error(messageText(ref("project.missing")));
-              await ensureWorktree(project.rootPath, thread.worktree);
-            }
+            // cwd 是惰性创建的(worktree、scratch 子目录):终端的 cwd 必须已经存在
+            await ensureThreadCwd(core.db, thread);
             return reply<"openTerminal">(
               frame.id,
               core.terminals.open({

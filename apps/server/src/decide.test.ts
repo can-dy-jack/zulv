@@ -1,5 +1,6 @@
 import type { Run, ThreadProjection } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
+import { SCRATCH_PROJECT_ID } from "@zulv/contracts";
 import { decide } from "./decide.ts";
 
 const worktreeRoot = "/wt";
@@ -75,6 +76,25 @@ describe("decide", () => {
     );
     expect(decision.ok && decision.events[0]).toMatchObject({ payload: { cwd: "/work" } });
     expect(decision.ok && "worktree" in (decision.events[0]!.payload as object)).toBe(false);
+  });
+
+  it("gives each scratch thread its own folder under the scratch root, derived from the command", () => {
+    const scratch = { id: SCRATCH_PROJECT_ID, name: "No project", rootPath: "/s", isGit: false };
+    const create = {
+      type: "thread.create",
+      commandId: "c",
+      threadId: "abcdef0123456789",
+      projectId: SCRATCH_PROJECT_ID,
+      title: "x",
+    } as const;
+    const decision = decide(null, create, { now, project: scratch, worktreeRoot });
+    expect(decision.ok && decision.events[0]).toMatchObject({
+      payload: { projectId: SCRATCH_PROJECT_ID, cwd: "/s/2026-01-01-abcdef01" },
+    });
+    expect(decide(null, create, { now, project: scratch, worktreeRoot })).toEqual(decision);
+    expect(
+      decide(null, { ...create, worktree: true }, { now, project: scratch, worktreeRoot }),
+    ).toMatchObject({ ok: false });
   });
 
   it("rejects a worktree for a project that is not a Git repository", () => {

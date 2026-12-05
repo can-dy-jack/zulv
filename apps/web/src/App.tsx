@@ -1,3 +1,4 @@
+import { isScratchProject } from "@zulv/contracts";
 import { SUPPORTED_LOCALES } from "@zulv/shared/i18n";
 import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -6,9 +7,11 @@ import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./comman
 import { DevPanel } from "./DevPanel.tsx";
 import { useHistoryNav } from "./historyNav.ts";
 import { newId, useAuthError, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
+import { NewThreadDialog } from "./NewThreadDialog.tsx";
 import { connection, shell } from "./runtime.ts";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
+import { projectLabel, resolveScope, useProjectScope } from "./sidebarThreads.ts";
 import { localeController, useTranslation } from "./i18n/index.ts";
 import { themeController } from "./theme/index.ts";
 import { Titlebar } from "./Titlebar.tsx";
@@ -41,6 +44,8 @@ export function App() {
   };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [newThreadOpen, setNewThreadOpen] = useState(false);
+  const [scopeProjectId, setScopeProjectId] = useProjectScope();
   const scopes = useScopes();
   const nav = useHistoryNav();
   useEffect(() => shell.start(), []);
@@ -48,6 +53,8 @@ export function App() {
     navigate({ to: "/threads/$threadId", params: { threadId } });
 
   async function createThread(projectId: string, worktree: boolean) {
+    // "无项目"由服务端托管,第一次用之前要先让它存在
+    if (isScratchProject({ id: projectId })) await shell.openScratchProject();
     const threadId = newId();
     await connection.request("dispatchCommand", {
       type: "thread.create",
@@ -61,13 +68,18 @@ export function App() {
   }
 
   const { projects, threads } = state.shell;
+  const scope = resolveScope(scopeProjectId, projects);
+  const noProject = t("sidebar.noProject");
+  const selectedProjectId =
+    threads.find((item) => item.thread.id === selectedThreadId)?.thread.projectId ?? null;
   const currentProject = projects.find(
-    (project) =>
-      project.id ===
-      (threads.find((item) => item.thread.id === selectedThreadId)?.thread.projectId ??
-        projects[0]?.id),
+    (project) => project.id === (selectedProjectId ?? scope?.id ?? projects[0]?.id),
   );
-  const canCreate = scopes.has("write") && currentProject !== undefined;
+  const canWrite = scopes.has("write");
+  const labelOf = (projectId: string) => {
+    const project = projects.find((candidate) => candidate.id === projectId);
+    return project === undefined ? "" : projectLabel(project, noProject);
+  };
   const togglePalette = () => {
     if (paletteOpen) setPaletteOpen(false);
     else if (document.querySelector('[role="dialog"]') === null) setPaletteOpen(true);
@@ -101,22 +113,21 @@ export function App() {
     },
     {
       id: "new-thread",
-      title:
-        currentProject === undefined
-          ? t("app.newThread")
-          : t("commands.newThreadIn", { project: currentProject.name }),
+      title: t("shortcuts.new-thread"),
       group: threadGroup,
-      enabled: canCreate,
-      run: () => void createThread(currentProject!.id, false).catch(console.error),
+      enabled: canWrite,
+      run: () => setNewThreadOpen(true),
     },
     {
       id: "new-worktree-thread",
       title:
         currentProject === undefined
           ? t("app.newWorktreeThread")
-          : t("commands.newWorktreeThreadIn", { project: currentProject.name }),
+          : t("commands.newWorktreeThreadIn", {
+              project: projectLabel(currentProject, noProject),
+            }),
       group: threadGroup,
-      enabled: canCreate && currentProject?.isGit === true,
+      enabled: canWrite && currentProject?.isGit === true,
       keywords: ["git", "branch", "分支"],
       run: () => void createThread(currentProject!.id, true).catch(console.error),
     },
@@ -137,7 +148,7 @@ export function App() {
       .filter(({ thread }) => thread.id !== selectedThreadId)
       .map(({ thread }) => ({
         id: `thread:${thread.id}`,
-        title: `${projects.find((project) => project.id === thread.projectId)?.name ?? ""} / ${thread.title}`,
+        title: `${labelOf(thread.projectId)} / ${thread.title}`,
         group: t("groups.switchThread"),
         run: () => void selectThread(thread.id),
       })),
@@ -192,10 +203,10 @@ export function App() {
               state={state}
               selectedThreadId={selectedThreadId}
               collapsed={sidebarCollapsed}
+              scope={scope}
+              onScopeChange={setScopeProjectId}
               onSelect={(threadId) => void selectThread(threadId)}
-              onCreateThread={(projectId, worktree) =>
-                void createThread(projectId, worktree).catch(console.error)
-              }
+              onNewThread={() => setNewThreadOpen(true)}
               onAddProject={async (path) => void (await shell.addProject(path))}
               onOpenSettings={() => setSettingsOpen(true)}
               onOpenPalette={() => setPaletteOpen(true)}
@@ -213,6 +224,15 @@ export function App() {
       )}
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
+      <NewThreadDialog
+        open={newThreadOpen}
+        onOpenChange={setNewThreadOpen}
+        projects={projects}
+        preferredProjectId={scope?.id ?? selectedProjectId}
+        onCreate={(projectId, worktree) =>
+          void createThread(projectId, worktree).catch(console.error)
+        }
+      />
       <DevPanel />
     </div>
   );

@@ -1,15 +1,15 @@
 import type { ThreadWorktree } from "@zulv/contracts";
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
-import { messageText, ref } from "./messages.ts";
+import { ref } from "./messages.ts";
 import type { OutboxRow } from "./outbox.ts";
 import type { Ingestor } from "./provider/ingestor.ts";
 import type { Sessions } from "./provider/sessions.ts";
 import { getRun, getRuntimeRequest, getThread, getTurnItem } from "./projection.ts";
-import { getProject } from "./projects.ts";
+import { ensureThreadCwd, getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
 import type { Terminals } from "./terminals.ts";
-import { ensureWorktree, removeWorktree } from "./worktree.ts";
+import { removeWorktree } from "./worktree.ts";
 import { deleteThreadCheckpointRefs } from "./checkpoint.ts";
 import type { Executors } from "./worker.ts";
 
@@ -53,20 +53,18 @@ export function createExecutors({
         return;
       }
 
-      if (thread.worktree !== undefined) {
-        const project = getProject(db, thread.projectId);
-        try {
-          if (project === null) throw new Error(messageText(ref("project.missing")));
-          await ensureWorktree(project.rootPath, thread.worktree);
-        } catch (error) {
-          ingestor.finishRun(
-            thread.id,
-            runId,
-            "failed",
-            ref("run.worktreeFailed", { detail: message(error) }),
-          );
-          return;
-        }
+      try {
+        await ensureThreadCwd(db, thread);
+      } catch (error) {
+        ingestor.finishRun(
+          thread.id,
+          runId,
+          "failed",
+          ref(thread.worktree === undefined ? "run.cwdFailed" : "run.worktreeFailed", {
+            detail: message(error),
+          }),
+        );
+        return;
       }
 
       let ensured;

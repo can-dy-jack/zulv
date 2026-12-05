@@ -27,6 +27,8 @@ export function applyShellItem(state: ShellState, item: ShellStreamItem): ShellS
 export interface ShellStore {
   readonly store: Store<ShellState>;
   addProject(path: string): Promise<Project>;
+  /** 确保"无项目"(scratch 项目)存在,并把它放进项目列表。 */
+  openScratchProject(): Promise<Project>;
   /** 开始订阅;返回停止函数。 */
   start(): () => void;
 }
@@ -55,19 +57,18 @@ export function createShellStore(connection: Connection): ShellStore {
     },
   };
 
+  const remember = (project: Project) => {
+    store.setState((state) => ({
+      ...state,
+      shell: { ...state.shell, projects: upsert(state.shell.projects, project, (p) => p.id) },
+    }));
+    return project;
+  };
+
   return {
     store,
-    async addProject(path) {
-      const project = await connection.request("addProject", { path });
-      store.setState((state) => ({
-        ...state,
-        shell: {
-          ...state.shell,
-          projects: upsert(state.shell.projects, project, (p) => p.id),
-        },
-      }));
-      return project;
-    },
+    addProject: async (path) => remember(await connection.request("addProject", { path })),
+    openScratchProject: async () => remember(await connection.request("openScratchProject")),
     start: () => connection.subscribe(spec),
   };
 }

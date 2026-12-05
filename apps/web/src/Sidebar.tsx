@@ -1,34 +1,16 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
-import { ChevronRight, Folder, FolderPlus, GitBranch, Plus, Search, Settings } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import type { Project } from "@zulv/contracts";
+import { GitBranch, Search, Settings, SquarePen, X } from "lucide-react";
+import { useState, type FormEvent, type KeyboardEvent } from "react";
 import { useScopes } from "./hooks.ts";
 import { errorText } from "./i18n/messages.ts";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./Sidebar.module.css";
 import { useCommands } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, SHORTCUTS } from "./commands/shortcuts.ts";
+import { ProjectScopePicker } from "./ProjectScopePicker.tsx";
+import { filterSidebarThreads, projectLabel } from "./sidebarThreads.ts";
 import { Dialog } from "./ui/Dialog.tsx";
-import { Menu } from "./ui/Menu.tsx";
-
-const COLLAPSED_KEY = "zulv.collapsed-projects";
-
-function useCollapsedProjects(): [ReadonlySet<string>, (projectId: string) => void] {
-  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => {
-    try {
-      return new Set(JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? "[]") as string[]);
-    } catch {
-      return new Set();
-    }
-  });
-  const toggle = (projectId: string) =>
-    setCollapsed((current) => {
-      const next = new Set(current);
-      if (!next.delete(projectId)) next.add(projectId);
-      localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...next]));
-      return next;
-    });
-  return [collapsed, toggle];
-}
 
 function AddProjectDialog({
   open,
@@ -83,8 +65,11 @@ interface SidebarProps {
   readonly state: ShellState;
   readonly selectedThreadId: string | null;
   readonly collapsed: boolean;
+  /** 当前筛选的项目;null = 全部项目。 */
+  readonly scope: Project | null;
+  readonly onScopeChange: (projectId: string | null) => void;
   readonly onSelect: (threadId: string) => void;
-  readonly onCreateThread: (projectId: string, worktree: boolean) => void;
+  readonly onNewThread: () => void;
   readonly onAddProject: (path: string) => Promise<void>;
   readonly onOpenSettings: () => void;
   readonly onOpenPalette: () => void;
@@ -94,139 +79,148 @@ export function Sidebar({
   state,
   selectedThreadId,
   collapsed,
+  scope,
+  onScopeChange,
   onSelect,
-  onCreateThread,
+  onNewThread,
   onAddProject,
   onOpenSettings,
   onOpenPalette,
 }: SidebarProps) {
   const { t } = useTranslation();
   const scopes = useScopes();
-  const [collapsedProjects, toggleProject] = useCollapsedProjects();
   const [dialog, setDialog] = useState<"add-project" | null>(null);
+  const [query, setQuery] = useState("");
   const { projects, threads } = state.shell;
-  const canWrite = scopes.has("write");
+  const canAdmin = scopes.has("admin");
   useCommands([
     {
       id: "add-project",
       title: t("commands.addProject"),
       group: t("groups.project"),
-      enabled: scopes.has("admin"),
+      enabled: canAdmin,
       run: () => setDialog("add-project"),
     },
   ]);
   const closeDialog = (open: boolean) => !open && setDialog(null);
+  const openAddProject = () => setDialog("add-project");
+
+  const noProject = t("sidebar.noProject");
+  const labels = new Map(projects.map((project) => [project.id, projectLabel(project, noProject)]));
+  const labelOf = (projectId: string) => labels.get(projectId) ?? "";
+  const searching = query.trim() !== "";
+  const visible = filterSidebarThreads(threads, { query, scope, labelOf });
+
+  const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Escape" && query !== "") {
+      event.preventDefault();
+      setQuery("");
+    } else if (event.key === "Enter" && searching && visible[0] !== undefined) {
+      event.preventDefault();
+      onSelect(visible[0].thread.id);
+    }
+  };
+
+  const empty = (() => {
+    if (visible.length > 0) return null;
+    if (searching) return <div className={styles.empty}>{t("sidebar.noMatchingThreads")}</div>;
+    if (scope !== null)
+      return (
+        <div className={styles.empty}>
+          {t("sidebar.noThreadsInProject", { project: projectLabel(scope, noProject) })}
+          <button type="button" className={styles.emptyAction} onClick={() => onScopeChange(null)}>
+            {t("sidebar.showAllProjects")}
+          </button>
+        </div>
+      );
+    if (projects.length === 0)
+      return (
+        <div className={styles.empty}>
+          {t("sidebar.noProjects")}
+          {canAdmin && (
+            <button type="button" className={styles.emptyAction} onClick={openAddProject}>
+              {t("sidebar.addProject")}
+            </button>
+          )}
+        </div>
+      );
+    return <div className={styles.empty}>{t("sidebar.noThreads")}</div>;
+  })();
 
   return (
     <aside className={styles.root} inert={collapsed}>
       <div className={styles.toolbar} />
-      <div className={styles.sectionHeader}>
-        <span>{t("sidebar.projects")}</span>
-        {scopes.has("admin") && (
+      <div className={styles.header}>
+        <label className={styles.search}>
+          <Search size={14} strokeWidth={1.75} className={styles.searchIcon} aria-hidden />
+          <input
+            className={styles.searchInput}
+            type="text"
+            value={query}
+            placeholder={t("sidebar.searchPlaceholder")}
+            aria-label={t("sidebar.searchPlaceholder")}
+            spellCheck={false}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={onSearchKeyDown}
+          />
+          {query !== "" && (
+            <button
+              type="button"
+              className={styles.clearSearch}
+              aria-label={t("sidebar.clearSearch")}
+              title={t("sidebar.clearSearch")}
+              onClick={() => setQuery("")}
+            >
+              <X size={12} strokeWidth={2} aria-hidden />
+            </button>
+          )}
+        </label>
+        <ProjectScopePicker
+          projects={projects}
+          scope={scope}
+          onScopeChange={onScopeChange}
+          onAddProject={canAdmin ? openAddProject : undefined}
+        />
+        {scopes.has("write") && (
           <button
             type="button"
             className={styles.iconButton}
-            aria-label={t("sidebar.addProject")}
-            title={t("sidebar.addProject")}
-            onClick={() => setDialog("add-project")}
+            aria-label={t("sidebar.newThread")}
+            title={`${t("sidebar.newThread")} (${formatShortcut(SHORTCUTS["new-thread"].keys, isMacPlatform())})`}
+            onClick={onNewThread}
           >
-            <FolderPlus size={15} strokeWidth={1.75} aria-hidden />
+            <SquarePen size={15} strokeWidth={1.75} aria-hidden />
           </button>
         )}
       </div>
       <div className={styles.list}>
-        {projects.map((project) => {
-          const open = !collapsedProjects.has(project.id);
-          const projectThreads = threads.filter((item) => item.thread.projectId === project.id);
-          return (
-            <section key={project.id} className={styles.project}>
-              <div className={styles.projectHeader}>
-                <button
-                  type="button"
-                  className={styles.projectToggle}
-                  aria-expanded={open}
-                  title={project.rootPath}
-                  onClick={() => toggleProject(project.id)}
-                >
-                  <ChevronRight
-                    size={14}
-                    strokeWidth={1.75}
-                    className={styles.chevron}
-                    data-open={open}
-                    aria-hidden
-                  />
-                  <Folder size={14} strokeWidth={1.75} aria-hidden />
-                  <span className={styles.projectName}>{project.name}</span>
-                </button>
-                {canWrite &&
-                  (project.isGit ? (
-                    <Menu
-                      trigger={
-                        <button
-                          type="button"
-                          className={`${styles.iconButton} ${styles.projectAction}`}
-                          aria-label={t("sidebar.newThread")}
-                          title={t("sidebar.newThread")}
-                        >
-                          <Plus size={15} strokeWidth={1.75} aria-hidden />
-                        </button>
-                      }
-                      items={[
-                        {
-                          label: t("sidebar.newThreadItem"),
-                          hint: t("sidebar.newThreadHint"),
-                          onSelect: () => onCreateThread(project.id, false),
-                        },
-                        {
-                          label: t("sidebar.newWorktreeItem"),
-                          hint: t("sidebar.newWorktreeHint"),
-                          icon: <GitBranch size={14} strokeWidth={1.75} aria-hidden />,
-                          onSelect: () => onCreateThread(project.id, true),
-                        },
-                      ]}
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      className={`${styles.iconButton} ${styles.projectAction}`}
-                      aria-label={t("sidebar.newThread")}
-                      title={t("sidebar.newThread")}
-                      onClick={() => onCreateThread(project.id, false)}
-                    >
-                      <Plus size={15} strokeWidth={1.75} aria-hidden />
-                    </button>
-                  ))}
-              </div>
-              {open &&
-                projectThreads.map(({ thread, latestRun }) => (
-                  <button
-                    key={thread.id}
-                    type="button"
-                    className={styles.thread}
-                    data-active={thread.id === selectedThreadId}
-                    onClick={() => onSelect(thread.id)}
-                  >
-                    <span
-                      className={styles.dot}
-                      data-status={latestRun?.status ?? "none"}
-                      title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
-                    />
-                    <span className={styles.threadTitle}>{thread.title}</span>
-                    {thread.worktree !== undefined && (
-                      <span className={styles.branch} title={thread.worktree.path}>
-                        <GitBranch size={11} strokeWidth={1.75} aria-hidden />
-                        {thread.worktree.branch}
-                      </span>
-                    )}
-                  </button>
-                ))}
-              {open && projectThreads.length === 0 && (
-                <div className={styles.emptyThreads}>{t("sidebar.noThreads")}</div>
-              )}
-            </section>
-          );
-        })}
-        {projects.length === 0 && <div className="empty">{t("sidebar.noProjects")}</div>}
+        {visible.map(({ thread, latestRun }) => (
+          <button
+            key={thread.id}
+            type="button"
+            className={styles.thread}
+            data-active={thread.id === selectedThreadId}
+            onClick={() => onSelect(thread.id)}
+          >
+            <span
+              className={styles.dot}
+              data-status={latestRun?.status ?? "none"}
+              title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
+            />
+            <span className={styles.threadTitle}>{thread.title}</span>
+            {thread.worktree !== undefined && (
+              <span className={styles.branch} title={thread.worktree.path}>
+                <GitBranch size={11} strokeWidth={1.75} aria-hidden />
+                {thread.worktree.branch}
+              </span>
+            )}
+            {scope === null && (
+              <span className={styles.projectTag}>{labelOf(thread.projectId)}</span>
+            )}
+          </button>
+        ))}
+        {empty}
       </div>
       <footer className={styles.footer}>
         <button type="button" className={styles.footerButton} onClick={onOpenSettings}>

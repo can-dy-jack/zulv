@@ -2,6 +2,7 @@ import { join } from "node:path";
 import {
   MAX_QUEUED_RUNS,
   isActiveRunStatus,
+  isScratchProject,
   type Command,
   type DomainEvent,
   type EffectRequest,
@@ -33,6 +34,11 @@ export function worktreeFor(root: string, project: Project, threadId: string) {
     path: join(root, project.id.slice(0, 8), threadId),
     branch: `zulv/${threadId.slice(0, 8)}`,
   };
+}
+
+/** "无项目"线程各有一个子目录:按创建日期和 threadId 命名,只由命令决定,重复创建也幂等。 */
+export function scratchFolderFor(project: Project, threadId: string, now: string): string {
+  return join(project.rootPath, `${now.slice(0, 10)}-${threadId.slice(0, 8)}`);
 }
 
 const reject = (error: string): Decision => ({ ok: false, error });
@@ -107,7 +113,11 @@ export function decide(
         id: command.threadId,
         projectId: ctx.project.id,
         title: command.title,
-        cwd: worktree?.path ?? ctx.project.rootPath,
+        cwd:
+          worktree?.path ??
+          (isScratchProject(ctx.project)
+            ? scratchFolderFor(ctx.project, command.threadId, ctx.now)
+            : ctx.project.rootPath),
         createdAt: ctx.now,
         updatedAt: ctx.now,
         ...(worktree === null ? {} : { worktree }),

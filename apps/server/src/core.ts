@@ -26,6 +26,8 @@ export interface CoreOptions {
   readonly diffLimitBytes?: number;
   /** 线程 worktree 的存放根目录。 */
   readonly worktreeRoot?: string;
+  /** "无项目"线程的工作目录根(scratch 项目的根目录)。 */
+  readonly scratchRoot?: string;
   readonly terminals?: TerminalsOptions;
   /** 事件表保留的序号窗口;更早的事件被裁剪(投影才是事实来源)。 */
   readonly keepEvents?: number;
@@ -39,6 +41,7 @@ export function startCore(options: CoreOptions) {
   const db = openDatabase(options.dbPath);
   const bus = createBus();
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
+  const scratchRoot = options.scratchRoot ?? join(tmpdir(), "zulv-scratch");
   const sink = createSink(db, bus, { worktreeRoot });
   const terminals = createTerminals(options.terminals);
   const ingestor = createIngestor({
@@ -114,6 +117,7 @@ export function startCore(options: CoreOptions) {
     db,
     bus,
     sink,
+    scratchRoot,
     capabilities: options.adapter.capabilities,
     probeProvider,
     mcp,

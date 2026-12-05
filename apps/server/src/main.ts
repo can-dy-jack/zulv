@@ -49,6 +49,7 @@ console.log(`provider: ${provider.description}`);
 const core = startCore({
   dbPath: join(home, "zulv.sqlite"),
   worktreeRoot: join(home, "worktrees"),
+  scratchRoot: join(home, "scratch"),
   adapter: provider.adapter,
 });
 const token = loadOrCreateToken(core.db);

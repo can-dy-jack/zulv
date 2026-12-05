@@ -13,115 +13,118 @@
   flex-shrink: 0;
 }
 
-.sectionHeader {
+/* 顶部一行:线程搜索框 + 项目筛选 + 新建线程 */
+.header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
-  justify-content: space-between;
+  gap: 2px;
+  padding: 0 var(--space-2) var(--space-2);
+}
+
+/* 默认和侧栏同色,悬停时变成内容区的底色,聚焦时用强调色描边 */
+.search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   height: 28px;
-  padding: 0 var(--space-3) 0 var(--space-4);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   color: var(--text-3);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  cursor: text;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
+}
+
+.search:hover {
+  background: var(--bg-panel);
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+  background: var(--bg-panel);
+}
+
+.searchIcon {
+  flex-shrink: 0;
+}
+
+.searchInput,
+.searchInput:focus-visible {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+.clearSearch {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-3);
+}
+
+.clearSearch:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-1);
 }
 
 .iconButton {
   display: grid;
+  flex-shrink: 0;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: none;
   background: transparent;
   color: var(--text-2);
 }
 
-.iconButton:hover:not(:disabled) {
+.iconButton:hover:not(:disabled),
+.iconButton[data-state="open"] {
   background: var(--bg-hover);
   border-color: transparent;
   color: var(--text-1);
+}
+
+/* 正在按项目筛选 */
+.iconButton[data-active="true"] {
+  color: var(--accent);
 }
 
 .list {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: 1px;
   min-height: 0;
   padding: 0 var(--space-2) var(--space-2);
   overflow-y: auto;
-}
-
-.project {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.projectHeader {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  border-radius: var(--radius-md);
-}
-
-.projectHeader:hover {
-  background: var(--bg-hover);
-}
-
-.projectToggle {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding: 4px var(--space-2);
-  border: none;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  text-align: left;
-}
-
-.projectToggle:hover:not(:disabled) {
-  background: transparent;
-  color: var(--text-1);
-}
-
-.projectName {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.chevron {
-  flex-shrink: 0;
-  transition: transform var(--duration-fast) var(--ease);
-}
-
-.chevron[data-open="true"] {
-  transform: rotate(90deg);
-}
-
-/* 项目行上的操作平时隐藏,悬停、键盘聚焦或菜单打开时出现 */
-.projectAction {
-  margin-right: 2px;
-  opacity: 0;
-}
-
-.projectHeader:hover .projectAction,
-.projectHeader:focus-within .projectAction,
-.projectAction[data-state="open"] {
-  opacity: 1;
 }
 
 .thread {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 5px var(--space-2) 5px 26px;
+  padding: 5px var(--space-2);
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
@@ -137,9 +140,10 @@
   background: var(--bg-active);
 }
 
+/* 窄侧栏里分支和项目名先缩,标题至少留四成宽 */
 .threadTitle {
   flex: 1;
-  min-width: 0;
+  min-width: 40%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -150,7 +154,7 @@
   flex-shrink: 1;
   align-items: center;
   gap: 3px;
-  max-width: 45%;
+  max-width: 35%;
   padding: 0 5px;
   overflow: hidden;
   border-radius: var(--radius-sm);
@@ -162,10 +166,39 @@
   white-space: nowrap;
 }
 
-.emptyThreads {
-  padding: 4px var(--space-2) 4px 26px;
-  color: var(--text-disabled);
+.projectTag {
+  flex-shrink: 2;
+  max-width: 30%;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-5) var(--space-2);
+  color: var(--text-3);
   font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.emptyAction {
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.emptyAction:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
 }
 
 .dot {
