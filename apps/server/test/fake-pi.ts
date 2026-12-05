@@ -1,0 +1,176 @@
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { StringDecoder } from "node:string_decoder";
+
+// 不花钱的 `pi --mode rpc`:LF 分隔的 JSONL,命令带 id,事件形状取自真实 pi 的录制。
+// 按提示词里的关键字触发场景:
+//   think    先流式输出思考再输出正文
+//   tool     运行一次写文件的工具(成功);toolfail 同上但工具报错
+//   error    模型报错(stopReason: error)
+//   ui       先发一个扩展 UI 的 confirm 请求,等到回答再继续
+//   hang     回合不结束,也不响应 abort
+//   crash    流式到一半 process.exit(1)
+//   long     连续输出几千块
+
+type Rec = Record<string, any>;
+const send = (record: Rec) => process.stdout.write(`${JSON.stringify(record)}\n`);
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const respond = (id: string, command: string, extra: Rec = {}) =>
+  send({ id, type: "response", command, success: true, ...extra });
+
+let busy = false;
+let aborted = false;
+let hangs = false;
+const uiAnswers = new Map<string, (answer: Rec) => void>();
+
+const update = (assistantMessageEvent: Rec) =>
+  send({ type: "message_update", assistantMessageEvent });
+
+async function runPrompt(message: string) {
+  const lower = message.toLowerCase();
+  hangs = lower.includes("hang");
+  send({ type: "agent_start" });
+  send({ type: "turn_start" });
+  send({
+    type: "message_start",
+    message: { role: "user", content: [{ type: "text", text: message }] },
+  });
+  send({
+    type: "message_end",
+    message: { role: "user", content: [{ type: "text", text: message }] },
+  });
+  send({ type: "message_start", message: { role: "assistant", content: [] } });
+
+  let stopReason = "stop";
+  let errorMessage: string | undefined;
+  let index = 0;
+
+  if (lower.includes("think")) {
+    update({ type: "thinking_start", contentIndex: index });
+    for (const part of ["hmm ", "let me ", "see "]) {
+      update({ type: "thinking_delta", contentIndex: index, delta: part });
+      await sleep(5);
+    }
+    update({ type: "thinking_end", contentIndex: index, content: "hmm let me see " });
+    index += 1;
+  }
+
+  if (lower.includes("ui")) {
+    const answer = await new Promise<Rec>((resolve) => {
+      uiAnswers.set("ui1", resolve);
+      send({
+        type: "extension_ui_request",
+        id: "ui1",
+        method: "confirm",
+        title: "Allow?",
+        message: "x",
+      });
+    });
+    update({ type: "text_start", contentIndex: index });
+    const text = answer["cancelled"] === true ? "ui-cancelled" : "ui-answered";
+    update({ type: "text_delta", contentIndex: index, delta: text });
+    update({ type: "text_end", contentIndex: index, content: text });
+    index += 1;
+  } else if (lower.includes("long")) {
+    update({ type: "text_start", contentIndex: index });
+    for (let i = 0; i < 3000; i += 1) {
+      update({ type: "text_delta", contentIndex: index, delta: "x" });
+      if (i % 200 === 0) await sleep(1);
+    }
+    update({ type: "text_end", contentIndex: index });
+    index += 1;
+  } else {
+    update({ type: "text_start", contentIndex: index });
+    for (const [n, word] of `echo: ${message}`.split(" ").entries()) {
+      if (aborted && !hangs) break;
+      update({ type: "text_delta", contentIndex: index, delta: `${word} ` });
+      if (lower.includes("crash") && n === 1) process.exit(1);
+      await sleep(20);
+    }
+    update({ type: "text_end", contentIndex: index });
+    index += 1;
+  }
+
+  if (hangs) return new Promise<void>(() => {});
+
+  if (!aborted && (lower.includes("tool") || lower.includes("toolfail"))) {
+    const toolCallId = "call_1";
+    const args = { path: join(process.cwd(), "pi-created.txt"), content: "hi\n" };
+    update({ type: "toolcall_start", contentIndex: index, id: toolCallId, toolName: "write" });
+    update({
+      type: "toolcall_end",
+      contentIndex: index,
+      toolCall: { id: toolCallId, name: "write", arguments: args },
+    });
+    send({ type: "tool_execution_start", toolCallId, toolName: "write", args });
+    const failed = lower.includes("toolfail");
+    if (!failed) writeFileSync(args.path, args.content);
+    send({
+      type: "tool_execution_end",
+      toolCallId,
+      toolName: "write",
+      result: { content: [{ type: "text", text: failed ? "boom" : "ok" }] },
+      isError: failed,
+    });
+  }
+
+  if (aborted) {
+    stopReason = "aborted";
+    errorMessage = "This operation was aborted";
+  } else if (lower.includes("error")) {
+    stopReason = "error";
+    errorMessage = "model exploded";
+  }
+  const final = {
+    role: "assistant",
+    content: [],
+    stopReason,
+    ...(errorMessage === undefined ? {} : { errorMessage }),
+  };
+  send({ type: "message_end", message: final });
+  send({ type: "turn_end", message: final });
+  send({ type: "agent_end", messages: [final] });
+  send({ type: "agent_settled", aborted });
+  busy = false;
+}
+
+const decoder = new StringDecoder("utf8");
+let buffer = "";
+process.stdin.on("data", (chunk: Buffer) => {
+  buffer += decoder.write(chunk);
+  for (let newline = buffer.indexOf("\n"); newline >= 0; newline = buffer.indexOf("\n")) {
+    const line = buffer.slice(0, newline).replace(/\r$/, "");
+    buffer = buffer.slice(newline + 1);
+    if (line.trim() !== "") handle(JSON.parse(line) as Rec);
+  }
+});
+
+function handle(command: Rec) {
+  const id = String(command["id"]);
+  switch (command["type"]) {
+    case "get_state":
+      return respond(id, "get_state", { data: { model: { id: "fake", provider: "fake" } } });
+    case "prompt":
+      if (busy)
+        return send({
+          id,
+          type: "response",
+          command: "prompt",
+          success: false,
+          error: "agent is busy",
+        });
+      busy = true;
+      aborted = false;
+      respond(id, "prompt", { data: { disposition: "started" } });
+      void runPrompt(String(command["message"]));
+      return;
+    case "abort":
+      if (!hangs) aborted = true;
+      return respond(id, "abort");
+    case "extension_ui_response": {
+      uiAnswers.get(id)?.(command);
+      uiAnswers.delete(id);
+      return;
+    }
+  }
+}

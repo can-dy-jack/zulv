@@ -2,6 +2,7 @@ import {
   ClientFrameFromJson,
   ServerFrameFromJson,
   type RpcErrorCode,
+  type ProviderCapabilities,
   type RpcMethod,
   type RpcResults,
   type ServerFrame,
@@ -77,6 +78,7 @@ export function createConnection(options: ConnectionOptions) {
 
   let status: ConnectionStatus = "closed";
   let authError: string | null = null;
+  let capabilities: ProviderCapabilities | null = null;
   let socket: SocketLike | null = null;
   let attempt = 0;
   let nextId = 1;
@@ -189,9 +191,10 @@ export function createConnection(options: ConnectionOptions) {
     current.addEventListener("open", () => {
       if (socket !== current) return;
       rawRequest("hello", { token: options.token() }).then(
-        () => {
+        (info) => {
           if (socket !== current) return;
           authError = null;
+          capabilities = (info as RpcResults["hello"]).capabilities;
           setStatus("open");
           stableTimer = setTimeout(() => (attempt = 0), stableMs);
           for (const spec of specs) startSubscription(spec);
@@ -227,6 +230,9 @@ export function createConnection(options: ConnectionOptions) {
     },
 
     getStatus: (): ConnectionStatus => status,
+
+    /** 服务端 provider 的能力;连上过之后才有值(断线后保留最近一次)。 */
+    getCapabilities: (): ProviderCapabilities | null => capabilities,
 
     /** 最近一次 hello 被拒绝的原因(token 缺失或无效);连上后清空。 */
     getAuthError: (): string | null => authError,

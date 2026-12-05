@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { DiffPanel } from "./DiffPanel.tsx";
-import { newId, useConnectionStatus, useStore } from "./hooks.ts";
+import { newId, useCapabilities, useConnectionStatus, useStore } from "./hooks.ts";
 import { connection } from "./runtime.ts";
 import { Timeline } from "./Timeline.tsx";
 
@@ -13,6 +13,7 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
   useEffect(() => thread.start(), [thread]);
   const state = useStore(thread.store);
   const connectionStatus = useConnectionStatus();
+  const capabilities = useCapabilities();
   const [diffRunId, setDiffRunId] = useState<string | null>(null);
   const loadDiff = useCallback((runId: string) => thread.getTurnDiff(runId), [thread]);
   const openDiff = useCallback((runId: string) => setDiffRunId(runId), []);
@@ -56,6 +57,11 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
             </span>
           </span>
         </header>
+        {capabilities?.approvals === false && (
+          <div className="capability-note">
+            当前 provider 不会请求审批:工具调用由它直接执行,无法在这里拒绝。
+          </div>
+        )}
         <Timeline
           items={projection.turnItems}
           runs={projection.runs}

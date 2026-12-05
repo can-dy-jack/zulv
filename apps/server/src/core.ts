@@ -4,7 +4,7 @@ import { openDatabase } from "./db.ts";
 import { createExecutors, createFailureHandler, type CheckpointService } from "./executors.ts";
 import { pruneEvents } from "./eventLog.ts";
 import { reconcileAfterRestart } from "./outbox.ts";
-import type { ProviderAdapter } from "./provider/adapter.ts";
+import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
 import { listActiveRuns } from "./projection.ts";
@@ -72,6 +72,7 @@ export function startCore(options: CoreOptions) {
     db,
     bus,
     sink,
+    capabilities: options.adapter.capabilities,
     ingestor,
     sessions,
     worker,

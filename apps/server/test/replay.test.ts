@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
-import { createAcpAdapter } from "../src/provider/acpAdapter.ts";
+import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import {
   createThread,
   ended,

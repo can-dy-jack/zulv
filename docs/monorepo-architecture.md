@@ -209,7 +209,7 @@ contracts ← shared ← client-runtime ← web / desktop
 | M11 崩溃恢复                      | `core.ts`(启动对账、事件裁剪)、`main.ts`(优雅退出)                                                            |
 
 运行:`vp run dev`,打开 server 打印的 `http://127.0.0.1:5173/#token=…`。数据在 `~/.zulv`(`ZULV_HOME` 可改)。
-`ZULV_AGENT_COMMAND` 指定任意 ACP agent 的命令行(例如 `opencode acp`);不设置时用内置的 fake agent。
+`ZULV_PROVIDER` 选择 provider(默认 `acp`):`acp` 用 `ZULV_AGENT_COMMAND` 指定任意 ACP agent 的命令行(例如 `opencode acp`),不设置时用内置的 fake agent;`pi` 驱动 `pi --mode rpc`(`ZULV_PI_COMMAND` 可改命令,默认 `pi`)。
 
 与 `ADE-MVP.md` 的差异:
 
@@ -218,3 +218,14 @@ contracts ← shared ← client-runtime ← web / desktop
 - 服务端的整条主链路是工厂函数(`startCore`)而不是模块级单例,便于用 `:memory:` 库做测试。
 - 已完成的文本在界面里仍按纯文本显示,尚未引入 Markdown 渲染。
 - `apps/server` 把 `@zulv/client-runtime` 作为 devDependency,只用于测试"reducer 与服务端投影逐字段一致"和重连行为。
+
+### 第二个 provider:pi
+
+pi 不说 ACP,它的协议是 `pi --mode rpc`(stdin/stdout 上的 JSONL,命令带字符串 id,其余是事件),所以是原生适配器 `packages/provider-pi`,与 `provider-acp` 并列,都实现 `provider-core` 的适配器接口。接入它逼出了这些边界:
+
+- **capabilities**:`ProviderAdapter.capabilities`(目前只有 `approvals`)经 `hello` 的结果传给客户端。pi 的 RPC 模式没有权限请求,工具直接执行,所以它声明 `approvals: false`,界面如实提示"无法在这里拒绝",而不是按 provider 名字分支或模拟审批。
+- **回合结束**:以 `agent_settled` 为准而不是 `agent_end`,因为自动重试、压缩会在 `agent_end` 之后再来一轮。
+- **帧切分**:不能用 readline(它还会按 U+2028/U+2029 切行),`provider-pi` 自己按 LF 切。
+- **扩展对话框**:pi 扩展发来的 select/confirm/input/editor 请求没人能回答,适配器统一回 `cancelled`,否则回合会挂住。
+- **进程组清理**:从 `provider-acp` 里抽出 `provider-core/src/server/processGroup.ts`,两个 provider 共用。
+- 冒烟脚本:`ZULV_PROVIDER=pi node apps/server/scripts/provider-smoke.ts --cwd DIR --prompt TEXT`。

@@ -60,12 +60,19 @@ export const RpcErrorCode = Schema.Literals([
 ]);
 export type RpcErrorCode = typeof RpcErrorCode.Type;
 
+/** provider 真正支持的能力;界面按它降级,而不是按 provider 名字分支。 */
+export const ProviderCapabilities = Schema.Struct({ approvals: Schema.Boolean });
+export type ProviderCapabilities = typeof ProviderCapabilities.Type;
+
+export const ServerInfo = Schema.Struct({ capabilities: ProviderCapabilities });
+export type ServerInfo = typeof ServerInfo.Type;
+
 export const TurnDiff = Schema.Struct({ patch: Schema.String, truncated: Schema.Boolean });
 export type TurnDiff = typeof TurnDiff.Type;
 
 /** 各方法 result 的形状(线上的 result 字段是 unknown,调用方按方法收窄)。 */
 export interface RpcResults {
-  readonly hello: Record<string, never>;
+  readonly hello: ServerInfo;
   readonly listProjects: ReadonlyArray<Project>;
   readonly addProject: Project;
   readonly dispatchCommand: { readonly sequence: number };

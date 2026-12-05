@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { loadOrCreateToken } from "./auth.ts";
 import { startCore } from "./core.ts";
 import { allowedOriginsFor } from "./origin.ts";
-import { createAcpAdapter } from "./provider/acpAdapter.ts";
+import { resolveProvider } from "./providers.ts";
 import { startWsServer } from "./ws.ts";
 
 const HOST = "127.0.0.1";
@@ -18,17 +18,13 @@ const devMode = process.argv.includes("--dev");
 const home = process.env.ZULV_HOME ?? join(homedir(), ".zulv");
 mkdirSync(home, { recursive: true });
 
-// ZULV_AGENT_COMMAND 是任意 ACP agent 的命令行(按空白切分,不经过 shell),例如 "claude-agent-acp"。
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
-const configured = process.env.ZULV_AGENT_COMMAND?.trim().split(/\s+/).filter(Boolean) ?? [];
-if (configured.length === 0)
-  console.warn("ZULV_AGENT_COMMAND is not set; using the built-in fake agent.");
-const [command = process.execPath, ...args] =
-  configured.length > 0 ? configured : [process.execPath, fakeAgent];
+const provider = resolveProvider(process.env, [process.execPath, fakeAgent]);
+console.log(`provider: ${provider.description}`);
 
 const core = startCore({
   dbPath: join(home, "zulv.sqlite"),
-  adapter: createAcpAdapter({ connect: (cwd) => ({ command, args, cwd }) }),
+  adapter: provider.adapter,
 });
 const token = loadOrCreateToken(core.db);
 const server = await startWsServer({

@@ -1,5 +1,5 @@
 import type { Ingestor } from "./ingestor.ts";
-import type { ProviderAdapter, ProviderSession } from "./adapter.ts";
+import type { ProviderAdapter, ProviderSession } from "@zulv/provider-core/server/adapter";
 
 export interface SessionsOptions {
   readonly adapter: ProviderAdapter;

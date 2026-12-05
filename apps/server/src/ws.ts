@@ -101,7 +101,7 @@ export async function startWsServer(options: WsServerOptions) {
     async function handle(frame: ClientFrame): Promise<void> {
       switch (frame.method) {
         case "hello":
-          return reply<"hello">(frame.id, {});
+          return reply<"hello">(frame.id, { capabilities: core.capabilities });
         case "listProjects":
           return reply<"listProjects">(frame.id, listProjects(core.db));
         case "addProject": {

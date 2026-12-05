@@ -3,7 +3,11 @@ import {
   type AcpConnectionStreams,
   type AcpSpawnOptions,
 } from "@zulv/provider-acp/server/connection";
-import type { AdapterEvent, ProviderAdapter, ProviderSession } from "./adapter.ts";
+import type {
+  AdapterEvent,
+  ProviderAdapter,
+  ProviderSession,
+} from "@zulv/provider-core/server/adapter";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -43,6 +47,7 @@ const toolStatus = (status: string | null | undefined): ToolStatus | undefined =
 
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
+    capabilities: { approvals: true },
     async openSession({ cwd }) {
       const connection = new AcpConnection(options.connect(cwd));
       try {

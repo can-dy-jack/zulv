@@ -9,7 +9,8 @@ import type { Core } from "../src/core.ts";
 import { openDatabase } from "../src/db.ts";
 import { loadProjection } from "../src/projection.ts";
 import { addProject } from "../src/projects.ts";
-import { createAcpAdapter } from "../src/provider/acpAdapter.ts";
+import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
+import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
 import { createSink } from "../src/sink.ts";
 
 export function createCore() {
@@ -59,6 +60,11 @@ export const FAKE_AGENT = fileURLToPath(new URL("./fake-agent.ts", import.meta.u
 
 export const fakeAgentAdapter = (command = process.execPath, args: string[] = [FAKE_AGENT]) =>
   createAcpAdapter({ connect: (cwd) => ({ command, args, cwd }) });
+
+export const FAKE_PI = fileURLToPath(new URL("./fake-pi.ts", import.meta.url));
+
+export const fakePiAdapter = (command = process.execPath, args: string[] = [FAKE_PI]) =>
+  createPiAdapter({ spawn: (cwd) => ({ command, args, cwd }) });
 
 /** 等到某线程的投影满足条件;靠总线事件驱动,不轮询。超时只用来让失败的测试报错而不是挂住。 */
 export function waitForProjection(

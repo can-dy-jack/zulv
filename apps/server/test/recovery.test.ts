@@ -2,7 +2,11 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import type { AdapterEvent, ProviderAdapter, ProviderSession } from "../src/provider/adapter.ts";
+import type {
+  AdapterEvent,
+  ProviderAdapter,
+  ProviderSession,
+} from "@zulv/provider-core/server/adapter";
 import { RESTART_MESSAGE, startCore, type Core } from "../src/core.ts";
 import {
   count,
@@ -28,6 +32,7 @@ function start(dbPath: string, options: Partial<Parameters<typeof startCore>[0]>
 
 /** 一个"回合永远不结束"的会话:发一点文本、一个进行中的工具调用、一个审批请求,然后就卡住(像被 kill -9 时那样)。 */
 const stuckAdapter = (): ProviderAdapter => ({
+  capabilities: { approvals: true },
   async openSession(): Promise<ProviderSession> {
     let listener: (event: AdapterEvent) => void = () => {};
     return {

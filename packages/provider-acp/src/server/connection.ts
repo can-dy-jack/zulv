@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { killProcessGroup } from "@zulv/provider-core/server/processGroup";
+import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
@@ -49,26 +50,6 @@ export interface AcpExitInfo {
 }
 
 type ExitHandler = (info: AcpExitInfo) => void;
-
-const KILL_GRACE_MS = 2000;
-
-/** 只杀自己 spawn 出来的进程组(detached 时 pid 即组 id);SIGTERM 之后超时补 SIGKILL。 */
-function killProcessGroup(agent: ChildProcess): void {
-  const pid = agent.pid;
-  if (pid === undefined || agent.exitCode !== null || agent.signalCode !== null) return;
-  const send = (signal: NodeJS.Signals) => {
-    try {
-      if (process.platform === "win32") agent.kill(signal);
-      else process.kill(-pid, signal);
-    } catch {
-      // 进程已经不在了
-    }
-  };
-  send("SIGTERM");
-  setTimeout(() => {
-    if (agent.exitCode === null && agent.signalCode === null) send("SIGKILL");
-  }, KILL_GRACE_MS).unref();
-}
 
 export class AcpConnection {
   private readonly input: Readable;

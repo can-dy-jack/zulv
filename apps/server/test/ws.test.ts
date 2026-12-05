@@ -58,6 +58,13 @@ describe("ws auth", () => {
     expect(client.frames.some((f) => f.result !== undefined)).toBe(false);
   });
 
+  it("tells the client what the provider supports in the hello result", async () => {
+    await setup();
+    const client = await TestClient.open(server.port);
+    clients.push(client);
+    expect(await client.request("hello", { token })).toEqual({ capabilities: { approvals: true } });
+  });
+
   it("rejects a wrong token", async () => {
     await setup();
     const client = await TestClient.open(server.port);

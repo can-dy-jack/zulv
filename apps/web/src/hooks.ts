@@ -12,6 +12,10 @@ export function useConnectionStatus() {
 
 export const newId = (): string => crypto.randomUUID();
 
+export function useCapabilities() {
+  return useSyncExternalStore(connection.subscribeStatus, connection.getCapabilities);
+}
+
 export function useAuthError() {
   return useSyncExternalStore(connection.subscribeStatus, connection.getAuthError);
 }

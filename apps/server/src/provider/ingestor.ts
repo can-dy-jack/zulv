@@ -3,7 +3,7 @@ import { nowIso, type Db } from "../db.ts";
 import { getThread, listRunItems, listRunRequests, maxTurnItemOrdinal } from "../projection.ts";
 import { getProject } from "../projects.ts";
 import type { Sink } from "../sink.ts";
-import type { AdapterEvent } from "./adapter.ts";
+import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
 
 export interface IngestorOptions {
   readonly db: Db;
