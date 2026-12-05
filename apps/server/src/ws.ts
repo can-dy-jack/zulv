@@ -20,7 +20,7 @@ import { getThread, listActiveRuns } from "./projection.ts";
 import { addProject, getProject, listProjects } from "./projects.ts";
 import { CommandRejected } from "./sink.ts";
 import { createSubscriptions } from "./subscriptions.ts";
-import { worktreeInfo } from "./worktree.ts";
+import { ensureWorktree, worktreeInfo } from "./worktree.ts";
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
 const encodeFrame = Schema.encodeSync(ServerFrameFromJson);
@@ -29,6 +29,7 @@ const encodeFrame = Schema.encodeSync(ServerFrameFromJson);
 export const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
 const HELLO_TIMEOUT_MS = 5000;
 const MAX_FRAME_BYTES = 1024 * 1024;
+const MAX_TERMINAL_INPUT = 64 * 1024;
 
 export interface WsServerOptions {
   readonly core: Core;
@@ -76,6 +77,7 @@ export async function startWsServer(options: WsServerOptions) {
       clients: wss.clients.size,
       sessions: core.sessions.count(),
       activeRuns: listActiveRuns(core.db).length,
+      terminals: core.terminals.count(),
       outbox: {
         pending: counts["pending"] ?? 0,
         running: counts["running"] ?? 0,
@@ -178,6 +180,54 @@ export async function startWsServer(options: WsServerOptions) {
             return reply<"getWorktreeStatus">(frame.id, null);
           const info = await worktreeInfo(project.rootPath, worktree);
           return reply<"getWorktreeStatus">(frame.id, { ...worktree, ...info });
+        }
+        case "openTerminal": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          try {
+            // worktree 是惰性创建的:终端的 cwd 必须已经存在
+            if (thread.worktree !== undefined) {
+              const project = getProject(core.db, thread.projectId);
+              if (project === null) throw new Error("项目已不存在。");
+              await ensureWorktree(project.rootPath, thread.worktree);
+            }
+            return reply<"openTerminal">(
+              frame.id,
+              core.terminals.open({
+                threadId: thread.id,
+                cwd: thread.cwd,
+                cols: frame.params.cols,
+                rows: frame.params.rows,
+              }),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              `无法打开终端:${error instanceof Error ? error.message : String(error)}`,
+            );
+          }
+        }
+        case "terminalInput":
+          if (frame.params.data.length > MAX_TERMINAL_INPUT)
+            throw new RpcError("invalid", "Input is too large.");
+          core.terminals.write(frame.params.threadId, frame.params.data);
+          return reply<"terminalInput">(frame.id, {});
+        case "terminalResize":
+          core.terminals.resize(frame.params.threadId, frame.params.cols, frame.params.rows);
+          return reply<"terminalResize">(frame.id, {});
+        case "closeTerminal":
+          core.terminals.close(frame.params.threadId);
+          return reply<"closeTerminal">(frame.id, {});
+        case "subscribeTerminal": {
+          if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
+          const off = core.terminals.subscribe(
+            frame.params.threadId,
+            frame.params.afterOffset,
+            (item) => send({ sub: frame.id, item }),
+          );
+          if (off === null) throw new RpcError("not_found", "No terminal for this thread.");
+          subs.set(frame.id, off);
+          return reply<"subscribeTerminal">(frame.id, {});
         }
         case "getDiagnostics":
           if (mode !== "dev")

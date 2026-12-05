@@ -1,7 +1,12 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { loadOrCreateToken } from "../src/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/origin.ts";
+import { loadProjection } from "../src/projection.ts";
+import { addProject } from "../src/projects.ts";
 import { startWsServer, type WsServer } from "../src/ws.ts";
 import {
   createThread,
@@ -29,7 +34,12 @@ async function setup(
   } = {},
 ) {
   const { adapter, ...serverOptions } = options;
-  core = startCore({ dbPath: ":memory:", adapter: adapter ?? fakeAgentAdapter() });
+  core = startCore({
+    dbPath: ":memory:",
+    adapter: adapter ?? fakeAgentAdapter(),
+    worktreeRoot: tempDir("ade-wt-root-"),
+    terminals: { shell: "/bin/sh", shellArgs: [] },
+  });
   token = loadOrCreateToken(core.db);
   server = await startWsServer({
     core,
@@ -134,6 +144,7 @@ describe("ws diagnostics (dev only)", () => {
       clients: 1,
       sessions: 0,
       activeRuns: 0,
+      terminals: 0,
       outbox: { pending: 0, running: 0, failed: 0 },
     });
 
@@ -218,6 +229,163 @@ describe("ws worktree status and thread deletion", () => {
     expect(b.items(subB).some((i) => i.kind === "event" && i.event.type === "thread.deleted")).toBe(
       true,
     );
+  });
+});
+
+describe("ws terminals", () => {
+  const output = (client: TestClient, sub: number) =>
+    client
+      .items(sub)
+      .map((i) => (i.kind === "exit" ? "" : i.data))
+      .join("");
+
+  it("opens a terminal in the thread's directory and streams input and output", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId, cwd } = createThread(core);
+
+    const info = await client.request("openTerminal", { threadId, cols: 100, rows: 30 });
+    expect(info).toMatchObject({ cols: 100, rows: 30, exited: null });
+    const sub = await client.subscribe("subscribeTerminal", { threadId });
+    expect(client.items(sub)[0]).toMatchObject({ kind: "snapshot" });
+
+    await client.request("terminalInput", { threadId, data: "pwd; stty size\n" });
+    await client.until(() => output(client, sub).includes("30 100"));
+    expect(output(client, sub)).toContain(cwd);
+
+    await client.request("terminalResize", { threadId, cols: 90, rows: 20 });
+    await client.request("terminalInput", { threadId, data: "stty size\n" });
+    await client.until(() => output(client, sub).includes("20 90"));
+  });
+
+  it("lets a new connection pick up where the screen is, and resume from an offset", async () => {
+    await setup();
+    const a = await connect();
+    const { threadId } = createThread(core);
+    await a.request("openTerminal", { threadId, cols: 80, rows: 24 });
+    const subA = await a.subscribe("subscribeTerminal", { threadId });
+    await a.request("terminalInput", { threadId, data: "echo persisted-line\n" });
+    await a.until(() => output(a, subA).includes("persisted-line"));
+    a.close();
+    await a.closed;
+
+    const b = await connect();
+    expect((await b.request("openTerminal", { threadId, cols: 80, rows: 24 })).pid).toBe(
+      core.terminals.get(threadId)!.pid,
+    );
+    const subB = await b.subscribe("subscribeTerminal", { threadId });
+
+    expect(b.items(subB)[0]).toMatchObject({ kind: "snapshot" });
+    expect(output(b, subB)).toContain("persisted-line");
+  });
+
+  it("reports the exit and rejects closing/unknown terminals sensibly", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    await expect(client.subscribe("subscribeTerminal", { threadId })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    await expect(
+      client.request("openTerminal", { threadId: "nope", cols: 80, rows: 24 }),
+    ).rejects.toMatchObject({ code: "not_found" });
+
+    await client.request("openTerminal", { threadId, cols: 80, rows: 24 });
+    const sub = await client.subscribe("subscribeTerminal", { threadId });
+    await client.request("terminalInput", { threadId, data: "exit 4\n" });
+    await client.until(() => client.items(sub).find((i) => i.kind === "exit"));
+    expect(client.items(sub).find((i) => i.kind === "exit")).toMatchObject({ exitCode: 4 });
+  });
+
+  it("closes the terminal on request", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    await client.request("openTerminal", { threadId, cols: 80, rows: 24 });
+    expect(core.terminals.count()).toBe(1);
+
+    await client.request("closeTerminal", { threadId });
+
+    expect(core.terminals.get(threadId)).toBeNull();
+  });
+
+  it("rejects absurd sizes and oversized input", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    client.sendRaw(
+      JSON.stringify({ id: 99, method: "openTerminal", params: { threadId, cols: 0, rows: 24 } }),
+    );
+    await client.until(() =>
+      client.frames.find((f) => f.id === null && f.error?.code === "invalid"),
+    );
+    await client.request("openTerminal", { threadId, cols: 80, rows: 24 });
+    await expect(
+      client.request("terminalInput", { threadId, data: "x".repeat(70_000) }),
+    ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("opens a worktree thread's terminal inside its worktree, creating it first", async () => {
+    await setup();
+    const client = await connect();
+    const repo = tempDir("ade-term-repo-");
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "i"], {
+      cwd: repo,
+    });
+    const project = addProject(core.db, repo);
+    const threadId = id("thread");
+    core.sink.dispatch({
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId,
+      projectId: project.id,
+      title: "t",
+      worktree: true,
+    });
+    const worktree = loadProjection(core.db, threadId)!.thread.worktree!;
+    expect(existsSync(worktree.path)).toBe(false);
+
+    await client.request("openTerminal", { threadId, cols: 80, rows: 24 });
+    const sub = await client.subscribe("subscribeTerminal", { threadId });
+    await client.request("terminalInput", {
+      threadId,
+      data: "pwd; git rev-parse --abbrev-ref HEAD\n",
+    });
+    await client.until(() => output(client, sub).includes(worktree.branch));
+
+    expect(output(client, sub)).toContain(worktree.path);
+  });
+
+  it("kills the terminal when its thread is deleted", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    const info = await client.request("openTerminal", { threadId, cols: 80, rows: 24 });
+
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: false,
+    });
+    const deadline = Date.now() + 8000;
+    while (core.terminals.get(threadId) !== null && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 20));
+
+    expect(core.terminals.get(threadId)).toBeNull();
+    const alive = () => {
+      try {
+        process.kill(info.pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    while (alive() && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    expect(alive()).toBe(false);
   });
 });
 

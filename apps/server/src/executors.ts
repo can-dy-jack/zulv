@@ -7,6 +7,7 @@ import type { Sessions } from "./provider/sessions.ts";
 import { getRun, getRuntimeRequest, getThread, getTurnItem } from "./projection.ts";
 import { getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
+import type { Terminals } from "./terminals.ts";
 import { ensureWorktree, removeWorktree } from "./worktree.ts";
 import { deleteThreadCheckpointRefs } from "./checkpoint.ts";
 import type { Executors } from "./worker.ts";
@@ -18,6 +19,7 @@ export interface CheckpointService {
 }
 
 export interface ExecutorDeps {
+  readonly terminals: Terminals;
   /** worktree 的存放根目录:删除时只允许动这里面的目录。 */
   readonly worktreeRoot: string;
   readonly db: Db;
@@ -30,6 +32,7 @@ export interface ExecutorDeps {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function createExecutors({
+  terminals,
   worktreeRoot,
   db,
   sink,
@@ -158,6 +161,7 @@ export function createExecutors({
       discardWorktree: boolean;
     }) => {
       await sessions.closeThread(threadId);
+      terminals.close(threadId);
       const project = getProject(db, projectId);
       if (project === null || !project.isGit) return;
       await deleteThreadCheckpointRefs(project.rootPath, threadId);

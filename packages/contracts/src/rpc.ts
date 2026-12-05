@@ -11,6 +11,34 @@ import { Command, Project, ShellStreamItem, ThreadStreamItem } from "./ade.ts";
 
 const Id = Schema.Number;
 
+const TerminalSize = Schema.Number.pipe(
+  Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 500 })),
+);
+
+/** 终端输出流。offset 是已产生的字符总数(UTF-16),断线重连靠它续传,不丢不重。 */
+export const TerminalStreamItem = Schema.Union([
+  /** 重连时游标太旧或第一次订阅:客户端清屏后写入 data,之后从 offset 续传。 */
+  Schema.Struct({ kind: Schema.Literal("snapshot"), offset: Schema.Number, data: Schema.String }),
+  /** `offset` 是这段 data 起点的偏移。 */
+  Schema.Struct({ kind: Schema.Literal("output"), offset: Schema.Number, data: Schema.String }),
+  Schema.Struct({
+    kind: Schema.Literal("exit"),
+    exitCode: Schema.NullOr(Schema.Number),
+    signal: Schema.NullOr(Schema.Number),
+  }),
+]);
+export type TerminalStreamItem = typeof TerminalStreamItem.Type;
+
+export const TerminalInfo = Schema.Struct({
+  pid: Schema.Number,
+  cols: Schema.Number,
+  rows: Schema.Number,
+  exited: Schema.NullOr(
+    Schema.Struct({ exitCode: Schema.NullOr(Schema.Number), signal: Schema.NullOr(Schema.Number) }),
+  ),
+});
+export type TerminalInfo = typeof TerminalInfo.Type;
+
 export const ClientFrame = Schema.Union([
   Schema.Struct({
     id: Id,
@@ -46,6 +74,35 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("getWorktreeStatus"),
     params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  // 每个线程最多一个终端:打开已有的就是接回它。输出走独立的流,不进事件表。
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("openTerminal"),
+    params: Schema.Struct({ threadId: Schema.String, cols: TerminalSize, rows: TerminalSize }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("terminalInput"),
+    params: Schema.Struct({ threadId: Schema.String, data: Schema.String }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("terminalResize"),
+    params: Schema.Struct({ threadId: Schema.String, cols: TerminalSize, rows: TerminalSize }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("closeTerminal"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("subscribeTerminal"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      afterOffset: Schema.optionalKey(Schema.Number),
+    }),
   }),
   Schema.Struct({ id: Id, method: Schema.Literal("getDiagnostics") }),
   Schema.Struct({ id: Id, method: Schema.Literal("probeProvider") }),
@@ -92,6 +149,8 @@ export const Diagnostics = Schema.Struct({
   /** 活着的 provider 会话(子进程)数。 */
   sessions: Schema.Number,
   activeRuns: Schema.Number,
+  /** 活着的终端(pty)数。 */
+  terminals: Schema.Number,
   outbox: Schema.Struct({
     pending: Schema.Number,
     running: Schema.Number,
@@ -134,6 +193,11 @@ export interface RpcResults {
   readonly getTurnDiff: TurnDiff;
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeStatus: WorktreeStatus | null;
+  readonly openTerminal: TerminalInfo;
+  readonly terminalInput: Record<string, never>;
+  readonly terminalResize: Record<string, never>;
+  readonly closeTerminal: Record<string, never>;
+  readonly subscribeTerminal: Record<string, never>;
   readonly getDiagnostics: Diagnostics;
   readonly probeProvider: ProbeResult;
 }
@@ -144,7 +208,10 @@ export const ServerFrame = Schema.Union([
     id: Schema.NullOr(Id),
     error: Schema.Struct({ code: RpcErrorCode, message: Schema.String }),
   }),
-  Schema.Struct({ sub: Schema.Number, item: Schema.Union([ThreadStreamItem, ShellStreamItem]) }),
+  Schema.Struct({
+    sub: Schema.Number,
+    item: Schema.Union([ThreadStreamItem, ShellStreamItem, TerminalStreamItem]),
+  }),
 ]);
 export type ServerFrame = typeof ServerFrame.Type;
 

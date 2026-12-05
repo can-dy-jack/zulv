@@ -1,6 +1,6 @@
 import { createThreadStore } from "@zulv/client-runtime/threadStore";
 import { isActiveRunStatus, type RuntimeRequest, type Run } from "@zulv/contracts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { DeleteThread } from "./DeleteThread.tsx";
@@ -8,6 +8,9 @@ import { DiffPanel } from "./DiffPanel.tsx";
 import { newId, useServerInfo, useConnectionStatus, useStore } from "./hooks.ts";
 import { connection } from "./runtime.ts";
 import { Timeline } from "./Timeline.tsx";
+
+// xterm 体积较大,点开终端时才加载
+const TerminalPanel = lazy(() => import("./TerminalPanel.tsx"));
 
 export function ThreadView({
   threadId,
@@ -22,6 +25,7 @@ export function ThreadView({
   const connectionStatus = useConnectionStatus();
   const capabilities = useServerInfo()?.capabilities;
   const [diffRunId, setDiffRunId] = useState<string | null>(null);
+  const [terminalOpen, setTerminalOpen] = useState(false);
   const loadDiff = useCallback((runId: string) => thread.getTurnDiff(runId), [thread]);
   const openDiff = useCallback((runId: string) => setDiffRunId(runId), []);
 
@@ -64,6 +68,9 @@ export function ThreadView({
               </span>
             )}
           </span>
+          <button type="button" onClick={() => setTerminalOpen((open) => !open)}>
+            {terminalOpen ? "隐藏终端" : "终端"}
+          </button>
           <DeleteThread
             threadId={threadId}
             worktree={projection.thread.worktree}
@@ -95,6 +102,11 @@ export function ThreadView({
           checkpoints={projection.checkpoints}
           onOpenDiff={openDiff}
         />
+        {terminalOpen && (
+          <Suspense fallback={<div className="empty">加载终端…</div>}>
+            <TerminalPanel threadId={threadId} />
+          </Suspense>
+        )}
         {pending.map((request) => (
           <ApprovalCard key={request.id} request={request} onRespond={respond} />
         ))}

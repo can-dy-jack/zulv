@@ -71,7 +71,10 @@ export class TestClient {
   }
 
   /** 订阅:返回订阅号。请求的 id 就是订阅号。 */
-  async subscribe(method: "subscribeThread" | "subscribeShell", params: unknown): Promise<number> {
+  async subscribe(
+    method: "subscribeThread" | "subscribeShell" | "subscribeTerminal",
+    params: unknown,
+  ): Promise<number> {
     const id = this.send({ method, params } as never);
     const frame = await this.until(() => this.frames.find((f) => f.id === id));
     if (frame.error !== undefined)

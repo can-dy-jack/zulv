@@ -104,6 +104,7 @@ export function DevPanel() {
           <span>审批:{live.capabilities.approvals ? "有" : "无"}</span>
           <span>会话 {live.sessions}</span>
           <span>运行中 {live.activeRuns}</span>
+          <span>终端 {live.terminals}</span>
           <span>
             队列 {live.outbox.pending}/{live.outbox.running}
             {live.outbox.failed > 0 && <b className="dev-error"> 失败 {live.outbox.failed}</b>}

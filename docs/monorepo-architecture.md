@@ -288,3 +288,13 @@ server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的�
 - **`thread.cleanup` 副作用**(提交之后执行,幂等,可重放,失败会重试):关掉线程的 agent 会话;删除 `refs/ade/checkpoints/<threadId>/*`,被它们引用的对象才能被 `git gc` 回收;`discardWorktree` 为 true 时再删 worktree 目录和分支。
 - **丢弃是破坏性的**:`git worktree remove --force` 加 `git branch -D`,未提交的改动和未合并的提交都会丢。所以界面先用 `getWorktreeStatus` 查出"有多少文件未提交、分支上有多少项目当前 HEAD 里没有的提交",让用户在"删除并丢弃"和"只删除线程,保留 worktree"之间选。
 - **只会删 `<ZULV_HOME>/worktrees` 之内的目录**:即使库里的路径被改坏,也不会删到别处。
+
+### 终端
+
+线程的"终端"按钮打开服务端的 pty(默认 `$SHELL -l`),cwd 是线程的 `cwd`(worktree 线程在 worktree 里,必要时先创建它)。
+
+- **服务端拥有终端**:每个线程最多一个,打开已有的就是接回它。关闭面板、刷新页面、断网都不会结束它;只有"结束终端"、删除线程、服务端退出才会杀进程(连同它起的所有子进程)。服务端重启后终端不会保留。
+- **输出走独立的流,不进事件表**:`subscribeTerminal` 推 `snapshot` / `output` / `exit`。服务端每个终端保留最近 256K 字符,输出按 16ms 合并成一批;`offset` 是已产生的字符总数,断线重连带上它就只补发错过的部分,游标太旧或不合法就发快照(客户端清屏重画)。客户端(`terminalSession.ts`)按偏移去重,重叠的部分只取新的那截。
+- **输入不排队**:断线期间的按键直接丢弃,补发过期的按键没有意义。单次输入上限 64KB,窗口大小限制在 1–500。
+- **依赖**:服务端用 `@lydell/node-pty`(预编译的二进制作为可选依赖,没有安装脚本),不用 `node-pty`:后者靠 `install` 脚本编译,会要求放开 pnpm 的构建脚本白名单。前端用 `@xterm/xterm` 和 `@xterm/addon-fit`,点开终端时才加载。
+- **安全**:终端等于在本机执行任意命令,所以和其他接口一样必须带启动 token、校验 Origin;远程访问的鉴权(第 7 节)做完之前不要放开 `127.0.0.1`。

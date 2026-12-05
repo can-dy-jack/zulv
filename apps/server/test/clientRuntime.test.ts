@@ -1,6 +1,7 @@
 import type { DomainEvent, ThreadProjection } from "@zulv/contracts";
 import { createConnection, ConnectionLost, type SocketLike } from "@zulv/client-runtime/connection";
 import { applyEvent, applyShellEvent } from "@zulv/client-runtime/reducer";
+import { attachTerminal } from "@zulv/client-runtime/terminalSession";
 import { createShellStore } from "@zulv/client-runtime/shellStore";
 import type { Store } from "@zulv/client-runtime/store";
 import { createThreadStore, type ThreadState } from "@zulv/client-runtime/threadStore";
@@ -44,7 +45,11 @@ const listen = (port = 0) =>
   });
 
 async function setup() {
-  core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
+  core = startCore({
+    dbPath: ":memory:",
+    adapter: fakeAgentAdapter(),
+    terminals: { shell: "/bin/sh", shellArgs: [] },
+  });
   server = await listen();
 }
 
@@ -292,6 +297,51 @@ describe("connection + stores", () => {
 
     expect(state.shell.projects).toEqual([project]);
     expect(state.shell.threads[0]!.thread.id).toBe(threadId);
+  });
+
+  it("streams a terminal and resumes it after a reconnect without losing or repeating output", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const port = server!.port;
+    const connection = makeConnection(port);
+    await waitForStatus(connection, "open");
+    let screen = "";
+    const waiters = new Set<() => void>();
+    const changed = () => waiters.forEach((w) => w());
+    const until = (probe: () => boolean) =>
+      new Promise<void>((resolve) => {
+        const check = () => probe() && (waiters.delete(check), resolve());
+        waiters.add(check);
+        check();
+      });
+    const { session } = await attachTerminal(
+      connection,
+      threadId,
+      { cols: 80, rows: 24 },
+      {
+        onReset: (data) => ((screen = data), changed()),
+        onData: (data) => ((screen += data), changed()),
+        onExit: () => {},
+      },
+    );
+    cleanups.push(() => session.detach());
+
+    session.input("echo before-drop\n");
+    await until(() => screen.includes("before-drop"));
+
+    await server!.close();
+    await waitForStatus(connection, "waiting-retry");
+    core.terminals.write(threadId, "echo during-drop\n");
+    server = await listen(port);
+    await until(() => screen.includes("during-drop"));
+    session.input("echo after-drop\n");
+    await until(() => screen.includes("after-drop"));
+
+    const count = (word: string) => screen.split(`echo ${word}`).length - 1;
+    // 每条命令在屏幕上出现两次:回显的命令行和它的输出;重连不能让它们重复
+    expect(screen.match(/before-drop/g)).toHaveLength(count("before-drop") + 1);
+    expect(screen.match(/during-drop/g)).toHaveLength(count("during-drop") + 1);
+    expect(screen.match(/after-drop/g)).toHaveLength(count("after-drop") + 1);
   });
 
   it("shows a subscription error for an unknown thread", async () => {

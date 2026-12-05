@@ -11,6 +11,7 @@ import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
 import { listActiveRuns } from "./projection.ts";
 import { createSink } from "./sink.ts";
+import { createTerminals, type TerminalsOptions } from "./terminals.ts";
 import { startWorker } from "./worker.ts";
 
 export interface CoreOptions {
@@ -23,6 +24,7 @@ export interface CoreOptions {
   readonly diffLimitBytes?: number;
   /** 线程 worktree 的存放根目录。 */
   readonly worktreeRoot?: string;
+  readonly terminals?: TerminalsOptions;
   /** 事件表保留的序号窗口;更早的事件被裁剪(投影才是事实来源)。 */
   readonly keepEvents?: number;
 }
@@ -35,6 +37,7 @@ export function startCore(options: CoreOptions) {
   const bus = createBus();
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
   const sink = createSink(db, bus, { worktreeRoot });
+  const terminals = createTerminals(options.terminals);
   const ingestor = createIngestor({
     db,
     sink,
@@ -61,6 +64,7 @@ export function startCore(options: CoreOptions) {
     ...(options.diffLimitBytes === undefined ? {} : { diffLimitBytes: options.diffLimitBytes }),
   });
   const executors = createExecutors({
+    terminals,
     worktreeRoot,
     db,
     sink,
@@ -107,6 +111,7 @@ export function startCore(options: CoreOptions) {
     sink,
     capabilities: options.adapter.capabilities,
     probeProvider,
+    terminals,
     ingestor,
     sessions,
     worker,
@@ -114,6 +119,7 @@ export function startCore(options: CoreOptions) {
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
+      terminals.closeAll();
       await sessions.closeAll();
       await worker.stop();
       ingestor.dispose();
