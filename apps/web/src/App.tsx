@@ -1,14 +1,13 @@
-import { isScratchProject } from "@zulv/contracts";
 import { SUPPORTED_LOCALES } from "@zulv/shared/i18n";
-import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
+import { Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./commands/shortcuts.ts";
 import { DevPanel } from "./DevPanel.tsx";
 import { useHistoryNav } from "./historyNav.ts";
-import { newId, useAuthError, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
+import { useAuthError, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
 import { NewThreadDialog } from "./NewThreadDialog.tsx";
-import { connection, shell } from "./runtime.ts";
+import { shell } from "./runtime.ts";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { projectLabel, resolveScope, useProjectScope } from "./sidebarThreads.ts";
@@ -35,6 +34,7 @@ export function App() {
   const authError = useAuthError();
   const navigate = useNavigate();
   const selectedThreadId = useParams({ strict: false }).threadId ?? null;
+  const draftProjectId = useSearch({ strict: false }).project ?? null;
   const sidebarRef = usePanelRef();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const toggleSidebar = () => {
@@ -52,20 +52,9 @@ export function App() {
   const selectThread = (threadId: string) =>
     navigate({ to: "/threads/$threadId", params: { threadId } });
 
-  async function createThread(projectId: string, worktree: boolean) {
-    // "无项目"由服务端托管,第一次用之前要先让它存在
-    if (isScratchProject({ id: projectId })) await shell.openScratchProject();
-    const threadId = newId();
-    await connection.request("dispatchCommand", {
-      type: "thread.create",
-      commandId: newId(),
-      threadId,
-      projectId,
-      title: worktree ? t("app.newWorktreeThread") : t("app.newThread"),
-      ...(worktree ? { worktree: true } : {}),
-    });
-    await selectThread(threadId);
-  }
+  // 新线程先只是页面里的草稿,第一条消息发出时才真正创建(见 NewThreadView)
+  const startNewThread = (projectId: string, worktree: boolean) =>
+    navigate({ to: "/new", search: { project: projectId, worktree } });
 
   const { projects, threads } = state.shell;
   const scope = resolveScope(scopeProjectId, projects);
@@ -73,7 +62,8 @@ export function App() {
   const selectedProjectId =
     threads.find((item) => item.thread.id === selectedThreadId)?.thread.projectId ?? null;
   const currentProject = projects.find(
-    (project) => project.id === (selectedProjectId ?? scope?.id ?? projects[0]?.id),
+    (project) =>
+      project.id === (selectedProjectId ?? draftProjectId ?? scope?.id ?? projects[0]?.id),
   );
   const canWrite = scopes.has("write");
   const labelOf = (projectId: string) => {
@@ -129,7 +119,7 @@ export function App() {
       group: threadGroup,
       enabled: canWrite && currentProject?.isGit === true,
       keywords: ["git", "branch", "分支"],
-      run: () => void createThread(currentProject!.id, true).catch(console.error),
+      run: () => void startNewThread(currentProject!.id, true),
     },
     ...THEME_MODES.map((mode) => ({
       id: `theme-${mode}`,
@@ -210,7 +200,7 @@ export function App() {
               onAddProject={async (path) => {
                 const project = await shell.addProject(path);
                 // 添加完直接开一个该项目的空线程;没有写权限就只添加项目
-                if (canWrite) void createThread(project.id, false).catch(console.error);
+                if (canWrite) void startNewThread(project.id, false);
               }}
               onOpenSettings={() => setSettingsOpen(true)}
               onOpenPalette={() => setPaletteOpen(true)}
@@ -233,9 +223,7 @@ export function App() {
         onOpenChange={setNewThreadOpen}
         projects={projects}
         preferredProjectId={scope?.id ?? selectedProjectId}
-        onCreate={(projectId, worktree) =>
-          void createThread(projectId, worktree).catch(console.error)
-        }
+        onCreate={(projectId, worktree) => void startNewThread(projectId, worktree)}
       />
       <DevPanel />
     </div>

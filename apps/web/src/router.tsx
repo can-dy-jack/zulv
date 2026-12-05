@@ -8,6 +8,7 @@ import {
 import { useCallback } from "react";
 import { App } from "./App.tsx";
 import { HomeEmpty } from "./HomeEmpty.tsx";
+import { NewThreadView } from "./NewThreadView.tsx";
 import { ThreadView } from "./ThreadView.tsx";
 
 function ThreadRoute() {
@@ -15,6 +16,26 @@ function ThreadRoute() {
   const navigate = useNavigate();
   const onGone = useCallback(() => void navigate({ to: "/", replace: true }), [navigate]);
   return <ThreadView key={threadId} threadId={threadId} onGone={onGone} />;
+}
+
+function NewThreadRoute() {
+  const { project, worktree } = newThreadRoute.useSearch();
+  const navigate = useNavigate();
+  const onGone = useCallback(() => void navigate({ to: "/", replace: true }), [navigate]);
+  const onCreated = useCallback(
+    (threadId: string) =>
+      void navigate({ to: "/threads/$threadId", params: { threadId }, replace: true }),
+    [navigate],
+  );
+  return (
+    <NewThreadView
+      key={`${project}:${worktree}`}
+      projectId={project}
+      worktree={worktree}
+      onGone={onGone}
+      onCreated={onCreated}
+    />
+  );
 }
 
 const rootRoute = createRootRoute({
@@ -34,8 +55,19 @@ const threadRoute = createRoute({
   component: ThreadRoute,
 });
 
+// 还没保存的新线程:只有页面里的草稿,第一条消息发出时才创建(见 NewThreadView)
+const newThreadRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/new",
+  validateSearch: (search: Record<string, unknown>) => ({
+    project: typeof search["project"] === "string" ? search["project"] : "",
+    worktree: search["worktree"] === true,
+  }),
+  component: NewThreadRoute,
+});
+
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, threadRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, threadRoute, newThreadRoute]),
 });
 
 declare module "@tanstack/react-router" {

@@ -165,8 +165,13 @@ export function ThreadView({
           )}
           {isEmpty ? (
             <NewThreadHero
+              projectId={projection.thread.projectId}
               project={projects.find((project) => project.id === projection.thread.projectId)}
-              thread={projection.thread}
+              worktree={
+                projection.thread.worktree === undefined
+                  ? undefined
+                  : { branch: projection.thread.worktree.branch }
+              }
             />
           ) : (
             <SplitGroup

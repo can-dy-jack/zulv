@@ -1,0 +1,125 @@
+import { ConnectionLost } from "@zulv/client-runtime/connection";
+import { isScratchProject, type Command } from "@zulv/contracts";
+import { useEffect, useRef, useState } from "react";
+import { Composer } from "./Composer.tsx";
+import emptyStyles from "./EmptyState.module.css";
+import { newId, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
+import { useTranslation } from "./i18n/index.ts";
+import { errorText } from "./i18n/messages.ts";
+import { NewThreadHero } from "./NewThreadHero.tsx";
+import { connection, shell } from "./runtime.ts";
+import { ThreadHeader } from "./ThreadHeader.tsx";
+
+interface NewThreadViewProps {
+  readonly projectId: string;
+  readonly worktree: boolean;
+  /** 项目不存在(地址过期,或项目已被移除):由路由决定回哪里。 */
+  readonly onGone: () => void;
+  /** 第一条消息发出、线程已经建好。 */
+  readonly onCreated: (threadId: string) => void;
+}
+
+interface Attempt {
+  readonly threadId: string;
+  readonly create: Command;
+  readonly message: Command;
+}
+
+const noop = () => {};
+
+/**
+ * 还没有保存的新线程:只存在于页面里,发出第一条消息时才在服务端创建线程(再接着发消息)。
+ * 没发消息就离开,不会留下任何线程、worktree 或目录。
+ */
+export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThreadViewProps) {
+  const { t } = useTranslation();
+  const state = useStore(shell.store);
+  const connectionStatus = useConnectionStatus();
+  const canWrite = useScopes().has("write");
+  const scratch = isScratchProject({ id: projectId });
+  const project = state.shell.projects.find((candidate) => candidate.id === projectId);
+  const [error, setError] = useState<string | null>(null);
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlyArray<Command>>([]);
+  const attempt = useRef<Attempt | null>(null);
+
+  // 项目列表同步完才能判断项目是不是真的不存在("无项目"由服务端托管,第一次用之前不在列表里)
+  const missing = !scratch && state.synced && project === undefined;
+  useEffect(() => {
+    if (missing) onGone();
+  }, [missing, onGone]);
+
+  async function run(current: Attempt) {
+    setError(null);
+    setUnconfirmed([]);
+    try {
+      if (scratch) await shell.openScratchProject();
+      // 同一个 commandId 重发是幂等的:创建成功、消息没发出去时,重试不会建出第二个线程
+      await connection.request("dispatchCommand", current.create);
+      await connection.request("dispatchCommand", current.message);
+      attempt.current = null;
+      onCreated(current.threadId);
+    } catch (reason) {
+      if (reason instanceof ConnectionLost) setUnconfirmed([current.message]);
+      else setError(errorText(reason));
+    }
+  }
+
+  function send(text: string) {
+    const threadId = newId();
+    void run(
+      (attempt.current = {
+        threadId,
+        create: {
+          type: "thread.create",
+          commandId: newId(),
+          threadId,
+          projectId,
+          title: worktree ? t("app.newWorktreeThread") : t("app.newThread"),
+          ...(worktree ? { worktree: true } : {}),
+        },
+        message: {
+          type: "message.dispatch",
+          commandId: newId(),
+          threadId,
+          runId: newId(),
+          itemId: newId(),
+          text,
+        },
+      }),
+    );
+  }
+
+  return (
+    <main className="thread" data-empty="">
+      <ThreadHeader
+        title={worktree ? t("app.newWorktreeThread") : t("app.newThread")}
+        worktree={undefined}
+        connection={connectionStatus}
+        synced={state.synced}
+        terminalOpen={null}
+        onToggleTerminal={noop}
+        onOpenBranchDiff={noop}
+      />
+      <NewThreadHero
+        projectId={projectId}
+        project={project}
+        worktree={worktree ? { branch: null } : undefined}
+      />
+      <div className="dock">
+        <Composer
+          activeRun={undefined}
+          queuedRuns={[]}
+          onCancelQueued={noop}
+          unconfirmed={unconfirmed}
+          commandError={error}
+          disabled={!canWrite}
+          disabledReason={t("thread.readOnly")}
+          onSend={send}
+          onStop={noop}
+          onRetry={() => attempt.current !== null && void run(attempt.current)}
+        />
+      </div>
+      <div className={emptyStyles.spacer} />
+    </main>
+  );
+}
