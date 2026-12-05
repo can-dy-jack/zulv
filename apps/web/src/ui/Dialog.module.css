@@ -5,6 +5,14 @@
   background: var(--scrim);
 }
 
+.overlay[data-state="open"] {
+  animation: fade-in var(--duration-base) var(--ease);
+}
+
+.overlay[data-state="closed"] {
+  animation: fade-out var(--duration-fast) var(--ease) forwards;
+}
+
 .content {
   composes: surface from "./Popover.module.css";
   position: fixed;
@@ -17,6 +25,14 @@
   max-height: min(640px, calc(100vh - 64px));
   transform: translate(-50%, -50%);
   border-radius: var(--radius-xl);
+}
+
+.content[data-state="open"] {
+  animation: dialog-in var(--duration-base) var(--ease);
+}
+
+.content[data-state="closed"] {
+  animation: dialog-out var(--duration-fast) var(--ease) forwards;
 }
 
 .header {
@@ -74,4 +90,64 @@
   max-height: min(460px, calc(100vh - 16vh - 32px));
   transform: translateX(-50%);
   overflow: hidden;
+}
+
+.palette[data-state="open"] {
+  animation-name: palette-in;
+}
+
+.palette[data-state="closed"] {
+  animation-name: palette-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+}
+
+@keyframes dialog-out {
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+}
+
+@keyframes palette-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px) scale(0.98);
+  }
+}
+
+@keyframes palette-out {
+  to {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-8px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content[data-state],
+  .palette[data-state] {
+    animation-name: fade-in;
+  }
+
+  .content[data-state="closed"],
+  .palette[data-state="closed"] {
+    animation-name: fade-out;
+  }
 }

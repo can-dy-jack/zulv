@@ -4,6 +4,35 @@
   min-width: 160px;
   padding: var(--space-1);
   border-radius: var(--radius-lg);
+  transform-origin: var(--radix-dropdown-menu-content-transform-origin);
+}
+
+.content[data-state="open"] {
+  animation: menu-in var(--duration-fast) var(--ease);
+}
+
+.content[data-state="closed"] {
+  animation: menu-out var(--duration-fast) var(--ease) forwards;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes menu-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content[data-state] {
+    animation: none;
+  }
 }
 
 .item {
