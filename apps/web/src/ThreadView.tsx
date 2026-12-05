@@ -141,49 +141,51 @@ export function ThreadView({
               </>
             )}
           </SplitGroup>
-          {pending.map((request) => (
-            <ApprovalCard
-              key={request.id}
-              request={request}
-              onRespond={respond}
+          <div className="dock">
+            {pending.map((request) => (
+              <ApprovalCard
+                key={request.id}
+                request={request}
+                onRespond={respond}
+                disabled={!canWrite}
+              />
+            ))}
+            <Composer
+              activeRun={activeRun}
+              queuedRuns={queuedRuns}
+              onCancelQueued={(run) =>
+                void thread.send({
+                  type: "run.interrupt",
+                  commandId: newId(),
+                  threadId,
+                  runId: run.id,
+                })
+              }
+              unconfirmed={state.unconfirmed}
+              commandError={state.commandError}
               disabled={!canWrite}
+              disabledReason="只读连接:没有发消息的权限"
+              onSend={(text) =>
+                void thread.send({
+                  type: "message.dispatch",
+                  commandId: newId(),
+                  threadId,
+                  runId: newId(),
+                  itemId: newId(),
+                  text,
+                })
+              }
+              onStop={(run) =>
+                void thread.send({
+                  type: "run.interrupt",
+                  commandId: newId(),
+                  threadId,
+                  runId: run.id,
+                })
+              }
+              onRetry={(commandId) => void thread.retry(commandId)}
             />
-          ))}
-          <Composer
-            activeRun={activeRun}
-            queuedRuns={queuedRuns}
-            onCancelQueued={(run) =>
-              void thread.send({
-                type: "run.interrupt",
-                commandId: newId(),
-                threadId,
-                runId: run.id,
-              })
-            }
-            unconfirmed={state.unconfirmed}
-            commandError={state.commandError}
-            disabled={!canWrite}
-            disabledReason="只读连接:没有发消息的权限"
-            onSend={(text) =>
-              void thread.send({
-                type: "message.dispatch",
-                commandId: newId(),
-                threadId,
-                runId: newId(),
-                itemId: newId(),
-                text,
-              })
-            }
-            onStop={(run) =>
-              void thread.send({
-                type: "run.interrupt",
-                commandId: newId(),
-                threadId,
-                runId: run.id,
-              })
-            }
-            onRetry={(commandId) => void thread.retry(commandId)}
-          />
+          </div>
         </main>
       </SplitPanel>
       {diffRunId !== null && (

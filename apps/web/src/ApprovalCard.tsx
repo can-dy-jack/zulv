@@ -1,5 +1,7 @@
 import type { RuntimeRequest } from "@zulv/contracts";
+import { ShieldQuestion } from "lucide-react";
 import { memo, useState } from "react";
+import styles from "./ApprovalCard.module.css";
 
 interface ApprovalCardProps {
   readonly request: RuntimeRequest;
@@ -26,9 +28,13 @@ export const ApprovalCard = memo(function ApprovalCard({
   }
 
   return (
-    <div className="approval-card">
-      <div className="approval-title">{request.title}</div>
-      <div className="approval-options">
+    <div className={styles.root} role="group" aria-label="需要你确认">
+      <div className={styles.head}>
+        <ShieldQuestion size={16} strokeWidth={1.75} aria-hidden />
+        <span className={styles.label}>需要你确认</span>
+      </div>
+      <div className={`${styles.title} selectable`}>{request.title}</div>
+      <div className={styles.options}>
         {request.options.map((option) => (
           <button
             key={option.optionId}

@@ -85,45 +85,14 @@
   color: var(--danger);
 }
 
-.approval-card {
-  margin: 0 16px 8px;
-  padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, var(--warning) 50%, transparent);
-  border-radius: var(--radius-lg);
-  background: var(--warning-subtle);
-}
-
-.approval-options {
+/* 输入区底座:审批卡片和输入框共用同一条内容列(与消息列同宽) */
+.dock {
   display: flex;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-/* composer */
-.composer {
-  padding: 12px 16px;
-  border-top: 1px solid var(--border-subtle);
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) var(--space-4);
   background: var(--bg-panel);
-}
-
-.composer-row {
-  display: flex;
-  gap: 8px;
-}
-
-.composer textarea {
-  flex: 1;
-  padding: 8px;
-  resize: none;
-}
-
-.unconfirmed {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 6px;
-  color: var(--warning);
-  font-size: var(--font-size-base);
 }
 
 /* diff */
@@ -301,30 +270,6 @@
 
 .dev-error {
   color: var(--danger);
-}
-
-.queued {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin-bottom: 6px;
-  padding: 4px 8px;
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-base);
-}
-
-.queued-label {
-  flex-shrink: 0;
-  color: var(--text-3);
-}
-
-.queued-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .branch-tag {
