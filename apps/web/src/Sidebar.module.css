@@ -82,11 +82,12 @@
   overflow-y: auto;
 }
 
+/* 两行:标题行(圆点 + 标题 + 相对时间),第二行是状态、项目、分支 */
 .thread {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 5px var(--space-2);
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px var(--space-2);
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
@@ -105,13 +106,54 @@
   color: var(--text-1);
 }
 
-/* 窄侧栏里分支和项目名先缩,标题至少留四成宽 */
+.titleRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .threadTitle {
   flex: 1;
-  min-width: 40%;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.time {
+  flex-shrink: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 缩进到和标题对齐(跳过圆点) */
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding-left: calc(8px + var(--space-2));
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.status {
+  flex-shrink: 0;
+}
+
+.status[data-status="starting"],
+.status[data-status="running"] {
+  color: var(--accent);
+}
+
+.status[data-status="waiting"] {
+  color: var(--warning);
+}
+
+.status[data-status="failed"] {
+  color: var(--danger);
 }
 
 .branch {
@@ -119,7 +161,7 @@
   flex-shrink: 1;
   align-items: center;
   gap: 3px;
-  max-width: 35%;
+  min-width: 0;
   padding: 0 5px;
   overflow: hidden;
   border-radius: var(--radius-sm);
@@ -133,10 +175,8 @@
 
 .projectTag {
   flex-shrink: 2;
-  max-width: 30%;
+  min-width: 0;
   overflow: hidden;
-  color: var(--text-3);
-  font-size: var(--font-size-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

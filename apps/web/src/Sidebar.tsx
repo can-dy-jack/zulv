@@ -1,16 +1,20 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
-import type { Project } from "@zulv/contracts";
+import type { Project, RunStatus } from "@zulv/contracts";
 import { GitBranch, Search, Settings, SquarePen, X } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import { AddProjectDialog } from "./AddProjectDialog.tsx";
 import { useScopes } from "./hooks.ts";
+import { formatDateTime, formatRelativeTime } from "./i18n/format.ts";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./Sidebar.module.css";
 import { useCommands } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, SHORTCUTS } from "./commands/shortcuts.ts";
 import { ProjectScopePicker } from "./ProjectScopePicker.tsx";
-import { filterSidebarThreads, projectLabel } from "./sidebarThreads.ts";
+import { filterSidebarThreads, projectLabel, useMinuteClock } from "./sidebarThreads.ts";
 import { Button } from "./ui/Button.tsx";
+
+/** 第二行里值得点名的运行状态;已完成/已中断/没跑过靠圆点和时间就够了。 */
+const SHOWN_STATUSES: ReadonlySet<string> = new Set(["starting", "running", "waiting", "failed"]);
 
 interface SidebarProps {
   readonly state: ShellState;
@@ -42,6 +46,7 @@ export function Sidebar({
   const scopes = useScopes();
   const [dialog, setDialog] = useState<"add-project" | null>(null);
   const [query, setQuery] = useState("");
+  const now = useMinuteClock();
   const { projects, threads } = state.shell;
   const canAdmin = scopes.has("admin");
   useCommands([
@@ -147,31 +152,52 @@ export function Sidebar({
         )}
       </div>
       <div className={styles.list}>
-        {visible.map(({ thread, latestRun }) => (
-          <button
-            key={thread.id}
-            type="button"
-            className={styles.thread}
-            data-active={thread.id === selectedThreadId}
-            onClick={() => onSelect(thread.id)}
-          >
-            <span
-              className={styles.dot}
-              data-status={latestRun?.status ?? "none"}
-              title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
-            />
-            <span className={styles.threadTitle}>{thread.title}</span>
-            {thread.worktree !== undefined && (
-              <span className={styles.branch} title={thread.worktree.path}>
-                <GitBranch size={11} strokeWidth={1.75} aria-hidden />
-                {thread.worktree.branch}
+        {visible.map(({ thread, latestRun }) => {
+          const status = latestRun?.status ?? "none";
+          const showStatus = SHOWN_STATUSES.has(status);
+          const project = scope === null ? labelOf(thread.projectId) : "";
+          return (
+            <button
+              key={thread.id}
+              type="button"
+              className={styles.thread}
+              data-active={thread.id === selectedThreadId}
+              onClick={() => onSelect(thread.id)}
+            >
+              <span className={styles.titleRow}>
+                <span
+                  className={styles.dot}
+                  data-status={status}
+                  title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
+                />
+                <span className={styles.threadTitle}>{thread.title}</span>
+                <time
+                  className={styles.time}
+                  dateTime={thread.updatedAt}
+                  title={formatDateTime(thread.updatedAt)}
+                >
+                  {formatRelativeTime(thread.updatedAt, now)}
+                </time>
               </span>
-            )}
-            {scope === null && (
-              <span className={styles.projectTag}>{labelOf(thread.projectId)}</span>
-            )}
-          </button>
-        ))}
+              {(showStatus || project !== "" || thread.worktree !== undefined) && (
+                <span className={styles.meta}>
+                  {showStatus && (
+                    <span className={styles.status} data-status={status}>
+                      {t(`status.run.${status as RunStatus}`)}
+                    </span>
+                  )}
+                  {project !== "" && <span className={styles.projectTag}>{project}</span>}
+                  {thread.worktree !== undefined && (
+                    <span className={styles.branch} title={thread.worktree.path}>
+                      <GitBranch size={11} strokeWidth={1.75} aria-hidden />
+                      {thread.worktree.branch}
+                    </span>
+                  )}
+                </span>
+              )}
+            </button>
+          );
+        })}
         {empty}
       </div>
       <footer className={styles.footer}>

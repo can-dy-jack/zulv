@@ -1,7 +1,19 @@
 import { isScratchProject, type Project, type ShellThread } from "@zulv/contracts";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 const SCOPE_KEY = "zulv.sidebar.project-scope";
+
+/** 每分钟刷新一次的当前时间,让侧栏里的相对时间("5分钟")自己走。页面隐藏时不触发重渲染。 */
+export function useMinuteClock(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => {
+      if (!document.hidden) setNow(Date.now());
+    }, 60_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
 
 /** 项目的显示名:"无项目"(scratch 项目)按界面语言显示,其他用目录名。 */
 export const projectLabel = (project: Project, noProjectLabel: string): string =>
