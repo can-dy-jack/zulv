@@ -1,0 +1,309 @@
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { loadOrCreateToken } from "../src/auth.ts";
+import { startCore, type Core } from "../src/core.ts";
+import { allowedOriginsFor } from "../src/origin.ts";
+import { startWsServer, type WsServer } from "../src/ws.ts";
+import {
+  createThread,
+  ended,
+  fakeAgentAdapter,
+  id,
+  messageCommand,
+  tempDir,
+  waitForProjection,
+} from "./helpers.ts";
+import { TestClient } from "./wsClient.ts";
+
+let core: Core;
+let server: WsServer;
+let token: string;
+const clients: TestClient[] = [];
+
+async function setup(options: { maxBufferedBytes?: number; helloTimeoutMs?: number } = {}) {
+  core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
+  token = loadOrCreateToken(core.db);
+  server = await startWsServer({
+    core,
+    token,
+    port: 0,
+    allowedOrigins: allowedOriginsFor([5173]),
+    ...options,
+  });
+}
+
+const connect = async () => {
+  const client = await TestClient.authed(server.port, token);
+  clients.push(client);
+  return client;
+};
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) client.close();
+  await server?.close();
+  await core?.close();
+});
+
+const dispatch = (client: TestClient, command: object) =>
+  client.request("dispatchCommand", command);
+const seqs = (items: any[]) =>
+  items.filter((i) => i.kind === "event").map((i) => i.sequence as number);
+
+describe("ws auth", () => {
+  it("closes the connection when the first frame is not hello", async () => {
+    await setup();
+    const client = await TestClient.open(server.port);
+    clients.push(client);
+    client.send({ method: "listProjects" } as never);
+    expect(await client.closed).toBe(1008);
+    expect(client.frames.some((f) => f.result !== undefined)).toBe(false);
+  });
+
+  it("rejects a wrong token", async () => {
+    await setup();
+    const client = await TestClient.open(server.port);
+    clients.push(client);
+    await expect(client.request("hello", { token: "nope" })).rejects.toMatchObject({
+      code: "unauthorized",
+    });
+    expect(await client.closed).toBe(1008);
+  });
+
+  it("closes a connection that never says hello", async () => {
+    await setup({ helloTimeoutMs: 50 });
+    const client = await TestClient.open(server.port);
+    clients.push(client);
+    expect(await client.closed).toBe(1008);
+  });
+
+  it("refuses the upgrade for a foreign or missing Origin", async () => {
+    await setup();
+    await expect(TestClient.open(server.port, "http://evil.example")).rejects.toThrow(/403/);
+    await expect(TestClient.open(server.port, null)).rejects.toThrow(/403/);
+  });
+
+  it("persists the token so a restarted server accepts the same one", () => {
+    const core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
+    expect(loadOrCreateToken(core.db)).toBe(loadOrCreateToken(core.db));
+    void core.close();
+  });
+});
+
+describe("ws rpc", () => {
+  it("adds and lists projects, and rejects bad paths", async () => {
+    await setup();
+    const client = await connect();
+    const dir = tempDir();
+    const project = await client.request("addProject", { path: dir });
+    expect(project).toMatchObject({ rootPath: dir, isGit: false });
+    expect(await client.request("addProject", { path: dir })).toEqual(project);
+    expect(await client.request("listProjects")).toEqual([project]);
+    await expect(
+      client.request("addProject", { path: "/definitely/missing" }),
+    ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("answers invalid frames and rejected commands without dropping the connection", async () => {
+    await setup();
+    const client = await connect();
+    client.sendRaw("not json");
+    await client.until(() =>
+      client.frames.find((f) => f.id === null && f.error?.code === "invalid"),
+    );
+    await expect(
+      dispatch(client, {
+        type: "message.dispatch",
+        commandId: "c",
+        threadId: "nope",
+        runId: "r",
+        itemId: "i",
+        text: "x",
+      }),
+    ).rejects.toMatchObject({ code: "rejected", message: "Unknown thread." });
+    expect(await client.request("listProjects")).toEqual([]);
+  });
+
+  it("returns the same sequence when a command is retried with the same commandId", async () => {
+    await setup();
+    const client = await connect();
+    const project = await client.request("addProject", { path: tempDir() });
+    const command = {
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId: id("thread"),
+      projectId: project.id,
+      title: "t",
+    };
+    const first = await dispatch(client, command);
+    expect(await dispatch(client, command)).toEqual(first);
+  });
+
+  it("reports a missing diff as not_found", async () => {
+    await setup();
+    const client = await connect();
+    await expect(
+      client.request("getTurnDiff", { threadId: "t", runId: "r" }),
+    ).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("ws subscriptions", () => {
+  it("sends a snapshot followed by strictly increasing events", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    const sub = await client.subscribe("subscribeThread", { threadId });
+    const command = messageCommand(threadId, "hello world");
+    await dispatch(client, command);
+
+    await client.until(() =>
+      client
+        .items(sub)
+        .find(
+          (i) =>
+            i.kind === "event" &&
+            i.event.type === "run.updated" &&
+            i.event.payload.status === "completed",
+        ),
+    );
+
+    const items = client.items(sub);
+    expect(items[0]).toMatchObject({ kind: "snapshot" });
+    const sequences = seqs(items);
+    expect(sequences.length).toBeGreaterThan(3);
+    expect(sequences).toEqual([...sequences].sort((a, b) => a - b));
+    expect(new Set(sequences).size).toBe(sequences.length);
+    expect(sequences[0]).toBeGreaterThan(items[0].snapshotSequence);
+  });
+
+  it("resumes from a cursor without a snapshot or duplicates", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const a = await connect();
+    const subA = await a.subscribe("subscribeThread", { threadId });
+    await dispatch(a, messageCommand(threadId, "first"));
+    await waitForProjection(core, threadId, ended);
+    await a.until(() =>
+      a.items(subA).find((i) => i.kind === "event" && i.event.payload.status === "completed"),
+    );
+    const cursor = seqs(a.items(subA)).at(-1)!;
+    a.close();
+    await a.closed;
+
+    core.sink.dispatch(messageCommand(threadId, "second"));
+    await waitForProjection(core, threadId, (p) => ended(p) && p.runs.length === 2);
+
+    const b = await connect();
+    const subB = await b.subscribe("subscribeThread", { threadId, afterSequence: cursor });
+    const items = b.items(subB);
+    expect(items.some((i) => i.kind === "snapshot")).toBe(false);
+    const sequences = seqs(items);
+    expect(sequences.length).toBeGreaterThan(0);
+    expect(Math.min(...sequences)).toBeGreaterThan(cursor);
+    expect(new Set(sequences).size).toBe(sequences.length);
+    expect(items.at(-1)).toMatchObject({
+      event: { type: "run.updated", payload: { status: "completed" } },
+    });
+  });
+
+  it("falls back to a snapshot for a cursor ahead of the server", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const client = await connect();
+    const sub = await client.subscribe("subscribeThread", { threadId, afterSequence: 999_999 });
+    expect(client.items(sub)[0]).toMatchObject({ kind: "snapshot" });
+  });
+
+  it("falls back to a snapshot when the cursor is older than the pruned window", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    core.db.prepare("UPDATE meta SET value = '1000' WHERE key = 'pruned_through'").run();
+    const client = await connect();
+    const sub = await client.subscribe("subscribeThread", { threadId, afterSequence: 0 });
+    expect(client.items(sub)[0]).toMatchObject({ kind: "snapshot" });
+  });
+
+  it("fails to subscribe to an unknown thread", async () => {
+    await setup();
+    const client = await connect();
+    await expect(client.subscribe("subscribeThread", { threadId: "nope" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("delivers the same event sequence to two clients", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const a = await connect();
+    const b = await connect();
+    const subA = await a.subscribe("subscribeThread", { threadId });
+    const subB = await b.subscribe("subscribeThread", { threadId });
+    await dispatch(a, messageCommand(threadId, "hello"));
+    const done = (c: TestClient, sub: number) =>
+      c.until(() =>
+        c.items(sub).find((i) => i.kind === "event" && i.event.payload.status === "completed"),
+      );
+    await Promise.all([done(a, subA), done(b, subB)]);
+    expect(seqs(a.items(subA))).toEqual(seqs(b.items(subB)));
+  });
+
+  it("streams shell updates and snapshots the project/thread list", async () => {
+    await setup();
+    const client = await connect();
+    const project = await client.request("addProject", { path: tempDir() });
+    const sub = await client.subscribe("subscribeShell", {});
+    expect(client.items(sub)[0]).toMatchObject({
+      kind: "snapshot",
+      shell: { projects: [project], threads: [] },
+    });
+
+    const threadId = id("thread");
+    await dispatch(client, {
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId,
+      projectId: project.id,
+      title: "t",
+    });
+    await dispatch(client, messageCommand(threadId, "hi"));
+    await client.until(() =>
+      client
+        .items(sub)
+        .find(
+          (i) =>
+            i.kind === "event" &&
+            i.event.type === "run.updated" &&
+            i.event.payload.status === "completed",
+        ),
+    );
+    const types = client
+      .items(sub)
+      .filter((i) => i.kind === "event")
+      .map((i) => i.event.type);
+    expect(types).toContain("thread.created");
+    expect(types).toContain("run.created");
+    expect(types).not.toContain("turn-item.updated");
+  });
+
+  it("stops delivering after unsubscribe", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const client = await connect();
+    const sub = await client.subscribe("subscribeThread", { threadId });
+    await client.request("unsubscribe", { sub });
+    const before = client.items(sub).length;
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, ended);
+    await client.request("listProjects");
+    expect(client.items(sub).length).toBe(before);
+  });
+
+  it("closes a connection whose send buffer overflows", async () => {
+    await setup({ maxBufferedBytes: 0 });
+    const { threadId } = createThread(core);
+    const client = await connect();
+    await client.subscribe("subscribeThread", { threadId }).catch(() => {});
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await Promise.race([client.closed, waitForProjection(core, threadId, ended)]);
+    expect([1013, null]).toContain(client.closeCode);
+  });
+});

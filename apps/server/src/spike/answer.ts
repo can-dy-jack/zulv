@@ -1,7 +1,7 @@
 import { appendFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { AcpConnection } from "./drive-agent.ts";
+import { AcpConnection } from "@zulv/provider-acp/server/connection";
 
 interface SessionUpdate {
   readonly sessionUpdate?: string;

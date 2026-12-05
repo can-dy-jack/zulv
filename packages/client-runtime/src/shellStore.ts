@@ -1,0 +1,73 @@
+import type { Project, ShellSnapshot, ShellStreamItem } from "@zulv/contracts";
+import type { Connection, SubscriptionSpec } from "./connection.ts";
+import { applyShellEvent, upsert } from "./reducer.ts";
+import { createStore, type Store } from "./store.ts";
+
+export interface ShellState {
+  readonly shell: ShellSnapshot;
+  readonly sequence: number;
+  readonly synced: boolean;
+  readonly error: string | null;
+}
+
+export const initialShellState: ShellState = {
+  shell: { projects: [], threads: [] },
+  sequence: 0,
+  synced: false,
+  error: null,
+};
+
+export function applyShellItem(state: ShellState, item: ShellStreamItem): ShellState {
+  if (item.kind === "snapshot")
+    return { ...state, shell: item.shell, sequence: item.snapshotSequence };
+  if (item.sequence <= state.sequence) return state;
+  return { ...state, shell: applyShellEvent(state.shell, item.event), sequence: item.sequence };
+}
+
+export interface ShellStore {
+  readonly store: Store<ShellState>;
+  addProject(path: string): Promise<Project>;
+  /** 开始订阅;返回停止函数。 */
+  start(): () => void;
+}
+
+export function createShellStore(connection: Connection): ShellStore {
+  const store = createStore<ShellState>(initialShellState);
+
+  const setProjects = (projects: ReadonlyArray<Project>) =>
+    store.setState((state) => ({ ...state, shell: { ...state.shell, projects } }));
+
+  const spec: SubscriptionSpec = {
+    method: "subscribeShell",
+    params: () => {
+      const { sequence } = store.getState();
+      return sequence > 0 ? { afterSequence: sequence } : {};
+    },
+    onItem: (item) => store.setState((state) => applyShellItem(state, item as ShellStreamItem)),
+    onStatus: (status, error) => {
+      store.setState((state) => ({
+        ...state,
+        synced: status === "live",
+        error: status === "failed" ? (error?.message ?? "Subscription failed.") : null,
+      }));
+      // 项目不走事件流:同步上线后拉一次,拿到其他标签页新增的项目
+      if (status === "live") connection.request("listProjects").then(setProjects, () => {});
+    },
+  };
+
+  return {
+    store,
+    async addProject(path) {
+      const project = await connection.request("addProject", { path });
+      store.setState((state) => ({
+        ...state,
+        shell: {
+          ...state.shell,
+          projects: upsert(state.shell.projects, project, (p) => p.id),
+        },
+      }));
+      return project;
+    },
+    start: () => connection.subscribe(spec),
+  };
+}

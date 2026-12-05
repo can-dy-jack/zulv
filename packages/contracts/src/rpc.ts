@@ -1,0 +1,89 @@
+import * as Schema from "effect/Schema";
+import { Command, Project, ShellStreamItem, ThreadStreamItem } from "./ade.ts";
+
+// /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
+//
+//   → { id, method, params }                请求;订阅请求的 id 就是订阅号
+//   ← { id, result } | { id, error }        响应
+//   ← { sub, item }                         订阅推送
+//
+// 连接后的第一帧必须是 hello,携带启动 token。
+
+const Id = Schema.Number;
+
+export const ClientFrame = Schema.Union([
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("hello"),
+    params: Schema.Struct({ token: Schema.String }),
+  }),
+  Schema.Struct({ id: Id, method: Schema.Literal("listProjects") }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("addProject"),
+    params: Schema.Struct({ path: Schema.String }),
+  }),
+  Schema.Struct({ id: Id, method: Schema.Literal("dispatchCommand"), params: Command }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("subscribeShell"),
+    params: Schema.Struct({ afterSequence: Schema.optionalKey(Schema.Number) }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("subscribeThread"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      afterSequence: Schema.optionalKey(Schema.Number),
+    }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("unsubscribe"),
+    params: Schema.Struct({ sub: Schema.Number }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getTurnDiff"),
+    params: Schema.Struct({ threadId: Schema.String, runId: Schema.String }),
+  }),
+]);
+export type ClientFrame = typeof ClientFrame.Type;
+export type RpcMethod = ClientFrame["method"];
+
+export const RpcErrorCode = Schema.Literals([
+  "rejected",
+  "not_found",
+  "invalid",
+  "unauthorized",
+  "internal",
+]);
+export type RpcErrorCode = typeof RpcErrorCode.Type;
+
+export const TurnDiff = Schema.Struct({ patch: Schema.String, truncated: Schema.Boolean });
+export type TurnDiff = typeof TurnDiff.Type;
+
+/** 各方法 result 的形状(线上的 result 字段是 unknown,调用方按方法收窄)。 */
+export interface RpcResults {
+  readonly hello: Record<string, never>;
+  readonly listProjects: ReadonlyArray<Project>;
+  readonly addProject: Project;
+  readonly dispatchCommand: { readonly sequence: number };
+  readonly subscribeShell: Record<string, never>;
+  readonly subscribeThread: Record<string, never>;
+  readonly unsubscribe: Record<string, never>;
+  readonly getTurnDiff: TurnDiff;
+}
+
+export const ServerFrame = Schema.Union([
+  Schema.Struct({ id: Id, result: Schema.Unknown }),
+  Schema.Struct({
+    id: Schema.NullOr(Id),
+    error: Schema.Struct({ code: RpcErrorCode, message: Schema.String }),
+  }),
+  Schema.Struct({ sub: Schema.Number, item: Schema.Union([ThreadStreamItem, ShellStreamItem]) }),
+]);
+export type ServerFrame = typeof ServerFrame.Type;
+
+export const ClientFrameFromJson = Schema.fromJsonString(ClientFrame);
+export const ServerFrameFromJson = Schema.fromJsonString(ServerFrame);

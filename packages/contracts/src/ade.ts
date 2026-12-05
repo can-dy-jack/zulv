@@ -1,0 +1,226 @@
+import * as Schema from "effect/Schema";
+
+// ADE 的领域模型:实体、命令、事件、流项。见 docs/ADE-MVP.md 第 2 节。
+// 事件的 payload 永远是实体的完整最新值,投影与客户端 reducer 都只是"按 id 覆盖"。
+
+const Iso = Schema.String;
+const Id = Schema.String;
+const Ordinal = Schema.Number.pipe(Schema.check(Schema.isInt(), Schema.isGreaterThan(0)));
+
+export const Project = Schema.Struct({
+  id: Id,
+  name: Schema.String,
+  rootPath: Schema.String,
+  isGit: Schema.Boolean,
+});
+export type Project = typeof Project.Type;
+
+export const Thread = Schema.Struct({
+  id: Id,
+  projectId: Id,
+  title: Schema.String,
+  cwd: Schema.String,
+  createdAt: Iso,
+  updatedAt: Iso,
+});
+export type Thread = typeof Thread.Type;
+
+export const RunStatus = Schema.Literals([
+  "starting",
+  "running",
+  "waiting",
+  "completed",
+  "failed",
+  "interrupted",
+]);
+export type RunStatus = typeof RunStatus.Type;
+
+export const ACTIVE_RUN_STATUSES: ReadonlyArray<RunStatus> = ["starting", "running", "waiting"];
+export const isActiveRunStatus = (status: RunStatus): boolean =>
+  ACTIVE_RUN_STATUSES.includes(status);
+
+export const Run = Schema.Struct({
+  id: Id,
+  threadId: Id,
+  ordinal: Ordinal,
+  status: RunStatus,
+  userItemId: Id,
+  stopRequested: Schema.Boolean,
+  startedAt: Schema.NullOr(Iso),
+  completedAt: Schema.NullOr(Iso),
+  error: Schema.NullOr(Schema.String),
+});
+export type Run = typeof Run.Type;
+
+export const TurnItemType = Schema.Literals([
+  "user_message",
+  "assistant_message",
+  "reasoning",
+  "tool_call",
+  "error",
+]);
+export type TurnItemType = typeof TurnItemType.Type;
+
+export const TurnItemStatus = Schema.Literals(["running", "completed", "failed"]);
+export type TurnItemStatus = typeof TurnItemStatus.Type;
+
+export const TurnItem = Schema.Struct({
+  id: Id,
+  threadId: Id,
+  runId: Id,
+  ordinal: Ordinal,
+  type: TurnItemType,
+  status: TurnItemStatus,
+  text: Schema.String,
+  tool: Schema.NullOr(Schema.Struct({ kind: Schema.String, nativeId: Schema.String })),
+  updatedAt: Iso,
+});
+export type TurnItem = typeof TurnItem.Type;
+
+export const RuntimeRequestOption = Schema.Struct({
+  optionId: Schema.String,
+  name: Schema.String,
+  kind: Schema.String,
+});
+export type RuntimeRequestOption = typeof RuntimeRequestOption.Type;
+
+export const RuntimeRequest = Schema.Struct({
+  id: Id,
+  threadId: Id,
+  runId: Id,
+  title: Schema.String,
+  options: Schema.Array(RuntimeRequestOption),
+  status: Schema.Literals(["pending", "resolved", "cancelled"]),
+  selectedOptionId: Schema.NullOr(Schema.String),
+});
+export type RuntimeRequest = typeof RuntimeRequest.Type;
+
+export const CheckpointFile = Schema.Struct({
+  path: Schema.String,
+  additions: Schema.Number,
+  deletions: Schema.Number,
+});
+export type CheckpointFile = typeof CheckpointFile.Type;
+
+export const Checkpoint = Schema.Struct({
+  runId: Id,
+  threadId: Id,
+  capturedAt: Iso,
+  files: Schema.Array(CheckpointFile),
+});
+export type Checkpoint = typeof Checkpoint.Type;
+
+const eventOf = <const T extends string, P extends Schema.Constraint>(type: T, payload: P) =>
+  Schema.Struct({
+    type: Schema.Literal(type),
+    threadId: Id,
+    occurredAt: Iso,
+    payload,
+  });
+
+export const DomainEvent = Schema.Union([
+  eventOf("thread.created", Thread),
+  eventOf("run.created", Run),
+  eventOf("run.updated", Run),
+  eventOf("turn-item.updated", TurnItem),
+  eventOf("runtime-request.updated", RuntimeRequest),
+  eventOf("checkpoint.captured", Checkpoint),
+]);
+export type DomainEvent = typeof DomainEvent.Type;
+export type DomainEventType = DomainEvent["type"];
+
+export const ThreadProjection = Schema.Struct({
+  thread: Thread,
+  runs: Schema.Array(Run),
+  turnItems: Schema.Array(TurnItem),
+  runtimeRequests: Schema.Array(RuntimeRequest),
+  checkpoints: Schema.Array(Checkpoint),
+});
+export type ThreadProjection = typeof ThreadProjection.Type;
+
+export const ThreadStreamItem = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("snapshot"),
+    snapshotSequence: Schema.Number,
+    projection: ThreadProjection,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("event"),
+    sequence: Schema.Number,
+    event: DomainEvent,
+  }),
+]);
+export type ThreadStreamItem = typeof ThreadStreamItem.Type;
+
+export const ShellThread = Schema.Struct({
+  thread: Thread,
+  latestRun: Schema.NullOr(Run),
+});
+export type ShellThread = typeof ShellThread.Type;
+
+export const ShellSnapshot = Schema.Struct({
+  projects: Schema.Array(Project),
+  threads: Schema.Array(ShellThread),
+});
+export type ShellSnapshot = typeof ShellSnapshot.Type;
+
+export const ShellStreamItem = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("snapshot"),
+    snapshotSequence: Schema.Number,
+    shell: ShellSnapshot,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("event"),
+    sequence: Schema.Number,
+    event: DomainEvent,
+  }),
+]);
+export type ShellStreamItem = typeof ShellStreamItem.Type;
+
+/** 客户端能发的只有 4 个命令;所有 id 由客户端生成,重发时不变。 */
+export const Command = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("thread.create"),
+    commandId: Id,
+    threadId: Id,
+    projectId: Id,
+    title: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("message.dispatch"),
+    commandId: Id,
+    threadId: Id,
+    runId: Id,
+    itemId: Id,
+    text: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("run.interrupt"),
+    commandId: Id,
+    threadId: Id,
+    runId: Id,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("runtime-request.respond"),
+    commandId: Id,
+    threadId: Id,
+    requestId: Id,
+    optionId: Id,
+  }),
+]);
+export type Command = typeof Command.Type;
+export type CommandType = Command["type"];
+
+export const EffectRequest = Schema.Union([
+  Schema.Struct({ type: Schema.Literal("provider-turn.start"), runId: Id }),
+  Schema.Struct({ type: Schema.Literal("provider-turn.interrupt"), runId: Id }),
+  Schema.Struct({
+    type: Schema.Literal("runtime-request.respond"),
+    requestId: Id,
+    optionId: Id,
+  }),
+  Schema.Struct({ type: Schema.Literal("checkpoint.capture"), runId: Id }),
+]);
+export type EffectRequest = typeof EffectRequest.Type;
+export type EffectType = EffectRequest["type"];

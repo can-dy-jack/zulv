@@ -1,0 +1,286 @@
+import type { DomainEvent, ThreadProjection } from "@zulv/contracts";
+import { createConnection, ConnectionLost, type SocketLike } from "@zulv/client-runtime/connection";
+import { applyEvent } from "@zulv/client-runtime/reducer";
+import { createShellStore } from "@zulv/client-runtime/shellStore";
+import type { Store } from "@zulv/client-runtime/store";
+import { createThreadStore, type ThreadState } from "@zulv/client-runtime/threadStore";
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { WebSocket } from "ws";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { loadOrCreateToken } from "../src/auth.ts";
+import { startCore, type Core } from "../src/core.ts";
+import { allowedOriginsFor } from "../src/origin.ts";
+import { loadProjection } from "../src/projection.ts";
+import { startWsServer, type WsServer } from "../src/ws.ts";
+import {
+  createThread,
+  ended,
+  fakeAgentAdapter,
+  id,
+  messageCommand,
+  tempDir,
+  waitForProjection,
+} from "./helpers.ts";
+
+let core: Core;
+let server: WsServer | undefined;
+const cleanups: Array<() => void | Promise<void>> = [];
+
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  await server?.close();
+  server = undefined;
+  await core?.close();
+});
+
+const listen = (port = 0) =>
+  startWsServer({
+    core,
+    token: loadOrCreateToken(core.db),
+    port,
+    allowedOrigins: allowedOriginsFor([5173]),
+  });
+
+async function setup() {
+  core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
+  server = await listen();
+}
+
+function makeConnection(port: number) {
+  const connection = createConnection({
+    createSocket: () =>
+      new WebSocket(`ws://127.0.0.1:${port}/ws`, {
+        headers: { Origin: "http://127.0.0.1:5173" },
+      }) as unknown as SocketLike,
+    token: () => loadOrCreateToken(core.db),
+    baseDelayMs: 10,
+    maxDelayMs: 40,
+    random: () => 1,
+  });
+  cleanups.push(() => connection.stop());
+  connection.start();
+  return connection;
+}
+
+function waitForStore<S>(
+  store: Store<S>,
+  predicate: (state: S) => boolean,
+  timeoutMs = 10_000,
+): Promise<S> {
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      if (predicate(store.getState())) {
+        off();
+        clearTimeout(timer);
+        resolve(store.getState());
+      }
+    };
+    const off = store.subscribe(check);
+    const timer = setTimeout(() => {
+      off();
+      reject(new Error(`timed out: ${JSON.stringify(store.getState())}`));
+    }, timeoutMs);
+    check();
+  });
+}
+
+const waitForStatus = (connection: ReturnType<typeof makeConnection>, status: string) =>
+  new Promise<void>((resolve) => {
+    const check = () => {
+      if (connection.getStatus() === status) {
+        off();
+        resolve();
+      }
+    };
+    const off = connection.subscribeStatus(check);
+    check();
+  });
+
+const completed = (state: ThreadState, runId: string) =>
+  state.projection?.runs.find((r) => r.id === runId)?.status === "completed";
+
+describe("reducer parity with the server projection", () => {
+  it("folding every event of a rich run reproduces loadProjection exactly", async () => {
+    core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
+    const repo = tempDir("ade-parity-");
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    writeFileSync(join(repo, "existing.txt"), "one\n");
+    execFileSync("git", ["add", "-A"], { cwd: repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "i"], {
+      cwd: repo,
+    });
+    const events: DomainEvent[] = [];
+    core.bus.on("*", ({ event }) => events.push(event));
+    const { threadId } = createThread(core, repo);
+
+    const command = messageCommand(threadId, "think edit write");
+    core.sink.dispatch(command);
+    const waiting = await waitForProjection(core, threadId, (p) =>
+      p.runtimeRequests.some((r) => r.status === "pending"),
+    );
+    core.sink.dispatch({
+      type: "runtime-request.respond",
+      commandId: id("cmd"),
+      threadId,
+      requestId: waiting.runtimeRequests[0]!.id,
+      optionId: "allow",
+    });
+    await waitForProjection(core, threadId, (p) => ended(p) && p.checkpoints.length > 0);
+    core.sink.dispatch(messageCommand(threadId, "second"));
+    const server = await waitForProjection(core, threadId, (p) => ended(p) && p.runs.length === 2);
+
+    const created = events.find((e) => e.type === "thread.created");
+    if (created?.type !== "thread.created") throw new Error("no thread.created");
+    const initial: ThreadProjection = {
+      thread: created.payload,
+      runs: [],
+      turnItems: [],
+      runtimeRequests: [],
+      checkpoints: [],
+    };
+    const folded = events.filter((e) => e.threadId === threadId).reduce(applyEvent, initial);
+
+    expect(new Set(events.map((e) => e.type))).toEqual(
+      new Set([
+        "thread.created",
+        "run.created",
+        "run.updated",
+        "turn-item.updated",
+        "runtime-request.updated",
+        "checkpoint.captured",
+      ]),
+    );
+    expect(folded).toEqual(loadProjection(core.db, threadId));
+    expect(folded).toEqual(server);
+  });
+});
+
+describe("connection + stores", () => {
+  it("syncs a thread and streams a run into the store", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const connection = makeConnection(server!.port);
+    const thread = createThreadStore(connection, threadId);
+    cleanups.push(thread.start());
+    await waitForStore(thread.store, (s) => s.synced && s.projection !== null);
+
+    const command = messageCommand(threadId, "hello there");
+    await thread.send(command);
+    const state = await waitForStore(thread.store, (s) => completed(s, command.runId));
+
+    expect(state.unconfirmed).toEqual([]);
+    expect(state.projection).toEqual(loadProjection(core.db, threadId));
+  });
+
+  it("reconnects after the server goes away and resumes from its cursor without loss or duplication", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const port = server!.port;
+    const connection = makeConnection(port);
+    const thread = createThreadStore(connection, threadId);
+    cleanups.push(thread.start());
+    const first = messageCommand(threadId, "first");
+    await waitForStore(thread.store, (s) => s.synced);
+    await thread.send(first);
+    await waitForStore(thread.store, (s) => completed(s, first.runId));
+    const cursor = thread.store.getState().sequence;
+
+    await server!.close();
+    await waitForStore(thread.store, (s) => !s.synced);
+    await waitForStatus(connection, "waiting-retry");
+    await expect(connection.request("listProjects")).rejects.toBeInstanceOf(ConnectionLost);
+
+    const second = messageCommand(threadId, "second");
+    core.sink.dispatch(second);
+    await waitForProjection(core, threadId, (p) => ended(p) && p.runs.length === 2);
+    server = await listen(port);
+
+    const state = await waitForStore(thread.store, (s) => s.synced && completed(s, second.runId));
+    expect(state.sequence).toBeGreaterThan(cursor);
+    expect(state.projection).toEqual(loadProjection(core.db, threadId));
+    expect(new Set(state.projection!.turnItems.map((i) => i.id)).size).toBe(
+      state.projection!.turnItems.length,
+    );
+  });
+
+  it("keeps an unsent command as unconfirmed and retries it idempotently with the same commandId", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const port = server!.port;
+    const connection = makeConnection(port);
+    const thread = createThreadStore(connection, threadId);
+    cleanups.push(thread.start());
+    await waitForStore(thread.store, (s) => s.synced);
+    await server!.close();
+    await waitForStatus(connection, "waiting-retry");
+
+    const command = messageCommand(threadId, "retry me");
+    await thread.send(command);
+    expect(thread.store.getState().unconfirmed).toEqual([command]);
+
+    server = await listen(port);
+    await waitForStore(thread.store, (s) => s.synced);
+    await thread.retry(command.commandId);
+    await thread.retry(command.commandId);
+    await waitForStore(thread.store, (s) => completed(s, command.runId));
+
+    expect(thread.store.getState().unconfirmed).toEqual([]);
+    expect(thread.store.getState().projection!.runs).toHaveLength(1);
+    expect(thread.store.getState().commandError).toBeNull();
+  });
+
+  it("records a rejection instead of keeping the command unconfirmed", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const connection = makeConnection(server!.port);
+    const thread = createThreadStore(connection, threadId);
+    cleanups.push(thread.start());
+    await waitForStore(thread.store, (s) => s.synced);
+
+    await thread.send(messageCommand(threadId, "   "));
+
+    expect(thread.store.getState()).toMatchObject({
+      unconfirmed: [],
+      commandError: "Empty message.",
+    });
+  });
+
+  it("keeps the shell list and projects in sync", async () => {
+    await setup();
+    const connection = makeConnection(server!.port);
+    const shell = createShellStore(connection);
+    cleanups.push(shell.start());
+    await waitForStore(shell.store, (s) => s.synced);
+
+    const project = await shell.addProject(tempDir());
+    const threadId = id("thread");
+    await connection.request("dispatchCommand", {
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId,
+      projectId: project.id,
+      title: "t",
+    });
+    const command = messageCommand(threadId, "hi");
+    await connection.request("dispatchCommand", command);
+    const state = await waitForStore(
+      shell.store,
+      (s) => s.shell.threads[0]?.latestRun?.status === "completed",
+    );
+
+    expect(state.shell.projects).toEqual([project]);
+    expect(state.shell.threads[0]!.thread.id).toBe(threadId);
+  });
+
+  it("shows a subscription error for an unknown thread", async () => {
+    await setup();
+    const connection = makeConnection(server!.port);
+    const thread = createThreadStore(connection, "missing");
+    cleanups.push(thread.start());
+    const state = await waitForStore(thread.store, (s) => s.error !== null);
+    expect(state.error).toBe("Unknown thread.");
+    expect(state.synced).toBe(false);
+  });
+});

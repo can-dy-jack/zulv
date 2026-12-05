@@ -76,7 +76,7 @@ apps/web / desktop / mobile  依赖 client-runtime / contracts / shared(+ 各 pr
 
 - 包 scope 统一为 `@zulv/*`(此前的 `zulv/monorepo`、`zulv/desktop` 不是合法 npm 包名,已更正为 `@zulv/monorepo`、`@zulv/desktop`)。
 - 工具链:Vite+ `vp` + pnpm workspace(`apps/*`、`packages/*`);Node 版本由根 `devEngines` 固定。
-- 共享依赖版本放在 `pnpm-workspace.yaml` 的 `catalog`(当前:`@types/node`、`typescript`、`vite`、`vite-plus`)。
+- 共享依赖版本放在 `pnpm-workspace.yaml` 的 `catalog`(当前:`@types/node`、`@types/react`、`@types/react-dom`、`@vitejs/plugin-react`、`effect`、`react`、`react-dom`、`typescript`、`vite`、`vite-plus`)。
 
 ### 2.2 目录
 
@@ -102,7 +102,7 @@ zulv/
 └─ pnpm-workspace.yaml
 ```
 
-> `shared`、`client-runtime`、`provider-acp`、`provider-core/server` 目前只有 `export {};` 占位文件,用于让 tsconfig 有输入;写入首个真实模块时删掉占位。
+> `shared`、`provider-core/server` 目前只有 `export {};` 占位文件,用于让 tsconfig 有输入;写入首个真实模块时删掉占位。已有真实模块的包:`provider-acp/server/connection`(ACP 的 JSON-RPC over stdio 连接)、`client-runtime/protocol`(`/ws` 帧的编解码)与 `client-runtime/threads`(thread 列表与对话记录的纯 reducer)。
 
 ### 2.3 依赖方向(强制)
 
@@ -141,14 +141,14 @@ contracts ← shared ← client-runtime ← web / desktop
 
 ### 2.6 根脚本
 
-| 命令                                            | 作用                                 |
-| ----------------------------------------------- | ------------------------------------ |
-| `vp run dev`                                    | 并行启动 server + web                |
-| `vp run dev:server` / `dev:web` / `dev:desktop` | 单独启动                             |
-| `vp run build`                                  | 构建 `apps/*`                        |
-| `vp run typecheck`                              | 全仓类型检查(带缓存,并发 4)          |
-| `vp run test`                                   | 全仓测试                             |
-| `vp check [--fix]`                              | 格式化 + lint + 类型检查(Vite+ 内置) |
+| 命令                                            | 作用                                                     |
+| ----------------------------------------------- | -------------------------------------------------------- |
+| `vp run dev`                                    | 并行启动 server(`--dev`)+ web,打开 http://127.0.0.1:5173 |
+| `vp run dev:server` / `dev:web` / `dev:desktop` | 单独启动                                                 |
+| `vp run build`                                  | 构建 `apps/*`                                            |
+| `vp run typecheck`                              | 全仓类型检查(带缓存,并发 4)                              |
+| `vp run test`                                   | 全仓测试                                                 |
+| `vp check [--fix]`                              | 格式化 + lint + 类型检查(Vite+ 内置)                     |
 
 注意:`vp <name>` 是内置命令,`vp run <name>` 才是 package.json 脚本。
 
@@ -159,7 +159,7 @@ contracts ← shared ← client-runtime ← web / desktop
 | 阶段 | 触发条件                          | 新增                                                                                               |
 | ---- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
 | P1   | 开始接入首个 agent                | `provider-pi`、`provider-omp`、`provider-opencode`、`provider-fx`(先试 ACP,不兼容再做原生 adapter) |
-| P1   | server 有真实 RPC                 | 在 `contracts` 引入 schema 库(Dispatch 用 Effect Schema;选型需先定),`shared` 放通用工具            |
+| P1   | server 有真实 RPC                 | `contracts` 已采用 Effect Schema(`effect` 4,见第 5 节);`shared` 放通用工具                         |
 | P2   | 需要 Git / PR / Issue 集成        | `source-control-core` + `source-control-<forge>` + `source-control-definitions`                    |
 | P2   | 需要凭据管理                      | `secret-provider-core` + 实现 + `secret-provider-definitions`                                      |
 | P2   | 远程访问                          | `packages/ssh`、`packages/tailscale`,必要时 `infra/relay`                                          |
@@ -185,7 +185,36 @@ contracts ← shared ← client-runtime ← web / desktop
 
 ## 5. 待决事项
 
-- Wire 契约 / schema 库选型(Effect Schema vs Zod 等),决定 `contracts` 与 server 的编程模型。
-- `apps/web` 的 UI 框架(目前为 Vanilla Vite 骨架)。
+- ~~Wire 契约 / schema 库选型~~:已定为 Effect Schema(`effect` 4,与 Dispatch 一致)。`contracts/src/ws.ts` 定义 `/ws` 通道的 `ClientMessage` / `ServerMessage`,server 用 `Schema.fromJsonString` 解码与编码。server 本身尚未改成 Effect 的 Layer / Service 写法。
+- ~~`apps/web` 的 UI 框架~~:已定为 React 19(与 Dispatch 一致),暂不引入路由和 Tailwind。开发时 Vite(固定端口 5173)把 `/ws` 代理到 server(3002),不改写 Origin;server 以 `--dev` 启动时才放行 5173 的 Origin。server 不再托管页面,生产环境由谁托管 `apps/web/dist` 留到打包 CLI 时决定。
 - `apps/desktop` 的壳技术(Electron / Tauri);目前仍是 Vite 骨架。
-- 是否沿用 Dispatch 的事件溯源编排(`Orchestrator → EventSink → EffectWorker`),或先用简化模型。
+- ~~是否沿用 Dispatch 的事件溯源编排~~:已采用简化版(见第 6 节):纯函数 `decide` → 单事务 `sink` → outbox `worker`,用 `node:sqlite` 同步 API,不用 Effect 的 Layer / Service。
+
+## 6. ADE MVP 实现现状
+
+按 [`ADE-MVP.md`](ADE-MVP.md) 落地在本仓库里(没有另建 `ade-mvp`),M1–M11 均已实现并有测试覆盖;与该文档的差异见下。
+
+| 里程碑                            | 位置                                                                                                          |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| M1 ACP 连接 / 假 agent / 冒烟脚本 | `provider-acp/src/server/connection.ts`、`apps/server/test/fake-agent.ts`、`apps/server/scripts/acp-smoke.ts` |
+| M2 契约                           | `contracts/src/ade.ts`(实体、命令、事件、流项)、`rpc.ts`(`/ws` 帧)                                            |
+| M3 存储与决策                     | `apps/server/src/{db,decide,projection,eventLog,sink,bus}.ts`                                                 |
+| M4 outbox 与 worker               | `apps/server/src/{outbox,worker}.ts`                                                                          |
+| M5 适配器、会话、摄取             | `apps/server/src/provider/{adapter,acpAdapter,sessions,ingestor}.ts`、`executors.ts`、`core.ts`               |
+| M6 WebSocket                      | `apps/server/src/{ws,subscriptions,auth}.ts`                                                                  |
+| M7 客户端运行时                   | `client-runtime/src/{connection,reducer,store,threadStore,shellStore}.ts`                                     |
+| M8 界面                           | `apps/web/src/*.tsx`                                                                                          |
+| M9 停止与审批                     | `decide.ts`(命令分支)、`executors.ts`、`sessions.ts`(10 秒看门狗)                                             |
+| M10 检查点与 diff                 | `apps/server/src/checkpoint.ts`                                                                               |
+| M11 崩溃恢复                      | `core.ts`(启动对账、事件裁剪)、`main.ts`(优雅退出)                                                            |
+
+运行:`vp run dev`,打开 server 打印的 `http://127.0.0.1:5173/#token=…`。数据在 `~/.zulv`(`ZULV_HOME` 可改)。
+`ZULV_AGENT_COMMAND` 指定任意 ACP agent 的命令行(例如 `opencode acp`);不设置时用内置的 fake agent。
+
+与 `ADE-MVP.md` 的差异:
+
+- 校验库用 Effect Schema(与已有 contracts 一致),没有引入 zod。
+- 启动 token 首次生成后存进库(`meta.auth_token`),而不是每次启动重新生成:这样服务端重启后浏览器能带着旧 token 自动重连。
+- 服务端的整条主链路是工厂函数(`startCore`)而不是模块级单例,便于用 `:memory:` 库做测试。
+- 已完成的文本在界面里仍按纯文本显示,尚未引入 Markdown 渲染。
+- `apps/server` 把 `@zulv/client-runtime` 作为 devDependency,只用于测试"reducer 与服务端投影逐字段一致"和重连行为。

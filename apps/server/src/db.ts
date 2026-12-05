@@ -1,0 +1,104 @@
+import { DatabaseSync } from "node:sqlite";
+
+export type Db = DatabaseSync;
+
+export const SCHEMA_VERSION = "1";
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS projects (
+  project_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  root_path TEXT NOT NULL UNIQUE,
+  is_git INTEGER NOT NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id TEXT NOT NULL UNIQUE,
+  command_id TEXT,
+  thread_id TEXT NOT NULL,
+  event_type TEXT NOT NULL,
+  occurred_at TEXT NOT NULL,
+  payload_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_thread_sequence_idx ON events(thread_id, sequence);
+
+CREATE TABLE IF NOT EXISTS command_receipts (
+  command_id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL,
+  command_type TEXT NOT NULL,
+  accepted_at TEXT NOT NULL,
+  result_sequence INTEGER NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('accepted', 'rejected')),
+  error TEXT
+);
+
+CREATE TABLE IF NOT EXISTS effect_outbox (
+  effect_id TEXT PRIMARY KEY,
+  command_id TEXT,
+  thread_id TEXT NOT NULL,
+  effect_type TEXT NOT NULL,
+  payload_json TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'running', 'succeeded', 'failed', 'cancelled')),
+  attempt_count INTEGER NOT NULL DEFAULT 0,
+  available_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_error TEXT
+);
+CREATE INDEX IF NOT EXISTS effect_outbox_claim_idx ON effect_outbox(status, available_at, created_at);
+
+CREATE TABLE IF NOT EXISTS projection_threads (
+  thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
+  updated_at TEXT NOT NULL, payload_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projection_runs (
+  run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, ordinal INTEGER NOT NULL,
+  status TEXT NOT NULL, payload_json TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS projection_runs_thread_ordinal_idx ON projection_runs(thread_id, ordinal);
+CREATE TABLE IF NOT EXISTS projection_turn_items (
+  turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL, type TEXT NOT NULL, status TEXT NOT NULL, payload_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS projection_turn_items_thread_ordinal_idx ON projection_turn_items(thread_id, ordinal);
+CREATE TABLE IF NOT EXISTS projection_runtime_requests (
+  runtime_request_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, run_id TEXT NOT NULL,
+  status TEXT NOT NULL, payload_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS projection_checkpoints (
+  run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, payload_json TEXT NOT NULL
+);
+`;
+
+export function openDatabase(path: string): Db {
+  const db = new DatabaseSync(path);
+  db.exec("PRAGMA journal_mode = WAL");
+  db.exec("PRAGMA synchronous = NORMAL");
+  db.exec("PRAGMA busy_timeout = 5000");
+  db.exec("PRAGMA foreign_keys = ON");
+  db.exec(SCHEMA);
+  db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
+    SCHEMA_VERSION,
+  );
+  db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('pruned_through', '0')").run();
+  return db;
+}
+
+/** BEGIN IMMEDIATE:先读后写时能避免 busy_timeout 救不了的升级冲突。 */
+export function tx<T>(db: Db, fn: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = fn();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+export const nowIso = (): string => new Date().toISOString();

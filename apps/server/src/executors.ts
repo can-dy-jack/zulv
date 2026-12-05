@@ -1,0 +1,138 @@
+import type { Db } from "./db.ts";
+import { nowIso } from "./db.ts";
+import type { OutboxRow } from "./outbox.ts";
+import type { Ingestor } from "./provider/ingestor.ts";
+import type { Sessions } from "./provider/sessions.ts";
+import { getRun, getRuntimeRequest, getThread, getTurnItem } from "./projection.ts";
+import type { Sink } from "./sink.ts";
+import type { Executors } from "./worker.ts";
+
+/** 检查点服务的接缝(M10 实现)。 */
+export interface CheckpointService {
+  captureBaseline(input: { threadId: string; runOrdinal: number; cwd: string }): Promise<void>;
+  captureFinal(runId: string): Promise<void>;
+}
+
+export interface ExecutorDeps {
+  readonly db: Db;
+  readonly sink: Sink;
+  readonly sessions: Sessions;
+  readonly ingestor: Ingestor;
+  readonly checkpoints?: CheckpointService | undefined;
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export function createExecutors({
+  db,
+  sink,
+  sessions,
+  ingestor,
+  checkpoints,
+}: ExecutorDeps): Executors {
+  return {
+    // 发出 prompt 就返回,不等回合结束;结束走适配器事件流 → ingestor。
+    "provider-turn.start": async ({ runId }: { runId: string }) => {
+      const run = getRun(db, runId);
+      if (run === null || run.status !== "starting") return;
+      const thread = getThread(db, run.threadId);
+      const userItem = getTurnItem(db, run.userItemId);
+      if (thread === null || userItem === null) {
+        ingestor.finishRun(run.threadId, runId, "failed", "线程或消息已不存在。");
+        return;
+      }
+
+      let ensured;
+      try {
+        ensured = await sessions.ensure(thread.id, thread.cwd);
+      } catch (error) {
+        ingestor.finishRun(thread.id, runId, "failed", `启动 agent 失败:${message(error)}`);
+        return;
+      }
+      if (getRun(db, runId)?.status !== "starting") return;
+
+      try {
+        await checkpoints?.captureBaseline({
+          threadId: thread.id,
+          runOrdinal: run.ordinal,
+          cwd: thread.cwd,
+        });
+      } catch (error) {
+        console.warn("baseline checkpoint failed", error);
+      }
+
+      ingestor.beginRun(thread.id, runId);
+      const started = sink.writeIfRunActive(thread.id, runId, (current) =>
+        current.status !== "starting"
+          ? null
+          : {
+              events: [
+                {
+                  type: "run.updated",
+                  threadId: thread.id,
+                  occurredAt: nowIso(),
+                  payload: { ...current, status: "running", startedAt: nowIso() },
+                },
+              ],
+            },
+      );
+      if (!started) return;
+
+      if (ensured.created && run.ordinal > 1)
+        ingestor.notice(thread.id, runId, "已开启新的 agent 会话,它不记得此前的对话。");
+      try {
+        ensured.session.startTurn({ runId, text: userItem.text });
+      } catch (error) {
+        ingestor.finishRun(thread.id, runId, "failed", message(error));
+      }
+    },
+
+    "provider-turn.interrupt": async ({ runId }: { runId: string }) => {
+      const run = getRun(db, runId);
+      if (run === null || run.status === "completed" || run.status === "failed") return;
+      if (run.status === "interrupted") return;
+      sessions.interrupt(run.threadId, runId);
+    },
+
+    "runtime-request.respond": async ({
+      requestId,
+      optionId,
+    }: {
+      requestId: string;
+      optionId: string;
+    }) => {
+      const request = getRuntimeRequest(db, requestId);
+      if (request === null) return;
+      const session = sessions.get(request.threadId);
+      if (session === undefined) {
+        sink.write(request.threadId, [
+          {
+            type: "runtime-request.updated",
+            threadId: request.threadId,
+            occurredAt: nowIso(),
+            payload: { ...request, status: "cancelled" },
+          },
+        ]);
+        return;
+      }
+      session.respondToRequest({
+        nativeKey: request.id.slice(request.runId.length + 1),
+        optionId,
+      });
+    },
+
+    "checkpoint.capture": async ({ runId }: { runId: string }) => {
+      await checkpoints?.captureFinal(runId);
+    },
+  };
+}
+
+/** 副作用永久失败时,把失败写回领域状态。 */
+export function createFailureHandler(ingestor: Ingestor) {
+  return (row: OutboxRow, error: unknown): void => {
+    if (row.effect_type === "provider-turn.start") {
+      const { runId } = JSON.parse(row.payload_json) as { runId: string };
+      ingestor.finishRun(row.thread_id, runId, "failed", message(error));
+    } else console.error(`effect ${row.effect_type} failed`, error);
+  };
+}

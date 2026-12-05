@@ -1,0 +1,138 @@
+import {
+  isActiveRunStatus,
+  type Command,
+  type DomainEvent,
+  type EffectRequest,
+  type Run,
+} from "@zulv/contracts";
+import type { Bus } from "./bus.ts";
+import { decide } from "./decide.ts";
+import { nowIso, tx, type Db } from "./db.ts";
+import {
+  appendEvent,
+  getReceipt,
+  insertReceipt,
+  latestSequence,
+  type Receipt,
+  type StoredEvent,
+} from "./eventLog.ts";
+import { cancelUnsettled, enqueue } from "./outbox.ts";
+import { applyEvent, getRun, loadProjection } from "./projection.ts";
+import { getProject } from "./projects.ts";
+
+export class CommandRejected extends Error {
+  override readonly name = "CommandRejected";
+}
+
+export interface RunWrite {
+  readonly events: ReadonlyArray<DomainEvent>;
+  readonly effects?: ReadonlyArray<EffectRequest>;
+}
+
+/**
+ * 事件、投影、回执、outbox 在同一个同步事务里提交;发布和唤醒 worker 发生在提交之后。
+ * node:sqlite 是同步 API,Node 又是单线程,使"读状态 → 决策 → 写"中途不会被别的命令插入。
+ */
+export function createSink(db: Db, bus: Bus) {
+  const persist = (
+    commandId: string | null,
+    threadId: string,
+    events: ReadonlyArray<DomainEvent>,
+    effects: ReadonlyArray<EffectRequest>,
+  ): StoredEvent[] => {
+    const stored = events.map((event) => appendEvent(db, commandId, event));
+    for (const item of stored) applyEvent(db, item.event);
+    for (const effect of effects) enqueue(db, commandId, threadId, effect);
+    return stored;
+  };
+
+  const publish = (stored: ReadonlyArray<StoredEvent>, hasEffects: boolean) => {
+    bus.publish(stored);
+    if (hasEffects) bus.notifyEffects();
+  };
+
+  function dispatch(command: Command): { sequence: number } {
+    const outcome = tx(db, (): { receipt: Receipt; stored: StoredEvent[]; effects: number } => {
+      const existing = getReceipt(db, command.commandId);
+      if (existing !== null) return { receipt: existing, stored: [], effects: 0 };
+
+      const now = nowIso();
+      const state = loadProjection(db, command.threadId);
+      const decision = decide(state, command, {
+        now,
+        project: command.type === "thread.create" ? getProject(db, command.projectId) : null,
+      });
+      const receiptBase = {
+        commandId: command.commandId,
+        threadId: command.threadId,
+        commandType: command.type,
+        acceptedAt: now,
+      };
+      if (!decision.ok) {
+        const receipt = insertReceipt(db, {
+          ...receiptBase,
+          status: "rejected",
+          resultSequence: latestSequence(db, command.threadId),
+          error: decision.error,
+        });
+        return { receipt, stored: [], effects: 0 };
+      }
+      for (const type of decision.cancelEffectTypes ?? [])
+        cancelUnsettled(db, command.threadId, type);
+      const stored = persist(
+        command.commandId,
+        command.threadId,
+        decision.events,
+        decision.effects,
+      );
+      const receipt = insertReceipt(db, {
+        ...receiptBase,
+        status: "accepted",
+        resultSequence: stored.at(-1)?.sequence ?? latestSequence(db, command.threadId),
+        error: null,
+      });
+      return { receipt, stored, effects: decision.effects.length };
+    });
+
+    if (outcome.receipt.status === "rejected")
+      throw new CommandRejected(outcome.receipt.error ?? "Rejected.");
+    publish(outcome.stored, outcome.effects > 0);
+    return { sequence: outcome.receipt.resultSequence };
+  }
+
+  /** provider 和 worker 回写状态用:没有回执,其余相同。 */
+  function write(
+    threadId: string,
+    events: ReadonlyArray<DomainEvent>,
+    effects: ReadonlyArray<EffectRequest> = [],
+  ): void {
+    const stored = tx(db, () => persist(null, threadId, events, effects));
+    publish(stored, effects.length > 0);
+  }
+
+  /**
+   * 只在 run 仍活跃时写入:`build` 在事务内拿到最新的 run 实体,返回 null 表示放弃。
+   * 用来挡掉已结束 run 的迟到事件。返回是否写入。
+   */
+  function writeIfRunActive(
+    threadId: string,
+    runId: string,
+    build: (run: Run) => RunWrite | null,
+  ): boolean {
+    const outcome = tx(db, () => {
+      const run = getRun(db, runId);
+      if (run === null || !isActiveRunStatus(run.status)) return null;
+      const result = build(run);
+      if (result === null) return null;
+      const effects = result.effects ?? [];
+      return { stored: persist(null, threadId, result.events, effects), effects: effects.length };
+    });
+    if (outcome === null) return false;
+    publish(outcome.stored, outcome.effects > 0);
+    return true;
+  }
+
+  return { dispatch, write, writeIfRunActive };
+}
+
+export type Sink = ReturnType<typeof createSink>;

@@ -1,0 +1,195 @@
+import {
+  ClientFrameFromJson,
+  ServerFrameFromJson,
+  type ClientFrame,
+  type RpcResults,
+  type ServerFrame,
+} from "@zulv/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { WebSocket, WebSocketServer } from "ws";
+import { tokensEqual } from "./auth.ts";
+import type { Core } from "./core.ts";
+import { RpcError } from "./errors.ts";
+import { isAllowedOrigin } from "./origin.ts";
+import { listProjects, addProject } from "./projects.ts";
+import { CommandRejected } from "./sink.ts";
+import { createSubscriptions } from "./subscriptions.ts";
+
+const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
+const encodeFrame = Schema.encodeSync(ServerFrameFromJson);
+
+/** 单个连接积压超过它就关闭:客户端会带着游标重连,比在服务端无限堆内存安全。 */
+export const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
+const HELLO_TIMEOUT_MS = 5000;
+const MAX_FRAME_BYTES = 1024 * 1024;
+
+export interface WsServerOptions {
+  readonly core: Core;
+  readonly token: string;
+  readonly allowedOrigins: ReadonlySet<string>;
+  readonly host?: string;
+  readonly port: number;
+  /** 开发时访问根路径跳转到 web UI。 */
+  readonly devWebUrl?: string;
+  readonly helloTimeoutMs?: number;
+  readonly maxBufferedBytes?: number;
+}
+
+function toRpcError(error: unknown): { code: RpcError["code"]; message: string } {
+  if (error instanceof RpcError) return { code: error.code, message: error.message };
+  if (error instanceof CommandRejected) return { code: "rejected", message: error.message };
+  console.error("rpc handler failed", error);
+  return { code: "internal", message: "Internal error." };
+}
+
+export async function startWsServer(options: WsServerOptions) {
+  const { core, token, allowedOrigins } = options;
+  const maxBuffered = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
+  const subscriptions = createSubscriptions(core.db, core.bus);
+
+  const http: Server = createServer((request, response) => {
+    if (options.devWebUrl !== undefined && request.method === "GET" && request.url === "/") {
+      response.writeHead(302, { Location: options.devWebUrl });
+      response.end();
+      return;
+    }
+    response.statusCode = 404;
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
+    response.end("Not Found\n");
+  });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+
+  http.on("upgrade", (request, socket, head) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== "/ws") {
+      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    if (!isAllowedOrigin(request.headers.origin, allowedOrigins)) {
+      console.warn(`rejected WebSocket from origin: ${request.headers.origin ?? "(none)"}`);
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
+  });
+
+  wss.on("connection", (socket) => {
+    let authenticated = false;
+    const subs = new Map<number, () => void>();
+    const helloTimer = setTimeout(
+      () => socket.close(1008, "hello required"),
+      options.helloTimeoutMs ?? HELLO_TIMEOUT_MS,
+    );
+
+    const send = (frame: ServerFrame) => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (socket.bufferedAmount > maxBuffered) {
+        socket.close(1013, "backpressure");
+        return;
+      }
+      socket.send(encodeFrame(frame));
+    };
+    const reply = <M extends keyof RpcResults>(id: number, result: RpcResults[M]) =>
+      send({ id, result });
+    const fail = (id: number | null, error: unknown) => send({ id, error: toRpcError(error) });
+
+    async function handle(frame: ClientFrame): Promise<void> {
+      switch (frame.method) {
+        case "hello":
+          return reply<"hello">(frame.id, {});
+        case "listProjects":
+          return reply<"listProjects">(frame.id, listProjects(core.db));
+        case "addProject": {
+          let project;
+          try {
+            project = addProject(core.db, frame.params.path);
+          } catch (error) {
+            throw new RpcError("invalid", error instanceof Error ? error.message : "Invalid path.");
+          }
+          return reply<"addProject">(frame.id, project);
+        }
+        case "dispatchCommand":
+          return reply<"dispatchCommand">(frame.id, core.sink.dispatch(frame.params));
+        case "subscribeShell": {
+          if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
+          subs.set(
+            frame.id,
+            subscriptions.subscribeShell((item) => send({ sub: frame.id, item }), frame.params),
+          );
+          return reply<"subscribeShell">(frame.id, {});
+        }
+        case "subscribeThread": {
+          if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
+          subs.set(
+            frame.id,
+            subscriptions.subscribeThread((item) => send({ sub: frame.id, item }), frame.params),
+          );
+          return reply<"subscribeThread">(frame.id, {});
+        }
+        case "unsubscribe":
+          subs.get(frame.params.sub)?.();
+          subs.delete(frame.params.sub);
+          return reply<"unsubscribe">(frame.id, {});
+        case "getTurnDiff": {
+          try {
+            return reply<"getTurnDiff">(frame.id, await core.checkpoints.getTurnDiff(frame.params));
+          } catch (error) {
+            throw new RpcError("not_found", error instanceof Error ? error.message : "No diff.");
+          }
+        }
+      }
+    }
+
+    socket.on("message", (data, isBinary) => {
+      // 协议只用文本帧
+      const decoded =
+        !isBinary && Buffer.isBuffer(data)
+          ? decodeFrame(data.toString("utf8"))
+          : Option.none<ClientFrame>();
+      if (Option.isNone(decoded)) {
+        if (!authenticated) return socket.close(1008, "hello required");
+        return send({ id: null, error: { code: "invalid", message: "Invalid frame." } });
+      }
+      const frame = decoded.value;
+      if (!authenticated) {
+        if (frame.method !== "hello" || !tokensEqual(token, frame.params.token)) {
+          send({ id: frame.id, error: { code: "unauthorized", message: "Unauthorized." } });
+          return socket.close(1008, "unauthorized");
+        }
+        authenticated = true;
+        clearTimeout(helloTimer);
+      }
+      handle(frame).catch((error: unknown) => fail(frame.id, error));
+    });
+
+    // 没有 error 监听时,ws 遇到非法帧会抛出未捕获异常让进程退出。
+    socket.on("error", (error) => console.error("WebSocket error", error));
+    socket.on("close", () => {
+      clearTimeout(helloTimer);
+      for (const off of subs.values()) off();
+      subs.clear();
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    http.once("error", reject);
+    http.listen(options.port, options.host ?? "127.0.0.1", resolve);
+  });
+
+  return {
+    port: (http.address() as AddressInfo).port,
+    /** 停止接受新连接并断开现有连接。 */
+    async close(): Promise<void> {
+      for (const client of wss.clients) client.terminate();
+      wss.close();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    },
+  };
+}
+
+export type WsServer = Awaited<ReturnType<typeof startWsServer>>;

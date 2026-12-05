@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vite-plus/test";
-import { AcpConnection } from "./drive-agent.ts";
+import { AcpConnection } from "./connection.ts";
 
 function createConnection() {
   const inbound = new PassThrough();

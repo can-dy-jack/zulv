@@ -15,7 +15,8 @@
   },
   "dependencies": {
     "@zulv/contracts": "workspace:*",
-    "@zulv/shared": "workspace:*"
+    "@zulv/shared": "workspace:*",
+    "effect": "catalog:"
   },
   "devDependencies": {
     "typescript": "catalog:",

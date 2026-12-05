@@ -1,0 +1,155 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { parseNumstat } from "../src/checkpoint.ts";
+import { startCore, type Core } from "../src/core.ts";
+import {
+  count,
+  createThread,
+  fakeAgentAdapter,
+  messageCommand,
+  tempDir,
+  waitForProjection,
+  ended,
+} from "./helpers.ts";
+
+const sh = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8" }).trimEnd();
+
+function makeRepo() {
+  const dir = tempDir("ade-git-");
+  sh(dir, "init", "-q", "-b", "main");
+  writeFileSync(join(dir, ".gitignore"), "*.log\n");
+  writeFileSync(join(dir, "existing.txt"), "one\n");
+  writeFileSync(join(dir, "delete-me.txt"), "bye\nbye\n");
+  sh(dir, "add", "-A");
+  sh(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init");
+  return dir;
+}
+
+let core: Core | undefined;
+afterEach(async () => {
+  await core?.close();
+  core = undefined;
+});
+
+const start = (options: Partial<Parameters<typeof startCore>[0]> = {}) =>
+  (core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter(), ...options }));
+
+describe("checkpoints", () => {
+  it("summarizes exactly the files the agent changed, without touching the repo state", async () => {
+    const repo = makeRepo();
+    const logBefore = sh(repo, "log", "--oneline");
+    const branchesBefore = sh(repo, "branch", "--list");
+    const c = start();
+    const { threadId } = createThread(c, repo);
+    const command = messageCommand(threadId, "please edit");
+    c.sink.dispatch(command);
+
+    const projection = await waitForProjection(c, threadId, (p) => p.checkpoints.length > 0);
+
+    const [checkpoint] = projection.checkpoints;
+    expect(checkpoint!.runId).toBe(command.runId);
+    expect([...checkpoint!.files].sort((a, b) => a.path.localeCompare(b.path))).toEqual([
+      { path: "created.txt", additions: 1, deletions: 0 },
+      { path: "delete-me.txt", additions: 0, deletions: 2 },
+      { path: "existing.txt", additions: 1, deletions: 0 },
+    ]);
+    expect(sh(repo, "status", "--short").split("\n").sort()).toEqual([
+      " D delete-me.txt",
+      " M existing.txt",
+      "?? created.txt",
+    ]);
+    expect(sh(repo, "log", "--oneline")).toBe(logBefore);
+    expect(sh(repo, "branch", "--list")).toBe(branchesBefore);
+    expect(
+      sh(repo, "for-each-ref", "refs/ade", "--format=%(refname:short)").split("\n").sort(),
+    ).toEqual([`ade/checkpoints/${threadId}/1-baseline`, `ade/checkpoints/${threadId}/1-final`]);
+    expect(readdirSync(join(repo, ".git")).filter((f) => f.startsWith("ade-index"))).toEqual([]);
+  });
+
+  it("does not wait for the checkpoint before completing the run, and serves the diff on demand", async () => {
+    const repo = makeRepo();
+    const c = start();
+    const { threadId } = createThread(c, repo);
+    const command = messageCommand(threadId, "please edit");
+    c.sink.dispatch(command);
+    await waitForProjection(c, threadId, (p) => p.checkpoints.length > 0);
+
+    const diff = await c.checkpoints.getTurnDiff({ threadId, runId: command.runId });
+
+    expect(diff.truncated).toBe(false);
+    expect(diff.patch).toContain("+changed");
+    expect(diff.patch).toContain("created.txt");
+    expect(diff.patch).toContain("deleted file mode");
+    expect(diff.patch).not.toContain("ignored.log");
+  });
+
+  it("truncates oversized diffs", async () => {
+    const repo = makeRepo();
+    const c = start({ diffLimitBytes: 64 });
+    const { threadId } = createThread(c, repo);
+    const command = messageCommand(threadId, "please edit");
+    c.sink.dispatch(command);
+    await waitForProjection(c, threadId, (p) => p.checkpoints.length > 0);
+
+    const diff = await c.checkpoints.getTurnDiff({ threadId, runId: command.runId });
+
+    expect(diff.truncated).toBe(true);
+    expect(diff.patch.length).toBeLessThanOrEqual(64);
+  });
+
+  it("ignores files listed in .gitignore", async () => {
+    const repo = makeRepo();
+    const c = start();
+    const { threadId } = createThread(c, repo);
+    c.sink.dispatch(messageCommand(threadId, "please edit"));
+    const projection = await waitForProjection(c, threadId, (p) => p.checkpoints.length > 0);
+    expect(projection.checkpoints[0]!.files.some((f) => f.path === "ignored.log")).toBe(false);
+    expect(existsSync(join(repo, "ignored.log"))).toBe(true);
+  });
+
+  it("skips non-git projects entirely", async () => {
+    const dir = tempDir("ade-plain-");
+    const c = start();
+    const { threadId } = createThread(c, dir);
+    c.sink.dispatch(messageCommand(threadId, "please edit"));
+
+    const projection = await waitForProjection(c, threadId, ended);
+    await c.worker.stop();
+
+    expect(projection.checkpoints).toEqual([]);
+    expect(count(c.db, "effect_outbox")).toBe(1);
+    expect(c.db.prepare("SELECT effect_type FROM effect_outbox").get()).toMatchObject({
+      effect_type: "provider-turn.start",
+    });
+  });
+
+  it("works in a repository with no commits yet", async () => {
+    const dir = tempDir("ade-empty-git-");
+    sh(dir, "init", "-q", "-b", "main");
+    writeFileSync(join(dir, ".gitignore"), "*.log\n");
+    writeFileSync(join(dir, "existing.txt"), "one\n");
+    const c = start();
+    const { threadId } = createThread(c, dir);
+    c.sink.dispatch(messageCommand(threadId, "please edit"));
+
+    const projection = await waitForProjection(c, threadId, (p) => p.checkpoints.length > 0);
+
+    expect(projection.checkpoints[0]!.files.map((f) => f.path).sort()).toEqual([
+      "created.txt",
+      "existing.txt",
+    ]);
+  });
+});
+
+describe("parseNumstat", () => {
+  it("parses -z output, binary files and paths with tabs", () => {
+    expect(parseNumstat("3\t1\ta.txt\0-\t-\timg.png\0")).toEqual([
+      { path: "a.txt", additions: 3, deletions: 1 },
+      { path: "img.png", additions: 0, deletions: 0 },
+    ]);
+    expect(parseNumstat("")).toEqual([]);
+  });
+});

@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable, Writable } from "node:stream";
 
@@ -37,6 +37,39 @@ export interface AcpConnectionStreams {
   close(): void;
 }
 
+export interface AcpSpawnOptions {
+  readonly command: string;
+  readonly args?: ReadonlyArray<string>;
+  readonly cwd?: string;
+}
+
+export interface AcpExitInfo {
+  readonly code: number | null;
+  readonly signal: NodeJS.Signals | null;
+}
+
+type ExitHandler = (info: AcpExitInfo) => void;
+
+const KILL_GRACE_MS = 2000;
+
+/** 只杀自己 spawn 出来的进程组(detached 时 pid 即组 id);SIGTERM 之后超时补 SIGKILL。 */
+function killProcessGroup(agent: ChildProcess): void {
+  const pid = agent.pid;
+  if (pid === undefined || agent.exitCode !== null || agent.signalCode !== null) return;
+  const send = (signal: NodeJS.Signals) => {
+    try {
+      if (process.platform === "win32") agent.kill(signal);
+      else process.kill(-pid, signal);
+    } catch {
+      // 进程已经不在了
+    }
+  };
+  send("SIGTERM");
+  setTimeout(() => {
+    if (agent.exitCode === null && agent.signalCode === null) send("SIGKILL");
+  }, KILL_GRACE_MS).unref();
+}
+
 export class AcpConnection {
   private readonly input: Readable;
   private readonly output: Writable;
@@ -48,11 +81,20 @@ export class AcpConnection {
   private notificationHandler?: NotificationHandler;
   private requestHandler?: RequestHandler;
   private rawMessageHandler?: RawMessageHandler;
+  private exitHandler?: ExitHandler;
   private closed = false;
 
-  constructor(source: string | AcpConnectionStreams) {
-    if (typeof source === "string") {
-      const agent = spawn(process.execPath, [source], {
+  /**
+   * - `string`:用当前 node 运行的脚本路径。
+   * - `AcpSpawnOptions`:任意命令行。
+   * - `AcpConnectionStreams`:现成的流(测试用)。
+   */
+  constructor(source: string | AcpSpawnOptions | AcpConnectionStreams) {
+    if (typeof source === "string" || "command" in source) {
+      const spec: AcpSpawnOptions =
+        typeof source === "string" ? { command: process.execPath, args: [source] } : source;
+      const agent = spawn(spec.command, [...(spec.args ?? [])], {
+        ...(spec.cwd === undefined ? {} : { cwd: spec.cwd }),
         stdio: ["pipe", "pipe", "inherit"],
         detached: process.platform !== "win32",
       });
@@ -63,17 +105,17 @@ export class AcpConnection {
         if (!agent.stdin.destroyed) {
           agent.stdin.end();
         }
-        if (!agent.killed) {
-          agent.kill();
-        }
+        killProcessGroup(agent);
       };
 
       agent.on("error", (error) => {
         this.rejectPending(error);
+        this.exitHandler?.({ code: null, signal: null });
       });
 
       agent.on("close", (code, signal) => {
         this.rejectPending(new Error(`agent exited: code=${code}, signal=${signal}`));
+        this.exitHandler?.({ code, signal });
       });
     } else {
       this.input = source.input;
@@ -131,6 +173,11 @@ export class AcpConnection {
 
   onRawMessage(handler: RawMessageHandler): void {
     this.rawMessageHandler = handler;
+  }
+
+  /** 子进程退出(含主动关闭后的退出)时调用。流模式下不会触发。 */
+  onExit(handler: ExitHandler): void {
+    this.exitHandler = handler;
   }
 
   close(): void {

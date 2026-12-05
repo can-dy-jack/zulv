@@ -1,0 +1,105 @@
+import type {
+  DomainEvent,
+  Run,
+  ShellSnapshot,
+  ShellThread,
+  ThreadProjection,
+  TurnItem,
+} from "@zulv/contracts";
+
+/**
+ * 只替换命中的那一个元素,其余元素保持同一个对象引用:渲染性能依赖这一点。
+ * 找不到就追加;`compare` 给出时按它在有序位置插入(与服务端的查询排序一致)。
+ */
+export function upsert<T>(
+  list: ReadonlyArray<T>,
+  item: T,
+  key: (value: T) => string,
+  compare?: (a: T, b: T) => number,
+): ReadonlyArray<T> {
+  const id = key(item);
+  const index = list.findIndex((value) => key(value) === id);
+  if (index !== -1) {
+    const next = list.slice();
+    next[index] = item;
+    return next;
+  }
+  if (compare === undefined) return [...list, item];
+  const at = list.findIndex((value) => compare(value, item) > 0);
+  return at === -1 ? [...list, item] : [...list.slice(0, at), item, ...list.slice(at)];
+}
+
+const byOrdinal = (a: { ordinal: number }, b: { ordinal: number }) => a.ordinal - b.ordinal;
+const compareItems = (a: TurnItem, b: TurnItem) =>
+  a.ordinal - b.ordinal || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/** 纯函数:投影 + 事件 → 投影。必须与服务端的 applyEvent/loadProjection 保持一致。 */
+export function applyEvent(projection: ThreadProjection, event: DomainEvent): ThreadProjection {
+  switch (event.type) {
+    case "thread.created":
+      return { ...projection, thread: event.payload };
+    case "run.created":
+    case "run.updated":
+      return {
+        ...projection,
+        runs: upsert(projection.runs, event.payload, (r) => r.id, byOrdinal),
+      };
+    case "turn-item.updated":
+      return {
+        ...projection,
+        turnItems: upsert(projection.turnItems, event.payload, (i) => i.id, compareItems),
+      };
+    case "runtime-request.updated":
+      return {
+        ...projection,
+        runtimeRequests: upsert(projection.runtimeRequests, event.payload, (r) => r.id),
+      };
+    case "checkpoint.captured":
+      return {
+        ...projection,
+        checkpoints: upsert(projection.checkpoints, event.payload, (c) => c.runId),
+      };
+  }
+}
+
+const latest = (existing: Run | null, run: Run): Run =>
+  existing === null || run.ordinal >= existing.ordinal ? run : existing;
+
+/** 侧栏用的线程列表:只关心线程创建和 run 的状态变化。 */
+export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): ShellSnapshot {
+  switch (event.type) {
+    case "thread.created":
+      return {
+        ...shell,
+        threads: upsert<ShellThread>(
+          shell.threads,
+          { thread: event.payload, latestRun: null },
+          (t) => t.thread.id,
+        )
+          .slice()
+          .sort(newestFirst),
+      };
+    case "run.created":
+    case "run.updated": {
+      const existing = shell.threads.find((t) => t.thread.id === event.threadId);
+      if (existing === undefined) return shell;
+      const latestRun = latest(existing.latestRun, event.payload);
+      if (latestRun === existing.latestRun) return shell;
+      return {
+        ...shell,
+        threads: upsert<ShellThread>(shell.threads, { ...existing, latestRun }, (t) => t.thread.id),
+      };
+    }
+    default:
+      return shell;
+  }
+}
+
+const newestFirst = (a: ShellThread, b: ShellThread) =>
+  a.thread.updatedAt < b.thread.updatedAt
+    ? 1
+    : a.thread.updatedAt > b.thread.updatedAt
+      ? -1
+      : a.thread.id < b.thread.id
+        ? -1
+        : 1;

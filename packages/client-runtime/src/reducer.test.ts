@@ -1,0 +1,130 @@
+import type { DomainEvent, Run, ThreadProjection, TurnItem } from "@zulv/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import { applyEvent, applyShellEvent, upsert } from "./reducer.ts";
+
+const now = "2026-01-01T00:00:00.000Z";
+const thread = { id: "t", projectId: "p", title: "t", cwd: "/", createdAt: now, updatedAt: now };
+const empty: ThreadProjection = {
+  thread,
+  runs: [],
+  turnItems: [],
+  runtimeRequests: [],
+  checkpoints: [],
+};
+const run = (overrides: Partial<Run> = {}): Run => ({
+  id: "r1",
+  threadId: "t",
+  ordinal: 1,
+  status: "running",
+  userItemId: "i",
+  stopRequested: false,
+  startedAt: now,
+  completedAt: null,
+  error: null,
+  ...overrides,
+});
+const item = (id: string, ordinal: number, text = ""): TurnItem => ({
+  id,
+  threadId: "t",
+  runId: "r1",
+  ordinal,
+  type: "assistant_message",
+  status: "running",
+  text,
+  tool: null,
+  updatedAt: now,
+});
+const itemEvent = (payload: TurnItem): DomainEvent => ({
+  type: "turn-item.updated",
+  threadId: "t",
+  occurredAt: now,
+  payload,
+});
+
+describe("upsert", () => {
+  it("replaces only the matching element and keeps the others by reference", () => {
+    const a = item("a", 1);
+    const b = item("b", 2);
+    const next = upsert([a, b], item("b", 2, "new"), (i) => i.id);
+    expect(next[0]).toBe(a);
+    expect(next[1]).not.toBe(b);
+    expect(next[1]!.text).toBe("new");
+  });
+
+  it("inserts new elements in order when a comparator is given", () => {
+    const next = upsert(
+      [item("a", 1), item("c", 3)],
+      item("b", 2),
+      (i) => i.id,
+      (x, y) => x.ordinal - y.ordinal,
+    );
+    expect(next.map((i) => i.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("applyEvent", () => {
+  it("overwrites entities by id and leaves unrelated items untouched", () => {
+    let p = applyEvent(empty, itemEvent(item("a", 1, "x")));
+    p = applyEvent(p, itemEvent(item("b", 2, "y")));
+    const a = p.turnItems[0];
+    p = applyEvent(p, itemEvent(item("b", 2, "yy")));
+    expect(p.turnItems[0]).toBe(a);
+    expect(p.turnItems[1]!.text).toBe("yy");
+    expect(p.turnItems).toHaveLength(2);
+  });
+
+  it("keeps runs ordered by ordinal and replaces on update", () => {
+    let p = applyEvent(empty, {
+      type: "run.created",
+      threadId: "t",
+      occurredAt: now,
+      payload: run({ id: "r2", ordinal: 2 }),
+    });
+    p = applyEvent(p, { type: "run.created", threadId: "t", occurredAt: now, payload: run() });
+    p = applyEvent(p, {
+      type: "run.updated",
+      threadId: "t",
+      occurredAt: now,
+      payload: run({ status: "completed" }),
+    });
+    expect(p.runs.map((r) => [r.id, r.status])).toEqual([
+      ["r1", "completed"],
+      ["r2", "running"],
+    ]);
+  });
+});
+
+describe("applyShellEvent", () => {
+  it("tracks thread creation and the latest run per thread", () => {
+    let shell = applyShellEvent(
+      { projects: [], threads: [] },
+      { type: "thread.created", threadId: "t", occurredAt: now, payload: thread },
+    );
+    shell = applyShellEvent(shell, {
+      type: "run.created",
+      threadId: "t",
+      occurredAt: now,
+      payload: run(),
+    });
+    shell = applyShellEvent(shell, {
+      type: "run.updated",
+      threadId: "t",
+      occurredAt: now,
+      payload: run({ status: "completed" }),
+    });
+    expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r1", status: "completed" });
+  });
+
+  it("ignores events for unknown threads and unrelated event types", () => {
+    const shell = { projects: [], threads: [] };
+    expect(
+      applyShellEvent(shell, {
+        type: "run.updated",
+        threadId: "x",
+        occurredAt: now,
+        payload: run({ threadId: "x" }),
+      }),
+    ).toBe(shell);
+    expect(applyShellEvent(shell, itemEvent(item("a", 1)))).toBe(shell);
+  });
+});

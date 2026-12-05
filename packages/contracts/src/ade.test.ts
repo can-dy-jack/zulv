@@ -1,0 +1,148 @@
+import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
+import {
+  Command,
+  DomainEvent,
+  ThreadStreamItem,
+  type Checkpoint,
+  type Run,
+  type RuntimeRequest,
+  type Thread,
+  type TurnItem,
+} from "./ade.ts";
+
+const roundTrip = <S extends Schema.Constraint>(schema: S, value: S["Type"]) => {
+  const encoded = Schema.encodeSync(Schema.fromJsonString(schema as never))(value as never);
+  return Schema.decodeUnknownSync(Schema.fromJsonString(schema as never))(encoded);
+};
+
+const now = "2026-01-01T00:00:00.000Z";
+const thread: Thread = {
+  id: "t",
+  projectId: "p",
+  title: "x",
+  cwd: "/",
+  createdAt: now,
+  updatedAt: now,
+};
+const run: Run = {
+  id: "r",
+  threadId: "t",
+  ordinal: 1,
+  status: "starting",
+  userItemId: "i",
+  stopRequested: false,
+  startedAt: null,
+  completedAt: null,
+  error: null,
+};
+const item: TurnItem = {
+  id: "i",
+  threadId: "t",
+  runId: "r",
+  ordinal: 1,
+  type: "tool_call",
+  status: "running",
+  text: "",
+  tool: { kind: "edit", nativeId: "tc1" },
+  updatedAt: now,
+};
+const request: RuntimeRequest = {
+  id: "q",
+  threadId: "t",
+  runId: "r",
+  title: "Write",
+  options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+  status: "pending",
+  selectedOptionId: null,
+};
+const checkpoint: Checkpoint = {
+  runId: "r",
+  threadId: "t",
+  capturedAt: now,
+  files: [{ path: "a", additions: 1, deletions: 0 }],
+};
+
+describe("Command", () => {
+  it("round-trips every command type", () => {
+    const commands: ReadonlyArray<Command> = [
+      { type: "thread.create", commandId: "c", threadId: "t", projectId: "p", title: "x" },
+      {
+        type: "message.dispatch",
+        commandId: "c",
+        threadId: "t",
+        runId: "r",
+        itemId: "i",
+        text: "hi",
+      },
+      { type: "run.interrupt", commandId: "c", threadId: "t", runId: "r" },
+      {
+        type: "runtime-request.respond",
+        commandId: "c",
+        threadId: "t",
+        requestId: "q",
+        optionId: "o",
+      },
+    ];
+    for (const command of commands) expect(roundTrip(Command, command)).toEqual(command);
+  });
+
+  it("rejects unknown types and missing fields", () => {
+    const decode = Schema.decodeUnknownSync(Command);
+    expect(() => decode({ type: "nope" })).toThrow();
+    expect(() => decode({ type: "run.interrupt", commandId: "c" })).toThrow();
+  });
+});
+
+describe("DomainEvent", () => {
+  it("round-trips every event type", () => {
+    const events: ReadonlyArray<DomainEvent> = [
+      { type: "thread.created", threadId: "t", occurredAt: now, payload: thread },
+      { type: "run.created", threadId: "t", occurredAt: now, payload: run },
+      {
+        type: "run.updated",
+        threadId: "t",
+        occurredAt: now,
+        payload: { ...run, status: "running" },
+      },
+      { type: "turn-item.updated", threadId: "t", occurredAt: now, payload: item },
+      { type: "runtime-request.updated", threadId: "t", occurredAt: now, payload: request },
+      { type: "checkpoint.captured", threadId: "t", occurredAt: now, payload: checkpoint },
+    ];
+    for (const event of events) expect(roundTrip(DomainEvent, event)).toEqual(event);
+  });
+
+  it("rejects a payload that does not match the event type", () => {
+    expect(() =>
+      Schema.decodeUnknownSync(DomainEvent)({
+        type: "run.created",
+        threadId: "t",
+        occurredAt: now,
+        payload: thread,
+      }),
+    ).toThrow();
+  });
+});
+
+describe("ThreadStreamItem", () => {
+  it("round-trips snapshot and event items", () => {
+    const snapshot: ThreadStreamItem = {
+      kind: "snapshot",
+      snapshotSequence: 3,
+      projection: {
+        thread,
+        runs: [run],
+        turnItems: [item],
+        runtimeRequests: [request],
+        checkpoints: [checkpoint],
+      },
+    };
+    const event: ThreadStreamItem = {
+      kind: "event",
+      sequence: 4,
+      event: { type: "run.updated", threadId: "t", occurredAt: now, payload: run },
+    };
+    expect(roundTrip(ThreadStreamItem, snapshot)).toEqual(snapshot);
+    expect(roundTrip(ThreadStreamItem, event)).toEqual(event);
+  });
+});

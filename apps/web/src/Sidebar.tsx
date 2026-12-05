@@ -1,0 +1,88 @@
+import type { ShellState } from "@zulv/client-runtime/shellStore";
+import { useState, type FormEvent } from "react";
+
+const statusLabels: Record<string, string> = {
+  starting: "启动中",
+  running: "运行中",
+  waiting: "等待审批",
+  completed: "已完成",
+  failed: "失败",
+  interrupted: "已中断",
+};
+
+interface SidebarProps {
+  readonly state: ShellState;
+  readonly selectedThreadId: string | null;
+  readonly onSelect: (threadId: string) => void;
+  readonly onCreateThread: (projectId: string) => void;
+  readonly onAddProject: (path: string) => Promise<void>;
+}
+
+export function Sidebar({
+  state,
+  selectedThreadId,
+  onSelect,
+  onCreateThread,
+  onAddProject,
+}: SidebarProps) {
+  const [path, setPath] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const { projects, threads } = state.shell;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (path.trim() === "") return;
+    try {
+      await onAddProject(path.trim());
+      setPath("");
+      setError(null);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  return (
+    <aside className="sidebar">
+      <form className="add-project" onSubmit={(event) => void submit(event)}>
+        <input
+          placeholder="项目目录的绝对路径"
+          value={path}
+          onChange={(event) => setPath(event.target.value)}
+        />
+        <button type="submit">添加</button>
+      </form>
+      {error !== null && <div className="form-error">{error}</div>}
+      {projects.map((project) => (
+        <section key={project.id} className="project">
+          <header className="project-header">
+            <span title={project.rootPath}>{project.name}</span>
+            <button type="button" onClick={() => onCreateThread(project.id)}>
+              新线程
+            </button>
+          </header>
+          {threads
+            .filter((item) => item.thread.projectId === project.id)
+            .map(({ thread, latestRun }) => (
+              <button
+                key={thread.id}
+                type="button"
+                className={thread.id === selectedThreadId ? "thread-item active" : "thread-item"}
+                onClick={() => onSelect(thread.id)}
+              >
+                <span
+                  className={`dot dot-${latestRun?.status ?? "none"}`}
+                  title={
+                    latestRun === null || latestRun === undefined
+                      ? ""
+                      : statusLabels[latestRun.status]
+                  }
+                />
+                {thread.title}
+              </button>
+            ))}
+        </section>
+      ))}
+      {projects.length === 0 && <div className="empty">先添加一个本地目录作为项目</div>}
+    </aside>
+  );
+}

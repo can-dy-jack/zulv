@@ -1,0 +1,96 @@
+import type { Command, ThreadProjection } from "@zulv/contracts";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+import { createBus } from "../src/bus.ts";
+import type { Core } from "../src/core.ts";
+import { openDatabase } from "../src/db.ts";
+import { loadProjection } from "../src/projection.ts";
+import { addProject } from "../src/projects.ts";
+import { createAcpAdapter } from "../src/provider/acpAdapter.ts";
+import { createSink } from "../src/sink.ts";
+
+export function createCore() {
+  const db = openDatabase(":memory:");
+  const bus = createBus();
+  const sink = createSink(db, bus);
+  return { db, bus, sink };
+}
+
+export const tempDir = (prefix = "ade-test-"): string =>
+  realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+
+let counter = 0;
+export const id = (prefix: string): string => `${prefix}-${++counter}`;
+
+export function createThread(core: Pick<Core, "db" | "sink">, cwd = tempDir()) {
+  const project = addProject(core.db, cwd);
+  const threadId = id("thread");
+  core.sink.dispatch({
+    type: "thread.create",
+    commandId: id("cmd"),
+    threadId,
+    projectId: project.id,
+    title: "t",
+  });
+  return { project, threadId, cwd: project.rootPath };
+}
+
+export const messageCommand = (
+  threadId: string,
+  text = "hello",
+  overrides: Partial<Extract<Command, { type: "message.dispatch" }>> = {},
+): Extract<Command, { type: "message.dispatch" }> => ({
+  type: "message.dispatch",
+  commandId: id("cmd"),
+  threadId,
+  runId: id("run"),
+  itemId: id("item"),
+  text,
+  ...overrides,
+});
+
+export const count = (db: DatabaseSync, table: string): number =>
+  (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+export const FAKE_AGENT = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
+
+export const fakeAgentAdapter = (command = process.execPath, args: string[] = [FAKE_AGENT]) =>
+  createAcpAdapter({ connect: (cwd) => ({ command, args, cwd }) });
+
+/** 等到某线程的投影满足条件;靠总线事件驱动,不轮询。超时只用来让失败的测试报错而不是挂住。 */
+export function waitForProjection(
+  core: Pick<Core, "db" | "bus">,
+  threadId: string,
+  predicate: (projection: ThreadProjection) => boolean,
+  timeoutMs = 10_000,
+): Promise<ThreadProjection> {
+  return new Promise((resolve, reject) => {
+    const check = () => {
+      const projection = loadProjection(core.db, threadId);
+      if (projection !== null && predicate(projection)) {
+        off();
+        clearTimeout(timer);
+        resolve(projection);
+      }
+    };
+    const off = core.bus.on(threadId, check);
+    const timer = setTimeout(() => {
+      off();
+      reject(
+        new Error(
+          `Timed out waiting for projection: ${JSON.stringify(loadProjection(core.db, threadId), null, 1)}`,
+        ),
+      );
+    }, timeoutMs);
+    check();
+  });
+}
+
+export const ended = (p: ThreadProjection): boolean =>
+  p.runs.length > 0 && p.runs.every((r) => !["starting", "running", "waiting"].includes(r.status));
+
+export const runStatus = (p: ThreadProjection, runId: string) =>
+  p.runs.find((r) => r.id === runId)?.status;
