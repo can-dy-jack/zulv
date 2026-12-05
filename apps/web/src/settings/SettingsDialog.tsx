@@ -1,12 +1,13 @@
-import { Palette, Smartphone, X } from "lucide-react";
+import { Keyboard, Palette, Smartphone, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useScopes } from "../hooks.ts";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
+import { ShortcutsPage } from "./ShortcutsPage.tsx";
 import styles from "./SettingsDialog.module.css";
 
-type PageId = "appearance" | "devices";
+type PageId = "appearance" | "shortcuts" | "devices";
 
 interface PageDef {
   readonly id: PageId;
@@ -25,6 +26,12 @@ const GROUPS: ReadonlyArray<{ readonly title: string; readonly pages: ReadonlyAr
         label: "外观",
         icon: <Palette size={15} strokeWidth={1.75} aria-hidden />,
         render: () => <AppearancePage />,
+      },
+      {
+        id: "shortcuts",
+        label: "快捷键",
+        icon: <Keyboard size={15} strokeWidth={1.75} aria-hidden />,
+        render: () => <ShortcutsPage />,
       },
     ],
   },
@@ -58,7 +65,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const page = groups.flatMap((group) => group.pages).find((item) => item.id === pageId);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="设置" bare>
+    <Dialog open={open} onOpenChange={onOpenChange} title="设置" variant="settings">
       <div className={styles.root}>
         <nav className={styles.nav} aria-label="设置分类">
           {groups.map((group) => (

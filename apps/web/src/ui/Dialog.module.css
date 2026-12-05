@@ -61,9 +61,17 @@
   overflow-y: auto;
 }
 
-.bare {
+.settings {
   width: min(960px, calc(100vw - 64px));
   height: min(680px, calc(100vh - 64px));
   max-height: none;
+  overflow: hidden;
+}
+
+.palette {
+  top: 16vh;
+  width: min(580px, calc(100vw - 32px));
+  max-height: min(460px, calc(100vh - 16vh - 32px));
+  transform: translateX(-50%);
   overflow: hidden;
 }

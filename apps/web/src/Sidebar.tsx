@@ -1,8 +1,10 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
-import { ChevronRight, Folder, FolderPlus, GitBranch, Plus, Settings } from "lucide-react";
+import { ChevronRight, Folder, FolderPlus, GitBranch, Plus, Search, Settings } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useScopes } from "./hooks.ts";
 import styles from "./Sidebar.module.css";
+import { useCommands } from "./commands/registry.ts";
+import { formatShortcut, isMacPlatform, SHORTCUTS } from "./commands/shortcuts.ts";
 import { Dialog } from "./ui/Dialog.tsx";
 import { Menu } from "./ui/Menu.tsx";
 
@@ -93,6 +95,7 @@ interface SidebarProps {
   readonly onCreateThread: (projectId: string, worktree: boolean) => void;
   readonly onAddProject: (path: string) => Promise<void>;
   readonly onOpenSettings: () => void;
+  readonly onOpenPalette: () => void;
 }
 
 export function Sidebar({
@@ -103,12 +106,22 @@ export function Sidebar({
   onCreateThread,
   onAddProject,
   onOpenSettings,
+  onOpenPalette,
 }: SidebarProps) {
   const scopes = useScopes();
   const [collapsedProjects, toggleProject] = useCollapsedProjects();
   const [dialog, setDialog] = useState<"add-project" | null>(null);
   const { projects, threads } = state.shell;
   const canWrite = scopes.has("write");
+  useCommands([
+    {
+      id: "add-project",
+      title: "添加项目…",
+      group: "项目",
+      enabled: scopes.has("admin"),
+      run: () => setDialog("add-project"),
+    },
+  ]);
   const closeDialog = (open: boolean) => !open && setDialog(null);
 
   return (
@@ -226,6 +239,18 @@ export function Sidebar({
         <button type="button" className={styles.footerButton} onClick={onOpenSettings}>
           <Settings size={14} strokeWidth={1.75} aria-hidden />
           设置
+        </button>
+        <button
+          type="button"
+          className={`${styles.footerButton} ${styles.footerEnd}`}
+          aria-label="命令面板"
+          title="命令面板"
+          onClick={onOpenPalette}
+        >
+          <Search size={14} strokeWidth={1.75} aria-hidden />
+          <kbd className={styles.kbd}>
+            {formatShortcut(SHORTCUTS.palette.keys, isMacPlatform())}
+          </kbd>
         </button>
       </footer>
       <AddProjectDialog

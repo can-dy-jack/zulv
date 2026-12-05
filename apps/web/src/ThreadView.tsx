@@ -1,6 +1,7 @@
 import { createThreadStore } from "@zulv/client-runtime/threadStore";
 import { isActiveRunStatus, type RuntimeRequest, type Run } from "@zulv/contracts";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { useCommands } from "./commands/registry.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { DeleteThread } from "./DeleteThread.tsx";
@@ -34,6 +35,37 @@ export function ThreadView({
   const [terminalOpen, setTerminalOpen] = useState(false);
   const loadDiff = useCallback((runId: string) => thread.getTurnDiff(runId), [thread]);
   const openDiff = useCallback((runId: string) => setDiffRunId(runId), []);
+
+  const runningRun = state.projection?.runs.find((run) => isActiveRunStatus(run.status));
+  useCommands([
+    {
+      id: "toggle-terminal",
+      title: "打开/隐藏终端",
+      group: "线程",
+      enabled: scopes.has("terminal"),
+      run: () => setTerminalOpen((open) => !open),
+    },
+    {
+      id: "focus-composer",
+      title: "聚焦输入框",
+      group: "线程",
+      run: () =>
+        document.querySelector<HTMLTextAreaElement>('textarea[aria-label="消息"]')?.focus(),
+    },
+    {
+      id: "stop-run",
+      title: "停止当前运行",
+      group: "线程",
+      enabled: canWrite && runningRun !== undefined,
+      run: () =>
+        void thread.send({
+          type: "run.interrupt",
+          commandId: newId(),
+          threadId,
+          runId: runningRun!.id,
+        }),
+    },
+  ]);
 
   const gone = state.deleted || state.notFound;
   useEffect(() => {

@@ -193,3 +193,12 @@
   border: 1px solid var(--border);
   border-radius: 50%;
 }
+
+.kbd {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-sm);
+}

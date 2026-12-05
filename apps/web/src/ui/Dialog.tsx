@@ -9,25 +9,35 @@ interface DialogProps {
   readonly title: string;
   readonly description?: string;
   readonly children: ReactNode;
-  /** `bare`:大尺寸、没有内置标题栏和内边距,内容自己排版(设置界面);标题只给读屏用。 */
-  readonly bare?: boolean;
+  /**
+   * `settings`:大尺寸,没有内置标题栏和内边距,内容自己排版;
+   * `palette`:靠上居中的窄条,同样内容自己排版(命令面板)。标题只给读屏用。
+   */
+  readonly variant?: "default" | "settings" | "palette";
 }
 
-/** 配合 `bare` 对话框,自己摆放的关闭按钮。 */
+/** 配合 `settings` 对话框,自己摆放的关闭按钮。 */
 export function DialogClose({ children }: { readonly children: ReactNode }) {
   return <DialogPrimitive.Close asChild>{children}</DialogPrimitive.Close>;
 }
 
 /** 模态对话框。遮罩和内容都带 no-drag:它们盖在标题栏拖拽区上,不挖掉点击会被拖拽区吃掉。 */
-export function Dialog({ open, onOpenChange, title, description, children, bare }: DialogProps) {
+export function Dialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  children,
+  variant = "default",
+}: DialogProps) {
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={`${styles.overlay} no-drag`} />
         <DialogPrimitive.Content
-          className={`${styles.content} ${bare === true ? styles.bare : ""} no-drag`}
+          className={`${styles.content} ${variant === "default" ? "" : styles[variant]} no-drag`}
         >
-          {bare === true ? (
+          {variant !== "default" ? (
             <>
               <DialogPrimitive.Title className={styles.hidden}>{title}</DialogPrimitive.Title>
               <DialogPrimitive.Description className={styles.hidden}>

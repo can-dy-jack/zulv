@@ -1,11 +1,16 @@
 import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
+import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
+import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./commands/shortcuts.ts";
 import { DevPanel } from "./DevPanel.tsx";
-import { newId, useAuthError, useConnectionStatus, useStore } from "./hooks.ts";
+import { useHistoryNav } from "./historyNav.ts";
+import { newId, useAuthError, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
 import { connection, shell } from "./runtime.ts";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
+import { themeController } from "./theme/index.ts";
 import { Titlebar } from "./Titlebar.tsx";
+import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
 import {
   SplitGroup,
   SplitHandle,
@@ -29,18 +34,10 @@ export function App() {
       withUserIntent(() => (panel.isCollapsed() ? panel.expand() : panel.collapse()));
   };
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const scopes = useScopes();
+  const nav = useHistoryNav();
   useEffect(() => shell.start(), []);
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key === ",") {
-        event.preventDefault();
-        setSettingsOpen(true);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
-
   const selectThread = (threadId: string) =>
     navigate({ to: "/threads/$threadId", params: { threadId } });
 
@@ -56,6 +53,89 @@ export function App() {
     });
     await selectThread(threadId);
   }
+
+  const { projects, threads } = state.shell;
+  const currentProject = projects.find(
+    (project) =>
+      project.id ===
+      (threads.find((item) => item.thread.id === selectedThreadId)?.thread.projectId ??
+        projects[0]?.id),
+  );
+  const canCreate = scopes.has("write") && currentProject !== undefined;
+  const togglePalette = () => {
+    if (paletteOpen) setPaletteOpen(false);
+    else if (document.querySelector('[role="dialog"]') === null) setPaletteOpen(true);
+  };
+
+  useShortcutHost();
+  useCommands([
+    { id: "palette", title: "命令面板", group: "视图", hidden: true, run: togglePalette },
+    { id: "settings", title: "打开设置", group: "视图", run: () => setSettingsOpen(true) },
+    { id: "toggle-sidebar", title: "收起/展开侧栏", group: "视图", run: toggleSidebar },
+    { id: "go-back", title: "后退", group: "视图", enabled: nav.canGoBack, run: nav.back },
+    { id: "go-forward", title: "前进", group: "视图", enabled: nav.canGoForward, run: nav.forward },
+    {
+      id: "new-thread",
+      title: `新线程${currentProject === undefined ? "" : `(${currentProject.name})`}`,
+      group: "线程",
+      enabled: canCreate,
+      run: () => void createThread(currentProject!.id, false).catch(console.error),
+    },
+    {
+      id: "new-worktree-thread",
+      title: `新 worktree 线程${currentProject === undefined ? "" : `(${currentProject.name})`}`,
+      group: "线程",
+      enabled: canCreate && currentProject?.isGit === true,
+      keywords: ["git", "branch", "分支"],
+      run: () => void createThread(currentProject!.id, true).catch(console.error),
+    },
+    {
+      id: "theme-system",
+      title: "外观:跟随系统",
+      group: "外观",
+      run: () => themeController.setMode("system"),
+    },
+    {
+      id: "theme-light",
+      title: "外观:浅色",
+      group: "外观",
+      run: () => themeController.setMode("light"),
+    },
+    {
+      id: "theme-dark",
+      title: "外观:深色",
+      group: "外观",
+      run: () => themeController.setMode("dark"),
+    },
+    ...threads
+      .filter(({ thread }) => thread.id !== selectedThreadId)
+      .map(({ thread }) => ({
+        id: `thread:${thread.id}`,
+        title: `${projects.find((project) => project.id === thread.projectId)?.name ?? ""} / ${thread.title}`,
+        group: "切换线程",
+        run: () => void selectThread(thread.id),
+      })),
+  ]);
+
+  const mac = isMacPlatform();
+  const paletteItems: PaletteItem[] = paletteOpen
+    ? listCommands()
+        .filter((command) => command.hidden !== true)
+        .map((command) => ({
+          id: command.id,
+          title: command.title,
+          group: command.group,
+          ...(command.keywords === undefined ? {} : { keywords: command.keywords }),
+          ...(isShortcutId(command.id)
+            ? { shortcut: formatShortcut(SHORTCUTS[command.id].keys, mac) }
+            : {}),
+          // 等面板关闭、焦点还回去以后再执行,否则"聚焦输入框"之类会被抢回焦点
+          onSelect: () => {
+            setPaletteOpen(false);
+            setTimeout(command.run, 60);
+          },
+        }))
+    : [];
 
   return (
     <div
@@ -94,6 +174,7 @@ export function App() {
               }
               onAddProject={async (path) => void (await shell.addProject(path))}
               onOpenSettings={() => setSettingsOpen(true)}
+              onOpenPalette={() => setPaletteOpen(true)}
             />
           </SplitPanel>
           <SplitHandle orientation="horizontal" />
@@ -107,6 +188,7 @@ export function App() {
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
       <DevPanel />
     </div>
   );
