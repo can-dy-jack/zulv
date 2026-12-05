@@ -37,3 +37,4 @@ release. Add a tool name to select part of the graph. For example, run
 - JS 侧需要具体颜色的(xterm)用 `useTheme().resolved.terminal`,不要读 CSS 变量。
 - 新增主题 = 在 `themes.ts` 里 `deriveTheme(zulvDark, {...})` 并加进 `BUILTIN_THEMES`;用户自定义主题走 `themeController.importTheme`。
 - CSP 不允许内联脚本:首帧脚本放 `public/theme-boot.js`。
+- macOS 桌面版用 `hiddenInset` 标题栏(`apps/desktop/src/main.ts`):`public/shell-boot.js` 在 Electron+macOS 下设 `<html data-titlebar="inset">`,`--titlebar-inset` 随之为 40px、红绿灯占 `--traffic-light-width`。顶部区域(侧栏顶、线程头、diff 头、连接横幅)在 `base.css` 里声明为拖拽区,按钮/输入框等默认 `no-drag`;自定义的可点击元素要加 `no-drag` 类。Chromium 的拖拽区不看 z-index,浮层(Dialog 遮罩等)盖在拖拽区上时点击仍会被拖拽区吃掉,新做浮层时要注意。

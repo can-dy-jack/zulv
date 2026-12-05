@@ -17,9 +17,47 @@
   --space-4: 16px;
   --space-5: 24px;
 
+  /* 标题栏:macOS 桌面版用 hiddenInset,内容延伸到标题栏下面,红绿灯浮在左上角。
+     --titlebar-inset 由 public/shell-boot.js 在桌面版设置 data-titlebar="inset" 后生效,其他环境为 0。 */
+  --titlebar-inset: 0px;
+  --traffic-light-width: 0px;
+
   --duration-fast: 120ms;
   --duration-base: 180ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+html[data-titlebar="inset"] {
+  --titlebar-inset: 40px;
+  --traffic-light-width: 76px;
+}
+
+/* 顶部有横幅时红绿灯落在横幅里,下面的区域不再各自留标题栏高度 */
+.app-root {
+  --titlebar-height: var(--titlebar-inset);
+}
+
+.app-root[data-banner] {
+  --titlebar-height: 0px;
+}
+
+/* 拖拽区(只在 Electron 里有效);里面的可交互元素必须声明 no-drag,否则点不到 */
+.titlebar-drag,
+.sidebar-titlebar,
+.thread-header,
+.diff-panel > header,
+.connection-banner {
+  -webkit-app-region: drag;
+}
+
+button,
+input,
+textarea,
+select,
+a,
+summary,
+.no-drag {
+  -webkit-app-region: no-drag;
 }
 
 *,
@@ -29,7 +67,8 @@
 }
 
 html,
-body {
+body,
+#zulv {
   height: 100%;
 }
 

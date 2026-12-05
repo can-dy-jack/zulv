@@ -39,6 +39,7 @@ export function ThreadView({
   if (projection === null)
     return (
       <main className="thread">
+        <div className="titlebar-drag" />
         <div className="empty">{state.error ?? "同步中…"}</div>
       </main>
     );

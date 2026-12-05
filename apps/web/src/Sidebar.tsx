@@ -49,68 +49,71 @@ export function Sidebar({
 
   return (
     <aside className="sidebar">
-      {scopes.has("admin") && (
-        <form className="add-project" onSubmit={(event) => void submit(event)}>
-          <input
-            placeholder="项目目录的绝对路径"
-            value={path}
-            onChange={(event) => setPath(event.target.value)}
-          />
-          <button type="submit">添加</button>
-        </form>
-      )}
-      {error !== null && <div className="form-error">{error}</div>}
-      {projects.map((project) => (
-        <section key={project.id} className="project">
-          <header className="project-header">
-            <span title={project.rootPath}>{project.name}</span>
-            <span className="project-actions">
-              {scopes.has("write") && (
-                <button type="button" onClick={() => onCreateThread(project.id, false)}>
-                  新线程
-                </button>
-              )}
-              {scopes.has("write") && project.isGit && (
-                <button
-                  type="button"
-                  title="在独立的 git worktree 里工作,不影响项目目录和其他线程"
-                  onClick={() => onCreateThread(project.id, true)}
-                >
-                  + worktree
-                </button>
-              )}
-            </span>
-          </header>
-          {threads
-            .filter((item) => item.thread.projectId === project.id)
-            .map(({ thread, latestRun }) => (
-              <button
-                key={thread.id}
-                type="button"
-                className={thread.id === selectedThreadId ? "thread-item active" : "thread-item"}
-                onClick={() => onSelect(thread.id)}
-              >
-                <span
-                  className={`dot dot-${latestRun?.status ?? "none"}`}
-                  title={
-                    latestRun === null || latestRun === undefined
-                      ? ""
-                      : statusLabels[latestRun.status]
-                  }
-                />
-                {thread.title}
-                {thread.worktree !== undefined && (
-                  <span className="branch-tag" title={thread.worktree.path}>
-                    {thread.worktree.branch}
-                  </span>
+      <div className="sidebar-titlebar" />
+      <div className="sidebar-body">
+        {scopes.has("admin") && (
+          <form className="add-project" onSubmit={(event) => void submit(event)}>
+            <input
+              placeholder="项目目录的绝对路径"
+              value={path}
+              onChange={(event) => setPath(event.target.value)}
+            />
+            <button type="submit">添加</button>
+          </form>
+        )}
+        {error !== null && <div className="form-error">{error}</div>}
+        {projects.map((project) => (
+          <section key={project.id} className="project">
+            <header className="project-header">
+              <span title={project.rootPath}>{project.name}</span>
+              <span className="project-actions">
+                {scopes.has("write") && (
+                  <button type="button" onClick={() => onCreateThread(project.id, false)}>
+                    新线程
+                  </button>
                 )}
-              </button>
-            ))}
-        </section>
-      ))}
-      {projects.length === 0 && <div className="empty">先添加一个本地目录作为项目</div>}
-      <AccessPanel />
-      <AppearancePanel />
+                {scopes.has("write") && project.isGit && (
+                  <button
+                    type="button"
+                    title="在独立的 git worktree 里工作,不影响项目目录和其他线程"
+                    onClick={() => onCreateThread(project.id, true)}
+                  >
+                    + worktree
+                  </button>
+                )}
+              </span>
+            </header>
+            {threads
+              .filter((item) => item.thread.projectId === project.id)
+              .map(({ thread, latestRun }) => (
+                <button
+                  key={thread.id}
+                  type="button"
+                  className={thread.id === selectedThreadId ? "thread-item active" : "thread-item"}
+                  onClick={() => onSelect(thread.id)}
+                >
+                  <span
+                    className={`dot dot-${latestRun?.status ?? "none"}`}
+                    title={
+                      latestRun === null || latestRun === undefined
+                        ? ""
+                        : statusLabels[latestRun.status]
+                    }
+                  />
+                  {thread.title}
+                  {thread.worktree !== undefined && (
+                    <span className="branch-tag" title={thread.worktree.path}>
+                      {thread.worktree.branch}
+                    </span>
+                  )}
+                </button>
+              ))}
+          </section>
+        ))}
+        {projects.length === 0 && <div className="empty">先添加一个本地目录作为项目</div>}
+        <AccessPanel />
+        <AppearancePanel />
+      </div>
     </aside>
   );
 }

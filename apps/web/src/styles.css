@@ -13,7 +13,10 @@
 }
 
 .connection-banner {
-  padding: 8px 16px;
+  display: flex;
+  align-items: center;
+  min-height: var(--titlebar-inset);
+  padding: 8px 16px 8px calc(16px + var(--traffic-light-width));
   background: var(--danger-subtle);
   border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
   color: var(--danger);
@@ -35,12 +38,25 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   width: 260px;
   flex-shrink: 0;
-  padding: 12px;
   border-right: 1px solid var(--border-subtle);
   background: var(--bg-sidebar);
+}
+
+.sidebar-titlebar,
+.titlebar-drag {
+  height: var(--titlebar-height);
+  flex-shrink: 0;
+}
+
+.sidebar-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  padding: 12px;
   overflow-y: auto;
 }
 
@@ -148,7 +164,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  min-height: max(var(--titlebar-height), 41px);
+  padding: 0 16px;
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-panel);
 }
@@ -303,7 +320,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 16px;
+  min-height: max(var(--titlebar-height), 41px);
+  padding: 0 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
 

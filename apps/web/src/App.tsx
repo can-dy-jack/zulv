@@ -26,7 +26,7 @@ export function App() {
   }
 
   return (
-    <div className="app-root">
+    <div className="app-root" data-banner={status !== "open" ? "" : undefined}>
       {status !== "open" && (
         <div className="connection-banner">
           {authError !== null
@@ -46,6 +46,7 @@ export function App() {
         />
         {selectedThreadId === null ? (
           <main className="thread">
+            <div className="titlebar-drag" />
             <div className="empty">选择或新建一个线程</div>
           </main>
         ) : (

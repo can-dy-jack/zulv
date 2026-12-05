@@ -65,6 +65,10 @@ function createWindow(handle: ServerHandle): void {
     title: "zulv",
     // 网页加载出来之前的底色:与 Zulv 主题的 bg-app 对齐,避免启动时闪白(值见 apps/web/src/theme/themes.ts)
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#080c16" : "#e6eaf2",
+    // macOS:内容延伸到标题栏下面,只留红绿灯;网页自己画标题栏并划出拖拽区(见 apps/web 的 base.css)
+    ...(process.platform === "darwin"
+      ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 13 } }
+      : {}),
     webPreferences: {
       // 页面只通过同源的 WebSocket 和服务端说话,不需要 preload,也不给它任何 Node 能力
       contextIsolation: true,
