@@ -1,0 +1,53 @@
+import { createStore } from "@zulv/client-runtime/store";
+import type { AgentInfo, AgentKind, AgentList, ProbeResult } from "@zulv/contracts";
+import { useSyncExternalStore } from "react";
+import { connection } from "./runtime.ts";
+
+const store = createStore<AgentList | null>(null);
+
+/** 重新向服务端要一份 agent 列表(可用性是服务端每次现算的)。 */
+export function refreshAgents(): Promise<void> {
+  return connection.request("listAgents").then(
+    (list) => store.setState(list),
+    () => {},
+  );
+}
+
+let wasOpen = false;
+const onStatus = () => {
+  const open = connection.getStatus() === "open";
+  if (open && !wasOpen) void refreshAgents();
+  wasOpen = open;
+};
+connection.subscribeStatus(onStatus);
+onStatus();
+
+/** 服务端的 agent 列表;还没拿到时为 null。 */
+export const useAgents = (): AgentList | null =>
+  useSyncExternalStore(store.subscribe, store.getState);
+
+/** 线程用的 agent:旧线程没有记录,当作服务端默认。找不到(已被删除)返回 undefined。 */
+export const agentOfThread = (
+  list: AgentList,
+  agentId: string | undefined,
+): AgentInfo | undefined =>
+  list.agents.find((agent) => agent.id === (agentId ?? list.defaultAgentId));
+
+export async function saveAgent(params: {
+  agentId?: string;
+  name: string;
+  kind: AgentKind;
+  command: string;
+}): Promise<AgentInfo> {
+  const saved = await connection.request("saveAgent", params);
+  await refreshAgents();
+  return saved;
+}
+
+export async function removeAgent(agentId: string): Promise<void> {
+  await connection.request("removeAgent", { agentId });
+  await refreshAgents();
+}
+
+export const probeAgent = (agentId: string): Promise<ProbeResult> =>
+  connection.request("probeAgent", { agentId });

@@ -13,6 +13,7 @@ import {
   runStatus,
   tempDir,
   waitForProjection,
+  singleAgent,
 } from "./helpers.ts";
 
 let core: Core;
@@ -22,7 +23,7 @@ let owner: string;
 async function setup(agentArgs: string[] = ["--mcp-http"]) {
   core = startCore({
     dbPath: ":memory:",
-    adapter: fakeAgentAdapter(process.execPath, [FAKE_AGENT, ...agentArgs]),
+    agents: singleAgent(fakeAgentAdapter(process.execPath, [FAKE_AGENT, ...agentArgs])),
   });
   owner = loadOrCreateToken(core.db);
   server = await startWsServer({
@@ -154,6 +155,7 @@ describe("MCP endpoint: protocol and access", () => {
       );
     expect(await names(owner)).toEqual([
       "list_projects",
+      "list_agents",
       "list_threads",
       "get_thread",
       "get_turn_diff",
@@ -162,6 +164,7 @@ describe("MCP endpoint: protocol and access", () => {
     ]);
     expect(await names(sessionToken(["read"]))).toEqual([
       "list_projects",
+      "list_agents",
       "list_threads",
       "get_thread",
       "get_turn_diff",
@@ -246,6 +249,11 @@ describe("MCP tools", () => {
       (p) => runStatus(p, second.runId) === "completed",
     );
     expect(projection.thread.title).toBe("from mcp");
+    expect(projection.thread.agentId).toBe("acp");
+    expect(payload(await call("list_agents"))).toMatchObject({ defaultAgentId: "acp" });
+    expect((await call("create_thread", { projectId: project.id, agentId: "nope" })).isError).toBe(
+      true,
+    );
     expect(
       projection.turnItems.filter((i) => i.type === "assistant_message").map((i) => i.text),
     ).toEqual(["echo: one ", "echo: two "]);

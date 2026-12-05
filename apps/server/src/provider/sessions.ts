@@ -2,11 +2,18 @@ import type { Db } from "../db.ts";
 import { getThread } from "../projection.ts";
 import { getProviderSession, putProviderSession } from "../providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
-import type {
-  McpServerConfig,
-  ProviderAdapter,
-  ProviderSession,
-} from "@zulv/provider-core/server/adapter";
+import type { McpServerConfig, ProviderSession } from "@zulv/provider-core/server/adapter";
+import type { AgentResolver } from "../agents.ts";
+
+/** 线程用的 agent 已经被删除(或 id 不认识)。 */
+export class AgentMissingError extends Error {
+  override readonly name = "AgentMissingError";
+  readonly agentId: string;
+  constructor(agentId: string) {
+    super(`Unknown agent: ${agentId}`);
+    this.agentId = agentId;
+  }
+}
 
 export interface SessionsOptions {
   readonly db: Db;
@@ -15,7 +22,7 @@ export interface SessionsOptions {
     serversFor(threadId: string, projectId: string): McpServerConfig[];
     revokeThread(threadId: string): void;
   };
-  readonly adapter: ProviderAdapter;
+  readonly agents: AgentResolver;
   readonly ingestor: Ingestor;
   /** interrupt 之后等多久还没收到 turn.terminal,就杀进程并自己补发。 */
   readonly interruptWatchdogMs?: number;
@@ -25,7 +32,7 @@ export interface SessionsOptions {
 export function createSessions({
   db,
   mcp,
-  adapter,
+  agents,
   ingestor,
   interruptWatchdogMs = 10_000,
 }: SessionsOptions) {
@@ -43,9 +50,18 @@ export function createSessions({
   };
 
   async function open(threadId: string, cwd: string) {
-    // 上次存下的会话 id:能接回就接回(服务端重启、agent 进程退出之后),接不回由适配器开新会话
-    const stored = getProviderSession(db, threadId, adapter.id);
-    const projectId = getThread(db, threadId)?.projectId;
+    const thread = getThread(db, threadId);
+    // 没有 agentId 的是旧线程:当作默认 agent
+    const agentId = thread?.agentId ?? agents.defaultId();
+    const resolved = agents.get(agentId);
+    if (resolved === null) throw new AgentMissingError(agentId);
+    const { adapter } = resolved;
+    // 上次存下的会话 id:能接回就接回(服务端重启、agent 进程退出之后),接不回由适配器开新会话。
+    // 旧线程的会话 id 存在旧的命名空间(适配器 id)下
+    const stored =
+      getProviderSession(db, threadId, agentId) ??
+      (thread?.agentId === undefined ? getProviderSession(db, threadId, adapter.id) : null);
+    const projectId = thread?.projectId;
     let session;
     try {
       session = await adapter.openSession({
@@ -60,7 +76,7 @@ export function createSessions({
       mcp?.revokeThread(threadId);
       throw error;
     }
-    putProviderSession(db, threadId, adapter.id, session.nativeSessionId);
+    putProviderSession(db, threadId, agentId, session.nativeSessionId);
     session.onEvent((event) => {
       if (event.type === "turn.terminal") clearWatchdog(threadId);
       ingestor.handle(threadId, event);

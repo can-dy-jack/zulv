@@ -1,7 +1,8 @@
 import { fileURLToPath } from "node:url";
-import { resolveProvider } from "../src/providers.ts";
+import { createAgentRegistry } from "../src/agents.ts";
+import { openDatabase } from "../src/db.ts";
 
-// 用法:ZULV_PROVIDER=pi node apps/server/scripts/provider-smoke.ts [--cwd DIR] [--prompt TEXT]
+// 用法:node apps/server/scripts/provider-smoke.ts [--agent ID] [--cwd DIR] [--prompt TEXT](默认 demo)
 // 直接驱动适配器,打印它产出的 AdapterEvent;不经过数据库和界面。
 const argv = process.argv.slice(2);
 const option = (name: string, fallback: string) => {
@@ -11,12 +12,18 @@ const option = (name: string, fallback: string) => {
 const cwd = option("--cwd", process.cwd());
 const prompt = option("--prompt", "Reply with the single word pong. Do not use any tools.");
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
-const provider = resolveProvider(process.env, [process.execPath, fakeAgent]);
+const agentId = option("--agent", "demo");
+const registry = createAgentRegistry({
+  db: openDatabase(":memory:"),
+  fakeAgentCommand: [process.execPath, fakeAgent],
+});
+const resolved = registry.get(agentId);
+if (resolved === null) throw new Error(`Unknown agent: ${agentId}`);
 console.log(
-  `provider: ${provider.description}  capabilities: ${JSON.stringify(provider.adapter.capabilities)}`,
+  `agent: ${resolved.agent.id}  capabilities: ${JSON.stringify(resolved.adapter.capabilities)}`,
 );
 
-const session = await provider.adapter.openSession({ threadId: "smoke", cwd });
+const session = await resolved.adapter.openSession({ threadId: "smoke", cwd });
 const done = new Promise<void>((resolve) => {
   session.onEvent((event) => {
     if (event.type === "item.delta") process.stdout.write(event.text);

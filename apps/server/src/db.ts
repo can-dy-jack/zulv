@@ -58,6 +58,15 @@ CREATE TABLE IF NOT EXISTS effect_outbox (
 );
 CREATE INDEX IF NOT EXISTS effect_outbox_claim_idx ON effect_outbox(status, available_at, created_at);
 
+-- 自定义 agent(内置预设在代码里)。command_json 是已切分的参数数组。
+CREATE TABLE IF NOT EXISTS agents (
+  agent_id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('acp', 'pi')),
+  command_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS provider_sessions (
   thread_id TEXT NOT NULL,
   provider TEXT NOT NULL,

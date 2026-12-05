@@ -1,6 +1,9 @@
 import { ConnectionLost } from "@zulv/client-runtime/connection";
 import { isScratchProject, type Command } from "@zulv/contracts";
 import { useEffect, useRef, useState } from "react";
+import { AgentPicker } from "./AgentPicker.tsx";
+import { pickInitialAgent, readLastAgent, writeLastAgent } from "./agentChoice.ts";
+import { useAgents } from "./agents.ts";
 import { Composer } from "./Composer.tsx";
 import emptyStyles from "./EmptyState.module.css";
 import { newId, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
@@ -35,7 +38,12 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
   const { t } = useTranslation();
   const state = useStore(shell.store);
   const connectionStatus = useConnectionStatus();
-  const canWrite = useScopes().has("write");
+  const scopes = useScopes();
+  const canWrite = scopes.has("write");
+  const agents = useAgents();
+  const [pickedAgent, setPickedAgent] = useState<string | null>(null);
+  const agentId =
+    pickedAgent ?? (agents === null ? null : pickInitialAgent(agents, readLastAgent()));
   const scratch = isScratchProject({ id: projectId });
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
   const [error, setError] = useState<string | null>(null);
@@ -76,6 +84,7 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           projectId,
           title: worktree ? t("app.newWorktreeThread") : t("app.newThread"),
           ...(worktree ? { worktree: true } : {}),
+          ...(agentId === null ? {} : { agentId }),
         },
         message: {
           type: "message.dispatch",
@@ -114,6 +123,17 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           commandError={error}
           disabled={!canWrite}
           disabledReason={t("thread.readOnly")}
+          leading={
+            <AgentPicker
+              agents={agents}
+              value={agentId}
+              canManage={scopes.has("admin")}
+              onChange={(next) => {
+                setPickedAgent(next);
+                writeLastAgent(next);
+              }}
+            />
+          }
           onSend={send}
           onStop={noop}
           onRetry={() => attempt.current !== null && void run(attempt.current)}

@@ -10,6 +10,7 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "run.worktreeFailed": (p) => `Failed to create the worktree: ${p.detail ?? ""}`,
   "run.cwdFailed": (p) => `Failed to create the working directory: ${p.detail ?? ""}`,
   "run.agentStartFailed": (p) => `Failed to start the agent: ${p.detail ?? ""}`,
+  "run.agentMissing": (p) => `The agent "${p.agent ?? ""}" no longer exists.`,
   "session.resumed": () => "Resumed the previous agent session.",
   "session.fresh": () =>
     "Started a new agent session; it does not remember the earlier conversation.",

@@ -28,6 +28,8 @@ export interface DecideContext {
   readonly worktreeRoot: string;
   /** 项目目录在仓库里的相对路径(子目录项目);worktree 线程的 cwd 要定在 worktree 里对应的子目录。 */
   readonly worktreeSubdir?: string | undefined;
+  /** 新线程用的 agent:string = 已确认存在;null = 不认识;undefined = 没有 agent 的概念(测试)。 */
+  readonly agentId?: string | null | undefined;
 }
 
 /** 线程的 worktree:路径与分支名只由 threadId 决定,所以重复创建是幂等的。 */
@@ -107,6 +109,7 @@ export function decide(
       if (ctx.project === null) return reject("Unknown project.");
       if (command.worktree === true && !ctx.project.isGit)
         return reject("A worktree needs a Git project.");
+      if (ctx.agentId === null) return reject("Unknown agent.");
       const worktree =
         command.worktree === true
           ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId)
@@ -124,6 +127,7 @@ export function decide(
         createdAt: ctx.now,
         updatedAt: ctx.now,
         ...(worktree === null ? {} : { worktree }),
+        ...(ctx.agentId === undefined ? {} : { agentId: ctx.agentId }),
       };
       return {
         ok: true,

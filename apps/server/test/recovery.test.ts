@@ -17,6 +17,7 @@ import {
   waitForProjection,
   ended,
   runStatus,
+  singleAgent,
 } from "./helpers.ts";
 
 const cores: Core[] = [];
@@ -25,7 +26,7 @@ afterEach(async () => {
 });
 
 function start(dbPath: string, options: Partial<Parameters<typeof startCore>[0]> = {}) {
-  const core = startCore({ dbPath, adapter: fakeAgentAdapter(), ...options });
+  const core = startCore({ dbPath, agents: singleAgent(fakeAgentAdapter(), "stuck"), ...options });
   cores.push(core);
   return core;
 }
@@ -79,7 +80,7 @@ describe("crash recovery", () => {
   it("marks unfinished runs as interrupted and settles everything they left behind", async () => {
     const dir = tempDir("ade-db-");
     const dbPath = join(dir, "ade.sqlite");
-    const first = start(dbPath, { adapter: stuckAdapter(), flushMs: 0 });
+    const first = start(dbPath, { agents: singleAgent(stuckAdapter()), flushMs: 0 });
     const { threadId } = createThread(first);
     const command = messageCommand(threadId, "go");
     first.sink.dispatch(command);
@@ -121,7 +122,7 @@ describe("crash recovery", () => {
   it("accepts a new message right after recovery", async () => {
     const dir = tempDir("ade-db-");
     const dbPath = join(dir, "ade.sqlite");
-    const first = start(dbPath, { adapter: stuckAdapter(), flushMs: 0 });
+    const first = start(dbPath, { agents: singleAgent(stuckAdapter()), flushMs: 0 });
     const { threadId } = createThread(first);
     first.sink.dispatch(messageCommand(threadId, "go"));
     await waitForProjection(first, threadId, (p) => p.runs[0]?.status === "waiting");
@@ -137,7 +138,7 @@ describe("crash recovery", () => {
       (p) => runStatus(p, next.runId) === "completed",
     );
 
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
+    expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: again ");
     expect(projection.turnItems.map((i) => i.ordinal)).toEqual(
       projection.turnItems.map((i) => i.ordinal).sort((a, b) => a - b),
     );
@@ -146,7 +147,7 @@ describe("crash recovery", () => {
   it("continues with queued messages after recovering an interrupted run", async () => {
     const dir = tempDir("ade-db-");
     const dbPath = join(dir, "ade.sqlite");
-    const first = start(dbPath, { adapter: stuckAdapter(), flushMs: 0 });
+    const first = start(dbPath, { agents: singleAgent(stuckAdapter()), flushMs: 0 });
     const { threadId } = createThread(first);
     const running = messageCommand(threadId, "go");
     first.sink.dispatch(running);
@@ -163,13 +164,13 @@ describe("crash recovery", () => {
     );
 
     expect(runStatus(projection, running.runId)).toBe("interrupted");
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: queued across the restart ");
+    expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: queued across the restart ");
   });
 
   it("cancels process-bound effects that were still queued when the process died", async () => {
     const dir = tempDir("ade-db-");
     const dbPath = join(dir, "ade.sqlite");
-    const first = start(dbPath, { adapter: stuckAdapter(), flushMs: 0 });
+    const first = start(dbPath, { agents: singleAgent(stuckAdapter()), flushMs: 0 });
     const { threadId } = createThread(first);
     await first.worker.stop();
     first.sink.dispatch(messageCommand(threadId, "queued but never run"));

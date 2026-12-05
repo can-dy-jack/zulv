@@ -7,6 +7,7 @@ import {
 } from "@zulv/contracts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AgentResolver } from "./agents.ts";
 import type { Bus } from "./bus.ts";
 import { decide } from "./decide.ts";
 import { nowIso, tx, type Db } from "./db.ts";
@@ -22,6 +23,12 @@ import { cancelUnsettled, enqueue } from "./outbox.ts";
 import { applyEvent, getRun, loadProjection } from "./projection.ts";
 import { getProject, gitPrefix } from "./projects.ts";
 
+/** 没指定就用默认 agent;不认识的返回 null(decide 会拒绝)。 */
+const resolveAgentId = (agents: AgentResolver, requested: string | undefined): string | null => {
+  const id = requested ?? agents.defaultId();
+  return agents.get(id) === null ? null : id;
+};
+
 export class CommandRejected extends Error {
   override readonly name = "CommandRejected";
 }
@@ -35,8 +42,13 @@ export interface RunWrite {
  * 事件、投影、回执、outbox 在同一个同步事务里提交;发布和唤醒 worker 发生在提交之后。
  * node:sqlite 是同步 API,Node 又是单线程,使"读状态 → 决策 → 写"中途不会被别的命令插入。
  */
-export function createSink(db: Db, bus: Bus, options: { worktreeRoot?: string } = {}) {
+export function createSink(
+  db: Db,
+  bus: Bus,
+  options: { worktreeRoot?: string; agents?: AgentResolver } = {},
+) {
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
+  const agents = options.agents;
   const persist = (
     commandId: string | null,
     threadId: string,
@@ -66,6 +78,9 @@ export function createSink(db: Db, bus: Bus, options: { worktreeRoot?: string } 
         now,
         project,
         worktreeRoot,
+        ...(command.type === "thread.create" && agents !== undefined
+          ? { agentId: resolveAgentId(agents, command.agentId) }
+          : {}),
         ...(command.type === "thread.create" &&
         command.worktree === true &&
         project !== null &&

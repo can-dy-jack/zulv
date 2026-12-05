@@ -8,6 +8,7 @@ import { useHistoryNav } from "./historyNav.ts";
 import { useAuthError, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
 import { NewThreadDialog } from "./NewThreadDialog.tsx";
 import { shell } from "./runtime.ts";
+import { OPEN_SETTINGS_EVENT, type SettingsPageId } from "./settings/openSettings.ts";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { projectLabel, resolveScope, useProjectScope } from "./sidebarThreads.ts";
@@ -43,6 +44,15 @@ export function App() {
       withUserIntent(() => (panel.isCollapsed() ? panel.expand() : panel.collapse()));
   };
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
+  useEffect(() => {
+    const onOpen = (event: Event) => {
+      setSettingsPage((event as CustomEvent<SettingsPageId>).detail);
+      setSettingsOpen(true);
+    };
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+  }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newThreadOpen, setNewThreadOpen] = useState(false);
   const [scopeProjectId, setScopeProjectId] = useProjectScope();
@@ -216,7 +226,14 @@ export function App() {
       {status === "open" && (
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
-      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={(open) => {
+          setSettingsOpen(open);
+          if (!open) setSettingsPage(null);
+        }}
+        page={settingsPage}
+      />
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={paletteItems} />
       <NewThreadDialog
         open={newThreadOpen}

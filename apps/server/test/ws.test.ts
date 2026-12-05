@@ -19,6 +19,7 @@ import {
   runStatus,
   tempDir,
   waitForProjection,
+  singleAgent,
 } from "./helpers.ts";
 import { TestClient } from "./wsClient.ts";
 
@@ -33,13 +34,13 @@ async function setup(
     helloTimeoutMs?: number;
     mode?: "dev" | "prod";
     diagnostics?: boolean;
-    adapter?: ReturnType<typeof fakeAgentAdapter>;
+    agents?: ReturnType<typeof singleAgent>;
   } = {},
 ) {
-  const { adapter, ...serverOptions } = options;
+  const { agents, ...serverOptions } = options;
   core = startCore({
     dbPath: ":memory:",
-    adapter: adapter ?? fakeAgentAdapter(),
+    agents: agents ?? singleAgent(fakeAgentAdapter()),
     worktreeRoot: tempDir("ade-wt-root-"),
     scratchRoot: join(tempDir("ade-scratch-"), "scratch"),
     terminals: { shell: "/bin/sh", shellArgs: [] },
@@ -50,7 +51,6 @@ async function setup(
     token,
     port: 0,
     allowedOrigins: allowedOriginsFor([5173]),
-    provider: { id: "acp", description: "acp (test)" },
     ...serverOptions,
   });
 }
@@ -82,12 +82,11 @@ describe("ws auth", () => {
     expect(client.frames.some((f) => f.result !== undefined)).toBe(false);
   });
 
-  it("tells the client what the provider supports in the hello result", async () => {
+  it("greets the client with its scopes and the server mode", async () => {
     await setup();
     const client = await TestClient.open(server.port);
     clients.push(client);
     expect(await client.request("hello", { token })).toEqual({
-      capabilities: { approvals: true },
       mode: "prod",
       diagnostics: false,
       scopes: ["read", "write", "terminal", "admin"],
@@ -118,7 +117,7 @@ describe("ws auth", () => {
   });
 
   it("persists the token so a restarted server accepts the same one", () => {
-    const core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
+    const core = startCore({ dbPath: ":memory:", agents: singleAgent(fakeAgentAdapter()) });
     expect(loadOrCreateToken(core.db)).toBe(loadOrCreateToken(core.db));
     void core.close();
   });
@@ -150,17 +149,14 @@ describe("ws diagnostics (dev only)", () => {
     await setup();
     const client = await connect();
     await expect(client.request("getDiagnostics")).rejects.toMatchObject({ code: "not_found" });
-    await expect(client.request("probeProvider")).rejects.toMatchObject({ code: "not_found" });
   });
 
-  it("reports process, provider, session and queue state", async () => {
+  it("reports process, session and queue state", async () => {
     await setup({ mode: "dev" });
     const client = await connect();
     const { threadId } = createThread(core);
     expect(await client.request("getDiagnostics")).toMatchObject({
       pid: process.pid,
-      provider: { id: "acp", description: "acp (test)" },
-      capabilities: { approvals: true },
       clients: 1,
       sessions: 0,
       activeRuns: 0,
@@ -174,22 +170,23 @@ describe("ws diagnostics (dev only)", () => {
     expect(await client.request("getDiagnostics")).toMatchObject({ sessions: 1, activeRuns: 1 });
   });
 
-  it("probes the provider: healthy", async () => {
-    await setup({ mode: "dev" });
+  it("probes an agent: healthy", async () => {
+    await setup();
     const client = await connect();
-    const result = await client.request("probeProvider");
+    const result = await client.request("probeAgent", { agentId: "acp" });
     expect(result).toMatchObject({ ok: true, error: null });
     expect(result.ms).toBeGreaterThanOrEqual(0);
     expect(core.sessions.count()).toBe(0);
   });
 
-  it("probes the provider: broken", async () => {
-    await setup({ mode: "dev", adapter: fakeAgentAdapter("/definitely/not/an/agent", []) });
+  it("probes an agent: broken, or unknown", async () => {
+    await setup({ agents: singleAgent(fakeAgentAdapter("/definitely/not/an/agent", [])) });
     const client = await connect();
-    expect(await client.request("probeProvider")).toMatchObject({
+    expect(await client.request("probeAgent", { agentId: "acp" })).toMatchObject({
       ok: false,
       error: expect.any(String),
     });
+    expect(await client.request("probeAgent", { agentId: "nope" })).toMatchObject({ ok: false });
   });
 });
 

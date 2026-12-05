@@ -1,6 +1,13 @@
 import type { Command, Run } from "@zulv/contracts";
 import { ArrowUp, Square, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./Composer.module.css";
 import { Button } from "./ui/Button.tsx";
@@ -17,6 +24,8 @@ interface ComposerProps {
   readonly onSend: (text: string) => void;
   readonly onStop: (run: Run) => void;
   readonly onRetry: (commandId: string) => void;
+  /** 底栏左边的控件(agent 选择 / 标签),排在快捷键提示前面。 */
+  readonly leading?: ReactNode;
 }
 
 const MAX_HEIGHT = 200;
@@ -32,6 +41,7 @@ export function Composer({
   onSend,
   onStop,
   onRetry,
+  leading,
 }: ComposerProps) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
@@ -108,7 +118,10 @@ export function Composer({
           onKeyDown={onKeyDown}
         />
         <div className={styles.bar}>
-          <span className={styles.hint}>{t("composer.hint")}</span>
+          <span className={styles.lead}>
+            {leading}
+            <span className={styles.hint}>{t("composer.hint")}</span>
+          </span>
           <span className={styles.actions}>
             {activeRun !== undefined && (
               <Button

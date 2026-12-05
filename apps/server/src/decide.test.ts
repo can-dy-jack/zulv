@@ -35,6 +35,22 @@ const message = {
 } as const;
 
 describe("decide", () => {
+  it("records the agent on the thread, and rejects an unknown one", () => {
+    const create = {
+      type: "thread.create",
+      commandId: "c",
+      threadId: "t",
+      projectId: "p",
+      title: "x",
+    } as const;
+    const ok = decide(null, create, { now, project, worktreeRoot, agentId: "pi" });
+    expect(ok.ok && ok.events[0]).toMatchObject({ payload: { agentId: "pi" } });
+    expect(decide(null, create, { now, project, worktreeRoot, agentId: null })).toEqual({
+      ok: false,
+      error: "Unknown agent.",
+    });
+  });
+
   it("creates a thread inside the project root", () => {
     const decision = decide(
       null,

@@ -2,12 +2,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createBus } from "./bus.ts";
 import { createCheckpointService } from "./checkpoint.ts";
-import { openDatabase } from "./db.ts";
+import { openDatabase, type Db } from "./db.ts";
 import { createExecutors, createFailureHandler, type CheckpointService } from "./executors.ts";
 import { pruneEvents } from "./eventLog.ts";
 import { messageText, ref } from "./messages.ts";
 import { reconcileAfterRestart } from "./outbox.ts";
-import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
+import type { AgentRegistry } from "./agents.ts";
 import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
 import { listActiveRuns } from "./projection.ts";
@@ -18,7 +18,8 @@ import { startWorker } from "./worker.ts";
 
 export interface CoreOptions {
   readonly dbPath: string;
-  readonly adapter: ProviderAdapter;
+  /** agent 注册表;用打开的数据库构造(自定义 agent 存在库里)。 */
+  readonly agents: (db: Db) => AgentRegistry;
   readonly checkpoints?: CheckpointService;
   readonly flushMs?: number;
   readonly interruptWatchdogMs?: number;
@@ -40,9 +41,10 @@ export const RESTART_MESSAGE = messageText(RESTART_REF);
 export function startCore(options: CoreOptions) {
   const db = openDatabase(options.dbPath);
   const bus = createBus();
+  const agents = options.agents(db);
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
   const scratchRoot = options.scratchRoot ?? join(tmpdir(), "zulv-scratch");
-  const sink = createSink(db, bus, { worktreeRoot });
+  const sink = createSink(db, bus, { worktreeRoot, agents });
   const terminals = createTerminals(options.terminals);
   const ingestor = createIngestor({
     db,
@@ -54,10 +56,10 @@ export function startCore(options: CoreOptions) {
     sink,
     ...(options.diffLimitBytes === undefined ? {} : { diffLimitBytes: options.diffLimitBytes }),
   });
-  const mcp = createMcp({ db, sink, checkpoints });
+  const mcp = createMcp({ db, sink, agents, checkpoints });
   const sessions = createSessions({
     db,
-    adapter: options.adapter,
+    agents,
     ingestor,
     mcp,
     ...(options.interruptWatchdogMs === undefined
@@ -86,15 +88,18 @@ export function startCore(options: CoreOptions) {
   });
   worker.wake();
 
-  /** 开一个临时会话再关掉,确认 provider 能真的起来(spawn、握手)。只在 dev 的诊断里用。 */
-  async function probeProvider(
+  /** 开一个临时会话再关掉,确认 agent 能真的起来(spawn、握手)。会 spawn 进程,只在用户明确点"测试"时用。 */
+  async function probeAgent(
+    agentId: string,
     timeoutMs = 15_000,
   ): Promise<{ ok: boolean; ms: number; error: string | null }> {
     const started = Date.now();
+    const resolved = agents.get(agentId);
+    if (resolved === null) return { ok: false, ms: 0, error: "Unknown agent." };
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const session = await Promise.race([
-        options.adapter.openSession({ threadId: "probe", cwd: tmpdir() }),
+        resolved.adapter.openSession({ threadId: "probe", cwd: tmpdir() }),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
         }),
@@ -119,8 +124,8 @@ export function startCore(options: CoreOptions) {
     sink,
     scratchRoot,
     worktreeRoot,
-    capabilities: options.adapter.capabilities,
-    probeProvider,
+    agents,
+    probeAgent,
     mcp,
     terminals,
     ingestor,

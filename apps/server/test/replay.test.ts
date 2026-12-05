@@ -8,6 +8,7 @@ import {
   id,
   messageCommand,
   runStatus,
+  singleAgent,
   waitForProjection,
 } from "./helpers.ts";
 import { createReplayTransport, loadRecording } from "./replayAgent.ts";
@@ -26,7 +27,7 @@ describe("replay of a recorded real ACP session", () => {
   it("ingests the approval flow: tool call, permission request, tool update, reply", async () => {
     core = startCore({
       dbPath: ":memory:",
-      adapter: createAcpAdapter({ connect: () => createReplayTransport(recording) }),
+      agents: singleAgent(createAcpAdapter({ connect: () => createReplayTransport(recording) })),
     });
     const { threadId } = createThread(core);
     const command = messageCommand(threadId, "hi");

@@ -63,7 +63,6 @@ export interface WsServerOptions {
   readonly mode?: ServerMode;
   /** 开放诊断接口,并告知客户端显示诊断面板。默认 dev 才开放。 */
   readonly diagnostics?: boolean;
-  readonly provider?: { readonly id: string; readonly description: string };
   readonly helloTimeoutMs?: number;
   readonly maxBufferedBytes?: number;
 }
@@ -78,6 +77,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   hello: null,
   unsubscribe: null,
   listProjects: "read",
+  listAgents: "read",
   subscribeShell: "read",
   subscribeThread: "read",
   getTurnDiff: "read",
@@ -101,7 +101,9 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listAuthSessions: "admin",
   revokeAuthSession: "admin",
   getDiagnostics: "admin",
-  probeProvider: "admin",
+  probeAgent: "admin",
+  saveAgent: "admin",
+  removeAgent: "admin",
 };
 
 const MIME: Record<string, string> = {
@@ -201,8 +203,6 @@ export async function startWsServer(options: WsServerOptions) {
       pid: process.pid,
       startedAt,
       node: process.version,
-      provider: options.provider ?? { id: "unknown", description: "unknown" },
-      capabilities: core.capabilities,
       clients: wss.clients.size,
       sessions: core.sessions.count(),
       activeRuns: listActiveRuns(core.db).length,
@@ -297,7 +297,6 @@ export async function startWsServer(options: WsServerOptions) {
       switch (frame.method) {
         case "hello":
           return reply<"hello">(frame.id, {
-            capabilities: core.capabilities,
             mode,
             diagnostics: diagnosticsEnabled,
             scopes: [...current.scopes],
@@ -445,10 +444,31 @@ export async function startWsServer(options: WsServerOptions) {
           if (!diagnosticsEnabled)
             throw new RpcError("not_found", "Diagnostics are not enabled on this server.");
           return reply<"getDiagnostics">(frame.id, diagnostics());
-        case "probeProvider":
-          if (!diagnosticsEnabled)
-            throw new RpcError("not_found", "Diagnostics are not enabled on this server.");
-          return reply<"probeProvider">(frame.id, await core.probeProvider());
+        case "listAgents":
+          return reply<"listAgents">(frame.id, core.agents.list());
+        case "saveAgent": {
+          try {
+            return reply<"saveAgent">(frame.id, core.agents.save(frame.params));
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid agent.",
+            );
+          }
+        }
+        case "removeAgent": {
+          try {
+            core.agents.remove(frame.params.agentId);
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot remove the agent.",
+            );
+          }
+          return reply<"removeAgent">(frame.id, {});
+        }
+        case "probeAgent":
+          return reply<"probeAgent">(frame.id, await core.probeAgent(frame.params.agentId));
         case "getWorktreeDiff": {
           try {
             return reply<"getWorktreeDiff">(

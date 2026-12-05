@@ -12,6 +12,7 @@ import {
   tempDir,
   waitForProjection,
   ended,
+  singleAgent,
 } from "./helpers.ts";
 
 const sh = (cwd: string, ...args: string[]) =>
@@ -35,7 +36,7 @@ afterEach(async () => {
 });
 
 const start = (options: Partial<Parameters<typeof startCore>[0]> = {}) =>
-  (core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter(), ...options }));
+  (core = startCore({ dbPath: ":memory:", agents: singleAgent(fakeAgentAdapter()), ...options }));
 
 describe("checkpoints", () => {
   it("summarizes exactly the files the agent changed, without touching the repo state", async () => {

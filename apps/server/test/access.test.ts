@@ -5,7 +5,14 @@ import { loadOrCreateToken } from "../src/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/origin.ts";
 import { startWsServer, type WsServer } from "../src/ws.ts";
-import { createThread, fakeAgentAdapter, id, messageCommand, tempDir } from "./helpers.ts";
+import {
+  createThread,
+  fakeAgentAdapter,
+  id,
+  messageCommand,
+  tempDir,
+  singleAgent,
+} from "./helpers.ts";
 import { TestClient } from "./wsClient.ts";
 
 let core: Core;
@@ -16,7 +23,7 @@ const clients: TestClient[] = [];
 async function setup(options: { webDist?: string; throttleMax?: number } = {}) {
   core = startCore({
     dbPath: ":memory:",
-    adapter: fakeAgentAdapter(),
+    agents: singleAgent(fakeAgentAdapter()),
     terminals: { shell: "/bin/sh", shellArgs: [] },
   });
   owner = loadOrCreateToken(core.db);
@@ -80,6 +87,7 @@ describe("scoped sessions", () => {
     const { client } = await pair(["read"]);
 
     expect(await client.request("listProjects")).toHaveLength(1);
+    expect((await client.request("listAgents")).agents).toHaveLength(1);
     await client.subscribe("subscribeThread", { threadId });
     for (const [method, params] of [
       ["dispatchCommand", messageCommand(threadId, "hi")],
@@ -92,7 +100,9 @@ describe("scoped sessions", () => {
       ["createPairing", { label: "x", scopes: ["read"] }],
       ["listAuthSessions", undefined],
       ["getDiagnostics", undefined],
-      ["probeProvider", undefined],
+      ["probeAgent", { agentId: "acp" }],
+      ["saveAgent", { name: "x", kind: "acp", command: "x" }],
+      ["removeAgent", { agentId: "x" }],
     ] as const)
       await expect(client.request(method, params)).rejects.toMatchObject({ code: "forbidden" });
     expect(core.terminals.count()).toBe(0);

@@ -1,3 +1,4 @@
+import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
@@ -11,6 +12,7 @@ import {
   runStatus,
   tempDir,
   waitForProjection,
+  singleAgent,
 } from "./helpers.ts";
 
 const cores: Core[] = [];
@@ -18,8 +20,8 @@ afterEach(async () => {
   await Promise.all(cores.splice(0).map((core) => core.close()));
 });
 
-function start(dbPath: string, adapter: Parameters<typeof startCore>[0]["adapter"]) {
-  const core = startCore({ dbPath, adapter });
+function start(dbPath: string, adapter: ProviderAdapter, agentId?: string) {
+  const core = startCore({ dbPath, agents: singleAgent(adapter, agentId) });
   cores.push(core);
   return core;
 }
@@ -114,7 +116,7 @@ describe("session resume (ACP)", () => {
     expect(getProviderSession(core.db, threadId, "acp")).toBe("s1");
   });
 
-  it("does not hand one provider's session id to another provider", async () => {
+  it("fails the run when the thread's agent no longer exists", async () => {
     const dbPath = newDb();
     const first = start(dbPath, fakeAgentAdapter());
     const { threadId } = createThread(first);
@@ -122,11 +124,34 @@ describe("session resume (ACP)", () => {
     await first.close();
 
     const core = start(dbPath, fakePiAdapter());
-    const projection = await say(core, threadId, "again");
-
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
-    expect(getProviderSession(core.db, threadId, "pi")).toBe(`zulv-${threadId}`);
+    const command = messageCommand(threadId, "again");
+    core.sink.dispatch(command);
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, command.runId) === "failed",
+    );
+    expect(projection.runs.at(-1)!.error).toBe('The agent "acp" no longer exists.');
     expect(getProviderSession(core.db, threadId, "acp")).toBe("s1");
+  });
+
+  it("resumes a legacy thread (no agent id) from the old adapter-id namespace", async () => {
+    const dbPath = newDb();
+    const first = start(dbPath, fakeAgentAdapter());
+    const { threadId } = createThread(first);
+    await say(first, threadId, "hello");
+    first.db
+      .prepare(
+        "UPDATE projection_threads SET payload_json = json_remove(payload_json, '$.agentId') WHERE thread_id = ?",
+      )
+      .run(threadId);
+    await first.close();
+
+    // 默认 agent 换了名字,旧线程的会话 id 仍在适配器 id("acp")命名空间下
+    const core = start(dbPath, fakeAgentAdapter(), "renamed");
+    const projection = await say(core, threadId, "again");
+    expect(notices(projection)).toEqual(["Resumed the previous agent session."]);
+    expect(getProviderSession(core.db, threadId, "renamed")).toBe("s1");
   });
 });
 

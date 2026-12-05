@@ -4,7 +4,7 @@ import { nowIso } from "./db.ts";
 import { ref } from "./messages.ts";
 import type { OutboxRow } from "./outbox.ts";
 import type { Ingestor } from "./provider/ingestor.ts";
-import type { Sessions } from "./provider/sessions.ts";
+import { AgentMissingError, type Sessions } from "./provider/sessions.ts";
 import { getRun, getRuntimeRequest, getThread, getTurnItem } from "./projection.ts";
 import { ensureThreadCwd, getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
@@ -76,7 +76,9 @@ export function createExecutors({
           thread.id,
           runId,
           "failed",
-          ref("run.agentStartFailed", { detail: message(error) }),
+          error instanceof AgentMissingError
+            ? ref("run.agentMissing", { agent: error.agentId })
+            : ref("run.agentStartFailed", { detail: message(error) }),
         );
         return;
       }

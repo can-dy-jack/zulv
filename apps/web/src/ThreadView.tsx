@@ -2,13 +2,15 @@ import { createThreadStore } from "@zulv/client-runtime/threadStore";
 import { isActiveRunStatus, type RuntimeRequest, type Run, type TurnDiff } from "@zulv/contracts";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useCommands } from "./commands/registry.ts";
+import { AgentBadge } from "./AgentPicker.tsx";
+import { agentOfThread, useAgents } from "./agents.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { DeleteThread } from "./DeleteThread.tsx";
 import { DiffPanel } from "./DiffPanel.tsx";
 import emptyStyles from "./EmptyState.module.css";
 import { useTranslation } from "./i18n/index.ts";
-import { newId, useConnectionStatus, useScopes, useServerInfo, useStore } from "./hooks.ts";
+import { newId, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
 import { NewThreadHero } from "./NewThreadHero.tsx";
 import { connection, shell } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
@@ -32,7 +34,7 @@ export function ThreadView({
   const state = useStore(thread.store);
   const { projects } = useStore(shell.store).shell;
   const connectionStatus = useConnectionStatus();
-  const capabilities = useServerInfo()?.capabilities;
+  const agents = useAgents();
   const scopes = useScopes();
   const canWrite = scopes.has("write");
   const [diffPanel, setDiffPanel] = useState<{
@@ -112,6 +114,9 @@ export function ThreadView({
 
   const activeRun: Run | undefined = projection.runs.find((run) => isActiveRunStatus(run.status));
   const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+  // 线程的 agent 在创建时定下;列表还没拿到时先不下结论
+  const agent = agents === null ? undefined : agentOfThread(agents, projection.thread.agentId);
+  const agentMissing = agents !== null && agent === undefined;
   const deleteThread = (discardWorktree: boolean) =>
     void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
   const showTerminal = terminalOpen && scopes.has("terminal");
@@ -160,7 +165,7 @@ export function ThreadView({
               />
             )}
           </ThreadHeader>
-          {capabilities?.approvals === false && (
+          {agent?.capabilities.approvals === false && (
             <div className="capability-note">{t("thread.approvalsOff")}</div>
           )}
           {isEmpty ? (
@@ -222,8 +227,9 @@ export function ThreadView({
               }
               unconfirmed={state.unconfirmed}
               commandError={state.commandError}
-              disabled={!canWrite}
-              disabledReason={t("thread.readOnly")}
+              disabled={!canWrite || agentMissing}
+              disabledReason={agentMissing ? t("agent.removed") : t("thread.readOnly")}
+              leading={agents === null ? undefined : <AgentBadge name={agent?.name ?? null} />}
               onSend={(text) =>
                 void thread.send({
                   type: "message.dispatch",

@@ -1,10 +1,8 @@
-import type { Diagnostics, ProbeResult } from "@zulv/contracts";
-import { useCallback, useEffect, useState } from "react";
+import type { Diagnostics } from "@zulv/contracts";
+import { useEffect, useState } from "react";
 import { useAuthError, useConnectionStatus, useServerInfo } from "./hooks.ts";
 import { useTranslation } from "./i18n/index.ts";
-import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
-import { Button } from "./ui/Button.tsx";
 
 const POLL_MS = 3000;
 
@@ -36,7 +34,6 @@ export function DevPanel() {
   const status = useConnectionStatus();
   const authError = useAuthError();
   const [diagnostics, setDiagnostics] = useState<Diagnostics | null>(null);
-  const [probe, setProbe] = useState<ProbeResult | "running" | null>(null);
 
   useEffect(() => {
     if (info?.diagnostics !== true || status !== "open") return;
@@ -54,17 +51,6 @@ export function DevPanel() {
     };
   }, [info?.diagnostics, status]);
 
-  const runProbe = useCallback(() => {
-    setProbe("running");
-    connection.request("probeProvider").then(setProbe, (error: unknown) =>
-      setProbe({
-        ok: false,
-        ms: 0,
-        error: errorText(error),
-      }),
-    );
-  }, []);
-
   if (info?.diagnostics !== true) return null;
   const live = status === "open" ? diagnostics : null;
 
@@ -76,33 +62,8 @@ export function DevPanel() {
         label={t("dev.websocket", { state: t(`status.connection.${status}`) })}
         detail={authError ?? undefined}
       />
-      <Chip
-        ok={probe === null || probe === "running" ? null : probe.ok}
-        label={
-          probe === "running"
-            ? t("dev.probing")
-            : probe === null
-              ? t("dev.notProbed")
-              : probe.ok
-                ? t("dev.probeOk", { ms: probe.ms })
-                : t("dev.probeBad")
-        }
-        detail={probe !== null && probe !== "running" ? (probe.error ?? undefined) : undefined}
-      />
-      <Button size="xs" onClick={runProbe} disabled={status !== "open" || probe === "running"}>
-        {t("dev.probe")}
-      </Button>
-      {probe !== null && probe !== "running" && probe.error !== null && (
-        <span className="dev-error">{probe.error}</span>
-      )}
       {live !== null && (
         <>
-          <span>{live.provider.description}</span>
-          <span>
-            {t("dev.approvals", {
-              value: live.capabilities.approvals ? t("dev.yes") : t("dev.no"),
-            })}
-          </span>
           <span>{t("dev.sessions", { count: live.sessions })}</span>
           <span>{t("dev.activeRuns", { count: live.activeRuns })}</span>
           <span>{t("dev.terminals", { count: live.terminals })}</span>

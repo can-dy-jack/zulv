@@ -10,6 +10,7 @@ import {
   messageCommand,
   runStatus,
   waitForProjection,
+  singleAgent,
 } from "./helpers.ts";
 
 const cores: Core[] = [];
@@ -18,7 +19,7 @@ afterEach(async () => {
 });
 
 function start(options: Partial<Parameters<typeof startCore>[0]> = {}) {
-  const core = startCore({ dbPath: ":memory:", adapter: fakePiAdapter(), ...options });
+  const core = startCore({ dbPath: ":memory:", agents: singleAgent(fakePiAdapter()), ...options });
   cores.push(core);
   return core;
 }
@@ -31,7 +32,7 @@ const send = (core: Core, threadId: string, text: string) => {
 
 describe("pi provider (fake pi --mode rpc)", () => {
   it("declares that it has no approvals", () => {
-    expect(start().capabilities).toEqual({ approvals: false });
+    expect(start().agents.list().agents[0]?.capabilities).toEqual({ approvals: false });
   });
 
   it("streams a reply and completes the run", async () => {
@@ -193,7 +194,7 @@ describe("pi provider (fake pi --mode rpc)", () => {
   });
 
   it("fails the run when pi cannot be started", async () => {
-    const core = start({ adapter: fakePiAdapter("/definitely/not/pi", []) });
+    const core = start({ agents: singleAgent(fakePiAdapter("/definitely/not/pi", [])) });
     const { threadId } = createThread(core);
     const command = send(core, threadId, "hello");
 

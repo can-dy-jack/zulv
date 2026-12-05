@@ -1,10 +1,12 @@
 import type { Command, ThreadProjection } from "@zulv/contracts";
+import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { createBus } from "../src/bus.ts";
+import type { AgentRegistry } from "../src/agents.ts";
 import type { Core } from "../src/core.ts";
 import { openDatabase } from "../src/db.ts";
 import { loadProjection } from "../src/projection.ts";
@@ -55,6 +57,27 @@ export const messageCommand = (
 
 export const count = (db: DatabaseSync, table: string): number =>
   (db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n;
+
+/** 只有一个 agent 的注册表(id 就是适配器的 id),给 startCore 的 `agents` 用。 */
+export const singleAgent =
+  (adapter: ProviderAdapter, id = adapter.id) =>
+  (): AgentRegistry => {
+    const agent = { id, name: id, kind: "acp" as const, command: [], builtin: true };
+    return {
+      get: (agentId) => (agentId === id ? { agent, adapter } : null),
+      defaultId: () => id,
+      list: () => ({
+        agents: [{ ...agent, available: true, capabilities: adapter.capabilities }],
+        defaultAgentId: id,
+      }),
+      save: () => {
+        throw new Error("Not supported in tests.");
+      },
+      remove: () => {
+        throw new Error("Not supported in tests.");
+      },
+    };
+  };
 
 export const FAKE_AGENT = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
 

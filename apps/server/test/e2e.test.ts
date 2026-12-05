@@ -44,7 +44,6 @@ function freePort(): Promise<number> {
 
 async function startServer(home: string, port: number): Promise<RunningServer> {
   const env: NodeJS.ProcessEnv = { ...process.env, ZULV_HOME: home, ZULV_PORT: String(port) };
-  delete env.ZULV_AGENT_COMMAND; // 用内置的 fake agent
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", BIN], {
     env,
     stdio: ["ignore", "pipe", "inherit"],
@@ -113,6 +112,7 @@ async function startStreamingRun(client: TestClient) {
     threadId,
     projectId: project.id,
     title: "t",
+    agentId: "demo", // 不依赖这台机器上装了什么
   });
   const sub = await client.subscribe("subscribeThread", { threadId });
   const runId = id("run");

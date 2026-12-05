@@ -16,6 +16,7 @@ import {
   runStatus,
   tempDir,
   waitForProjection,
+  singleAgent,
 } from "./helpers.ts";
 
 const cores: Core[] = [];
@@ -40,7 +41,7 @@ function makeRepo() {
 function start() {
   const core = startCore({
     dbPath: ":memory:",
-    adapter: fakeAgentAdapter(),
+    agents: singleAgent(fakeAgentAdapter()),
     worktreeRoot: tempDir("ade-wt-root-"),
   });
   cores.push(core);
@@ -433,7 +434,11 @@ describe("deleting a thread", () => {
     const dbPath = join(dbDir, "ade.sqlite");
     const root = tempDir("ade-wt-root-");
     const open = () => {
-      const core = startCore({ dbPath, adapter: fakeAgentAdapter(), worktreeRoot: root });
+      const core = startCore({
+        dbPath,
+        agents: singleAgent(fakeAgentAdapter()),
+        worktreeRoot: root,
+      });
       cores.push(core);
       return core;
     };

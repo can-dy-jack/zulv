@@ -18,10 +18,6 @@
 # 同时启动 server(27182)和 web(5173)
 vp run dev
 
-# 指定 agent
-ZULV_PROVIDER=pi vp run dev
-ZULV_AGENT_COMMAND="opencode acp" vp run dev
-
 # 单独启动
 vp run dev:server
 vp run dev:web

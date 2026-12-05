@@ -80,3 +80,14 @@
 .check {
   flex-shrink: 0;
 }
+
+.item[data-disabled-item] {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.detail {
+  flex-shrink: 0;
+  color: var(--text-disabled);
+  font-size: var(--font-size-xs);
+}

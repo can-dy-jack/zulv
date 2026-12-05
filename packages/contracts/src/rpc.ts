@@ -19,6 +19,10 @@ import {
 
 const Id = Schema.Number;
 
+/** agent 的协议:acp(任意 ACP agent)或 pi(pi 的 RPC 模式)。 */
+export const AgentKind = Schema.Literals(["acp", "pi"]);
+export type AgentKind = typeof AgentKind.Type;
+
 /**
  * 权限范围。注意 `write` 意味着 agent 能在本机执行命令(发消息、批准工具调用都在其中);
  * `terminal` 是直接给一个 shell;`admin` 管理项目、设备配对和诊断。
@@ -183,7 +187,29 @@ export const ClientFrame = Schema.Union([
     }),
   }),
   Schema.Struct({ id: Id, method: Schema.Literal("getDiagnostics") }),
-  Schema.Struct({ id: Id, method: Schema.Literal("probeProvider") }),
+  /** 开一个临时会话再关掉,确认 agent 真的能起来;会 spawn 进程,所以是 admin。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("probeAgent"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
+  Schema.Struct({ id: Id, method: Schema.Literal("listAgents") }),
+  /** 新建(不传 agentId)或修改自定义 agent;命令按空白切分,不经过 shell。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("saveAgent"),
+    params: Schema.Struct({
+      agentId: Schema.optionalKey(Schema.String),
+      name: Schema.String,
+      kind: AgentKind,
+      command: Schema.String,
+    }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("removeAgent"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
   Schema.Struct({
     id: Id,
     method: Schema.Literal("getTurnDiff"),
@@ -218,8 +244,27 @@ export type ProviderCapabilities = typeof ProviderCapabilities.Type;
 export const ServerMode = Schema.Literals(["dev", "prod"]);
 export type ServerMode = typeof ServerMode.Type;
 
-export const ServerInfo = Schema.Struct({
+export const AgentInfo = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  kind: AgentKind,
+  command: Schema.Array(Schema.String),
+  /** 内置预设:不能改、不能删。 */
+  builtin: Schema.Boolean,
+  /** 被动检查(只在 PATH 里找可执行文件):命令找得到才为 true。 */
+  available: Schema.Boolean,
   capabilities: ProviderCapabilities,
+});
+export type AgentInfo = typeof AgentInfo.Type;
+
+export const AgentList = Schema.Struct({
+  agents: Schema.Array(AgentInfo),
+  /** 新建线程没指定 agent 时用的那个(MCP、旧线程也用它)。 */
+  defaultAgentId: Schema.String,
+});
+export type AgentList = typeof AgentList.Type;
+
+export const ServerInfo = Schema.Struct({
   mode: ServerMode,
   /** 是否开放诊断接口(getDiagnostics / probeProvider);客户端据此显示诊断面板。 */
   diagnostics: Schema.Boolean,
@@ -238,8 +283,6 @@ export const Diagnostics = Schema.Struct({
   pid: Schema.Number,
   startedAt: Schema.String,
   node: Schema.String,
-  provider: Schema.Struct({ id: Schema.String, description: Schema.String }),
-  capabilities: ProviderCapabilities,
   /** 当前连着的 WebSocket 客户端数。 */
   clients: Schema.Number,
   /** 活着的 provider 会话(子进程)数。 */
@@ -338,7 +381,10 @@ export interface RpcResults {
   readonly listAuthSessions: ReadonlyArray<AuthSessionInfo>;
   readonly revokeAuthSession: Record<string, never>;
   readonly getDiagnostics: Diagnostics;
-  readonly probeProvider: ProbeResult;
+  readonly probeAgent: ProbeResult;
+  readonly listAgents: AgentList;
+  readonly saveAgent: AgentInfo;
+  readonly removeAgent: Record<string, never>;
 }
 
 export const ServerFrame = Schema.Union([

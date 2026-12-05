@@ -38,17 +38,7 @@ token 会被网页读取后立即从地址栏清除。数据保存在 `~/.zulv`�
 
 ### 选择 agent
 
-不设置任何变量时使用内置的 fake agent(不消耗额度,用于体验)。
-
-```bash
-# pi(默认命令为 "pi")
-ZULV_PROVIDER=pi vp run --filter @zulv/server start
-
-# 任意 ACP agent
-ZULV_AGENT_COMMAND="opencode acp" vp run --filter @zulv/server start
-```
-
-命令行按空白切分,不经过 shell。
+不用在启动前指定:在新建线程的输入框里选 agent,线程建好后固定用它。内置 pi、opencode、Gemini CLI(需要已装在 `PATH` 上,没装的会灰掉)和不消耗额度的 Demo;其他 ACP agent 或 pi 的启动命令,管理员可以在 设置 → Agent 里添加。命令按空白切分,不经过 shell。
 
 ### 桌面版
 
@@ -65,9 +55,6 @@ vp run desktop                         # 构建网页并启动桌面壳
 
 | 变量                   | 默认值          | 说明                                             |
 | ---------------------- | --------------- | ------------------------------------------------ |
-| `ZULV_PROVIDER`        | `acp`           | `acp` 或 `pi`                                    |
-| `ZULV_AGENT_COMMAND`   | 内置 fake agent | ACP agent 的启动命令,如 `opencode acp`           |
-| `ZULV_PI_COMMAND`      | `pi`            | pi 的启动命令                                    |
 | `ZULV_HOME`            | `~/.zulv`       | 数据目录(SQLite、worktrees、pi 会话)             |
 | `ZULV_PORT`            | `27182`         | server 端口;`0` 表示自动挑选空闲端口             |
 | `ZULV_HOST`            | `127.0.0.1`     | 监听地址;改成非回环地址即开放远程访问            |

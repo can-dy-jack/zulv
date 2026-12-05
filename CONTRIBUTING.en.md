@@ -18,10 +18,6 @@ Run `vp install` after cloning.
 # start server (27182) and web (5173) together
 vp run dev
 
-# pick an agent
-ZULV_PROVIDER=pi vp run dev
-ZULV_AGENT_COMMAND="opencode acp" vp run dev
-
 # or start them separately
 vp run dev:server
 vp run dev:web

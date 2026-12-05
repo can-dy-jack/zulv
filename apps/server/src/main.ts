@@ -9,7 +9,7 @@ import { allowedOriginsFor } from "./origin.ts";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
 import { onAncestorGone } from "@zulv/shared/node/orphan";
 import { resolvePort } from "./network.ts";
-import { resolveProvider } from "./providers.ts";
+import { createAgentRegistry } from "./agents.ts";
 import { startWsServer } from "./ws.ts";
 
 loadEnvFiles(
@@ -46,19 +46,24 @@ const home = process.env.ZULV_HOME ?? join(homedir(), ".zulv");
 mkdirSync(home, { recursive: true });
 
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
-const provider = resolveProvider(
-  process.env,
-  [process.execPath, fakeAgent],
-  join(home, "pi-sessions"),
-);
-console.log(`provider: ${provider.description}`);
-
 const core = startCore({
   dbPath: join(home, "zulv.sqlite"),
   worktreeRoot: join(home, "worktrees"),
   scratchRoot: join(home, "scratch"),
-  adapter: provider.adapter,
+  agents: (db) =>
+    createAgentRegistry({
+      db,
+      fakeAgentCommand: [process.execPath, fakeAgent],
+      piSessionDir: join(home, "pi-sessions"),
+    }),
 });
+const agentList = core.agents.list();
+console.log(
+  `agents: ${agentList.agents
+    .filter((agent) => agent.available)
+    .map((agent) => agent.id)
+    .join(", ")} (default: ${agentList.defaultAgentId})`,
+);
 const token = loadOrCreateToken(core.db);
 const server = await startWsServer({
   core,
@@ -67,7 +72,6 @@ const server = await startWsServer({
   port: PORT,
   mode: devMode ? "dev" : "prod",
   diagnostics,
-  provider: { id: provider.id, description: provider.description },
   allowedOrigins: new Set([
     ...allowedOriginsFor(devMode ? [PORT, DEV_WEB_PORT] : [PORT]),
     ...network.extraOrigins,

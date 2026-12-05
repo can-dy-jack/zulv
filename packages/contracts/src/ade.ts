@@ -36,6 +36,8 @@ export const Thread = Schema.Struct({
   createdAt: Iso,
   updatedAt: Iso,
   worktree: Schema.optionalKey(ThreadWorktree),
+  /** 线程用的 agent(创建时定下,之后不变)。旧线程没有,运行时当作服务端默认 agent。 */
+  agentId: Schema.optionalKey(Id),
 });
 export type Thread = typeof Thread.Type;
 
@@ -92,6 +94,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.worktreeFailed",
   "run.cwdFailed",
   "run.agentStartFailed",
+  "run.agentMissing",
   "session.resumed",
   "session.fresh",
   "project.missing",
@@ -238,6 +241,8 @@ export const Command = Schema.Union([
     title: Schema.String,
     /** 为这个线程建独立的 git worktree(项目必须是 Git 仓库)。 */
     worktree: Schema.optionalKey(Schema.Boolean),
+    /** 用哪个 agent;不传就用服务端默认。线程创建后不能更换。 */
+    agentId: Schema.optionalKey(Id),
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),

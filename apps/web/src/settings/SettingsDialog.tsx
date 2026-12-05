@@ -1,17 +1,17 @@
-import { FolderGit2, Keyboard, Languages, Palette, Smartphone, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Bot, FolderGit2, Keyboard, Languages, Palette, Smartphone, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useScopes } from "../hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { Button } from "../ui/Button.tsx";
+import { AgentsPage } from "./AgentsPage.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
 import { ShortcutsPage } from "./ShortcutsPage.tsx";
 import { WorktreesPage } from "./WorktreesPage.tsx";
+import type { SettingsPageId as PageId } from "./openSettings.ts";
 import styles from "./SettingsDialog.module.css";
-
-type PageId = "appearance" | "shortcuts" | "language" | "devices" | "worktrees";
 
 interface PageDef {
   readonly id: PageId;
@@ -54,6 +54,12 @@ const GROUPS: ReadonlyArray<{
         render: () => <DevicesPage />,
       },
       {
+        id: "agents",
+        icon: <Bot size={15} strokeWidth={1.75} aria-hidden />,
+        adminOnly: true,
+        render: () => <AgentsPage />,
+      },
+      {
         id: "worktrees",
         icon: <FolderGit2 size={15} strokeWidth={1.75} aria-hidden />,
         adminOnly: true,
@@ -66,13 +72,18 @@ const GROUPS: ReadonlyArray<{
 interface SettingsDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** 打开时跳到这一页;没有就停在上次那页。 */
+  readonly page?: PageId | null;
 }
 
 /** 设置:左侧分组导航,右侧是当前页面。新增一页 = 在 GROUPS 里加一项。 */
-export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
+export function SettingsDialog({ open, onOpenChange, page: requestedPage }: SettingsDialogProps) {
   const { t } = useTranslation();
   const scopes = useScopes();
   const [pageId, setPageId] = useState<PageId>("appearance");
+  useEffect(() => {
+    if (open && requestedPage != null) setPageId(requestedPage);
+  }, [open, requestedPage]);
   const groups = GROUPS.map((group) => ({
     ...group,
     pages: group.pages.filter((page) => page.adminOnly !== true || scopes.has("admin")),

@@ -38,17 +38,7 @@ The page reads the token and immediately removes it from the address bar. Data i
 
 ### Choosing an agent
 
-With no variables set, zulv uses a built-in fake agent (free, handy for trying things out).
-
-```bash
-# pi (the command defaults to "pi")
-ZULV_PROVIDER=pi vp run --filter @zulv/server start
-
-# any ACP agent
-ZULV_AGENT_COMMAND="opencode acp" vp run --filter @zulv/server start
-```
-
-The command is split on whitespace and does not go through a shell.
+There is nothing to set before starting: pick the agent in the composer when you start a new thread, and the thread keeps it. pi, opencode, Gemini CLI (must be on your `PATH`; the ones that are not installed are greyed out) and a free built-in Demo are included. Admins can add other ACP agents or a custom pi command under Settings → Agents. Commands are split on whitespace and do not go through a shell.
 
 ### Desktop app
 
@@ -65,9 +55,6 @@ All settings are environment variables. They can also go in a `.env` file (doten
 
 | Variable               | Default              | Description                                                                |
 | ---------------------- | -------------------- | -------------------------------------------------------------------------- |
-| `ZULV_PROVIDER`        | `acp`                | `acp` or `pi`                                                              |
-| `ZULV_AGENT_COMMAND`   | built-in fake agent  | Command that starts the ACP agent, e.g. `opencode acp`                     |
-| `ZULV_PI_COMMAND`      | `pi`                 | Command that starts pi                                                     |
 | `ZULV_HOME`            | `~/.zulv`            | Data directory (SQLite, worktrees, pi sessions)                            |
 | `ZULV_PORT`            | `27182`              | Server port; `0` picks a free port                                         |
 | `ZULV_HOST`            | `127.0.0.1`          | Listen address; any non-loopback address enables remote access             |

@@ -10,6 +10,7 @@ import {
   waitForProjection,
   ended,
   runStatus,
+  singleAgent,
 } from "./helpers.ts";
 
 const cores: Core[] = [];
@@ -18,7 +19,11 @@ afterEach(async () => {
 });
 
 function start(options: Partial<Parameters<typeof startCore>[0]> = {}) {
-  const core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter(), ...options });
+  const core = startCore({
+    dbPath: ":memory:",
+    agents: singleAgent(fakeAgentAdapter()),
+    ...options,
+  });
   cores.push(core);
   return core;
 }
@@ -81,7 +86,7 @@ describe("mainline (fake ACP agent)", () => {
   });
 
   it("fails the run with an error item when the agent cannot be started", async () => {
-    const core = start({ adapter: fakeAgentAdapter("/definitely/not/an/agent", []) });
+    const core = start({ agents: singleAgent(fakeAgentAdapter("/definitely/not/an/agent", [])) });
     const { threadId } = createThread(core);
     const command = send(core, threadId, "hello");
 

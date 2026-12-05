@@ -23,6 +23,7 @@ import {
   messageCommand,
   tempDir,
   waitForProjection,
+  singleAgent,
 } from "./helpers.ts";
 
 let core: Core;
@@ -47,7 +48,7 @@ const listen = (port = 0) =>
 async function setup() {
   core = startCore({
     dbPath: ":memory:",
-    adapter: fakeAgentAdapter(),
+    agents: singleAgent(fakeAgentAdapter()),
     terminals: { shell: "/bin/sh", shellArgs: [] },
   });
   server = await listen();
@@ -108,7 +109,7 @@ const completed = (state: ThreadState, runId: string) =>
 
 describe("reducer parity with the server projection", () => {
   it("folding every event of a rich run reproduces loadProjection exactly", async () => {
-    core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
+    core = startCore({ dbPath: ":memory:", agents: singleAgent(fakeAgentAdapter()) });
     const repo = tempDir("ade-parity-");
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
     writeFileSync(join(repo, "existing.txt"), "one\n");

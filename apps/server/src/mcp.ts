@@ -3,6 +3,7 @@ import type { McpServerConfig } from "@zulv/provider-core/server/adapter";
 import * as Schema from "effect/Schema";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { AgentRegistry } from "./agents.ts";
 import type { CheckpointService } from "./executors.ts";
 import type { Db } from "./db.ts";
 import { getThread, loadProjection, loadShell } from "./projection.ts";
@@ -43,6 +44,7 @@ interface Tool {
 export interface McpDeps {
   readonly db: Db;
   readonly sink: Sink;
+  readonly agents: AgentRegistry;
   readonly checkpoints: CheckpointService & {
     getTurnDiff(input: {
       threadId: string;
@@ -52,7 +54,7 @@ export interface McpDeps {
 }
 
 export function createMcp(deps: McpDeps) {
-  const { db, sink, checkpoints } = deps;
+  const { db, sink, agents, checkpoints } = deps;
   /** token → 它属于哪个线程(进程内,不落库;会话关闭、线程删除或服务端重启就失效)。 */
   const agentTokens = new Map<string, { threadId: string; projectId: string }>();
   let baseUrl: string | null = null;
@@ -88,6 +90,7 @@ export function createMcp(deps: McpDeps) {
     projectId: Schema.String,
     title: Schema.optionalKey(Schema.String),
     worktree: Schema.optionalKey(Schema.Boolean),
+    agentId: Schema.optionalKey(Schema.String),
   });
   const SendArgs = Schema.Struct({ threadId: Schema.String, text: Schema.String });
 
@@ -99,6 +102,14 @@ export function createMcp(deps: McpDeps) {
       scope: "read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       run: (_args, principal) => listProjects(db).filter((p) => inProject(principal, p.id)),
+    },
+    {
+      name: "list_agents",
+      description:
+        "List the agents a thread can run on (id, name, kind, whether the command is installed, capabilities) and the server's default agent id.",
+      scope: "read",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+      run: () => agents.list(),
     },
     {
       name: "list_threads",
@@ -212,6 +223,11 @@ export function createMcp(deps: McpDeps) {
             type: "boolean",
             description: "Work in a dedicated git worktree (git projects only).",
           },
+          agentId: {
+            type: "string",
+            description:
+              "Agent to run the thread on (see list_agents). Omit to use the server's default; it cannot be changed later.",
+          },
         },
         required: ["projectId"],
         additionalProperties: false,
@@ -228,6 +244,7 @@ export function createMcp(deps: McpDeps) {
             projectId: input.projectId,
             title: input.title?.trim() || "MCP thread",
             ...(input.worktree === true ? { worktree: true } : {}),
+            ...(input.agentId === undefined ? {} : { agentId: input.agentId }),
           }),
         );
         return { threadId };
