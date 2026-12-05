@@ -7,9 +7,32 @@ import { Command, Project, ShellStreamItem, ThreadStreamItem } from "./ade.ts";
 //   ← { id, result } | { id, error }        响应
 //   ← { sub, item }                         订阅推送
 //
-// 连接后的第一帧必须是 hello,携带启动 token。
+// 连接后的第一帧必须是 hello,携带凭据:启动 token(owner)、配对码(换取一个会话)或此前换到的会话 token。
+// 每个方法需要的权限见服务端 ws.ts 的 REQUIRED_SCOPE。
 
 const Id = Schema.Number;
+
+/**
+ * 权限范围。注意 `write` 意味着 agent 能在本机执行命令(发消息、批准工具调用都在其中);
+ * `terminal` 是直接给一个 shell;`admin` 管理项目、设备配对和诊断。
+ */
+export const Scope = Schema.Literals(["read", "write", "terminal", "admin"]);
+export type Scope = typeof Scope.Type;
+export const ALL_SCOPES: ReadonlyArray<Scope> = ["read", "write", "terminal", "admin"];
+
+export const PairingInfo = Schema.Struct({ code: Schema.String, expiresAt: Schema.String });
+export type PairingInfo = typeof PairingInfo.Type;
+
+export const AuthSessionInfo = Schema.Struct({
+  id: Schema.String,
+  label: Schema.String,
+  scopes: Schema.Array(Scope),
+  createdAt: Schema.String,
+  lastSeenAt: Schema.NullOr(Schema.String),
+  /** 是不是发出这次请求的会话。 */
+  current: Schema.Boolean,
+});
+export type AuthSessionInfo = typeof AuthSessionInfo.Type;
 
 const TerminalSize = Schema.Number.pipe(
   Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 500 })),
@@ -44,6 +67,28 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("hello"),
     params: Schema.Struct({ token: Schema.String }),
+  }),
+  // 用一次性配对码换一个长期会话;结果里的 sessionToken 之后用 { token } 登录
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("hello"),
+    params: Schema.Struct({ pairing: Schema.String }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("createPairing"),
+    params: Schema.Struct({
+      label: Schema.String,
+      scopes: Schema.Array(Scope),
+      /** 配对码的有效期(秒),默认 300,最长 3600。 */
+      ttlSeconds: Schema.optionalKey(Schema.Number),
+    }),
+  }),
+  Schema.Struct({ id: Id, method: Schema.Literal("listAuthSessions") }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("revokeAuthSession"),
+    params: Schema.Struct({ sessionId: Schema.String }),
   }),
   Schema.Struct({ id: Id, method: Schema.Literal("listProjects") }),
   Schema.Struct({
@@ -120,6 +165,8 @@ export const RpcErrorCode = Schema.Literals([
   "not_found",
   "invalid",
   "unauthorized",
+  /** 已登录,但缺少这个方法需要的权限。 */
+  "forbidden",
   "internal",
 ]);
 export type RpcErrorCode = typeof RpcErrorCode.Type;
@@ -135,6 +182,14 @@ export type ServerMode = typeof ServerMode.Type;
 export const ServerInfo = Schema.Struct({
   capabilities: ProviderCapabilities,
   mode: ServerMode,
+  /** 当前连接拥有的权限。界面据此隐藏做不了的操作(服务端仍会校验)。 */
+  scopes: Schema.Array(Scope),
+  /** 当前连接对应的会话 id;owner 没有。 */
+  sessionId: Schema.optionalKey(Schema.String),
+  /** 仅在用配对码登录成功时返回:客户端存下来,以后用它登录。 */
+  sessionToken: Schema.optionalKey(Schema.String),
+  /** 对外地址(`ZULV_PUBLIC_URL`),生成配对链接时用。 */
+  publicUrl: Schema.optionalKey(Schema.String),
 });
 export type ServerInfo = typeof ServerInfo.Type;
 
@@ -198,6 +253,9 @@ export interface RpcResults {
   readonly terminalResize: Record<string, never>;
   readonly closeTerminal: Record<string, never>;
   readonly subscribeTerminal: Record<string, never>;
+  readonly createPairing: PairingInfo;
+  readonly listAuthSessions: ReadonlyArray<AuthSessionInfo>;
+  readonly revokeAuthSession: Record<string, never>;
   readonly getDiagnostics: Diagnostics;
   readonly probeProvider: ProbeResult;
 }

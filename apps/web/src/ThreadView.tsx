@@ -5,7 +5,7 @@ import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { DeleteThread } from "./DeleteThread.tsx";
 import { DiffPanel } from "./DiffPanel.tsx";
-import { newId, useServerInfo, useConnectionStatus, useStore } from "./hooks.ts";
+import { newId, useConnectionStatus, useScopes, useServerInfo, useStore } from "./hooks.ts";
 import { connection } from "./runtime.ts";
 import { Timeline } from "./Timeline.tsx";
 
@@ -24,6 +24,8 @@ export function ThreadView({
   const state = useStore(thread.store);
   const connectionStatus = useConnectionStatus();
   const capabilities = useServerInfo()?.capabilities;
+  const scopes = useScopes();
+  const canWrite = scopes.has("write");
   const [diffRunId, setDiffRunId] = useState<string | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const loadDiff = useCallback((runId: string) => thread.getTurnDiff(runId), [thread]);
@@ -68,15 +70,19 @@ export function ThreadView({
               </span>
             )}
           </span>
-          <button type="button" onClick={() => setTerminalOpen((open) => !open)}>
-            {terminalOpen ? "隐藏终端" : "终端"}
-          </button>
-          <DeleteThread
-            threadId={threadId}
-            worktree={projection.thread.worktree}
-            busy={activeRun !== undefined || queuedRuns.length > 0}
-            onDelete={deleteThread}
-          />
+          {scopes.has("terminal") && (
+            <button type="button" onClick={() => setTerminalOpen((open) => !open)}>
+              {terminalOpen ? "隐藏终端" : "终端"}
+            </button>
+          )}
+          {canWrite && (
+            <DeleteThread
+              threadId={threadId}
+              worktree={projection.thread.worktree}
+              busy={activeRun !== undefined || queuedRuns.length > 0}
+              onDelete={deleteThread}
+            />
+          )}
           <span className="statuses">
             <span className={`status status-${connectionStatus}`}>
               连接:
@@ -102,13 +108,18 @@ export function ThreadView({
           checkpoints={projection.checkpoints}
           onOpenDiff={openDiff}
         />
-        {terminalOpen && (
+        {terminalOpen && scopes.has("terminal") && (
           <Suspense fallback={<div className="empty">加载终端…</div>}>
             <TerminalPanel threadId={threadId} />
           </Suspense>
         )}
         {pending.map((request) => (
-          <ApprovalCard key={request.id} request={request} onRespond={respond} />
+          <ApprovalCard
+            key={request.id}
+            request={request}
+            onRespond={respond}
+            disabled={!canWrite}
+          />
         ))}
         <Composer
           activeRun={activeRun}
@@ -118,7 +129,8 @@ export function ThreadView({
           }
           unconfirmed={state.unconfirmed}
           commandError={state.commandError}
-          disabled={false}
+          disabled={!canWrite}
+          disabledReason="只读连接:没有发消息的权限"
           onSend={(text) =>
             void thread.send({
               type: "message.dispatch",

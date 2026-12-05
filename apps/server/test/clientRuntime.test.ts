@@ -10,7 +10,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { loadOrCreateToken } from "../src/auth.ts";
+import { createAuth, loadOrCreateToken } from "../src/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/origin.ts";
 import { loadProjection, loadShell } from "../src/projection.ts";
@@ -59,7 +59,7 @@ function makeConnection(port: number) {
       new WebSocket(`ws://127.0.0.1:${port}/ws`, {
         headers: { Origin: "http://127.0.0.1:5173" },
       }) as unknown as SocketLike,
-    token: () => loadOrCreateToken(core.db),
+    credential: () => ({ token: loadOrCreateToken(core.db) }),
     baseDelayMs: 10,
     maxDelayMs: 40,
     random: () => 1,
@@ -342,6 +342,43 @@ describe("connection + stores", () => {
     expect(screen.match(/before-drop/g)).toHaveLength(count("before-drop") + 1);
     expect(screen.match(/during-drop/g)).toHaveLength(count("during-drop") + 1);
     expect(screen.match(/after-drop/g)).toHaveLength(count("after-drop") + 1);
+  });
+
+  it("pairs with a one-time code, hands back the session token, and reconnects with it", async () => {
+    await setup();
+    const auth = createAuth(core.db, loadOrCreateToken(core.db));
+    const { code } = auth.createPairing({ label: "browser", scopes: ["read"] });
+    let pendingPairing: string | null = code;
+    let stored: string | null = null;
+    const connection = createConnection({
+      createSocket: () =>
+        new WebSocket(`ws://127.0.0.1:${server!.port}/ws`, {
+          headers: { Origin: "http://127.0.0.1:5173" },
+        }) as unknown as SocketLike,
+      credential: () =>
+        pendingPairing === null ? { token: stored ?? "" } : { pairing: pendingPairing },
+      onSession: (token) => {
+        pendingPairing = null;
+        stored = token;
+      },
+      baseDelayMs: 10,
+      maxDelayMs: 40,
+      random: () => 1,
+    });
+    cleanups.push(() => connection.stop());
+    connection.start();
+    await waitForStatus(connection, "open");
+
+    expect(stored).toMatch(/^[0-9a-f]{64}$/);
+    expect(connection.getServerInfo()?.scopes).toEqual(["read"]);
+
+    // 服务端断开重连:配对码已经用掉了,这次靠会话 token 登录
+    await server!.close();
+    await waitForStatus(connection, "waiting-retry");
+    server = await listen(server!.port);
+    await waitForStatus(connection, "open");
+    expect(connection.getAuthError()).toBeNull();
+    expect(connection.getServerInfo()?.sessionToken).toBeUndefined();
   });
 
   it("shows a subscription error for an unknown thread", async () => {

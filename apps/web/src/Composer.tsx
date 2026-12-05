@@ -9,6 +9,7 @@ interface ComposerProps {
   readonly unconfirmed: ReadonlyArray<Command>;
   readonly commandError: string | null;
   readonly disabled: boolean;
+  readonly disabledReason?: string;
   readonly onSend: (text: string) => void;
   readonly onStop: (run: Run) => void;
   readonly onRetry: (commandId: string) => void;
@@ -21,6 +22,7 @@ export function Composer({
   unconfirmed,
   commandError,
   disabled,
+  disabledReason,
   onSend,
   onStop,
   onRetry,
@@ -68,6 +70,7 @@ export function Composer({
           placeholder="输入消息,Enter 发送,Shift+Enter 换行"
           value={draft}
           disabled={disabled}
+          title={disabled ? disabledReason : undefined}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
         />

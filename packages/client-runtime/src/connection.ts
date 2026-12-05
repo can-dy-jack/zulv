@@ -49,7 +49,10 @@ export interface SubscriptionSpec {
 
 export interface ConnectionOptions {
   readonly createSocket: () => SocketLike;
-  readonly token: () => string;
+  /** 登录凭据:owner token、一次性配对码,或此前换到的会话 token。每次(重新)连接都会重新取。 */
+  readonly credential: () => { readonly token: string } | { readonly pairing: string };
+  /** 用配对码登录成功后收到新的会话 token:调用方要存下来,以后用它登录(配对码只能用一次)。 */
+  readonly onSession?: (sessionToken: string) => void;
   readonly baseDelayMs?: number;
   readonly maxDelayMs?: number;
   /** 连接稳定保持这么久才把重连计数清零,避免"连上即断"一直用最短延迟。 */
@@ -190,11 +193,13 @@ export function createConnection(options: ConnectionOptions) {
     });
     current.addEventListener("open", () => {
       if (socket !== current) return;
-      rawRequest("hello", { token: options.token() }).then(
+      rawRequest("hello", options.credential()).then(
         (info) => {
           if (socket !== current) return;
           authError = null;
-          serverInfo = info as RpcResults["hello"];
+          const hello = info as RpcResults["hello"];
+          serverInfo = hello;
+          if (hello.sessionToken !== undefined) options.onSession?.(hello.sessionToken);
           setStatus("open");
           stableTimer = setTimeout(() => (attempt = 0), stableMs);
           for (const spec of specs) startSubscription(spec);

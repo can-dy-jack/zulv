@@ -1,5 +1,7 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
 import { useState, type FormEvent } from "react";
+import { AccessPanel } from "./AccessPanel.tsx";
+import { useScopes } from "./hooks.ts";
 
 const statusLabels: Record<string, string> = {
   starting: "启动中",
@@ -27,6 +29,7 @@ export function Sidebar({
   onCreateThread,
   onAddProject,
 }: SidebarProps) {
+  const scopes = useScopes();
   const [path, setPath] = useState("");
   const [error, setError] = useState<string | null>(null);
   const { projects, threads } = state.shell;
@@ -45,24 +48,28 @@ export function Sidebar({
 
   return (
     <aside className="sidebar">
-      <form className="add-project" onSubmit={(event) => void submit(event)}>
-        <input
-          placeholder="项目目录的绝对路径"
-          value={path}
-          onChange={(event) => setPath(event.target.value)}
-        />
-        <button type="submit">添加</button>
-      </form>
+      {scopes.has("admin") && (
+        <form className="add-project" onSubmit={(event) => void submit(event)}>
+          <input
+            placeholder="项目目录的绝对路径"
+            value={path}
+            onChange={(event) => setPath(event.target.value)}
+          />
+          <button type="submit">添加</button>
+        </form>
+      )}
       {error !== null && <div className="form-error">{error}</div>}
       {projects.map((project) => (
         <section key={project.id} className="project">
           <header className="project-header">
             <span title={project.rootPath}>{project.name}</span>
             <span className="project-actions">
-              <button type="button" onClick={() => onCreateThread(project.id, false)}>
-                新线程
-              </button>
-              {project.isGit && (
+              {scopes.has("write") && (
+                <button type="button" onClick={() => onCreateThread(project.id, false)}>
+                  新线程
+                </button>
+              )}
+              {scopes.has("write") && project.isGit && (
                 <button
                   type="button"
                   title="在独立的 git worktree 里工作,不影响项目目录和其他线程"
@@ -101,6 +108,7 @@ export function Sidebar({
         </section>
       ))}
       {projects.length === 0 && <div className="empty">先添加一个本地目录作为项目</div>}
+      <AccessPanel />
     </aside>
   );
 }

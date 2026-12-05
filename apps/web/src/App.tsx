@@ -30,7 +30,7 @@ export function App() {
       {status !== "open" && (
         <div className="connection-banner">
           {authError !== null
-            ? "token 缺失或无效:请用服务端终端里 open: 打印的完整地址(含 #token=…)打开本页。"
+            ? "没有访问权限:请用服务端终端里 open: 打印的完整地址(含 #token=…),或一个新的配对链接(含 #pair=…)打开本页。"
             : "正在连接服务端…"}
         </div>
       )}

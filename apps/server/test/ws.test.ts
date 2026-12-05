@@ -85,6 +85,7 @@ describe("ws auth", () => {
     expect(await client.request("hello", { token })).toEqual({
       capabilities: { approvals: true },
       mode: "prod",
+      scopes: ["read", "write", "terminal", "admin"],
     });
   });
 

@@ -59,6 +59,24 @@ CREATE TABLE IF NOT EXISTS provider_sessions (
   PRIMARY KEY (thread_id, provider)
 );
 
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  session_id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  label TEXT NOT NULL,
+  scopes_json TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT,
+  revoked_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS auth_pairings (
+  code_hash TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  scopes_json TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  used_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS projection_threads (
   thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
   updated_at TEXT NOT NULL, payload_json TEXT NOT NULL

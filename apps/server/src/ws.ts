@@ -1,6 +1,7 @@
 import {
   ClientFrameFromJson,
   type Diagnostics,
+  type Scope,
   type ServerMode,
   ServerFrameFromJson,
   type ClientFrame,
@@ -9,10 +10,12 @@ import {
 } from "@zulv/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { createServer, type Server } from "node:http";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createReadStream, existsSync, statSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { extname, resolve, sep } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
-import { tokensEqual } from "./auth.ts";
+import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
 import type { Core } from "./core.ts";
 import { RpcError } from "./errors.ts";
 import { isAllowedOrigin } from "./origin.ts";
@@ -33,7 +36,13 @@ const MAX_TERMINAL_INPUT = 64 * 1024;
 
 export interface WsServerOptions {
   readonly core: Core;
+  /** owner token:全部权限。其他设备通过配对拿到带权限范围的会话。 */
   readonly token: string;
+  /** 对外地址(例如 https://zulv.example.com),生成配对链接时用。 */
+  readonly publicUrl?: string;
+  /** 托管构建好的网页(`apps/web/dist`)。不设置就只提供 /ws。 */
+  readonly webDist?: string;
+  readonly throttle?: Throttle;
   readonly allowedOrigins: ReadonlySet<string>;
   readonly host?: string;
   readonly port: number;
@@ -46,6 +55,81 @@ export interface WsServerOptions {
   readonly maxBufferedBytes?: number;
 }
 
+type Method = ClientFrame["method"];
+
+/**
+ * 每个方法需要的权限;null 表示不需要(hello 本身就是登录)。新增方法时 TypeScript 会要求在这里写明。
+ * `write` 意味着 agent 能在本机执行命令;`terminal` 是直接给 shell;`admin` 管理项目、配对和诊断。
+ */
+export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
+  hello: null,
+  unsubscribe: null,
+  listProjects: "read",
+  subscribeShell: "read",
+  subscribeThread: "read",
+  getTurnDiff: "read",
+  getWorktreeStatus: "read",
+  dispatchCommand: "write",
+  openTerminal: "terminal",
+  terminalInput: "terminal",
+  terminalResize: "terminal",
+  closeTerminal: "terminal",
+  subscribeTerminal: "terminal",
+  addProject: "admin",
+  createPairing: "admin",
+  listAuthSessions: "admin",
+  revokeAuthSession: "admin",
+  getDiagnostics: "admin",
+  probeProvider: "admin",
+};
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".json": "application/json; charset=utf-8",
+  ".woff2": "font/woff2",
+  ".map": "application/json; charset=utf-8",
+};
+
+/** 网页的内容安全策略:只加载同源脚本;连接只去同源的 /ws(含 wss)。xterm 需要内联样式。 */
+const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+  "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+function serveStatic(root: string, request: IncomingMessage, response: ServerResponse): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+  } catch {
+    return false;
+  }
+  const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  const target = resolve(root, relative);
+  // 路径穿越:解析后必须仍在 root 里
+  if (target !== resolve(root) && !target.startsWith(resolve(root) + sep)) return false;
+  if (!existsSync(target) || !statSync(target).isFile()) return false;
+  const type = MIME[extname(target)] ?? "application/octet-stream";
+  response.writeHead(200, {
+    "Content-Type": type,
+    "Content-Length": statSync(target).size,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    // 带哈希的资源可以长期缓存;html 每次都要重新取
+    "Cache-Control": relative.startsWith("assets/")
+      ? "public, max-age=31536000, immutable"
+      : "no-cache",
+    ...(type.startsWith("text/html") ? { "Content-Security-Policy": CSP } : {}),
+  });
+  if (request.method === "HEAD") response.end();
+  else createReadStream(target).pipe(response);
+  return true;
+}
+
 function toRpcError(error: unknown): { code: RpcError["code"]; message: string } {
   if (error instanceof RpcError) return { code: error.code, message: error.message };
   if (error instanceof CommandRejected) return { code: "rejected", message: error.message };
@@ -54,7 +138,11 @@ function toRpcError(error: unknown): { code: RpcError["code"]; message: string }
 }
 
 export async function startWsServer(options: WsServerOptions) {
-  const { core, token, allowedOrigins } = options;
+  const { core, allowedOrigins } = options;
+  const auth = createAuth(core.db, options.token);
+  const throttle = options.throttle ?? createThrottle();
+  /** 已登录的连接,撤销会话时据此立刻断开。 */
+  const connections = new Map<WebSocket, Identity>();
   const maxBuffered = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
   const subscriptions = createSubscriptions(core.db, core.bus);
   const mode: ServerMode = options.mode ?? "prod";
@@ -92,6 +180,7 @@ export async function startWsServer(options: WsServerOptions) {
       response.end();
       return;
     }
+    if (options.webDist !== undefined && serveStatic(options.webDist, request, response)) return;
     response.statusCode = 404;
     response.setHeader("Content-Type", "text/plain; charset=utf-8");
     response.end("Not Found\n");
@@ -114,8 +203,11 @@ export async function startWsServer(options: WsServerOptions) {
     wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
   });
 
-  wss.on("connection", (socket) => {
-    let authenticated = false;
+  wss.on("connection", (socket, upgrade) => {
+    const address = upgrade.socket.remoteAddress ?? "unknown";
+    let identity: Identity | null = null;
+    /** 配对码换会话时,hello 的结果里带上新会话的 token(只此一次)。 */
+    let issuedSessionToken: string | undefined;
     const subs = new Map<number, () => void>();
     const helloTimer = setTimeout(
       () => socket.close(1008, "hello required"),
@@ -134,10 +226,34 @@ export async function startWsServer(options: WsServerOptions) {
       send({ id, result });
     const fail = (id: number | null, error: unknown) => send({ id, error: toRpcError(error) });
 
-    async function handle(frame: ClientFrame): Promise<void> {
+    async function handle(frame: ClientFrame, current: Identity): Promise<void> {
+      const needed = REQUIRED_SCOPE[frame.method];
+      if (needed !== null && !current.scopes.has(needed))
+        throw new RpcError("forbidden", `This connection lacks the "${needed}" scope.`);
       switch (frame.method) {
         case "hello":
-          return reply<"hello">(frame.id, { capabilities: core.capabilities, mode });
+          return reply<"hello">(frame.id, {
+            capabilities: core.capabilities,
+            mode,
+            scopes: [...current.scopes],
+            ...(current.sessionId === null ? {} : { sessionId: current.sessionId }),
+            ...(issuedSessionToken === undefined ? {} : { sessionToken: issuedSessionToken }),
+            ...(options.publicUrl === undefined ? {} : { publicUrl: options.publicUrl }),
+          });
+        case "createPairing": {
+          if (frame.params.scopes.length === 0)
+            throw new RpcError("invalid", "Pick at least one scope.");
+          return reply<"createPairing">(frame.id, auth.createPairing(frame.params));
+        }
+        case "listAuthSessions":
+          return reply<"listAuthSessions">(frame.id, auth.listSessions(current.sessionId));
+        case "revokeAuthSession": {
+          if (!auth.revokeSession(frame.params.sessionId))
+            throw new RpcError("not_found", "Unknown session.");
+          for (const [client, who] of connections)
+            if (who.sessionId === frame.params.sessionId) client.close(1008, "revoked");
+          return reply<"revokeAuthSession">(frame.id, {});
+        }
         case "listProjects":
           return reply<"listProjects">(frame.id, listProjects(core.db));
         case "addProject": {
@@ -254,24 +370,42 @@ export async function startWsServer(options: WsServerOptions) {
           ? decodeFrame(data.toString("utf8"))
           : Option.none<ClientFrame>();
       if (Option.isNone(decoded)) {
-        if (!authenticated) return socket.close(1008, "hello required");
+        if (identity === null) return socket.close(1008, "hello required");
         return send({ id: null, error: { code: "invalid", message: "Invalid frame." } });
       }
       const frame = decoded.value;
-      if (!authenticated) {
-        if (frame.method !== "hello" || !tokensEqual(token, frame.params.token)) {
+      if (identity === null) {
+        if (frame.method !== "hello") return socket.close(1008, "hello required");
+        if (!throttle.allowed(address)) {
+          send({ id: frame.id, error: { code: "unauthorized", message: "Too many attempts." } });
+          return socket.close(1008, "too many attempts");
+        }
+        const credential =
+          "pairing" in frame.params
+            ? { pairing: frame.params.pairing }
+            : { token: frame.params.token };
+        const result = auth.authenticate(credential);
+        if (result === null) {
+          throttle.fail(address);
           send({ id: frame.id, error: { code: "unauthorized", message: "Unauthorized." } });
           return socket.close(1008, "unauthorized");
         }
-        authenticated = true;
+        throttle.reset(address);
+        identity = result.identity;
+        issuedSessionToken = result.sessionToken;
+        connections.set(socket, identity);
         clearTimeout(helloTimer);
       }
-      handle(frame).catch((error: unknown) => fail(frame.id, error));
+      const current = identity;
+      handle(frame, current).catch((error: unknown) => fail(frame.id, error));
+      // 会话 token 只在登录成功的那一次回给客户端
+      if (frame.method === "hello") issuedSessionToken = undefined;
     });
 
     // 没有 error 监听时,ws 遇到非法帧会抛出未捕获异常让进程退出。
     socket.on("error", (error) => console.error("WebSocket error", error));
     socket.on("close", () => {
+      connections.delete(socket);
       clearTimeout(helloTimer);
       for (const off of subs.values()) off();
       subs.clear();

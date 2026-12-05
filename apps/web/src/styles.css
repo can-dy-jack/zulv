@@ -586,3 +586,61 @@ button.danger {
   min-height: 0;
   padding: 4px 8px;
 }
+
+/* access */
+.access-panel {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid #ddd;
+  font-size: 12px;
+}
+
+.access-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.access-row {
+  display: flex;
+  gap: 6px;
+}
+
+.access-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.access-base {
+  min-width: 0;
+}
+
+.access-hint {
+  color: #6b7280;
+  font-size: 11px;
+}
+
+.access-link code {
+  display: block;
+  padding: 4px;
+  background: #f3f4f6;
+  overflow-wrap: anywhere;
+}
+
+.access-sessions {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.access-sessions li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  justify-content: space-between;
+}
