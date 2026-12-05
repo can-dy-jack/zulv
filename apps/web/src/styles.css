@@ -353,8 +353,13 @@ button.primary {
 }
 
 /* markdown */
-.message.assistant.completed {
+.message.assistant.completed,
+.message.reasoning.completed {
   white-space: normal;
+}
+
+.message.reasoning .markdown {
+  margin-top: 6px;
 }
 
 .markdown > :first-child {
@@ -420,4 +425,13 @@ button.primary {
 
 .markdown a {
   color: #2563eb;
+}
+
+.markdown pre code.hljs {
+  padding: 0;
+  background: transparent;
+}
+
+.plain {
+  white-space: pre-wrap;
 }

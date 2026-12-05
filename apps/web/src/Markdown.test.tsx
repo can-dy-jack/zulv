@@ -36,4 +36,19 @@ describe("Markdown", () => {
     expect(html).not.toContain("<img");
     expect(html).toContain("logo");
   });
+
+  it("highlights fenced code blocks that name a language", () => {
+    const html = render("```ts\nconst x: number = 1;\n```");
+    expect(html).toContain("language-ts");
+    expect(html).toContain("hljs-keyword");
+  });
+
+  it("leaves unknown or unlabeled code blocks unhighlighted without failing", () => {
+    expect(render("```nonsense-lang\nfoo bar\n```")).toContain("foo bar");
+    expect(render("```\nconst x = 1;\n```")).not.toContain("hljs-keyword");
+  });
+
+  it("escapes code content", () => {
+    expect(render("```html\n<script>alert(1)</script>\n```")).not.toContain("<script>");
+  });
 });

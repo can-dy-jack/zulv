@@ -1,5 +1,5 @@
 import type { Checkpoint, Run, TurnItem } from "@zulv/contracts";
-import { Markdown } from "./Markdown.tsx";
+import { RichText } from "./RichText.tsx";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef } from "react";
 
 const toolStatusLabels = { running: "进行中", completed: "完成", failed: "失败" } as const;
@@ -13,16 +13,17 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
       // 流式中按纯文本渲染(每次更新只重排文本);完成后再走 Markdown。
       return item.status === "completed" ? (
         <div className="message assistant completed">
-          <Markdown text={item.text} />
+          <RichText text={item.text} />
         </div>
       ) : (
         <div className={`message assistant ${item.status}`}>{item.text}</div>
       );
     case "reasoning":
+      // 与助手消息一致:流式中纯文本,完成后 Markdown。
       return (
-        <details className="message reasoning" open={item.status === "running"}>
+        <details className={`message reasoning ${item.status}`} open={item.status === "running"}>
           <summary>思考</summary>
-          {item.text}
+          {item.status === "completed" ? <RichText text={item.text} /> : item.text}
         </details>
       );
     case "tool_call":

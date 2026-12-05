@@ -14,9 +14,11 @@
     "@zulv/client-runtime": "workspace:*",
     "@zulv/contracts": "workspace:*",
     "@zulv/shared": "workspace:*",
+    "highlight.js": "11.12.0",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-markdown": "10.1.0",
+    "rehype-highlight": "7.0.2",
     "remark-gfm": "4.0.1"
   },
   "devDependencies": {
