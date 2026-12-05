@@ -15,6 +15,7 @@ import { createReadStream, existsSync, statSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { extname, resolve, sep } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
+import { serveMcp } from "./mcp.ts";
 import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
 import type { Core } from "./core.ts";
 import { RpcError } from "./errors.ts";
@@ -175,6 +176,29 @@ export async function startWsServer(options: WsServerOptions) {
   };
 
   const http: Server = createServer((request, response) => {
+    if ((request.url ?? "").split("?")[0] === "/mcp") {
+      serveMcp(request, response, {
+        mcp: core.mcp,
+        allowedOrigins,
+        authenticate: (bearer, address) => {
+          const agent = core.mcp.agentPrincipal(bearer);
+          if (agent !== null) return agent;
+          if (!throttle.allowed(address)) return "throttled";
+          const result = auth.authenticate({ token: bearer });
+          if (result === null) {
+            throttle.fail(address);
+            return null;
+          }
+          throttle.reset(address);
+          return { scopes: result.identity.scopes };
+        },
+      }).catch((error: unknown) => {
+        console.error("mcp request failed", error);
+        if (!response.headersSent) response.writeHead(500);
+        response.end();
+      });
+      return;
+    }
     if (options.devWebUrl !== undefined && request.method === "GET" && request.url === "/") {
       response.writeHead(302, { Location: options.devWebUrl });
       response.end();
@@ -416,11 +440,14 @@ export async function startWsServer(options: WsServerOptions) {
     http.once("error", reject);
     http.listen(options.port, options.host ?? "127.0.0.1", resolve);
   });
+  // agent 在本机运行,用回环地址连回来
+  core.mcp.setBaseUrl(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
 
   return {
     port: (http.address() as AddressInfo).port,
     /** 停止接受新连接并断开现有连接。 */
     async close(): Promise<void> {
+      core.mcp.setBaseUrl(null);
       for (const client of wss.clients) client.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

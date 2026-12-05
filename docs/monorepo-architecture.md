@@ -326,3 +326,19 @@ server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的�
 - `ZULV_PUBLIC_URL` 是对外地址,生成配对链接用(默认取第一个来源)。
 - 服务端不处理 TLS:在前面放反向代理、Tailscale 或 SSH 隧道。明文 HTTP 上 token 和终端输入都是裸奔的。
 - 非 dev 时服务端托管 `apps/web/dist`(`vp run build` 之后;`ZULV_WEB_DIST` 可指向别处),带内容安全策略(只加载同源脚本)、`nosniff`、哈希资源长期缓存,并拒绝路径穿越。
+
+### MCP:让 agent 反向调用 ADE
+
+服务端在 `POST /mcp` 提供一个无状态的 MCP 服务(Streamable HTTP,JSON 响应,不支持 SSE:GET 返回 405)。没有用 SDK,只实现 `initialize` / `ping` / `tools/list` / `tools/call`(`mcp.ts`)。
+
+| 工具                             | 权限  | 作用                                             |
+| -------------------------------- | ----- | ------------------------------------------------ |
+| `list_projects` / `list_threads` | read  | 项目与线程(含最近一次 run 的状态)                |
+| `get_thread`                     | read  | 线程的 run、待批准的请求、最近的条目(长文本截断) |
+| `get_turn_diff`                  | read  | 某一轮改了什么(需要检查点)                       |
+| `create_thread` / `send_message` | write | 新建线程、给线程发消息(线程忙就排队)             |
+
+- **认证沿用登录体系**:`Authorization: Bearer <owner token 或会话 token>`,工具按权限范围过滤,看不到的工具调用会得到明确的"缺少权限"。带了 `Origin` 头就必须在允许列表里(防 DNS rebinding)。
+- **agent 自己的令牌**:开 agent 会话时,服务端为这个线程签发一个**进程内的令牌**(不落库),通过 ACP 的 `mcpServers` 交给 agent。它**只有 `read`,并且只能看自己所在的项目**(别的项目的线程等同于不存在);会话关闭、线程删除、服务端退出时作废。所以 agent 默认不能用 `create_thread` / `send_message` 去指挥别的线程;要这样用,得显式配对一个带 `write` 的会话给外部客户端。
+- **只在 agent 声明支持时才传**:ACP 的 `agentCapabilities.mcpCapabilities.http` 为 true 才传 `mcpServers`,而且令牌是在这时才签发的(`mcpServers` 是个函数),不会白白签发用不上的凭据。pi 目前不接。
+- 已用真实的 opencode 验证:agent 调用了 `list_threads` 并报出了线程标题。

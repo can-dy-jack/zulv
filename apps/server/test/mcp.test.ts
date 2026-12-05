@@ -1,0 +1,328 @@
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { createAuth, loadOrCreateToken } from "../src/auth.ts";
+import { startCore, type Core } from "../src/core.ts";
+import { allowedOriginsFor } from "../src/origin.ts";
+import { addProject } from "../src/projects.ts";
+import { startWsServer, type WsServer } from "../src/ws.ts";
+import {
+  FAKE_AGENT,
+  createThread,
+  fakeAgentAdapter,
+  id,
+  messageCommand,
+  runStatus,
+  tempDir,
+  waitForProjection,
+} from "./helpers.ts";
+
+let core: Core;
+let server: WsServer;
+let owner: string;
+
+async function setup(agentArgs: string[] = ["--mcp-http"]) {
+  core = startCore({
+    dbPath: ":memory:",
+    adapter: fakeAgentAdapter(process.execPath, [FAKE_AGENT, ...agentArgs]),
+  });
+  owner = loadOrCreateToken(core.db);
+  server = await startWsServer({
+    core,
+    token: owner,
+    port: 0,
+    allowedOrigins: allowedOriginsFor([5173]),
+  });
+}
+afterEach(async () => {
+  await server?.close();
+  await core?.close();
+});
+
+const url = () => `http://127.0.0.1:${server.port}/mcp`;
+
+async function post(
+  body: unknown,
+  token: string | null = owner,
+  headers: Record<string, string> = {},
+) {
+  const response = await fetch(url(), {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  return { status: response.status, json: text === "" ? null : JSON.parse(text) };
+}
+
+const call = (name: string, args: unknown = {}, token: string | null = owner) =>
+  post(
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } },
+    token,
+  ).then(({ json }) => ({
+    isError: json.result?.isError === true,
+    text: json.result?.content?.[0]?.text as string,
+    json,
+  }));
+
+const payload = (result: { text: string }) => JSON.parse(result.text);
+
+/** 配对出一个只带这些权限的会话 token。 */
+function sessionToken(scopes: Array<"read" | "write" | "terminal" | "admin">) {
+  const auth = createAuth(core.db, owner);
+  return auth.authenticate({ pairing: auth.createPairing({ label: "t", scopes }).code })!
+    .sessionToken!;
+}
+
+describe("MCP endpoint: protocol and access", () => {
+  it("rejects requests without a valid bearer token", async () => {
+    await setup();
+    expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, null)).status).toBe(401);
+    expect((await post({ jsonrpc: "2.0", id: 1, method: "ping" }, "wrong")).status).toBe(401);
+  });
+
+  it("only accepts POST, and refuses browser origins that are not allowed", async () => {
+    await setup();
+    expect((await fetch(url(), { headers: { authorization: `Bearer ${owner}` } })).status).toBe(
+      405,
+    );
+    expect(
+      (
+        await post({ jsonrpc: "2.0", id: 1, method: "ping" }, owner, {
+          origin: "https://evil.example",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await post({ jsonrpc: "2.0", id: 1, method: "ping" }, owner, {
+          origin: "http://127.0.0.1:5173",
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("negotiates the protocol version and answers ping; notifications get 202", async () => {
+    await setup();
+    const init = await post({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-03-26" },
+    });
+    expect(init.json.result).toMatchObject({
+      protocolVersion: "2025-03-26",
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: { name: "zulv" },
+    });
+    const unknown = await post({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "initialize",
+      params: { protocolVersion: "1999-01-01" },
+    });
+    expect(unknown.json.result.protocolVersion).toBe("2025-06-18");
+    expect((await post({ jsonrpc: "2.0", id: 3, method: "ping" })).json.result).toEqual({});
+    expect((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+  });
+
+  it("returns JSON-RPC errors for unknown methods and tools, and tool errors for bad arguments", async () => {
+    await setup();
+    expect((await post({ jsonrpc: "2.0", id: 1, method: "nope" })).json.error.code).toBe(-32601);
+    expect(
+      (await post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "nope" } })).json
+        .error.code,
+    ).toBe(-32602);
+    const bad = await call("get_thread", { threadId: 5 });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain("Invalid arguments");
+    const text = await fetch(url(), {
+      method: "POST",
+      headers: { authorization: `Bearer ${owner}` },
+      body: "{not json",
+    });
+    expect(text.status).toBe(400);
+  });
+
+  it("lists every tool for the owner, and only the read-only ones for a read session", async () => {
+    await setup();
+    const names = async (token: string) =>
+      (await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, token)).json.result.tools.map(
+        (t: { name: string }) => t.name,
+      );
+    expect(await names(owner)).toEqual([
+      "list_projects",
+      "list_threads",
+      "get_thread",
+      "get_turn_diff",
+      "create_thread",
+      "send_message",
+    ]);
+    expect(await names(sessionToken(["read"]))).toEqual([
+      "list_projects",
+      "list_threads",
+      "get_thread",
+      "get_turn_diff",
+    ]);
+    const tools = (await post({ jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools;
+    expect(tools.find((t: { name: string }) => t.name === "get_thread").annotations).toEqual({
+      readOnlyHint: true,
+    });
+    expect(tools.find((t: { name: string }) => t.name === "send_message").annotations).toEqual({
+      readOnlyHint: false,
+    });
+  });
+
+  it("refuses write tools to a read-only session with a clear error", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const result = await call("send_message", { threadId, text: "hi" }, sessionToken(["read"]));
+    expect(result.isError).toBe(true);
+    expect(result.text).toContain('lacks the "write" scope');
+  });
+});
+
+describe("MCP tools", () => {
+  it("lists projects and threads, and reads a thread with its recent items", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const command = messageCommand(threadId, "hello there");
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, (p) => runStatus(p, command.runId) === "completed");
+
+    expect(payload(await call("list_projects"))).toHaveLength(1);
+    expect(payload(await call("list_threads"))[0]).toMatchObject({
+      id: threadId,
+      latestRun: { id: command.runId, status: "completed" },
+    });
+    const thread = payload(await call("get_thread", { threadId, lastItems: 1 }));
+    expect(thread.thread.id).toBe(threadId);
+    expect(thread.items).toEqual([
+      { type: "assistant_message", status: "completed", text: "echo: hello there " },
+    ]);
+    expect(thread.runs).toEqual([
+      { id: command.runId, ordinal: 1, status: "completed", error: null },
+    ]);
+  });
+
+  it("truncates long item texts", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const command = messageCommand(threadId, "x".repeat(5000));
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, (p) => runStatus(p, command.runId) === "completed");
+
+    const thread = payload(await call("get_thread", { threadId }));
+
+    expect(thread.items[0].text.length).toBeLessThan(2100);
+    expect(thread.items[0].text).toContain("截断");
+  });
+
+  it("reports unknown threads and a missing diff as tool errors", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    expect((await call("get_thread", { threadId: "nope" })).text).toBe("Unknown thread.");
+    const diff = await call("get_turn_diff", { threadId, runId: "nope" });
+    expect(diff.isError).toBe(true);
+  });
+
+  it("creates a thread and sends it a message; a busy thread queues", async () => {
+    await setup();
+    const project = addProject(core.db, tempDir("ade-mcp-proj-"));
+
+    const created = payload(
+      await call("create_thread", { projectId: project.id, title: "from mcp" }),
+    );
+    const first = payload(await call("send_message", { threadId: created.threadId, text: "one" }));
+    const second = payload(await call("send_message", { threadId: created.threadId, text: "two" }));
+
+    expect(first.queued).toBe(false);
+    expect(second.queued).toBe(true);
+    const projection = await waitForProjection(
+      core,
+      created.threadId,
+      (p) => runStatus(p, second.runId) === "completed",
+    );
+    expect(projection.thread.title).toBe("from mcp");
+    expect(
+      projection.turnItems.filter((i) => i.type === "assistant_message").map((i) => i.text),
+    ).toEqual(["echo: one ", "echo: two "]);
+    expect((await call("create_thread", { projectId: "nope" })).isError).toBe(true);
+    expect((await call("create_thread", { projectId: project.id, worktree: true })).text).toContain(
+      "Git project",
+    );
+  });
+});
+
+describe("MCP for agents", () => {
+  async function ask(threadId: string, text: string) {
+    const command = messageCommand(threadId, text);
+    core.sink.dispatch(command);
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, command.runId) === "completed",
+    );
+    return projection.turnItems.filter((i) => i.type === "assistant_message").at(-1)!.text;
+  }
+
+  it("gives the agent a read-only MCP server scoped to its own project", async () => {
+    await setup();
+    const mine = createThread(core);
+    const other = createThread(core);
+
+    const tools = await ask(mine.threadId, "mcp-tools");
+    expect(tools).toContain("MCP>200");
+    expect(tools).toContain("list_threads");
+    expect(tools).not.toContain("send_message");
+
+    const threads = await ask(mine.threadId, "mcp-threads");
+    expect(threads).toContain(mine.threadId);
+    expect(threads).not.toContain(other.threadId);
+  });
+
+  it("does not let the agent use write tools", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    expect(await ask(threadId, "mcp-send")).toContain('lacks the \\"write\\" scope');
+  });
+
+  it("passes nothing to an agent that does not declare HTTP MCP support", async () => {
+    await setup([]);
+    const { threadId } = createThread(core);
+    expect(await ask(threadId, "mcp-tools")).toContain("no mcp server was given");
+    expect(core.mcp.agentTokenCount()).toBe(0);
+  });
+
+  it("revokes the agent's token when the thread is deleted", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    await ask(threadId, "hello");
+    expect(core.mcp.agentTokenCount()).toBe(1);
+
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: false,
+    });
+    const deadline = Date.now() + 8000;
+    while (core.mcp.agentTokenCount() > 0 && Date.now() < deadline)
+      await new Promise((r) => setTimeout(r, 20));
+
+    expect(core.mcp.agentTokenCount()).toBe(0);
+  });
+
+  it("revokes the agent's token when its session is closed", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    await ask(threadId, "hello");
+    expect(core.mcp.agentTokenCount()).toBe(1);
+
+    await core.sessions.closeThread(threadId);
+
+    expect(core.mcp.agentTokenCount()).toBe(0);
+  });
+});

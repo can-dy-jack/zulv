@@ -1,10 +1,20 @@
 import type { Db } from "../db.ts";
+import { getThread } from "../projection.ts";
 import { getProviderSession, putProviderSession } from "../providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
-import type { ProviderAdapter, ProviderSession } from "@zulv/provider-core/server/adapter";
+import type {
+  McpServerConfig,
+  ProviderAdapter,
+  ProviderSession,
+} from "@zulv/provider-core/server/adapter";
 
 export interface SessionsOptions {
   readonly db: Db;
+  /** 给 agent 接上 ADE 自己的 MCP 服务;没有就不接。 */
+  readonly mcp?: {
+    serversFor(threadId: string, projectId: string): McpServerConfig[];
+    revokeThread(threadId: string): void;
+  };
   readonly adapter: ProviderAdapter;
   readonly ingestor: Ingestor;
   /** interrupt 之后等多久还没收到 turn.terminal,就杀进程并自己补发。 */
@@ -14,6 +24,7 @@ export interface SessionsOptions {
 /** threadId → 会话(子进程)。子进程退出后从表里删除,下次 ensure 开新会话。 */
 export function createSessions({
   db,
+  mcp,
   adapter,
   ingestor,
   interruptWatchdogMs = 10_000,
@@ -34,18 +45,31 @@ export function createSessions({
   async function open(threadId: string, cwd: string) {
     // 上次存下的会话 id:能接回就接回(服务端重启、agent 进程退出之后),接不回由适配器开新会话
     const stored = getProviderSession(db, threadId, adapter.id);
-    const session = await adapter.openSession({
-      threadId,
-      cwd,
-      ...(stored === null ? {} : { resume: stored }),
-    });
+    const projectId = getThread(db, threadId)?.projectId;
+    let session;
+    try {
+      session = await adapter.openSession({
+        threadId,
+        cwd,
+        ...(stored === null ? {} : { resume: stored }),
+        ...(projectId === undefined || mcp === undefined
+          ? {}
+          : { mcpServers: () => mcp.serversFor(threadId, projectId) }),
+      });
+    } catch (error) {
+      mcp?.revokeThread(threadId);
+      throw error;
+    }
     putProviderSession(db, threadId, adapter.id, session.nativeSessionId);
     session.onEvent((event) => {
       if (event.type === "turn.terminal") clearWatchdog(threadId);
       ingestor.handle(threadId, event);
     });
     session.onClosed(() => {
-      if (sessions.get(threadId) === session) sessions.delete(threadId);
+      if (sessions.get(threadId) === session) {
+        sessions.delete(threadId);
+        mcp?.revokeThread(threadId);
+      }
       clearWatchdog(threadId);
     });
     sessions.set(threadId, session);
@@ -94,12 +118,14 @@ export function createSessions({
       clearWatchdog(threadId);
       const session = sessions.get(threadId);
       sessions.delete(threadId);
+      mcp?.revokeThread(threadId);
       await session?.close();
     },
 
     async closeAll(): Promise<void> {
       for (const threadId of [...watchdogs.keys()]) clearWatchdog(threadId);
       const all = [...sessions.values()];
+      for (const threadId of sessions.keys()) mcp?.revokeThread(threadId);
       sessions.clear();
       await Promise.allSettled(all.map((session) => session.close()));
     },

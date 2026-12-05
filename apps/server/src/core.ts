@@ -10,6 +10,7 @@ import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
 import { listActiveRuns } from "./projection.ts";
+import { createMcp } from "./mcp.ts";
 import { createSink } from "./sink.ts";
 import { createTerminals, type TerminalsOptions } from "./terminals.ts";
 import { startWorker } from "./worker.ts";
@@ -43,10 +44,17 @@ export function startCore(options: CoreOptions) {
     sink,
     ...(options.flushMs === undefined ? {} : { flushMs: options.flushMs }),
   });
+  const checkpoints = createCheckpointService({
+    db,
+    sink,
+    ...(options.diffLimitBytes === undefined ? {} : { diffLimitBytes: options.diffLimitBytes }),
+  });
+  const mcp = createMcp({ db, sink, checkpoints });
   const sessions = createSessions({
     db,
     adapter: options.adapter,
     ingestor,
+    mcp,
     ...(options.interruptWatchdogMs === undefined
       ? {}
       : { interruptWatchdogMs: options.interruptWatchdogMs }),
@@ -58,11 +66,6 @@ export function startCore(options: CoreOptions) {
     ingestor.finishRun(run.threadId, run.id, "interrupted", RESTART_MESSAGE);
   pruneEvents(db, options.keepEvents ?? 5000);
 
-  const checkpoints = createCheckpointService({
-    db,
-    sink,
-    ...(options.diffLimitBytes === undefined ? {} : { diffLimitBytes: options.diffLimitBytes }),
-  });
   const executors = createExecutors({
     terminals,
     worktreeRoot,
@@ -111,6 +114,7 @@ export function startCore(options: CoreOptions) {
     sink,
     capabilities: options.adapter.capabilities,
     probeProvider,
+    mcp,
     terminals,
     ingestor,
     sessions,

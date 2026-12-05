@@ -58,7 +58,19 @@ export interface ProviderSession {
   close(): Promise<void>;
 }
 
+/** 让 agent 反向调用的 MCP 服务(HTTP)。provider 不支持就忽略。 */
+export interface McpServerConfig {
+  readonly name: string;
+  readonly url: string;
+  readonly headers: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+}
+
 export interface OpenSessionInput {
+  /**
+   * 要接给 agent 的 MCP 服务。是个函数:每次调用都会签发新的令牌,所以适配器只在
+   * agent 声明支持、确实要传的时候才调用它,不白白签发用不上的凭据。
+   */
+  readonly mcpServers?: () => ReadonlyArray<McpServerConfig>;
   readonly threadId: string;
   readonly cwd: string;
   /** 上次存下的 `nativeSessionId`。provider 能接回就接回;接不回就开新会话(`resumed` 为 false),不报错。 */

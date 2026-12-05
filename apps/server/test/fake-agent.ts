@@ -9,7 +9,8 @@ import { createInterface } from "node:readline";
 //   hang   收到 session/cancel 也不结束
 //   crash  流式到一半 process.exit(1)
 //   long   连续输出几千块
-// 命令行参数:--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错。
+//   mcp-tools / mcp-threads / mcp-send  通过收到的 mcpServers 调用 ADE 的 MCP(列工具 / list_threads / send_message),把结果当作回复
+// 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错。
 // 接回旧会话(session/load)后,回复前缀变成 "echo[resumed]:"。
 
 interface RpcMessage {
@@ -26,6 +27,22 @@ const pending = new Map<number, (result: any) => void>();
 let cancelled = false;
 let cwd = process.cwd();
 let resumed = false;
+const mcpHttp = process.argv.includes("--mcp-http");
+let mcpServers: Array<{ url: string; headers: Array<{ name: string; value: string }> }> = [];
+
+async function callMcp(method: string, params: unknown) {
+  const server = mcpServers[0];
+  if (server === undefined) return "no mcp server was given";
+  const response = await fetch(server.url, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...Object.fromEntries(server.headers.map((h) => [h.name, h.value])),
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  return `${response.status} ${await response.text()}`;
+}
 const noLoad = process.argv.includes("--no-load");
 const failLoad = process.argv.includes("--fail-load");
 
@@ -53,6 +70,19 @@ async function prompt(id: number, sessionId: string, text: string) {
       message(sessionId, "x");
       if (index % 200 === 0) await sleep(1);
     }
+    return finish(id, "end_turn");
+  }
+
+  if (lower.includes("mcp-tools") || lower.includes("mcp-threads") || lower.includes("mcp-send")) {
+    const result = lower.includes("mcp-tools")
+      ? await callMcp("tools/list", {})
+      : lower.includes("mcp-threads")
+        ? await callMcp("tools/call", { name: "list_threads", arguments: {} })
+        : await callMcp("tools/call", {
+            name: "send_message",
+            arguments: { threadId: "x", text: "hi" },
+          });
+    message(sessionId, `MCP>${result}<MCP`);
     return finish(id, "end_turn");
   }
 
@@ -116,13 +146,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({
       jsonrpc: "2.0",
       id: request.id,
-      result: { protocolVersion: 1, agentCapabilities: { loadSession: !noLoad } },
+      result: {
+        protocolVersion: 1,
+        agentCapabilities: { loadSession: !noLoad, mcpCapabilities: { http: mcpHttp } },
+      },
     });
   } else if (request.method === "session/load") {
     if (failLoad) {
       send({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "unknown session" } });
     } else {
       cwd = String(request.params?.cwd ?? cwd);
+      mcpServers = request.params?.mcpServers ?? [];
       resumed = true;
       // 真实 agent 会先把历史当作通知回放;客户端必须忽略它们
       message(String(request.params?.sessionId), "OLD HISTORY ");
@@ -130,6 +164,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
   } else if (request.method === "session/new") {
     cwd = String(request.params?.cwd ?? cwd);
+    mcpServers = request.params?.mcpServers ?? [];
     send({ jsonrpc: "2.0", id: request.id, result: { sessionId: "s1" } });
   } else if (request.method === "session/prompt") {
     void prompt(

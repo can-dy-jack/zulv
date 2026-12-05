@@ -48,6 +48,7 @@ const toolStatus = (status: string | null | undefined): ToolStatus | undefined =
 interface InitializeResult {
   readonly agentCapabilities?: {
     readonly loadSession?: boolean;
+    readonly mcpCapabilities?: { readonly http?: boolean };
     readonly sessionCapabilities?: { readonly resume?: unknown };
   };
 }
@@ -62,6 +63,7 @@ async function tryResume(
   init: InitializeResult | null,
   sessionId: string,
   cwd: string,
+  mcpServers: ReadonlyArray<unknown>,
 ): Promise<boolean> {
   const capabilities = init?.agentCapabilities;
   const method =
@@ -72,7 +74,7 @@ async function tryResume(
         : null;
   if (method === null) return false;
   try {
-    await connection.request(method, { sessionId, cwd, mcpServers: [] });
+    await connection.request(method, { sessionId, cwd, mcpServers });
     return true;
   } catch {
     return false;
@@ -83,7 +85,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
     id: "acp",
     capabilities: { approvals: true },
-    async openSession({ cwd, resume }) {
+    async openSession({ cwd, resume, mcpServers }) {
       const connection = new AcpConnection(options.connect(cwd));
       try {
         const init = await connection.request<InitializeResult | null>("initialize", {
@@ -93,11 +95,20 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
             terminal: false,
           },
         });
-        if (resume !== undefined && (await tryResume(connection, init, resume, cwd)))
+        // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)
+        const mcp =
+          init?.agentCapabilities?.mcpCapabilities?.http === true && mcpServers !== undefined
+            ? mcpServers().map((server) => ({
+                type: "http",
+                ...server,
+                headers: [...server.headers],
+              }))
+            : [];
+        if (resume !== undefined && (await tryResume(connection, init, resume, cwd, mcp)))
           return new AcpSession(connection, resume, true);
         const created = await connection.request<{ sessionId: string }>("session/new", {
           cwd,
-          mcpServers: [],
+          mcpServers: mcp,
         });
         return new AcpSession(connection, created.sessionId, false);
       } catch (error) {

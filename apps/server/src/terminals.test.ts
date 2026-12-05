@@ -119,8 +119,9 @@ describe("terminals", () => {
     const terminals = make();
     terminals.open({ threadId: "t", cwd: tempDir(), cols: 80, rows: 24 });
     const a = watch(terminals, "t");
-    terminals.write("t", "echo before\n");
-    await a.until(() => a.text().includes("before"));
+    // 命令行回显里是 $((40+2)),只有真正的输出才是 42:等输出,而不是等回显
+    terminals.write("t", "echo before-$((40+2))\n");
+    await a.until(() => a.text().includes("before-42"));
     const cursor = a.items.reduce(
       (end, i) =>
         i.kind === "snapshot" ? i.offset : i.kind === "output" ? i.offset + i.data.length : end,
@@ -128,22 +129,22 @@ describe("terminals", () => {
     );
     a.off();
     const sentinel = watch(terminals, "t");
-    terminals.write("t", "echo while-away\n");
-    await sentinel.until(() => sentinel.text().includes("while-away"));
+    terminals.write("t", "echo while-away-$((40+2))\n");
+    await sentinel.until(() => sentinel.text().includes("while-away-42"));
 
     const b = watch(terminals, "t", cursor);
 
     expect(b.items.some((i) => i.kind === "snapshot")).toBe(false);
-    await b.until(() => b.text().includes("while-away"));
-    expect(b.text()).not.toContain("before");
+    await b.until(() => b.text().includes("while-away-42"));
+    expect(b.text()).not.toContain("before-42");
   });
 
   it("falls back to a snapshot for a cursor that is too old or ahead of the output", async () => {
     const terminals = make({ maxBuffer: 200 });
     terminals.open({ threadId: "t", cwd: tempDir(), cols: 80, rows: 24 });
     const w = watch(terminals, "t");
-    terminals.write("t", "yes x | head -c 3000; echo finished\n");
-    await w.until(() => w.text().includes("finished"));
+    terminals.write("t", "yes x | head -c 3000; echo finished-$((40+2))\n");
+    await w.until(() => w.text().includes("finished-42"));
 
     expect(watch(terminals, "t", 0).items[0]).toMatchObject({ kind: "snapshot" });
     expect(watch(terminals, "t", 10_000_000).items[0]).toMatchObject({ kind: "snapshot" });

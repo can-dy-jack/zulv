@@ -326,22 +326,21 @@ describe("connection + stores", () => {
     );
     cleanups.push(() => session.detach());
 
-    session.input("echo before-drop\n");
-    await until(() => screen.includes("before-drop"));
+    // 命令行回显里是 $((40+2)),只有真正的输出才是 42:等输出,而不是等回显
+    session.input("echo before-drop-$((40+2))\n");
+    await until(() => screen.includes("before-drop-42"));
 
     await server!.close();
     await waitForStatus(connection, "waiting-retry");
-    core.terminals.write(threadId, "echo during-drop\n");
+    core.terminals.write(threadId, "echo during-drop-$((40+2))\n");
     server = await listen(port);
-    await until(() => screen.includes("during-drop"));
-    session.input("echo after-drop\n");
-    await until(() => screen.includes("after-drop"));
+    await until(() => screen.includes("during-drop-42"));
+    session.input("echo after-drop-$((40+2))\n");
+    await until(() => screen.includes("after-drop-42"));
 
-    const count = (word: string) => screen.split(`echo ${word}`).length - 1;
-    // 每条命令在屏幕上出现两次:回显的命令行和它的输出;重连不能让它们重复
-    expect(screen.match(/before-drop/g)).toHaveLength(count("before-drop") + 1);
-    expect(screen.match(/during-drop/g)).toHaveLength(count("during-drop") + 1);
-    expect(screen.match(/after-drop/g)).toHaveLength(count("after-drop") + 1);
+    // 每个结果在屏幕上只出现一次;重连不能让输出重复(回显的命令行里是算式,不会被计入)
+    for (const word of ["before-drop", "during-drop", "after-drop"])
+      expect(screen.split(`${word}-42`)).toHaveLength(2);
   });
 
   it("pairs with a one-time code, hands back the session token, and reconnects with it", async () => {
