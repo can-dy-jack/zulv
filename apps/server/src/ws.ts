@@ -32,6 +32,7 @@ import {
   updateProject,
 } from "./projects.ts";
 import { createProjectIcons, isUsableIconPath } from "./projectIcon.ts";
+import { getServerSettings, updateServerSettings } from "./settings.ts";
 import { CommandRejected } from "./sink.ts";
 import { createSubscriptions } from "./subscriptions.ts";
 import { worktreeInfo } from "./worktree.ts";
@@ -80,6 +81,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listProjects: "read",
   listAgents: "read",
   getProjectIcon: "read",
+  getServerSettings: "admin",
+  updateServerSettings: "admin",
   subscribeShell: "read",
   subscribeThread: "read",
   getTurnDiff: "read",
@@ -355,6 +358,13 @@ export async function startWsServer(options: WsServerOptions) {
             );
           }
         }
+        case "getServerSettings":
+          return reply<"getServerSettings">(frame.id, getServerSettings(core.db));
+        case "updateServerSettings":
+          return reply<"updateServerSettings">(
+            frame.id,
+            updateServerSettings(core.db, frame.params),
+          );
         case "openScratchProject":
           return reply<"openScratchProject">(
             frame.id,

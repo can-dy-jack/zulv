@@ -45,6 +45,15 @@ export const AuthSessionInfo = Schema.Struct({
 });
 export type AuthSessionInfo = typeof AuthSessionInfo.Type;
 
+/** 超过这么多天没有活动的对话自动收纳;0 = 关闭。 */
+export const AutoSettleDays = Schema.Number.pipe(
+  Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 365 })),
+);
+export const DEFAULT_AUTO_SETTLE_DAYS = 7;
+
+export const ServerSettings = Schema.Struct({ autoSettleDays: AutoSettleDays });
+export type ServerSettings = typeof ServerSettings.Type;
+
 const TerminalSize = Schema.Number.pipe(
   Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 500 })),
 );
@@ -130,6 +139,13 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("getProjectIcon"),
     params: Schema.Struct({ projectId: Schema.String }),
+  }),
+  /** 服务端的全局设置(目前只有自动收纳);只有 admin 能读写。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("getServerSettings") }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("updateServerSettings"),
+    params: Schema.Struct({ autoSettleDays: Schema.optionalKey(AutoSettleDays) }),
   }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
   Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),
@@ -368,6 +384,8 @@ export interface RpcResults {
   readonly addProject: Project;
   readonly updateProject: Project;
   readonly openScratchProject: Project;
+  readonly getServerSettings: ServerSettings;
+  readonly updateServerSettings: ServerSettings;
   readonly listDirectory: DirectoryListing;
   readonly getProjectIcon: { readonly dataUrl: string | null };
   readonly dispatchCommand: { readonly sequence: number };

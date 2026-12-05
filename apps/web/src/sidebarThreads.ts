@@ -1,7 +1,14 @@
-import { isScratchProject, type Project, type ShellThread } from "@zulv/contracts";
+import {
+  isActiveRunStatus,
+  isScratchProject,
+  threadActivityAt,
+  type Project,
+  type ShellThread,
+} from "@zulv/contracts";
 import { useEffect, useState } from "react";
 
 const SCOPE_KEY = "zulv.sidebar.project-scope";
+const SETTLED_OPEN_KEY = "zulv.sidebar.settled-open";
 
 /** 每分钟刷新一次的当前时间,让侧栏里的相对时间("5分钟")自己走。页面隐藏时不触发重渲染。 */
 export function useMinuteClock(): number {
@@ -42,6 +49,42 @@ export function filterSidebarThreads(
       (text) => text.toLowerCase().includes(query),
     );
   });
+}
+
+/** 侧栏里这条线程的活动时刻(相对时间和排序都用它;`thread.updatedAt` 只在创建时写一次)。 */
+export const sidebarActivityAt = ({ thread, latestRun }: ShellThread): string =>
+  threadActivityAt(thread, latestRun);
+
+/** 能不能收纳:正在跑的不行(服务端对排队中的 run 也会拒绝)。 */
+export const canSettle = ({ latestRun }: ShellThread): boolean =>
+  latestRun === null || !isActiveRunStatus(latestRun.status);
+
+const byKeyDesc = (key: (item: ShellThread) => string) => (a: ShellThread, b: ShellThread) => {
+  const [left, right] = [key(a), key(b)];
+  return left === right ? (a.thread.id < b.thread.id ? -1 : 1) : left < right ? 1 : -1;
+};
+
+/** 分成"直接展示"和"已收纳"两组:前者按最近活动倒序,后者按收纳时刻倒序。 */
+export function partitionSidebarThreads(threads: ReadonlyArray<ShellThread>): {
+  readonly active: ShellThread[];
+  readonly settled: ShellThread[];
+} {
+  const settled = threads.filter(({ thread }) => thread.settledAt !== undefined);
+  const active = threads.filter(({ thread }) => thread.settledAt === undefined);
+  return {
+    active: active.sort(byKeyDesc(sidebarActivityAt)),
+    settled: settled.sort(byKeyDesc(({ thread }) => thread.settledAt ?? "")),
+  };
+}
+
+/** "已收纳"区是否展开,记在 localStorage 里(默认收起)。 */
+export function useSettledOpen(): [boolean, (open: boolean) => void] {
+  const [open, setOpen] = useState(() => localStorage.getItem(SETTLED_OPEN_KEY) === "1");
+  const update = (next: boolean) => {
+    localStorage.setItem(SETTLED_OPEN_KEY, next ? "1" : "0");
+    setOpen(next);
+  };
+  return [open, update];
 }
 
 /** 侧栏筛选的项目 id(null = 全部项目),记在 localStorage 里。 */

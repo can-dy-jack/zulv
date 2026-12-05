@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  threadActivityAt,
   Command,
   DomainEvent,
   ThreadStreamItem,
@@ -122,6 +123,35 @@ describe("Command", () => {
       payload: { id: "t" },
     };
     expect(roundTrip(DomainEvent, event)).toEqual(event);
+  });
+
+  it("round-trips the settle commands and events", () => {
+    for (const command of [
+      { type: "thread.settle", commandId: "c", threadId: "t", ifIdleBefore: now },
+      { type: "thread.settle", commandId: "c", threadId: "t" },
+      { type: "thread.unsettle", commandId: "c", threadId: "t" },
+    ] as const)
+      expect(roundTrip(Command, command)).toEqual(command);
+    for (const type of ["thread.settled", "thread.unsettled"] as const) {
+      const event: DomainEvent = {
+        type,
+        threadId: "t",
+        occurredAt: now,
+        payload: { ...thread, settledAt: now, unsettledAt: now },
+      };
+      expect(roundTrip(DomainEvent, event)).toEqual(event);
+    }
+  });
+
+  it("takes the latest of creation, unsettling and the latest run as the activity time", () => {
+    const later = "2026-02-01T00:00:00.000Z";
+    const latest = "2026-03-01T00:00:00.000Z";
+    expect(threadActivityAt(thread, null)).toBe(now);
+    expect(threadActivityAt({ ...thread, unsettledAt: later }, null)).toBe(later);
+    expect(threadActivityAt(thread, { startedAt: null, completedAt: null })).toBe(now);
+    expect(
+      threadActivityAt({ ...thread, unsettledAt: later }, { startedAt: now, completedAt: latest }),
+    ).toBe(latest);
   });
 
   it("rejects unknown types and missing fields", () => {

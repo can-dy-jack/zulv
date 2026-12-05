@@ -82,6 +82,94 @@
   overflow-y: auto;
 }
 
+.row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 悬停或键盘聚焦时,收纳按钮盖住右上角的相对时间 */
+.rowAction {
+  position: absolute;
+  top: 4px;
+  right: var(--space-1);
+  opacity: 0;
+}
+
+.row:hover .rowAction,
+.row:focus-within .rowAction {
+  opacity: 1;
+}
+
+.row:hover .time,
+.row:focus-within .time {
+  visibility: hidden;
+}
+
+/* 已收纳的行:一行,字色退一级 */
+.row[data-slim="true"] .thread {
+  padding-block: 4px;
+  padding-left: calc(var(--space-2) * 2 + 8px);
+  color: var(--text-3);
+}
+
+.row[data-slim="true"] .thread:hover:not(:disabled),
+.row[data-slim="true"] .thread[data-active="true"] {
+  color: var(--text-1);
+}
+
+.row[data-slim="true"] .rowAction {
+  top: 1px;
+}
+
+/* 已收纳区固定在侧栏底部(设置栏上方),不跟在最后一条对话后面;展开太长时自己滚动 */
+.settled {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 1px;
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.settledList {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 4px var(--space-2);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  text-align: left;
+}
+
+.sectionHeader:hover {
+  color: var(--text-1);
+}
+
+.chevron {
+  flex-shrink: 0;
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.chevron[data-open="true"] {
+  transform: rotate(90deg);
+}
+
+.count {
+  font-variant-numeric: tabular-nums;
+}
+
 /* 两行:标题行(圆点 + 标题 + 相对时间),第二行是状态、项目、分支 */
 .thread {
   display: flex;

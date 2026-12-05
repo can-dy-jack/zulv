@@ -160,6 +160,8 @@ export function applyEvent(db: Db, event: DomainEvent): void {
         db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(event.payload.id);
       return;
     case "thread.created":
+    case "thread.settled":
+    case "thread.unsettled":
       db.prepare(
         `INSERT INTO projection_threads (thread_id, project_id, title, updated_at, payload_json)
          VALUES (?, ?, ?, ?, ?)

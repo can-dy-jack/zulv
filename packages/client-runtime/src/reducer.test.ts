@@ -73,6 +73,16 @@ describe("applyEvent", () => {
     expect(p.turnItems).toHaveLength(2);
   });
 
+  it("replaces the thread when it is settled or unsettled", () => {
+    const settled = applyEvent(empty, {
+      type: "thread.settled",
+      threadId: "t",
+      occurredAt: now,
+      payload: { ...thread, settledAt: now },
+    });
+    expect(settled.thread.settledAt).toBe(now);
+  });
+
   it("keeps runs ordered by ordinal and replaces on update", () => {
     let p = applyEvent(empty, {
       type: "run.created",
@@ -155,6 +165,37 @@ describe("applyShellEvent", () => {
       payload: { id: "t" },
     });
     expect(shell.threads).toEqual([]);
+  });
+
+  it("keeps the latest run when a thread is settled and unsettled", () => {
+    let shell = applyShellEvent(
+      { projects: [], threads: [] },
+      { type: "thread.created", threadId: "t", occurredAt: now, payload: thread },
+    );
+    shell = applyShellEvent(shell, {
+      type: "run.created",
+      threadId: "t",
+      occurredAt: now,
+      payload: run({ status: "completed" }),
+    });
+    shell = applyShellEvent(shell, {
+      type: "thread.settled",
+      threadId: "t",
+      occurredAt: now,
+      payload: { ...thread, settledAt: now },
+    });
+    expect(shell.threads[0]).toMatchObject({
+      thread: { settledAt: now },
+      latestRun: { id: "r1" },
+    });
+    shell = applyShellEvent(shell, {
+      type: "thread.unsettled",
+      threadId: "t",
+      occurredAt: now,
+      payload: { ...thread, unsettledAt: now },
+    });
+    expect(shell.threads[0]!.thread).not.toHaveProperty("settledAt");
+    expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r1" });
   });
 
   it("ignores events for unknown threads and unrelated event types", () => {

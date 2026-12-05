@@ -447,6 +447,32 @@ describe("ws rpc", () => {
     expect(await client.request("getProjectIcon", { projectId })).toEqual({ dataUrl: null });
   });
 
+  it("settles and unsettles a conversation, and a new message brings it back", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    const settledAt = () => loadProjection(core.db, threadId)?.thread.settledAt;
+    await dispatch(client, { type: "thread.settle", commandId: id("c"), threadId });
+    expect(settledAt()).toEqual(expect.any(String));
+    await dispatch(client, { type: "thread.unsettle", commandId: id("c"), threadId });
+    expect(settledAt()).toBeUndefined();
+    expect(loadProjection(core.db, threadId)?.thread.unsettledAt).toEqual(expect.any(String));
+
+    await dispatch(client, { type: "thread.settle", commandId: id("c"), threadId });
+    await dispatch(client, messageCommand(threadId, "back"));
+    expect(settledAt()).toBeUndefined();
+  });
+
+  it("reads and updates the server settings", async () => {
+    await setup();
+    const client = await connect();
+    expect(await client.request("getServerSettings")).toEqual({ autoSettleDays: 7 });
+    expect(await client.request("updateServerSettings", { autoSettleDays: 14 })).toEqual({
+      autoSettleDays: 14,
+    });
+    expect(await client.request("getServerSettings")).toEqual({ autoSettleDays: 14 });
+  });
+
   it("lists directories for the project picker", async () => {
     await setup();
     const client = await connect();

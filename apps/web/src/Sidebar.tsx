@@ -1,6 +1,15 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
-import type { Project, RunStatus } from "@zulv/contracts";
-import { GitBranch, Search, Settings, SquarePen, X } from "lucide-react";
+import type { Project, RunStatus, ShellThread } from "@zulv/contracts";
+import {
+  Archive,
+  ArchiveRestore,
+  ChevronRight,
+  GitBranch,
+  Search,
+  Settings,
+  SquarePen,
+  X,
+} from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import { AddProjectDialog } from "./AddProjectDialog.tsx";
 import { useScopes } from "./hooks.ts";
@@ -10,11 +19,104 @@ import styles from "./Sidebar.module.css";
 import { useCommands } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, SHORTCUTS } from "./commands/shortcuts.ts";
 import { ProjectScopePicker } from "./ProjectScopePicker.tsx";
-import { filterSidebarThreads, projectLabel, useMinuteClock } from "./sidebarThreads.ts";
+import { shell } from "./runtime.ts";
+import {
+  canSettle,
+  filterSidebarThreads,
+  partitionSidebarThreads,
+  projectLabel,
+  sidebarActivityAt,
+  useMinuteClock,
+  useSettledOpen,
+} from "./sidebarThreads.ts";
 import { Button } from "./ui/Button.tsx";
 
 /** 第二行里值得点名的运行状态;已完成/已中断/没跑过靠圆点和时间就够了。 */
 const SHOWN_STATUSES: ReadonlySet<string> = new Set(["starting", "running", "waiting", "failed"]);
+
+interface ThreadRowProps {
+  readonly item: ShellThread;
+  readonly selected: boolean;
+  /** 已收纳的行:只有标题和时间。 */
+  readonly slim: boolean;
+  /** 显示在第二行的项目名(按项目筛选时为空)。 */
+  readonly project: string;
+  readonly now: number;
+  /** 没有写权限就没有收纳按钮。 */
+  readonly canWrite: boolean;
+  readonly onSelect: (threadId: string) => void;
+}
+
+function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: ThreadRowProps) {
+  const { t } = useTranslation();
+  const { thread, latestRun } = item;
+  const status = latestRun?.status ?? "none";
+  const showStatus = !slim && SHOWN_STATUSES.has(status);
+  const activityAt = sidebarActivityAt(item);
+  const settled = thread.settledAt !== undefined;
+  const toggleLabel = settled ? t("sidebar.unsettle") : t("sidebar.settle");
+  const toggle = () =>
+    void (settled ? shell.unsettleThread(thread.id) : shell.settleThread(thread.id)).catch(
+      () => {},
+    );
+  return (
+    <div className={styles.row} data-slim={slim}>
+      <button
+        type="button"
+        className={styles.thread}
+        data-active={selected}
+        onClick={() => onSelect(thread.id)}
+      >
+        <span className={styles.titleRow}>
+          {!slim && (
+            <span
+              className={styles.dot}
+              data-status={status}
+              title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
+            />
+          )}
+          <span className={styles.threadTitle}>{thread.title}</span>
+          <time className={styles.time} dateTime={activityAt} title={formatDateTime(activityAt)}>
+            {formatRelativeTime(activityAt, now)}
+          </time>
+        </span>
+        {!slim && (showStatus || project !== "" || thread.worktree !== undefined) && (
+          <span className={styles.meta}>
+            {showStatus && (
+              <span className={styles.status} data-status={status}>
+                {t(`status.run.${status as RunStatus}`)}
+              </span>
+            )}
+            {project !== "" && <span className={styles.projectTag}>{project}</span>}
+            {thread.worktree !== undefined && (
+              <span className={styles.branch} title={thread.worktree.path}>
+                <GitBranch size={11} strokeWidth={1.75} aria-hidden />
+                {thread.worktree.branch}
+              </span>
+            )}
+          </span>
+        )}
+      </button>
+      {canWrite && (settled || canSettle(item)) && (
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          className={styles.rowAction}
+          aria-label={toggleLabel}
+          title={toggleLabel}
+          onClick={toggle}
+        >
+          {settled ? (
+            <ArchiveRestore size={13} strokeWidth={1.75} aria-hidden />
+          ) : (
+            <Archive size={13} strokeWidth={1.75} aria-hidden />
+          )}
+        </Button>
+      )}
+    </div>
+  );
+}
 
 interface SidebarProps {
   readonly state: ShellState;
@@ -49,6 +151,7 @@ export function Sidebar({
   const now = useMinuteClock();
   const { projects, threads } = state.shell;
   const canAdmin = scopes.has("admin");
+  const canWrite = scopes.has("write");
   useCommands([
     {
       id: "add-project",
@@ -66,15 +169,23 @@ export function Sidebar({
   const labelOf = (projectId: string) => labels.get(projectId) ?? "";
   const searching = query.trim() !== "";
   const visible = filterSidebarThreads(threads, { query, scope, labelOf });
+  const { active, settled } = partitionSidebarThreads(visible);
+  const [settledOpen, setSettledOpen] = useSettledOpen();
+  // 搜索时已收纳的匹配项直接展开;收起时当前打开的那条仍然留着,不然选中的线程会凭空消失
+  const settledExpanded = settledOpen || searching;
+  const shownSettled = settledExpanded
+    ? settled
+    : settled.filter((item) => item.thread.id === selectedThreadId);
 
+  const first = active[0] ?? settled[0];
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape" && query !== "") {
       event.preventDefault();
       setQuery("");
-    } else if (event.key === "Enter" && searching && visible[0] !== undefined) {
+    } else if (event.key === "Enter" && searching && first !== undefined) {
       event.preventDefault();
-      onSelect(visible[0].thread.id);
+      onSelect(first.thread.id);
     }
   };
 
@@ -152,54 +263,54 @@ export function Sidebar({
         )}
       </div>
       <div className={styles.list}>
-        {visible.map(({ thread, latestRun }) => {
-          const status = latestRun?.status ?? "none";
-          const showStatus = SHOWN_STATUSES.has(status);
-          const project = scope === null ? labelOf(thread.projectId) : "";
-          return (
-            <button
-              key={thread.id}
-              type="button"
-              className={styles.thread}
-              data-active={thread.id === selectedThreadId}
-              onClick={() => onSelect(thread.id)}
-            >
-              <span className={styles.titleRow}>
-                <span
-                  className={styles.dot}
-                  data-status={status}
-                  title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
-                />
-                <span className={styles.threadTitle}>{thread.title}</span>
-                <time
-                  className={styles.time}
-                  dateTime={thread.updatedAt}
-                  title={formatDateTime(thread.updatedAt)}
-                >
-                  {formatRelativeTime(thread.updatedAt, now)}
-                </time>
-              </span>
-              {(showStatus || project !== "" || thread.worktree !== undefined) && (
-                <span className={styles.meta}>
-                  {showStatus && (
-                    <span className={styles.status} data-status={status}>
-                      {t(`status.run.${status as RunStatus}`)}
-                    </span>
-                  )}
-                  {project !== "" && <span className={styles.projectTag}>{project}</span>}
-                  {thread.worktree !== undefined && (
-                    <span className={styles.branch} title={thread.worktree.path}>
-                      <GitBranch size={11} strokeWidth={1.75} aria-hidden />
-                      {thread.worktree.branch}
-                    </span>
-                  )}
-                </span>
-              )}
-            </button>
-          );
-        })}
+        {active.map((item) => (
+          <ThreadRow
+            key={item.thread.id}
+            item={item}
+            selected={item.thread.id === selectedThreadId}
+            slim={false}
+            project={scope === null ? labelOf(item.thread.projectId) : ""}
+            now={now}
+            canWrite={canWrite}
+            onSelect={onSelect}
+          />
+        ))}
         {empty}
       </div>
+      {settled.length > 0 && (
+        <div className={styles.settled}>
+          <button
+            type="button"
+            className={styles.sectionHeader}
+            aria-expanded={settledExpanded}
+            onClick={() => !searching && setSettledOpen(!settledOpen)}
+          >
+            <ChevronRight
+              size={12}
+              strokeWidth={2}
+              className={styles.chevron}
+              data-open={settledExpanded}
+              aria-hidden
+            />
+            <span>{t("sidebar.settled")}</span>
+            <span className={styles.count}>{settled.length}</span>
+          </button>
+          <div className={styles.settledList}>
+            {shownSettled.map((item) => (
+              <ThreadRow
+                key={item.thread.id}
+                item={item}
+                selected={item.thread.id === selectedThreadId}
+                slim
+                project=""
+                now={now}
+                canWrite={canWrite}
+                onSelect={onSelect}
+              />
+            ))}
+          </div>
+        </div>
+      )}
       <footer className={styles.footer}>
         <Button variant="ghost" onClick={onOpenSettings}>
           <Settings size={14} strokeWidth={1.75} aria-hidden />

@@ -1,6 +1,7 @@
 import { createThreadStore } from "@zulv/client-runtime/threadStore";
 import { isActiveRunStatus, type RuntimeRequest, type Run, type TurnDiff } from "@zulv/contracts";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Archive, ArchiveRestore } from "lucide-react";
 import { useCommands } from "./commands/registry.ts";
 import { AgentBadge } from "./AgentPicker.tsx";
 import { agentOfThread, useAgents } from "./agents.ts";
@@ -15,6 +16,7 @@ import { NewThreadHero } from "./NewThreadHero.tsx";
 import { connection, shell } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline } from "./Timeline.tsx";
+import { Button } from "./ui/Button.tsx";
 import { SplitGroup, SplitHandle, SplitPanel } from "./ui/Resizable.tsx";
 
 // xterm 体积较大,点开终端时才加载
@@ -62,7 +64,21 @@ export function ThreadView({
   );
 
   const runningRun = state.projection?.runs.find((run) => isActiveRunStatus(run.status));
+  const settled = state.projection?.thread.settledAt !== undefined;
+  const settleBusy =
+    state.projection?.runs.some(
+      (run) => isActiveRunStatus(run.status) || run.status === "queued",
+    ) ?? false;
+  const toggleSettled = () =>
+    void (settled ? shell.unsettleThread(threadId) : shell.settleThread(threadId)).catch(() => {});
   useCommands([
+    {
+      id: "toggle-settled",
+      title: settled ? t("commands.unsettleThread") : t("commands.settleThread"),
+      group: t("groups.thread"),
+      enabled: canWrite && state.projection !== null && (settled || !settleBusy),
+      run: toggleSettled,
+    },
     {
       id: "toggle-terminal",
       title: t("shortcuts.toggle-terminal"),
@@ -156,6 +172,21 @@ export function ThreadView({
             onToggleTerminal={() => setTerminalOpen((open) => !open)}
             onOpenBranchDiff={openBranchDiff}
           >
+            {canWrite && (settled || !settleBusy) && (
+              <Button
+                variant="ghost"
+                icon
+                aria-label={settled ? t("sidebar.unsettle") : t("sidebar.settle")}
+                title={settled ? t("sidebar.unsettle") : t("sidebar.settle")}
+                onClick={toggleSettled}
+              >
+                {settled ? (
+                  <ArchiveRestore size={15} strokeWidth={1.75} aria-hidden />
+                ) : (
+                  <Archive size={15} strokeWidth={1.75} aria-hidden />
+                )}
+              </Button>
+            )}
             {canWrite && (
               <DeleteThread
                 threadId={threadId}

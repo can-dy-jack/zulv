@@ -426,4 +426,76 @@ describe("decide", () => {
       { status: "running" },
     ]);
   });
+
+  describe("settling", () => {
+    const later = "2026-01-02T00:00:00.000Z";
+    const settled = (): ThreadProjection => {
+      const base = state([run({ status: "completed", completedAt: now })]);
+      return { ...base, thread: { ...base.thread, settledAt: now } };
+    };
+    const settle = (projection: ThreadProjection | null, extra: object = {}) =>
+      decide(
+        projection,
+        { type: "thread.settle", commandId: "c", threadId: "t", ...extra },
+        { now: later, project, worktreeRoot },
+      );
+
+    it("settles an idle thread with the full thread as payload", () => {
+      const decision = settle(state([run({ status: "completed", completedAt: now })]));
+      expect(decision).toMatchObject({ ok: true, effects: [] });
+      expect(decision.ok && decision.events).toMatchObject([
+        { type: "thread.settled", payload: { id: "t", settledAt: later } },
+      ]);
+    });
+
+    it("refuses to settle while a run is active or queued, and for unknown threads", () => {
+      const error = "Stop the run and clear the queue first.";
+      expect(settle(state([run()]))).toEqual({ ok: false, error });
+      expect(settle(state([run({ status: "queued", startedAt: null })]))).toEqual({
+        ok: false,
+        error,
+      });
+      expect(settle(null)).toEqual({ ok: false, error: "Unknown thread." });
+    });
+
+    it("is idempotent when the thread is already settled", () => {
+      expect(settle(settled())).toEqual({ ok: true, events: [], effects: [] });
+    });
+
+    it("re-checks the last activity when asked to (automatic settling)", () => {
+      const done = state([run({ status: "completed", completedAt: later })]);
+      expect(settle(done, { ifIdleBefore: later })).toEqual({
+        ok: false,
+        error: "The thread was active again.",
+      });
+      expect(settle(done, { ifIdleBefore: "2026-01-03T00:00:00.000Z" })).toMatchObject({
+        ok: true,
+        events: [{ type: "thread.settled" }],
+      });
+    });
+
+    it("unsettles, recording the time as activity, and does nothing for a thread that is not settled", () => {
+      const unsettle = (projection: ThreadProjection) =>
+        decide(
+          projection,
+          { type: "thread.unsettle", commandId: "c", threadId: "t" },
+          { now: later, project, worktreeRoot },
+        );
+      const decision = unsettle(settled());
+      const payload = decision.ok ? decision.events[0]?.payload : undefined;
+      expect(decision.ok && decision.events[0]).toMatchObject({ type: "thread.unsettled" });
+      expect(payload).toMatchObject({ unsettledAt: later });
+      expect(payload).not.toHaveProperty("settledAt");
+      expect(unsettle(state())).toEqual({ ok: true, events: [], effects: [] });
+    });
+
+    it("brings a settled thread back before it starts or queues a new message", () => {
+      const decision = decide(settled(), message, { now: later, project, worktreeRoot });
+      expect(decision.ok && decision.events.map((e) => e.type)).toEqual([
+        "thread.unsettled",
+        "run.created",
+        "turn-item.updated",
+      ]);
+    });
+  });
 });

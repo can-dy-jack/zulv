@@ -104,6 +104,8 @@ describe("scoped sessions", () => {
       ["createPairing", { label: "x", scopes: ["read"] }],
       ["listAuthSessions", undefined],
       ["getDiagnostics", undefined],
+      ["getServerSettings", undefined],
+      ["updateServerSettings", { autoSettleDays: 1 }],
       ["probeAgent", { agentId: "acp" }],
       ["saveAgent", { name: "x", kind: "acp", command: "x" }],
       ["removeAgent", { agentId: "x" }],

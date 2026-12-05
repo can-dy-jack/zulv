@@ -53,6 +53,8 @@ export const zhCN = {
     language: "语言",
   },
   commands: {
+    settleThread: "收纳当前对话",
+    unsettleThread: "取消收纳当前对话",
     newWorktreeThreadIn: "新 worktree 对话({{project}})",
     stopRun: "停止当前运行",
     addProject: "添加项目…",
@@ -123,6 +125,9 @@ export const zhCN = {
     noProjects: "先添加一个本地目录作为项目",
     settings: "设置",
     commandPalette: "命令面板",
+    settled: "已收纳",
+    settle: "收纳",
+    unsettle: "取消收纳",
   },
   newThreadDialog: {
     title: "新建对话",
@@ -235,6 +240,7 @@ export const zhCN = {
       devices: "设备与配对",
       agents: "Agent",
       projects: "项目",
+      threads: "对话",
       worktrees: "Worktree",
     },
   },
@@ -346,6 +352,14 @@ export const zhCN = {
       "留空则自动查找(favicon、index.html 里声明的图标,或项目里的 .zulv/project.json 的 icon 字段)。可填绝对路径或相对项目目录的路径,支持 svg、png、ico、jpg、webp,不超过 256 KB。",
     iconPlaceholder: "如 assets/logo.svg 或 ~/icons/app.png",
     noProjects: "还没有项目",
+  },
+  threadSettings: {
+    autoSettle: "自动收纳",
+    autoSettleHint:
+      "超过这段时间没有活动的对话会自动收进侧栏的“已收纳”区;有运行中、排队中的消息或开着终端的对话不会被收纳。收到新消息会自动取消收纳。",
+    off: "关闭",
+    days_one: "{{count}} 天",
+    days_other: "{{count}} 天",
   },
   worktrees: {
     projects: "按项目的设置",

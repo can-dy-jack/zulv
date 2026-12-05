@@ -38,6 +38,8 @@ const compareItems = (a: TurnItem, b: TurnItem) =>
 export function applyEvent(projection: ThreadProjection, event: DomainEvent): ThreadProjection {
   switch (event.type) {
     case "thread.created":
+    case "thread.settled":
+    case "thread.unsettled":
       return { ...projection, thread: event.payload };
     case "thread.deleted":
       // 线程没了:投影保持原样,由 store 标记 deleted
@@ -72,7 +74,7 @@ const latest = (existing: Run | null, run: Run): Run | null => {
   return existing === null || run.ordinal >= existing.ordinal ? run : existing;
 };
 
-/** 侧栏用的线程列表:只关心线程创建和 run 的状态变化。 */
+/** 侧栏用的线程列表:只关心线程创建、收纳和 run 的状态变化。 */
 export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): ShellSnapshot {
   switch (event.type) {
     case "thread.created":
@@ -95,6 +97,19 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
       return {
         ...shell,
         threads: upsert<ShellThread>(shell.threads, { ...existing, latestRun }, (t) => t.thread.id),
+      };
+    }
+    case "thread.settled":
+    case "thread.unsettled": {
+      const existing = shell.threads.find((t) => t.thread.id === event.threadId);
+      if (existing === undefined) return shell;
+      return {
+        ...shell,
+        threads: upsert<ShellThread>(
+          shell.threads,
+          { ...existing, thread: event.payload },
+          (t) => t.thread.id,
+        ),
       };
     }
     case "thread.deleted":

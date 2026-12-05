@@ -1,4 +1,14 @@
-import { Bot, Folder, FolderGit2, Keyboard, Languages, Palette, Smartphone, X } from "lucide-react";
+import {
+  Bot,
+  Folder,
+  FolderGit2,
+  Keyboard,
+  Languages,
+  MessagesSquare,
+  Palette,
+  Smartphone,
+  X,
+} from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useScopes } from "../hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -10,6 +20,7 @@ import { DevicesPage } from "./DevicesPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
 import { ShortcutsPage } from "./ShortcutsPage.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
+import { ThreadsPage } from "./ThreadsPage.tsx";
 import { WorktreesPage } from "./WorktreesPage.tsx";
 import type { SettingsPageId as PageId } from "./openSettings.ts";
 import styles from "./SettingsDialog.module.css";
@@ -65,6 +76,12 @@ const GROUPS: ReadonlyArray<{
         icon: <Folder size={15} strokeWidth={1.75} aria-hidden />,
         adminOnly: true,
         render: () => <ProjectsPage />,
+      },
+      {
+        id: "threads",
+        icon: <MessagesSquare size={15} strokeWidth={1.75} aria-hidden />,
+        adminOnly: true,
+        render: () => <ThreadsPage />,
       },
       {
         id: "worktrees",

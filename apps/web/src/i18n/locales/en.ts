@@ -50,6 +50,8 @@ export const en = {
     language: "Language",
   },
   commands: {
+    settleThread: "Settle this conversation",
+    unsettleThread: "Unsettle this conversation",
     newWorktreeThreadIn: "New worktree conversation ({{project}})",
     stopRun: "Stop the current run",
     addProject: "Add project…",
@@ -122,6 +124,9 @@ export const en = {
     noProjects: "Add a local directory as a project to get started",
     settings: "Settings",
     commandPalette: "Command palette",
+    settled: "Settled",
+    settle: "Settle",
+    unsettle: "Unsettle",
   },
   newThreadDialog: {
     title: "New conversation",
@@ -235,6 +240,7 @@ export const en = {
       devices: "Devices & pairing",
       agents: "Agents",
       projects: "Projects",
+      threads: "Conversations",
       worktrees: "Worktrees",
     },
   },
@@ -349,6 +355,14 @@ export const en = {
       "Leave empty to detect it (a favicon, an icon declared in index.html, or the icon field of .zulv/project.json in the project). Use an absolute path or one relative to the project; svg, png, ico, jpg or webp, up to 256 KB.",
     iconPlaceholder: "e.g. assets/logo.svg or ~/icons/app.png",
     noProjects: "No projects yet",
+  },
+  threadSettings: {
+    autoSettle: "Auto-settle",
+    autoSettleHint:
+      "Conversations with no activity for this long move to the sidebar’s Settled section. Ones with a running or queued message, or an open terminal, are left alone. A new message brings a settled conversation back.",
+    off: "Off",
+    days_one: "{{count}} day",
+    days_other: "{{count}} days",
   },
   worktrees: {
     projects: "Per-project settings",

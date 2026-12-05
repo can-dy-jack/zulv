@@ -40,6 +40,10 @@ export const Thread = Schema.Struct({
   worktree: Schema.optionalKey(ThreadWorktree),
   /** 线程用的 agent(创建时定下,之后不变)。旧线程没有,运行时当作服务端默认 agent。 */
   agentId: Schema.optionalKey(Id),
+  /** 收纳(settled)的时刻;没有就是没收纳。收纳只改侧栏里的位置,新消息会自动取消。 */
+  settledAt: Schema.optionalKey(Iso),
+  /** 最近一次被取消收纳的时刻:算作一次活动,让线程重新计时,而不是从此免于自动收纳。 */
+  unsettledAt: Schema.optionalKey(Iso),
 });
 export type Thread = typeof Thread.Type;
 
@@ -176,6 +180,8 @@ const eventOf = <const T extends string, P extends Schema.Constraint>(type: T, p
 export const DomainEvent = Schema.Union([
   eventOf("thread.created", Thread),
   eventOf("thread.deleted", Schema.Struct({ id: Id })),
+  eventOf("thread.settled", Thread),
+  eventOf("thread.unsettled", Thread),
   eventOf("run.created", Run),
   eventOf("run.updated", Run),
   eventOf("turn-item.updated", TurnItem),
@@ -262,6 +268,14 @@ export const Command = Schema.Union([
     /** 同时丢弃线程的 worktree 目录和分支(未合并的改动会丢失);false 则只删线程,worktree 保留。 */
     discardWorktree: Schema.Boolean,
   }),
+  /** 收纳线程:有运行中或排队中的 run 时被拒绝。`ifIdleBefore` 给定时(自动收纳)会再核对一次最近活动。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.settle"),
+    commandId: Id,
+    threadId: Id,
+    ifIdleBefore: Schema.optionalKey(Iso),
+  }),
+  Schema.Struct({ type: Schema.Literal("thread.unsettle"), commandId: Id, threadId: Id }),
   Schema.Struct({
     type: Schema.Literal("run.interrupt"),
     commandId: Id,
@@ -305,3 +319,18 @@ export const MAX_QUEUED_RUNS = 20;
 /** 侧栏显示的"最近一次 run":排队中和排队时被取消的不算。 */
 export const isShellVisibleRun = (run: Run): boolean =>
   run.status !== "queued" && run.status !== "cancelled";
+
+/**
+ * 线程最近一次活动的时刻:创建、取消收纳、最近一个 run 的开始/结束里最晚的一个。
+ * 只用线程和它最近的 run 算(侧栏排序、自动收纳的"不活跃"判断共用),新消息在 run 开始前不会推进它。
+ */
+export const threadActivityAt = (
+  thread: Pick<Thread, "createdAt" | "unsettledAt">,
+  latestRun: Pick<Run, "startedAt" | "completedAt"> | null,
+): string =>
+  [
+    thread.createdAt,
+    thread.unsettledAt,
+    latestRun?.startedAt,
+    latestRun?.completedAt,
+  ].reduce<string>((latest, value) => (value != null && value > latest ? value : latest), "");

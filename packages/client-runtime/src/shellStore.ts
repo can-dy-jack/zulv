@@ -34,6 +34,9 @@ export interface ShellStore {
     defaultThreadMode?: "local" | "worktree";
     iconPath?: string;
   }): Promise<Project>;
+  /** 收纳/取消收纳线程(幂等)。 */
+  settleThread(threadId: string): Promise<void>;
+  unsettleThread(threadId: string): Promise<void>;
   /** 确保"无项目"(scratch 项目)存在,并把它放进项目列表。 */
   openScratchProject(): Promise<Project>;
   /** 开始订阅;返回停止函数。 */
@@ -72,8 +75,14 @@ export function createShellStore(connection: Connection): ShellStore {
     return project;
   };
 
+  const dispatch = async (type: "thread.settle" | "thread.unsettle", threadId: string) => {
+    await connection.request("dispatchCommand", { type, commandId: crypto.randomUUID(), threadId });
+  };
+
   return {
     store,
+    settleThread: (threadId) => dispatch("thread.settle", threadId),
+    unsettleThread: (threadId) => dispatch("thread.unsettle", threadId),
     addProject: async (path) => remember(await connection.request("addProject", { path })),
     updateProject: async (params) => remember(await connection.request("updateProject", params)),
     openScratchProject: async () => remember(await connection.request("openScratchProject")),

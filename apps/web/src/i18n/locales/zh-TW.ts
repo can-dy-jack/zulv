@@ -50,6 +50,8 @@ export const zhTW = {
     language: "語言",
   },
   commands: {
+    settleThread: "收納目前對話",
+    unsettleThread: "取消收納目前對話",
     newWorktreeThreadIn: "新 worktree 對話({{project}})",
     stopRun: "停止目前的執行",
     addProject: "新增專案…",
@@ -120,6 +122,9 @@ export const zhTW = {
     noProjects: "請先新增一個本機目錄作為專案",
     settings: "設定",
     commandPalette: "命令面板",
+    settled: "已收納",
+    settle: "收納",
+    unsettle: "取消收納",
   },
   newThreadDialog: {
     title: "建立對話",
@@ -232,6 +237,7 @@ export const zhTW = {
       devices: "裝置與配對",
       agents: "Agent",
       projects: "專案",
+      threads: "對話",
       worktrees: "Worktree",
     },
   },
@@ -343,6 +349,14 @@ export const zhTW = {
       "留空則自動尋找(favicon、index.html 裡宣告的圖示,或專案裡 .zulv/project.json 的 icon 欄位)。可填絕對路徑或相對專案目錄的路徑,支援 svg、png、ico、jpg、webp,不超過 256 KB。",
     iconPlaceholder: "如 assets/logo.svg 或 ~/icons/app.png",
     noProjects: "還沒有專案",
+  },
+  threadSettings: {
+    autoSettle: "自動收納",
+    autoSettleHint:
+      "超過這段時間沒有活動的對話會自動收進側欄的「已收納」區;有執行中、排隊中的訊息或開著終端機的對話不會被收納。收到新訊息會自動取消收納。",
+    off: "關閉",
+    days_one: "{{count}} 天",
+    days_other: "{{count}} 天",
   },
   worktrees: {
     projects: "按專案的設定",

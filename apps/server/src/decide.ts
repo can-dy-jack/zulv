@@ -3,6 +3,8 @@ import {
   MAX_QUEUED_RUNS,
   isActiveRunStatus,
   isScratchProject,
+  isShellVisibleRun,
+  threadActivityAt,
   type Command,
   type DomainEvent,
   type EffectRequest,
@@ -93,6 +95,29 @@ export function promoteNextQueued(
   };
 }
 
+/** 侧栏的"最近一次 run":排队中和排队时被取消的不算(与 loadShell 一致)。 */
+export const latestVisibleRun = (runs: ReadonlyArray<Run>): Run | null =>
+  runs
+    .filter(isShellVisibleRun)
+    .reduce<Run | null>(
+      (latest, run) => (latest === null || run.ordinal > latest.ordinal ? run : latest),
+      null,
+    );
+
+/** 线程在收纳状态时,产生"取消收纳"事件(记下时刻,算作一次活动);否则没有事件。 */
+function unsettleEvents(state: ThreadProjection, now: string): DomainEvent[] {
+  if (state.thread.settledAt === undefined) return [];
+  const { settledAt: _settledAt, ...thread } = state.thread;
+  return [
+    {
+      type: "thread.unsettled",
+      threadId: thread.id,
+      occurredAt: now,
+      payload: { ...thread, unsettledAt: now },
+    },
+  ];
+}
+
 function runUpdated(run: Run, now: string): DomainEvent {
   return { type: "run.updated", threadId: run.threadId, occurredAt: now, payload: run };
 }
@@ -146,6 +171,8 @@ export function decide(
         state.turnItems.some((item) => item.id === command.itemId)
       )
         return reject("Run or item id already exists.");
+      // 收纳的线程来了新消息:先取回,再照常排队或开始
+      const unsettle = unsettleEvents(state, ctx.now);
       // 线程里已有活跃或排队的 run:这条消息排队,轮到它时才生成用户消息条目
       const busy = state.runs.some(
         (run) => isActiveRunStatus(run.status) || run.status === "queued",
@@ -168,6 +195,7 @@ export function decide(
         return {
           ok: true,
           events: [
+            ...unsettle,
             {
               type: "run.created",
               threadId: queued.threadId,
@@ -203,11 +231,41 @@ export function decide(
       return {
         ok: true,
         events: [
+          ...unsettle,
           { type: "run.created", threadId: run.threadId, occurredAt: ctx.now, payload: run },
           { type: "turn-item.updated", threadId: run.threadId, occurredAt: ctx.now, payload: item },
         ],
         effects: [{ type: "provider-turn.start", runId: run.id }],
       };
+    }
+
+    case "thread.settle": {
+      if (state === null) return reject("Unknown thread.");
+      if (state.runs.some((run) => isActiveRunStatus(run.status) || run.status === "queued"))
+        return reject("Stop the run and clear the queue first.");
+      if (state.thread.settledAt !== undefined) return { ok: true, events: [], effects: [] };
+      if (
+        command.ifIdleBefore !== undefined &&
+        threadActivityAt(state.thread, latestVisibleRun(state.runs)) >= command.ifIdleBefore
+      )
+        return reject("The thread was active again.");
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.settled",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...state.thread, settledAt: ctx.now },
+          },
+        ],
+      };
+    }
+
+    case "thread.unsettle": {
+      if (state === null) return reject("Unknown thread.");
+      return { ok: true, effects: [], events: unsettleEvents(state, ctx.now) };
     }
 
     case "thread.delete": {

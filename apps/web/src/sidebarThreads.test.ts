@@ -1,6 +1,12 @@
 import { SCRATCH_PROJECT_ID, type Project, type ShellThread } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { filterSidebarThreads, projectLabel, resolveScope } from "./sidebarThreads.ts";
+import {
+  canSettle,
+  filterSidebarThreads,
+  partitionSidebarThreads,
+  projectLabel,
+  resolveScope,
+} from "./sidebarThreads.ts";
 
 const now = "2026-01-01T00:00:00.000Z";
 const app: Project = { id: "app", name: "app", rootPath: "/app", isGit: true };
@@ -79,5 +85,72 @@ describe("projectLabel", () => {
   it("names the scratch project in the interface language", () => {
     expect(projectLabel(scratch, "No project (en)")).toBe("No project (en)");
     expect(projectLabel(app, "x")).toBe("app");
+  });
+});
+
+describe("partitionSidebarThreads", () => {
+  const at = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
+  const entry = (
+    id: string,
+    options: { created?: string; settledAt?: string; completedAt?: string } = {},
+  ): ShellThread => ({
+    thread: {
+      ...thread(id, "app", id).thread,
+      createdAt: options.created ?? at(1),
+      ...(options.settledAt === undefined ? {} : { settledAt: options.settledAt }),
+    },
+    latestRun:
+      options.completedAt === undefined
+        ? null
+        : {
+            id: `r-${id}`,
+            threadId: id,
+            ordinal: 1,
+            status: "completed",
+            userItemId: "i",
+            stopRequested: false,
+            startedAt: options.completedAt,
+            completedAt: options.completedAt,
+            error: null,
+          },
+  });
+
+  it("puts settled threads apart, each group newest first", () => {
+    const { active, settled } = partitionSidebarThreads([
+      entry("a", { created: at(1) }),
+      entry("b", { created: at(2) }),
+      entry("c", { created: at(1), completedAt: at(5) }),
+      entry("s1", { settledAt: at(3) }),
+      entry("s2", { settledAt: at(4) }),
+    ]);
+    expect(ids(active)).toEqual(["c", "b", "a"]);
+    expect(ids(settled)).toEqual(["s2", "s1"]);
+  });
+
+  it("breaks ties by id so the order is stable", () => {
+    const { active } = partitionSidebarThreads([entry("b"), entry("a")]);
+    expect(ids(active)).toEqual(["a", "b"]);
+  });
+});
+
+describe("canSettle", () => {
+  it("is false only while a run is active", () => {
+    const withStatus = (status: "running" | "completed"): ShellThread => ({
+      ...thread("1", "app", "x"),
+      latestRun: {
+        id: "r",
+        threadId: "1",
+        ordinal: 1,
+        status,
+        userItemId: "i",
+        stopRequested: false,
+        startedAt: now,
+        completedAt: null,
+        error: null,
+      },
+    });
+    expect(canSettle(thread("1", "app", "x"))).toBe(true);
+    expect(canSettle(withStatus("completed"))).toBe(true);
+    expect(canSettle(withStatus("running"))).toBe(false);
   });
 });

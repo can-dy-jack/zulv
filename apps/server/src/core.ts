@@ -1,5 +1,6 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { startAutoSettle } from "./autoSettle.ts";
 import { createBus } from "./bus.ts";
 import { createCheckpointService } from "./checkpoint.ts";
 import { openDatabase, type Db } from "./db.ts";
@@ -32,6 +33,8 @@ export interface CoreOptions {
   readonly terminals?: TerminalsOptions;
   /** 事件表保留的序号窗口;更早的事件被裁剪(投影才是事实来源)。 */
   readonly keepEvents?: number;
+  /** 自动收纳的扫描间隔;默认 10 分钟。 */
+  readonly autoSettleIntervalMs?: number;
 }
 
 const RESTART_REF = ref("run.restarted");
@@ -87,6 +90,12 @@ export function startCore(options: CoreOptions) {
     ...(options.retryBaseMs === undefined ? {} : { retryBaseMs: options.retryBaseMs }),
   });
   worker.wake();
+  const stopAutoSettle = startAutoSettle(
+    db,
+    sink,
+    (threadId) => terminals.get(threadId)?.exited === null,
+    options.autoSettleIntervalMs,
+  );
 
   /** 开一个临时会话再关掉,确认 agent 能真的起来(spawn、握手)。会 spawn 进程,只在用户明确点"测试"时用。 */
   async function probeAgent(
@@ -135,6 +144,7 @@ export function startCore(options: CoreOptions) {
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
+      stopAutoSettle();
       terminals.closeAll();
       await sessions.closeAll();
       await worker.stop();
