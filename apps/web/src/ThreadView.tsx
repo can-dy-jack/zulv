@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { DiffPanel } from "./DiffPanel.tsx";
-import { newId, useCapabilities, useConnectionStatus, useStore } from "./hooks.ts";
+import { newId, useServerInfo, useConnectionStatus, useStore } from "./hooks.ts";
 import { connection } from "./runtime.ts";
 import { Timeline } from "./Timeline.tsx";
 
@@ -13,7 +13,7 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
   useEffect(() => thread.start(), [thread]);
   const state = useStore(thread.store);
   const connectionStatus = useConnectionStatus();
-  const capabilities = useCapabilities();
+  const capabilities = useServerInfo()?.capabilities;
   const [diffRunId, setDiffRunId] = useState<string | null>(null);
   const loadDiff = useCallback((runId: string) => thread.getTurnDiff(runId), [thread]);
   const openDiff = useCallback((runId: string) => setDiffRunId(runId), []);

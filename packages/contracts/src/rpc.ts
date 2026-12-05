@@ -42,6 +42,8 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("unsubscribe"),
     params: Schema.Struct({ sub: Schema.Number }),
   }),
+  Schema.Struct({ id: Id, method: Schema.Literal("getDiagnostics") }),
+  Schema.Struct({ id: Id, method: Schema.Literal("probeProvider") }),
   Schema.Struct({
     id: Id,
     method: Schema.Literal("getTurnDiff"),
@@ -64,8 +66,41 @@ export type RpcErrorCode = typeof RpcErrorCode.Type;
 export const ProviderCapabilities = Schema.Struct({ approvals: Schema.Boolean });
 export type ProviderCapabilities = typeof ProviderCapabilities.Type;
 
-export const ServerInfo = Schema.Struct({ capabilities: ProviderCapabilities });
+/** dev 比 prod 多一些诊断信息和入口(连接、provider 健康检查等)。 */
+export const ServerMode = Schema.Literals(["dev", "prod"]);
+export type ServerMode = typeof ServerMode.Type;
+
+export const ServerInfo = Schema.Struct({
+  capabilities: ProviderCapabilities,
+  mode: ServerMode,
+});
 export type ServerInfo = typeof ServerInfo.Type;
+
+export const Diagnostics = Schema.Struct({
+  pid: Schema.Number,
+  startedAt: Schema.String,
+  node: Schema.String,
+  provider: Schema.Struct({ id: Schema.String, description: Schema.String }),
+  capabilities: ProviderCapabilities,
+  /** 当前连着的 WebSocket 客户端数。 */
+  clients: Schema.Number,
+  /** 活着的 provider 会话(子进程)数。 */
+  sessions: Schema.Number,
+  activeRuns: Schema.Number,
+  outbox: Schema.Struct({
+    pending: Schema.Number,
+    running: Schema.Number,
+    failed: Schema.Number,
+  }),
+});
+export type Diagnostics = typeof Diagnostics.Type;
+
+export const ProbeResult = Schema.Struct({
+  ok: Schema.Boolean,
+  ms: Schema.Number,
+  error: Schema.NullOr(Schema.String),
+});
+export type ProbeResult = typeof ProbeResult.Type;
 
 export const TurnDiff = Schema.Struct({ patch: Schema.String, truncated: Schema.Boolean });
 export type TurnDiff = typeof TurnDiff.Type;
@@ -80,6 +115,8 @@ export interface RpcResults {
   readonly subscribeThread: Record<string, never>;
   readonly unsubscribe: Record<string, never>;
   readonly getTurnDiff: TurnDiff;
+  readonly getDiagnostics: Diagnostics;
+  readonly probeProvider: ProbeResult;
 }
 
 export const ServerFrame = Schema.Union([

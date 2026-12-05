@@ -9,6 +9,7 @@ import {
   fakeAgentAdapter,
   id,
   messageCommand,
+  runStatus,
   tempDir,
   waitForProjection,
 } from "./helpers.ts";
@@ -19,15 +20,24 @@ let server: WsServer;
 let token: string;
 const clients: TestClient[] = [];
 
-async function setup(options: { maxBufferedBytes?: number; helloTimeoutMs?: number } = {}) {
-  core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
+async function setup(
+  options: {
+    maxBufferedBytes?: number;
+    helloTimeoutMs?: number;
+    mode?: "dev" | "prod";
+    adapter?: ReturnType<typeof fakeAgentAdapter>;
+  } = {},
+) {
+  const { adapter, ...serverOptions } = options;
+  core = startCore({ dbPath: ":memory:", adapter: adapter ?? fakeAgentAdapter() });
   token = loadOrCreateToken(core.db);
   server = await startWsServer({
     core,
     token,
     port: 0,
     allowedOrigins: allowedOriginsFor([5173]),
-    ...options,
+    provider: { id: "acp", description: "acp (test)" },
+    ...serverOptions,
   });
 }
 
@@ -62,7 +72,10 @@ describe("ws auth", () => {
     await setup();
     const client = await TestClient.open(server.port);
     clients.push(client);
-    expect(await client.request("hello", { token })).toEqual({ capabilities: { approvals: true } });
+    expect(await client.request("hello", { token })).toEqual({
+      capabilities: { approvals: true },
+      mode: "prod",
+    });
   });
 
   it("rejects a wrong token", async () => {
@@ -92,6 +105,60 @@ describe("ws auth", () => {
     const core = startCore({ dbPath: ":memory:", adapter: fakeAgentAdapter() });
     expect(loadOrCreateToken(core.db)).toBe(loadOrCreateToken(core.db));
     void core.close();
+  });
+});
+
+describe("ws diagnostics (dev only)", () => {
+  it("tells the client the mode in the hello result", async () => {
+    await setup({ mode: "dev" });
+    const client = await TestClient.open(server.port);
+    clients.push(client);
+    expect(await client.request("hello", { token })).toMatchObject({ mode: "dev" });
+  });
+
+  it("is not available in prod", async () => {
+    await setup();
+    const client = await connect();
+    await expect(client.request("getDiagnostics")).rejects.toMatchObject({ code: "not_found" });
+    await expect(client.request("probeProvider")).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("reports process, provider, session and queue state", async () => {
+    await setup({ mode: "dev" });
+    const client = await connect();
+    const { threadId } = createThread(core);
+    expect(await client.request("getDiagnostics")).toMatchObject({
+      pid: process.pid,
+      provider: { id: "acp", description: "acp (test)" },
+      capabilities: { approvals: true },
+      clients: 1,
+      sessions: 0,
+      activeRuns: 0,
+      outbox: { pending: 0, running: 0, failed: 0 },
+    });
+
+    const command = messageCommand(threadId, "please write");
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, (p) => runStatus(p, command.runId) === "waiting");
+    expect(await client.request("getDiagnostics")).toMatchObject({ sessions: 1, activeRuns: 1 });
+  });
+
+  it("probes the provider: healthy", async () => {
+    await setup({ mode: "dev" });
+    const client = await connect();
+    const result = await client.request("probeProvider");
+    expect(result).toMatchObject({ ok: true, error: null });
+    expect(result.ms).toBeGreaterThanOrEqual(0);
+    expect(core.sessions.count()).toBe(0);
+  });
+
+  it("probes the provider: broken", async () => {
+    await setup({ mode: "dev", adapter: fakeAgentAdapter("/definitely/not/an/agent", []) });
+    const client = await connect();
+    expect(await client.request("probeProvider")).toMatchObject({
+      ok: false,
+      error: expect.any(String),
+    });
   });
 });
 

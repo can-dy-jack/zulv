@@ -34,6 +34,8 @@ const server = await startWsServer({
   token,
   host: HOST,
   port: PORT,
+  mode: devMode ? "dev" : "prod",
+  provider: { id: provider.id, description: provider.description },
   allowedOrigins: allowedOriginsFor(devMode ? [PORT, DEV_WEB_PORT] : [PORT]),
   ...(devMode ? { devWebUrl: DEV_WEB_URL } : {}),
 }).catch(async (error: unknown) => {

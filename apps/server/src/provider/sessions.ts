@@ -41,6 +41,8 @@ export function createSessions({
   return {
     get: (threadId: string): ProviderSession | undefined => sessions.get(threadId),
 
+    count: (): number => sessions.size,
+
     /** `created` 表示这是一个新会话:agent 不记得此前的对话。 */
     async ensure(threadId: string, cwd: string) {
       const existing = sessions.get(threadId);

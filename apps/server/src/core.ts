@@ -1,3 +1,4 @@
+import { tmpdir } from "node:os";
 import { createBus } from "./bus.ts";
 import { createCheckpointService } from "./checkpoint.ts";
 import { openDatabase } from "./db.ts";
@@ -67,12 +68,39 @@ export function startCore(options: CoreOptions) {
   });
   worker.wake();
 
+  /** 开一个临时会话再关掉,确认 provider 能真的起来(spawn、握手)。只在 dev 的诊断里用。 */
+  async function probeProvider(
+    timeoutMs = 15_000,
+  ): Promise<{ ok: boolean; ms: number; error: string | null }> {
+    const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const session = await Promise.race([
+        options.adapter.openSession({ threadId: "probe", cwd: tmpdir() }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error(`timed out after ${timeoutMs}ms`)), timeoutMs);
+        }),
+      ]);
+      await session.close();
+      return { ok: true, ms: Date.now() - started, error: null };
+    } catch (error) {
+      return {
+        ok: false,
+        ms: Date.now() - started,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   let closed = false;
   return {
     db,
     bus,
     sink,
     capabilities: options.adapter.capabilities,
+    probeProvider,
     ingestor,
     sessions,
     worker,

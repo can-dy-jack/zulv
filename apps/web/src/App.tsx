@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { DevPanel } from "./DevPanel.tsx";
 import { newId, useAuthError, useConnectionStatus, useStore } from "./hooks.ts";
 import { connection, shell } from "./runtime.ts";
 import { Sidebar } from "./Sidebar.tsx";
@@ -48,6 +49,7 @@ export function App() {
           <ThreadView key={selectedThreadId} threadId={selectedThreadId} />
         )}
       </div>
+      <DevPanel />
     </div>
   );
 }

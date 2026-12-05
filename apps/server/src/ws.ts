@@ -1,5 +1,7 @@
 import {
   ClientFrameFromJson,
+  type Diagnostics,
+  type ServerMode,
   ServerFrameFromJson,
   type ClientFrame,
   type RpcResults,
@@ -14,6 +16,7 @@ import { tokensEqual } from "./auth.ts";
 import type { Core } from "./core.ts";
 import { RpcError } from "./errors.ts";
 import { isAllowedOrigin } from "./origin.ts";
+import { listActiveRuns } from "./projection.ts";
 import { listProjects, addProject } from "./projects.ts";
 import { CommandRejected } from "./sink.ts";
 import { createSubscriptions } from "./subscriptions.ts";
@@ -34,6 +37,9 @@ export interface WsServerOptions {
   readonly port: number;
   /** 开发时访问根路径跳转到 web UI。 */
   readonly devWebUrl?: string;
+  /** dev 才开放诊断接口,并告知客户端显示诊断面板。默认 prod。 */
+  readonly mode?: ServerMode;
+  readonly provider?: { readonly id: string; readonly description: string };
   readonly helloTimeoutMs?: number;
   readonly maxBufferedBytes?: number;
 }
@@ -49,6 +55,33 @@ export async function startWsServer(options: WsServerOptions) {
   const { core, token, allowedOrigins } = options;
   const maxBuffered = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
   const subscriptions = createSubscriptions(core.db, core.bus);
+  const mode: ServerMode = options.mode ?? "prod";
+  const startedAt = new Date().toISOString();
+
+  const diagnostics = (): Diagnostics => {
+    const counts = Object.fromEntries(
+      (
+        core.db
+          .prepare("SELECT status, COUNT(*) AS n FROM effect_outbox GROUP BY status")
+          .all() as { status: string; n: number }[]
+      ).map((row) => [row.status, row.n]),
+    );
+    return {
+      pid: process.pid,
+      startedAt,
+      node: process.version,
+      provider: options.provider ?? { id: "unknown", description: "unknown" },
+      capabilities: core.capabilities,
+      clients: wss.clients.size,
+      sessions: core.sessions.count(),
+      activeRuns: listActiveRuns(core.db).length,
+      outbox: {
+        pending: counts["pending"] ?? 0,
+        running: counts["running"] ?? 0,
+        failed: counts["failed"] ?? 0,
+      },
+    };
+  };
 
   const http: Server = createServer((request, response) => {
     if (options.devWebUrl !== undefined && request.method === "GET" && request.url === "/") {
@@ -101,7 +134,7 @@ export async function startWsServer(options: WsServerOptions) {
     async function handle(frame: ClientFrame): Promise<void> {
       switch (frame.method) {
         case "hello":
-          return reply<"hello">(frame.id, { capabilities: core.capabilities });
+          return reply<"hello">(frame.id, { capabilities: core.capabilities, mode });
         case "listProjects":
           return reply<"listProjects">(frame.id, listProjects(core.db));
         case "addProject": {
@@ -135,6 +168,14 @@ export async function startWsServer(options: WsServerOptions) {
           subs.get(frame.params.sub)?.();
           subs.delete(frame.params.sub);
           return reply<"unsubscribe">(frame.id, {});
+        case "getDiagnostics":
+          if (mode !== "dev")
+            throw new RpcError("not_found", "Diagnostics are only available in dev mode.");
+          return reply<"getDiagnostics">(frame.id, diagnostics());
+        case "probeProvider":
+          if (mode !== "dev")
+            throw new RpcError("not_found", "Diagnostics are only available in dev mode.");
+          return reply<"probeProvider">(frame.id, await core.probeProvider());
         case "getTurnDiff": {
           try {
             return reply<"getTurnDiff">(frame.id, await core.checkpoints.getTurnDiff(frame.params));

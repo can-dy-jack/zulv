@@ -238,3 +238,12 @@ pi 不说 ACP,它的协议是 `pi --mode rpc`(stdin/stdout 上的 JSONL,命令�
 - **祖先检测**(`packages/shared/src/node/orphan.ts`):启动时记下全部祖先进程,任何一个没了就连同子进程一起退出。只看直接父进程不够,`vp` 被杀后中间的 sh 还活着。服务端在 `--dev` 下自己也做同样的检测。
 - **按树结束**:node 一律用 `process.execPath`(绕开 sh 包装),结束子进程时连同它的全部后代,并等它们都退出后才拉起下一个,否则新进程会撞上还没释放的端口。
 - 服务端的优雅退出有 8 秒兜底,卡住也会退出;端口被占时给出带 `lsof` 提示的错误,而不是堆栈。
+
+### dev / prod 两种模式
+
+server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的结果带 `mode`,界面据此决定要不要显示 dev 面板。dev 额外开放两个 RPC(prod 返回 `not_found`):
+
+- `getDiagnostics`:进程 pid / 启动时间、provider 及其能力、WebSocket 客户端数、活着的会话数、运行中的 run 数、outbox 的 pending / running / failed。
+- `probeProvider`:开一个临时会话再关掉,确认 provider 真的能起来(spawn + 握手),返回耗时或错误。
+
+界面底部的 `DevPanel`(`apps/web/src/DevPanel.tsx`)每 3 秒拉一次诊断,显示 WebSocket 状态、provider 健康检查结果和这些计数。

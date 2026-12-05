@@ -443,3 +443,50 @@ button.primary {
   color: #92400e;
   font-size: 12px;
 }
+
+/* dev panel */
+.dev-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 4px 12px;
+  border-top: 1px solid #ddd;
+  background: #111827;
+  color: #d1d5db;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+}
+
+.dev-panel button {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.dev-label {
+  padding: 0 6px;
+  border-radius: 3px;
+  background: #7c3aed;
+  color: white;
+  font-weight: 700;
+}
+
+.chip {
+  padding: 0 6px;
+  border-radius: 3px;
+  background: #374151;
+}
+
+.chip-ok {
+  background: #065f46;
+  color: #d1fae5;
+}
+
+.chip-bad {
+  background: #991b1b;
+  color: #fee2e2;
+}
+
+.dev-error {
+  color: #fca5a5;
+}
