@@ -12,14 +12,15 @@ export function App() {
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
   useEffect(() => shell.start(), []);
 
-  async function createThread(projectId: string) {
+  async function createThread(projectId: string, worktree: boolean) {
     const threadId = newId();
     await connection.request("dispatchCommand", {
       type: "thread.create",
       commandId: newId(),
       threadId,
       projectId,
-      title: "新线程",
+      title: worktree ? "新 worktree 线程" : "新线程",
+      ...(worktree ? { worktree: true } : {}),
     });
     setSelectedThreadId(threadId);
   }
@@ -38,7 +39,9 @@ export function App() {
           state={state}
           selectedThreadId={selectedThreadId}
           onSelect={setSelectedThreadId}
-          onCreateThread={(projectId) => void createThread(projectId).catch(console.error)}
+          onCreateThread={(projectId, worktree) =>
+            void createThread(projectId, worktree).catch(console.error)
+          }
           onAddProject={async (path) => void (await shell.addProject(path))}
         />
         {selectedThreadId === null ? (

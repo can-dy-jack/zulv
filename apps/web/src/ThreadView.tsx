@@ -43,7 +43,14 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
     <>
       <main className="thread">
         <header className="thread-header">
-          <span>{projection.thread.title}</span>
+          <span>
+            {projection.thread.title}
+            {projection.thread.worktree !== undefined && (
+              <span className="branch-tag" title={projection.thread.worktree.path}>
+                {projection.thread.worktree.branch}
+              </span>
+            )}
+          </span>
           <span className="statuses">
             <span className={`status status-${connectionStatus}`}>
               连接:

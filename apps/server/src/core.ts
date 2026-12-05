@@ -20,6 +20,8 @@ export interface CoreOptions {
   readonly interruptWatchdogMs?: number;
   readonly retryBaseMs?: number;
   readonly diffLimitBytes?: number;
+  /** 线程 worktree 的存放根目录。 */
+  readonly worktreeRoot?: string;
   /** 事件表保留的序号窗口;更早的事件被裁剪(投影才是事实来源)。 */
   readonly keepEvents?: number;
 }
@@ -30,7 +32,11 @@ export const RESTART_MESSAGE = "服务端重启,本次运行已中断,agent 的�
 export function startCore(options: CoreOptions) {
   const db = openDatabase(options.dbPath);
   const bus = createBus();
-  const sink = createSink(db, bus);
+  const sink = createSink(
+    db,
+    bus,
+    options.worktreeRoot === undefined ? {} : { worktreeRoot: options.worktreeRoot },
+  );
   const ingestor = createIngestor({
     db,
     sink,

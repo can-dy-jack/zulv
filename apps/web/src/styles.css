@@ -514,3 +514,19 @@ button.primary {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.project-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.branch-tag {
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: #e0e7ff;
+  color: #3730a3;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 400;
+}

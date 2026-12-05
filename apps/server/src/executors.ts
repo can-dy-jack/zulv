@@ -4,7 +4,9 @@ import type { OutboxRow } from "./outbox.ts";
 import type { Ingestor } from "./provider/ingestor.ts";
 import type { Sessions } from "./provider/sessions.ts";
 import { getRun, getRuntimeRequest, getThread, getTurnItem } from "./projection.ts";
+import { getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
+import { ensureWorktree } from "./worktree.ts";
 import type { Executors } from "./worker.ts";
 
 /** 检查点服务的接缝(M10 实现)。 */
@@ -40,6 +42,17 @@ export function createExecutors({
       if (thread === null || userItem === null) {
         ingestor.finishRun(run.threadId, runId, "failed", "线程或消息已不存在。");
         return;
+      }
+
+      if (thread.worktree !== undefined) {
+        const project = getProject(db, thread.projectId);
+        try {
+          if (project === null) throw new Error("项目已不存在。");
+          await ensureWorktree(project.rootPath, thread.worktree);
+        } catch (error) {
+          ingestor.finishRun(thread.id, runId, "failed", `创建 worktree 失败:${message(error)}`);
+          return;
+        }
       }
 
       let ensured;

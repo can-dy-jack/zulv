@@ -268,3 +268,13 @@ server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的�
   - pi:`--session-id <id>` 存在就接回、不存在就新建,所以 id 一直是同一个(`zulv-<threadId>`);`get_state` 的 `messageCount > 0` 才算接回。会话文件放在 `ZULV_HOME/pi-sessions`(`--session-dir`),不写进用户自己的 `~/.pi`。
 - **如实告知**:线程里会出现一条 `notice` 条目:"已恢复此前的 agent 会话。",或者"已开启新的 agent 会话,它不记得此前的对话。"。线程的第一条消息不提示。
 - 被重启打断的那一轮仍然标成"已中断",恢复的是对话上下文,不是那一轮。
+
+### 线程 worktree
+
+`thread.create` 带 `worktree: true`(项目必须是 Git 仓库,否则拒绝)时,线程在自己的 git worktree 里工作:`cwd` 指向它,多个线程对同一个仓库的改动互不干扰,项目目录保持原样。
+
+- **路径与分支只由 id 决定**:`<ZULV_HOME>/worktrees/<projectId 前 8 位>/<threadId>`,分支 `zulv/<threadId 前 8 位>`(`worktreeFor`,纯函数),所以 `decide` 仍然是纯的,重复创建是幂等的。
+- **惰性创建**:第一次运行时才 `git worktree add`(`provider-turn.start` 执行器里,`worktree.ts` 的 `ensureWorktree`)。已存在就跳过;分支已存在就复用;目录被手动删掉但 git 还登记着就先 `git worktree prune`。创建失败(例如仓库还没有提交)时这一轮标为失败,提示"创建 worktree 失败:…",不会在错误的目录里跑 agent。
+- 新分支从项目**当前的 HEAD** 切出。worktree 里只有已提交的文件:被 `.gitignore` 的东西(`node_modules`、`.env` 等)不会带过去。
+- 检查点、diff、会话恢复都照常工作(检查点的 ref 在共享的仓库里,不同 worktree 互不冲突)。
+- **目前没有清理**:worktree 和分支会一直留着,删除线程的能力还没有做。合并或丢弃分支由用户自己决定。

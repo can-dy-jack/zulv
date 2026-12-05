@@ -5,6 +5,8 @@ import {
   type EffectRequest,
   type Run,
 } from "@zulv/contracts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Bus } from "./bus.ts";
 import { decide } from "./decide.ts";
 import { nowIso, tx, type Db } from "./db.ts";
@@ -33,7 +35,8 @@ export interface RunWrite {
  * 事件、投影、回执、outbox 在同一个同步事务里提交;发布和唤醒 worker 发生在提交之后。
  * node:sqlite 是同步 API,Node 又是单线程,使"读状态 → 决策 → 写"中途不会被别的命令插入。
  */
-export function createSink(db: Db, bus: Bus) {
+export function createSink(db: Db, bus: Bus, options: { worktreeRoot?: string } = {}) {
+  const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
   const persist = (
     commandId: string | null,
     threadId: string,
@@ -61,6 +64,7 @@ export function createSink(db: Db, bus: Bus) {
       const decision = decide(state, command, {
         now,
         project: command.type === "thread.create" ? getProject(db, command.projectId) : null,
+        worktreeRoot,
       });
       const receiptBase = {
         commandId: command.commandId,

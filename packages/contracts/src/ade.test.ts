@@ -87,6 +87,26 @@ describe("Command", () => {
     for (const command of commands) expect(roundTrip(Command, command)).toEqual(command);
   });
 
+  it("round-trips a worktree thread.create, and a thread that has a worktree", () => {
+    const create: Command = {
+      type: "thread.create",
+      commandId: "c",
+      threadId: "t",
+      projectId: "p",
+      title: "x",
+      worktree: true,
+    };
+    expect(roundTrip(Command, create)).toEqual(create);
+    const withWorktree: Thread = { ...thread, worktree: { path: "/wt/p/t", branch: "zulv/t" } };
+    const event: DomainEvent = {
+      type: "thread.created",
+      threadId: "t",
+      occurredAt: now,
+      payload: withWorktree,
+    };
+    expect(roundTrip(DomainEvent, event)).toEqual(event);
+  });
+
   it("rejects unknown types and missing fields", () => {
     const decode = Schema.decodeUnknownSync(Command);
     expect(() => decode({ type: "nope" })).toThrow();

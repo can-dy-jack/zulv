@@ -15,6 +15,10 @@ export const Project = Schema.Struct({
 });
 export type Project = typeof Project.Type;
 
+/** 线程独占的 git worktree:cwd 指向它,线程之间对同一个仓库的改动互不干扰。 */
+export const ThreadWorktree = Schema.Struct({ path: Schema.String, branch: Schema.String });
+export type ThreadWorktree = typeof ThreadWorktree.Type;
+
 export const Thread = Schema.Struct({
   id: Id,
   projectId: Id,
@@ -22,6 +26,7 @@ export const Thread = Schema.Struct({
   cwd: Schema.String,
   createdAt: Iso,
   updatedAt: Iso,
+  worktree: Schema.optionalKey(ThreadWorktree),
 });
 export type Thread = typeof Thread.Type;
 
@@ -193,6 +198,8 @@ export const Command = Schema.Union([
     threadId: Id,
     projectId: Id,
     title: Schema.String,
+    /** 为这个线程建独立的 git worktree(项目必须是 Git 仓库)。 */
+    worktree: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),

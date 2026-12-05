@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import {
   MAX_QUEUED_RUNS,
   isActiveRunStatus,
@@ -22,6 +23,16 @@ export type Decision =
 export interface DecideContext {
   readonly now: string;
   readonly project: Project | null;
+  /** worktree 的存放根目录;线程的 worktree 路径由它和 threadId 决定。 */
+  readonly worktreeRoot: string;
+}
+
+/** 线程的 worktree:路径与分支名只由 threadId 决定,所以重复创建是幂等的。 */
+export function worktreeFor(root: string, project: Project, threadId: string) {
+  return {
+    path: join(root, project.id.slice(0, 8), threadId),
+    branch: `zulv/${threadId.slice(0, 8)}`,
+  };
 }
 
 const reject = (error: string): Decision => ({ ok: false, error });
@@ -86,13 +97,20 @@ export function decide(
     case "thread.create": {
       if (state !== null) return reject("Thread already exists.");
       if (ctx.project === null) return reject("Unknown project.");
+      if (command.worktree === true && !ctx.project.isGit)
+        return reject("A worktree needs a Git project.");
+      const worktree =
+        command.worktree === true
+          ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId)
+          : null;
       const thread = {
         id: command.threadId,
         projectId: ctx.project.id,
         title: command.title,
-        cwd: ctx.project.rootPath,
+        cwd: worktree?.path ?? ctx.project.rootPath,
         createdAt: ctx.now,
         updatedAt: ctx.now,
+        ...(worktree === null ? {} : { worktree }),
       };
       return {
         ok: true,

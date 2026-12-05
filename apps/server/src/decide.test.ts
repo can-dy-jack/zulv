@@ -2,6 +2,7 @@ import type { Run, ThreadProjection } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { decide } from "./decide.ts";
 
+const worktreeRoot = "/wt";
 const now = "2026-01-01T00:00:00.000Z";
 const project = { id: "p", name: "p", rootPath: "/work", isGit: false };
 const run = (overrides: Partial<Run> = {}): Run => ({
@@ -37,13 +38,60 @@ describe("decide", () => {
     const decision = decide(
       null,
       { type: "thread.create", commandId: "c", threadId: "t", projectId: "p", title: "x" },
-      { now, project },
+      { now, project, worktreeRoot },
     );
     expect(decision).toMatchObject({ ok: true, effects: [] });
     expect(decision.ok && decision.events[0]).toMatchObject({
       type: "thread.created",
       payload: { id: "t", cwd: "/work" },
     });
+  });
+
+  it("creates a thread with its own worktree path and branch, derived from the ids only", () => {
+    const git = { ...project, isGit: true };
+    const create = {
+      type: "thread.create",
+      commandId: "c",
+      threadId: "abcdef0123456789",
+      projectId: "p",
+      title: "x",
+      worktree: true,
+    } as const;
+    const decision = decide(null, create, { now, project: git, worktreeRoot });
+    expect(decision.ok && decision.events[0]).toMatchObject({
+      payload: {
+        cwd: "/wt/p/abcdef0123456789",
+        worktree: { path: "/wt/p/abcdef0123456789", branch: "zulv/abcdef01" },
+      },
+    });
+    expect(decide(null, create, { now, project: git, worktreeRoot })).toEqual(decision);
+  });
+
+  it("keeps the project root as cwd, with no worktree, by default", () => {
+    const decision = decide(
+      null,
+      { type: "thread.create", commandId: "c", threadId: "t", projectId: "p", title: "x" },
+      { now, project: { ...project, isGit: true }, worktreeRoot },
+    );
+    expect(decision.ok && decision.events[0]).toMatchObject({ payload: { cwd: "/work" } });
+    expect(decision.ok && "worktree" in (decision.events[0]!.payload as object)).toBe(false);
+  });
+
+  it("rejects a worktree for a project that is not a Git repository", () => {
+    expect(
+      decide(
+        null,
+        {
+          type: "thread.create",
+          commandId: "c",
+          threadId: "t",
+          projectId: "p",
+          title: "x",
+          worktree: true,
+        },
+        { now, project, worktreeRoot },
+      ),
+    ).toEqual({ ok: false, error: "A worktree needs a Git project." });
   });
 
   it("rejects duplicate threads and unknown projects", () => {
@@ -54,18 +102,18 @@ describe("decide", () => {
       projectId: "p",
       title: "x",
     } as const;
-    expect(decide(state(), create, { now, project })).toEqual({
+    expect(decide(state(), create, { now, project, worktreeRoot })).toEqual({
       ok: false,
       error: "Thread already exists.",
     });
-    expect(decide(null, create, { now, project: null })).toEqual({
+    expect(decide(null, create, { now, project: null, worktreeRoot })).toEqual({
       ok: false,
       error: "Unknown project.",
     });
   });
 
   it("starts a run and asks for a provider turn", () => {
-    const decision = decide(state(), message, { now, project });
+    const decision = decide(state(), message, { now, project, worktreeRoot });
     expect(decision).toMatchObject({
       ok: true,
       effects: [{ type: "provider-turn.start", runId: "r2" }],
@@ -77,14 +125,18 @@ describe("decide", () => {
   });
 
   it("rejects empty messages and unknown threads", () => {
-    expect(decide(state(), { ...message, text: "  " }, { now, project })).toMatchObject({
+    expect(
+      decide(state(), { ...message, text: "  " }, { now, project, worktreeRoot }),
+    ).toMatchObject({
       ok: false,
     });
-    expect(decide(null, message, { now, project })).toEqual({
+    expect(decide(null, message, { now, project, worktreeRoot })).toEqual({
       ok: false,
       error: "Unknown thread.",
     });
-    expect(decide(state([run({ status: "completed" })]), message, { now, project })).toMatchObject({
+    expect(
+      decide(state([run({ status: "completed" })]), message, { now, project, worktreeRoot }),
+    ).toMatchObject({
       ok: true,
       effects: [{ type: "provider-turn.start", runId: "r2" }],
     });
@@ -92,7 +144,7 @@ describe("decide", () => {
 
   it("queues a message while a run is active, without a user item or an effect", () => {
     for (const status of ["starting", "running", "waiting"] as const) {
-      const decision = decide(state([run({ status })]), message, { now, project });
+      const decision = decide(state([run({ status })]), message, { now, project, worktreeRoot });
       expect(decision).toMatchObject({ ok: true, effects: [] });
       expect(decision.ok && decision.events).toHaveLength(1);
       expect(decision.ok && decision.events[0]).toMatchObject({
@@ -106,13 +158,17 @@ describe("decide", () => {
     const queued = (n: number) =>
       run({ id: `q${n}`, ordinal: n + 1, status: "queued", userItemId: `qi${n}`, queuedText: "x" });
     expect(
-      decide(state([run({ status: "completed" }), queued(1)]), message, { now, project }),
+      decide(state([run({ status: "completed" }), queued(1)]), message, {
+        now,
+        project,
+        worktreeRoot,
+      }),
     ).toMatchObject({
       ok: true,
       effects: [],
     });
     const full = Array.from({ length: 20 }, (_, i) => queued(i + 1));
-    expect(decide(state([run(), ...full]), message, { now, project })).toEqual({
+    expect(decide(state([run(), ...full]), message, { now, project, worktreeRoot })).toEqual({
       ok: false,
       error: "The queue is full.",
     });
@@ -126,7 +182,7 @@ describe("decide", () => {
       userItemId: "i2",
       queuedText: "x",
     });
-    expect(decide(state([run(), queued]), message, { now, project })).toEqual({
+    expect(decide(state([run(), queued]), message, { now, project, worktreeRoot })).toEqual({
       ok: false,
       error: "Run or item id already exists.",
     });
@@ -143,7 +199,7 @@ describe("decide", () => {
     const decision = decide(
       state([run(), queued]),
       { type: "run.interrupt", commandId: "c", threadId: "t", runId: "q" },
-      { now, project },
+      { now, project, worktreeRoot },
     );
     expect(decision).toMatchObject({ ok: true, effects: [] });
     expect(decision.ok && decision.events).toHaveLength(1);
@@ -164,7 +220,7 @@ describe("decide", () => {
     const decision = decide(
       state([run({ status: "starting" }), queued]),
       { type: "run.interrupt", commandId: "c", threadId: "t", runId: "r1" },
-      { now, project },
+      { now, project, worktreeRoot },
     );
     expect(decision).toMatchObject({
       ok: true,
@@ -188,7 +244,7 @@ describe("decide", () => {
     const decision = decide(
       state([run({ status: "starting" })]),
       { type: "run.interrupt", commandId: "c", threadId: "t", runId: "r1" },
-      { now, project },
+      { now, project, worktreeRoot },
     );
     expect(decision).toMatchObject({
       ok: true,
@@ -205,7 +261,7 @@ describe("decide", () => {
       threadId: "t",
       runId: "r1",
     } as const;
-    const first = decide(state([run()]), interrupt, { now, project });
+    const first = decide(state([run()]), interrupt, { now, project, worktreeRoot });
     expect(first).toMatchObject({
       ok: true,
       effects: [{ type: "provider-turn.interrupt", runId: "r1" }],
@@ -213,12 +269,16 @@ describe("decide", () => {
     expect(first.ok && first.events[0]).toMatchObject({
       payload: { status: "running", stopRequested: true },
     });
-    expect(decide(state([run({ stopRequested: true })]), interrupt, { now, project })).toEqual({
+    expect(
+      decide(state([run({ stopRequested: true })]), interrupt, { now, project, worktreeRoot }),
+    ).toEqual({
       ok: true,
       events: [],
       effects: [],
     });
-    expect(decide(state([run({ status: "completed" })]), interrupt, { now, project })).toEqual({
+    expect(
+      decide(state([run({ status: "completed" })]), interrupt, { now, project, worktreeRoot }),
+    ).toEqual({
       ok: true,
       events: [],
       effects: [],
@@ -250,7 +310,7 @@ describe("decide", () => {
           requestId: "q",
           optionId,
         },
-        { now, project },
+        { now, project, worktreeRoot },
       );
     expect(respond("nope")).toEqual({ ok: false, error: "Unknown option." });
     const decision = respond("allow");

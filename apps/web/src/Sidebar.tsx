@@ -16,7 +16,7 @@ interface SidebarProps {
   readonly state: ShellState;
   readonly selectedThreadId: string | null;
   readonly onSelect: (threadId: string) => void;
-  readonly onCreateThread: (projectId: string) => void;
+  readonly onCreateThread: (projectId: string, worktree: boolean) => void;
   readonly onAddProject: (path: string) => Promise<void>;
 }
 
@@ -58,9 +58,20 @@ export function Sidebar({
         <section key={project.id} className="project">
           <header className="project-header">
             <span title={project.rootPath}>{project.name}</span>
-            <button type="button" onClick={() => onCreateThread(project.id)}>
-              新线程
-            </button>
+            <span className="project-actions">
+              <button type="button" onClick={() => onCreateThread(project.id, false)}>
+                新线程
+              </button>
+              {project.isGit && (
+                <button
+                  type="button"
+                  title="在独立的 git worktree 里工作,不影响项目目录和其他线程"
+                  onClick={() => onCreateThread(project.id, true)}
+                >
+                  + worktree
+                </button>
+              )}
+            </span>
           </header>
           {threads
             .filter((item) => item.thread.projectId === project.id)
@@ -80,6 +91,11 @@ export function Sidebar({
                   }
                 />
                 {thread.title}
+                {thread.worktree !== undefined && (
+                  <span className="branch-tag" title={thread.worktree.path}>
+                    {thread.worktree.branch}
+                  </span>
+                )}
               </button>
             ))}
         </section>
