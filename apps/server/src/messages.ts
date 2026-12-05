@@ -15,6 +15,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "Started a new agent session; it does not remember the earlier conversation.",
   "project.missing": () => "The project no longer exists.",
   "terminal.openFailed": (p) => `Cannot open the terminal: ${p.detail ?? ""}`,
+  "worktree.setupFailed": (p) =>
+    `The worktree setup command failed; continuing anyway:\n${p.detail ?? ""}`,
 };
 
 export const messageText = (ref: MessageRef): string => ENGLISH[ref.key](ref.params ?? {});

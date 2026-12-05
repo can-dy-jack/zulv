@@ -12,6 +12,10 @@ export const Project = Schema.Struct({
   name: Schema.String,
   rootPath: Schema.String,
   isGit: Schema.Boolean,
+  /** worktree 第一次创建后在其中运行的命令(如 `pnpm install`);没有就不运行。服务端设置,只有 admin 能改。 */
+  worktreeSetup: Schema.optionalKey(Schema.String),
+  /** 新建线程的默认工作区模式(仅 Git 项目有意义);没有就是 "local"。 */
+  defaultThreadMode: Schema.optionalKey(Schema.Literals(["local", "worktree"])),
 });
 export type Project = typeof Project.Type;
 
@@ -92,6 +96,7 @@ export const ServerMessageKey = Schema.Literals([
   "session.fresh",
   "project.missing",
   "terminal.openFailed",
+  "worktree.setupFailed",
 ]);
 export type ServerMessageKey = typeof ServerMessageKey.Type;
 

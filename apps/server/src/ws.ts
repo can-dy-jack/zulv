@@ -28,10 +28,12 @@ import {
   ensureThreadCwd,
   getProject,
   listProjects,
+  updateProject,
 } from "./projects.ts";
 import { CommandRejected } from "./sink.ts";
 import { createSubscriptions } from "./subscriptions.ts";
 import { worktreeInfo } from "./worktree.ts";
+import { listManagedWorktrees, removeManagedWorktree } from "./worktreeCleanup.ts";
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
 const encodeFrame = Schema.encodeSync(ServerFrameFromJson);
@@ -78,7 +80,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   subscribeShell: "read",
   subscribeThread: "read",
   getTurnDiff: "read",
+  getWorktreeDiff: "read",
   getWorktreeStatus: "read",
+  listWorktrees: "read",
+  removeWorktree: "write",
   dispatchCommand: "write",
   // 目录由服务端决定,不能借它指定任意路径,所以 write 就够(addProject 需要 admin)
   openScratchProject: "write",
@@ -88,6 +93,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   closeTerminal: "terminal",
   subscribeTerminal: "terminal",
   addProject: "admin",
+  updateProject: "admin",
   createPairing: "admin",
   listAuthSessions: "admin",
   revokeAuthSession: "admin",
@@ -321,6 +327,16 @@ export async function startWsServer(options: WsServerOptions) {
           }
           return reply<"addProject">(frame.id, project);
         }
+        case "updateProject": {
+          try {
+            return reply<"updateProject">(frame.id, updateProject(core.db, frame.params));
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid project settings.",
+            );
+          }
+        }
         case "openScratchProject":
           return reply<"openScratchProject">(
             frame.id,
@@ -348,6 +364,22 @@ export async function startWsServer(options: WsServerOptions) {
           subs.get(frame.params.sub)?.();
           subs.delete(frame.params.sub);
           return reply<"unsubscribe">(frame.id, {});
+        case "listWorktrees":
+          return reply<"listWorktrees">(
+            frame.id,
+            await listManagedWorktrees(core.db, core.worktreeRoot),
+          );
+        case "removeWorktree": {
+          try {
+            await removeManagedWorktree(core.db, core.worktreeRoot, frame.params.path);
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot remove the worktree.",
+            );
+          }
+          return reply<"removeWorktree">(frame.id, {});
+        }
         case "getWorktreeStatus": {
           const thread = getThread(core.db, frame.params.threadId);
           if (thread === null) throw new RpcError("not_found", "Unknown thread.");
@@ -412,6 +444,19 @@ export async function startWsServer(options: WsServerOptions) {
           if (!diagnosticsEnabled)
             throw new RpcError("not_found", "Diagnostics are not enabled on this server.");
           return reply<"probeProvider">(frame.id, await core.probeProvider());
+        case "getWorktreeDiff": {
+          try {
+            return reply<"getWorktreeDiff">(
+              frame.id,
+              await core.checkpoints.getWorktreeDiff({ threadId: frame.params.threadId }),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Cannot compute the diff.",
+            );
+          }
+        }
         case "getTurnDiff": {
           try {
             return reply<"getTurnDiff">(frame.id, await core.checkpoints.getTurnDiff(frame.params));

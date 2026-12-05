@@ -75,6 +75,7 @@ export const zhTW = {
     "go-forward": "下一頁",
     "toggle-terminal": "開啟/隱藏終端機",
     "focus-composer": "聚焦輸入框",
+    "worktree-diff": "檢視整分支 diff",
   },
   palette: {
     title: "命令面板",
@@ -115,9 +116,11 @@ export const zhTW = {
     empty: "沒有符合的專案",
     group: "專案",
     hintNavigate: "選擇",
-    hintCreate: "建立執行緒",
-    hintWorktree: "在 worktree 中建立",
+    hintCreate: "建立(專案的預設模式)",
+    hintWorktree: "用另一種模式建立",
     hintClose: "關閉",
+    modeLocal: "專案目錄",
+    modeWorktree: "獨立 worktree",
   },
   thread: {
     empty: "選擇或建立一個執行緒",
@@ -131,6 +134,8 @@ export const zhTW = {
       detail: "連線:{{connection}} · 同步:{{sync}}",
       showTerminal: "開啟終端機",
       hideTerminal: "隱藏終端機",
+      branchDiff: "檢視整分支 diff",
+      copyPath: "複製 worktree 路徑",
     },
   },
   timeline: {
@@ -165,14 +170,15 @@ export const zhTW = {
     busy: "請先停止執行並取消排隊",
     plain: "刪除這個執行緒?專案目錄不受影響。",
     worktreeChanged:
-      "此執行緒有獨立的 worktree {{branch}}:{{files}} 個檔案有未提交的變更,分支上有 {{ahead}} 個專案目前分支中沒有的提交。",
+      "此執行緒有獨立的 worktree {{branch}}:{{files}} 個檔案有未提交的變更,分支上有 {{ahead}} 個其他分支和遠端都沒有的提交。",
     worktreeGone:
-      "此執行緒有獨立的 worktree {{branch}}:目錄已經不存在,分支上有 {{ahead}} 個專案目前分支中沒有的提交。",
+      "此執行緒有獨立的 worktree {{branch}}:目錄已經不存在,分支上有 {{ahead}} 個其他分支和遠端都沒有的提交。",
     discard: "刪除並捨棄 worktree 和分支",
     keep: "只刪除執行緒,保留 worktree",
   },
   diff: {
     title: "本輪變更",
+    branchTitle: "整分支變更",
     untitled: "變更",
     truncated: "修補檔過大,已截斷顯示",
     noChanges: "本輪沒有檔案變更",
@@ -217,6 +223,7 @@ export const zhTW = {
       shortcuts: "快速鍵",
       language: "語言",
       devices: "裝置與配對",
+      worktrees: "Worktree",
     },
   },
   appearance: {
@@ -311,5 +318,26 @@ export const zhTW = {
     terminal: {
       openFailed: "無法開啟終端機:{{detail}}",
     },
+    worktree: {
+      setupFailed: "worktree 的建立後指令失敗(仍繼續):{{detail}}",
+    },
+  },
+  worktrees: {
+    projects: "按專案的設定",
+    defaultMode: "預設工作區模式",
+    defaultModeHint: "建立執行緒時 ↵ 使用的模式;⌘↵ 總是用另一種",
+    modeLocal: "專案目錄",
+    modeWorktree: "獨立 worktree",
+    setupCommand: "建立後指令",
+    setupCommandHint:
+      "第一次建立 worktree 時在其中執行(如 pnpm install)。可用環境變數:$ZULV_PROJECT_ROOT(專案目錄)、$ZULV_WORKTREE_PATH(worktree 根目錄)。留空則不執行。",
+    setupCommandPlaceholder: "如 pnpm install",
+    noGitProjects: "還沒有 Git 專案",
+    kept: "保留的 worktree",
+    inUse: "使用中(刪除執行緒才能回收)",
+    clean: "沒有改動",
+    stats: "{{files}} 個未提交檔案 · 領先 {{commits}} 個提交",
+    confirmRemove: "確認刪除(改動會丟失)",
+    noneKept: "沒有保留的 worktree",
   },
 } satisfies LocaleResource;

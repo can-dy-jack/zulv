@@ -1,8 +1,9 @@
-import { GitBranch, SquareTerminal } from "lucide-react";
+import { Copy, FileDiff, GitBranch, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./ThreadHeader.module.css";
 import { Button } from "./ui/Button.tsx";
+import { Menu } from "./ui/Menu.tsx";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
 
@@ -14,6 +15,8 @@ interface ThreadHeaderProps {
   /** 有终端权限时才显示终端开关。 */
   readonly terminalOpen: boolean | null;
   readonly onToggleTerminal: () => void;
+  /** 打开整分支 diff(worktree 线程的分支菜单项)。 */
+  readonly onOpenBranchDiff: () => void;
   /** 右侧的其他操作(删除线程等)。 */
   readonly children?: ReactNode;
 }
@@ -29,6 +32,7 @@ export function ThreadHeader({
   synced,
   terminalOpen,
   onToggleTerminal,
+  onOpenBranchDiff,
   children,
 }: ThreadHeaderProps) {
   const { t } = useTranslation();
@@ -48,10 +52,27 @@ export function ThreadHeader({
           {title}
         </span>
         {worktree !== undefined && (
-          <span className={styles.branch} title={worktree.path}>
-            <GitBranch size={11} strokeWidth={1.75} aria-hidden />
-            {worktree.branch}
-          </span>
+          <Menu
+            align="start"
+            trigger={
+              <button type="button" className={`${styles.branch} no-drag`} title={worktree.path}>
+                <GitBranch size={11} strokeWidth={1.75} aria-hidden />
+                {worktree.branch}
+              </button>
+            }
+            items={[
+              {
+                label: t("thread.header.branchDiff"),
+                icon: <FileDiff size={14} strokeWidth={1.75} aria-hidden />,
+                onSelect: onOpenBranchDiff,
+              },
+              {
+                label: t("thread.header.copyPath"),
+                icon: <Copy size={14} strokeWidth={1.75} aria-hidden />,
+                onSelect: () => void navigator.clipboard?.writeText(worktree.path),
+              },
+            ]}
+          />
         )}
       </div>
       <div className={styles.actions}>

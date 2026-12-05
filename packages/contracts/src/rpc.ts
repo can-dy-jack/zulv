@@ -103,6 +103,16 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("addProject"),
     params: Schema.Struct({ path: Schema.String }),
   }),
+  /** 改项目的服务端设置(worktree 创建后命令、默认工作区模式);只动给定的字段。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("updateProject"),
+    params: Schema.Struct({
+      projectId: Schema.String,
+      worktreeSetup: Schema.optionalKey(Schema.String),
+      defaultThreadMode: Schema.optionalKey(Schema.Literals(["local", "worktree"])),
+    }),
+  }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
   Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),
   Schema.Struct({ id: Id, method: Schema.Literal("dispatchCommand"), params: Command }),
@@ -128,6 +138,14 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("getWorktreeStatus"),
     params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  /** 列出服务端管理的所有 worktree(含线程已删除后保留的),用于清理界面。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("listWorktrees") }),
+  /** 删除一个保留的 worktree(目录、分支、base ref);还在被线程使用的会被拒绝。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("removeWorktree"),
+    params: Schema.Struct({ path: Schema.String }),
   }),
   // 每个线程最多一个终端:打开已有的就是接回它。输出走独立的流,不进事件表。
   Schema.Struct({
@@ -164,6 +182,12 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("getTurnDiff"),
     params: Schema.Struct({ threadId: Schema.String, runId: Schema.String }),
+  }),
+  /** 整分支 diff:worktree 从项目 HEAD 切出以来的全部改动。线程没有 worktree 时 result 为 null。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getWorktreeDiff"),
+    params: Schema.Struct({ threadId: Schema.String }),
   }),
 ]);
 export type ClientFrame = typeof ClientFrame.Type;
@@ -232,6 +256,18 @@ export const ProbeResult = Schema.Struct({
 });
 export type ProbeResult = typeof ProbeResult.Type;
 
+/** 服务端管理的 worktree(清理界面用);`inUse` 表示线程还在,不能从这里删。 */
+export const ManagedWorktree = Schema.Struct({
+  path: Schema.String,
+  threadId: Schema.String,
+  projectName: Schema.String,
+  branch: Schema.String,
+  inUse: Schema.Boolean,
+  changedFiles: Schema.Number,
+  commitsAhead: Schema.Number,
+});
+export type ManagedWorktree = typeof ManagedWorktree.Type;
+
 export const WorktreeStatus = Schema.Struct({
   path: Schema.String,
   branch: Schema.String,
@@ -239,7 +275,7 @@ export const WorktreeStatus = Schema.Struct({
   exists: Schema.Boolean,
   /** 有未提交改动(含未跟踪文件)的文件数。 */
   changedFiles: Schema.Number,
-  /** 分支上有、项目当前 HEAD 上没有的提交数:丢弃分支会丢掉它们。 */
+  /** 丢弃分支会丢掉的提交数:该分支上、其他分支和远端都没有的提交。 */
   commitsAhead: Schema.Number,
 });
 export type WorktreeStatus = typeof WorktreeStatus.Type;
@@ -252,6 +288,7 @@ export interface RpcResults {
   readonly hello: ServerInfo;
   readonly listProjects: ReadonlyArray<Project>;
   readonly addProject: Project;
+  readonly updateProject: Project;
   readonly openScratchProject: Project;
   readonly dispatchCommand: { readonly sequence: number };
   readonly subscribeShell: Record<string, never>;
@@ -259,7 +296,11 @@ export interface RpcResults {
   readonly unsubscribe: Record<string, never>;
   readonly getTurnDiff: TurnDiff;
   /** 线程没有 worktree 时为 null。 */
+  readonly getWorktreeDiff: TurnDiff | null;
+  /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeStatus: WorktreeStatus | null;
+  readonly listWorktrees: ReadonlyArray<ManagedWorktree>;
+  readonly removeWorktree: Record<string, never>;
   readonly openTerminal: TerminalInfo;
   readonly terminalInput: Record<string, never>;
   readonly terminalResize: Record<string, never>;

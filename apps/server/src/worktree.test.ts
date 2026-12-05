@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { tempDir } from "../test/helpers.ts";
-import { ensureWorktree, removeWorktree, worktreeInfo } from "./worktree.ts";
+import { ensureWorktree, removeWorktree, worktreeBaseRef, worktreeInfo } from "./worktree.ts";
 
 const sh = (cwd: string, ...args: string[]) =>
   execFileSync("git", args, { cwd, encoding: "utf8" }).trimEnd();
@@ -17,57 +17,92 @@ function makeRepo() {
   return dir;
 }
 
+const wt = (threadId: string) => ({
+  path: join(tempDir("ade-wt-root-"), "p", threadId),
+  branch: `zulv/${threadId}`,
+});
+
 describe("ensureWorktree", () => {
   it("creates a worktree on a new branch from HEAD, and is idempotent", async () => {
     const repo = makeRepo();
-    const worktree = { path: join(tempDir("ade-wt-root-"), "p", "t1"), branch: "zulv/t1" };
+    const worktree = wt("t1");
 
-    await ensureWorktree(repo, worktree);
-    await ensureWorktree(repo, worktree);
+    expect(await ensureWorktree(repo, "t1", worktree)).toEqual({ created: true });
+    expect(await ensureWorktree(repo, "t1", worktree)).toEqual({ created: false });
 
     expect(existsSync(join(worktree.path, "a.txt"))).toBe(true);
     expect(sh(worktree.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("zulv/t1");
     expect(sh(repo, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
     expect(sh(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(2);
+    // 起点记在隐藏 ref 上:整分支 diff 的对比基准
+    expect(sh(repo, "rev-parse", worktreeBaseRef("t1"))).toBe(sh(repo, "rev-parse", "HEAD"));
   });
 
   it("reuses an existing branch when the worktree directory is gone", async () => {
     const repo = makeRepo();
-    const worktree = { path: join(tempDir("ade-wt-root-"), "p", "t2"), branch: "zulv/t2" };
-    await ensureWorktree(repo, worktree);
+    const worktree = wt("t2");
+    await ensureWorktree(repo, "t2", worktree);
     sh(repo, "worktree", "remove", "--force", worktree.path);
 
-    await ensureWorktree(repo, worktree);
-
+    expect(await ensureWorktree(repo, "t2", worktree)).toEqual({ created: false });
     expect(sh(worktree.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("zulv/t2");
   });
 
   it("recovers when the directory was deleted by hand but git still lists it", async () => {
     const repo = makeRepo();
-    const worktree = { path: join(tempDir("ade-wt-root-"), "p", "t3"), branch: "zulv/t3" };
-    await ensureWorktree(repo, worktree);
+    const worktree = wt("t3");
+    await ensureWorktree(repo, "t3", worktree);
     execFileSync("rm", ["-rf", worktree.path]);
 
-    await ensureWorktree(repo, worktree);
+    await ensureWorktree(repo, "t3", worktree);
 
     expect(existsSync(join(worktree.path, "a.txt"))).toBe(true);
+  });
+
+  it("recovers the same way under a non-English locale", async () => {
+    const repo = makeRepo();
+    const worktree = wt("t3l");
+    await ensureWorktree(repo, "t3l", worktree);
+    execFileSync("rm", ["-rf", worktree.path]);
+    // 分支已存在;在中文 locale 下 git 的报错文案是中文,判断不依赖文案才能恢复
+    execFileSync("git", ["status", "--porcelain"], {
+      cwd: repo,
+      env: { ...process.env, LANG: "zh_CN.UTF-8", LC_ALL: "zh_CN.UTF-8" },
+    });
+
+    await ensureWorktree(repo, "t3l", worktree);
+
+    expect(existsSync(join(worktree.path, "a.txt"))).toBe(true);
+  });
+
+  it("serves concurrent creations of the same worktree from a single checkout", async () => {
+    const repo = makeRepo();
+    const worktree = wt("t5");
+
+    const [first, second] = await Promise.all([
+      ensureWorktree(repo, "t5", worktree),
+      ensureWorktree(repo, "t5", worktree),
+    ]);
+
+    // 两个调用共享同一次创建,都报告 created(创建后脚本由 ensureThreadCwd 一级保证只跑一次)
+    expect(first).toEqual({ created: true });
+    expect(second).toEqual({ created: true });
+    expect(existsSync(join(worktree.path, "a.txt"))).toBe(true);
+    expect(sh(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(2);
   });
 
   it("explains why it failed in a repository without commits", async () => {
     const repo = tempDir("ade-wt-empty-");
     sh(repo, "init", "-q", "-b", "main");
-    await expect(
-      ensureWorktree(repo, { path: join(tempDir("ade-wt-root-"), "p", "t4"), branch: "zulv/t4" }),
-    ).rejects.toThrow(/HEAD|reference|commit/i);
+    await expect(ensureWorktree(repo, "t4", wt("t4"))).rejects.toThrow(/HEAD|reference|commit/i);
   });
 });
 
 describe("worktreeInfo", () => {
-  it("counts uncommitted files and commits that are not on the project's HEAD", async () => {
+  it("counts uncommitted files and commits that no other branch or remote has", async () => {
     const repo = makeRepo();
-    const root = tempDir("ade-wt-root-");
-    const worktree = { path: join(root, "p", "t"), branch: "zulv/t" };
-    await ensureWorktree(repo, worktree);
+    const worktree = wt("t");
+    await ensureWorktree(repo, "t", worktree);
     expect(await worktreeInfo(repo, worktree)).toEqual({
       exists: true,
       changedFiles: 0,
@@ -88,6 +123,36 @@ describe("worktreeInfo", () => {
     });
   });
 
+  it("does not change when the project's own checkout moves or switches branches", async () => {
+    const repo = makeRepo();
+    const worktree = wt("t6");
+    await ensureWorktree(repo, "t6", worktree);
+    writeFileSync(join(worktree.path, "b.txt"), "x\n");
+    sh(worktree.path, "add", "-A");
+    sh(worktree.path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "work");
+    expect((await worktreeInfo(repo, worktree)).commitsAhead).toBe(1);
+
+    // 用户在主仓库切到别的分支并继续提交:数字不该变
+    sh(repo, "checkout", "-q", "-b", "other");
+    writeFileSync(join(repo, "elsewhere.txt"), "z\n");
+    sh(repo, "add", "-A");
+    sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "elsewhere");
+    expect((await worktreeInfo(repo, worktree)).commitsAhead).toBe(1);
+  });
+
+  it("drops to zero once the work lands on another branch", async () => {
+    const repo = makeRepo();
+    const worktree = wt("t7");
+    await ensureWorktree(repo, "t7", worktree);
+    writeFileSync(join(worktree.path, "b.txt"), "x\n");
+    sh(worktree.path, "add", "-A");
+    sh(worktree.path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "work");
+    expect((await worktreeInfo(repo, worktree)).commitsAhead).toBe(1);
+
+    sh(repo, "merge", "-q", "-m", "m", sh(repo, "rev-parse", "zulv/t7"));
+    expect((await worktreeInfo(repo, worktree)).commitsAhead).toBe(0);
+  });
+
   it("reports a missing directory and a missing branch without failing", async () => {
     const repo = makeRepo();
     expect(
@@ -100,19 +165,34 @@ describe("worktreeInfo", () => {
 });
 
 describe("removeWorktree", () => {
-  it("removes the directory and the branch, even with uncommitted work, and is idempotent", async () => {
+  it("removes the directory, the branch and the base ref, even with uncommitted work, and is idempotent", async () => {
     const repo = makeRepo();
     const root = tempDir("ade-wt-root-");
     const worktree = { path: join(root, "p", "t"), branch: "zulv/t" };
-    await ensureWorktree(repo, worktree);
+    await ensureWorktree(repo, "t", worktree);
     writeFileSync(join(worktree.path, "dirty.txt"), "unsaved\n");
+    expect(sh(repo, "rev-parse", "--verify", "--quiet", worktreeBaseRef("t")).trim()).not.toBe("");
 
-    await removeWorktree(repo, worktree, root);
-    await removeWorktree(repo, worktree, root);
+    await removeWorktree(repo, "t", worktree, root);
+    await removeWorktree(repo, "t", worktree, root);
 
     expect(existsSync(worktree.path)).toBe(false);
     expect(sh(repo, "branch", "--list", "zulv/t")).toBe("");
     expect(sh(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    expect(sh(repo, "for-each-ref", worktreeBaseRef("t"))).toBe("");
+  });
+
+  it("works when the branch was already deleted by hand", async () => {
+    const repo = makeRepo();
+    const root = tempDir("ade-wt-root-");
+    const worktree = { path: join(root, "p", "t8"), branch: "zulv/t8" };
+    await ensureWorktree(repo, "t8", worktree);
+    sh(repo, "worktree", "remove", "--force", worktree.path);
+    sh(repo, "branch", "-D", "zulv/t8");
+
+    await removeWorktree(repo, "t8", worktree, root);
+
+    expect(existsSync(worktree.path)).toBe(false);
   });
 
   it("refuses to touch anything outside the worktree root", async () => {
@@ -120,7 +200,7 @@ describe("removeWorktree", () => {
     const outside = tempDir("ade-outside-");
     writeFileSync(join(outside, "precious.txt"), "keep\n");
     await expect(
-      removeWorktree(repo, { path: outside, branch: "zulv/x" }, tempDir("ade-wt-root-")),
+      removeWorktree(repo, "t9", { path: outside, branch: "zulv/x" }, tempDir("ade-wt-root-")),
     ).rejects.toThrow(/outside/);
     expect(existsSync(join(outside, "precious.txt"))).toBe(true);
   });

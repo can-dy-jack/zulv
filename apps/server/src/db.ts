@@ -15,6 +15,13 @@ CREATE TABLE IF NOT EXISTS projects (
   created_at TEXT NOT NULL
 );
 
+-- 每个项目的服务端设置(worktree 创建后命令、默认工作区模式);没有行就用默认值。只有 admin 能改。
+CREATE TABLE IF NOT EXISTS project_settings (
+  project_id TEXT PRIMARY KEY,
+  worktree_setup TEXT NOT NULL DEFAULT '',
+  default_thread_mode TEXT NOT NULL DEFAULT 'local'
+);
+
 CREATE TABLE IF NOT EXISTS events (
   sequence INTEGER PRIMARY KEY AUTOINCREMENT,
   event_id TEXT NOT NULL UNIQUE,

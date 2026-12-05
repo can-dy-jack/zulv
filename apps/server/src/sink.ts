@@ -20,7 +20,7 @@ import {
 } from "./eventLog.ts";
 import { cancelUnsettled, enqueue } from "./outbox.ts";
 import { applyEvent, getRun, loadProjection } from "./projection.ts";
-import { getProject } from "./projects.ts";
+import { getProject, gitPrefix } from "./projects.ts";
 
 export class CommandRejected extends Error {
   override readonly name = "CommandRejected";
@@ -61,10 +61,17 @@ export function createSink(db: Db, bus: Bus, options: { worktreeRoot?: string } 
 
       const now = nowIso();
       const state = loadProjection(db, command.threadId);
+      const project = command.type === "thread.create" ? getProject(db, command.projectId) : null;
       const decision = decide(state, command, {
         now,
-        project: command.type === "thread.create" ? getProject(db, command.projectId) : null,
+        project,
         worktreeRoot,
+        ...(command.type === "thread.create" &&
+        command.worktree === true &&
+        project !== null &&
+        project.isGit
+          ? { worktreeSubdir: gitPrefix(project.rootPath) }
+          : {}),
       });
       const receiptBase = {
         commandId: command.commandId,

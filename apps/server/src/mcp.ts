@@ -201,7 +201,7 @@ export function createMcp(deps: McpDeps) {
     {
       name: "create_thread",
       description:
-        "Create a new thread in a project, optionally in its own git worktree. Returns the thread id; use send_message to give it work.",
+        "Create a new thread in a project, optionally in its own git worktree. Returns the thread id; use send_message to give it work. When worktree is omitted the thread works in the project directory (the project's default mode only applies to the UI).",
       scope: "write",
       inputSchema: {
         type: "object",

@@ -68,6 +68,28 @@ describe("decide", () => {
     expect(decide(null, create, { now, project: git, worktreeRoot })).toEqual(decision);
   });
 
+  it("points the cwd at the matching subdirectory for a project inside a bigger repository", () => {
+    const git = { ...project, isGit: true };
+    const decision = decide(
+      null,
+      {
+        type: "thread.create",
+        commandId: "c",
+        threadId: "abcdef0123456789",
+        projectId: "p",
+        title: "x",
+        worktree: true,
+      },
+      { now, project: git, worktreeRoot, worktreeSubdir: "packages/foo/" },
+    );
+    expect(decision.ok && decision.events[0]).toMatchObject({
+      payload: {
+        cwd: "/wt/p/abcdef0123456789/packages/foo",
+        worktree: { path: "/wt/p/abcdef0123456789" },
+      },
+    });
+  });
+
   it("keeps the project root as cwd, with no worktree, by default", () => {
     const decision = decide(
       null,

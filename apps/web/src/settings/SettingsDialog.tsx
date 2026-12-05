@@ -1,4 +1,4 @@
-import { Keyboard, Languages, Palette, Smartphone, X } from "lucide-react";
+import { FolderGit2, Keyboard, Languages, Palette, Smartphone, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useScopes } from "../hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -8,9 +8,10 @@ import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
 import { ShortcutsPage } from "./ShortcutsPage.tsx";
+import { WorktreesPage } from "./WorktreesPage.tsx";
 import styles from "./SettingsDialog.module.css";
 
-type PageId = "appearance" | "shortcuts" | "language" | "devices";
+type PageId = "appearance" | "shortcuts" | "language" | "devices" | "worktrees";
 
 interface PageDef {
   readonly id: PageId;
@@ -51,6 +52,12 @@ const GROUPS: ReadonlyArray<{
         icon: <Smartphone size={15} strokeWidth={1.75} aria-hidden />,
         adminOnly: true,
         render: () => <DevicesPage />,
+      },
+      {
+        id: "worktrees",
+        icon: <FolderGit2 size={15} strokeWidth={1.75} aria-hidden />,
+        adminOnly: true,
+        render: () => <WorktreesPage />,
       },
     ],
   },

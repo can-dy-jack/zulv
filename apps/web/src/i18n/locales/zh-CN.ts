@@ -78,6 +78,7 @@ export const zhCN = {
     "go-forward": "前进",
     "toggle-terminal": "打开/隐藏终端",
     "focus-composer": "聚焦输入框",
+    "worktree-diff": "查看整分支 diff",
   },
   palette: {
     title: "命令面板",
@@ -118,9 +119,11 @@ export const zhCN = {
     empty: "没有匹配的项目",
     group: "项目",
     hintNavigate: "选择",
-    hintCreate: "新建线程",
-    hintWorktree: "在 worktree 中新建",
+    hintCreate: "新建(项目的默认模式)",
+    hintWorktree: "用另一种模式新建",
     hintClose: "关闭",
+    modeLocal: "项目目录",
+    modeWorktree: "独立 worktree",
   },
   thread: {
     empty: "选择或新建一个线程",
@@ -134,6 +137,8 @@ export const zhCN = {
       detail: "连接:{{connection}} · 同步:{{sync}}",
       showTerminal: "打开终端",
       hideTerminal: "隐藏终端",
+      branchDiff: "查看整分支 diff",
+      copyPath: "复制 worktree 路径",
     },
   },
   timeline: {
@@ -168,14 +173,15 @@ export const zhCN = {
     busy: "先停止运行并取消排队",
     plain: "删除这个线程?项目目录不受影响。",
     worktreeChanged:
-      "此线程有独立的 worktree {{branch}}:{{files}} 个文件有未提交的改动,分支上有 {{ahead}} 个项目当前分支里没有的提交。",
+      "此线程有独立的 worktree {{branch}}:{{files}} 个文件有未提交的改动,分支上有 {{ahead}} 个其他分支和远端都没有的提交。",
     worktreeGone:
-      "此线程有独立的 worktree {{branch}}:目录已经不存在,分支上有 {{ahead}} 个项目当前分支里没有的提交。",
+      "此线程有独立的 worktree {{branch}}:目录已经不存在,分支上有 {{ahead}} 个其他分支和远端都没有的提交。",
     discard: "删除并丢弃 worktree 和分支",
     keep: "只删除线程,保留 worktree",
   },
   diff: {
     title: "本轮改动",
+    branchTitle: "整分支改动",
     untitled: "改动",
     truncated: "补丁过大,已截断显示",
     noChanges: "本轮没有文件改动",
@@ -220,6 +226,7 @@ export const zhCN = {
       shortcuts: "快捷键",
       language: "语言",
       devices: "设备与配对",
+      worktrees: "Worktree",
     },
   },
   appearance: {
@@ -314,6 +321,27 @@ export const zhCN = {
     terminal: {
       openFailed: "无法打开终端:{{detail}}",
     },
+    worktree: {
+      setupFailed: "worktree 的创建后命令失败(仍继续):{{detail}}",
+    },
+  },
+  worktrees: {
+    projects: "按项目的设置",
+    defaultMode: "默认工作区模式",
+    defaultModeHint: "新建线程时 ↵ 使用的模式;⌘↵ 总是用另一种",
+    modeLocal: "项目目录",
+    modeWorktree: "独立 worktree",
+    setupCommand: "创建后命令",
+    setupCommandHint:
+      "第一次创建 worktree 时在其中运行(如 pnpm install)。可用环境变量:$ZULV_PROJECT_ROOT(项目目录)、$ZULV_WORKTREE_PATH(worktree 根目录)。留空则不运行。",
+    setupCommandPlaceholder: "如 pnpm install",
+    noGitProjects: "还没有 Git 项目",
+    kept: "保留的 worktree",
+    inUse: "使用中(删线程才能回收)",
+    clean: "没有改动",
+    stats: "{{files}} 个未提交文件 · 领先 {{commits}} 个提交",
+    confirmRemove: "确认删除(改动会丢)",
+    noneKept: "没有保留的 worktree",
   },
 };
 

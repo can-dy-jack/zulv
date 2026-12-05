@@ -53,8 +53,9 @@ export function createExecutors({
         return;
       }
 
+      let ready;
       try {
-        await ensureThreadCwd(db, thread);
+        ready = await ensureThreadCwd(db, thread);
       } catch (error) {
         ingestor.finishRun(
           thread.id,
@@ -92,6 +93,13 @@ export function createExecutors({
       }
 
       ingestor.beginRun(thread.id, runId);
+      // worktree 的创建后脚本失败:提示一下,但 run 照常(worktree 已建好,重发也不会重跑脚本)
+      if (ready.setupFailed !== undefined)
+        ingestor.notice(
+          thread.id,
+          runId,
+          ref("worktree.setupFailed", { detail: ready.setupFailed }),
+        );
       const started = sink.writeIfRunActive(thread.id, runId, (current) =>
         current.status !== "starting"
           ? null
@@ -173,7 +181,7 @@ export function createExecutors({
       if (project === null || !project.isGit) return;
       await deleteThreadCheckpointRefs(project.rootPath, threadId);
       if (worktree !== undefined && discardWorktree)
-        await removeWorktree(project.rootPath, worktree, worktreeRoot);
+        await removeWorktree(project.rootPath, threadId, worktree, worktreeRoot);
     },
 
     "checkpoint.capture": async ({ runId }: { runId: string }) => {

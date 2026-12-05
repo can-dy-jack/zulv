@@ -16,7 +16,7 @@ interface NewThreadDialogProps {
 
 const ICON = { size: 15, strokeWidth: 1.75, "aria-hidden": true } as const;
 
-/** 新建线程:选一个项目(或"无项目")。↵ 普通线程,⌘↵ / ⌘+点击 在独立的 worktree 里(仅 Git 项目)。 */
+/** 新建线程:选一个项目(或"无项目")。↵ 用项目的默认工作区模式,⌘↵ / ⌘+点击 用另一种(仅 Git 项目)。 */
 export function NewThreadDialog({
   open,
   onOpenChange,
@@ -36,16 +36,23 @@ export function NewThreadDialog({
   const preferred = real.find((project) => project.id === preferredProjectId) ?? real[0];
   const ordered =
     preferred === undefined ? [] : [preferred, ...real.filter((p) => p !== preferred)];
-  const projectItem = (project: Project): PaletteItem => ({
-    id: `project:${project.id}`,
-    title: project.name,
-    group,
-    keywords: [project.rootPath],
-    icon: <Folder {...ICON} />,
-    ...(project.isGit ? { detail: "git" } : {}),
-    onSelect: () => create(project.id, false),
-    ...(project.isGit ? { onAltSelect: () => create(project.id, true) } : {}),
-  });
+  const projectItem = (project: Project): PaletteItem => {
+    const worktree = project.isGit && project.defaultThreadMode === "worktree";
+    return {
+      id: `project:${project.id}`,
+      title: project.name,
+      group,
+      keywords: [project.rootPath],
+      icon: <Folder {...ICON} />,
+      ...(project.isGit
+        ? {
+            detail: t(worktree ? "newThreadDialog.modeWorktree" : "newThreadDialog.modeLocal"),
+          }
+        : {}),
+      onSelect: () => create(project.id, worktree),
+      ...(project.isGit ? { onAltSelect: () => create(project.id, !worktree) } : {}),
+    };
+  };
   const noProject: PaletteItem = {
     id: "no-project",
     title: t("sidebar.noProject"),

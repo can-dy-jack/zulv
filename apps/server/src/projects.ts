@@ -7,31 +7,42 @@ import { basename } from "node:path";
 import { nowIso, type Db } from "./db.ts";
 import { messageText, ref } from "./messages.ts";
 import { ensureWorktree } from "./worktree.ts";
+import { runWorktreeSetup } from "./worktreeSetup.ts";
 
 interface ProjectRow {
   project_id: string;
   name: string;
   root_path: string;
   is_git: number;
+  worktree_setup: string | null;
+  default_thread_mode: string | null;
 }
+
+const SELECT_PROJECT =
+  "SELECT p.*, s.worktree_setup, s.default_thread_mode FROM projects p " +
+  "LEFT JOIN project_settings s ON s.project_id = p.project_id";
 
 const toProject = (row: ProjectRow): Project => ({
   id: row.project_id,
   name: row.name,
   rootPath: row.root_path,
   isGit: row.is_git === 1,
+  ...(row.worktree_setup !== null && row.worktree_setup !== ""
+    ? { worktreeSetup: row.worktree_setup }
+    : {}),
+  ...(row.default_thread_mode === "worktree" ? { defaultThreadMode: "worktree" as const } : {}),
 });
 
 export function listProjects(db: Db): Project[] {
   return (
     db
-      .prepare("SELECT * FROM projects ORDER BY created_at, project_id")
+      .prepare(`${SELECT_PROJECT} ORDER BY p.created_at, p.project_id`)
       .all() as unknown as ProjectRow[]
   ).map(toProject);
 }
 
 export function getProject(db: Db, projectId: string): Project | null {
-  const row = db.prepare("SELECT * FROM projects WHERE project_id = ?").get(projectId) as
+  const row = db.prepare(`${SELECT_PROJECT} WHERE p.project_id = ?`).get(projectId) as
     | ProjectRow
     | undefined;
   return row === undefined ? null : toProject(row);
@@ -52,6 +63,21 @@ function isGitWorkTree(cwd: string): boolean {
   }
 }
 
+/** 项目目录在仓库里的相对路径;仓库根是空串。子目录项目的 worktree 线程要把 cwd 定在对应的子目录里。 */
+export function gitPrefix(cwd: string): string {
+  try {
+    return execFileSync("git", ["rev-parse", "--show-prefix"], {
+      cwd,
+      stdio: ["ignore", "pipe", "ignore"],
+    })
+      .toString()
+      .trim()
+      .replace(/\/+$/, "");
+  } catch {
+    return "";
+  }
+}
+
 /** 添加本地目录为项目;同一目录重复添加返回已有项目。 */
 export function addProject(db: Db, path: string): Project {
   let rootPath: string;
@@ -62,9 +88,9 @@ export function addProject(db: Db, path: string): Project {
     throw new Error(`Not a directory: ${path}`);
   }
   const existing = db.prepare("SELECT * FROM projects WHERE root_path = ?").get(rootPath) as
-    | ProjectRow
+    | Omit<ProjectRow, "worktree_setup" | "default_thread_mode">
     | undefined;
-  if (existing !== undefined) return toProject(existing);
+  if (existing !== undefined) return getProject(db, existing.project_id)!;
 
   const project: Project = {
     id: randomUUID(),
@@ -92,13 +118,71 @@ export function ensureScratchProject(db: Db, root: string): Project {
   return getProject(db, SCRATCH_PROJECT_ID)!;
 }
 
+/** 改项目的服务端设置;只动给定的字段。scratch 项目和非 Git 项目没有这些设置。 */
+export function updateProject(
+  db: Db,
+  input: {
+    projectId: string;
+    worktreeSetup?: string;
+    defaultThreadMode?: "local" | "worktree";
+  },
+): Project {
+  const project = getProject(db, input.projectId);
+  if (project === null) throw new Error(`Unknown project: ${input.projectId}`);
+  if (isScratchProject(project)) throw new Error("The scratch project has no settings.");
+  if (!project.isGit) throw new Error("Only Git projects have worktree settings.");
+  db.prepare(
+    `INSERT INTO project_settings (project_id, worktree_setup, default_thread_mode) VALUES (?, ?, ?)
+     ON CONFLICT(project_id) DO UPDATE SET
+       worktree_setup = excluded.worktree_setup,
+       default_thread_mode = excluded.default_thread_mode`,
+  ).run(
+    input.projectId,
+    input.worktreeSetup ?? project.worktreeSetup ?? "",
+    input.defaultThreadMode ?? project.defaultThreadMode ?? "local",
+  );
+  return getProject(db, input.projectId)!;
+}
+
+export interface ThreadCwdReady {
+  /** 创建后脚本失败时的输出末尾(脚本失败不让 run 失败,只是提示)。 */
+  readonly setupFailed?: string;
+}
+
+// 同一线程的准备(建 worktree、跑创建后脚本)只进行一次:agent 的 provider-turn.start 和
+// 终端的 openTerminal 会同时触发,后到者共享同一个 Promise,都等它结束。
+const preparing = new Map<string, Promise<ThreadCwdReady>>();
+
 /** 线程的 cwd 是惰性创建的(worktree、scratch 子目录):agent 或终端用它之前先确保它存在。 */
-export async function ensureThreadCwd(db: Db, thread: Thread): Promise<void> {
-  if (thread.worktree !== undefined) {
-    const project = getProject(db, thread.projectId);
-    if (project === null) throw new Error(messageText(ref("project.missing")));
-    await ensureWorktree(project.rootPath, thread.worktree);
-  } else if (isScratchProject({ id: thread.projectId })) {
-    await mkdir(thread.cwd, { recursive: true });
+export function ensureThreadCwd(db: Db, thread: Thread): Promise<ThreadCwdReady> {
+  if (thread.worktree === undefined) {
+    const scratch = isScratchProject({ id: thread.projectId });
+    return (scratch ? mkdir(thread.cwd, { recursive: true }) : Promise.resolve()).then(() => ({}));
   }
+  const key = thread.worktree.path;
+  const existing = preparing.get(key);
+  if (existing !== undefined) return existing;
+  const task = prepareThreadCwd(db, thread).finally(() => preparing.delete(key));
+  preparing.set(key, task);
+  return task;
+}
+
+async function prepareThreadCwd(db: Db, thread: Thread): Promise<ThreadCwdReady> {
+  const worktree = thread.worktree!;
+  const project = getProject(db, thread.projectId);
+  if (project === null) throw new Error(messageText(ref("project.missing")));
+  const { created } = await ensureWorktree(project.rootPath, thread.id, worktree);
+  // 子目录项目的 cwd 是 worktree 里的某个子目录;子目录可能没有已提交的文件而不存在
+  if (thread.cwd !== worktree.path) await mkdir(thread.cwd, { recursive: true });
+  // 只在第一次创建时跑创建后命令;重建(目录被删)也算第一次
+  if (created && project.worktreeSetup !== undefined && project.worktreeSetup.trim() !== "") {
+    const result = await runWorktreeSetup({
+      command: project.worktreeSetup,
+      cwd: thread.cwd,
+      projectRoot: project.rootPath,
+      worktreeRoot: worktree.path,
+    });
+    if (!result.ok) return { setupFailed: result.tail };
+  }
+  return {};
 }

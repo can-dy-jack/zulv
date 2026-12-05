@@ -27,6 +27,12 @@ export function applyShellItem(state: ShellState, item: ShellStreamItem): ShellS
 export interface ShellStore {
   readonly store: Store<ShellState>;
   addProject(path: string): Promise<Project>;
+  /** 改项目的服务端设置(创建后命令、默认工作区模式),只动给定的字段。 */
+  updateProject(params: {
+    projectId: string;
+    worktreeSetup?: string;
+    defaultThreadMode?: "local" | "worktree";
+  }): Promise<Project>;
   /** 确保"无项目"(scratch 项目)存在,并把它放进项目列表。 */
   openScratchProject(): Promise<Project>;
   /** 开始订阅;返回停止函数。 */
@@ -68,6 +74,7 @@ export function createShellStore(connection: Connection): ShellStore {
   return {
     store,
     addProject: async (path) => remember(await connection.request("addProject", { path })),
+    updateProject: async (params) => remember(await connection.request("updateProject", params)),
     openScratchProject: async () => remember(await connection.request("openScratchProject")),
     start: () => connection.subscribe(spec),
   };

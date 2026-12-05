@@ -1,6 +1,7 @@
 import type { CheckpointFile } from "@zulv/contracts";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nowIso, type Db } from "./db.ts";
@@ -8,6 +9,7 @@ import type { CheckpointService } from "./executors.ts";
 import { getRun, getThread } from "./projection.ts";
 import { getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
+import { worktreeBaseRef } from "./worktree.ts";
 
 const DEFAULT_DIFF_LIMIT = 2 * 1024 * 1024;
 const IDENTITY = {
@@ -145,6 +147,10 @@ export function createCheckpointService({
     threadId: string;
     runId: string;
   }): Promise<{ patch: string; truncated: boolean }>;
+  /** 整分支 diff:worktree 从项目 HEAD 切出以来的全部改动(含未提交、未跟踪)。线程没有 worktree 时为 null。 */
+  getWorktreeDiff(input: {
+    threadId: string;
+  }): Promise<{ patch: string; truncated: boolean } | null>;
 } {
   const gitRoot = (threadId: string) => {
     const thread = getThread(db, threadId);
@@ -197,6 +203,40 @@ export function createCheckpointService({
       );
       if (result.code !== 0 && !result.truncated) throw new Error("Failed to compute the diff.");
       return { patch: result.stdout, truncated: result.truncated };
+    },
+
+    async getWorktreeDiff({ threadId }) {
+      const thread = getThread(db, threadId);
+      const project = thread === null ? null : getProject(db, thread.projectId);
+      if (thread === null || project === null || thread.worktree === undefined) return null;
+      const worktree = thread.worktree;
+      if (!existsSync(join(worktree.path, ".git")))
+        throw new Error("The worktree has not been created yet.");
+      // 对比基准:创建时记下的 base ref;旧数据没有就退回 merge-base
+      const repo = project.rootPath;
+      let base: string | null = null;
+      const baseRef = worktreeBaseRef(threadId);
+      if ((await git(["rev-parse", "--verify", "--quiet", baseRef], repo)).code === 0)
+        base = (await gitOk(["rev-parse", baseRef], repo)).trim();
+      else {
+        const mb = await git(["merge-base", worktree.branch, "HEAD"], repo);
+        if (mb.code === 0 && mb.stdout.trim() !== "") base = mb.stdout.trim();
+      }
+      if (base === null) throw new Error("No base commit recorded for this worktree.");
+      // diff 要含未跟踪文件:先把工作区(尊重 .gitignore)快照成一个临时 ref,再跟 base 比
+      const snapRef = `refs/ade/checkpoints/${threadId}/branch-snapshot`;
+      await captureRef(worktree.path, snapRef);
+      try {
+        const result = await git(
+          ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", base, snapRef],
+          worktree.path,
+          { limit: diffLimitBytes },
+        );
+        if (result.code !== 0 && !result.truncated) throw new Error("Failed to compute the diff.");
+        return { patch: result.stdout, truncated: result.truncated };
+      } finally {
+        await git(["update-ref", "-d", snapRef], repo).catch(() => {});
+      }
     },
   };
 }

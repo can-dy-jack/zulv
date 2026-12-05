@@ -1,5 +1,5 @@
 import { createThreadStore } from "@zulv/client-runtime/threadStore";
-import { isActiveRunStatus, type RuntimeRequest, type Run } from "@zulv/contracts";
+import { isActiveRunStatus, type RuntimeRequest, type Run, type TurnDiff } from "@zulv/contracts";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useCommands } from "./commands/registry.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
@@ -32,10 +32,29 @@ export function ThreadView({
   const capabilities = useServerInfo()?.capabilities;
   const scopes = useScopes();
   const canWrite = scopes.has("write");
-  const [diffRunId, setDiffRunId] = useState<string | null>(null);
+  const [diffPanel, setDiffPanel] = useState<{
+    title: string;
+    load: () => Promise<TurnDiff>;
+  } | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
-  const loadDiff = useCallback((runId: string) => thread.getTurnDiff(runId), [thread]);
-  const openDiff = useCallback((runId: string) => setDiffRunId(runId), []);
+  const openDiff = useCallback(
+    (runId: string) =>
+      setDiffPanel({ title: t("diff.title"), load: () => thread.getTurnDiff(runId) }),
+    [thread, t],
+  );
+  // 整分支 diff:worktree 从项目 HEAD 切出以来的全部改动(仅 worktree 线程有这个入口)
+  const openBranchDiff = useCallback(
+    () =>
+      setDiffPanel({
+        title: t("diff.branchTitle"),
+        load: async () =>
+          (await connection.request("getWorktreeDiff", { threadId })) ?? {
+            patch: "",
+            truncated: false,
+          },
+      }),
+    [threadId, t],
+  );
 
   const runningRun = state.projection?.runs.find((run) => isActiveRunStatus(run.status));
   useCommands([
@@ -51,6 +70,13 @@ export function ThreadView({
       title: t("shortcuts.focus-composer"),
       group: t("groups.thread"),
       run: () => document.querySelector<HTMLTextAreaElement>("textarea[data-composer]")?.focus(),
+    },
+    {
+      id: "worktree-diff",
+      title: t("shortcuts.worktree-diff"),
+      group: t("groups.thread"),
+      enabled: state.projection?.thread.worktree !== undefined,
+      run: openBranchDiff,
     },
     {
       id: "stop-run",
@@ -101,7 +127,7 @@ export function ThreadView({
     <SplitGroup
       id="thread"
       orientation="horizontal"
-      panelIds={diffRunId === null ? ["thread"] : ["thread", "diff"]}
+      panelIds={diffPanel === null ? ["thread"] : ["thread", "diff"]}
       className="fill"
     >
       <SplitPanel id="thread" minSize="360px">
@@ -113,6 +139,7 @@ export function ThreadView({
             synced={state.synced}
             terminalOpen={scopes.has("terminal") ? terminalOpen : null}
             onToggleTerminal={() => setTerminalOpen((open) => !open)}
+            onOpenBranchDiff={openBranchDiff}
           >
             {canWrite && (
               <DeleteThread
@@ -198,11 +225,15 @@ export function ThreadView({
           </div>
         </main>
       </SplitPanel>
-      {diffRunId !== null && (
+      {diffPanel !== null && (
         <>
           <SplitHandle orientation="horizontal" />
           <SplitPanel id="diff" defaultSize="45%" minSize="280px" maxSize="75%">
-            <DiffPanel runId={diffRunId} load={loadDiff} onClose={() => setDiffRunId(null)} />
+            <DiffPanel
+              title={diffPanel.title}
+              load={diffPanel.load}
+              onClose={() => setDiffPanel(null)}
+            />
           </SplitPanel>
         </>
       )}

@@ -7,8 +7,10 @@ import styles from "./DiffPanel.module.css";
 import { Button } from "./ui/Button.tsx";
 
 interface DiffPanelProps {
-  readonly runId: string;
-  readonly load: (runId: string) => Promise<TurnDiff>;
+  /** 标题(本轮改动 / 整分支改动)。 */
+  readonly title: string;
+  /** 加载补丁;调用方用 useCallback 固定身份,变了就重新加载。 */
+  readonly load: () => Promise<TurnDiff>;
   readonly onClose: () => void;
 }
 
@@ -113,14 +115,14 @@ type State =
   | { readonly kind: "error"; readonly message: string }
   | { readonly kind: "ready"; readonly diff: TurnDiff };
 
-export function DiffPanel({ runId, load, onClose }: DiffPanelProps) {
+export function DiffPanel({ title, load, onClose }: DiffPanelProps) {
   const { t } = useTranslation();
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
     let cancelled = false;
     setState({ kind: "loading" });
-    load(runId).then(
+    load().then(
       (diff) => !cancelled && setState({ kind: "ready", diff }),
       (error: unknown) =>
         !cancelled &&
@@ -132,7 +134,7 @@ export function DiffPanel({ runId, load, onClose }: DiffPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [runId, load]);
+  }, [load]);
 
   const files = useMemo(
     () => (state.kind === "ready" ? parsePatch(state.diff.patch) : []),
@@ -145,7 +147,7 @@ export function DiffPanel({ runId, load, onClose }: DiffPanelProps) {
     <aside className={styles.root}>
       <header className={styles.header}>
         <span className={styles.title}>
-          {t("diff.title")}
+          {title}
           {state.kind === "ready" && files.length > 0 && (
             <span className={styles.summary}>
               {t("diff.fileCount", { count: files.length })}{" "}

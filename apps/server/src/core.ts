@@ -118,6 +118,7 @@ export function startCore(options: CoreOptions) {
     bus,
     sink,
     scratchRoot,
+    worktreeRoot,
     capabilities: options.adapter.capabilities,
     probeProvider,
     mcp,

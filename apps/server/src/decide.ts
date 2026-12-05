@@ -26,6 +26,8 @@ export interface DecideContext {
   readonly project: Project | null;
   /** worktree 的存放根目录;线程的 worktree 路径由它和 threadId 决定。 */
   readonly worktreeRoot: string;
+  /** 项目目录在仓库里的相对路径(子目录项目);worktree 线程的 cwd 要定在 worktree 里对应的子目录。 */
+  readonly worktreeSubdir?: string | undefined;
 }
 
 /** 线程的 worktree:路径与分支名只由 threadId 决定,所以重复创建是幂等的。 */
@@ -114,10 +116,11 @@ export function decide(
         projectId: ctx.project.id,
         title: command.title,
         cwd:
-          worktree?.path ??
-          (isScratchProject(ctx.project)
-            ? scratchFolderFor(ctx.project, command.threadId, ctx.now)
-            : ctx.project.rootPath),
+          worktree !== null
+            ? join(worktree.path, (ctx.worktreeSubdir ?? "").replace(/\/+$/, ""))
+            : isScratchProject(ctx.project)
+              ? scratchFolderFor(ctx.project, command.threadId, ctx.now)
+              : ctx.project.rootPath,
         createdAt: ctx.now,
         updatedAt: ctx.now,
         ...(worktree === null ? {} : { worktree }),

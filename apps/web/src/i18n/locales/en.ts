@@ -75,6 +75,7 @@ export const en = {
     "go-forward": "Forward",
     "toggle-terminal": "Show/hide terminal",
     "focus-composer": "Focus the message box",
+    "worktree-diff": "View branch diff",
   },
   palette: {
     title: "Command palette",
@@ -116,9 +117,11 @@ export const en = {
     empty: "No matching projects",
     group: "Projects",
     hintNavigate: "Navigate",
-    hintCreate: "New thread",
-    hintWorktree: "New in a worktree",
+    hintCreate: "New (project default)",
+    hintWorktree: "New in the other mode",
     hintClose: "Close",
+    modeLocal: "Project directory",
+    modeWorktree: "Dedicated worktree",
   },
   thread: {
     empty: "Select or create a thread",
@@ -133,6 +136,8 @@ export const en = {
       detail: "Connection: {{connection}} · Sync: {{sync}}",
       showTerminal: "Open terminal",
       hideTerminal: "Hide terminal",
+      branchDiff: "View branch diff",
+      copyPath: "Copy worktree path",
     },
   },
   timeline: {
@@ -167,14 +172,15 @@ export const en = {
     busy: "Stop the run and cancel queued messages first",
     plain: "Delete this thread? The project directory is not affected.",
     worktreeChanged:
-      "This thread has its own worktree {{branch}}: {{files}} file(s) with uncommitted changes, and {{ahead}} commit(s) on the branch that the project's current branch does not have.",
+      "This thread has its own worktree {{branch}}: {{files}} file(s) with uncommitted changes, and {{ahead}} commit(s) on the branch that no other branch or remote has.",
     worktreeGone:
-      "This thread has its own worktree {{branch}}: the directory no longer exists, and {{ahead}} commit(s) on the branch that the project's current branch does not have.",
+      "This thread has its own worktree {{branch}}: the directory no longer exists, and {{ahead}} commit(s) on the branch that no other branch or remote has.",
     discard: "Delete and discard the worktree and branch",
     keep: "Delete the thread only, keep the worktree",
   },
   diff: {
     title: "Changes in this turn",
+    branchTitle: "Changes on this branch",
     untitled: "Changes",
     truncated: "The patch is too large and was truncated",
     noChanges: "No file changes in this turn",
@@ -219,6 +225,7 @@ export const en = {
       shortcuts: "Shortcuts",
       language: "Language",
       devices: "Devices & pairing",
+      worktrees: "Worktrees",
     },
   },
   appearance: {
@@ -316,5 +323,26 @@ export const en = {
     terminal: {
       openFailed: "Cannot open the terminal: {{detail}}",
     },
+    worktree: {
+      setupFailed: "The worktree setup command failed; continuing anyway: {{detail}}",
+    },
+  },
+  worktrees: {
+    projects: "Per-project settings",
+    defaultMode: "Default workspace mode",
+    defaultModeHint: "Used by ↵ when creating a thread; ⌘↵ always uses the other mode",
+    modeLocal: "Project directory",
+    modeWorktree: "Dedicated worktree",
+    setupCommand: "Setup command",
+    setupCommandHint:
+      "Runs in the worktree when it is first created (e.g. pnpm install). Environment: $ZULV_PROJECT_ROOT (project directory), $ZULV_WORKTREE_PATH (worktree root). Leave empty to skip.",
+    setupCommandPlaceholder: "e.g. pnpm install",
+    noGitProjects: "No Git projects yet",
+    kept: "Kept worktrees",
+    inUse: "In use (delete the thread to reclaim)",
+    clean: "No changes",
+    stats: "{{files}} uncommitted files · {{commits}} commits ahead",
+    confirmRemove: "Confirm (changes are lost)",
+    noneKept: "No kept worktrees",
   },
 } satisfies LocaleResource;

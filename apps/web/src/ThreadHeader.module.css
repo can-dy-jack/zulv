@@ -30,6 +30,7 @@
   max-width: 220px;
   padding: 0 6px;
   overflow: hidden;
+  border: none;
   border-radius: var(--radius-sm);
   background: var(--bg-active);
   color: var(--text-2);
@@ -37,6 +38,11 @@
   font-size: var(--font-size-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.branch:hover {
+  color: var(--text-1);
 }
 
 .actions {

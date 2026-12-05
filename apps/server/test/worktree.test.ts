@@ -1,12 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
 import { loadProjection, loadShell } from "../src/projection.ts";
 import { getProviderSession } from "../src/providerSessions.ts";
-import { addProject } from "../src/projects.ts";
+import { addProject, updateProject } from "../src/projects.ts";
 import { CommandRejected } from "../src/sink.ts";
+import { listManagedWorktrees, removeManagedWorktree } from "../src/worktreeCleanup.ts";
 import {
   ended,
   fakeAgentAdapter,
@@ -159,6 +160,75 @@ describe("thread worktrees", () => {
     expect(projection.turnItems.at(-1)).toMatchObject({ type: "error" });
   });
 
+  it("runs the project's setup command once, when the worktree is first created", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const project = addProject(core.db, repo);
+    updateProject(core.db, {
+      projectId: project.id,
+      worktreeSetup: 'echo hi > setup-marker.txt && test -n "$ZULV_WORKTREE_PATH"',
+    });
+    const threadId = createThread(core, repo, true);
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    const first = await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+    expect(readFileSync(join(first.thread.cwd, "setup-marker.txt"), "utf8")).toBe("hi\n");
+
+    // 第二次发消息用的是同一个 worktree,脚本不重跑
+    rmSync(join(first.thread.cwd, "setup-marker.txt"));
+    const second = messageCommand(threadId, "again");
+    core.sink.dispatch(second);
+    await waitForProjection(core, threadId, (p) => runStatus(p, second.runId) === "completed");
+    expect(existsSync(join(first.thread.cwd, "setup-marker.txt"))).toBe(false);
+    // 没有失败提示
+    expect(
+      loadProjection(core.db, threadId)!.turnItems.some((item) => item.type === "notice"),
+    ).toBe(false);
+  });
+
+  it("posts a notice but still runs when the setup command fails", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const project = addProject(core.db, repo);
+    updateProject(core.db, {
+      projectId: project.id,
+      worktreeSetup: "echo setup-went-wrong >&2; exit 3",
+    });
+    const threadId = createThread(core, repo, true);
+    const command = messageCommand(threadId, "please edit");
+    core.sink.dispatch(command);
+
+    const projection = await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+
+    expect(runStatus(projection, command.runId)).not.toBe("failed");
+    const notice = projection.turnItems.find((item) => item.type === "notice");
+    expect(notice?.message?.key).toBe("worktree.setupFailed");
+    expect(notice?.text).toContain("setup-went-wrong");
+    // worktree 照常可用
+    expect(existsSync(join(projection.thread.cwd, "created.txt"))).toBe(true);
+  });
+
+  it("produces a whole-branch diff including uncommitted and untracked changes", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const threadId = createThread(core, repo, true);
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+
+    const diff = await core.checkpoints.getWorktreeDiff({ threadId });
+
+    expect(diff).not.toBeNull();
+    expect(diff!.patch).toContain("+changed"); // 对已提交文件的未提交改动
+    expect(diff!.patch).toContain("created.txt"); // 未跟踪文件也算
+    // 快照用的临时 ref 不留下来
+    expect(
+      sh(repo, "for-each-ref", "--format=%(refname)", `refs/ade/checkpoints/${threadId}/`),
+    ).not.toContain("branch-snapshot");
+
+    // 普通线程没有整分支 diff
+    const plain = createThread(core, repo, false);
+    expect(await core.checkpoints.getWorktreeDiff({ threadId: plain })).toBeNull();
+  });
+
   it("rejects a worktree thread for a project that is not a Git repository", () => {
     const core = start();
     const project = addProject(core.db, tempDir("ade-plain-"));
@@ -241,7 +311,8 @@ describe("deleting a thread", () => {
 
     expect(existsSync(join(worktree.path, "created.txt"))).toBe(true);
     expect(sh(repo, "branch", "--list", worktree.branch)).toContain(worktree.branch);
-    expect(refs(repo)).toBe("");
+    // 检查点 ref 随线程清掉;base ref 随分支保留(它是这个分支的对比基准)
+    expect(refs(repo)).toBe(`refs/ade/worktree-base/${threadId}`);
     expect(loadProjection(core.db, threadId)).toBeNull();
   });
 
@@ -320,6 +391,40 @@ describe("deleting a thread", () => {
       expect(
         core.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE thread_id = ?`).get(threadId),
       ).toEqual({ n: 0 });
+  });
+
+  it("lists kept worktrees and removes them on request, but not while in use", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const threadId = createThread(core, repo, true);
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    const projection = await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+    const worktree = projection.thread.worktree!;
+
+    // 线程还在时:列出来但标记使用中,直接删会被拒绝
+    const listed = await listManagedWorktrees(core.db, core.worktreeRoot);
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatchObject({ path: worktree.path, inUse: true, changedFiles: 3 });
+    await expect(removeManagedWorktree(core.db, core.worktreeRoot, worktree.path)).rejects.toThrow(
+      "still in use",
+    );
+
+    // 保留着删掉线程后:可清理,删掉后目录、分支、base ref 都没了
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: false,
+    });
+    await settled(core, "thread.cleanup");
+    const [kept] = await listManagedWorktrees(core.db, core.worktreeRoot);
+    expect(kept).toMatchObject({ path: worktree.path, inUse: false });
+
+    await removeManagedWorktree(core.db, core.worktreeRoot, kept!.path);
+    expect(existsSync(worktree.path)).toBe(false);
+    expect(sh(repo, "branch", "--list", worktree.branch)).toBe("");
+    expect(refs(repo)).toBe("");
+    expect(await listManagedWorktrees(core.db, core.worktreeRoot)).toEqual([]);
   });
 
   it("is retried safely after a restart that interrupted the cleanup", async () => {
