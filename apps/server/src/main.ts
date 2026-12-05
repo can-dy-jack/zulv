@@ -6,10 +6,13 @@ import { loadOrCreateToken } from "./auth.ts";
 import { startCore } from "./core.ts";
 import { parseNetworkConfig } from "./network.ts";
 import { allowedOriginsFor } from "./origin.ts";
+import { loadEnvFiles } from "@zulv/shared/node/envFile";
 import { onAncestorGone } from "@zulv/shared/node/orphan";
 import { resolvePort } from "./network.ts";
 import { resolveProvider } from "./providers.ts";
 import { startWsServer } from "./ws.ts";
+
+loadEnvFiles();
 
 let network;
 try {

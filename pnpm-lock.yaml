@@ -55,6 +55,10 @@ importers:
         version: 1.8.0(@types/node@24.12.4)(@vitest/ui@5.1.1(vitest@5.1.1))(typescript@7.0.2)
 
   apps/desktop:
+    dependencies:
+      '@zulv/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -282,6 +286,9 @@ importers:
       '@zulv/contracts':
         specifier: workspace:*
         version: link:../contracts
+      dotenv:
+        specifier: 18.0.10
+        version: 18.0.10
     devDependencies:
       '@types/node':
         specifier: 'catalog:'
@@ -1894,6 +1901,11 @@ packages:
 
   dom-accessibility-api@0.5.16:
     resolution: {integrity: sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg==}
+
+  dotenv@18.0.10:
+    resolution: {integrity: sha512-89FAA1xchzK2mxVWdr5F/0rldwiueXs6zJM86rO66EzekR1iBdiXRthyG+m5GvkJaFH3C2LESzamTkgndmLT2A==}
+    engines: {node: '>=12'}
+    hasBin: true
 
   effect@4.1.7:
     resolution: {integrity: sha512-8QUe2XO3auHF5r7+bfIDWxyXlLA0sso4Sia1QYP+vrYA7qb3sq1u2eJmhyXGmKc8yZ+TY2SNxPozeMdyKmWing==}
@@ -4082,6 +4094,8 @@ snapshots:
       dequal: 2.0.3
 
   dom-accessibility-api@0.5.16: {}
+
+  dotenv@18.0.10: {}
 
   effect@4.1.7: {}
 

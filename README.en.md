@@ -61,7 +61,7 @@ The desktop app uses fixed port 27183, separate from the CLI default 27182, so b
 
 ## Configuration
 
-All settings are environment variables:
+All settings are environment variables. They can also go in a `.env` file (dotenv format; only `ZULV_*` variables are read). The server and the desktop app read `.env` in the current directory, then `~/.zulv/.env`. Precedence: real environment variables > `./.env` > `~/.zulv/.env`. The `~/.zulv/.env` location is fixed, so it still works when `ZULV_HOME` points elsewhere or when the desktop app is launched from Finder.
 
 | Variable               | Default              | Description                                                                |
 | ---------------------- | -------------------- | -------------------------------------------------------------------------- |

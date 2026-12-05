@@ -14,7 +14,8 @@
     "test": "vp test run --passWithNoTests"
   },
   "dependencies": {
-    "@zulv/contracts": "workspace:*"
+    "@zulv/contracts": "workspace:*",
+    "dotenv": "18.0.10"
   },
   "devDependencies": {
     "@types/node": "catalog:",

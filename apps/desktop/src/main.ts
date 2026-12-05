@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from "electron";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { loadEnvFiles } from "@zulv/shared/node/envFile";
 import { loadLoginPath } from "./loginShell.ts";
 import { externalUrl, isSameOrigin } from "./navigation.ts";
 import { desktopPort, portInUseHint } from "./port.ts";
@@ -10,6 +11,8 @@ import { startServer, type ServerHandle } from "./serverProcess.ts";
 // 服务端拥有文件系统、agent 进程和状态;壳只是个窗口,所以界面里不需要(也没有)任何 Node 权限。
 
 app.setName("zulv");
+
+loadEnvFiles();
 
 const root = resolve(import.meta.dirname, "../../..");
 const serverEntry = process.env.ZULV_SERVER_ENTRY ?? join(root, "apps/server/src/bin.ts");
