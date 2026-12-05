@@ -1,0 +1,96 @@
+/* 空线程页与首页共用:居中的图标、标题、说明。内容靠下对齐,紧贴下方的输入框或按钮 */
+.root {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  text-align: center;
+}
+
+.home {
+  flex: 1;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.icon {
+  margin-bottom: var(--space-1);
+  color: var(--text-3);
+}
+
+.title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-base);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+}
+
+.chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chip svg {
+  flex-shrink: 0;
+}
+
+.kbd {
+  margin-left: var(--space-1);
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  opacity: 0.7;
+}
+
+/* 紧跟在输入框之后的占位:和上面的内容各占一半,让输入框落在视觉中心 */
+.spacer {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .root {
+    transition: opacity 300ms ease-out;
+  }
+
+  @starting-style {
+    .root {
+      opacity: 0;
+    }
+  }
+}

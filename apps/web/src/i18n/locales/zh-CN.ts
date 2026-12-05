@@ -138,6 +138,11 @@ export const zhCN = {
   },
   thread: {
     empty: "选择或新建一个线程",
+    emptyHint: "从侧栏选一个线程,或新建一个开始工作",
+    newTitle: "在 {{project}} 中,想做点什么?",
+    newTitleNoProject: "想做点什么?",
+    newHint: "发送第一条消息,开始这个线程",
+    worktreeHint: "首次发送时才会创建 worktree 和分支",
     syncing: "同步中…",
     approvalsOff: "当前 provider 不会请求审批:工具调用由它直接执行,无法在这里拒绝。",
     loadingTerminal: "加载终端…",
@@ -160,7 +165,6 @@ export const zhCN = {
     fileCount_one: "{{count}} 个文件",
     fileCount_other: "{{count}} 个文件",
     stopped: "已停止",
-    empty: "发送一条消息,开始这个线程。",
     scrollToBottom: "滚动到底部",
   },
   composer: {

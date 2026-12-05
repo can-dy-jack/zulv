@@ -268,7 +268,6 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
         }}
       >
         <div className={styles.column}>
-          {rows.length === 0 && <div className={styles.empty}>{t("timeline.empty")}</div>}
           {rows.map((row) =>
             row.kind === "item" ? (
               <ItemRow key={row.key} item={row.item} />

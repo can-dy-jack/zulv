@@ -6,9 +6,11 @@ import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { DeleteThread } from "./DeleteThread.tsx";
 import { DiffPanel } from "./DiffPanel.tsx";
+import emptyStyles from "./EmptyState.module.css";
 import { useTranslation } from "./i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useServerInfo, useStore } from "./hooks.ts";
-import { connection } from "./runtime.ts";
+import { NewThreadHero } from "./NewThreadHero.tsx";
+import { connection, shell } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { SplitGroup, SplitHandle, SplitPanel } from "./ui/Resizable.tsx";
@@ -28,6 +30,7 @@ export function ThreadView({
   const thread = useMemo(() => createThreadStore(connection, threadId), [threadId]);
   useEffect(() => thread.start(), [thread]);
   const state = useStore(thread.store);
+  const { projects } = useStore(shell.store).shell;
   const connectionStatus = useConnectionStatus();
   const capabilities = useServerInfo()?.capabilities;
   const scopes = useScopes();
@@ -113,6 +116,13 @@ export function ThreadView({
     void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
   const showTerminal = terminalOpen && scopes.has("terminal");
   const pending = projection.runtimeRequests.filter((request) => request.status === "pending");
+  // 还没有任何消息:显示居中的欢迎区,输入框紧跟其后(Composer 的位置不变,发出第一条消息后不会重挂载)
+  const isEmpty =
+    projection.turnItems.length === 0 &&
+    projection.runs.length === 0 &&
+    pending.length === 0 &&
+    state.unconfirmed.length === 0 &&
+    !showTerminal;
 
   const respond = (request: RuntimeRequest, optionId: string) =>
     thread.send({
@@ -131,7 +141,7 @@ export function ThreadView({
       className="fill"
     >
       <SplitPanel id="thread" minSize="360px">
-        <main className="thread">
+        <main className="thread" data-empty={isEmpty ? "" : undefined}>
           <ThreadHeader
             title={projection.thread.title}
             worktree={projection.thread.worktree}
@@ -153,31 +163,38 @@ export function ThreadView({
           {capabilities?.approvals === false && (
             <div className="capability-note">{t("thread.approvalsOff")}</div>
           )}
-          <SplitGroup
-            id="thread-body"
-            orientation="vertical"
-            panelIds={showTerminal ? ["timeline", "terminal"] : ["timeline"]}
-            className="fill"
-          >
-            <SplitPanel id="timeline" minSize="120px">
-              <Timeline
-                items={projection.turnItems}
-                runs={projection.runs}
-                checkpoints={projection.checkpoints}
-                onOpenDiff={openDiff}
-              />
-            </SplitPanel>
-            {showTerminal && (
-              <>
-                <SplitHandle orientation="vertical" />
-                <SplitPanel id="terminal" defaultSize="260px" minSize="100px" maxSize="80%">
-                  <Suspense fallback={<div className="empty">{t("thread.loadingTerminal")}</div>}>
-                    <TerminalPanel threadId={threadId} />
-                  </Suspense>
-                </SplitPanel>
-              </>
-            )}
-          </SplitGroup>
+          {isEmpty ? (
+            <NewThreadHero
+              project={projects.find((project) => project.id === projection.thread.projectId)}
+              thread={projection.thread}
+            />
+          ) : (
+            <SplitGroup
+              id="thread-body"
+              orientation="vertical"
+              panelIds={showTerminal ? ["timeline", "terminal"] : ["timeline"]}
+              className="fill"
+            >
+              <SplitPanel id="timeline" minSize="120px">
+                <Timeline
+                  items={projection.turnItems}
+                  runs={projection.runs}
+                  checkpoints={projection.checkpoints}
+                  onOpenDiff={openDiff}
+                />
+              </SplitPanel>
+              {showTerminal && (
+                <>
+                  <SplitHandle orientation="vertical" />
+                  <SplitPanel id="terminal" defaultSize="260px" minSize="100px" maxSize="80%">
+                    <Suspense fallback={<div className="empty">{t("thread.loadingTerminal")}</div>}>
+                      <TerminalPanel threadId={threadId} />
+                    </Suspense>
+                  </SplitPanel>
+                </>
+              )}
+            </SplitGroup>
+          )}
           <div className="dock">
             {pending.map((request) => (
               <ApprovalCard
@@ -223,6 +240,7 @@ export function ThreadView({
               onRetry={(commandId) => void thread.retry(commandId)}
             />
           </div>
+          {isEmpty && <div className={emptyStyles.spacer} />}
         </main>
       </SplitPanel>
       {diffPanel !== null && (

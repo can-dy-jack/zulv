@@ -7,18 +7,8 @@ import {
 } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { App } from "./App.tsx";
-import { useTranslation } from "./i18n/index.ts";
+import { HomeEmpty } from "./HomeEmpty.tsx";
 import { ThreadView } from "./ThreadView.tsx";
-
-function EmptyThread() {
-  const { t } = useTranslation();
-  return (
-    <main className="thread">
-      <div className="toolbar-spacer" />
-      <div className="empty">{t("thread.empty")}</div>
-    </main>
-  );
-}
 
 function ThreadRoute() {
   const { threadId } = threadRoute.useParams();
@@ -35,7 +25,7 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: EmptyThread,
+  component: HomeEmpty,
 });
 
 const threadRoute = createRoute({

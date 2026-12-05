@@ -25,12 +25,6 @@
   padding: var(--space-5) var(--space-4) var(--space-5);
 }
 
-.empty {
-  padding: var(--space-5) 0;
-  color: var(--text-3);
-  text-align: center;
-}
-
 .srOnly {
   position: absolute;
   width: 1px;

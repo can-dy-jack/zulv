@@ -137,6 +137,11 @@ export const en = {
   },
   thread: {
     empty: "Select or create a thread",
+    emptyHint: "Pick a thread from the sidebar, or start a new one",
+    newTitle: "What should we do in {{project}}?",
+    newTitleNoProject: "What should we do?",
+    newHint: "Send a first message to start this thread",
+    worktreeHint: "The worktree and branch are created when you send the first message",
     syncing: "Syncing…",
     approvalsOff:
       "This provider does not ask for approval: tool calls run directly and cannot be rejected here.",
@@ -160,7 +165,6 @@ export const en = {
     fileCount_one: "{{count}} file",
     fileCount_other: "{{count}} files",
     stopped: "Stopped",
-    empty: "Send a message to start this thread.",
     scrollToBottom: "Scroll to bottom",
   },
   composer: {

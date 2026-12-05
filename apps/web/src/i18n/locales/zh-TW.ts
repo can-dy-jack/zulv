@@ -135,6 +135,11 @@ export const zhTW = {
   },
   thread: {
     empty: "選擇或建立一個執行緒",
+    emptyHint: "從側邊欄選一個執行緒,或建立一個開始工作",
+    newTitle: "在 {{project}} 中,想做點什麼?",
+    newTitleNoProject: "想做點什麼?",
+    newHint: "傳送第一則訊息,開始這個執行緒",
+    worktreeHint: "首次傳送時才會建立 worktree 和分支",
     syncing: "同步中…",
     approvalsOff: "目前的 provider 不會要求核准:工具呼叫由它直接執行,無法在這裡拒絕。",
     loadingTerminal: "載入終端機…",
@@ -157,7 +162,6 @@ export const zhTW = {
     fileCount_one: "{{count}} 個檔案",
     fileCount_other: "{{count}} 個檔案",
     stopped: "已停止",
-    empty: "傳送一則訊息,開始這個執行緒。",
     scrollToBottom: "捲動到底部",
   },
   composer: {
