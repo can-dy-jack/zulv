@@ -1,8 +1,6 @@
-# zulv
+![zulv — Unified Control Plane for Coding Agents](./assets/promo-en.png)
 
 [中文](README.md) | **English**
-
-![zulv — Unified Control Plane for Coding Agents](docs/assets/promo-en.png)
 
 An Agent Control Plane (ADE) for coding agents. Manage projects and threads in one UI, drive agents such as pi and opencode, watch replies, reasoning and tool calls stream in, approve permission requests, review per-turn diffs, and use a built-in terminal.
 
