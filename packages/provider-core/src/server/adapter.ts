@@ -49,12 +49,25 @@ export interface ProviderSession {
   interruptTurn(): void;
   respondToRequest(input: { nativeKey: string; optionId: string }): void;
   onEvent(listener: (event: AdapterEvent) => void): void;
+  /** provider 自己的会话 id;存下来,服务端重启后用它接回原来的对话。 */
+  readonly nativeSessionId: string;
+  /** 这次是接回了此前的对话(true),还是开了新会话(false)。 */
+  readonly resumed: boolean;
   /** 底层进程退出(含主动 close)时调用一次。 */
   onClosed(listener: () => void): void;
   close(): Promise<void>;
 }
 
+export interface OpenSessionInput {
+  readonly threadId: string;
+  readonly cwd: string;
+  /** 上次存下的 `nativeSessionId`。provider 能接回就接回;接不回就开新会话(`resumed` 为 false),不报错。 */
+  readonly resume?: string;
+}
+
 export interface ProviderAdapter {
+  /** 存会话 id 时的命名空间:换了 provider,旧 id 不会被拿去用。 */
+  readonly id: string;
   readonly capabilities: ProviderCapabilities;
-  openSession(input: { threadId: string; cwd: string }): Promise<ProviderSession>;
+  openSession(input: OpenSessionInput): Promise<ProviderSession>;
 }

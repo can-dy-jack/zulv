@@ -6,8 +6,8 @@ import type {
 import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
 
 export interface PiAdapterOptions {
-  /** 返回要 spawn 的命令;cwd 是线程的工作目录。 */
-  readonly spawn: (cwd: string) => PiSpawnOptions;
+  /** 返回要 spawn 的命令;cwd 是线程的工作目录,sessionId 要原样传给 `pi --session-id`。 */
+  readonly spawn: (cwd: string, sessionId: string) => PiSpawnOptions;
 }
 
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -49,12 +49,16 @@ const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
  */
 export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
   return {
+    id: "pi",
     capabilities: { approvals: false },
-    async openSession({ cwd }) {
-      const connection = new PiRpcConnection(options.spawn(cwd));
+    async openSession({ threadId, cwd, resume }) {
+      // `pi --session-id` 存在就接回,不存在就用这个 id 新建:所以 id 一直用同一个
+      const sessionId = resume ?? `zulv-${threadId}`;
+      const connection = new PiRpcConnection(options.spawn(cwd, sessionId));
       try {
-        await connection.request({ type: "get_state" });
-        return new PiSession(connection);
+        const state = await connection.request({ type: "get_state" });
+        const messages = (state as { messageCount?: unknown } | null)?.messageCount;
+        return new PiSession(connection, sessionId, typeof messages === "number" && messages > 0);
       } catch (error) {
         connection.close();
         throw error;
@@ -83,8 +87,13 @@ class PiSession implements ProviderSession {
     error: undefined,
   };
 
-  constructor(connection: PiRpcConnection) {
+  readonly nativeSessionId: string;
+  readonly resumed: boolean;
+
+  constructor(connection: PiRpcConnection, sessionId: string, resumed: boolean) {
     this.connection = connection;
+    this.nativeSessionId = sessionId;
+    this.resumed = resumed;
     this.exited = new Promise((resolve) => {
       connection.onExit(() => {
         this.finishTurn("failed", "Agent process exited.");

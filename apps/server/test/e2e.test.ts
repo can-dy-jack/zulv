@@ -227,5 +227,16 @@ describe("real server process", () => {
             i.event.payload.status === "completed",
         ),
     );
+    // 重启之后接回了 agent 此前的会话(不是开了新的)
+    const replies = again
+      .items(sub)
+      .flatMap((i) =>
+        i.kind === "event" &&
+        i.event.type === "turn-item.updated" &&
+        i.event.payload.type === "assistant_message"
+          ? [i.event.payload.text as string]
+          : [],
+      );
+    expect(replies.at(-1)).toBe("echo[resumed]: hello again ");
   }, 20_000);
 });

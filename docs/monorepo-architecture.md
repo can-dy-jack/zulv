@@ -257,3 +257,14 @@ server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的�
 - **取消排队**:对 `queued` 的 run 发 `run.interrupt`,它变成 `cancelled`,不会到达 agent。
 - **停止当前 run 之后,队列里的下一条会接着开始**;要全部停掉,先取消排队再停止。
 - **侧栏**:排队中和 `cancelled` 的 run 不算线程的"最近一次 run"(`isShellVisibleRun`),服务端 `loadShell` 与客户端 reducer 保持一致。
+
+### 会话恢复
+
+服务端重启、或 agent 进程退出之后,下一条消息会接回 agent 原来的对话,而不是开新会话。
+
+- **会话 id 落库**:`provider_sessions(thread_id, provider)` 存 provider 自己的会话 id(`ProviderSession.nativeSessionId`),按 provider 分开存,换了 provider 不会把旧 id 拿去用。每次打开会话都写一次。
+- **适配器负责接回**:`openSession({ resume })`。能接回就接回并报告 `resumed: true`,接不回就**开新会话并报告 `resumed: false`,不报错**。
+  - ACP:agent 声明了 `sessionCapabilities.resume` 就用 `session/resume`,否则声明了 `loadSession` 就用 `session/load`,都没有或调用失败就 `session/new`。`session/load` 会先把历史当作 `session/update` 通知回放,那时还没有回合,通知被忽略,不会混进时间线。
+  - pi:`--session-id <id>` 存在就接回、不存在就新建,所以 id 一直是同一个(`zulv-<threadId>`);`get_state` 的 `messageCount > 0` 才算接回。会话文件放在 `ZULV_HOME/pi-sessions`(`--session-dir`),不写进用户自己的 `~/.pi`。
+- **如实告知**:线程里会出现一条 `notice` 条目:"已恢复此前的 agent 会话。",或者"已开启新的 agent 会话,它不记得此前的对话。"。线程的第一条消息不提示。
+- 被重启打断的那一轮仍然标成"已中断",恢复的是对话上下文,不是那一轮。

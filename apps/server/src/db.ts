@@ -51,6 +51,14 @@ CREATE TABLE IF NOT EXISTS effect_outbox (
 );
 CREATE INDEX IF NOT EXISTS effect_outbox_claim_idx ON effect_outbox(status, available_at, created_at);
 
+CREATE TABLE IF NOT EXISTS provider_sessions (
+  thread_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  native_session_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (thread_id, provider)
+);
+
 CREATE TABLE IF NOT EXISTS projection_threads (
   thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL,
   updated_at TEXT NOT NULL, payload_json TEXT NOT NULL

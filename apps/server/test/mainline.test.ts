@@ -106,7 +106,7 @@ describe("mainline (fake ACP agent)", () => {
     expect(core.sessions.get(threadId)).toBeUndefined();
   });
 
-  it("starts a fresh session on the next message after a crash, and says so", async () => {
+  it("resumes the agent session on the next message after a crash, and says so", async () => {
     const core = start();
     const { threadId } = createThread(core);
     send(core, threadId, "crash now");
@@ -120,9 +120,11 @@ describe("mainline (fake ACP agent)", () => {
     );
 
     expect(
-      projection.turnItems.some((i) => i.type === "error" && i.text.includes("新的 agent 会话")),
+      projection.turnItems.some(
+        (i) => i.type === "notice" && i.text.includes("已恢复此前的 agent 会话"),
+      ),
     ).toBe(true);
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
+    expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: again ");
     expect(projection.turnItems.map((i) => i.ordinal)).toEqual(
       projection.turnItems.map((i) => i.ordinal).sort((a, b) => a - b),
     );
@@ -467,6 +469,6 @@ describe("queueing", () => {
     );
 
     expect(runStatus(projection, crashing.runId)).toBe("failed");
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: still here ");
+    expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: still here ");
   });
 });

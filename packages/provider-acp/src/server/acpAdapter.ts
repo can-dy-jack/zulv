@@ -45,24 +45,61 @@ const toolStatus = (status: string | null | undefined): ToolStatus | undefined =
         ? "running"
         : undefined;
 
+interface InitializeResult {
+  readonly agentCapabilities?: {
+    readonly loadSession?: boolean;
+    readonly sessionCapabilities?: { readonly resume?: unknown };
+  };
+}
+
+/**
+ * 接回旧会话:agent 声明了 `session/resume` 就用它(不回放历史),否则用 `session/load`。
+ * `session/load` 会先把历史当作 session/update 通知回放;这时还没有回合,通知会被忽略。
+ * 失败(agent 不认识这个会话、或不支持)就返回 false,由调用方开新会话。
+ */
+async function tryResume(
+  connection: AcpConnection,
+  init: InitializeResult | null,
+  sessionId: string,
+  cwd: string,
+): Promise<boolean> {
+  const capabilities = init?.agentCapabilities;
+  const method =
+    capabilities?.sessionCapabilities?.resume !== undefined
+      ? "session/resume"
+      : capabilities?.loadSession === true
+        ? "session/load"
+        : null;
+  if (method === null) return false;
+  try {
+    await connection.request(method, { sessionId, cwd, mcpServers: [] });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
+    id: "acp",
     capabilities: { approvals: true },
-    async openSession({ cwd }) {
+    async openSession({ cwd, resume }) {
       const connection = new AcpConnection(options.connect(cwd));
       try {
-        await connection.request("initialize", {
+        const init = await connection.request<InitializeResult | null>("initialize", {
           protocolVersion: 1,
           clientCapabilities: {
             fs: { readTextFile: false, writeTextFile: false },
             terminal: false,
           },
         });
+        if (resume !== undefined && (await tryResume(connection, init, resume, cwd)))
+          return new AcpSession(connection, resume, true);
         const created = await connection.request<{ sessionId: string }>("session/new", {
           cwd,
           mcpServers: [],
         });
-        return new AcpSession(connection, created.sessionId);
+        return new AcpSession(connection, created.sessionId, false);
       } catch (error) {
         connection.close();
         throw error;
@@ -87,9 +124,14 @@ class AcpSession implements ProviderSession {
   private readonly connection: AcpConnection;
   private readonly sessionId: string;
 
-  constructor(connection: AcpConnection, sessionId: string) {
+  readonly nativeSessionId: string;
+  readonly resumed: boolean;
+
+  constructor(connection: AcpConnection, sessionId: string, resumed: boolean) {
     this.connection = connection;
     this.sessionId = sessionId;
+    this.nativeSessionId = sessionId;
+    this.resumed = resumed;
     this.exited = new Promise((resolve) => {
       connection.onExit(() => {
         this.finishTurn("failed", "Agent process exited.");

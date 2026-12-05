@@ -1,3 +1,5 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
@@ -21,6 +23,8 @@ const split = (command: string | undefined): string[] =>
 export function resolveProvider(
   env: NodeJS.ProcessEnv,
   fakeAgentCommand: ReadonlyArray<string>,
+  /** pi 的会话文件放在这个目录下,不污染用户自己的 ~/.pi。 */
+  sessionDir = join(tmpdir(), "zulv-pi-sessions"),
 ): ProviderConfig {
   const id = env.ZULV_PROVIDER ?? "acp";
   if (id === "pi") {
@@ -29,7 +33,11 @@ export function resolveProvider(
       id,
       description: `pi (${[command, ...args].join(" ")})`,
       adapter: createPiAdapter({
-        spawn: (cwd) => ({ command, args: [...args, "--mode", "rpc", "--no-session"], cwd }),
+        spawn: (cwd, sessionId) => ({
+          command,
+          args: [...args, "--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId],
+          cwd,
+        }),
       }),
     };
   }

@@ -21,7 +21,11 @@ const home = process.env.ZULV_HOME ?? join(homedir(), ".zulv");
 mkdirSync(home, { recursive: true });
 
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
-const provider = resolveProvider(process.env, [process.execPath, fakeAgent]);
+const provider = resolveProvider(
+  process.env,
+  [process.execPath, fakeAgent],
+  join(home, "pi-sessions"),
+);
 console.log(`provider: ${provider.description}`);
 
 const core = startCore({

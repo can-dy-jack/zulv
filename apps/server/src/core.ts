@@ -37,6 +37,7 @@ export function startCore(options: CoreOptions) {
     ...(options.flushMs === undefined ? {} : { flushMs: options.flushMs }),
   });
   const sessions = createSessions({
+    db,
     adapter: options.adapter,
     ingestor,
     ...(options.interruptWatchdogMs === undefined

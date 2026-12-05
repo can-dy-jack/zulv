@@ -63,6 +63,8 @@ export const TurnItemType = Schema.Literals([
   "reasoning",
   "tool_call",
   "error",
+  /** 系统说明(例如"已恢复此前的 agent 会话"),不是 agent 说的。 */
+  "notice",
 ]);
 export type TurnItemType = typeof TurnItemType.Type;
 

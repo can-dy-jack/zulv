@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 
@@ -11,12 +11,23 @@ import { StringDecoder } from "node:string_decoder";
 //   hang     回合不结束,也不响应 abort
 //   crash    流式到一半 process.exit(1)
 //   long     连续输出几千块
+// 会话:`--session-dir DIR --session-id ID` 对应 DIR/ID.count 文件,里面是已有的消息数(模拟 pi 的会话文件);
+// 数量大于 0 就是接回了旧会话,回复前缀变成 "echo[resumed]:"。
 
 type Rec = Record<string, any>;
 const send = (record: Rec) => process.stdout.write(`${JSON.stringify(record)}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const respond = (id: string, command: string, extra: Rec = {}) =>
   send({ id, type: "response", command, success: true, ...extra });
+
+const argValue = (flag: string) => {
+  const index = process.argv.indexOf(flag);
+  return index === -1 ? undefined : process.argv[index + 1];
+};
+const sessionId = argValue("--session-id") ?? "none";
+const sessionFile = join(argValue("--session-dir") ?? process.cwd(), `${sessionId}.count`);
+let messageCount = existsSync(sessionFile) ? Number(readFileSync(sessionFile, "utf8")) : 0;
+const resumedSession = messageCount > 0;
 
 let busy = false;
 let aborted = false;
@@ -81,7 +92,9 @@ async function runPrompt(message: string) {
     index += 1;
   } else {
     update({ type: "text_start", contentIndex: index });
-    for (const [n, word] of `echo: ${message}`.split(" ").entries()) {
+    for (const [n, word] of `echo${resumedSession ? "[resumed]" : ""}: ${message}`
+      .split(" ")
+      .entries()) {
       if (aborted && !hangs) break;
       update({ type: "text_delta", contentIndex: index, delta: `${word} ` });
       if (lower.includes("crash") && n === 1) process.exit(1);
@@ -131,6 +144,8 @@ async function runPrompt(message: string) {
   send({ type: "turn_end", message: final });
   send({ type: "agent_end", messages: [final] });
   send({ type: "agent_settled", aborted });
+  messageCount += 2;
+  writeFileSync(sessionFile, String(messageCount));
   busy = false;
 }
 
@@ -149,7 +164,9 @@ function handle(command: Rec) {
   const id = String(command["id"]);
   switch (command["type"]) {
     case "get_state":
-      return respond(id, "get_state", { data: { model: { id: "fake", provider: "fake" } } });
+      return respond(id, "get_state", {
+        data: { model: { id: "fake", provider: "fake" }, sessionId, messageCount },
+      });
     case "prompt":
       if (busy)
         return send({

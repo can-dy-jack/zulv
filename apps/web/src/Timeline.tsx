@@ -36,6 +36,8 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
       );
     case "error":
       return <div className="message error">{item.text}</div>;
+    case "notice":
+      return <div className="run-note">{item.text}</div>;
   }
 });
 

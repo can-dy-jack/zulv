@@ -276,7 +276,7 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
     notice(threadId: string, runId: string, text: string): void {
       const state = ensureState(threadId, runId);
       upsert(state, `notice:${state.nextOrdinal}`, {
-        type: "error",
+        type: "notice",
         status: "completed",
         text,
         tool: null,

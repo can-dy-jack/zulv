@@ -63,8 +63,18 @@ export const fakeAgentAdapter = (command = process.execPath, args: string[] = [F
 
 export const FAKE_PI = fileURLToPath(new URL("./fake-pi.ts", import.meta.url));
 
-export const fakePiAdapter = (command = process.execPath, args: string[] = [FAKE_PI]) =>
-  createPiAdapter({ spawn: (cwd) => ({ command, args, cwd }) });
+export const fakePiAdapter = (
+  command = process.execPath,
+  args: string[] = [FAKE_PI],
+  sessionDir = tempDir("ade-pi-sessions-"),
+) =>
+  createPiAdapter({
+    spawn: (cwd, sessionId) => ({
+      command,
+      args: [...args, "--session-dir", sessionDir, "--session-id", sessionId],
+      cwd,
+    }),
+  });
 
 /** 等到某线程的投影满足条件;靠总线事件驱动,不轮询。超时只用来让失败的测试报错而不是挂住。 */
 export function waitForProjection(

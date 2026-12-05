@@ -79,7 +79,13 @@ export function createExecutors({
       if (!started) return;
 
       if (ensured.created && run.ordinal > 1)
-        ingestor.notice(thread.id, runId, "已开启新的 agent 会话,它不记得此前的对话。");
+        ingestor.notice(
+          thread.id,
+          runId,
+          ensured.resumed
+            ? "已恢复此前的 agent 会话。"
+            : "已开启新的 agent 会话,它不记得此前的对话。",
+        );
       try {
         ensured.session.startTurn({ runId, text: userItem.text });
       } catch (error) {

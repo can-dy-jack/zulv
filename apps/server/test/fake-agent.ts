@@ -9,6 +9,8 @@ import { createInterface } from "node:readline";
 //   hang   收到 session/cancel 也不结束
 //   crash  流式到一半 process.exit(1)
 //   long   连续输出几千块
+// 命令行参数:--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错。
+// 接回旧会话(session/load)后,回复前缀变成 "echo[resumed]:"。
 
 interface RpcMessage {
   readonly id?: number;
@@ -23,6 +25,9 @@ let nextId = 1000;
 const pending = new Map<number, (result: any) => void>();
 let cancelled = false;
 let cwd = process.cwd();
+let resumed = false;
+const noLoad = process.argv.includes("--no-load");
+const failLoad = process.argv.includes("--fail-load");
 
 const update = (sessionId: string, value: unknown) =>
   send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: value } });
@@ -51,7 +56,7 @@ async function prompt(id: number, sessionId: string, text: string) {
     return finish(id, "end_turn");
   }
 
-  const words = `echo: ${text}`.split(" ");
+  const words = `echo${resumed ? "[resumed]" : ""}: ${text}`.split(" ");
   for (const [index, word] of words.entries()) {
     if (cancelled && !lower.includes("hang")) return finish(id, "cancelled");
     message(sessionId, `${word} `);
@@ -111,8 +116,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({
       jsonrpc: "2.0",
       id: request.id,
-      result: { protocolVersion: 1, agentCapabilities: {} },
+      result: { protocolVersion: 1, agentCapabilities: { loadSession: !noLoad } },
     });
+  } else if (request.method === "session/load") {
+    if (failLoad) {
+      send({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "unknown session" } });
+    } else {
+      cwd = String(request.params?.cwd ?? cwd);
+      resumed = true;
+      // 真实 agent 会先把历史当作通知回放;客户端必须忽略它们
+      message(String(request.params?.sessionId), "OLD HISTORY ");
+      send({ jsonrpc: "2.0", id: request.id, result: null });
+    }
   } else if (request.method === "session/new") {
     cwd = String(request.params?.cwd ?? cwd);
     send({ jsonrpc: "2.0", id: request.id, result: { sessionId: "s1" } });
