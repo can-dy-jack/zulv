@@ -1,9 +1,10 @@
 import { FALLBACK_LOCALE, type Locale } from "@zulv/shared/i18n";
 
 /**
- * 主进程的文案(启动失败、服务端退出的对话框等)。网页还没加载,读不到网页里存的语言偏好,
- * 所以这里始终跟随系统语言(main.ts 在 ready 后用 `app.getPreferredSystemLanguages()` 设置)。
- * 只有寥寥几条,不值得引入 i18next:一个类型化的字典,三种语言必须字段一致。
+ * 主进程的文案(启动失败、服务端退出的对话框、应用菜单)。启动时网页还没加载,读不到网页里存的语言偏好,
+ * 所以先跟随系统语言(main.ts 在 ready 后用 `app.getPreferredSystemLanguages()` 设置);
+ * 网页加载后再改用网页的 `<html lang>`,菜单随之重建(见 main.ts 的 syncLocaleFromPage)。
+ * 文案不多,不值得引入 i18next:一个类型化的字典,三种语言必须字段一致。
  */
 export interface Messages {
   readonly startFailedTitle: string;
@@ -17,6 +18,53 @@ export interface Messages {
   readonly serverNotReady: (seconds: number) => string;
   readonly spawnFailed: (message: string) => string;
   readonly exitedBeforeReady: (reason: string) => string;
+  readonly menu: MenuMessages;
+}
+
+/** 应用菜单(menu.ts)。带 Electron role 的项也要写 label:role 自带的文案只有英文。 */
+export interface MenuMessages {
+  readonly about: (app: string) => string;
+  readonly settings: string;
+  readonly services: string;
+  readonly hide: (app: string) => string;
+  readonly hideOthers: string;
+  readonly showAll: string;
+  readonly quit: (app: string) => string;
+  readonly file: string;
+  readonly newThread: string;
+  readonly newWorktreeThread: string;
+  readonly addProject: string;
+  readonly closeWindow: string;
+  readonly edit: string;
+  readonly undo: string;
+  readonly redo: string;
+  readonly cut: string;
+  readonly copy: string;
+  readonly paste: string;
+  readonly pasteAndMatchStyle: string;
+  readonly delete: string;
+  readonly selectAll: string;
+  readonly speech: string;
+  readonly startSpeaking: string;
+  readonly stopSpeaking: string;
+  readonly view: string;
+  readonly commandPalette: string;
+  readonly toggleSidebar: string;
+  readonly toggleTerminal: string;
+  readonly focusComposer: string;
+  readonly back: string;
+  readonly forward: string;
+  readonly reload: string;
+  readonly forceReload: string;
+  readonly toggleDevTools: string;
+  readonly actualSize: string;
+  readonly zoomIn: string;
+  readonly zoomOut: string;
+  readonly toggleFullScreen: string;
+  readonly window: string;
+  readonly minimize: string;
+  readonly zoom: string;
+  readonly bringAllToFront: string;
 }
 
 const zhCN: Messages = {
@@ -32,6 +80,50 @@ const zhCN: Messages = {
   serverNotReady: (seconds) => `服务端 ${seconds} 秒内没有就绪。`,
   spawnFailed: (message) => `无法启动服务端:${message}`,
   exitedBeforeReady: (reason) => `服务端在就绪前退出了(${reason})。`,
+  menu: {
+    about: (app) => `关于 ${app}`,
+    settings: "设置…",
+    services: "服务",
+    hide: (app) => `隐藏 ${app}`,
+    hideOthers: "隐藏其他",
+    showAll: "全部显示",
+    quit: (app) => `退出 ${app}`,
+    file: "文件",
+    newThread: "新线程…",
+    newWorktreeThread: "新 worktree 线程",
+    addProject: "添加项目…",
+    closeWindow: "关闭窗口",
+    edit: "编辑",
+    undo: "撤销",
+    redo: "重做",
+    cut: "剪切",
+    copy: "拷贝",
+    paste: "粘贴",
+    pasteAndMatchStyle: "粘贴为纯文本",
+    delete: "删除",
+    selectAll: "全选",
+    speech: "语音",
+    startSpeaking: "开始朗读",
+    stopSpeaking: "停止朗读",
+    view: "视图",
+    commandPalette: "命令面板…",
+    toggleSidebar: "收起/展开侧栏",
+    toggleTerminal: "打开/隐藏终端",
+    focusComposer: "聚焦输入框",
+    back: "后退",
+    forward: "前进",
+    reload: "重新加载",
+    forceReload: "强制重新加载",
+    toggleDevTools: "开发者工具",
+    actualSize: "实际大小",
+    zoomIn: "放大",
+    zoomOut: "缩小",
+    toggleFullScreen: "切换全屏",
+    window: "窗口",
+    minimize: "最小化",
+    zoom: "缩放",
+    bringAllToFront: "前置全部窗口",
+  },
 };
 
 const zhTW: Messages = {
@@ -47,6 +139,50 @@ const zhTW: Messages = {
   serverNotReady: (seconds) => `服務端在 ${seconds} 秒內沒有就緒。`,
   spawnFailed: (message) => `無法啟動服務端:${message}`,
   exitedBeforeReady: (reason) => `服務端在就緒前結束了(${reason})。`,
+  menu: {
+    about: (app) => `關於 ${app}`,
+    settings: "設定…",
+    services: "服務",
+    hide: (app) => `隱藏 ${app}`,
+    hideOthers: "隱藏其他",
+    showAll: "顯示全部",
+    quit: (app) => `結束 ${app}`,
+    file: "檔案",
+    newThread: "新執行緒…",
+    newWorktreeThread: "新 worktree 執行緒",
+    addProject: "加入專案…",
+    closeWindow: "關閉視窗",
+    edit: "編輯",
+    undo: "還原",
+    redo: "重做",
+    cut: "剪下",
+    copy: "拷貝",
+    paste: "貼上",
+    pasteAndMatchStyle: "貼上為純文字",
+    delete: "刪除",
+    selectAll: "全選",
+    speech: "語音",
+    startSpeaking: "開始朗讀",
+    stopSpeaking: "停止朗讀",
+    view: "顯示方式",
+    commandPalette: "命令面板…",
+    toggleSidebar: "收合/展開側欄",
+    toggleTerminal: "開啟/隱藏終端機",
+    focusComposer: "聚焦輸入框",
+    back: "上一頁",
+    forward: "下一頁",
+    reload: "重新載入",
+    forceReload: "強制重新載入",
+    toggleDevTools: "開發者工具",
+    actualSize: "實際大小",
+    zoomIn: "放大",
+    zoomOut: "縮小",
+    toggleFullScreen: "切換全螢幕",
+    window: "視窗",
+    minimize: "縮到最小",
+    zoom: "縮放",
+    bringAllToFront: "將此程式所有視窗移至最前",
+  },
 };
 
 const en: Messages = {
@@ -63,6 +199,50 @@ const en: Messages = {
   serverNotReady: (seconds) => `The server was not ready within ${seconds} seconds.`,
   spawnFailed: (message) => `Could not start the server: ${message}`,
   exitedBeforeReady: (reason) => `The server exited before it was ready (${reason}).`,
+  menu: {
+    about: (app) => `About ${app}`,
+    settings: "Settings…",
+    services: "Services",
+    hide: (app) => `Hide ${app}`,
+    hideOthers: "Hide Others",
+    showAll: "Show All",
+    quit: (app) => `Quit ${app}`,
+    file: "File",
+    newThread: "New Thread…",
+    newWorktreeThread: "New Worktree Thread",
+    addProject: "Add Project…",
+    closeWindow: "Close Window",
+    edit: "Edit",
+    undo: "Undo",
+    redo: "Redo",
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
+    pasteAndMatchStyle: "Paste as Plain Text",
+    delete: "Delete",
+    selectAll: "Select All",
+    speech: "Speech",
+    startSpeaking: "Start Speaking",
+    stopSpeaking: "Stop Speaking",
+    view: "View",
+    commandPalette: "Command Palette…",
+    toggleSidebar: "Toggle Sidebar",
+    toggleTerminal: "Toggle Terminal",
+    focusComposer: "Focus Composer",
+    back: "Back",
+    forward: "Forward",
+    reload: "Reload",
+    forceReload: "Force Reload",
+    toggleDevTools: "Developer Tools",
+    actualSize: "Actual Size",
+    zoomIn: "Zoom In",
+    zoomOut: "Zoom Out",
+    toggleFullScreen: "Toggle Full Screen",
+    window: "Window",
+    minimize: "Minimize",
+    zoom: "Zoom",
+    bringAllToFront: "Bring All to Front",
+  },
 };
 
 const DICTIONARIES: Record<Locale, Messages> = { "zh-CN": zhCN, "zh-TW": zhTW, en };
@@ -72,5 +252,7 @@ let current: Locale = FALLBACK_LOCALE;
 export const setLocale = (locale: Locale): void => {
   current = locale;
 };
+
+export const getLocale = (): Locale => current;
 
 export const messages = (): Messages => DICTIONARIES[current];

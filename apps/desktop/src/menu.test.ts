@@ -1,0 +1,55 @@
+import type { MenuItemConstructorOptions } from "electron";
+import { SHORTCUTS, toAccelerator } from "@zulv/shared/shortcuts";
+import { describe, expect, it } from "vite-plus/test";
+import { messages, setLocale } from "./i18n.ts";
+import { buildMenuTemplate } from "./menu.ts";
+
+function build(platform: NodeJS.Platform) {
+  const ran: string[] = [];
+  setLocale("en");
+  const template = buildMenuTemplate({
+    platform,
+    appName: "zulv",
+    messages: messages().menu,
+    runCommand: (id) => ran.push(id),
+  });
+  return { template, ran };
+}
+
+const flatten = (items: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] =>
+  items.flatMap((item) => [
+    item,
+    ...(Array.isArray(item.submenu) ? flatten(item.submenu as MenuItemConstructorOptions[]) : []),
+  ]);
+
+const click = (item: MenuItemConstructorOptions) => (item.click as (() => void) | undefined)?.();
+
+describe("buildMenuTemplate", () => {
+  it("has the app menu only on macOS, and Settings exactly once everywhere", () => {
+    for (const platform of ["darwin", "win32", "linux"] as const) {
+      const { template } = build(platform);
+      expect(template[0]?.label === "zulv").toBe(platform === "darwin");
+      const settings = flatten(template).filter((item) => item.label === "Settings…");
+      expect(settings).toHaveLength(1);
+    }
+  });
+
+  it("shows every shortcut from SHORTCUTS with the same chord and hands clicks to the page", () => {
+    const { template, ran } = build("darwin");
+    const items = flatten(template);
+    for (const [id, { keys }] of Object.entries(SHORTCUTS)) {
+      const item = items.find((candidate) => candidate.accelerator === toAccelerator(keys));
+      expect(item, id).toBeDefined();
+      expect(item!.registerAccelerator).toBe(false);
+      click(item!);
+      expect(ran.at(-1)).toBe(id);
+    }
+  });
+
+  it("labels every item, including role items whose default label is English-only", () => {
+    for (const platform of ["darwin", "win32"] as const) {
+      const items = flatten(build(platform).template).filter((item) => item.type !== "separator");
+      for (const item of items) expect(item.label, item.role).toBeTruthy();
+    }
+  });
+});

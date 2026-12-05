@@ -1,10 +1,21 @@
-import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  nativeTheme,
+  session,
+  shell,
+  type WebContents,
+} from "electron";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { resolveLocale } from "@zulv/shared/i18n";
+import { isLocale, resolveLocale } from "@zulv/shared/i18n";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
-import { messages, setLocale } from "./i18n.ts";
+import { MENU_COMMAND_EVENT } from "@zulv/shared/shortcuts";
+import { getLocale, messages, setLocale } from "./i18n.ts";
 import { loadLoginPath } from "./loginShell.ts";
+import { buildMenuTemplate } from "./menu.ts";
 import { externalUrl, isSameOrigin } from "./navigation.ts";
 import { desktopPort, portInUseHint } from "./port.ts";
 import { startServer, type ServerHandle } from "./serverProcess.ts";
@@ -13,6 +24,13 @@ import { startServer, type ServerHandle } from "./serverProcess.ts";
 // 服务端拥有文件系统、agent 进程和状态;壳只是个窗口,所以界面里不需要(也没有)任何 Node 权限。
 
 app.setName("zulv");
+// macOS 的"关于"窗口默认读 .app 的 Info.plist,开发时那是 Electron 自己的版本号:改成应用的版本(package.json),
+// 括号里(macOS 的 build 号位置)放 Electron 版本,排查问题时用得上
+app.setAboutPanelOptions({
+  applicationName: "zulv",
+  applicationVersion: app.getVersion(),
+  version: `Electron ${process.versions.electron}`,
+});
 
 const root = resolve(import.meta.dirname, "../../..");
 
@@ -62,6 +80,46 @@ async function launchServer(): Promise<ServerHandle> {
   });
 }
 
+function installMenu(): void {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      buildMenuTemplate({
+        platform: process.platform,
+        appName: app.getName(),
+        messages: messages().menu,
+        runCommand,
+      }),
+    ),
+  );
+}
+
+function revealWindow(target: BrowserWindow): void {
+  if (target.isMinimized()) target.restore();
+  target.focus();
+}
+
+/** 菜单点了某个命令:没有 preload,只能在页面里派发事件,由网页的 useShortcutHost 按 id 执行。 */
+function runCommand(id: string): void {
+  if (window === null) {
+    // macOS 上关了窗口应用还在,菜单仍可点:先把窗口开回来
+    if (server !== null) createWindow(server);
+    return;
+  }
+  revealWindow(window);
+  const event = `new CustomEvent(${JSON.stringify(MENU_COMMAND_EVENT)}, { detail: ${JSON.stringify(id)} })`;
+  void window.webContents.executeJavaScript(`window.dispatchEvent(${event})`).catch(() => {});
+}
+
+/** 菜单跟网页用同一种语言:网页的语言偏好存在它自己的 localStorage 里,主进程只能读 `<html lang>`。 */
+async function syncLocaleFromPage(contents: WebContents): Promise<void> {
+  const lang: unknown = await contents
+    .executeJavaScript("document.documentElement.lang")
+    .catch(() => null);
+  if (!isLocale(lang) || lang === getLocale()) return;
+  setLocale(lang);
+  installMenu();
+}
+
 function createWindow(handle: ServerHandle): void {
   window = new BrowserWindow({
     width: 1280,
@@ -95,14 +153,16 @@ function createWindow(handle: ServerHandle): void {
     const external = externalUrl(url);
     if (external !== null) void shell.openExternal(external);
   });
+  // 页面加载完读一次;在设置里改了语言,之后切路由(pushState)时也会跟上
+  const { webContents } = window;
+  webContents.on("did-finish-load", () => void syncLocaleFromPage(webContents));
+  webContents.on("did-navigate-in-page", () => void syncLocaleFromPage(webContents));
   window.on("closed", () => (window = null));
   void window.loadURL(handle.url);
 }
 
 app.on("second-instance", () => {
-  if (window === null) return;
-  if (window.isMinimized()) window.restore();
-  window.focus();
+  if (window !== null) revealWindow(window);
 });
 
 // 同一个数据目录只能有一个实例:两个服务端写同一个数据库不安全
@@ -117,14 +177,7 @@ else
     session.defaultSession.setPermissionCheckHandler(
       (_webContents, permission) => permission === "clipboard-sanitized-write",
     );
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate([
-        { role: "appMenu" },
-        { role: "editMenu" },
-        { role: "viewMenu" },
-        { role: "windowMenu" },
-      ]),
-    );
+    installMenu();
     if (process.platform === "darwin")
       app.dock?.setIcon(join(root, "apps/desktop/public/icon.png"));
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { MENU_COMMAND_EVENT } from "@zulv/shared/shortcuts";
 import { isMacPlatform, isShortcutId, matchesShortcut, SHORTCUTS } from "./shortcuts.ts";
 
 export interface AppCommand {
@@ -39,26 +40,41 @@ export function useCommands(commands: ReadonlyArray<AppCommand>): void {
   }, []);
 }
 
+const dialogOpen = () => document.querySelector('[role="dialog"]') !== null;
+
 /**
- * 全局快捷键:命中 SHORTCUTS 里的组合键就执行同 id 的命令。
- * 有对话框打开时只放行命令面板自己(用来关闭它),其他快捷键不穿透到后面的界面。
+ * 全局快捷键 + 桌面菜单:命中 SHORTCUTS 里的组合键,或收到桌面菜单派发的 MENU_COMMAND_EVENT,就执行同 id 的命令。
+ * 有对话框打开时只放行命令面板自己(用来关闭它),其他命令不穿透到后面的界面。
+ * 页面处理了的组合键会 preventDefault,Electron 就不再触发菜单上同一个 accelerator;没处理的(比如对话框开着)
+ * 会再从菜单绕回来,所以菜单这条路也要按同样的规则拦。
  */
 export function useShortcutHost(): void {
   useEffect(() => {
     const mac = isMacPlatform();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing) return;
-      const dialogOpen = document.querySelector('[role="dialog"]') !== null;
+      const blocked = dialogOpen();
       for (const command of listCommands()) {
         if (!isShortcutId(command.id) || !matchesShortcut(event, SHORTCUTS[command.id].keys, mac))
           continue;
-        if (dialogOpen && command.id !== "palette") continue;
+        if (blocked && command.id !== "palette") continue;
         event.preventDefault();
         command.run();
         return;
       }
     };
+    const onMenuCommand = (event: Event) => {
+      const id: unknown = (event as CustomEvent<unknown>).detail;
+      if (typeof id !== "string" || (id !== "palette" && dialogOpen())) return;
+      listCommands()
+        .find((command) => command.id === id)
+        ?.run();
+    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener(MENU_COMMAND_EVENT, onMenuCommand);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener(MENU_COMMAND_EVENT, onMenuCommand);
+    };
   }, []);
 }

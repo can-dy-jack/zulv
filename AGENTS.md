@@ -41,8 +41,10 @@ release. Add a tool name to select part of the graph. For example, run
 - 可拖拽分栏用 `react-resizable-panels`,封装在 `src/ui/Resizable.tsx`(`SplitGroup`/`SplitPanel`/`SplitHandle`),布局按 group id 记在 localStorage(`zulv.layout.*`)。条件渲染的面板要把当前存在的 id 列进 `panelIds`。侧栏是外壳 group 里的可收起面板,收起/展开用 `withUserIntent` 包一层才会被记住(窗口缩放引起的变化故意不记)。对话框/菜单在 `src/ui/Dialog.tsx`、`src/ui/Menu.tsx`。命令面板用 `cmdk`,封装在 `src/ui/CommandPalette.tsx`。浮层(Dialog、Menu、Select)共用 `ui/Popover.module.css` 的 `.surface`(`composes` 引入):不写 `border`,轮廓由主题的 `--shadow-popover` 提供(它自带 1px 描边环)。
 - 侧栏顶部是线程搜索框(只过滤侧栏列表) + 项目筛选(`ProjectScopePicker`,选中的项目 id 存 `zulv.sidebar.project-scope`,纯函数在 `sidebarThreads.ts`) + 新建线程按钮(打开 `NewThreadDialog`,↵ 普通线程、⌘↵ worktree 线程)。列表按服务端顺序(最近更新在前)平铺。带搜索的非模态浮层用 `ui/Popover.tsx` + `ui/PickerList.tsx`;`CommandPalette` 支持 `icon`/`detail`/`onAltSelect`(⌘↵)和页脚 `hints`。
 - "无项目"线程 = 服务端托管的 scratch 项目(contracts 的 `SCRATCH_PROJECT_ID`,根目录 `~/.zulv/scratch`,不是 Git):客户端先调 `openScratchProject` 再 `thread.create`;每个线程的 cwd 是根目录下的独立子目录,由 `decide` 算出、`ensureThreadCwd` 惰性创建。显示名用 `projectLabel()` 按界面语言翻译,不要直接显示 `project.name`。
-- 快捷键和命令面板:快捷键只在 `src/commands/shortcuts.ts` 的 `SHORTCUTS` 表里登记(命令 id 即键,设置里的“快捷键”页也读它);组件用 `useCommands([...])` 注册命令(渲染着才存在,线程页卸载后命令消失),`App` 里的 `useShortcutHost()` 统一监听;有对话框打开时快捷键不穿透(命令面板自己除外)。新增快捷键别用 alt 组合。
+- 快捷键和命令面板:快捷键只在 `packages/shared/src/shortcuts.ts` 的 `SHORTCUTS` 表里登记(命令 id 即键,设置里的“快捷键”页和桌面菜单也读它;`src/commands/shortcuts.ts` 转出它并放网页侧的匹配/显示);组件用 `useCommands([...])` 注册命令(渲染着才存在,线程页卸载后命令消失),`App` 里的 `useShortcutHost()` 统一监听;有对话框打开时快捷键不穿透(命令面板自己除外)。新增快捷键别用 alt 组合。
 - 路由用 TanStack Router(code-based,`src/router.tsx`),走 browser history 的 path(`/`、`/threads/$threadId`),不用 hash:`#token=`/`#pair=` 由 `runtime.ts` 读完即清。新增页面 = 在 `router.tsx` 加路由;服务端对没有扩展名的路径回退到 `index.html`(`apps/server/src/ws.ts` 的 `serveStatic`)。
+- macOS 的应用名(菜单栏第一个菜单、Dock、⌘Tab、关于)取自 .app 的 Info.plist,不看 `app.setName`:开发时 `apps/desktop/scripts/start.mjs` 把 Electron.app 复制成 `apps/desktop/.electron-runtime/zulv.app`、改名换图标并 ad-hoc 签名(已 gitignore,Electron 升级后自动重建)。以后打包时要在打包配置里设 `productName`。
+- 桌面应用菜单在 `apps/desktop/src/menu.ts`(`buildMenuTemplate` 纯函数,有测试):业务菜单项只带命令 id,主进程没有 preload,点了用 `webContents.executeJavaScript` 在页面派发 `MENU_COMMAND_EVENT`,由 `useShortcutHost` 按 id 执行(和快捷键同一套对话框拦截规则)。新增菜单命令 = 页面里 `useCommands` 注册该 id + 在 `menu.ts` 加一项 + 补 `MenuMessages` 三份文案;菜单上的快捷键读 `SHORTCUTS`,不要另写。
 - 标题栏控件(收起侧栏、应用名、前进/后退)在 `src/Titlebar.tsx`,浮在顶部拖拽区之上:Electron 按文档顺序叠加拖拽/no-drag 区域,所以它必须渲染在所有拖拽区之后,按钮要带 `no-drag`。
 
 # 多语言约定(apps/web、apps/desktop、apps/server)
@@ -53,5 +55,5 @@ release. Add a tool name to select part of the graph. For example, run
 - 不要拿界面文案当选择器或判断条件(例如 `aria-label`);需要查元素就加 `data-*`。
 - 日期、时间一律走 `i18n/format.ts`(`Intl.DateTimeFormat` + 当前语言),不要直接 `toLocaleString()`。
 - 服务端只发 key,不发展示文案:写进时间线或 RPC 错误的提示用 `apps/server/src/messages.ts` 的 `ref(key, params)`,同时附英文兜底 `text`(给 MCP/agent 和旧客户端);新增 `ServerMessageKey`(contracts)要同时补 `messages.ts` 和三份 `server.*` 译文。历史数据里已存的中文不迁移。
-- 桌面主进程的对话框文案在 `apps/desktop/src/i18n.ts`(类型化字典,始终跟随系统语言,因为那时网页还没加载)。
+- 桌面主进程的对话框和应用菜单文案在 `apps/desktop/src/i18n.ts`(类型化字典)。启动时跟随系统语言(网页还没加载),网页加载后改用网页的 `<html lang>` 并重建菜单(`did-finish-load`、`did-navigate-in-page` 时读)。
 - `<html lang>` 随语言变化(繁体字体栈靠 `:lang(zh-TW)`),首帧由 `public/theme-boot.js` 读 `zulv.locale.boot` 先设好。

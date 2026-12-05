@@ -167,3 +167,6 @@ plan/
 .env
 .env.local
 .env.production
+
+# Electron dev bundle (apps/desktop/scripts/start.mjs)
+.electron-runtime/

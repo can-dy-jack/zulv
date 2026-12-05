@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { formatShortcut, matchesShortcut, parseChord, SHORTCUTS } from "./shortcuts.ts";
+import { formatShortcut, matchesShortcut } from "./shortcuts.ts";
 
 const event = (init: Partial<KeyboardEvent>) =>
   ({
@@ -12,11 +12,6 @@ const event = (init: Partial<KeyboardEvent>) =>
   }) as KeyboardEvent;
 
 describe("shortcuts", () => {
-  it("parses chords, including keys that are symbols", () => {
-    expect(parseChord("mod+,")).toEqual({ mod: true, shift: false, key: "," });
-    expect(parseChord("mod+shift+o")).toEqual({ mod: true, shift: true, key: "o" });
-  });
-
   it("matches ⌘ on macOS and Ctrl elsewhere, but not the other platform's modifier", () => {
     expect(matchesShortcut(event({ key: "b", metaKey: true }), "mod+b", true)).toBe(true);
     expect(matchesShortcut(event({ key: "b", ctrlKey: true }), "mod+b", true)).toBe(false);
@@ -39,10 +34,5 @@ describe("shortcuts", () => {
     expect(formatShortcut("mod+shift+o", true)).toBe("⌘⇧O");
     expect(formatShortcut("mod+shift+o", false)).toBe("Ctrl+Shift+O");
     expect(formatShortcut("mod+,", true)).toBe("⌘,");
-  });
-
-  it("has no two commands on the same chord", () => {
-    const keys = Object.values(SHORTCUTS).map((shortcut) => shortcut.keys);
-    expect(new Set(keys).size).toBe(keys.length);
   });
 });
