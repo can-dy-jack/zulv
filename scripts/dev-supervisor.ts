@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { watch } from "node:fs";
+import { existsSync, readFileSync, realpathSync, watch } from "node:fs";
 import { resolve } from "node:path";
 import { descendantPids, isAlive, onAncestorGone } from "../packages/shared/src/node/orphan.ts";
 
 // 开发时的进程守护:文件变化就重启子进程,并保证自己和子进程不会变成孤儿。
 //
-// 用法:node scripts/dev-supervisor.ts --watch DIR [--watch DIR ...] -- COMMAND [ARGS...]
+// 用法(在包目录下运行):node scripts/dev-supervisor.ts [--watch EXTRA_DIR ...] -- COMMAND [ARGS...]
+// 默认监听当前包的 src 以及所有 `workspace:*` 依赖的 src,--watch 只用来追加额外目录。
 //
 // 为什么不用 `node --watch`:它的父进程在 `vp run` 被强杀或终端被关闭后会留下来(ppid 变成 1),
 // 之后每次改文件都会再把服务端拉起来、重新抢占端口。这里自己盯着父进程:父进程没了就连同子进程一起退出。
@@ -15,10 +16,28 @@ const separator = argv.indexOf("--");
 const own = separator === -1 ? argv : argv.slice(0, separator);
 const [command, ...commandArgs] = separator === -1 ? [] : argv.slice(separator + 1);
 if (command === undefined) {
-  console.error("usage: dev-supervisor.ts --watch DIR [--watch DIR ...] -- COMMAND [ARGS...]");
+  console.error("usage: dev-supervisor.ts [--watch DIR ...] -- COMMAND [ARGS...]");
   process.exit(2);
 }
-const dirs = own.flatMap((arg, index) => (own[index - 1] === "--watch" ? [resolve(arg)] : []));
+
+/** 当前包的 src,加上它(递归)依赖的所有 `workspace:*` 包的 src。 */
+function workspaceSources(pkgDir: string, seen = new Set<string>()): string[] {
+  if (seen.has(pkgDir)) return [];
+  seen.add(pkgDir);
+  const pkg = JSON.parse(readFileSync(resolve(pkgDir, "package.json"), "utf8")) as {
+    dependencies?: Record<string, string>;
+  };
+  const deps = Object.entries(pkg.dependencies ?? {}).filter(([, v]) => v.startsWith("workspace:"));
+  return [
+    resolve(pkgDir, "src"),
+    ...deps.flatMap(([name]) =>
+      workspaceSources(realpathSync(resolve(pkgDir, "node_modules", name)), seen),
+    ),
+  ];
+}
+
+const extra = own.flatMap((arg, index) => (own[index - 1] === "--watch" ? [resolve(arg)] : []));
+const dirs = [...new Set([...workspaceSources(process.cwd()), ...extra])].filter(existsSync);
 
 const DEBOUNCE_MS = 150;
 const KILL_AFTER_MS = 8000;

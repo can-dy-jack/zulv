@@ -41,9 +41,15 @@ importers:
 
   .:
     devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.12.4
       node:
         specifier: runtime:26.13.1
         version: runtime:26.13.1
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
       vite-plus:
         specifier: ^1.8.0
         version: 1.8.0(@types/node@24.12.4)(@vitest/ui@5.1.1(vitest@5.1.1))(typescript@7.0.2)

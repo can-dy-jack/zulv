@@ -23,9 +23,12 @@
     "dev:desktop": "vp run --filter @zulv/desktop dev",
     "build": "vp run --filter './apps/*' build",
     "typecheck": "vp run -r --cache --concurrency-limit 4 typecheck",
-    "test": "vp run -r test"
+    "test": "vp run -r test",
+    "typecheck:scripts": "tsc --noEmit"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
     "vite-plus": "^1.8.0"
   },
   "devEngines": {
