@@ -162,6 +162,65 @@ describe("ws diagnostics (dev only)", () => {
   });
 });
 
+describe("ws worktree status and thread deletion", () => {
+  it("reports the worktree status, or null for a thread without one", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    expect(await client.request("getWorktreeStatus", { threadId })).toBeNull();
+    await expect(client.request("getWorktreeStatus", { threadId: "nope" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("tells subscribers about a deleted thread, in the shell list and the thread stream", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    const shellSub = await client.subscribe("subscribeShell", {});
+    const threadSub = await client.subscribe("subscribeThread", { threadId });
+
+    await dispatch(client, {
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: false,
+    });
+
+    const deleted = (sub: number) =>
+      client.until(() =>
+        client.items(sub).find((i) => i.kind === "event" && i.event.type === "thread.deleted"),
+      );
+    await Promise.all([deleted(shellSub), deleted(threadSub)]);
+    await expect(client.subscribe("subscribeThread", { threadId })).rejects.toMatchObject({
+      code: "not_found",
+    });
+  });
+
+  it("replays the deletion to a shell client that reconnects with a cursor", async () => {
+    await setup();
+    const a = await connect();
+    const { threadId } = createThread(core);
+    const subA = await a.subscribe("subscribeShell", {});
+    const cursor = Math.max(...a.items(subA).map((i) => i.snapshotSequence ?? 0));
+    a.close();
+    await a.closed;
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: false,
+    });
+
+    const b = await connect();
+    const subB = await b.subscribe("subscribeShell", { afterSequence: cursor });
+
+    expect(b.items(subB).some((i) => i.kind === "event" && i.event.type === "thread.deleted")).toBe(
+      true,
+    );
+  });
+});
+
 describe("ws rpc", () => {
   it("adds and lists projects, and rejects bad paths", async () => {
     await setup();

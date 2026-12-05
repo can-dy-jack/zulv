@@ -89,6 +89,14 @@ export function createSessions({
       watchdogs.set(threadId, timer);
     },
 
+    /** 关掉某个线程的 agent 会话(线程被删除时用)。没有会话就什么也不做。 */
+    async closeThread(threadId: string): Promise<void> {
+      clearWatchdog(threadId);
+      const session = sessions.get(threadId);
+      sessions.delete(threadId);
+      await session?.close();
+    },
+
     async closeAll(): Promise<void> {
       for (const threadId of [...watchdogs.keys()]) clearWatchdog(threadId);
       const all = [...sessions.values()];

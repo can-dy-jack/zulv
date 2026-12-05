@@ -94,6 +94,51 @@ describe("decide", () => {
     ).toEqual({ ok: false, error: "A worktree needs a Git project." });
   });
 
+  describe("thread.delete", () => {
+    const del = {
+      type: "thread.delete",
+      commandId: "c",
+      threadId: "t",
+      discardWorktree: true,
+    } as const;
+    const ctx = { now, project, worktreeRoot };
+
+    it("deletes an idle thread and asks for cleanup", () => {
+      const decision = decide(state([run({ status: "completed" })]), del, ctx);
+      expect(decision).toMatchObject({
+        ok: true,
+        events: [{ type: "thread.deleted", payload: { id: "t" } }],
+        effects: [{ type: "thread.cleanup", threadId: "t", projectId: "p", discardWorktree: true }],
+      });
+      expect(decision.ok && "worktree" in decision.effects[0]!).toBe(false);
+    });
+
+    it("carries the worktree into the cleanup effect", () => {
+      const withWorktree = state();
+      const decision = decide(
+        {
+          ...withWorktree,
+          thread: { ...withWorktree.thread, worktree: { path: "/wt/p/t", branch: "zulv/t" } },
+        },
+        { ...del, discardWorktree: false },
+        ctx,
+      );
+      expect(decision.ok && decision.effects[0]).toMatchObject({
+        worktree: { path: "/wt/p/t", branch: "zulv/t" },
+        discardWorktree: false,
+      });
+    });
+
+    it("rejects unknown threads and threads that still have active or queued runs", () => {
+      expect(decide(null, del, ctx)).toEqual({ ok: false, error: "Unknown thread." });
+      for (const status of ["starting", "running", "waiting", "queued"] as const)
+        expect(decide(state([run({ status, queuedText: "x" })]), del, ctx)).toEqual({
+          ok: false,
+          error: "Stop the run and clear the queue first.",
+        });
+    });
+  });
+
   it("rejects duplicate threads and unknown projects", () => {
     const create = {
       type: "thread.create",

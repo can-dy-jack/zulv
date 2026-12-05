@@ -3,12 +3,19 @@ import { isActiveRunStatus, type RuntimeRequest, type Run } from "@zulv/contract
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
+import { DeleteThread } from "./DeleteThread.tsx";
 import { DiffPanel } from "./DiffPanel.tsx";
 import { newId, useServerInfo, useConnectionStatus, useStore } from "./hooks.ts";
 import { connection } from "./runtime.ts";
 import { Timeline } from "./Timeline.tsx";
 
-export function ThreadView({ threadId }: { readonly threadId: string }) {
+export function ThreadView({
+  threadId,
+  onDeleted,
+}: {
+  readonly threadId: string;
+  readonly onDeleted: () => void;
+}) {
   const thread = useMemo(() => createThreadStore(connection, threadId), [threadId]);
   useEffect(() => thread.start(), [thread]);
   const state = useStore(thread.store);
@@ -17,6 +24,10 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
   const [diffRunId, setDiffRunId] = useState<string | null>(null);
   const loadDiff = useCallback((runId: string) => thread.getTurnDiff(runId), [thread]);
   const openDiff = useCallback((runId: string) => setDiffRunId(runId), []);
+
+  useEffect(() => {
+    if (state.deleted) onDeleted();
+  }, [state.deleted, onDeleted]);
 
   const { projection } = state;
   if (projection === null)
@@ -28,6 +39,8 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
 
   const activeRun: Run | undefined = projection.runs.find((run) => isActiveRunStatus(run.status));
   const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+  const deleteThread = (discardWorktree: boolean) =>
+    void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
   const pending = projection.runtimeRequests.filter((request) => request.status === "pending");
 
   const respond = (request: RuntimeRequest, optionId: string) =>
@@ -51,6 +64,12 @@ export function ThreadView({ threadId }: { readonly threadId: string }) {
               </span>
             )}
           </span>
+          <DeleteThread
+            threadId={threadId}
+            worktree={projection.thread.worktree}
+            busy={activeRun !== undefined || queuedRuns.length > 0}
+            onDelete={deleteThread}
+          />
           <span className="statuses">
             <span className={`status status-${connectionStatus}`}>
               连接:

@@ -14,6 +14,8 @@ export interface ThreadState {
   readonly unconfirmed: ReadonlyArray<Command>;
   /** 最近一条被服务端拒绝的命令的原因。 */
   readonly commandError: string | null;
+  /** 线程已被删除(收到了 thread.deleted)。 */
+  readonly deleted: boolean;
 }
 
 export const initialThreadState: ThreadState = {
@@ -23,6 +25,7 @@ export const initialThreadState: ThreadState = {
   error: null,
   unconfirmed: [],
   commandError: null,
+  deleted: false,
 };
 
 /** 投影和游标必须在同一次赋值里更新:游标先走而数据没跟上,重连后就会永久漏掉一段。 */
@@ -30,6 +33,8 @@ export function applyItem(state: ThreadState, item: ThreadStreamItem): ThreadSta
   if (item.kind === "snapshot")
     return { ...state, projection: item.projection, sequence: item.snapshotSequence };
   if (state.projection === null || item.sequence <= state.sequence) return state;
+  if (item.event.type === "thread.deleted")
+    return { ...state, deleted: true, sequence: item.sequence };
   return {
     ...state,
     projection: applyEvent(state.projection, item.event),

@@ -49,7 +49,11 @@ export function App() {
             <div className="empty">选择或新建一个线程</div>
           </main>
         ) : (
-          <ThreadView key={selectedThreadId} threadId={selectedThreadId} />
+          <ThreadView
+            key={selectedThreadId}
+            threadId={selectedThreadId}
+            onDeleted={() => setSelectedThreadId(null)}
+          />
         )}
       </div>
       <DevPanel />

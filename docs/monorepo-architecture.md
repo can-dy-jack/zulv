@@ -277,4 +277,14 @@ server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的�
 - **惰性创建**:第一次运行时才 `git worktree add`(`provider-turn.start` 执行器里,`worktree.ts` 的 `ensureWorktree`)。已存在就跳过;分支已存在就复用;目录被手动删掉但 git 还登记着就先 `git worktree prune`。创建失败(例如仓库还没有提交)时这一轮标为失败,提示"创建 worktree 失败:…",不会在错误的目录里跑 agent。
 - 新分支从项目**当前的 HEAD** 切出。worktree 里只有已提交的文件:被 `.gitignore` 的东西(`node_modules`、`.env` 等)不会带过去。
 - 检查点、diff、会话恢复都照常工作(检查点的 ref 在共享的仓库里,不同 worktree 互不冲突)。
-- **目前没有清理**:worktree 和分支会一直留着,删除线程的能力还没有做。合并或丢弃分支由用户自己决定。
+- 清理见下一节:删除线程时可以选择丢弃 worktree 和分支,也可以保留。
+
+### 删除线程与 worktree 清理
+
+`thread.delete { discardWorktree }` 删除线程。
+
+- **前提**:线程里没有运行中或排队的消息,否则拒绝("先停止运行并取消排队"),界面上按钮也是灰的。
+- **`thread.deleted` 事件**:投影里线程的全部数据(runs、条目、请求、检查点)和它存的 provider 会话 id 随之清掉;事件日志里的历史保留,订阅者靠它收到删除通知(侧栏移除该线程,打开着的线程页回到空白)。
+- **`thread.cleanup` 副作用**(提交之后执行,幂等,可重放,失败会重试):关掉线程的 agent 会话;删除 `refs/ade/checkpoints/<threadId>/*`,被它们引用的对象才能被 `git gc` 回收;`discardWorktree` 为 true 时再删 worktree 目录和分支。
+- **丢弃是破坏性的**:`git worktree remove --force` 加 `git branch -D`,未提交的改动和未合并的提交都会丢。所以界面先用 `getWorktreeStatus` 查出"有多少文件未提交、分支上有多少项目当前 HEAD 里没有的提交",让用户在"删除并丢弃"和"只删除线程,保留 worktree"之间选。
+- **只会删 `<ZULV_HOME>/worktrees` 之内的目录**:即使库里的路径被改坏,也不会删到别处。

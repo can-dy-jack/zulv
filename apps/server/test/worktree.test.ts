@@ -3,6 +3,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
+import { loadProjection, loadShell } from "../src/projection.ts";
+import { getProviderSession } from "../src/providerSessions.ts";
 import { addProject } from "../src/projects.ts";
 import { CommandRejected } from "../src/sink.ts";
 import {
@@ -170,5 +172,185 @@ describe("thread worktrees", () => {
         worktree: true,
       }),
     ).toThrow(CommandRejected);
+  });
+});
+
+/** 等某类副作用全部结束(succeeded/failed/cancelled)。副作用没有事件,只能轮询库。 */
+async function settled(core: Core, type: string, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const rows = core.db
+      .prepare("SELECT status, last_error FROM effect_outbox WHERE effect_type = ?")
+      .all(type) as { status: string; last_error: string | null }[];
+    if (rows.length > 0 && rows.every((r) => !["pending", "running"].includes(r.status)))
+      return rows;
+    if (Date.now() > deadline)
+      throw new Error(`timed out waiting for ${type}: ${JSON.stringify(rows)}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+const refs = (repo: string) => sh(repo, "for-each-ref", "refs/ade", "--format=%(refname)");
+
+describe("deleting a thread", () => {
+  async function worktreeThreadWithRun(core: Core, repo: string) {
+    const threadId = createThread(core, repo, true);
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    const projection = await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+    return { threadId, worktree: projection.thread.worktree! };
+  }
+
+  it("discards the worktree, its branch and the checkpoint refs on request", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const { threadId, worktree } = await worktreeThreadWithRun(core, repo);
+    expect(refs(repo)).not.toBe("");
+    expect(core.sessions.count()).toBe(1);
+
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: true,
+    });
+    const [cleanup] = await settled(core, "thread.cleanup");
+
+    expect(cleanup).toMatchObject({ status: "succeeded" });
+    expect(existsSync(worktree.path)).toBe(false);
+    expect(sh(repo, "branch", "--list", worktree.branch)).toBe("");
+    expect(sh(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
+    expect(refs(repo)).toBe("");
+    expect(sh(repo, "status", "--short")).toBe("");
+    expect(core.sessions.count()).toBe(0);
+    expect(loadProjection(core.db, threadId)).toBeNull();
+    expect(loadShell(core.db).threads).toEqual([]);
+  });
+
+  it("can keep the worktree and branch while still removing the thread and its refs", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const { threadId, worktree } = await worktreeThreadWithRun(core, repo);
+
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: false,
+    });
+    await settled(core, "thread.cleanup");
+
+    expect(existsSync(join(worktree.path, "created.txt"))).toBe(true);
+    expect(sh(repo, "branch", "--list", worktree.branch)).toContain(worktree.branch);
+    expect(refs(repo)).toBe("");
+    expect(loadProjection(core.db, threadId)).toBeNull();
+  });
+
+  it("deletes a plain thread without touching the project directory", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const threadId = createThread(core, repo, false);
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+    const status = sh(repo, "status", "--short");
+
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: true,
+    });
+    const [cleanup] = await settled(core, "thread.cleanup");
+
+    expect(cleanup).toMatchObject({ status: "succeeded" });
+    expect(sh(repo, "status", "--short")).toBe(status);
+    expect(existsSync(join(repo, "created.txt"))).toBe(true);
+    expect(refs(repo)).toBe("");
+  });
+
+  it("refuses while a run is active, then works once it has ended", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const threadId = createThread(core, repo, true);
+    const command = messageCommand(threadId, "please write");
+    core.sink.dispatch(command);
+    const waiting = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, command.runId) === "waiting",
+    );
+    const del = {
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: true,
+    } as const;
+
+    expect(() => core.sink.dispatch(del)).toThrow("Stop the run and clear the queue first.");
+    expect(existsSync(waiting.thread.worktree!.path)).toBe(true);
+
+    core.sink.dispatch({
+      type: "run.interrupt",
+      commandId: id("cmd"),
+      threadId,
+      runId: command.runId,
+    });
+    await waitForProjection(core, threadId, ended);
+    core.sink.dispatch({ ...del, commandId: id("cmd") });
+    await settled(core, "thread.cleanup");
+
+    expect(existsSync(waiting.thread.worktree!.path)).toBe(false);
+  });
+
+  it("drops the thread's stored provider session id and its projection rows", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const { threadId } = await worktreeThreadWithRun(core, repo);
+    expect(getProviderSession(core.db, threadId, "acp")).not.toBeNull();
+
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: true,
+    });
+    await settled(core, "thread.cleanup");
+
+    expect(getProviderSession(core.db, threadId, "acp")).toBeNull();
+    for (const table of ["projection_runs", "projection_turn_items", "projection_checkpoints"])
+      expect(
+        core.db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE thread_id = ?`).get(threadId),
+      ).toEqual({ n: 0 });
+  });
+
+  it("is retried safely after a restart that interrupted the cleanup", async () => {
+    const repo = makeRepo();
+    const dbDir = tempDir("ade-db-");
+    const dbPath = join(dbDir, "ade.sqlite");
+    const root = tempDir("ade-wt-root-");
+    const open = () => {
+      const core = startCore({ dbPath, adapter: fakeAgentAdapter(), worktreeRoot: root });
+      cores.push(core);
+      return core;
+    };
+    const first = open();
+    const { threadId, worktree } = await worktreeThreadWithRun(first, repo);
+    await first.worker.stop();
+    first.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: true,
+    });
+    // 副作用已入队但还没执行就"崩溃"
+    first.db
+      .prepare("UPDATE effect_outbox SET status = 'running' WHERE effect_type = 'thread.cleanup'")
+      .run();
+    await first.close();
+
+    const second = open();
+    await settled(second, "thread.cleanup");
+
+    expect(existsSync(worktree.path)).toBe(false);
+    expect(refs(repo)).toBe("");
   });
 });

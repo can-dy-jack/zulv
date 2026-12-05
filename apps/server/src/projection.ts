@@ -147,6 +147,18 @@ function latestRun(db: Db, threadId: string): Run | null {
 export function applyEvent(db: Db, event: DomainEvent): void {
   const json = JSON.stringify(event.payload);
   switch (event.type) {
+    case "thread.deleted":
+      // 事件日志里的历史保留(订阅者要靠它收到删除通知);投影和 provider 会话记录清掉
+      for (const table of [
+        "projection_runtime_requests",
+        "projection_turn_items",
+        "projection_checkpoints",
+        "projection_runs",
+        "projection_threads",
+        "provider_sessions",
+      ])
+        db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(event.payload.id);
+      return;
     case "thread.created":
       db.prepare(
         `INSERT INTO projection_threads (thread_id, project_id, title, updated_at, payload_json)

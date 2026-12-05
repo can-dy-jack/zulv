@@ -107,6 +107,23 @@ describe("Command", () => {
     expect(roundTrip(DomainEvent, event)).toEqual(event);
   });
 
+  it("round-trips thread.delete and thread.deleted", () => {
+    const command: Command = {
+      type: "thread.delete",
+      commandId: "c",
+      threadId: "t",
+      discardWorktree: true,
+    };
+    expect(roundTrip(Command, command)).toEqual(command);
+    const event: DomainEvent = {
+      type: "thread.deleted",
+      threadId: "t",
+      occurredAt: now,
+      payload: { id: "t" },
+    };
+    expect(roundTrip(DomainEvent, event)).toEqual(event);
+  });
+
   it("rejects unknown types and missing fields", () => {
     const decode = Schema.decodeUnknownSync(Command);
     expect(() => decode({ type: "nope" })).toThrow();

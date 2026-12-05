@@ -20,7 +20,10 @@ export const PROCESS_BOUND_EFFECT_TYPES: ReadonlyArray<EffectType> = [
   "provider-turn.interrupt",
   "runtime-request.respond",
 ];
-export const REPLAY_SAFE_EFFECT_TYPES: ReadonlyArray<EffectType> = ["checkpoint.capture"];
+export const REPLAY_SAFE_EFFECT_TYPES: ReadonlyArray<EffectType> = [
+  "checkpoint.capture",
+  "thread.cleanup",
+];
 
 export function enqueue(
   db: Db,

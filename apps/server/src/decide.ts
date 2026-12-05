@@ -193,6 +193,33 @@ export function decide(
       };
     }
 
+    case "thread.delete": {
+      if (state === null) return reject("Unknown thread.");
+      if (state.runs.some((run) => isActiveRunStatus(run.status) || run.status === "queued"))
+        return reject("Stop the run and clear the queue first.");
+      return {
+        ok: true,
+        events: [
+          {
+            type: "thread.deleted",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { id: state.thread.id },
+          },
+        ],
+        // 线程的数据随事件一起消失;worktree、检查点 ref、agent 会话由这条善后副作用处理
+        effects: [
+          {
+            type: "thread.cleanup",
+            threadId: state.thread.id,
+            projectId: state.thread.projectId,
+            discardWorktree: command.discardWorktree,
+            ...(state.thread.worktree === undefined ? {} : { worktree: state.thread.worktree }),
+          },
+        ],
+      };
+    }
+
     case "run.interrupt": {
       if (state === null) return reject("Unknown thread.");
       const run = state.runs.find((r) => r.id === command.runId);

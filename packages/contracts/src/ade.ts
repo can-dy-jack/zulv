@@ -132,6 +132,7 @@ const eventOf = <const T extends string, P extends Schema.Constraint>(type: T, p
 
 export const DomainEvent = Schema.Union([
   eventOf("thread.created", Thread),
+  eventOf("thread.deleted", Schema.Struct({ id: Id })),
   eventOf("run.created", Run),
   eventOf("run.updated", Run),
   eventOf("turn-item.updated", TurnItem),
@@ -210,6 +211,13 @@ export const Command = Schema.Union([
     text: Schema.String,
   }),
   Schema.Struct({
+    type: Schema.Literal("thread.delete"),
+    commandId: Id,
+    threadId: Id,
+    /** 同时丢弃线程的 worktree 目录和分支(未合并的改动会丢失);false 则只删线程,worktree 保留。 */
+    discardWorktree: Schema.Boolean,
+  }),
+  Schema.Struct({
     type: Schema.Literal("run.interrupt"),
     commandId: Id,
     threadId: Id,
@@ -235,6 +243,14 @@ export const EffectRequest = Schema.Union([
     optionId: Id,
   }),
   Schema.Struct({ type: Schema.Literal("checkpoint.capture"), runId: Id }),
+  /** 线程删除后的善后:关掉 agent 会话、删检查点的隐藏 ref、按需删除 worktree 和分支。幂等,可重放。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.cleanup"),
+    threadId: Id,
+    projectId: Id,
+    worktree: Schema.optionalKey(ThreadWorktree),
+    discardWorktree: Schema.Boolean,
+  }),
 ]);
 export type EffectRequest = typeof EffectRequest.Type;
 export type EffectType = EffectRequest["type"];

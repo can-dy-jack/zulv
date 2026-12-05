@@ -39,6 +39,9 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
   switch (event.type) {
     case "thread.created":
       return { ...projection, thread: event.payload };
+    case "thread.deleted":
+      // 线程没了:投影保持原样,由 store 标记 deleted
+      return projection;
     case "run.created":
     case "run.updated":
       return {
@@ -94,6 +97,8 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
         threads: upsert<ShellThread>(shell.threads, { ...existing, latestRun }, (t) => t.thread.id),
       };
     }
+    case "thread.deleted":
+      return { ...shell, threads: shell.threads.filter((t) => t.thread.id !== event.payload.id) };
     default:
       return shell;
   }

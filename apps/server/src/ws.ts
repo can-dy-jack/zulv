@@ -16,10 +16,11 @@ import { tokensEqual } from "./auth.ts";
 import type { Core } from "./core.ts";
 import { RpcError } from "./errors.ts";
 import { isAllowedOrigin } from "./origin.ts";
-import { listActiveRuns } from "./projection.ts";
-import { listProjects, addProject } from "./projects.ts";
+import { getThread, listActiveRuns } from "./projection.ts";
+import { addProject, getProject, listProjects } from "./projects.ts";
 import { CommandRejected } from "./sink.ts";
 import { createSubscriptions } from "./subscriptions.ts";
+import { worktreeInfo } from "./worktree.ts";
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
 const encodeFrame = Schema.encodeSync(ServerFrameFromJson);
@@ -168,6 +169,16 @@ export async function startWsServer(options: WsServerOptions) {
           subs.get(frame.params.sub)?.();
           subs.delete(frame.params.sub);
           return reply<"unsubscribe">(frame.id, {});
+        case "getWorktreeStatus": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          const worktree = thread.worktree;
+          const project = getProject(core.db, thread.projectId);
+          if (worktree === undefined || project === null)
+            return reply<"getWorktreeStatus">(frame.id, null);
+          const info = await worktreeInfo(project.rootPath, worktree);
+          return reply<"getWorktreeStatus">(frame.id, { ...worktree, ...info });
+        }
         case "getDiagnostics":
           if (mode !== "dev")
             throw new RpcError("not_found", "Diagnostics are only available in dev mode.");

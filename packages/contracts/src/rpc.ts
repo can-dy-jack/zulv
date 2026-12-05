@@ -42,6 +42,11 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("unsubscribe"),
     params: Schema.Struct({ sub: Schema.Number }),
   }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getWorktreeStatus"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
   Schema.Struct({ id: Id, method: Schema.Literal("getDiagnostics") }),
   Schema.Struct({ id: Id, method: Schema.Literal("probeProvider") }),
   Schema.Struct({
@@ -102,6 +107,18 @@ export const ProbeResult = Schema.Struct({
 });
 export type ProbeResult = typeof ProbeResult.Type;
 
+export const WorktreeStatus = Schema.Struct({
+  path: Schema.String,
+  branch: Schema.String,
+  /** worktree 目录是否还在(可能被手动删过)。 */
+  exists: Schema.Boolean,
+  /** 有未提交改动(含未跟踪文件)的文件数。 */
+  changedFiles: Schema.Number,
+  /** 分支上有、项目当前 HEAD 上没有的提交数:丢弃分支会丢掉它们。 */
+  commitsAhead: Schema.Number,
+});
+export type WorktreeStatus = typeof WorktreeStatus.Type;
+
 export const TurnDiff = Schema.Struct({ patch: Schema.String, truncated: Schema.Boolean });
 export type TurnDiff = typeof TurnDiff.Type;
 
@@ -115,6 +132,8 @@ export interface RpcResults {
   readonly subscribeThread: Record<string, never>;
   readonly unsubscribe: Record<string, never>;
   readonly getTurnDiff: TurnDiff;
+  /** 线程没有 worktree 时为 null。 */
+  readonly getWorktreeStatus: WorktreeStatus | null;
   readonly getDiagnostics: Diagnostics;
   readonly probeProvider: ProbeResult;
 }

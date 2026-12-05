@@ -1,3 +1,4 @@
+import type { ThreadWorktree } from "@zulv/contracts";
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
 import type { OutboxRow } from "./outbox.ts";
@@ -6,7 +7,8 @@ import type { Sessions } from "./provider/sessions.ts";
 import { getRun, getRuntimeRequest, getThread, getTurnItem } from "./projection.ts";
 import { getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
-import { ensureWorktree } from "./worktree.ts";
+import { ensureWorktree, removeWorktree } from "./worktree.ts";
+import { deleteThreadCheckpointRefs } from "./checkpoint.ts";
 import type { Executors } from "./worker.ts";
 
 /** 检查点服务的接缝(M10 实现)。 */
@@ -16,6 +18,8 @@ export interface CheckpointService {
 }
 
 export interface ExecutorDeps {
+  /** worktree 的存放根目录:删除时只允许动这里面的目录。 */
+  readonly worktreeRoot: string;
   readonly db: Db;
   readonly sink: Sink;
   readonly sessions: Sessions;
@@ -26,6 +30,7 @@ export interface ExecutorDeps {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function createExecutors({
+  worktreeRoot,
   db,
   sink,
   sessions,
@@ -138,6 +143,26 @@ export function createExecutors({
         nativeKey: request.id.slice(request.runId.length + 1),
         optionId,
       });
+    },
+
+    // 线程删除后的善后。每一步都幂等(重试、重启后重放都安全)。
+    "thread.cleanup": async ({
+      threadId,
+      projectId,
+      worktree,
+      discardWorktree,
+    }: {
+      threadId: string;
+      projectId: string;
+      worktree?: ThreadWorktree;
+      discardWorktree: boolean;
+    }) => {
+      await sessions.closeThread(threadId);
+      const project = getProject(db, projectId);
+      if (project === null || !project.isGit) return;
+      await deleteThreadCheckpointRefs(project.rootPath, threadId);
+      if (worktree !== undefined && discardWorktree)
+        await removeWorktree(project.rootPath, worktree, worktreeRoot);
     },
 
     "checkpoint.capture": async ({ runId }: { runId: string }) => {

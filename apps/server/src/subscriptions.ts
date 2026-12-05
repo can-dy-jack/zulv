@@ -18,6 +18,7 @@ export const MAX_REPLAY_EVENTS = 2000;
 
 const SHELL_EVENT_TYPES: ReadonlyArray<DomainEventType> = [
   "thread.created",
+  "thread.deleted",
   "run.created",
   "run.updated",
 ];

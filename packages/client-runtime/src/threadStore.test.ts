@@ -59,6 +59,16 @@ describe("applyItem", () => {
     expect(state.projection!.turnItems[0]!.text).toBe("new");
   });
 
+  it("marks the thread as deleted when thread.deleted arrives, and keeps the cursor moving", () => {
+    const state = applyItem(applyItem(initialThreadState, snapshot(1)), {
+      kind: "event",
+      sequence: 2,
+      event: { type: "thread.deleted", threadId: "t", occurredAt: now, payload: { id: "t" } },
+    });
+    expect(state).toMatchObject({ deleted: true, sequence: 2 });
+    expect(state.projection).not.toBeNull();
+  });
+
   it("a later snapshot replaces the projection and may move the cursor backwards", () => {
     const state = applyItem(applyItem(initialThreadState, snapshot(9)), snapshot(2));
     expect(state.sequence).toBe(2);

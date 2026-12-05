@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createBus } from "./bus.ts";
 import { createCheckpointService } from "./checkpoint.ts";
 import { openDatabase } from "./db.ts";
@@ -32,11 +33,8 @@ export const RESTART_MESSAGE = "服务端重启,本次运行已中断,agent 的�
 export function startCore(options: CoreOptions) {
   const db = openDatabase(options.dbPath);
   const bus = createBus();
-  const sink = createSink(
-    db,
-    bus,
-    options.worktreeRoot === undefined ? {} : { worktreeRoot: options.worktreeRoot },
-  );
+  const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
+  const sink = createSink(db, bus, { worktreeRoot });
   const ingestor = createIngestor({
     db,
     sink,
@@ -63,6 +61,7 @@ export function startCore(options: CoreOptions) {
     ...(options.diffLimitBytes === undefined ? {} : { diffLimitBytes: options.diffLimitBytes }),
   });
   const executors = createExecutors({
+    worktreeRoot,
     db,
     sink,
     sessions,

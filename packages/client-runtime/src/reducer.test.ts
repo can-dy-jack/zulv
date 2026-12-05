@@ -142,6 +142,21 @@ describe("applyShellEvent", () => {
     expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r3", status: "starting" });
   });
 
+  it("removes a deleted thread from the list", () => {
+    let shell = applyShellEvent(
+      { projects: [], threads: [] },
+      { type: "thread.created", threadId: "t", occurredAt: now, payload: thread },
+    );
+    expect(shell.threads).toHaveLength(1);
+    shell = applyShellEvent(shell, {
+      type: "thread.deleted",
+      threadId: "t",
+      occurredAt: now,
+      payload: { id: "t" },
+    });
+    expect(shell.threads).toEqual([]);
+  });
+
   it("ignores events for unknown threads and unrelated event types", () => {
     const shell = { projects: [], threads: [] };
     expect(

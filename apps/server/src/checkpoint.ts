@@ -73,6 +73,16 @@ async function gitOk(args: ReadonlyArray<string>, cwd: string, env?: Record<stri
   return result.stdout;
 }
 
+/** 线程删除时清掉它的全部检查点 ref;被 ref 引用的对象这样才能被 git gc 回收。幂等。 */
+export async function deleteThreadCheckpointRefs(repo: string, threadId: string): Promise<void> {
+  const refs = (
+    await gitOk(["for-each-ref", "--format=%(refname)", `refs/ade/checkpoints/${threadId}/`], repo)
+  )
+    .split("\n")
+    .filter((ref) => ref !== "");
+  for (const ref of refs) await gitOk(["update-ref", "-d", ref], repo);
+}
+
 export const checkpointRef = (threadId: string, ordinal: number, kind: "baseline" | "final") =>
   `refs/ade/checkpoints/${threadId}/${ordinal}-${kind}`;
 
