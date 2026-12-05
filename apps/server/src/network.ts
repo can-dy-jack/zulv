@@ -1,3 +1,5 @@
+import { createServer, type AddressInfo } from "node:net";
+
 export interface NetworkConfig {
   readonly host: string;
   /** 绑定的不是回环地址:别的机器能连上来。 */
@@ -48,4 +50,17 @@ export function parseNetworkConfig(env: NodeJS.ProcessEnv): NetworkConfig {
         ? extraOrigins[0]
         : configuredPublic.replace(/\/+$/, ""),
   };
+}
+
+/** 0 表示挑一个空闲端口;其他值原样返回。 */
+export async function resolvePort(port: number): Promise<number> {
+  if (port !== 0) return port;
+  const probe = createServer();
+  await new Promise<void>((resolve, reject) => {
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", resolve);
+  });
+  const { port: free } = probe.address() as AddressInfo;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return free;
 }

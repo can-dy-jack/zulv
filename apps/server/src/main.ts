@@ -7,6 +7,7 @@ import { startCore } from "./core.ts";
 import { parseNetworkConfig } from "./network.ts";
 import { allowedOriginsFor } from "./origin.ts";
 import { onAncestorGone } from "@zulv/shared/node/orphan";
+import { resolvePort } from "./network.ts";
 import { resolveProvider } from "./providers.ts";
 import { startWsServer } from "./ws.ts";
 
@@ -18,7 +19,8 @@ try {
   process.exit(1);
 }
 const HOST = network.host;
-const PORT = Number(process.env.ZULV_PORT ?? 27182);
+// ZULV_PORT=0:挑一个空闲端口(桌面壳用,避免和别的实例冲突)。允许的来源要用实际端口算,所以得先定下来。
+const PORT = await resolvePort(Number(process.env.ZULV_PORT ?? 27182));
 // apps/web 的 Vite dev server 端口(见 apps/web/vite.config.ts)。只有 --dev 启动时才放行它的 Origin。
 const DEV_WEB_PORT = 5173;
 const DEV_WEB_URL = `http://127.0.0.1:${DEV_WEB_PORT}/`;
@@ -103,3 +105,5 @@ process.on("SIGTERM", () => void shutdown());
 
 // 开发时由 dev-supervisor 拉起:祖先进程没了(被强杀、终端被关)就自己退出,不留孤儿进程占端口。
 if (devMode) onAncestorGone(() => void shutdown());
+// 桌面壳拉起时:壳(直接父进程)没了就退出,不管更远的祖先。
+else if (process.env.ZULV_EXIT_WITH_PARENT === "1") onAncestorGone(() => void shutdown(), 1000, 1);

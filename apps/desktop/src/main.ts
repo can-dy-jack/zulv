@@ -1,0 +1,145 @@
+import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { loadLoginPath } from "./loginShell.ts";
+import { externalUrl, isSameOrigin } from "./navigation.ts";
+import { startServer, type ServerHandle } from "./serverProcess.ts";
+
+// 桌面壳:主进程拉起服务端子进程,窗口加载服务端托管的同一个网页。
+// 服务端拥有文件系统、agent 进程和状态;壳只是个窗口,所以界面里不需要(也没有)任何 Node 权限。
+
+app.setName("zulv");
+
+const root = resolve(import.meta.dirname, "../../..");
+const serverEntry = process.env.ZULV_SERVER_ENTRY ?? join(root, "apps/server/src/bin.ts");
+const webDist = process.env.ZULV_WEB_DIST ?? join(root, "apps/web/dist");
+
+let server: ServerHandle | null = null;
+let window: BrowserWindow | null = null;
+let quitting = false;
+
+function fatal(message: string): never {
+  dialog.showErrorBox("zulv 无法启动", message);
+  app.exit(1);
+  throw new Error(message);
+}
+
+async function launchServer(): Promise<ServerHandle> {
+  if (!existsSync(serverEntry)) fatal(`找不到服务端入口:${serverEntry}`);
+  if (!existsSync(join(webDist, "index.html")))
+    fatal(`还没有构建网页:${webDist}\n请先运行 vp run --filter @zulv/web build`);
+
+  // 从 Finder 启动时 PATH 很短,找不到 pi / opencode 之类的命令
+  const loginPath = await loadLoginPath(process.env.SHELL ?? "/bin/zsh");
+  return startServer({
+    // Electron 自带的 Node(24+)能直接跑服务端的 TypeScript,也带 node:sqlite
+    command: process.execPath,
+    args: ["--disable-warning=ExperimentalWarning", serverEntry],
+    env: {
+      ...process.env,
+      ...(loginPath === null ? {} : { PATH: loginPath }),
+      ELECTRON_RUN_AS_NODE: "1",
+      // 桌面版用自己的数据目录,不和命令行启动的服务端抢同一个数据库
+      ZULV_HOME: process.env.ZULV_HOME ?? join(app.getPath("userData"), "data"),
+      ZULV_PORT: "0",
+      ZULV_WEB_DIST: webDist,
+      ZULV_EXIT_WITH_PARENT: "1",
+    },
+    onLog: (line) => console.log(`[server] ${line}`),
+  });
+}
+
+function createWindow(handle: ServerHandle): void {
+  window = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 720,
+    minHeight: 480,
+    title: "zulv",
+    backgroundColor: "#ffffff",
+    webPreferences: {
+      // 页面只通过同源的 WebSocket 和服务端说话,不需要 preload,也不给它任何 Node 能力
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      webviewTag: false,
+    },
+  });
+  // 只许停在服务端的页面上;外部链接交给系统浏览器,窗口不会被带到别的网站
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    const external = externalUrl(url);
+    if (external !== null) void shell.openExternal(external);
+    return { action: "deny" };
+  });
+  window.webContents.on("will-navigate", (event, url) => {
+    if (isSameOrigin(url, handle.origin)) return;
+    event.preventDefault();
+    const external = externalUrl(url);
+    if (external !== null) void shell.openExternal(external);
+  });
+  window.on("closed", () => (window = null));
+  void window.loadURL(handle.url);
+}
+
+app.on("second-instance", () => {
+  if (window === null) return;
+  if (window.isMinimized()) window.restore();
+  window.focus();
+});
+
+// 同一个数据目录只能有一个实例:两个服务端写同一个数据库不安全
+if (!app.requestSingleInstanceLock()) app.quit();
+else
+  void app.whenReady().then(async () => {
+    // 网页只需要写剪贴板(复制配对链接);其他权限(摄像头、通知、定位……)一律拒绝
+    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) =>
+      callback(permission === "clipboard-sanitized-write"),
+    );
+    session.defaultSession.setPermissionCheckHandler(
+      (_webContents, permission) => permission === "clipboard-sanitized-write",
+    );
+    Menu.setApplicationMenu(
+      Menu.buildFromTemplate([
+        { role: "appMenu" },
+        { role: "editMenu" },
+        { role: "viewMenu" },
+        { role: "windowMenu" },
+      ]),
+    );
+    if (process.platform === "darwin")
+      app.dock?.setIcon(join(root, "apps/desktop/public/icon.png"));
+
+    let handle: ServerHandle;
+    try {
+      handle = await launchServer();
+    } catch (error) {
+      return fatal(error instanceof Error ? error.message : String(error));
+    }
+    server = handle;
+    // 服务端意外退出:没有它界面什么也做不了,告诉用户再退出
+    void handle.exited.then(({ code, signal }) => {
+      if (quitting) return;
+      dialog.showErrorBox(
+        "zulv 服务端已退出",
+        `服务端意外退出了(${signal ?? `退出码 ${code}`}),应用将关闭。`,
+      );
+      app.exit(1);
+    });
+    createWindow(handle);
+
+    app.on("activate", () => {
+      if (window === null && server !== null) createWindow(server);
+    });
+  });
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
+
+// 退出前先让服务端优雅退出(收拾 agent 和终端),再真正退出
+app.on("before-quit", (event) => {
+  if (quitting || server === null) return;
+  event.preventDefault();
+  quitting = true;
+  void server.stop().finally(() => app.exit(0));
+});

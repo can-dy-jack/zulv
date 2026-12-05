@@ -3,20 +3,17 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "main": "src/main.ts",
   "scripts": {
-    "dev": "vp dev",
-    "build": "tsc && vp build",
-    "preview": "vp preview",
-    "typecheck": "tsc --noEmit"
-  },
-  "dependencies": {
-    "@zulv/client-runtime": "workspace:*",
-    "@zulv/contracts": "workspace:*",
-    "@zulv/shared": "workspace:*"
+    "setup": "node node_modules/electron/install.js",
+    "start": "node scripts/start.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run --passWithNoTests"
   },
   "devDependencies": {
+    "@types/node": "catalog:",
+    "electron": "45.5.0",
     "typescript": "catalog:",
-    "vite": "catalog:",
     "vite-plus": "catalog:"
   }
 }

@@ -20,7 +20,7 @@
     "dev": "vp run --parallel --filter @zulv/server --filter @zulv/web dev",
     "dev:server": "vp run --filter @zulv/server dev",
     "dev:web": "vp run --filter @zulv/web dev",
-    "dev:desktop": "vp run --filter @zulv/desktop dev",
+    "desktop": "vp run --filter @zulv/web build && vp run --filter @zulv/desktop start",
     "build": "vp run --filter './apps/*' build",
     "typecheck": "vp run -r --cache --concurrency-limit 4 typecheck",
     "test": "vp run -r test",

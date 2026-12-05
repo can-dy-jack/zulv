@@ -33,8 +33,13 @@ export function isAlive(pid: number): boolean {
  * 只看直接父进程不够:`vp run` 被强杀后,中间的 sh 还活着,直接父进程并没有变。
  * 返回取消函数。
  */
-export function onAncestorGone(callback: () => void, intervalMs = 1000): () => void {
-  const watched = ancestorPids();
+export function onAncestorGone(
+  callback: () => void,
+  intervalMs = 1000,
+  /** 只盯最近的几层祖先;1 就是只看直接父进程(桌面壳拉起服务端时用,更远的祖先和它无关)。 */
+  depth = 8,
+): () => void {
+  const watched = ancestorPids(depth);
   const parent = process.ppid;
   const timer = setInterval(() => {
     if (process.ppid !== parent || watched.some((pid) => !isAlive(pid))) {

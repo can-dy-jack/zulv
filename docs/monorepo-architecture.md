@@ -85,7 +85,7 @@ zulv/
 ├─ apps/
 │  ├─ server/            @zulv/server   控制面守护进程:RPC、编排、provider 宿主(bin: zulv)
 │  ├─ web/               @zulv/web      UI(Vite),同时可由 server 托管
-│  └─ desktop/           @zulv/desktop  桌面壳,后续承载 web + 内置 server
+│  └─ desktop/           @zulv/desktop  Electron 桌面壳:拉起 server 子进程,窗口加载 server 托管的网页
 ├─ packages/
 │  ├─ contracts/         @zulv/contracts        wire 契约(叶子包,无重逻辑)
 │  ├─ shared/            @zulv/shared           跨端运行时工具(子路径导出)
@@ -126,7 +126,7 @@ contracts ← shared ← client-runtime ← web / desktop
 | 文件                 | 用途                                                                             | 使用者                              |
 | -------------------- | -------------------------------------------------------------------------------- | ----------------------------------- |
 | `tsconfig.base.json` | `strict`、`noUncheckedIndexedAccess`、`exactOptionalPropertyTypes`、bundler 解析 | contracts / shared / client-runtime |
-| `tsconfig.web.json`  | + `DOM`、`vite/client`                                                           | apps/web、apps/desktop              |
+| `tsconfig.web.json`  | + `DOM`、`vite/client`                                                           | apps/web                            |
 | `tsconfig.node.json` | + `node` types                                                                   | apps/server、provider-*             |
 
 包内 `tsconfig.json` 只写 `extends` 与 `include`,不重复编译选项。此前 `tsconfig.base.json` 带有 DOM 与 `vite/client`,不适合 server/contracts,已拆分。
@@ -141,14 +141,15 @@ contracts ← shared ← client-runtime ← web / desktop
 
 ### 2.6 根脚本
 
-| 命令                                            | 作用                                                     |
-| ----------------------------------------------- | -------------------------------------------------------- |
-| `vp run dev`                                    | 并行启动 server(`--dev`)+ web,打开 http://127.0.0.1:5173 |
-| `vp run dev:server` / `dev:web` / `dev:desktop` | 单独启动                                                 |
-| `vp run build`                                  | 构建 `apps/*`                                            |
-| `vp run typecheck`                              | 全仓类型检查(带缓存,并发 4)                              |
-| `vp run test`                                   | 全仓测试                                                 |
-| `vp check [--fix]`                              | 格式化 + lint + 类型检查(Vite+ 内置)                     |
+| 命令                            | 作用                                                                           |
+| ------------------------------- | ------------------------------------------------------------------------------ |
+| `vp run dev`                    | 并行启动 server(`--dev`)+ web,打开 http://127.0.0.1:5173                       |
+| `vp run dev:server` / `dev:web` | 单独启动                                                                       |
+| `vp run desktop`                | 构建网页并启动 Electron 桌面壳(首次要先 `vp run --filter @zulv/desktop setup`) |
+| `vp run build`                  | 构建 `apps/*`                                                                  |
+| `vp run typecheck`              | 全仓类型检查(带缓存,并发 4)                                                    |
+| `vp run test`                   | 全仓测试                                                                       |
+| `vp check [--fix]`              | 格式化 + lint + 类型检查(Vite+ 内置)                                           |
 
 注意:`vp <name>` 是内置命令,`vp run <name>` 才是 package.json 脚本。
 
@@ -187,7 +188,7 @@ contracts ← shared ← client-runtime ← web / desktop
 
 - ~~Wire 契约 / schema 库选型~~:已定为 Effect Schema(`effect` 4,与 Dispatch 一致)。`contracts/src/ws.ts` 定义 `/ws` 通道的 `ClientMessage` / `ServerMessage`,server 用 `Schema.fromJsonString` 解码与编码。server 本身尚未改成 Effect 的 Layer / Service 写法。
 - ~~`apps/web` 的 UI 框架~~:已定为 React 19(与 Dispatch 一致),暂不引入路由和 Tailwind。开发时 Vite(固定端口 5173)把 `/ws` 代理到 server(27182),不改写 Origin;server 以 `--dev` 启动时才放行 5173 的 Origin。server 不再托管页面,生产环境由谁托管 `apps/web/dist` 留到打包 CLI 时决定。
-- `apps/desktop` 的壳技术(Electron / Tauri);目前仍是 Vite 骨架。
+- ~~`apps/desktop` 的壳技术~~:已定为 Electron(见第 6 节"桌面壳")。还没有打包和安装包。
 - ~~是否沿用 Dispatch 的事件溯源编排~~:已采用简化版(见第 6 节):纯函数 `decide` → 单事务 `sink` → outbox `worker`,用 `node:sqlite` 同步 API,不用 Effect 的 Layer / Service。
 
 ## 6. ADE MVP 实现现状
@@ -342,3 +343,16 @@ server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的�
 - **agent 自己的令牌**:开 agent 会话时,服务端为这个线程签发一个**进程内的令牌**(不落库),通过 ACP 的 `mcpServers` 交给 agent。它**只有 `read`,并且只能看自己所在的项目**(别的项目的线程等同于不存在);会话关闭、线程删除、服务端退出时作废。所以 agent 默认不能用 `create_thread` / `send_message` 去指挥别的线程;要这样用,得显式配对一个带 `write` 的会话给外部客户端。
 - **只在 agent 声明支持时才传**:ACP 的 `agentCapabilities.mcpCapabilities.http` 为 true 才传 `mcpServers`,而且令牌是在这时才签发的(`mcpServers` 是个函数),不会白白签发用不上的凭据。pi 目前不接。
 - 已用真实的 opencode 验证:agent 调用了 `list_threads` 并报出了线程标题。
+
+### 桌面壳(Electron)
+
+`apps/desktop`:主进程拉起服务端子进程,窗口加载服务端托管的同一个网页。壳本身没有业务逻辑,服务端仍然拥有文件系统、agent 进程和状态。
+
+- **服务端怎么跑**:壳用 Electron 自带的 Node(`ELECTRON_RUN_AS_NODE=1`,Electron 45 带的是 Node 24)直接跑 `apps/server/src/bin.ts`——它能直接执行 TypeScript,也带 `node:sqlite`,`@lydell/node-pty` 的预编译二进制同样能用,所以不需要单独装 Node,也不需要打包服务端。
+- **启动流程**:挑空闲端口(`ZULV_PORT=0`)→ 等服务端打印 `open:` 地址 → 窗口加载它(带 owner token)。启动失败(提前退出、20 秒内没就绪)会弹出对话框,附上服务端最后的输出。
+- **数据目录独立**:默认放在应用的 userData 目录(`ZULV_HOME` 可覆盖),不和命令行启动的服务端共用同一个数据库;同一个数据目录只允许一个实例(单实例锁)。
+- **不留孤儿进程**:退出时先 SIGTERM 让服务端优雅退出(它会收拾 agent 和终端),9 秒没退再 SIGKILL;壳被强杀时服务端靠 `ZULV_EXIT_WITH_PARENT=1` 盯着直接父进程,自己退出。服务端意外退出时,壳弹出提示后关闭。
+- **窗口的安全设置**:`contextIsolation`、`sandbox`,没有 `nodeIntegration`,没有 preload——页面只通过同源的 WebSocket 和服务端说话。只许停在服务端的来源上,外部的 http(s) 链接交给系统浏览器,其他协议一律不打开;只放行"写剪贴板"(复制配对链接)一项权限。
+- **PATH**:从 Finder / Dock 启动的应用 PATH 很短,找不到装在用户目录里的 `pi`、`opencode`,所以启动服务端前向登录 shell 要完整的 PATH。provider 通过环境变量(`ZULV_PROVIDER`、`ZULV_AGENT_COMMAND`)选择,界面里还没有设置入口。
+- **运行**:`vp run desktop`(先构建网页再启动)。`electron` 的二进制是 postinstall 脚本下载的,pnpm 默认不跑它,所以第一次要手动 `vp run --filter @zulv/desktop setup`;是否把 `electron` 加进 pnpm 的构建脚本白名单由你决定,我没有改它。`scripts/start.mjs` 启动前会去掉环境里的 `ELECTRON_RUN_AS_NODE`(VS Code 一类的终端会设置它,否则 Electron 会当成 Node 运行并报 `bad option`)。
+- **还没做**:打包成安装包(签名、公证、自动更新)、应用内设置、托盘。
