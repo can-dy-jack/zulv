@@ -59,7 +59,10 @@ describe("session resume (ACP)", () => {
     const projection = await say(second, threadId, "again");
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: again ");
-    expect(notices(projection)).toEqual(["已恢复此前的 agent 会话。"]);
+    expect(notices(projection)).toEqual(["Resumed the previous agent session."]);
+    expect(projection.turnItems.find((item) => item.type === "notice")?.message).toEqual({
+      key: "session.resumed",
+    });
   });
 
   it("ignores the history the agent replays while loading", async () => {
@@ -89,7 +92,9 @@ describe("session resume (ACP)", () => {
     );
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
-    expect(notices(projection)).toEqual(["已开启新的 agent 会话,它不记得此前的对话。"]);
+    expect(notices(projection)).toEqual([
+      "Started a new agent session; it does not remember the earlier conversation.",
+    ]);
   });
 
   it("falls back to a new session when loading fails", async () => {
@@ -103,7 +108,9 @@ describe("session resume (ACP)", () => {
     const projection = await say(core, threadId, "again");
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
-    expect(notices(projection)).toEqual(["已开启新的 agent 会话,它不记得此前的对话。"]);
+    expect(notices(projection)).toEqual([
+      "Started a new agent session; it does not remember the earlier conversation.",
+    ]);
     expect(getProviderSession(core.db, threadId, "acp")).toBe("s1");
   });
 
@@ -141,7 +148,7 @@ describe("session resume (pi)", () => {
     );
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: again ");
-    expect(notices(projection)).toEqual(["已恢复此前的 agent 会话。"]);
+    expect(notices(projection)).toEqual(["Resumed the previous agent session."]);
   });
 
   it("starts a new session when pi has no history for the id", async () => {
@@ -155,6 +162,8 @@ describe("session resume (pi)", () => {
     const projection = await say(start(dbPath, fakePiAdapter()), threadId, "again");
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
-    expect(notices(projection)).toEqual(["已开启新的 agent 会话,它不记得此前的对话。"]);
+    expect(notices(projection)).toEqual([
+      "Started a new agent session; it does not remember the earlier conversation.",
+    ]);
   });
 });

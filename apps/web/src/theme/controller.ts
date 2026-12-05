@@ -1,6 +1,6 @@
 import { createStore, type Store } from "@zulv/client-runtime/store";
 import { ACCENT_TOKENS, deriveAccentTokens, normalizeAccent } from "./accent.ts";
-import { deriveTheme, parseThemeInput, themeToCss } from "./derive.ts";
+import { deriveTheme, parseThemeInput, themeToCss, ThemeInputError } from "./derive.ts";
 import { BUILTIN_THEMES, DEFAULT_DARK_THEME, DEFAULT_LIGHT_THEME } from "./themes.ts";
 import type { ColorScheme, ThemeDefinition, ThemeInput } from "./tokens.ts";
 
@@ -185,7 +185,8 @@ export function createThemeController(env: ThemeEnv): ThemeController {
     },
     importTheme(value) {
       const input = parseThemeInput(value);
-      if (builtinIds.has(input.id)) throw new Error(`${input.id} 是内置主题,请换一个 id`);
+      if (builtinIds.has(input.id))
+        throw new ThemeInputError("theme.errors.builtin", { id: input.id });
       custom = [...custom.filter((item) => item.id !== input.id), input];
       writeJson(env.storage, CUSTOM_THEMES_KEY, custom);
       update(store.getState().preference);

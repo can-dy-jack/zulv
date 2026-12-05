@@ -1,15 +1,9 @@
 import { GitBranch, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
+import { useTranslation } from "./i18n/index.ts";
 import styles from "./ThreadHeader.module.css";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
-
-const connectionLabels: Record<ConnectionStatus, string> = {
-  connecting: "连接中",
-  open: "正常",
-  "waiting-retry": "重连中",
-  closed: "已断开",
-};
 
 interface ThreadHeaderProps {
   readonly title: string;
@@ -36,8 +30,16 @@ export function ThreadHeader({
   onToggleTerminal,
   children,
 }: ThreadHeaderProps) {
+  const { t } = useTranslation();
   const healthy = connection === "open" && synced;
-  const detail = `连接:${connectionLabels[connection]} · 同步:${synced ? "已同步" : "未同步"}`;
+  const syncLabel = synced ? t("thread.header.synced") : t("thread.header.notSynced");
+  const detail = t("thread.header.detail", {
+    connection: t(`status.connection.${connection}`),
+    sync: syncLabel,
+  });
+  const terminalLabel = terminalOpen
+    ? t("thread.header.hideTerminal")
+    : t("thread.header.showTerminal");
   return (
     <header className={`thread-header ${styles.root}`}>
       <div className={styles.title}>
@@ -55,15 +57,15 @@ export function ThreadHeader({
         <span className={styles.status} data-healthy={healthy} title={detail}>
           <span className={styles.dot} />
           {!healthy && (
-            <span>{connection !== "open" ? connectionLabels[connection] : "未同步"}</span>
+            <span>{connection !== "open" ? t(`status.connection.${connection}`) : syncLabel}</span>
           )}
         </span>
         {terminalOpen !== null && (
           <button
             type="button"
             className={styles.iconButton}
-            aria-label={terminalOpen ? "隐藏终端" : "打开终端"}
-            title={terminalOpen ? "隐藏终端" : "打开终端"}
+            aria-label={terminalLabel}
+            title={terminalLabel}
             aria-pressed={terminalOpen}
             onClick={onToggleTerminal}
           >

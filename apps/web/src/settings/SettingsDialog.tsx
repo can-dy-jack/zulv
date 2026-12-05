@@ -1,46 +1,52 @@
-import { Keyboard, Palette, Smartphone, X } from "lucide-react";
+import { Keyboard, Languages, Palette, Smartphone, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useScopes } from "../hooks.ts";
+import { useTranslation } from "../i18n/index.ts";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
+import { LanguagePage } from "./LanguagePage.tsx";
 import { ShortcutsPage } from "./ShortcutsPage.tsx";
 import styles from "./SettingsDialog.module.css";
 
-type PageId = "appearance" | "shortcuts" | "devices";
+type PageId = "appearance" | "shortcuts" | "language" | "devices";
 
 interface PageDef {
   readonly id: PageId;
-  readonly label: string;
   readonly icon: ReactNode;
   readonly adminOnly?: boolean;
   readonly render: () => ReactNode;
 }
 
-const GROUPS: ReadonlyArray<{ readonly title: string; readonly pages: ReadonlyArray<PageDef> }> = [
+const GROUPS: ReadonlyArray<{
+  readonly id: "general" | "connection";
+  readonly pages: ReadonlyArray<PageDef>;
+}> = [
   {
-    title: "通用",
+    id: "general",
     pages: [
       {
         id: "appearance",
-        label: "外观",
         icon: <Palette size={15} strokeWidth={1.75} aria-hidden />,
         render: () => <AppearancePage />,
       },
       {
         id: "shortcuts",
-        label: "快捷键",
         icon: <Keyboard size={15} strokeWidth={1.75} aria-hidden />,
         render: () => <ShortcutsPage />,
+      },
+      {
+        id: "language",
+        icon: <Languages size={15} strokeWidth={1.75} aria-hidden />,
+        render: () => <LanguagePage />,
       },
     ],
   },
   {
-    title: "连接",
+    id: "connection",
     pages: [
       {
         id: "devices",
-        label: "设备与配对",
         icon: <Smartphone size={15} strokeWidth={1.75} aria-hidden />,
         adminOnly: true,
         render: () => <DevicesPage />,
@@ -56,6 +62,7 @@ interface SettingsDialogProps {
 
 /** 设置:左侧分组导航,右侧是当前页面。新增一页 = 在 GROUPS 里加一项。 */
 export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
+  const { t } = useTranslation();
   const scopes = useScopes();
   const [pageId, setPageId] = useState<PageId>("appearance");
   const groups = GROUPS.map((group) => ({
@@ -65,12 +72,12 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
   const page = groups.flatMap((group) => group.pages).find((item) => item.id === pageId);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="设置" variant="settings">
+    <Dialog open={open} onOpenChange={onOpenChange} title={t("settings.title")} variant="settings">
       <div className={styles.root}>
-        <nav className={styles.nav} aria-label="设置分类">
+        <nav className={styles.nav} aria-label={t("settings.navLabel")}>
           {groups.map((group) => (
-            <div key={group.title} className={styles.group}>
-              <div className={styles.groupTitle}>{group.title}</div>
+            <div key={group.id} className={styles.group}>
+              <div className={styles.groupTitle}>{t(`settings.groups.${group.id}`)}</div>
               {group.pages.map((item) => (
                 <button
                   key={item.id}
@@ -80,7 +87,7 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
                   onClick={() => setPageId(item.id)}
                 >
                   {item.icon}
-                  {item.label}
+                  {t(`settings.pages.${item.id}`)}
                 </button>
               ))}
             </div>
@@ -89,12 +96,12 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
         <section className={styles.main}>
           <header className={styles.header}>
             <span className={styles.crumbs}>
-              <span className={styles.crumbRoot}>设置</span>
+              <span className={styles.crumbRoot}>{t("settings.title")}</span>
               <span className={styles.crumbSep}>/</span>
-              <span>{page?.label}</span>
+              <span>{page === undefined ? "" : t(`settings.pages.${page.id}`)}</span>
             </span>
             <DialogClose>
-              <button type="button" className={styles.close} aria-label="关闭">
+              <button type="button" className={styles.close} aria-label={t("common.close")}>
                 <X size={16} strokeWidth={1.75} aria-hidden />
               </button>
             </DialogClose>

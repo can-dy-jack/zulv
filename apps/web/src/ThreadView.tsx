@@ -6,6 +6,7 @@ import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
 import { DeleteThread } from "./DeleteThread.tsx";
 import { DiffPanel } from "./DiffPanel.tsx";
+import { useTranslation } from "./i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useServerInfo, useStore } from "./hooks.ts";
 import { connection } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
@@ -24,6 +25,7 @@ export function ThreadView({
   /** 线程没了(被删除,或地址里的 id 不存在):由路由决定回哪里。 */
   readonly onGone: () => void;
 }) {
+  const { t } = useTranslation();
   const thread = useMemo(() => createThreadStore(connection, threadId), [threadId]);
   useEffect(() => thread.start(), [thread]);
   const state = useStore(thread.store);
@@ -40,22 +42,21 @@ export function ThreadView({
   useCommands([
     {
       id: "toggle-terminal",
-      title: "打开/隐藏终端",
-      group: "线程",
+      title: t("shortcuts.toggle-terminal"),
+      group: t("groups.thread"),
       enabled: scopes.has("terminal"),
       run: () => setTerminalOpen((open) => !open),
     },
     {
       id: "focus-composer",
-      title: "聚焦输入框",
-      group: "线程",
-      run: () =>
-        document.querySelector<HTMLTextAreaElement>('textarea[aria-label="消息"]')?.focus(),
+      title: t("shortcuts.focus-composer"),
+      group: t("groups.thread"),
+      run: () => document.querySelector<HTMLTextAreaElement>("textarea[data-composer]")?.focus(),
     },
     {
       id: "stop-run",
-      title: "停止当前运行",
-      group: "线程",
+      title: t("commands.stopRun"),
+      group: t("groups.thread"),
       enabled: canWrite && runningRun !== undefined,
       run: () =>
         void thread.send({
@@ -77,7 +78,7 @@ export function ThreadView({
     return (
       <main className="thread">
         <div className="toolbar-spacer" />
-        <div className="empty">{state.error ?? "同步中…"}</div>
+        <div className="empty">{state.error ?? t("thread.syncing")}</div>
       </main>
     );
 
@@ -125,9 +126,7 @@ export function ThreadView({
             )}
           </ThreadHeader>
           {capabilities?.approvals === false && (
-            <div className="capability-note">
-              当前 provider 不会请求审批:工具调用由它直接执行,无法在这里拒绝。
-            </div>
+            <div className="capability-note">{t("thread.approvalsOff")}</div>
           )}
           <SplitGroup
             id="thread-body"
@@ -147,7 +146,7 @@ export function ThreadView({
               <>
                 <SplitHandle orientation="vertical" />
                 <SplitPanel id="terminal" defaultSize="260px" minSize="100px" maxSize="80%">
-                  <Suspense fallback={<div className="empty">加载终端…</div>}>
+                  <Suspense fallback={<div className="empty">{t("thread.loadingTerminal")}</div>}>
                     <TerminalPanel threadId={threadId} />
                   </Suspense>
                 </SplitPanel>
@@ -177,7 +176,7 @@ export function ThreadView({
               unconfirmed={state.unconfirmed}
               commandError={state.commandError}
               disabled={!canWrite}
-              disabledReason="只读连接:没有发消息的权限"
+              disabledReason={t("thread.readOnly")}
               onSend={(text) =>
                 void thread.send({
                   type: "message.dispatch",

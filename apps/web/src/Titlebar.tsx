@@ -1,4 +1,5 @@
 import { ArrowLeft, ArrowRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { useTranslation } from "./i18n/index.ts";
 import { useHistoryNav } from "./historyNav.ts";
 import styles from "./Titlebar.module.css";
 
@@ -13,9 +14,12 @@ interface TitlebarProps {
  * 按钮显式声明 no-drag:下面的标题栏是拖拽区,不挖掉就点不到。
  */
 export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
+  const { t } = useTranslation();
   const { canGoBack, canGoForward, back, forward } = useHistoryNav();
   const SidebarIcon = sidebarCollapsed ? PanelLeftOpen : PanelLeftClose;
-  const sidebarLabel = sidebarCollapsed ? "展开侧栏" : "收起侧栏";
+  const sidebarLabel = sidebarCollapsed
+    ? t("titlebar.expandSidebar")
+    : t("titlebar.collapseSidebar");
   return (
     <div className={styles.root}>
       <button
@@ -32,8 +36,8 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
         <button
           type="button"
           className={`${styles.button} no-drag`}
-          aria-label="后退"
-          title="后退"
+          aria-label={t("titlebar.back")}
+          title={t("titlebar.back")}
           disabled={!canGoBack}
           onClick={back}
         >
@@ -42,8 +46,8 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
         <button
           type="button"
           className={`${styles.button} no-drag`}
-          aria-label="前进"
-          title="前进"
+          aria-label={t("titlebar.forward")}
+          title={t("titlebar.forward")}
           disabled={!canGoForward}
           onClick={forward}
         >

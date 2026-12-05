@@ -76,7 +76,7 @@ describe("startServer", () => {
   it("fails with the server's last output when it exits before it is ready", async () => {
     await expect(
       startServer(node(`console.error("Port 1 is already in use"); process.exit(1)`)),
-    ).rejects.toThrow(/退出了[\s\S]*Port 1 is already in use/);
+    ).rejects.toThrow(/exited before it was ready[\s\S]*Port 1 is already in use/);
   });
 
   it("fails and kills the process when it never becomes ready", async () => {
@@ -87,7 +87,7 @@ describe("startServer", () => {
         readyTimeoutMs: 300,
         onLog: (line) => (pid = Number(line)),
       }),
-    ).rejects.toThrow(/没有就绪/);
+    ).rejects.toThrow(/not ready/);
     expect(await untilDead(pid)).toBe(true);
   });
 

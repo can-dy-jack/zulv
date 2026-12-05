@@ -1,6 +1,8 @@
 import type { TurnDiff } from "@zulv/contracts";
 import { ChevronRight, X } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
+import { useTranslation } from "./i18n/index.ts";
+import { errorText } from "./i18n/messages.ts";
 import styles from "./DiffPanel.module.css";
 
 interface DiffPanelProps {
@@ -48,7 +50,7 @@ export function parsePatch(patch: string): FileDiff[] {
     }
     if (current === null) {
       if (raw === "") continue;
-      current = { path: "改动", additions: 0, deletions: 0, lines: [] };
+      current = { path: "", additions: 0, deletions: 0, lines: [] };
       files.push(current);
     }
     if (HIDDEN_HEADERS.test(raw)) continue;
@@ -76,14 +78,16 @@ export function parsePatch(patch: string): FileDiff[] {
 }
 
 const FileSection = memo(function FileSection({ file }: { readonly file: FileDiff }) {
-  const slash = file.path.lastIndexOf("/");
+  const { t } = useTranslation();
+  const path = file.path === "" ? t("diff.untitled") : file.path;
+  const slash = path.lastIndexOf("/");
   return (
     <details className={styles.file} open>
       <summary className={styles.fileHead}>
         <ChevronRight size={14} strokeWidth={1.75} className={styles.chevron} aria-hidden />
-        <span className={styles.path} title={file.path}>
-          <span className={styles.dir}>{file.path.slice(0, slash + 1)}</span>
-          {file.path.slice(slash + 1)}
+        <span className={styles.path} title={path}>
+          <span className={styles.dir}>{path.slice(0, slash + 1)}</span>
+          {path.slice(slash + 1)}
         </span>
         <span className={styles.add}>+{file.additions}</span>
         <span className={styles.del}>−{file.deletions}</span>
@@ -109,6 +113,7 @@ type State =
   | { readonly kind: "ready"; readonly diff: TurnDiff };
 
 export function DiffPanel({ runId, load, onClose }: DiffPanelProps) {
+  const { t } = useTranslation();
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
@@ -120,7 +125,7 @@ export function DiffPanel({ runId, load, onClose }: DiffPanelProps) {
         !cancelled &&
         setState({
           kind: "error",
-          message: error instanceof Error ? error.message : String(error),
+          message: errorText(error),
         }),
     );
     return () => {
@@ -139,10 +144,11 @@ export function DiffPanel({ runId, load, onClose }: DiffPanelProps) {
     <aside className={styles.root}>
       <header className={styles.header}>
         <span className={styles.title}>
-          本轮改动
+          {t("diff.title")}
           {state.kind === "ready" && files.length > 0 && (
             <span className={styles.summary}>
-              {files.length} 个文件 <span className={styles.add}>+{additions}</span>{" "}
+              {t("diff.fileCount", { count: files.length })}{" "}
+              <span className={styles.add}>+{additions}</span>{" "}
               <span className={styles.del}>−{deletions}</span>
             </span>
           )}
@@ -150,20 +156,20 @@ export function DiffPanel({ runId, load, onClose }: DiffPanelProps) {
         <button
           type="button"
           className={styles.close}
-          aria-label="关闭"
-          title="关闭"
+          aria-label={t("common.close")}
+          title={t("common.close")}
           onClick={onClose}
         >
           <X size={16} strokeWidth={1.75} aria-hidden />
         </button>
       </header>
       <div className={styles.body}>
-        {state.kind === "loading" && <div className="empty">加载中…</div>}
+        {state.kind === "loading" && <div className="empty">{t("common.loading")}</div>}
         {state.kind === "error" && <div className="form-error">{state.message}</div>}
         {state.kind === "ready" && (
           <>
-            {state.diff.truncated && <div className="form-error">补丁过大,已截断显示</div>}
-            {files.length === 0 && <div className="empty">本轮没有文件改动</div>}
+            {state.diff.truncated && <div className="form-error">{t("diff.truncated")}</div>}
+            {files.length === 0 && <div className="empty">{t("diff.noChanges")}</div>}
             {files.map((file, index) => (
               <FileSection key={`${index}:${file.path}`} file={file} />
             ))}

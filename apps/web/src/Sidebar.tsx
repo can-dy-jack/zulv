@@ -2,22 +2,13 @@ import type { ShellState } from "@zulv/client-runtime/shellStore";
 import { ChevronRight, Folder, FolderPlus, GitBranch, Plus, Search, Settings } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { useScopes } from "./hooks.ts";
+import { errorText } from "./i18n/messages.ts";
+import { useTranslation } from "./i18n/index.ts";
 import styles from "./Sidebar.module.css";
 import { useCommands } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, SHORTCUTS } from "./commands/shortcuts.ts";
 import { Dialog } from "./ui/Dialog.tsx";
 import { Menu } from "./ui/Menu.tsx";
-
-const statusLabels: Record<string, string> = {
-  starting: "启动中",
-  running: "运行中",
-  waiting: "等待审批",
-  completed: "已完成",
-  failed: "失败",
-  interrupted: "已中断",
-  queued: "排队中",
-  cancelled: "已取消",
-};
 
 const COLLAPSED_KEY = "zulv.collapsed-projects";
 
@@ -48,6 +39,7 @@ function AddProjectDialog({
   readonly onOpenChange: (open: boolean) => void;
   readonly onAddProject: (path: string) => Promise<void>;
 }) {
+  const { t } = useTranslation();
   const [path, setPath] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -60,7 +52,7 @@ function AddProjectDialog({
       setError(null);
       onOpenChange(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(errorText(reason));
     }
   }
 
@@ -68,19 +60,19 @@ function AddProjectDialog({
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="添加项目"
-      description="选择本机上的一个目录作为项目,线程会在这个目录里工作。"
+      title={t("sidebar.addProject")}
+      description={t("sidebar.addProjectDescription")}
     >
       <form className={styles.addForm} onSubmit={(event) => void submit(event)}>
         <input
           autoFocus
-          placeholder="项目目录的绝对路径"
+          placeholder={t("sidebar.pathPlaceholder")}
           value={path}
           onChange={(event) => setPath(event.target.value)}
         />
         {error !== null && <div className="form-error">{error}</div>}
         <button type="submit" className="primary" disabled={path.trim() === ""}>
-          添加
+          {t("sidebar.add")}
         </button>
       </form>
     </Dialog>
@@ -108,6 +100,7 @@ export function Sidebar({
   onOpenSettings,
   onOpenPalette,
 }: SidebarProps) {
+  const { t } = useTranslation();
   const scopes = useScopes();
   const [collapsedProjects, toggleProject] = useCollapsedProjects();
   const [dialog, setDialog] = useState<"add-project" | null>(null);
@@ -116,8 +109,8 @@ export function Sidebar({
   useCommands([
     {
       id: "add-project",
-      title: "添加项目…",
-      group: "项目",
+      title: t("commands.addProject"),
+      group: t("groups.project"),
       enabled: scopes.has("admin"),
       run: () => setDialog("add-project"),
     },
@@ -128,13 +121,13 @@ export function Sidebar({
     <aside className={styles.root} inert={collapsed}>
       <div className={styles.toolbar} />
       <div className={styles.sectionHeader}>
-        <span>项目</span>
+        <span>{t("sidebar.projects")}</span>
         {scopes.has("admin") && (
           <button
             type="button"
             className={styles.iconButton}
-            aria-label="添加项目"
-            title="添加项目"
+            aria-label={t("sidebar.addProject")}
+            title={t("sidebar.addProject")}
             onClick={() => setDialog("add-project")}
           >
             <FolderPlus size={15} strokeWidth={1.75} aria-hidden />
@@ -172,21 +165,21 @@ export function Sidebar({
                         <button
                           type="button"
                           className={`${styles.iconButton} ${styles.projectAction}`}
-                          aria-label="新建线程"
-                          title="新建线程"
+                          aria-label={t("sidebar.newThread")}
+                          title={t("sidebar.newThread")}
                         >
                           <Plus size={15} strokeWidth={1.75} aria-hidden />
                         </button>
                       }
                       items={[
                         {
-                          label: "新线程",
-                          hint: "直接在项目目录里工作",
+                          label: t("sidebar.newThreadItem"),
+                          hint: t("sidebar.newThreadHint"),
                           onSelect: () => onCreateThread(project.id, false),
                         },
                         {
-                          label: "新 worktree 线程",
-                          hint: "在独立的 git worktree 里工作,不影响项目目录和其他线程",
+                          label: t("sidebar.newWorktreeItem"),
+                          hint: t("sidebar.newWorktreeHint"),
                           icon: <GitBranch size={14} strokeWidth={1.75} aria-hidden />,
                           onSelect: () => onCreateThread(project.id, true),
                         },
@@ -196,8 +189,8 @@ export function Sidebar({
                     <button
                       type="button"
                       className={`${styles.iconButton} ${styles.projectAction}`}
-                      aria-label="新建线程"
-                      title="新建线程"
+                      aria-label={t("sidebar.newThread")}
+                      title={t("sidebar.newThread")}
                       onClick={() => onCreateThread(project.id, false)}
                     >
                       <Plus size={15} strokeWidth={1.75} aria-hidden />
@@ -216,7 +209,7 @@ export function Sidebar({
                     <span
                       className={styles.dot}
                       data-status={latestRun?.status ?? "none"}
-                      title={latestRun == null ? "" : statusLabels[latestRun.status]}
+                      title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
                     />
                     <span className={styles.threadTitle}>{thread.title}</span>
                     {thread.worktree !== undefined && (
@@ -228,23 +221,23 @@ export function Sidebar({
                   </button>
                 ))}
               {open && projectThreads.length === 0 && (
-                <div className={styles.emptyThreads}>还没有线程</div>
+                <div className={styles.emptyThreads}>{t("sidebar.noThreads")}</div>
               )}
             </section>
           );
         })}
-        {projects.length === 0 && <div className="empty">先添加一个本地目录作为项目</div>}
+        {projects.length === 0 && <div className="empty">{t("sidebar.noProjects")}</div>}
       </div>
       <footer className={styles.footer}>
         <button type="button" className={styles.footerButton} onClick={onOpenSettings}>
           <Settings size={14} strokeWidth={1.75} aria-hidden />
-          设置
+          {t("sidebar.settings")}
         </button>
         <button
           type="button"
           className={`${styles.footerButton} ${styles.footerEnd}`}
-          aria-label="命令面板"
-          title="命令面板"
+          aria-label={t("sidebar.commandPalette")}
+          title={t("sidebar.commandPalette")}
           onClick={onOpenPalette}
         >
           <Search size={14} strokeWidth={1.75} aria-hidden />

@@ -42,3 +42,14 @@ release. Add a tool name to select part of the graph. For example, run
 - 快捷键和命令面板:快捷键只在 `src/commands/shortcuts.ts` 的 `SHORTCUTS` 表里登记(命令 id 即键,设置里的“快捷键”页也读它);组件用 `useCommands([...])` 注册命令(渲染着才存在,线程页卸载后命令消失),`App` 里的 `useShortcutHost()` 统一监听;有对话框打开时快捷键不穿透(命令面板自己除外)。新增快捷键别用 alt 组合。
 - 路由用 TanStack Router(code-based,`src/router.tsx`),走 browser history 的 path(`/`、`/threads/$threadId`),不用 hash:`#token=`/`#pair=` 由 `runtime.ts` 读完即清。新增页面 = 在 `router.tsx` 加路由;服务端对没有扩展名的路径回退到 `index.html`(`apps/server/src/ws.ts` 的 `serveStatic`)。
 - 标题栏控件(收起侧栏、应用名、前进/后退)在 `src/Titlebar.tsx`,浮在顶部拖拽区之上:Electron 按文档顺序叠加拖拽/no-drag 区域,所以它必须渲染在所有拖拽区之后,按钮要带 `no-drag`。
+
+# 多语言约定(apps/web、apps/desktop、apps/server)
+
+- 支持 `zh-CN` / `zh-TW` / `en`,默认跟随系统语言(`packages/shared/src/i18n.ts` 的 `resolveLocale`,按系统偏好顺序取第一个支持的,都不支持回退 `en`)。用户可在 设置 → 语言 里固定;偏好由 `src/i18n/controller.ts` 的 `localeController` 管,存 `zulv.locale`,`system` 模式跟随 `languagechange`。
+- Web 用 i18next + react-i18next:组件里 `const { t } = useTranslation()`,文案只写进 `src/i18n/locales/*.ts`。`zh-CN.ts` 是源语言,`en.ts` / `zh-TW.ts` 用 `satisfies LocaleResource`,新增 key 必须三份都补(类型检查和 `locales.test.ts` 会拦);复数写 `_one`/`_other`,每种语言都写全。`t()` 的 key 有类型检查,key 在运行时才拼出来的(服务端 key、主题错误)走 `i18n/messages.ts`。
+- 模块级常量不要存展示文案:存 id/key,渲染时翻译。`SHORTCUTS` 只登记键位,显示名读 `shortcuts.<id>`;`useCommands` 的 `title`/`group` 在渲染时用 `t()` 生成。
+- 不要拿界面文案当选择器或判断条件(例如 `aria-label`);需要查元素就加 `data-*`。
+- 日期、时间一律走 `i18n/format.ts`(`Intl.DateTimeFormat` + 当前语言),不要直接 `toLocaleString()`。
+- 服务端只发 key,不发展示文案:写进时间线或 RPC 错误的提示用 `apps/server/src/messages.ts` 的 `ref(key, params)`,同时附英文兜底 `text`(给 MCP/agent 和旧客户端);新增 `ServerMessageKey`(contracts)要同时补 `messages.ts` 和三份 `server.*` 译文。历史数据里已存的中文不迁移。
+- 桌面主进程的对话框文案在 `apps/desktop/src/i18n.ts`(类型化字典,始终跟随系统语言,因为那时网页还没加载)。
+- `<html lang>` 随语言变化(繁体字体栈靠 `:lang(zh-TW)`),首帧由 `public/theme-boot.js` 读 `zulv.locale.boot` 先设好。

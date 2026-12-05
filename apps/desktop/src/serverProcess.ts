@@ -1,3 +1,4 @@
+import { messages } from "./i18n.ts";
 import { spawn } from "node:child_process";
 
 export interface ServerHandle {
@@ -69,7 +70,7 @@ export function startServer(options: StartServerOptions): Promise<ServerHandle> 
       reject(new Error(`${message}\n${tail.join("\n")}`.trim()));
     };
     const timeout = setTimeout(
-      () => fail(`服务端 ${(options.readyTimeoutMs ?? 20_000) / 1000} 秒内没有就绪。`),
+      () => fail(messages().serverNotReady((options.readyTimeoutMs ?? 20_000) / 1000)),
       options.readyTimeoutMs ?? 20_000,
     );
 
@@ -93,9 +94,9 @@ export function startServer(options: StartServerOptions): Promise<ServerHandle> 
     child.stderr.on("data", (chunk: string) => {
       for (const line of chunk.split("\n")) if (line !== "") log(line);
     });
-    child.once("error", (error) => fail(`无法启动服务端:${error.message}`));
+    child.once("error", (error) => fail(messages().spawnFailed(error.message)));
     void exited.then(({ code, signal }) =>
-      fail(`服务端在就绪前退出了(${signal ?? `退出码 ${code}`})。`),
+      fail(messages().exitedBeforeReady(messages().exitReason(signal, code))),
     );
   });
 }

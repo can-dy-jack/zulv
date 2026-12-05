@@ -1,6 +1,8 @@
 import type { ThreadWorktree, WorktreeStatus } from "@zulv/contracts";
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useTranslation } from "./i18n/index.ts";
+import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
 import { Dialog } from "./ui/Dialog.tsx";
 
@@ -20,6 +22,7 @@ type Stage =
 
 /** 删除线程。带 worktree 的线程先查一下有多少改动会丢,再让用户选:丢弃 worktree 还是保留。 */
 export function DeleteThread({ threadId, worktree, busy, onDelete, className }: DeleteThreadProps) {
+  const { t } = useTranslation();
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [error, setError] = useState<string | null>(null);
 
@@ -32,7 +35,7 @@ export function DeleteThread({ threadId, worktree, busy, onDelete, className }: 
       setStage({ kind: "confirm", status });
     } catch (reason) {
       setStage({ kind: "idle" });
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(errorText(reason));
     }
   }
 
@@ -42,8 +45,8 @@ export function DeleteThread({ threadId, worktree, busy, onDelete, className }: 
       <button
         type="button"
         className={className}
-        aria-label="删除线程"
-        title={busy ? "先停止运行并取消排队" : "删除线程"}
+        aria-label={t("deleteThread.label")}
+        title={busy ? t("deleteThread.busy") : t("deleteThread.label")}
         disabled={busy || stage.kind === "loading"}
         onClick={() => void begin()}
       >
@@ -53,26 +56,33 @@ export function DeleteThread({ threadId, worktree, busy, onDelete, className }: 
       <Dialog
         open={stage.kind === "confirm"}
         onOpenChange={(open) => !open && setStage({ kind: "idle" })}
-        title="删除线程"
+        title={t("deleteThread.label")}
         description={
           status === null
-            ? "删除这个线程?项目目录不受影响。"
-            : `此线程有独立的 worktree ${status.branch}${
-                status.exists ? `:${status.changedFiles} 个文件有未提交的改动` : ":目录已经不存在"
-              },分支上有 ${status.commitsAhead} 个项目当前分支里没有的提交。`
+            ? t("deleteThread.plain")
+            : status.exists
+              ? t("deleteThread.worktreeChanged", {
+                  branch: status.branch,
+                  files: status.changedFiles,
+                  ahead: status.commitsAhead,
+                })
+              : t("deleteThread.worktreeGone", {
+                  branch: status.branch,
+                  ahead: status.commitsAhead,
+                })
         }
       >
         <div className="delete-actions">
           {status !== null && (
             <button type="button" className="danger" onClick={() => onDelete(true)}>
-              删除并丢弃 worktree 和分支
+              {t("deleteThread.discard")}
             </button>
           )}
           <button type="button" onClick={() => onDelete(false)}>
-            {status === null ? "删除" : "只删除线程,保留 worktree"}
+            {status === null ? t("common.delete") : t("deleteThread.keep")}
           </button>
           <button type="button" onClick={() => setStage({ kind: "idle" })}>
-            取消
+            {t("common.cancel")}
           </button>
         </div>
       </Dialog>

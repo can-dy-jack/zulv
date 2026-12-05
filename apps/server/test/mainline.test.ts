@@ -88,7 +88,7 @@ describe("mainline (fake ACP agent)", () => {
     const projection = await waitForProjection(core, threadId, ended);
 
     expect(runStatus(projection, command.runId)).toBe("failed");
-    expect(projection.runs[0]!.error).toContain("启动 agent 失败");
+    expect(projection.runs[0]!.error).toContain("Failed to start the agent");
     expect(projection.turnItems.at(-1)).toMatchObject({ type: "error", status: "failed" });
     expect(projection.turnItems.some((i) => i.status === "running")).toBe(false);
   });
@@ -121,7 +121,7 @@ describe("mainline (fake ACP agent)", () => {
 
     expect(
       projection.turnItems.some(
-        (i) => i.type === "notice" && i.text.includes("已恢复此前的 agent 会话"),
+        (i) => i.type === "notice" && i.text.includes("Resumed the previous agent session"),
       ),
     ).toBe(true);
     expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: again ");
@@ -451,7 +451,7 @@ describe("queueing", () => {
     expect(projection.turnItems.map((i) => i.text)).toEqual([
       "first",
       "second",
-      "已开启新的 agent 会话,它不记得此前的对话。",
+      "Started a new agent session; it does not remember the earlier conversation.",
       "echo: second ",
     ]);
   });

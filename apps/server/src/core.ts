@@ -5,6 +5,7 @@ import { createCheckpointService } from "./checkpoint.ts";
 import { openDatabase } from "./db.ts";
 import { createExecutors, createFailureHandler, type CheckpointService } from "./executors.ts";
 import { pruneEvents } from "./eventLog.ts";
+import { messageText, ref } from "./messages.ts";
 import { reconcileAfterRestart } from "./outbox.ts";
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createIngestor } from "./provider/ingestor.ts";
@@ -30,7 +31,8 @@ export interface CoreOptions {
   readonly keepEvents?: number;
 }
 
-export const RESTART_MESSAGE = "服务端重启,本次运行已中断,agent 的会话上下文已重置。";
+const RESTART_REF = ref("run.restarted");
+export const RESTART_MESSAGE = messageText(RESTART_REF);
 
 /** 组装服务端主链路(不含 WebSocket)。启动时先对账,再起 worker。 */
 export function startCore(options: CoreOptions) {
@@ -63,7 +65,7 @@ export function startCore(options: CoreOptions) {
   // 启动对账:依赖已死子进程的副作用作废,可重做的放回队列,没结束的 run 明确标成已中断。
   reconcileAfterRestart(db);
   for (const run of listActiveRuns(db))
-    ingestor.finishRun(run.threadId, run.id, "interrupted", RESTART_MESSAGE);
+    ingestor.finishRun(run.threadId, run.id, "interrupted", RESTART_REF);
   pruneEvents(db, options.keepEvents ?? 5000);
 
   const executors = createExecutors({

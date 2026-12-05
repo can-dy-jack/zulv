@@ -217,7 +217,7 @@ describe("MCP tools", () => {
     const thread = payload(await call("get_thread", { threadId }));
 
     expect(thread.items[0].text.length).toBeLessThan(2100);
-    expect(thread.items[0].text).toContain("截断");
+    expect(thread.items[0].text).toContain("truncated");
   });
 
   it("reports unknown threads and a missing diff as tool errors", async () => {

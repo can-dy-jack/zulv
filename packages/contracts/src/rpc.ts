@@ -1,5 +1,12 @@
 import * as Schema from "effect/Schema";
-import { Command, Project, ShellStreamItem, ThreadStreamItem } from "./ade.ts";
+import {
+  Command,
+  MessageParams,
+  Project,
+  ServerMessageKey,
+  ShellStreamItem,
+  ThreadStreamItem,
+} from "./ade.ts";
 
 // /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
 //
@@ -264,7 +271,13 @@ export const ServerFrame = Schema.Union([
   Schema.Struct({ id: Id, result: Schema.Unknown }),
   Schema.Struct({
     id: Schema.NullOr(Id),
-    error: Schema.Struct({ code: RpcErrorCode, message: Schema.String }),
+    error: Schema.Struct({
+      code: RpcErrorCode,
+      message: Schema.String,
+      /** 需要按界面语言翻译时的 key;`message` 仍是英文兜底。 */
+      key: Schema.optionalKey(ServerMessageKey),
+      params: Schema.optionalKey(MessageParams),
+    }),
   }),
   Schema.Struct({
     sub: Schema.Number,

@@ -155,7 +155,7 @@ describe("thread worktrees", () => {
     const projection = await waitForProjection(core, threadId, ended);
 
     expect(runStatus(projection, command.runId)).toBe("failed");
-    expect(projection.runs[0]!.error).toContain("创建 worktree 失败");
+    expect(projection.runs[0]!.error).toContain("Failed to create the worktree");
     expect(projection.turnItems.at(-1)).toMatchObject({ type: "error" });
   });
 

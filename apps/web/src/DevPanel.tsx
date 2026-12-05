@@ -1,16 +1,11 @@
 import type { Diagnostics, ProbeResult } from "@zulv/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { useAuthError, useConnectionStatus, useServerInfo } from "./hooks.ts";
+import { useTranslation } from "./i18n/index.ts";
+import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
 
 const POLL_MS = 3000;
-
-const statusText = {
-  connecting: "连接中",
-  open: "正常",
-  "waiting-retry": "重连中",
-  closed: "已断开",
-} as const;
 
 function uptime(startedAt: string): string {
   const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(startedAt)) / 1000));
@@ -35,6 +30,7 @@ function Chip({
 
 /** 只在 dev 模式下出现:连接、provider、进程与队列的实时状态,以及 provider 健康检查。 */
 export function DevPanel() {
+  const { t } = useTranslation();
   const info = useServerInfo();
   const status = useConnectionStatus();
   const authError = useAuthError();
@@ -63,7 +59,7 @@ export function DevPanel() {
       setProbe({
         ok: false,
         ms: 0,
-        error: error instanceof Error ? error.message : String(error),
+        error: errorText(error),
       }),
     );
   }, []);
@@ -76,24 +72,24 @@ export function DevPanel() {
       <span className="dev-label">DEV</span>
       <Chip
         ok={status === "open"}
-        label={`WebSocket ${statusText[status]}`}
+        label={t("dev.websocket", { state: t(`status.connection.${status}`) })}
         detail={authError ?? undefined}
       />
       <Chip
         ok={probe === null || probe === "running" ? null : probe.ok}
         label={
           probe === "running"
-            ? "provider 检测中…"
+            ? t("dev.probing")
             : probe === null
-              ? "provider 未检测"
+              ? t("dev.notProbed")
               : probe.ok
-                ? `provider 正常 ${probe.ms}ms`
-                : "provider 异常"
+                ? t("dev.probeOk", { ms: probe.ms })
+                : t("dev.probeBad")
         }
         detail={probe !== null && probe !== "running" ? (probe.error ?? undefined) : undefined}
       />
       <button type="button" onClick={runProbe} disabled={status !== "open" || probe === "running"}>
-        检测 provider
+        {t("dev.probe")}
       </button>
       {probe !== null && probe !== "running" && probe.error !== null && (
         <span className="dev-error">{probe.error}</span>
@@ -101,17 +97,23 @@ export function DevPanel() {
       {live !== null && (
         <>
           <span>{live.provider.description}</span>
-          <span>审批:{live.capabilities.approvals ? "有" : "无"}</span>
-          <span>会话 {live.sessions}</span>
-          <span>运行中 {live.activeRuns}</span>
-          <span>终端 {live.terminals}</span>
           <span>
-            队列 {live.outbox.pending}/{live.outbox.running}
-            {live.outbox.failed > 0 && <b className="dev-error"> 失败 {live.outbox.failed}</b>}
+            {t("dev.approvals", {
+              value: live.capabilities.approvals ? t("dev.yes") : t("dev.no"),
+            })}
           </span>
-          <span>客户端 {live.clients}</span>
+          <span>{t("dev.sessions", { count: live.sessions })}</span>
+          <span>{t("dev.activeRuns", { count: live.activeRuns })}</span>
+          <span>{t("dev.terminals", { count: live.terminals })}</span>
+          <span>
+            {t("dev.queue", { pending: live.outbox.pending, running: live.outbox.running })}
+            {live.outbox.failed > 0 && (
+              <b className="dev-error"> {t("dev.failed", { count: live.outbox.failed })}</b>
+            )}
+          </span>
+          <span>{t("dev.clients", { count: live.clients })}</span>
           <span>pid {live.pid}</span>
-          <span>运行 {uptime(live.startedAt)}</span>
+          <span>{t("dev.uptime", { value: uptime(live.startedAt) })}</span>
         </>
       )}
     </footer>

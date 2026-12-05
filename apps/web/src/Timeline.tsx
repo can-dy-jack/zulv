@@ -20,6 +20,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "./i18n/index.ts";
+import { itemText } from "./i18n/messages.ts";
 import { RichText } from "./RichText.tsx";
 import styles from "./Timeline.module.css";
 
@@ -34,16 +36,15 @@ const toolIcons: Record<string, LucideIcon> = {
   fetch: Globe,
 };
 
-const toolStatusLabels = { running: "进行中", completed: "完成", failed: "失败" } as const;
-
 function CopyButton({ text }: { readonly text: string }) {
+  const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
       className={styles.copy}
-      aria-label="复制"
-      title={copied ? "已复制" : "复制"}
+      aria-label={t("common.copy")}
+      title={copied ? t("common.copied") : t("common.copy")}
       onClick={() => {
         void navigator.clipboard?.writeText(text);
         setCopied(true);
@@ -60,6 +61,8 @@ function CopyButton({ text }: { readonly text: string }) {
 }
 
 const ToolRow = memo(function ToolRow({ item }: { readonly item: TurnItem }) {
+  const { t } = useTranslation();
+  const statusLabel = t(`status.tool.${item.status}`);
   const Icon = toolIcons[item.tool?.kind ?? ""] ?? Wrench;
   return (
     <div className={styles.tool} data-status={item.status}>
@@ -67,7 +70,7 @@ const ToolRow = memo(function ToolRow({ item }: { readonly item: TurnItem }) {
       <span className={styles.toolTitle} title={item.text}>
         {item.text}
       </span>
-      <span className={styles.toolStatus} title={toolStatusLabels[item.status]}>
+      <span className={styles.toolStatus} title={statusLabel}>
         {item.status === "running" ? (
           <LoaderCircle size={14} strokeWidth={1.75} className={styles.spin} aria-hidden />
         ) : item.status === "failed" ? (
@@ -75,7 +78,7 @@ const ToolRow = memo(function ToolRow({ item }: { readonly item: TurnItem }) {
         ) : (
           <Check size={14} strokeWidth={2} aria-hidden />
         )}
-        <span className={styles.srOnly}>{toolStatusLabels[item.status]}</span>
+        <span className={styles.srOnly}>{statusLabel}</span>
       </span>
     </div>
   );
@@ -93,6 +96,7 @@ function ToolGroup({ items }: { readonly items: ReadonlyArray<TurnItem> }) {
 
 // 每种 type 一个行组件,全部 memo:reducer 只替换变化的那一项,流式输出时只有那一行重渲染。
 const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
+  const { t } = useTranslation();
   switch (item.type) {
     case "user_message":
       return (
@@ -113,7 +117,7 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
           data-status={item.status}
         >
           {item.text === "" ? (
-            <span className={styles.dots} aria-label="正在输入">
+            <span className={styles.dots} aria-label={t("timeline.typing")}>
               <i />
               <i />
               <i />
@@ -133,7 +137,7 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
         >
           <summary className={styles.reasoningSummary}>
             <ChevronRight size={14} strokeWidth={1.75} className={styles.chevron} aria-hidden />
-            {item.status === "running" ? "思考中…" : "思考"}
+            {item.status === "running" ? t("timeline.thinking") : t("timeline.thought")}
           </summary>
           <div className={`${styles.reasoningBody} selectable`}>
             {item.status === "completed" ? (
@@ -150,11 +154,11 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
       return (
         <div className={`${styles.error} selectable`}>
           <CircleAlert size={15} strokeWidth={1.75} aria-hidden />
-          <span>{item.text}</span>
+          <span>{itemText(item)}</span>
         </div>
       );
     case "notice":
-      return <Notice text={item.text} />;
+      return <Notice text={itemText(item)} />;
   }
 });
 
@@ -169,16 +173,17 @@ const CheckpointRow = memo(function CheckpointRow({
   readonly checkpoint: Checkpoint;
   readonly onOpen: (runId: string) => void;
 }) {
+  const { t } = useTranslation();
   const additions = checkpoint.files.reduce((sum, file) => sum + file.additions, 0);
   const deletions = checkpoint.files.reduce((sum, file) => sum + file.deletions, 0);
   return (
     <button type="button" className={styles.checkpoint} onClick={() => onOpen(checkpoint.runId)}>
       <FileDiff size={14} strokeWidth={1.75} aria-hidden />
       {checkpoint.files.length === 0 ? (
-        "本轮没有文件改动"
+        t("timeline.noChanges")
       ) : (
         <>
-          {checkpoint.files.length} 个文件
+          {t("timeline.fileCount", { count: checkpoint.files.length })}
           <span className={styles.add}>+{additions}</span>
           <span className={styles.del}>−{deletions}</span>
         </>
@@ -192,7 +197,7 @@ type Row =
   | { readonly kind: "item"; readonly key: string; readonly item: TurnItem }
   | { readonly kind: "tools"; readonly key: string; readonly items: ReadonlyArray<TurnItem> }
   | { readonly kind: "checkpoint"; readonly key: string; readonly checkpoint: Checkpoint }
-  | { readonly kind: "run-note"; readonly key: string; readonly text: string };
+  | { readonly kind: "run-note"; readonly key: string };
 
 function buildRows(
   items: ReadonlyArray<TurnItem>,
@@ -202,8 +207,7 @@ function buildRows(
   const rows: Row[] = [];
   const closeRun = (runId: string) => {
     const run = runs.find((candidate) => candidate.id === runId);
-    if (run?.status === "interrupted")
-      rows.push({ kind: "run-note", key: `note:${runId}`, text: "已停止" });
+    if (run?.status === "interrupted") rows.push({ kind: "run-note", key: `note:${runId}` });
     const checkpoint = checkpoints.find((candidate) => candidate.runId === runId);
     if (checkpoint !== undefined)
       rows.push({ kind: "checkpoint", key: `checkpoint:${runId}`, checkpoint });
@@ -235,6 +239,7 @@ interface TimelineProps {
 }
 
 export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps) {
+  const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
@@ -260,7 +265,7 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
         }}
       >
         <div className={styles.column}>
-          {rows.length === 0 && <div className={styles.empty}>发送一条消息,开始这个线程。</div>}
+          {rows.length === 0 && <div className={styles.empty}>{t("timeline.empty")}</div>}
           {rows.map((row) =>
             row.kind === "item" ? (
               <ItemRow key={row.key} item={row.item} />
@@ -269,7 +274,7 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
             ) : row.kind === "checkpoint" ? (
               <CheckpointRow key={row.key} checkpoint={row.checkpoint} onOpen={open} />
             ) : (
-              <Notice key={row.key} text={row.text} />
+              <Notice key={row.key} text={t("timeline.stopped")} />
             ),
           )}
         </div>
@@ -278,8 +283,8 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
         <button
           type="button"
           className={styles.toBottom}
-          aria-label="滚动到底部"
-          title="滚动到底部"
+          aria-label={t("timeline.scrollToBottom")}
+          title={t("timeline.scrollToBottom")}
           onClick={() => {
             const element = containerRef.current;
             if (element !== null)

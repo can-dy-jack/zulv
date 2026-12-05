@@ -76,6 +76,28 @@ export type TurnItemType = typeof TurnItemType.Type;
 export const TurnItemStatus = Schema.Literals(["running", "completed", "failed"]);
 export type TurnItemStatus = typeof TurnItemStatus.Type;
 
+/** 服务端产生的、需要按界面语言翻译的提示。`text` 里仍存英文兜底,给 MCP/agent 和旧客户端用。 */
+export const ServerMessageKey = Schema.Literals([
+  "run.restarted",
+  "run.threadMissing",
+  "run.worktreeFailed",
+  "run.agentStartFailed",
+  "session.resumed",
+  "session.fresh",
+  "project.missing",
+  "terminal.openFailed",
+]);
+export type ServerMessageKey = typeof ServerMessageKey.Type;
+
+export const MessageParams = Schema.Record(Schema.String, Schema.String);
+export type MessageParams = typeof MessageParams.Type;
+
+export const MessageRef = Schema.Struct({
+  key: ServerMessageKey,
+  params: Schema.optionalKey(MessageParams),
+});
+export type MessageRef = typeof MessageRef.Type;
+
 export const TurnItem = Schema.Struct({
   id: Id,
   threadId: Id,
@@ -84,6 +106,8 @@ export const TurnItem = Schema.Struct({
   type: TurnItemType,
   status: TurnItemStatus,
   text: Schema.String,
+  /** 服务端生成的提示(notice / error)的翻译 key;没有就直接显示 `text`。 */
+  message: Schema.optionalKey(MessageRef),
   tool: Schema.NullOr(Schema.Struct({ kind: Schema.String, nativeId: Schema.String })),
   updatedAt: Iso,
 });

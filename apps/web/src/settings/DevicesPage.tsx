@@ -1,27 +1,23 @@
 import type { AuthSessionInfo, Scope } from "@zulv/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { useServerInfo } from "../hooks.ts";
+import { useTranslation } from "../i18n/index.ts";
+import { formatDateTime, formatTime } from "../i18n/format.ts";
+import { errorText } from "../i18n/messages.ts";
 import { connection } from "../runtime.ts";
 import { Select } from "../ui/Select.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 import styles from "./SettingsDialog.module.css";
 
-const PRESETS: ReadonlyArray<{ label: string; scopes: ReadonlyArray<Scope>; hint: string }> = [
-  { label: "只读", scopes: ["read"], hint: "只能看线程和改动" },
-  {
-    label: "操作",
-    scopes: ["read", "write"],
-    hint: "能发消息、批准工具调用。注意:这意味着 agent 能在本机执行命令",
-  },
-  {
-    label: "完整",
-    scopes: ["read", "write", "terminal"],
-    hint: "再加上直接使用终端(等同于一个 shell)",
-  },
+const PRESETS: ReadonlyArray<{ id: "read" | "write" | "full"; scopes: ReadonlyArray<Scope> }> = [
+  { id: "read", scopes: ["read"] },
+  { id: "write", scopes: ["read", "write"] },
+  { id: "full", scopes: ["read", "write", "terminal"] },
 ];
 
 /** 设备与配对(只有 admin 看得到):生成一次性配对链接,查看并撤销已配对的设备。 */
 export function DevicesPage() {
+  const { t } = useTranslation();
   const info = useServerInfo();
   const [sessions, setSessions] = useState<ReadonlyArray<AuthSessionInfo>>([]);
   const [label, setLabel] = useState("");
@@ -33,9 +29,7 @@ export function DevicesPage() {
   const refresh = useCallback(() => {
     connection
       .request("listAuthSessions")
-      .then(setSessions, (reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : String(reason)),
-      );
+      .then(setSessions, (reason: unknown) => setError(errorText(reason)));
   }, []);
 
   useEffect(refresh, [refresh]);
@@ -49,7 +43,7 @@ export function DevicesPage() {
     setError(null);
     try {
       const pairing = await connection.request("createPairing", {
-        label: label.trim() || "设备",
+        label: label.trim() || t("devices.defaultName"),
         scopes: PRESETS[preset]!.scopes,
       });
       setLink({
@@ -58,7 +52,7 @@ export function DevicesPage() {
       });
       setLabel("");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(errorText(reason));
     }
   }
 
@@ -68,41 +62,44 @@ export function DevicesPage() {
       await connection.request("revokeAuthSession", { sessionId: session.id });
       refresh();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(errorText(reason));
     }
   }
 
   return (
     <>
-      <SettingsSection title="配对新设备">
-        <SettingsRow title="设备名称" description="用来在下面的列表里认出这台设备。">
+      <SettingsSection title={t("devices.pairSection")}>
+        <SettingsRow title={t("devices.name")} description={t("devices.nameDescription")}>
           <input
-            placeholder="例如:我的手机"
+            placeholder={t("devices.namePlaceholder")}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
         </SettingsRow>
         <SettingsRow
-          title="权限"
-          description={PRESETS[preset]!.hint}
+          title={t("devices.scopes")}
+          description={t(`devices.presets.${PRESETS[preset]!.id}.hint`)}
           control={
             <Select
-              label="权限"
+              label={t("devices.scopes")}
               value={String(preset)}
-              options={PRESETS.map((p, index) => ({ value: String(index), label: p.label }))}
+              options={PRESETS.map((p, index) => ({
+                value: String(index),
+                label: t(`devices.presets.${p.id}.label`),
+              }))}
               onChange={(value) => setPreset(Number(value))}
             />
           }
         />
-        <SettingsRow title="访问地址" description="对方打开页面用的地址。">
+        <SettingsRow title={t("devices.address")} description={t("devices.addressDescription")}>
           <input value={base} onChange={(e) => setBase(e.target.value)} />
         </SettingsRow>
         <SettingsRow
-          title="配对链接"
-          description="只能用一次,过期失效。"
+          title={t("devices.link")}
+          description={t("devices.linkDescription")}
           control={
             <button type="button" className="primary" onClick={() => void create()}>
-              生成配对链接
+              {t("devices.generate")}
             </button>
           }
         >
@@ -111,10 +108,10 @@ export function DevicesPage() {
               <code className={styles.code}>{link.url}</code>
               <div className={styles.inline}>
                 <span className={styles.hint}>
-                  {new Date(link.expiresAt).toLocaleTimeString()} 前有效
+                  {t("devices.validUntil", { time: formatTime(link.expiresAt) })}
                 </span>
                 <button type="button" onClick={() => void navigator.clipboard?.writeText(link.url)}>
-                  复制
+                  {t("common.copy")}
                 </button>
               </div>
             </>
@@ -122,28 +119,23 @@ export function DevicesPage() {
           {error !== null && <div className="form-error">{error}</div>}
         </SettingsRow>
       </SettingsSection>
-      <SettingsSection title="已配对的设备">
+      <SettingsSection title={t("devices.pairedSection")}>
         {sessions.map((session) => (
           <SettingsRow
             key={session.id}
-            title={`${session.label}${session.current ? "(当前)" : ""}`}
+            title={`${session.label}${session.current ? t("devices.current") : ""}`}
             description={`${session.scopes.join("+")}${
-              session.lastSeenAt !== null
-                ? ` · ${new Date(session.lastSeenAt).toLocaleString()}`
-                : ""
+              session.lastSeenAt !== null ? ` · ${formatDateTime(session.lastSeenAt)}` : ""
             }`}
             control={
               <button type="button" onClick={() => void revoke(session)}>
-                撤销
+                {t("common.revoke")}
               </button>
             }
           />
         ))}
         {sessions.length === 0 && (
-          <SettingsRow
-            title="还没有配对过的设备"
-            description="生成配对链接后在另一台设备上打开即可。"
-          />
+          <SettingsRow title={t("devices.none")} description={t("devices.noneDescription")} />
         )}
       </SettingsSection>
     </>

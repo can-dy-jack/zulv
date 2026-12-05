@@ -1,6 +1,7 @@
 import type { RuntimeRequest } from "@zulv/contracts";
 import { ShieldQuestion } from "lucide-react";
 import { memo, useState } from "react";
+import { useTranslation } from "./i18n/index.ts";
 import styles from "./ApprovalCard.module.css";
 
 interface ApprovalCardProps {
@@ -16,6 +17,7 @@ export const ApprovalCard = memo(function ApprovalCard({
   onRespond,
   disabled = false,
 }: ApprovalCardProps) {
+  const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
 
   async function respond(optionId: string) {
@@ -28,10 +30,10 @@ export const ApprovalCard = memo(function ApprovalCard({
   }
 
   return (
-    <div className={styles.root} role="group" aria-label="需要你确认">
+    <div className={styles.root} role="group" aria-label={t("approval.title")}>
       <div className={styles.head}>
         <ShieldQuestion size={16} strokeWidth={1.75} aria-hidden />
-        <span className={styles.label}>需要你确认</span>
+        <span className={styles.label}>{t("approval.title")}</span>
       </div>
       <div className={`${styles.title} selectable`}>{request.title}</div>
       <div className={styles.options}>

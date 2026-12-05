@@ -19,6 +19,7 @@ import { serveMcp } from "./mcp.ts";
 import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
 import type { Core } from "./core.ts";
 import { RpcError } from "./errors.ts";
+import { messageText, ref } from "./messages.ts";
 import { isAllowedOrigin } from "./origin.ts";
 import { getThread, listActiveRuns } from "./projection.ts";
 import { addProject, getProject, listProjects } from "./projects.ts";
@@ -138,8 +139,20 @@ function serveStatic(root: string, request: IncomingMessage, response: ServerRes
   return true;
 }
 
-function toRpcError(error: unknown): { code: RpcError["code"]; message: string } {
-  if (error instanceof RpcError) return { code: error.code, message: error.message };
+type ErrorBody = Extract<ServerFrame, { error: unknown }>["error"];
+
+function toRpcError(error: unknown): ErrorBody {
+  if (error instanceof RpcError)
+    return {
+      code: error.code,
+      message: error.message,
+      ...(error.ref === undefined
+        ? {}
+        : {
+            key: error.ref.key,
+            ...(error.ref.params === undefined ? {} : { params: error.ref.params }),
+          }),
+    };
   if (error instanceof CommandRejected) return { code: "rejected", message: error.message };
   console.error("rpc handler failed", error);
   return { code: "internal", message: "Internal error." };
@@ -335,7 +348,7 @@ export async function startWsServer(options: WsServerOptions) {
             // worktree 是惰性创建的:终端的 cwd 必须已经存在
             if (thread.worktree !== undefined) {
               const project = getProject(core.db, thread.projectId);
-              if (project === null) throw new Error("项目已不存在。");
+              if (project === null) throw new Error(messageText(ref("project.missing")));
               await ensureWorktree(project.rootPath, thread.worktree);
             }
             return reply<"openTerminal">(
@@ -350,7 +363,9 @@ export async function startWsServer(options: WsServerOptions) {
           } catch (error) {
             throw new RpcError(
               "rejected",
-              `无法打开终端:${error instanceof Error ? error.message : String(error)}`,
+              ref("terminal.openFailed", {
+                detail: error instanceof Error ? error.message : String(error),
+              }),
             );
           }
         }

@@ -29,6 +29,13 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
 }
 
+/* 繁体中文用繁体字形的字体,否则会回退到简体字形 */
+:root:lang(zh-TW) {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "PingFang TC",
+    "Microsoft JhengHei", sans-serif;
+}
+
 html[data-titlebar="inset"] {
   --titlebar-inset: 40px;
   --traffic-light-width: 76px;

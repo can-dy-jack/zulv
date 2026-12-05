@@ -28,7 +28,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_TEXT = 2000;
 
 const clip = (text: string, max = MAX_TEXT) =>
-  text.length > max ? `${text.slice(0, max)}…(截断)` : text;
+  text.length > max ? `${text.slice(0, max)}…(truncated)` : text;
 
 class ToolError extends Error {}
 

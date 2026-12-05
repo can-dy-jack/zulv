@@ -1,3 +1,4 @@
+import { SUPPORTED_LOCALES } from "@zulv/shared/i18n";
 import { Outlet, useNavigate, useParams } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
@@ -8,6 +9,7 @@ import { newId, useAuthError, useConnectionStatus, useScopes, useStore } from ".
 import { connection, shell } from "./runtime.ts";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./Sidebar.tsx";
+import { localeController, useTranslation } from "./i18n/index.ts";
 import { themeController } from "./theme/index.ts";
 import { Titlebar } from "./Titlebar.tsx";
 import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
@@ -19,8 +21,12 @@ import {
   withUserIntent,
 } from "./ui/Resizable.tsx";
 
+const THEME_MODES = ["system", "light", "dark"] as const;
+const LANGUAGE_CHOICES = ["system", ...SUPPORTED_LOCALES] as const;
+
 /** 根路由的布局:连接横幅、侧栏、标题栏控件;当前页面(空状态或线程)由 `<Outlet/>` 渲染。 */
 export function App() {
+  const { t } = useTranslation();
   const state = useStore(shell.store);
   const status = useConnectionStatus();
   const authError = useAuthError();
@@ -48,7 +54,7 @@ export function App() {
       commandId: newId(),
       threadId,
       projectId,
-      title: worktree ? "新 worktree 线程" : "新线程",
+      title: worktree ? t("app.newWorktreeThread") : t("app.newThread"),
       ...(worktree ? { worktree: true } : {}),
     });
     await selectThread(threadId);
@@ -67,52 +73,72 @@ export function App() {
     else if (document.querySelector('[role="dialog"]') === null) setPaletteOpen(true);
   };
 
+  const view = t("groups.view");
+  const threadGroup = t("groups.thread");
   useShortcutHost();
   useCommands([
-    { id: "palette", title: "命令面板", group: "视图", hidden: true, run: togglePalette },
-    { id: "settings", title: "打开设置", group: "视图", run: () => setSettingsOpen(true) },
-    { id: "toggle-sidebar", title: "收起/展开侧栏", group: "视图", run: toggleSidebar },
-    { id: "go-back", title: "后退", group: "视图", enabled: nav.canGoBack, run: nav.back },
-    { id: "go-forward", title: "前进", group: "视图", enabled: nav.canGoForward, run: nav.forward },
+    { id: "palette", title: t("palette.title"), group: view, hidden: true, run: togglePalette },
+    {
+      id: "settings",
+      title: t("shortcuts.settings"),
+      group: view,
+      run: () => setSettingsOpen(true),
+    },
+    { id: "toggle-sidebar", title: t("shortcuts.toggle-sidebar"), group: view, run: toggleSidebar },
+    {
+      id: "go-back",
+      title: t("shortcuts.go-back"),
+      group: view,
+      enabled: nav.canGoBack,
+      run: nav.back,
+    },
+    {
+      id: "go-forward",
+      title: t("shortcuts.go-forward"),
+      group: view,
+      enabled: nav.canGoForward,
+      run: nav.forward,
+    },
     {
       id: "new-thread",
-      title: `新线程${currentProject === undefined ? "" : `(${currentProject.name})`}`,
-      group: "线程",
+      title:
+        currentProject === undefined
+          ? t("app.newThread")
+          : t("commands.newThreadIn", { project: currentProject.name }),
+      group: threadGroup,
       enabled: canCreate,
       run: () => void createThread(currentProject!.id, false).catch(console.error),
     },
     {
       id: "new-worktree-thread",
-      title: `新 worktree 线程${currentProject === undefined ? "" : `(${currentProject.name})`}`,
-      group: "线程",
+      title:
+        currentProject === undefined
+          ? t("app.newWorktreeThread")
+          : t("commands.newWorktreeThreadIn", { project: currentProject.name }),
+      group: threadGroup,
       enabled: canCreate && currentProject?.isGit === true,
       keywords: ["git", "branch", "分支"],
       run: () => void createThread(currentProject!.id, true).catch(console.error),
     },
-    {
-      id: "theme-system",
-      title: "外观:跟随系统",
-      group: "外观",
-      run: () => themeController.setMode("system"),
-    },
-    {
-      id: "theme-light",
-      title: "外观:浅色",
-      group: "外观",
-      run: () => themeController.setMode("light"),
-    },
-    {
-      id: "theme-dark",
-      title: "外观:深色",
-      group: "外观",
-      run: () => themeController.setMode("dark"),
-    },
+    ...THEME_MODES.map((mode) => ({
+      id: `theme-${mode}`,
+      title: t(`commands.theme.${mode}`),
+      group: t("groups.appearance"),
+      run: () => themeController.setMode(mode),
+    })),
+    ...LANGUAGE_CHOICES.map((choice) => ({
+      id: `language-${choice}`,
+      title: t(`commands.language.${choice}`),
+      group: t("groups.language"),
+      keywords: ["language", "语言", "語言"],
+      run: () => localeController.setPreference(choice),
+    })),
     ...threads
       .filter(({ thread }) => thread.id !== selectedThreadId)
       .map(({ thread }) => ({
         id: `thread:${thread.id}`,
         title: `${projects.find((project) => project.id === thread.projectId)?.name ?? ""} / ${thread.title}`,
-        group: "切换线程",
+        group: t("groups.switchThread"),
         run: () => void selectThread(thread.id),
       })),
   ]);
@@ -147,9 +173,7 @@ export function App() {
       <div className="titlebar-drag" />
       {status !== "open" && (
         <div className="connection-banner">
-          {authError !== null
-            ? "没有访问权限:请用服务端终端里 open: 打印的完整地址(含 #token=…),或一个新的配对链接(含 #pair=…)打开本页。"
-            : "正在连接服务端…"}
+          {authError !== null ? t("app.noAccess") : t("app.connecting")}
         </div>
       )}
       <div className="app">

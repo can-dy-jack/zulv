@@ -1,34 +1,40 @@
+import { useTranslation } from "../i18n/index.ts";
 import { Select } from "../ui/Select.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { ACCENT_PRESETS, themeController, useTheme, type ThemeMode } from "../theme/index.ts";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 import styles from "./SettingsDialog.module.css";
 
-const MODES: ReadonlyArray<{ value: ThemeMode; label: string }> = [
-  { value: "system", label: "跟随系统" },
-  { value: "light", label: "浅色" },
-  { value: "dark", label: "深色" },
-];
+const MODES: ReadonlyArray<ThemeMode> = ["system", "light", "dark"];
 
 /** 外观:选择模式,以及浅色/深色各自使用哪个主题。 */
 export function AppearancePage() {
+  const { t } = useTranslation();
   const { preference, themes } = useTheme();
   const slots = [
-    { scheme: "light", label: "浅色主题", description: "外观为浅色(或系统是浅色)时使用" },
-    { scheme: "dark", label: "深色主题", description: "外观为深色(或系统是深色)时使用" },
+    {
+      scheme: "light",
+      label: t("appearance.lightTheme"),
+      description: t("appearance.lightThemeDescription"),
+    },
+    {
+      scheme: "dark",
+      label: t("appearance.darkTheme"),
+      description: t("appearance.darkThemeDescription"),
+    },
   ] as const;
   return (
     <>
-      <SettingsSection title="主题">
+      <SettingsSection title={t("appearance.themeSection")}>
         <SettingsRow
-          title="外观模式"
-          description="跟随系统会随系统的浅色/深色自动切换。"
+          title={t("appearance.mode")}
+          description={t("appearance.modeDescription")}
           control={
             <div className={styles.segmented}>
               <SegmentedControl
-                label="外观模式"
+                label={t("appearance.mode")}
                 value={preference.mode}
-                options={MODES}
+                options={MODES.map((value) => ({ value, label: t(`appearance.modes.${value}`) }))}
                 onChange={(mode) => themeController.setMode(mode)}
               />
             </div>
@@ -52,14 +58,14 @@ export function AppearancePage() {
           />
         ))}
       </SettingsSection>
-      <SettingsSection title="强调色">
+      <SettingsSection title={t("appearance.accentSection")}>
         <SettingsRow
-          title="强调色"
-          description="按钮、选中态、输入框聚焦等的颜色。默认跟随所选主题。"
+          title={t("appearance.accent")}
+          description={t("appearance.accentDescription")}
           control={
             preference.accent !== null && (
               <button type="button" onClick={() => themeController.setAccent(null)}>
-                恢复默认
+                {t("appearance.restoreDefault")}
               </button>
             )
           }
@@ -72,26 +78,27 @@ export function AppearancePage() {
 }
 
 function AccentPicker() {
+  const { t } = useTranslation();
   const { preference, resolved } = useTheme();
   const current = preference.accent;
   return (
     <div className={styles.accent}>
-      {ACCENT_PRESETS.map(({ name, color }) => (
+      {ACCENT_PRESETS.map(({ id, color }) => (
         <button
           key={color}
           type="button"
           className={styles.swatch}
           style={{ background: color }}
-          aria-label={name}
-          title={name}
+          aria-label={t(`appearance.colors.${id}`)}
+          title={t(`appearance.colors.${id}`)}
           aria-pressed={current === color}
           onClick={() => themeController.setAccent(color)}
         />
       ))}
-      <label className={styles.custom} title="自定义颜色">
+      <label className={styles.custom} title={t("appearance.customColor")}>
         <input
           type="color"
-          aria-label="自定义强调色"
+          aria-label={t("appearance.customColorLabel")}
           value={current ?? resolved.tokens.accent}
           onChange={(event) => themeController.setAccent(event.target.value)}
         />

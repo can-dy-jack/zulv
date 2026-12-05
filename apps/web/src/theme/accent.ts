@@ -12,17 +12,17 @@ export const ACCENT_TOKENS = [
 
 export type AccentTokens = Readonly<Record<(typeof ACCENT_TOKENS)[number], string>>;
 
-/** 外观页里的预设色板(值是数据,不是样式)。 */
-export const ACCENT_PRESETS: ReadonlyArray<{ readonly name: string; readonly color: string }> = [
-  { name: "蓝", color: "#3d8bff" },
-  { name: "紫", color: "#8b6cf0" },
-  { name: "粉", color: "#ec5f9a" },
-  { name: "红", color: "#ee5d5d" },
-  { name: "橙", color: "#f0913a" },
-  { name: "黄", color: "#d9a516" },
-  { name: "绿", color: "#3fb36b" },
-  { name: "青", color: "#2fc4a8" },
-];
+/** 外观页里的预设色板(值是数据,不是样式);显示名读 `appearance.colors.<id>`。 */
+export const ACCENT_PRESETS = [
+  { id: "blue", color: "#3d8bff" },
+  { id: "purple", color: "#8b6cf0" },
+  { id: "pink", color: "#ec5f9a" },
+  { id: "red", color: "#ee5d5d" },
+  { id: "orange", color: "#f0913a" },
+  { id: "yellow", color: "#d9a516" },
+  { id: "green", color: "#3fb36b" },
+  { id: "cyan", color: "#2fc4a8" },
+] as const;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 

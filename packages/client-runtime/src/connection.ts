@@ -1,6 +1,7 @@
 import {
   ClientFrameFromJson,
   ServerFrameFromJson,
+  type MessageRef,
   type RpcErrorCode,
   type ServerInfo,
   type RpcMethod,
@@ -31,9 +32,12 @@ export class ConnectionLost extends Error {
 export class RpcRequestError extends Error {
   override readonly name = "RpcRequestError";
   readonly code: RpcErrorCode;
-  constructor(code: RpcErrorCode, message: string) {
+  /** 服务端给的翻译 key(有就按界面语言显示,没有就显示 message)。 */
+  readonly ref: MessageRef | undefined;
+  constructor(code: RpcErrorCode, message: string, ref?: MessageRef) {
     super(message);
     this.code = code;
+    this.ref = ref;
   }
 }
 
@@ -145,7 +149,18 @@ export function createConnection(options: ConnectionOptions) {
     if (id === null || request === undefined) return;
     pending.delete(id);
     if ("error" in frame)
-      request.reject(new RpcRequestError(frame.error.code, frame.error.message));
+      request.reject(
+        new RpcRequestError(
+          frame.error.code,
+          frame.error.message,
+          frame.error.key === undefined
+            ? undefined
+            : {
+                key: frame.error.key,
+                ...(frame.error.params === undefined ? {} : { params: frame.error.params }),
+              },
+        ),
+      );
     else request.resolve(frame.result);
   }
 

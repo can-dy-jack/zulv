@@ -27,6 +27,27 @@ export function deriveTheme(base: ThemeDefinition, input: ThemeInput): ThemeDefi
   };
 }
 
+export type ThemeErrorKey =
+  | "theme.errors.notObject"
+  | "theme.errors.badId"
+  | "theme.errors.missingName"
+  | "theme.errors.badColorScheme"
+  | "theme.errors.unknownToken"
+  | "theme.errors.badTokenValue"
+  | "theme.errors.builtin";
+
+/** 主题输入不合法:`key` 是 i18n key,界面用 `t(error.key, error.params)` 显示;message 是 key,仅供日志。 */
+export class ThemeInputError extends Error {
+  override readonly name = "ThemeInputError";
+  readonly key: ThemeErrorKey;
+  readonly params: Readonly<Record<string, string>>;
+  constructor(key: ThemeErrorKey, params: Readonly<Record<string, string>> = {}) {
+    super(key);
+    this.key = key;
+    this.params = params;
+  }
+}
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 /**
@@ -34,18 +55,20 @@ const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
  * token 值会被写进 CSS,所以不允许出现能跳出声明的字符。
  */
 export function parseThemeInput(value: unknown): ThemeInput {
-  if (typeof value !== "object" || value === null) throw new Error("主题必须是一个对象");
+  if (typeof value !== "object" || value === null)
+    throw new ThemeInputError("theme.errors.notObject");
   const raw = value as Record<string, unknown>;
   if (typeof raw.id !== "string" || !ID_PATTERN.test(raw.id))
-    throw new Error("主题 id 只能包含小写字母、数字和连字符");
-  if (typeof raw.name !== "string" || raw.name.trim() === "") throw new Error("主题缺少 name");
+    throw new ThemeInputError("theme.errors.badId");
+  if (typeof raw.name !== "string" || raw.name.trim() === "")
+    throw new ThemeInputError("theme.errors.missingName");
   if (raw.colorScheme !== "light" && raw.colorScheme !== "dark")
-    throw new Error('colorScheme 必须是 "light" 或 "dark"');
+    throw new ThemeInputError("theme.errors.badColorScheme");
   const tokens: Record<string, string> = {};
   for (const [name, tokenValue] of Object.entries(raw.tokens ?? {})) {
-    if (!isTokenName(name)) throw new Error(`未知的 token:${name}`);
+    if (!isTokenName(name)) throw new ThemeInputError("theme.errors.unknownToken", { name });
     if (typeof tokenValue !== "string" || /[;{}<>\\]|\/\*/.test(tokenValue))
-      throw new Error(`token ${name} 的值不合法`);
+      throw new ThemeInputError("theme.errors.badTokenValue", { name });
     tokens[name] = tokenValue;
   }
   return {

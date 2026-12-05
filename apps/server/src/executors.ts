@@ -1,6 +1,7 @@
 import type { ThreadWorktree } from "@zulv/contracts";
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
+import { messageText, ref } from "./messages.ts";
 import type { OutboxRow } from "./outbox.ts";
 import type { Ingestor } from "./provider/ingestor.ts";
 import type { Sessions } from "./provider/sessions.ts";
@@ -48,17 +49,22 @@ export function createExecutors({
       const thread = getThread(db, run.threadId);
       const userItem = getTurnItem(db, run.userItemId);
       if (thread === null || userItem === null) {
-        ingestor.finishRun(run.threadId, runId, "failed", "线程或消息已不存在。");
+        ingestor.finishRun(run.threadId, runId, "failed", ref("run.threadMissing"));
         return;
       }
 
       if (thread.worktree !== undefined) {
         const project = getProject(db, thread.projectId);
         try {
-          if (project === null) throw new Error("项目已不存在。");
+          if (project === null) throw new Error(messageText(ref("project.missing")));
           await ensureWorktree(project.rootPath, thread.worktree);
         } catch (error) {
-          ingestor.finishRun(thread.id, runId, "failed", `创建 worktree 失败:${message(error)}`);
+          ingestor.finishRun(
+            thread.id,
+            runId,
+            "failed",
+            ref("run.worktreeFailed", { detail: message(error) }),
+          );
           return;
         }
       }
@@ -67,7 +73,12 @@ export function createExecutors({
       try {
         ensured = await sessions.ensure(thread.id, thread.cwd);
       } catch (error) {
-        ingestor.finishRun(thread.id, runId, "failed", `启动 agent 失败:${message(error)}`);
+        ingestor.finishRun(
+          thread.id,
+          runId,
+          "failed",
+          ref("run.agentStartFailed", { detail: message(error) }),
+        );
         return;
       }
       if (getRun(db, runId)?.status !== "starting") return;
@@ -103,9 +114,7 @@ export function createExecutors({
         ingestor.notice(
           thread.id,
           runId,
-          ensured.resumed
-            ? "已恢复此前的 agent 会话。"
-            : "已开启新的 agent 会话,它不记得此前的对话。",
+          ref(ensured.resumed ? "session.resumed" : "session.fresh"),
         );
       try {
         ensured.session.startTurn({ runId, text: userItem.text });

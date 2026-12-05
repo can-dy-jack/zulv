@@ -1,5 +1,6 @@
-import type { DomainEvent, TurnItem } from "@zulv/contracts";
+import type { DomainEvent, MessageRef, TurnItem } from "@zulv/contracts";
 import { nowIso, type Db } from "../db.ts";
+import { messageText } from "../messages.ts";
 import { promoteNextQueued } from "../decide.ts";
 import {
   getThread,
@@ -76,7 +77,7 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
   function upsert(
     state: RunState,
     key: string,
-    fields: Pick<TurnItem, "type" | "status" | "text" | "tool">,
+    fields: Pick<TurnItem, "type" | "status" | "text" | "tool"> & { message?: MessageRef },
   ): void {
     const existing = state.items.get(key);
     touch(
@@ -132,7 +133,7 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
     threadId: string,
     runId: string,
     status: TerminalStatus,
-    options: { error: string | null; errorItemText?: string },
+    options: { error: string | null; errorItemText?: string; errorItemMessage?: MessageRef },
   ): void {
     const state = ensureState(threadId, runId);
     if (state.timer !== null) clearTimeout(state.timer);
@@ -154,6 +155,7 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
           type: "error",
           status: "failed",
           text: options.errorItemText,
+          ...(options.errorItemMessage === undefined ? {} : { message: options.errorItemMessage }),
           tool: null,
         });
       const events: DomainEvent[] = takeDirtyEvents(state);
@@ -263,22 +265,25 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
       threadId: string,
       runId: string,
       status: TerminalStatus,
-      message: string | null,
+      failure: string | MessageRef | null,
       options: { errorItem?: boolean } = {},
     ): void {
+      const text = failure === null || typeof failure === "string" ? failure : messageText(failure);
       finish(threadId, runId, status, {
-        error: message,
-        ...(message !== null && options.errorItem !== false ? { errorItemText: message } : {}),
+        error: text,
+        ...(text !== null && options.errorItem !== false ? { errorItemText: text } : {}),
+        ...(failure !== null && typeof failure !== "string" ? { errorItemMessage: failure } : {}),
       });
     },
 
     /** 往时间线里放一条说明性的 error 条目(如"会话上下文已重置")。 */
-    notice(threadId: string, runId: string, text: string): void {
+    notice(threadId: string, runId: string, message: MessageRef): void {
       const state = ensureState(threadId, runId);
       upsert(state, `notice:${state.nextOrdinal}`, {
         type: "notice",
         status: "completed",
-        text,
+        text: messageText(message),
+        message,
         tool: null,
       });
       flush(state);

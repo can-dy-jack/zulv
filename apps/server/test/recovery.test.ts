@@ -105,7 +105,11 @@ describe("crash recovery", () => {
       status: "completed",
       text: "partial",
     });
-    expect(projection.turnItems.at(-1)).toMatchObject({ type: "error", text: RESTART_MESSAGE });
+    expect(projection.turnItems.at(-1)).toMatchObject({
+      type: "error",
+      text: RESTART_MESSAGE,
+      message: { key: "run.restarted" },
+    });
     expect(projection.runtimeRequests[0]!.status).toBe("cancelled");
     expect(
       second.db

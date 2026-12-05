@@ -4,6 +4,8 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { RotateCcw, SquareTerminal, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "./i18n/index.ts";
+import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
 import styles from "./TerminalPanel.module.css";
 import { useTheme, type TerminalPalette } from "./theme/index.ts";
@@ -43,6 +45,7 @@ type State =
  * 下次打开会接回并还原屏幕;"结束终端"才会杀掉进程。
  */
 export default function TerminalPanel({ threadId }: { readonly threadId: string }) {
+  const { t } = useTranslation();
   const container = useRef<HTMLDivElement>(null);
   const sessionRef = useRef<TerminalSession | null>(null);
   const [state, setState] = useState<State>({ kind: "starting" });
@@ -93,7 +96,7 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
         onData: (data) => term.write(data),
         onExit: ({ exitCode }) => setState({ kind: "exited", exitCode }),
         onStatus: (status, error) => {
-          if (status === "failed") setState({ kind: "failed", message: error ?? "终端已不存在" });
+          if (status === "failed") setState({ kind: "failed", message: error ?? "" });
         },
       },
     ).then(
@@ -109,7 +112,7 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
         !disposed &&
         setState({
           kind: "failed",
-          message: error instanceof Error ? error.message : String(error),
+          message: errorText(error),
         }),
     );
 
@@ -130,19 +133,25 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
       <header className={styles.header}>
         <span className={styles.title}>
           <SquareTerminal size={14} strokeWidth={1.75} aria-hidden />
-          终端
+          {t("terminal.title")}
           {state.kind === "exited" && (
-            <span className={styles.state}>已退出,退出码 {state.exitCode ?? "?"}</span>
+            <span className={styles.state}>
+              {t("terminal.exited", { code: state.exitCode ?? "?" })}
+            </span>
           )}
-          {state.kind === "failed" && <span className={styles.state}>{state.message}</span>}
+          {state.kind === "failed" && (
+            <span className={styles.state}>
+              {state.message === "" ? t("terminal.gone") : state.message}
+            </span>
+          )}
         </span>
         <span className={styles.actions}>
           {(state.kind === "exited" || state.kind === "failed") && (
             <button
               type="button"
               className={styles.iconButton}
-              aria-label="重新打开"
-              title="重新打开"
+              aria-label={t("terminal.reopen")}
+              title={t("terminal.reopen")}
               onClick={() => setAttempt((n) => n + 1)}
             >
               <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
@@ -151,8 +160,8 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
           <button
             type="button"
             className={styles.iconButton}
-            aria-label="结束终端"
-            title="结束终端(杀掉进程)"
+            aria-label={t("terminal.kill")}
+            title={t("terminal.killTitle")}
             onClick={() => {
               const session = sessionRef.current;
               if (session !== null) void session.kill().then(() => setAttempt((n) => n + 1));

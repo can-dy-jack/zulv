@@ -1,6 +1,7 @@
 import type { Command, Run } from "@zulv/contracts";
 import { ArrowUp, Square, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useTranslation } from "./i18n/index.ts";
 import styles from "./Composer.module.css";
 
 interface ComposerProps {
@@ -31,6 +32,7 @@ export function Composer({
   onStop,
   onRetry,
 }: ComposerProps) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
   const empty = draft.trim() === "";
@@ -62,9 +64,9 @@ export function Composer({
     <form className={styles.root} onSubmit={submit}>
       {unconfirmed.map((command) => (
         <div key={command.commandId} className={styles.notice}>
-          未确认的操作(连接中断,结果未知)
+          {t("composer.unconfirmed")}
           <button type="button" onClick={() => onRetry(command.commandId)}>
-            重试
+            {t("common.retry")}
           </button>
         </div>
       ))}
@@ -74,13 +76,15 @@ export function Composer({
           <ul className={styles.queue}>
             {queuedRuns.map((run, index) => (
               <li key={run.id} className={styles.queued}>
-                <span className={styles.queuedLabel}>排队 {index + 1}</span>
+                <span className={styles.queuedLabel}>
+                  {t("composer.queued", { index: index + 1 })}
+                </span>
                 <span className={styles.queuedText}>{run.queuedText}</span>
                 <button
                   type="button"
                   className={styles.iconButton}
-                  aria-label="取消排队"
-                  title="取消排队"
+                  aria-label={t("composer.cancelQueued")}
+                  title={t("composer.cancelQueued")}
                   onClick={() => onCancelQueued(run)}
                 >
                   <X size={14} strokeWidth={1.75} aria-hidden />
@@ -93,23 +97,24 @@ export function Composer({
           ref={textarea}
           className={styles.input}
           rows={1}
-          placeholder={disabled ? disabledReason : "输入消息…"}
-          aria-label="消息"
+          placeholder={disabled ? disabledReason : t("composer.placeholder")}
+          aria-label={t("composer.label")}
+          data-composer
           value={draft}
           disabled={disabled}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
         />
         <div className={styles.bar}>
-          <span className={styles.hint}>Enter 发送 · Shift+Enter 换行</span>
+          <span className={styles.hint}>{t("composer.hint")}</span>
           <span className={styles.actions}>
             {activeRun !== undefined && (
               <button
                 type="button"
                 className={styles.stop}
                 disabled={activeRun.stopRequested}
-                aria-label={activeRun.stopRequested ? "正在停止" : "停止"}
-                title={activeRun.stopRequested ? "正在停止" : "停止"}
+                aria-label={activeRun.stopRequested ? t("composer.stopping") : t("composer.stop")}
+                title={activeRun.stopRequested ? t("composer.stopping") : t("composer.stop")}
                 onClick={() => onStop(activeRun)}
               >
                 <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden />
@@ -119,8 +124,8 @@ export function Composer({
               type="submit"
               className={`${styles.send} primary`}
               disabled={disabled || empty}
-              aria-label={activeRun === undefined ? "发送" : "排队发送"}
-              title={activeRun === undefined ? "发送" : "排队发送(当前这轮结束后自动开始)"}
+              aria-label={activeRun === undefined ? t("composer.send") : t("composer.queueSend")}
+              title={activeRun === undefined ? t("composer.send") : t("composer.queueSendTitle")}
             >
               <ArrowUp size={16} strokeWidth={2} aria-hidden />
             </button>

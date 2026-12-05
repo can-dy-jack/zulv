@@ -1,7 +1,9 @@
 import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from "electron";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { resolveLocale } from "@zulv/shared/i18n";
 import { loadEnvFiles } from "@zulv/shared/node/envFile";
+import { messages, setLocale } from "./i18n.ts";
 import { loadLoginPath } from "./loginShell.ts";
 import { externalUrl, isSameOrigin } from "./navigation.ts";
 import { desktopPort, portInUseHint } from "./port.ts";
@@ -23,15 +25,14 @@ let window: BrowserWindow | null = null;
 let quitting = false;
 
 function fatal(message: string): never {
-  dialog.showErrorBox("zulv 无法启动", message);
+  dialog.showErrorBox(messages().startFailedTitle, message);
   app.exit(1);
   throw new Error(message);
 }
 
 async function launchServer(): Promise<ServerHandle> {
-  if (!existsSync(serverEntry)) fatal(`找不到服务端入口:${serverEntry}`);
-  if (!existsSync(join(webDist, "index.html")))
-    fatal(`还没有构建网页:${webDist}\n请先运行 vp run --filter @zulv/web build`);
+  if (!existsSync(serverEntry)) fatal(messages().serverEntryMissing(serverEntry));
+  if (!existsSync(join(webDist, "index.html"))) fatal(messages().webNotBuilt(webDist));
 
   // 从 Finder 启动时 PATH 很短,找不到 pi / opencode 之类的命令
   const loginPath = await loadLoginPath(process.env.SHELL ?? "/bin/zsh");
@@ -106,6 +107,7 @@ app.on("second-instance", () => {
 if (!app.requestSingleInstanceLock()) app.quit();
 else
   void app.whenReady().then(async () => {
+    setLocale(resolveLocale(app.getPreferredSystemLanguages()));
     // 网页只需要写剪贴板(复制配对链接);其他权限(摄像头、通知、定位……)一律拒绝
     session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) =>
       callback(permission === "clipboard-sanitized-write"),
@@ -135,8 +137,8 @@ else
     void handle.exited.then(({ code, signal }) => {
       if (quitting) return;
       dialog.showErrorBox(
-        "zulv 服务端已退出",
-        `服务端意外退出了(${signal ?? `退出码 ${code}`}),应用将关闭。`,
+        messages().serverExitedTitle,
+        messages().serverExitedBody(messages().exitReason(signal, code)),
       );
       app.exit(1);
     });

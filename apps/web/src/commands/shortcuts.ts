@@ -1,16 +1,17 @@
 /**
  * 快捷键的唯一来源:命令的 id 就是这里的键。命令面板、全局监听、设置里的"快捷键"页都读这张表。
+ * 显示名不在这里:界面按 id 读 `shortcuts.<id>`(见 i18n/locales)。
  * `mod` = macOS 上的 ⌘,其他平台的 Ctrl。不用 alt 组合:macOS 上 alt 会改变 event.key。
  */
 export const SHORTCUTS = {
-  palette: { title: "打开命令面板", keys: "mod+k" },
-  settings: { title: "打开设置", keys: "mod+," },
-  "toggle-sidebar": { title: "收起/展开侧栏", keys: "mod+b" },
-  "new-thread": { title: "新线程", keys: "mod+shift+o" },
-  "go-back": { title: "后退", keys: "mod+[" },
-  "go-forward": { title: "前进", keys: "mod+]" },
-  "toggle-terminal": { title: "打开/隐藏终端", keys: "mod+j" },
-  "focus-composer": { title: "聚焦输入框", keys: "mod+l" },
+  palette: { keys: "mod+k" },
+  settings: { keys: "mod+," },
+  "toggle-sidebar": { keys: "mod+b" },
+  "new-thread": { keys: "mod+shift+o" },
+  "go-back": { keys: "mod+[" },
+  "go-forward": { keys: "mod+]" },
+  "toggle-terminal": { keys: "mod+j" },
+  "focus-composer": { keys: "mod+l" },
 } as const;
 
 export type ShortcutId = keyof typeof SHORTCUTS;
