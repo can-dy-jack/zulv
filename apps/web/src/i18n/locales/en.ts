@@ -234,6 +234,7 @@ export const en = {
       language: "Language",
       devices: "Devices & pairing",
       agents: "Agents",
+      projects: "Projects",
       worktrees: "Worktrees",
     },
   },
@@ -333,6 +334,7 @@ export const en = {
     },
     project: {
       missing: "The project no longer exists.",
+      iconInvalid: "Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): {{path}}",
     },
     terminal: {
       openFailed: "Cannot open the terminal: {{detail}}",
@@ -340,6 +342,13 @@ export const en = {
     worktree: {
       setupFailed: "The worktree setup command failed; continuing anyway: {{detail}}",
     },
+  },
+  projectSettings: {
+    icon: "Icon",
+    iconHint:
+      "Leave empty to detect it (a favicon, an icon declared in index.html, or the icon field of .zulv/project.json in the project). Use an absolute path or one relative to the project; svg, png, ico, jpg or webp, up to 256 KB.",
+    iconPlaceholder: "e.g. assets/logo.svg or ~/icons/app.png",
+    noProjects: "No projects yet",
   },
   worktrees: {
     projects: "Per-project settings",

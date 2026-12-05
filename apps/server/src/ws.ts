@@ -31,6 +31,7 @@ import {
   listProjects,
   updateProject,
 } from "./projects.ts";
+import { createProjectIcons, isUsableIconPath } from "./projectIcon.ts";
 import { CommandRejected } from "./sink.ts";
 import { createSubscriptions } from "./subscriptions.ts";
 import { worktreeInfo } from "./worktree.ts";
@@ -78,6 +79,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   unsubscribe: null,
   listProjects: "read",
   listAgents: "read",
+  getProjectIcon: "read",
   subscribeShell: "read",
   subscribeThread: "read",
   getTurnDiff: "read",
@@ -187,6 +189,7 @@ export async function startWsServer(options: WsServerOptions) {
   const connections = new Map<WebSocket, Identity>();
   const maxBuffered = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
   const subscriptions = createSubscriptions(core.db, core.bus);
+  const projectIcons = createProjectIcons();
   const mode: ServerMode = options.mode ?? "prod";
   const diagnosticsEnabled = options.diagnostics ?? mode === "dev";
   const startedAt = new Date().toISOString();
@@ -331,7 +334,18 @@ export async function startWsServer(options: WsServerOptions) {
         }
         case "listDirectory":
           return reply<"listDirectory">(frame.id, await listDirectory(frame.params.path));
+        case "getProjectIcon": {
+          const project = getProject(core.db, frame.params.projectId);
+          if (project === null) throw new RpcError("not_found", "Unknown project.");
+          return reply<"getProjectIcon">(frame.id, { dataUrl: await projectIcons.get(project) });
+        }
         case "updateProject": {
+          const iconPath = frame.params.iconPath?.trim();
+          if (iconPath !== undefined && iconPath !== "") {
+            const target = getProject(core.db, frame.params.projectId);
+            if (target !== null && !(await isUsableIconPath(target.rootPath, iconPath)))
+              throw new RpcError("invalid", ref("project.iconInvalid", { path: iconPath }));
+          }
           try {
             return reply<"updateProject">(frame.id, updateProject(core.db, frame.params));
           } catch (error) {

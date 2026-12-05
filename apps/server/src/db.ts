@@ -19,7 +19,8 @@ CREATE TABLE IF NOT EXISTS projects (
 CREATE TABLE IF NOT EXISTS project_settings (
   project_id TEXT PRIMARY KEY,
   worktree_setup TEXT NOT NULL DEFAULT '',
-  default_thread_mode TEXT NOT NULL DEFAULT 'local'
+  default_thread_mode TEXT NOT NULL DEFAULT 'local',
+  icon_path TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS events (
@@ -123,6 +124,10 @@ export function openDatabase(path: string): Db {
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(SCHEMA);
+  // CREATE TABLE IF NOT EXISTS 不会给已有的表补列
+  const columns = db.prepare("PRAGMA table_info(project_settings)").all() as { name: string }[];
+  if (!columns.some((column) => column.name === "icon_path"))
+    db.exec("ALTER TABLE project_settings ADD COLUMN icon_path TEXT NOT NULL DEFAULT ''");
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
     SCHEMA_VERSION,
   );

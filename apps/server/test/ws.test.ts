@@ -420,6 +420,33 @@ describe("ws rpc", () => {
     ).rejects.toMatchObject({ code: "invalid" });
   });
 
+  it("sets, serves and clears a project's icon, and rejects an unusable one", async () => {
+    await setup();
+    const client = await connect();
+    const dir = tempDir();
+    writeFileSync(join(dir, "mine.png"), "png");
+    const { id: projectId } = await client.request("addProject", { path: dir });
+    expect(await client.request("getProjectIcon", { projectId })).toEqual({ dataUrl: null });
+
+    await expect(
+      client.request("updateProject", { projectId, iconPath: "nope.png" }),
+    ).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining("Not a usable icon"),
+    });
+
+    const updated = await client.request("updateProject", { projectId, iconPath: "mine.png" });
+    expect(updated.iconPath).toBe("mine.png");
+    expect(await client.request("listProjects")).toMatchObject([{ iconPath: "mine.png" }]);
+    expect((await client.request("getProjectIcon", { projectId })).dataUrl).toMatch(
+      /^data:image\/png;base64,/,
+    );
+
+    const cleared = await client.request("updateProject", { projectId, iconPath: "" });
+    expect(cleared.iconPath).toBeUndefined();
+    expect(await client.request("getProjectIcon", { projectId })).toEqual({ dataUrl: null });
+  });
+
   it("lists directories for the project picker", async () => {
     await setup();
     const client = await connect();

@@ -16,6 +16,8 @@ export const Project = Schema.Struct({
   worktreeSetup: Schema.optionalKey(Schema.String),
   /** 新建线程的默认工作区模式(仅 Git 项目有意义);没有就是 "local"。 */
   defaultThreadMode: Schema.optionalKey(Schema.Literals(["local", "worktree"])),
+  /** 用户指定的图标文件:绝对路径,或相对项目目录的路径;没有就自动查找。服务端设置,只有 admin 能改。 */
+  iconPath: Schema.optionalKey(Schema.String),
 });
 export type Project = typeof Project.Type;
 
@@ -98,6 +100,7 @@ export const ServerMessageKey = Schema.Literals([
   "session.resumed",
   "session.fresh",
   "project.missing",
+  "project.iconInvalid",
   "directory.notFound",
   "directory.unreadable",
   "terminal.openFailed",

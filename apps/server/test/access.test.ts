@@ -86,6 +86,10 @@ describe("scoped sessions", () => {
     const { threadId } = createThread(core);
     const { client } = await pair(["read"]);
 
+    const [project] = await client.request("listProjects");
+    expect(await client.request("getProjectIcon", { projectId: project!.id })).toEqual({
+      dataUrl: null,
+    });
     expect(await client.request("listProjects")).toHaveLength(1);
     expect((await client.request("listAgents")).agents).toHaveLength(1);
     await client.subscribe("subscribeThread", { threadId });

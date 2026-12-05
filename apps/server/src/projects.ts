@@ -17,10 +17,11 @@ interface ProjectRow {
   is_git: number;
   worktree_setup: string | null;
   default_thread_mode: string | null;
+  icon_path: string | null;
 }
 
 const SELECT_PROJECT =
-  "SELECT p.*, s.worktree_setup, s.default_thread_mode FROM projects p " +
+  "SELECT p.*, s.worktree_setup, s.default_thread_mode, s.icon_path FROM projects p " +
   "LEFT JOIN project_settings s ON s.project_id = p.project_id";
 
 const toProject = (row: ProjectRow): Project => ({
@@ -32,6 +33,7 @@ const toProject = (row: ProjectRow): Project => ({
     ? { worktreeSetup: row.worktree_setup }
     : {}),
   ...(row.default_thread_mode === "worktree" ? { defaultThreadMode: "worktree" as const } : {}),
+  ...(row.icon_path !== null && row.icon_path !== "" ? { iconPath: row.icon_path } : {}),
 });
 
 export function listProjects(db: Db): Project[] {
@@ -89,7 +91,7 @@ export function addProject(db: Db, path: string): Project {
     throw new Error(`Not a directory: ${path}`);
   }
   const existing = db.prepare("SELECT * FROM projects WHERE root_path = ?").get(rootPath) as
-    | Omit<ProjectRow, "worktree_setup" | "default_thread_mode">
+    | Omit<ProjectRow, "worktree_setup" | "default_thread_mode" | "icon_path">
     | undefined;
   if (existing !== undefined) return getProject(db, existing.project_id)!;
 
@@ -126,21 +128,30 @@ export function updateProject(
     projectId: string;
     worktreeSetup?: string;
     defaultThreadMode?: "local" | "worktree";
+    /** 空串 = 清除。 */
+    iconPath?: string;
   },
 ): Project {
   const project = getProject(db, input.projectId);
   if (project === null) throw new Error(`Unknown project: ${input.projectId}`);
   if (isScratchProject(project)) throw new Error("The scratch project has no settings.");
-  if (!project.isGit) throw new Error("Only Git projects have worktree settings.");
+  const needsGit =
+    input.iconPath === undefined ||
+    input.worktreeSetup !== undefined ||
+    input.defaultThreadMode !== undefined;
+  if (needsGit && !project.isGit) throw new Error("Only Git projects have worktree settings.");
   db.prepare(
-    `INSERT INTO project_settings (project_id, worktree_setup, default_thread_mode) VALUES (?, ?, ?)
+    `INSERT INTO project_settings (project_id, worktree_setup, default_thread_mode, icon_path)
+     VALUES (?, ?, ?, ?)
      ON CONFLICT(project_id) DO UPDATE SET
        worktree_setup = excluded.worktree_setup,
-       default_thread_mode = excluded.default_thread_mode`,
+       default_thread_mode = excluded.default_thread_mode,
+       icon_path = excluded.icon_path`,
   ).run(
     input.projectId,
     input.worktreeSetup ?? project.worktreeSetup ?? "",
     input.defaultThreadMode ?? project.defaultThreadMode ?? "local",
+    input.iconPath?.trim() ?? project.iconPath ?? "",
   );
   return getProject(db, input.projectId)!;
 }

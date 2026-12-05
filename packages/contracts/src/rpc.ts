@@ -115,6 +115,8 @@ export const ClientFrame = Schema.Union([
       projectId: Schema.String,
       worktreeSetup: Schema.optionalKey(Schema.String),
       defaultThreadMode: Schema.optionalKey(Schema.Literals(["local", "worktree"])),
+      /** 空串 = 清除,回到自动查找。 */
+      iconPath: Schema.optionalKey(Schema.String),
     }),
   }),
   /** 列出服务端某个目录下的子目录(添加项目时浏览用);不传 path 就是主目录。 */
@@ -122,6 +124,12 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("listDirectory"),
     params: Schema.Struct({ path: Schema.optionalKey(Schema.String) }),
+  }),
+  /** 项目的图标(favicon 等,服务端在项目目录里找);没有时 dataUrl 为 null。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getProjectIcon"),
+    params: Schema.Struct({ projectId: Schema.String }),
   }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
   Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),
@@ -361,6 +369,7 @@ export interface RpcResults {
   readonly updateProject: Project;
   readonly openScratchProject: Project;
   readonly listDirectory: DirectoryListing;
+  readonly getProjectIcon: { readonly dataUrl: string | null };
   readonly dispatchCommand: { readonly sequence: number };
   readonly subscribeShell: Record<string, never>;
   readonly subscribeThread: Record<string, never>;

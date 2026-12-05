@@ -234,6 +234,7 @@ export const zhCN = {
       language: "语言",
       devices: "设备与配对",
       agents: "Agent",
+      projects: "项目",
       worktrees: "Worktree",
     },
   },
@@ -330,6 +331,7 @@ export const zhCN = {
     },
     project: {
       missing: "项目已不存在。",
+      iconInvalid: "不是可用的图标(svg、png、ico、jpg 或 webp,不超过 256 KB):{{path}}",
     },
     terminal: {
       openFailed: "无法打开终端:{{detail}}",
@@ -337,6 +339,13 @@ export const zhCN = {
     worktree: {
       setupFailed: "worktree 的创建后命令失败(仍继续):{{detail}}",
     },
+  },
+  projectSettings: {
+    icon: "图标",
+    iconHint:
+      "留空则自动查找(favicon、index.html 里声明的图标,或项目里的 .zulv/project.json 的 icon 字段)。可填绝对路径或相对项目目录的路径,支持 svg、png、ico、jpg、webp,不超过 256 KB。",
+    iconPlaceholder: "如 assets/logo.svg 或 ~/icons/app.png",
+    noProjects: "还没有项目",
   },
   worktrees: {
     projects: "按项目的设置",

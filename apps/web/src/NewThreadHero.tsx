@@ -2,6 +2,7 @@ import { isScratchProject, type Project } from "@zulv/contracts";
 import { Folder, GitBranch, MessageSquare, MessageSquareDashed } from "lucide-react";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./EmptyState.module.css";
+import { ProjectIcon } from "./ProjectIcon.tsx";
 import { projectLabel } from "./sidebarThreads.ts";
 
 interface NewThreadHeroProps {
@@ -30,7 +31,13 @@ export function NewThreadHero({ projectId, project, worktree }: NewThreadHeroPro
       {(project !== undefined || scratch) && (
         <div className={styles.chips}>
           <span className={styles.chip} title={project?.rootPath}>
-            {scratch ? <MessageSquareDashed {...ICON} /> : <Folder {...ICON} />}
+            {project !== undefined ? (
+              <ProjectIcon project={project} size={12} />
+            ) : scratch ? (
+              <MessageSquareDashed {...ICON} />
+            ) : (
+              <Folder {...ICON} />
+            )}
             <span>{scratch ? t("sidebar.noProject") : label}</span>
           </span>
           {worktree !== undefined ? (

@@ -1,7 +1,8 @@
 import { isScratchProject, type Project } from "@zulv/contracts";
-import { Folder, FolderPlus, Layers, MessageSquareDashed } from "lucide-react";
+import { Folder, FolderPlus, Layers } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "./i18n/index.ts";
+import { ProjectIcon } from "./ProjectIcon.tsx";
 import { projectLabel } from "./sidebarThreads.ts";
 import styles from "./Sidebar.module.css";
 import { PickerList, type PickerItem } from "./ui/PickerList.tsx";
@@ -62,7 +63,7 @@ export function ProjectScopePicker({
     ...ordered.map((project) => ({
       id: `project:${project.id}`,
       label: projectLabel(project, noProject),
-      icon: isScratchProject(project) ? <MessageSquareDashed {...ICON} /> : <Folder {...ICON} />,
+      icon: <ProjectIcon project={project} />,
       selected: scope?.id === project.id,
       onSelect: () => choose(project.id),
     })),

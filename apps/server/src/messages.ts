@@ -15,6 +15,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "session.fresh": () =>
     "Started a new agent session; it does not remember the earlier conversation.",
   "project.missing": () => "The project no longer exists.",
+  "project.iconInvalid": (p) =>
+    `Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): ${p.path ?? ""}`,
   "directory.notFound": (p) => `Not a directory: ${p.path ?? ""}`,
   "directory.unreadable": (p) => `Cannot read the directory: ${p.path ?? ""}`,
   "terminal.openFailed": (p) => `Cannot open the terminal: ${p.detail ?? ""}`,

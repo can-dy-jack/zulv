@@ -231,6 +231,7 @@ export const zhTW = {
       language: "語言",
       devices: "裝置與配對",
       agents: "Agent",
+      projects: "專案",
       worktrees: "Worktree",
     },
   },
@@ -327,6 +328,7 @@ export const zhTW = {
     },
     project: {
       missing: "專案已不存在。",
+      iconInvalid: "不是可用的圖示(svg、png、ico、jpg 或 webp,不超過 256 KB):{{path}}",
     },
     terminal: {
       openFailed: "無法開啟終端機:{{detail}}",
@@ -334,6 +336,13 @@ export const zhTW = {
     worktree: {
       setupFailed: "worktree 的建立後指令失敗(仍繼續):{{detail}}",
     },
+  },
+  projectSettings: {
+    icon: "圖示",
+    iconHint:
+      "留空則自動尋找(favicon、index.html 裡宣告的圖示,或專案裡 .zulv/project.json 的 icon 欄位)。可填絕對路徑或相對專案目錄的路徑,支援 svg、png、ico、jpg、webp,不超過 256 KB。",
+    iconPlaceholder: "如 assets/logo.svg 或 ~/icons/app.png",
+    noProjects: "還沒有專案",
   },
   worktrees: {
     projects: "按專案的設定",

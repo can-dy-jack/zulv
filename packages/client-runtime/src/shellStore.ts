@@ -32,6 +32,7 @@ export interface ShellStore {
     projectId: string;
     worktreeSetup?: string;
     defaultThreadMode?: "local" | "worktree";
+    iconPath?: string;
   }): Promise<Project>;
   /** 确保"无项目"(scratch 项目)存在,并把它放进项目列表。 */
   openScratchProject(): Promise<Project>;
