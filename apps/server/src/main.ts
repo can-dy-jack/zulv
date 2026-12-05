@@ -10,7 +10,7 @@ import { resolveProvider } from "./providers.ts";
 import { startWsServer } from "./ws.ts";
 
 const HOST = "127.0.0.1";
-const PORT = Number(process.env.ZULV_PORT ?? 3002);
+const PORT = Number(process.env.ZULV_PORT ?? 27182);
 // apps/web 的 Vite dev server 端口(见 apps/web/vite.config.ts)。只有 --dev 启动时才放行它的 Origin。
 const DEV_WEB_PORT = 5173;
 const DEV_WEB_URL = `http://127.0.0.1:${DEV_WEB_PORT}/`;

@@ -186,7 +186,7 @@ contracts ← shared ← client-runtime ← web / desktop
 ## 5. 待决事项
 
 - ~~Wire 契约 / schema 库选型~~:已定为 Effect Schema(`effect` 4,与 Dispatch 一致)。`contracts/src/ws.ts` 定义 `/ws` 通道的 `ClientMessage` / `ServerMessage`,server 用 `Schema.fromJsonString` 解码与编码。server 本身尚未改成 Effect 的 Layer / Service 写法。
-- ~~`apps/web` 的 UI 框架~~:已定为 React 19(与 Dispatch 一致),暂不引入路由和 Tailwind。开发时 Vite(固定端口 5173)把 `/ws` 代理到 server(3002),不改写 Origin;server 以 `--dev` 启动时才放行 5173 的 Origin。server 不再托管页面,生产环境由谁托管 `apps/web/dist` 留到打包 CLI 时决定。
+- ~~`apps/web` 的 UI 框架~~:已定为 React 19(与 Dispatch 一致),暂不引入路由和 Tailwind。开发时 Vite(固定端口 5173)把 `/ws` 代理到 server(27182),不改写 Origin;server 以 `--dev` 启动时才放行 5173 的 Origin。server 不再托管页面,生产环境由谁托管 `apps/web/dist` 留到打包 CLI 时决定。
 - `apps/desktop` 的壳技术(Electron / Tauri);目前仍是 Vite 骨架。
 - ~~是否沿用 Dispatch 的事件溯源编排~~:已采用简化版(见第 6 节):纯函数 `decide` → 单事务 `sink` → outbox `worker`,用 `node:sqlite` 同步 API,不用 Effect 的 Layer / Service。
 
@@ -232,7 +232,7 @@ pi 不说 ACP,它的协议是 `pi --mode rpc`(stdin/stdout 上的 JSONL,命令�
 
 ### 开发进程守护(不留孤儿进程)
 
-`vp run dev` 被强杀或终端被关闭后,`node --watch` 和 pnpm 的 `node_modules/.bin/node`(其实是个 sh 包装脚本)会留下来:它们之后每次改文件都会重新拉起服务端、抢占 3002/5173 端口,表现为 `EADDRINUSE`,而且浏览器连上的是旧进程。根治办法在 `scripts/dev-supervisor.ts`:
+`vp run dev` 被强杀或终端被关闭后,`node --watch` 和 pnpm 的 `node_modules/.bin/node`(其实是个 sh 包装脚本)会留下来:它们之后每次改文件都会重新拉起服务端、抢占 27182/5173 端口,表现为 `EADDRINUSE`,而且浏览器连上的是旧进程。根治办法在 `scripts/dev-supervisor.ts`:
 
 - server 和 web 的 `dev` 脚本都由它包一层;文件变化时重启子进程(监视目录用 `--watch` 指定)。
 - **祖先检测**(`packages/shared/src/node/orphan.ts`):启动时记下全部祖先进程,任何一个没了就连同子进程一起退出。只看直接父进程不够,`vp` 被杀后中间的 sh 还活着。服务端在 `--dev` 下自己也做同样的检测。

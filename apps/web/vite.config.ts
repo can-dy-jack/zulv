@@ -4,7 +4,7 @@ import { defineConfig } from "vite-plus";
 // 端口固定:server 以 --dev 启动时只放行这个端口的 Origin(见 apps/server/src/main.ts 的 DEV_WEB_PORT)。
 const DEV_HOST = "127.0.0.1";
 const DEV_PORT = 5173;
-const SERVER_URL = "ws://127.0.0.1:3002";
+const SERVER_URL = "ws://127.0.0.1:27182";
 
 export default defineConfig({
   plugins: [react()],
