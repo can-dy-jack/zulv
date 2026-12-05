@@ -1,0 +1,111 @@
+/**
+ * 语义 token:组件样式只允许引用这一层(`var(--bg-panel)` 之类),不直接写颜色。
+ * 主题 = 给每个 token 一个值。新增 token 必须在这里登记,所有内置主题随之被类型检查强制补全。
+ */
+export const COLOR_TOKENS = [
+  // 表面:由深到浅(深色主题)抬升,层级靠明度区分,不靠阴影
+  "bg-app",
+  "bg-sidebar",
+  "bg-panel",
+  "bg-raised",
+  "bg-overlay",
+  "bg-inset",
+  "bg-hover",
+  "bg-active",
+  // 文字
+  "text-1",
+  "text-2",
+  "text-3",
+  "text-disabled",
+  // 边框
+  "border-subtle",
+  "border",
+  "border-strong",
+  // 强调色:焦点环、主按钮、"正在运行"
+  "accent",
+  "accent-hover",
+  "accent-subtle",
+  "accent-fg",
+  "accent-glow",
+  "link",
+  // 状态
+  "success",
+  "success-subtle",
+  "warning",
+  "warning-subtle",
+  "danger",
+  "danger-subtle",
+  "danger-fg",
+  // 其他
+  "selection",
+  "scrim",
+  "shadow-popover",
+  // 代码高亮(highlight.js 的 .hljs-* 映射到这里)
+  "syntax-comment",
+  "syntax-keyword",
+  "syntax-string",
+  "syntax-number",
+  "syntax-function",
+  "syntax-type",
+  "syntax-variable",
+  "syntax-attr",
+  "syntax-meta",
+] as const;
+
+export const SHAPE_TOKENS = ["radius-sm", "radius-md", "radius-lg", "radius-xl"] as const;
+
+export const TOKEN_NAMES = [...COLOR_TOKENS, ...SHAPE_TOKENS] as const;
+
+export type TokenName = (typeof TOKEN_NAMES)[number];
+export type ThemeTokens = Readonly<Record<TokenName, string>>;
+
+const tokenNameSet: ReadonlySet<string> = new Set(TOKEN_NAMES);
+export const isTokenName = (name: string): name is TokenName => tokenNameSet.has(name);
+
+/** xterm 需要具体的颜色值(不能是 CSS 变量),所以终端配色随主题单独携带,值用 #rrggbb / rgba()。 */
+export interface TerminalPalette {
+  readonly background: string;
+  readonly foreground: string;
+  readonly cursor: string;
+  readonly selection: string;
+  /** 0-7 普通色,8-15 亮色。 */
+  readonly ansi: readonly [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+}
+
+export type ColorScheme = "light" | "dark";
+
+export interface ThemeDefinition {
+  readonly id: string;
+  readonly name: string;
+  readonly colorScheme: ColorScheme;
+  readonly tokens: ThemeTokens;
+  readonly terminal: TerminalPalette;
+}
+
+/** 自定义主题的输入(例如导入的 JSON):缺的 token 从同 colorScheme 的默认主题补齐。 */
+export interface ThemeInput {
+  readonly id: string;
+  readonly name: string;
+  readonly colorScheme: ColorScheme;
+  readonly tokens?: Partial<Record<TokenName, string>>;
+  readonly terminal?: Partial<Omit<TerminalPalette, "ansi">> & {
+    readonly ansi?: Partial<Record<number, string>>;
+  };
+}

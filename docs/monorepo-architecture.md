@@ -349,7 +349,8 @@ server 以 `--dev` 启动即为 dev(`vp run dev`),否则是 prod。`hello` 的�
 `apps/desktop`:主进程拉起服务端子进程,窗口加载服务端托管的同一个网页。壳本身没有业务逻辑,服务端仍然拥有文件系统、agent 进程和状态。
 
 - **服务端怎么跑**:壳用 Electron 自带的 Node(`ELECTRON_RUN_AS_NODE=1`,Electron 45 带的是 Node 24)直接跑 `apps/server/src/bin.ts`——它能直接执行 TypeScript,也带 `node:sqlite`,`@lydell/node-pty` 的预编译二进制同样能用,所以不需要单独装 Node,也不需要打包服务端。
-- **启动流程**:挑空闲端口(`ZULV_PORT=0`)→ 等服务端打印 `open:` 地址 → 窗口加载它(带 owner token)。启动失败(提前退出、20 秒内没就绪)会弹出对话框,附上服务端最后的输出。
+- **启动流程**:用固定端口(默认 27183,`ZULV_DESKTOP_PORT` 可改)启动 → 等服务端打印 `open:` 地址 → 窗口加载它(带 owner token)。启动失败(提前退出、20 秒内没就绪)会弹出对话框,附上服务端最后的输出;端口被占用时会给出换端口的提示。
+- **为什么固定端口**:网页的 `localStorage` 按来源(含端口)隔离,端口每次随机的话,主题等偏好和配对会话下次启动就丢了。默认值与命令行服务端的 27182 错开,两者可以同时运行。
 - **数据目录独立**:默认放在应用的 userData 目录(`ZULV_HOME` 可覆盖),不和命令行启动的服务端共用同一个数据库;同一个数据目录只允许一个实例(单实例锁)。
 - **不留孤儿进程**:退出时先 SIGTERM 让服务端优雅退出(它会收拾 agent 和终端),9 秒没退再 SIGKILL;壳被强杀时服务端靠 `ZULV_EXIT_WITH_PARENT=1` 盯着直接父进程,自己退出。服务端意外退出时,壳弹出提示后关闭。
 - **窗口的安全设置**:`contextIsolation`、`sandbox`,没有 `nodeIntegration`,没有 preload——页面只通过同源的 WebSocket 和服务端说话。只许停在服务端的来源上,外部的 http(s) 链接交给系统浏览器,其他协议一律不打开;只放行"写剪贴板"(复制配对链接)一项权限。

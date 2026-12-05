@@ -17,6 +17,8 @@
     "@zulv/contracts": "workspace:*",
     "@zulv/shared": "workspace:*",
     "highlight.js": "11.12.0",
+    "lucide-react": "1.82.0",
+    "radix-ui": "1.8.1",
     "react": "catalog:",
     "react-dom": "catalog:",
     "react-markdown": "10.1.0",

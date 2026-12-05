@@ -29,3 +29,11 @@ release. Add a tool name to select part of the graph. For example, run
 - [ ] If setup, runtime, or package-manager behavior looks wrong, run `vp env doctor` and include its output when asking for help.
 
 <!--VITE PLUS END-->
+
+# Web UI 主题约定(apps/web)
+
+- 颜色、圆角只能用语义 token(`var(--bg-panel)`、`var(--accent)`、`var(--radius-md)`),不要写 hex。token 清单在 `src/theme/tokens.ts`,新增 token 要同时补全 `src/theme/themes.ts` 里所有内置主题。
+- 与主题无关的值(字体、字号、间距、动效)在 `src/theme/base.css`。新组件用 CSS Modules(`*.module.css`);交互原语(Dialog、Menu、Tooltip 等)用 `radix-ui`,封装在 `src/ui/` 里,业务代码不直接 import Radix。
+- JS 侧需要具体颜色的(xterm)用 `useTheme().resolved.terminal`,不要读 CSS 变量。
+- 新增主题 = 在 `themes.ts` 里 `deriveTheme(zulvDark, {...})` 并加进 `BUILTIN_THEMES`;用户自定义主题走 `themeController.importTheme`。
+- CSP 不允许内联脚本:首帧脚本放 `public/theme-boot.js`。

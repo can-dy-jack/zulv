@@ -1,8 +1,9 @@
-import { app, BrowserWindow, dialog, Menu, session, shell } from "electron";
+import { app, BrowserWindow, dialog, Menu, nativeTheme, session, shell } from "electron";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { loadLoginPath } from "./loginShell.ts";
 import { externalUrl, isSameOrigin } from "./navigation.ts";
+import { desktopPort, portInUseHint } from "./port.ts";
 import { startServer, type ServerHandle } from "./serverProcess.ts";
 
 // 桌面壳:主进程拉起服务端子进程,窗口加载服务端托管的同一个网页。
@@ -31,6 +32,7 @@ async function launchServer(): Promise<ServerHandle> {
 
   // 从 Finder 启动时 PATH 很短,找不到 pi / opencode 之类的命令
   const loginPath = await loadLoginPath(process.env.SHELL ?? "/bin/zsh");
+  const port = desktopPort(process.env);
   return startServer({
     // Electron 自带的 Node(24+)能直接跑服务端的 TypeScript,也带 node:sqlite
     command: process.execPath,
@@ -41,11 +43,16 @@ async function launchServer(): Promise<ServerHandle> {
       ELECTRON_RUN_AS_NODE: "1",
       // 桌面版用自己的数据目录,不和命令行启动的服务端抢同一个数据库
       ZULV_HOME: process.env.ZULV_HOME ?? join(app.getPath("userData"), "data"),
-      ZULV_PORT: "0",
+      // 固定端口:网页的 localStorage 按来源隔离,端口变了设置就丢(见 port.ts)
+      ZULV_PORT: String(port),
       ZULV_WEB_DIST: webDist,
       ZULV_EXIT_WITH_PARENT: "1",
     },
     onLog: (line) => console.log(`[server] ${line}`),
+  }).catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error);
+    const hint = portInUseHint(message, port);
+    throw hint === null ? error : new Error(`${hint}\n\n${message}`);
   });
 }
 
@@ -56,7 +63,8 @@ function createWindow(handle: ServerHandle): void {
     minWidth: 720,
     minHeight: 480,
     title: "zulv",
-    backgroundColor: "#ffffff",
+    // 网页加载出来之前的底色:与 Zulv 主题的 bg-app 对齐,避免启动时闪白(值见 apps/web/src/theme/themes.ts)
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#080c16" : "#e6eaf2",
     webPreferences: {
       // 页面只通过同源的 WebSocket 和服务端说话,不需要 preload,也不给它任何 Node 能力
       contextIsolation: true,

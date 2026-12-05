@@ -1,4 +1,3 @@
-import "highlight.js/styles/github.css";
 import { memo } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";

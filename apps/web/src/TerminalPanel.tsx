@@ -4,6 +4,31 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 import { connection } from "./runtime.ts";
+import { useTheme, type TerminalPalette } from "./theme/index.ts";
+
+const toXtermTheme = (palette: TerminalPalette) => ({
+  background: palette.background,
+  foreground: palette.foreground,
+  cursor: palette.cursor,
+  cursorAccent: palette.background,
+  selectionBackground: palette.selection,
+  black: palette.ansi[0],
+  red: palette.ansi[1],
+  green: palette.ansi[2],
+  yellow: palette.ansi[3],
+  blue: palette.ansi[4],
+  magenta: palette.ansi[5],
+  cyan: palette.ansi[6],
+  white: palette.ansi[7],
+  brightBlack: palette.ansi[8],
+  brightRed: palette.ansi[9],
+  brightGreen: palette.ansi[10],
+  brightYellow: palette.ansi[11],
+  brightBlue: palette.ansi[12],
+  brightMagenta: palette.ansi[13],
+  brightCyan: palette.ansi[14],
+  brightWhite: palette.ansi[15],
+});
 
 type State =
   | { readonly kind: "starting" }
@@ -20,6 +45,14 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
   const sessionRef = useRef<TerminalSession | null>(null);
   const [state, setState] = useState<State>({ kind: "starting" });
   const [attempt, setAttempt] = useState(0);
+  const termRef = useRef<Terminal | null>(null);
+  const terminalPalette = useTheme().resolved.terminal;
+  const paletteRef = useRef(terminalPalette);
+  paletteRef.current = terminalPalette;
+
+  useEffect(() => {
+    if (termRef.current !== null) termRef.current.options.theme = toXtermTheme(terminalPalette);
+  }, [terminalPalette]);
 
   useEffect(() => {
     const element = container.current;
@@ -28,10 +61,12 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
     setState({ kind: "starting" });
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+      fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono"),
       fontSize: 13,
       scrollback: 5000,
+      theme: toXtermTheme(paletteRef.current),
     });
+    termRef.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(element);
@@ -84,6 +119,7 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
       sessionRef.current?.detach();
       sessionRef.current = null;
       term.dispose();
+      termRef.current = null;
     };
   }, [threadId, attempt]);
 

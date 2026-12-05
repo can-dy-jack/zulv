@@ -1,9 +1,11 @@
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { externalUrl, isSameOrigin } from "./navigation.ts";
+import { DEFAULT_DESKTOP_PORT, desktopPort, portInUseHint } from "./port.ts";
 import { extractPath } from "./loginShell.ts";
 import { parseReadyLine, startServer, type ServerHandle } from "./serverProcess.ts";
 
@@ -141,6 +143,35 @@ describe("the real server under the shell's settings", () => {
     expect(new URL(handle.url).hash).toMatch(/^#token=[0-9a-f]{64}$/);
   });
 
+  it("serves on a fixed port so the page origin (and its localStorage) is stable", async () => {
+    const probe = createServer();
+    await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+    const free = (probe.address() as { port: number }).port;
+    await new Promise<void>((resolve) => probe.close(() => resolve()));
+    const first = await start({ ZULV_PORT: String(free) });
+    handles.push(first);
+    expect(new URL(first.url).port).toBe(String(free));
+    await first.stop();
+    const second = await start({ ZULV_PORT: String(free) });
+    handles.push(second);
+    expect(new URL(second.url).origin).toBe(new URL(first.url).origin);
+  });
+
+  it("fails with a clear message when the fixed port is taken", async () => {
+    const blocker = createServer();
+    await new Promise<void>((resolve) => blocker.listen(0, "127.0.0.1", resolve));
+    const taken = (blocker.address() as { port: number }).port;
+    try {
+      const error = await start({ ZULV_PORT: String(taken) }).then(
+        () => null,
+        (reason: unknown) => reason as Error,
+      );
+      expect(portInUseHint(error?.message ?? "", taken)).not.toBeNull();
+    } finally {
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+    }
+  });
+
   it("starts two instances side by side on different ports", async () => {
     const [a, b] = await Promise.all([start(), start()]);
     handles.push(a, b);
@@ -214,5 +245,18 @@ describe("extractPath", () => {
     expect(extractPath("")).toBeNull();
     expect(extractPath("__ZULV_PATH__")).toBeNull();
     expect(extractPath("__ZULV_PATH____ZULV_PATH__")).toBeNull();
+  });
+});
+
+describe("desktopPort", () => {
+  it("defaults to a fixed port that differs from the CLI default", () => {
+    expect(desktopPort({})).toBe(DEFAULT_DESKTOP_PORT);
+    expect(DEFAULT_DESKTOP_PORT).not.toBe(27182);
+  });
+
+  it("can be overridden, and rejects invalid values", () => {
+    expect(desktopPort({ ZULV_DESKTOP_PORT: "4000" })).toBe(4000);
+    for (const bad of ["abc", "0", "70000", "1.5"])
+      expect(() => desktopPort({ ZULV_DESKTOP_PORT: bad })).toThrow();
   });
 });

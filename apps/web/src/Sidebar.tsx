@@ -1,6 +1,7 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
 import { useState, type FormEvent } from "react";
 import { AccessPanel } from "./AccessPanel.tsx";
+import { AppearancePanel } from "./AppearancePanel.tsx";
 import { useScopes } from "./hooks.ts";
 
 const statusLabels: Record<string, string> = {
@@ -109,6 +110,7 @@ export function Sidebar({
       ))}
       {projects.length === 0 && <div className="empty">先添加一个本地目录作为项目</div>}
       <AccessPanel />
+      <AppearancePanel />
     </aside>
   );
 }

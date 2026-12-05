@@ -1,0 +1,28 @@
+.root {
+  display: flex;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+}
+
+.item {
+  flex: 1;
+  padding: 2px 8px;
+  border: none;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+.item:hover {
+  color: var(--text-1);
+  background: transparent;
+}
+
+.item[data-state="on"] {
+  background: var(--bg-raised);
+  color: var(--text-1);
+  box-shadow: 0 0 0 1px var(--border);
+}

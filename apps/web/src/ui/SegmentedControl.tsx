@@ -1,0 +1,33 @@
+import { ToggleGroup } from "radix-ui";
+import styles from "./SegmentedControl.module.css";
+
+interface SegmentedControlProps<T extends string> {
+  readonly value: T;
+  readonly options: ReadonlyArray<{ readonly value: T; readonly label: string }>;
+  readonly onChange: (value: T) => void;
+  readonly label: string;
+}
+
+export function SegmentedControl<T extends string>({
+  value,
+  options,
+  onChange,
+  label,
+}: SegmentedControlProps<T>) {
+  return (
+    <ToggleGroup.Root
+      type="single"
+      className={styles.root}
+      value={value}
+      aria-label={label}
+      // Radix 允许再次点击取消选中,单选控件不需要这个行为
+      onValueChange={(next) => next !== "" && onChange(next as T)}
+    >
+      {options.map((option) => (
+        <ToggleGroup.Item key={option.value} value={option.value} className={styles.item}>
+          {option.label}
+        </ToggleGroup.Item>
+      ))}
+    </ToggleGroup.Root>
+  );
+}
