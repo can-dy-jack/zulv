@@ -6,10 +6,13 @@
   min-height: 0;
 }
 
+/* 没有分隔线:内容在顶栏下方渐隐出现 */
 .scroll {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px);
+  mask-image: linear-gradient(to bottom, transparent, #000 14px);
 }
 
 /* 内容列:定宽居中,长行不会随窗口拉得没法读 */
@@ -52,7 +55,7 @@
   max-width: 80%;
   padding: 8px var(--space-3);
   border-radius: var(--radius-xl);
-  background: var(--accent-subtle);
+  background: var(--bg-message);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -141,26 +144,12 @@
   position: absolute;
   top: -4px;
   right: 0;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-3);
   opacity: 0;
 }
 
 .assistant:hover .copy,
 .copy:focus-visible {
   opacity: 1;
-}
-
-.copy:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-1);
 }
 
 /* 思考:可折叠,弱化显示,内容缩进并带一条竖线 */
@@ -207,27 +196,19 @@
   overflow-wrap: anywhere;
 }
 
-/* 工具调用:连续的合成一张卡片,每个调用一行 */
+/* 工具调用:连续的合成一组轻量的行,没有外框 */
 .tools {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-inset);
-  overflow: hidden;
+  gap: 1px;
 }
 
 .tool {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 30px;
-  padding: 4px var(--space-3);
+  min-height: 26px;
   font-size: var(--font-size-sm);
-}
-
-.tool + .tool {
-  border-top: 1px solid var(--border-subtle);
 }
 
 .toolIcon {
@@ -266,7 +247,7 @@
   align-items: flex-start;
   gap: var(--space-2);
   padding: 8px var(--space-3);
-  border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
   border-radius: var(--radius-lg);
   background: var(--danger-subtle);
   color: var(--danger);
@@ -297,16 +278,7 @@
 
 /* 本轮改动:点开右侧的 diff */
 .checkpoint {
-  display: inline-flex;
-  align-items: center;
   align-self: flex-start;
-  gap: 6px;
-  padding: 3px var(--space-2);
-  border-color: var(--border-subtle);
-  border-radius: var(--radius-lg);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--font-size-sm);
 }
 
 .add {
@@ -321,13 +293,48 @@
   position: absolute;
   right: var(--space-4);
   bottom: var(--space-3);
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 50%;
-  background: var(--bg-overlay);
   box-shadow: var(--shadow-popover);
-  color: var(--text-2);
+}
+
+/* 新出现的流式消息淡入一次(只动 opacity);已有内容重新挂载时不触发 */
+@media (prefers-reduced-motion: no-preference) {
+  .streaming,
+  .tool[data-status="running"] {
+    transition: opacity 400ms ease-out;
+  }
+
+  @starting-style {
+    .streaming,
+    .tool[data-status="running"] {
+      opacity: 0;
+    }
+  }
+
+  /* 运行中的工具:标题上扫过一道高光,分步播放,每秒只重绘约 8 帧 */
+  .tool[data-status="running"] .toolTitle {
+    background-image:
+      linear-gradient(to right, transparent, var(--text-1), transparent),
+      linear-gradient(var(--text-2), var(--text-2));
+    background-repeat: no-repeat;
+    background-size:
+      4.5rem 100%,
+      100% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: tool-shine 2.4s steps(20) infinite;
+  }
+}
+
+@keyframes tool-shine {
+  from {
+    background-position:
+      -4.5rem 0,
+      0 0;
+  }
+  to {
+    background-position:
+      calc(100% + 4.5rem) 0,
+      0 0;
+  }
 }

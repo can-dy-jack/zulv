@@ -27,6 +27,8 @@
   --duration-fast: 120ms;
   --duration-base: 180ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  /* 减速曲线:浮层、抽屉这类滑入/弹出的表面用 */
+  --ease-out-strong: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 /* 繁体中文用繁体字形的字体,否则会回退到简体字形 */
@@ -127,7 +129,7 @@ textarea,
   outline-offset: 1px;
 }
 
-/* 控件 */
+/* 控件。按钮的外观在 ui/Button.tsx;这里只做重置,裸 <button>(语义行、色板等)自己写样式 */
 button,
 input,
 textarea,
@@ -137,15 +139,14 @@ select {
 }
 
 button {
-  padding: 3px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--bg-raised);
-  color: var(--text-1);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   cursor: pointer;
   transition:
-    background var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease);
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
 /* 其他能点的东西同样给手型;不可用的控件改回默认光标,别让人以为还能点 */
@@ -165,40 +166,6 @@ input:disabled,
 textarea:disabled,
 [aria-disabled="true"] {
   cursor: not-allowed;
-}
-
-button:where(:hover:not(:disabled)) {
-  background: color-mix(in srgb, var(--bg-raised), var(--text-1) 7%);
-  border-color: var(--border-strong);
-}
-
-button:where(:active:not(:disabled)) {
-  background: color-mix(in srgb, var(--bg-raised), var(--text-1) 12%);
-}
-
-button:disabled {
-  opacity: 0.5;
-}
-
-button.primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-fg);
-}
-
-button.primary:where(:hover:not(:disabled)) {
-  border-color: var(--accent-hover);
-  background: var(--accent-hover);
-}
-
-button.danger {
-  border-color: var(--danger);
-  background: var(--danger);
-  color: var(--danger-fg);
-}
-
-button.danger:where(:hover:not(:disabled)) {
-  background: color-mix(in srgb, var(--danger), var(--text-1) 12%);
 }
 
 input,
@@ -222,12 +189,17 @@ input:focus-visible,
 textarea:focus-visible {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-subtle);
+  box-shadow: inset 0 0 0 1px var(--accent-subtle);
 }
 
 input:disabled,
 textarea:disabled {
   opacity: 0.55;
+}
+
+/* lucide 默认描边 2 偏粗,13px 字号旁统一细一档;放在 :where() 里,显式写的 stroke-width 样式仍能覆盖 */
+:where(svg.lucide[stroke-width="2"]) {
+  stroke-width: 1.75;
 }
 
 /* 细滚动条 */

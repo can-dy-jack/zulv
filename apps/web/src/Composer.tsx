@@ -3,6 +3,7 @@ import { ArrowUp, Square, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./Composer.module.css";
+import { Button } from "./ui/Button.tsx";
 
 interface ComposerProps {
   readonly activeRun: Run | undefined;
@@ -65,9 +66,9 @@ export function Composer({
       {unconfirmed.map((command) => (
         <div key={command.commandId} className={styles.notice}>
           {t("composer.unconfirmed")}
-          <button type="button" onClick={() => onRetry(command.commandId)}>
+          <Button size="xs" onClick={() => onRetry(command.commandId)}>
             {t("common.retry")}
-          </button>
+          </Button>
         </div>
       ))}
       {commandError !== null && <div className="form-error">{commandError}</div>}
@@ -80,15 +81,16 @@ export function Composer({
                   {t("composer.queued", { index: index + 1 })}
                 </span>
                 <span className={styles.queuedText}>{run.queuedText}</span>
-                <button
-                  type="button"
-                  className={styles.iconButton}
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  icon
                   aria-label={t("composer.cancelQueued")}
                   title={t("composer.cancelQueued")}
                   onClick={() => onCancelQueued(run)}
                 >
                   <X size={14} strokeWidth={1.75} aria-hidden />
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -109,26 +111,29 @@ export function Composer({
           <span className={styles.hint}>{t("composer.hint")}</span>
           <span className={styles.actions}>
             {activeRun !== undefined && (
-              <button
-                type="button"
-                className={styles.stop}
+              <Button
+                variant="outline"
+                icon
+                round
                 disabled={activeRun.stopRequested}
                 aria-label={activeRun.stopRequested ? t("composer.stopping") : t("composer.stop")}
                 title={activeRun.stopRequested ? t("composer.stopping") : t("composer.stop")}
                 onClick={() => onStop(activeRun)}
               >
                 <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden />
-              </button>
+              </Button>
             )}
-            <button
+            <Button
               type="submit"
-              className={`${styles.send} primary`}
+              variant="primary"
+              icon
+              round
               disabled={disabled || empty}
               aria-label={activeRun === undefined ? t("composer.send") : t("composer.queueSend")}
               title={activeRun === undefined ? t("composer.send") : t("composer.queueSendTitle")}
             >
               <ArrowUp size={16} strokeWidth={2} aria-hidden />
-            </button>
+            </Button>
           </span>
         </div>
       </div>

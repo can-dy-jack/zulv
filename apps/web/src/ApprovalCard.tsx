@@ -3,6 +3,7 @@ import { ShieldQuestion } from "lucide-react";
 import { memo, useState } from "react";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./ApprovalCard.module.css";
+import { Button } from "./ui/Button.tsx";
 
 interface ApprovalCardProps {
   readonly request: RuntimeRequest;
@@ -38,15 +39,14 @@ export const ApprovalCard = memo(function ApprovalCard({
       <div className={`${styles.title} selectable`}>{request.title}</div>
       <div className={styles.options}>
         {request.options.map((option) => (
-          <button
+          <Button
             key={option.optionId}
-            type="button"
+            variant={option.kind.startsWith("allow") ? "primary" : "outline"}
             disabled={busy || disabled}
-            className={option.kind.startsWith("allow") ? "primary" : undefined}
             onClick={() => void respond(option.optionId)}
           >
             {option.name}
-          </button>
+          </Button>
         ))}
       </div>
     </div>

@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import type { ReactNode } from "react";
 import { useTranslation } from "../i18n/index.ts";
+import { Button } from "./Button.tsx";
 import styles from "./Dialog.module.css";
 
 interface DialogProps {
@@ -51,8 +52,10 @@ export function Dialog({
             <>
               <header className={styles.header}>
                 <DialogPrimitive.Title className={styles.title}>{title}</DialogPrimitive.Title>
-                <DialogPrimitive.Close className={styles.close} aria-label={t("common.close")}>
-                  <X size={16} strokeWidth={1.75} aria-hidden />
+                <DialogPrimitive.Close asChild>
+                  <Button variant="ghost" icon aria-label={t("common.close")}>
+                    <X size={16} strokeWidth={1.75} aria-hidden />
+                  </Button>
                 </DialogPrimitive.Close>
               </header>
               {description !== undefined ? (

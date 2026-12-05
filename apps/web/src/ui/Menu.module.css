@@ -8,7 +8,7 @@
 }
 
 .content[data-state="open"] {
-  animation: menu-in var(--duration-fast) var(--ease);
+  animation: menu-in var(--duration-fast) var(--ease-out-strong);
 }
 
 .content[data-state="closed"] {

@@ -2,6 +2,7 @@ import { GitBranch, SquareTerminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./ThreadHeader.module.css";
+import { Button } from "./ui/Button.tsx";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
 
@@ -61,16 +62,16 @@ export function ThreadHeader({
           )}
         </span>
         {terminalOpen !== null && (
-          <button
-            type="button"
-            className={styles.iconButton}
+          <Button
+            variant="ghost"
+            icon
             aria-label={terminalLabel}
             title={terminalLabel}
             aria-pressed={terminalOpen}
             onClick={onToggleTerminal}
           >
             <SquareTerminal size={16} strokeWidth={1.75} aria-hidden />
-          </button>
+          </Button>
         )}
         {children}
       </div>

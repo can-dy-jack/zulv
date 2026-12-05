@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { BOOT_KEY, createThemeController, PREFERENCE_KEY, type ThemeEnv } from "./controller.ts";
 import { deriveAccentTokens, normalizeAccent } from "./accent.ts";
 import { deriveTheme, parseThemeInput, themeToCss } from "./derive.ts";
-import { BUILTIN_THEMES, graphite, zulvDark, zulvLight } from "./themes.ts";
+import { BUILTIN_THEMES, zulvDark, zulvLight, zulvNavy } from "./themes.ts";
 import { TOKEN_NAMES } from "./tokens.ts";
 
 function fakeEnv(initial: Record<string, string> = {}, dark = true) {
@@ -67,11 +67,17 @@ describe("themes", () => {
   });
 
   it("derive: overrides tokens and individual ansi slots, keeps the rest", () => {
-    expect(graphite.tokens.accent).not.toBe(zulvDark.tokens.accent);
-    expect(graphite.tokens["syntax-keyword"]).toBe(zulvDark.tokens["syntax-keyword"]);
-    expect(graphite.terminal.ansi[4]).toBe("#5aa2ff");
-    expect(graphite.terminal.ansi[1]).toBe(zulvDark.terminal.ansi[1]);
-    expect(graphite.terminal.ansi).toHaveLength(16);
+    expect(zulvNavy.tokens["bg-app"]).not.toBe(zulvDark.tokens["bg-app"]);
+    expect(zulvNavy.tokens["syntax-keyword"]).toBe(zulvDark.tokens["syntax-keyword"]);
+    expect(zulvNavy.terminal.ansi[0]).toBe("#1b2335");
+    expect(zulvNavy.terminal.ansi[1]).toBe(zulvDark.terminal.ansi[1]);
+    expect(zulvNavy.terminal.ansi).toHaveLength(16);
+  });
+
+  it("keeps the previous navy palette as a selectable theme", () => {
+    expect(BUILTIN_THEMES).toContain(zulvNavy);
+    expect(zulvNavy.tokens["bg-app"]).toBe("#080c16");
+    expect(zulvNavy.tokens.accent).toBe(zulvDark.tokens.accent);
   });
 
   it("themeToCss scopes variables to the theme id and sets color-scheme", () => {
@@ -120,7 +126,7 @@ describe("theme controller", () => {
     const fake = fakeEnv();
     createThemeController(fake.env);
     expect(fake.root.dataset.theme).toBe("zulv-dark");
-    expect(fake.style.textContent).toContain('html[data-theme="graphite"]');
+    expect(fake.style.textContent).toContain('html[data-theme="zulv-navy"]');
     expect(JSON.parse(fake.data.get(BOOT_KEY)!)).toEqual({
       scheme: "dark",
       bg: zulvDark.tokens["bg-app"],
@@ -141,15 +147,15 @@ describe("theme controller", () => {
     const fake = fakeEnv();
     const controller = createThemeController(fake.env);
     controller.setMode("dark");
-    controller.setTheme("dark", "graphite");
+    controller.setTheme("dark", "zulv-navy");
     const restored = createThemeController(fakeEnv(Object.fromEntries(fake.data)).env);
     expect(restored.store.getState().preference).toEqual({
       mode: "dark",
       light: "zulv-light",
-      dark: "graphite",
+      dark: "zulv-navy",
       accent: null,
     });
-    expect(restored.store.getState().resolved.id).toBe("graphite");
+    expect(restored.store.getState().resolved.id).toBe("zulv-navy");
   });
 
   it("ignores stored preferences that point at unknown or wrong-scheme themes", () => {
@@ -185,7 +191,7 @@ describe("theme controller", () => {
     controller.removeTheme("ocean");
     expect(controller.store.getState().resolved.id).toBe("zulv-dark");
     expect(() =>
-      controller.importTheme({ id: "graphite", name: "x", colorScheme: "dark" }),
+      controller.importTheme({ id: "zulv-navy", name: "x", colorScheme: "dark" }),
     ).toThrow();
   });
 });

@@ -10,7 +10,6 @@ import { useTranslation } from "./i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useServerInfo, useStore } from "./hooks.ts";
 import { connection } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
-import headerStyles from "./ThreadHeader.module.css";
 import { Timeline } from "./Timeline.tsx";
 import { SplitGroup, SplitHandle, SplitPanel } from "./ui/Resizable.tsx";
 
@@ -117,7 +116,6 @@ export function ThreadView({
           >
             {canWrite && (
               <DeleteThread
-                className={headerStyles.iconButton}
                 threadId={threadId}
                 worktree={projection.thread.worktree}
                 busy={activeRun !== undefined || queuedRuns.length > 0}

@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "./i18n/index.ts";
 import { errorText } from "./i18n/messages.ts";
 import styles from "./DiffPanel.module.css";
+import { Button } from "./ui/Button.tsx";
 
 interface DiffPanelProps {
   readonly runId: string;
@@ -153,15 +154,16 @@ export function DiffPanel({ runId, load, onClose }: DiffPanelProps) {
             </span>
           )}
         </span>
-        <button
-          type="button"
-          className={styles.close}
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
           aria-label={t("common.close")}
           title={t("common.close")}
           onClick={onClose}
         >
           <X size={16} strokeWidth={1.75} aria-hidden />
-        </button>
+        </Button>
       </header>
       <div className={styles.body}>
         {state.kind === "loading" && <div className="empty">{t("common.loading")}</div>}

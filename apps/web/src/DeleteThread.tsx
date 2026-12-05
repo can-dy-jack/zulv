@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useTranslation } from "./i18n/index.ts";
 import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
+import { Button } from "./ui/Button.tsx";
 import { Dialog } from "./ui/Dialog.tsx";
 
 interface DeleteThreadProps {
@@ -12,7 +13,6 @@ interface DeleteThreadProps {
   /** 有运行中或排队中的消息时不能删除。 */
   readonly busy: boolean;
   readonly onDelete: (discardWorktree: boolean) => void;
-  readonly className?: string | undefined;
 }
 
 type Stage =
@@ -21,7 +21,7 @@ type Stage =
   | { readonly kind: "confirm"; readonly status: WorktreeStatus | null };
 
 /** 删除线程。带 worktree 的线程先查一下有多少改动会丢,再让用户选:丢弃 worktree 还是保留。 */
-export function DeleteThread({ threadId, worktree, busy, onDelete, className }: DeleteThreadProps) {
+export function DeleteThread({ threadId, worktree, busy, onDelete }: DeleteThreadProps) {
   const { t } = useTranslation();
   const [stage, setStage] = useState<Stage>({ kind: "idle" });
   const [error, setError] = useState<string | null>(null);
@@ -42,16 +42,16 @@ export function DeleteThread({ threadId, worktree, busy, onDelete, className }: 
   const status = stage.kind === "confirm" ? stage.status : null;
   return (
     <>
-      <button
-        type="button"
-        className={className}
+      <Button
+        variant="ghost"
+        icon
         aria-label={t("deleteThread.label")}
         title={busy ? t("deleteThread.busy") : t("deleteThread.label")}
         disabled={busy || stage.kind === "loading"}
         onClick={() => void begin()}
       >
         <Trash2 size={15} strokeWidth={1.75} aria-hidden />
-      </button>
+      </Button>
       {error !== null && <span className="form-error">{error}</span>}
       <Dialog
         open={stage.kind === "confirm"}
@@ -74,16 +74,14 @@ export function DeleteThread({ threadId, worktree, busy, onDelete, className }: 
       >
         <div className="delete-actions">
           {status !== null && (
-            <button type="button" className="danger" onClick={() => onDelete(true)}>
+            <Button variant="danger" onClick={() => onDelete(true)}>
               {t("deleteThread.discard")}
-            </button>
+            </Button>
           )}
-          <button type="button" onClick={() => onDelete(false)}>
+          <Button variant={status === null ? "danger" : "outline"} onClick={() => onDelete(false)}>
             {status === null ? t("common.delete") : t("deleteThread.keep")}
-          </button>
-          <button type="button" onClick={() => setStage({ kind: "idle" })}>
-            {t("common.cancel")}
-          </button>
+          </Button>
+          <Button onClick={() => setStage({ kind: "idle" })}>{t("common.cancel")}</Button>
         </div>
       </Dialog>
     </>

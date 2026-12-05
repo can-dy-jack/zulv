@@ -8,6 +8,7 @@ import { useTranslation } from "./i18n/index.ts";
 import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
 import styles from "./TerminalPanel.module.css";
+import { Button } from "./ui/Button.tsx";
 import { useTheme, type TerminalPalette } from "./theme/index.ts";
 
 const toXtermTheme = (palette: TerminalPalette) => ({
@@ -147,19 +148,21 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
         </span>
         <span className={styles.actions}>
           {(state.kind === "exited" || state.kind === "failed") && (
-            <button
-              type="button"
-              className={styles.iconButton}
+            <Button
+              variant="ghost"
+              size="sm"
+              icon
               aria-label={t("terminal.reopen")}
               title={t("terminal.reopen")}
               onClick={() => setAttempt((n) => n + 1)}
             >
               <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
-            </button>
+            </Button>
           )}
-          <button
-            type="button"
-            className={styles.iconButton}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
             aria-label={t("terminal.kill")}
             title={t("terminal.killTitle")}
             onClick={() => {
@@ -169,7 +172,7 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
             disabled={state.kind !== "running"}
           >
             <X size={14} strokeWidth={1.75} aria-hidden />
-          </button>
+          </Button>
         </span>
       </header>
       <div className={styles.body} ref={container} />

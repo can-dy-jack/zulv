@@ -26,29 +26,7 @@
   gap: 2px;
 }
 
+/* 容器不拦截鼠标,只有按钮响应 */
 .button {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-2);
   pointer-events: auto;
-}
-
-.button:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-1);
-}
-
-.button:active:not(:disabled) {
-  background: var(--bg-active);
-}
-
-.button:disabled {
-  opacity: 1;
-  color: var(--text-disabled);
 }

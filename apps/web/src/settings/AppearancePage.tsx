@@ -1,5 +1,6 @@
 import { useTranslation } from "../i18n/index.ts";
 import { Select } from "../ui/Select.tsx";
+import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { ACCENT_PRESETS, themeController, useTheme, type ThemeMode } from "../theme/index.ts";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
@@ -64,9 +65,9 @@ export function AppearancePage() {
           description={t("appearance.accentDescription")}
           control={
             preference.accent !== null && (
-              <button type="button" onClick={() => themeController.setAccent(null)}>
+              <Button size="sm" onClick={() => themeController.setAccent(null)}>
                 {t("appearance.restoreDefault")}
-              </button>
+              </Button>
             )
           }
         >

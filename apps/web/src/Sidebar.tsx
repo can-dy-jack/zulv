@@ -11,6 +11,7 @@ import { formatShortcut, isMacPlatform, SHORTCUTS } from "./commands/shortcuts.t
 import { ProjectScopePicker } from "./ProjectScopePicker.tsx";
 import { filterSidebarThreads, projectLabel } from "./sidebarThreads.ts";
 import { Dialog } from "./ui/Dialog.tsx";
+import { Button } from "./ui/Button.tsx";
 
 function AddProjectDialog({
   open,
@@ -53,9 +54,9 @@ function AddProjectDialog({
           onChange={(event) => setPath(event.target.value)}
         />
         {error !== null && <div className="form-error">{error}</div>}
-        <button type="submit" className="primary" disabled={path.trim() === ""}>
+        <Button type="submit" variant="primary" disabled={path.trim() === ""}>
           {t("sidebar.add")}
-        </button>
+        </Button>
       </form>
     </Dialog>
   );
@@ -129,9 +130,9 @@ export function Sidebar({
       return (
         <div className={styles.empty}>
           {t("sidebar.noThreadsInProject", { project: projectLabel(scope, noProject) })}
-          <button type="button" className={styles.emptyAction} onClick={() => onScopeChange(null)}>
+          <Button size="xs" onClick={() => onScopeChange(null)}>
             {t("sidebar.showAllProjects")}
-          </button>
+          </Button>
         </div>
       );
     if (projects.length === 0)
@@ -139,9 +140,9 @@ export function Sidebar({
         <div className={styles.empty}>
           {t("sidebar.noProjects")}
           {canAdmin && (
-            <button type="button" className={styles.emptyAction} onClick={openAddProject}>
+            <Button size="xs" onClick={openAddProject}>
               {t("sidebar.addProject")}
-            </button>
+            </Button>
           )}
         </div>
       );
@@ -165,15 +166,16 @@ export function Sidebar({
             onKeyDown={onSearchKeyDown}
           />
           {query !== "" && (
-            <button
-              type="button"
-              className={styles.clearSearch}
+            <Button
+              variant="ghost"
+              size="xs"
+              icon
               aria-label={t("sidebar.clearSearch")}
               title={t("sidebar.clearSearch")}
               onClick={() => setQuery("")}
             >
-              <X size={12} strokeWidth={2} aria-hidden />
-            </button>
+              <X size={12} strokeWidth={1.75} aria-hidden />
+            </Button>
           )}
         </label>
         <ProjectScopePicker
@@ -183,15 +185,15 @@ export function Sidebar({
           onAddProject={canAdmin ? openAddProject : undefined}
         />
         {scopes.has("write") && (
-          <button
-            type="button"
-            className={styles.iconButton}
+          <Button
+            variant="ghost"
+            icon
             aria-label={t("sidebar.newThread")}
             title={`${t("sidebar.newThread")} (${formatShortcut(SHORTCUTS["new-thread"].keys, isMacPlatform())})`}
             onClick={onNewThread}
           >
             <SquarePen size={15} strokeWidth={1.75} aria-hidden />
-          </button>
+          </Button>
         )}
       </div>
       <div className={styles.list}>
@@ -223,13 +225,13 @@ export function Sidebar({
         {empty}
       </div>
       <footer className={styles.footer}>
-        <button type="button" className={styles.footerButton} onClick={onOpenSettings}>
+        <Button variant="ghost" onClick={onOpenSettings}>
           <Settings size={14} strokeWidth={1.75} aria-hidden />
           {t("sidebar.settings")}
-        </button>
-        <button
-          type="button"
-          className={`${styles.footerButton} ${styles.footerEnd}`}
+        </Button>
+        <Button
+          variant="ghost"
+          className={styles.footerEnd}
           aria-label={t("sidebar.commandPalette")}
           title={t("sidebar.commandPalette")}
           onClick={onOpenPalette}
@@ -238,7 +240,7 @@ export function Sidebar({
           <kbd className={styles.kbd}>
             {formatShortcut(SHORTCUTS.palette.keys, isMacPlatform())}
           </kbd>
-        </button>
+        </Button>
       </footer>
       <AddProjectDialog
         open={dialog === "add-project"}

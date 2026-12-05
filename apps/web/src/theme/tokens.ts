@@ -3,7 +3,7 @@
  * 主题 = 给每个 token 一个值。新增 token 必须在这里登记,所有内置主题随之被类型检查强制补全。
  */
 export const COLOR_TOKENS = [
-  // 表面:由深到浅(深色主题)抬升,层级靠明度区分,不靠阴影
+  // 表面:只有"画布 / 抬升"两级,层级靠明度区分;边框用半透明前景色,浮层另有毛玻璃和多层阴影
   "bg-app",
   "bg-sidebar",
   "bg-panel",
@@ -12,6 +12,9 @@ export const COLOR_TOKENS = [
   "bg-inset",
   "bg-hover",
   "bg-active",
+  // 用户消息气泡(半透明,叠在任何表面上都协调)和浮层的毛玻璃底色
+  "bg-message",
+  "bg-glass",
   // 文字
   "text-1",
   "text-2",
@@ -40,6 +43,8 @@ export const COLOR_TOKENS = [
   "selection",
   "scrim",
   "shadow-popover",
+  "shadow-control",
+  "shadow-composer",
   // 代码高亮(highlight.js 的 .hljs-* 映射到这里)
   "syntax-comment",
   "syntax-keyword",

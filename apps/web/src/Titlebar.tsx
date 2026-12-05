@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, PanelLeftClose, PanelLeftOpen } from "lucide-rea
 import { useTranslation } from "./i18n/index.ts";
 import { useHistoryNav } from "./historyNav.ts";
 import styles from "./Titlebar.module.css";
+import { Button } from "./ui/Button.tsx";
 
 interface TitlebarProps {
   readonly sidebarCollapsed: boolean;
@@ -22,37 +23,40 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
     : t("titlebar.collapseSidebar");
   return (
     <div className={styles.root}>
-      <button
-        type="button"
-        className={`${styles.button} no-drag`}
+      <Button
+        variant="ghost"
+        icon
+        className={styles.button}
         aria-label={sidebarLabel}
         title={sidebarLabel}
         onClick={onToggleSidebar}
       >
         <SidebarIcon size={16} strokeWidth={1.75} aria-hidden />
-      </button>
+      </Button>
       <span className={styles.name}>Zulv</span>
       <div className={styles.nav}>
-        <button
-          type="button"
-          className={`${styles.button} no-drag`}
+        <Button
+          variant="ghost"
+          icon
+          className={styles.button}
           aria-label={t("titlebar.back")}
           title={t("titlebar.back")}
           disabled={!canGoBack}
           onClick={back}
         >
           <ArrowLeft size={16} strokeWidth={1.75} aria-hidden />
-        </button>
-        <button
-          type="button"
-          className={`${styles.button} no-drag`}
+        </Button>
+        <Button
+          variant="ghost"
+          icon
+          className={styles.button}
           aria-label={t("titlebar.forward")}
           title={t("titlebar.forward")}
           disabled={!canGoForward}
           onClick={forward}
         >
           <ArrowRight size={16} strokeWidth={1.75} aria-hidden />
-        </button>
+        </Button>
       </div>
     </div>
   );

@@ -67,46 +67,8 @@
   font-size: var(--font-size-sm);
 }
 
-.clearSearch {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-3);
-}
-
-.clearSearch:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-1);
-}
-
-.iconButton {
-  display: grid;
-  flex-shrink: 0;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-2);
-}
-
-.iconButton:hover:not(:disabled),
-.iconButton[data-state="open"] {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-1);
-}
-
 /* 正在按项目筛选 */
-.iconButton[data-active="true"] {
+.filterButton[data-active="true"] {
   color: var(--accent);
 }
 
@@ -128,16 +90,19 @@
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
+  color: var(--text-2);
   text-align: left;
 }
 
 .thread:hover:not(:disabled) {
   background: var(--bg-hover);
+  color: var(--text-1);
 }
 
 .thread[data-active="true"],
 .thread[data-active="true"]:hover:not(:disabled) {
   background: var(--bg-active);
+  color: var(--text-1);
 }
 
 /* 窄侧栏里分支和项目名先缩,标题至少留四成宽 */
@@ -158,8 +123,8 @@
   padding: 0 5px;
   overflow: hidden;
   border-radius: var(--radius-sm);
-  background: var(--accent-subtle);
-  color: var(--link);
+  background: var(--bg-active);
+  color: var(--text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   text-overflow: ellipsis;
@@ -187,20 +152,6 @@
   text-align: center;
 }
 
-.emptyAction {
-  padding: 2px var(--space-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--font-size-xs);
-}
-
-.emptyAction:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-
 .dot {
   width: 8px;
   height: 8px;
@@ -213,13 +164,12 @@
 .dot[data-status="running"] {
   background: var(--accent);
   box-shadow: 0 0 6px var(--accent-glow);
-  animation: signal 1.8s ease-in-out infinite;
+  animation: signal 2s steps(8) infinite;
 }
 
 @keyframes signal {
   50% {
-    box-shadow: 0 0 2px var(--accent-glow);
-    opacity: 0.65;
+    opacity: 0.5;
   }
 }
 
@@ -250,24 +200,6 @@
   display: flex;
   gap: var(--space-1);
   padding: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
-}
-
-.footerButton {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px var(--space-2);
-  border: none;
-  background: transparent;
-  color: var(--text-2);
-  font-size: var(--font-size-sm);
-}
-
-.footerButton:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-1);
 }
 
 .addForm {

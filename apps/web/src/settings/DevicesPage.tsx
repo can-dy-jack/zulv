@@ -6,6 +6,7 @@ import { formatDateTime, formatTime } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
 import { connection } from "../runtime.ts";
 import { Select } from "../ui/Select.tsx";
+import { Button } from "../ui/Button.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 import styles from "./SettingsDialog.module.css";
 
@@ -98,9 +99,9 @@ export function DevicesPage() {
           title={t("devices.link")}
           description={t("devices.linkDescription")}
           control={
-            <button type="button" className="primary" onClick={() => void create()}>
+            <Button variant="primary" onClick={() => void create()}>
               {t("devices.generate")}
-            </button>
+            </Button>
           }
         >
           {link !== null && (
@@ -110,9 +111,9 @@ export function DevicesPage() {
                 <span className={styles.hint}>
                   {t("devices.validUntil", { time: formatTime(link.expiresAt) })}
                 </span>
-                <button type="button" onClick={() => void navigator.clipboard?.writeText(link.url)}>
+                <Button size="sm" onClick={() => void navigator.clipboard?.writeText(link.url)}>
                   {t("common.copy")}
-                </button>
+                </Button>
               </div>
             </>
           )}
@@ -128,9 +129,9 @@ export function DevicesPage() {
               session.lastSeenAt !== null ? ` · ${formatDateTime(session.lastSeenAt)}` : ""
             }`}
             control={
-              <button type="button" onClick={() => void revoke(session)}>
+              <Button size="sm" onClick={() => void revoke(session)}>
                 {t("common.revoke")}
-              </button>
+              </Button>
             }
           />
         ))}

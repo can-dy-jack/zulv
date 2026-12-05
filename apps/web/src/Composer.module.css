@@ -22,14 +22,12 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--bg-raised);
-  transition:
-    border-color var(--duration-fast) var(--ease),
-    box-shadow var(--duration-fast) var(--ease);
+  box-shadow: var(--shadow-composer);
+  transition: border-color var(--duration-fast) var(--ease);
 }
 
 .box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-subtle);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 
 .box[data-disabled="true"] {
@@ -73,27 +71,6 @@
   gap: var(--space-2);
 }
 
-.send,
-.stop {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 50%;
-}
-
-.stop {
-  background: var(--text-1);
-  border-color: var(--text-1);
-  color: var(--bg-raised);
-}
-
-.stop:hover:not(:disabled) {
-  background: var(--text-2);
-  border-color: var(--text-2);
-}
-
 .queue {
   display: flex;
   flex-direction: column;
@@ -124,21 +101,4 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.iconButton {
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-3);
-}
-
-.iconButton:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-1);
 }

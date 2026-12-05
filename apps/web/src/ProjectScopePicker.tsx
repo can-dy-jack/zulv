@@ -5,6 +5,7 @@ import { useTranslation } from "./i18n/index.ts";
 import { projectLabel } from "./sidebarThreads.ts";
 import styles from "./Sidebar.module.css";
 import { PickerList, type PickerItem } from "./ui/PickerList.tsx";
+import { Button } from "./ui/Button.tsx";
 import { Popover } from "./ui/Popover.tsx";
 
 interface ProjectScopePickerProps {
@@ -77,15 +78,16 @@ export function ProjectScopePicker({
       onOpenChange={setOpen}
       align="end"
       trigger={
-        <button
-          type="button"
-          className={styles.iconButton}
+        <Button
+          variant="ghost"
+          icon
+          className={styles.filterButton}
           data-active={scope !== null}
           aria-label={label}
           title={label}
         >
           <Folder size={15} strokeWidth={1.75} aria-hidden />
-        </button>
+        </Button>
       }
     >
       <PickerList

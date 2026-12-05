@@ -38,23 +38,6 @@
   gap: 2px;
 }
 
-.iconButton {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-2);
-}
-
-.iconButton:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-1);
-}
-
 .body {
   flex: 1;
   min-height: 0;

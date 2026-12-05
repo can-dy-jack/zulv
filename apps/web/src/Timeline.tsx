@@ -24,6 +24,7 @@ import { useTranslation } from "./i18n/index.ts";
 import { itemText } from "./i18n/messages.ts";
 import { RichText } from "./RichText.tsx";
 import styles from "./Timeline.module.css";
+import { Button } from "./ui/Button.tsx";
 
 const toolIcons: Record<string, LucideIcon> = {
   read: FileText,
@@ -40,8 +41,10 @@ function CopyButton({ text }: { readonly text: string }) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
+      size="sm"
+      icon
       className={styles.copy}
       aria-label={t("common.copy")}
       title={copied ? t("common.copied") : t("common.copy")}
@@ -56,7 +59,7 @@ function CopyButton({ text }: { readonly text: string }) {
       ) : (
         <Copy size={14} strokeWidth={1.75} aria-hidden />
       )}
-    </button>
+    </Button>
   );
 }
 
@@ -177,7 +180,7 @@ const CheckpointRow = memo(function CheckpointRow({
   const additions = checkpoint.files.reduce((sum, file) => sum + file.additions, 0);
   const deletions = checkpoint.files.reduce((sum, file) => sum + file.deletions, 0);
   return (
-    <button type="button" className={styles.checkpoint} onClick={() => onOpen(checkpoint.runId)}>
+    <Button size="sm" className={styles.checkpoint} onClick={() => onOpen(checkpoint.runId)}>
       <FileDiff size={14} strokeWidth={1.75} aria-hidden />
       {checkpoint.files.length === 0 ? (
         t("timeline.noChanges")
@@ -189,7 +192,7 @@ const CheckpointRow = memo(function CheckpointRow({
         </>
       )}
       <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
-    </button>
+    </Button>
   );
 });
 
@@ -280,8 +283,9 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
         </div>
       </div>
       {!atBottom && (
-        <button
-          type="button"
+        <Button
+          icon
+          round
           className={styles.toBottom}
           aria-label={t("timeline.scrollToBottom")}
           title={t("timeline.scrollToBottom")}
@@ -292,7 +296,7 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
           }}
         >
           <ArrowDown size={16} strokeWidth={1.75} aria-hidden />
-        </button>
+        </Button>
       )}
     </div>
   );

@@ -4,6 +4,7 @@ import { useAuthError, useConnectionStatus, useServerInfo } from "./hooks.ts";
 import { useTranslation } from "./i18n/index.ts";
 import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
+import { Button } from "./ui/Button.tsx";
 
 const POLL_MS = 3000;
 
@@ -88,9 +89,9 @@ export function DevPanel() {
         }
         detail={probe !== null && probe !== "running" ? (probe.error ?? undefined) : undefined}
       />
-      <button type="button" onClick={runProbe} disabled={status !== "open" || probe === "running"}>
+      <Button size="xs" onClick={runProbe} disabled={status !== "open" || probe === "running"}>
         {t("dev.probe")}
-      </button>
+      </Button>
       {probe !== null && probe !== "running" && probe.error !== null && (
         <span className="dev-error">{probe.error}</span>
       )}

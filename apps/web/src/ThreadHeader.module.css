@@ -5,7 +5,6 @@
   gap: var(--space-3);
   min-height: max(var(--titlebar-height), 41px);
   padding: 0 var(--space-3) 0 var(--space-4);
-  border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-panel);
 }
 
@@ -32,8 +31,8 @@
   padding: 0 6px;
   overflow: hidden;
   border-radius: var(--radius-sm);
-  background: var(--accent-subtle);
-  color: var(--link);
+  background: var(--bg-active);
+  color: var(--text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   text-overflow: ellipsis;
@@ -65,26 +64,4 @@
 
 .status[data-healthy="true"] .dot {
   background: var(--success);
-}
-
-.iconButton {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text-2);
-}
-
-.iconButton:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text-1);
-}
-
-.iconButton[aria-pressed="true"] {
-  background: var(--bg-active);
-  color: var(--text-1);
 }

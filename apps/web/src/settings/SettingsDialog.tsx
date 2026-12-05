@@ -3,6 +3,7 @@ import { useState, type ReactNode } from "react";
 import { useScopes } from "../hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
+import { Button } from "../ui/Button.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
@@ -101,9 +102,9 @@ export function SettingsDialog({ open, onOpenChange }: SettingsDialogProps) {
               <span>{page === undefined ? "" : t(`settings.pages.${page.id}`)}</span>
             </span>
             <DialogClose>
-              <button type="button" className={styles.close} aria-label={t("common.close")}>
+              <Button variant="ghost" icon aria-label={t("common.close")}>
                 <X size={16} strokeWidth={1.75} aria-hidden />
-              </button>
+              </Button>
             </DialogClose>
           </header>
           <div className={styles.scroll}>
