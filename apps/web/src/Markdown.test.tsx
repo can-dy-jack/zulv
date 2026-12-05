@@ -1,0 +1,39 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vite-plus/test";
+import { Markdown } from "./Markdown.tsx";
+
+const render = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
+
+describe("Markdown", () => {
+  it("renders common formatting and GFM", () => {
+    const html = render("**bold** and `code`\n\n- a\n- b\n\n| h |\n| - |\n| v |\n\n~~gone~~");
+    expect(html).toContain("<strong>bold</strong>");
+    expect(html).toContain("<code>code</code>");
+    expect(html).toContain("<li>a</li>");
+    expect(html).toContain("<table>");
+    expect(html).toContain("<del>gone</del>");
+  });
+
+  it("opens links in a new tab without leaking the opener", () => {
+    const html = render("[x](https://example.com)");
+    expect(html).toContain('href="https://example.com"');
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+  });
+
+  it("escapes raw HTML instead of rendering it", () => {
+    const html = render('<script>alert(1)</script><b onclick="x()">hi</b>');
+    expect(html).not.toContain("<script");
+    expect(html).not.toContain("<b ");
+  });
+
+  it("neutralizes javascript: links", () => {
+    expect(render("[x](javascript:alert(1))")).not.toContain("javascript:");
+  });
+
+  it("does not load remote images", () => {
+    const html = render("![logo](https://example.com/a.png)");
+    expect(html).not.toContain("<img");
+    expect(html).toContain("logo");
+  });
+});

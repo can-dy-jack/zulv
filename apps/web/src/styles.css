@@ -351,3 +351,73 @@ button.primary {
 .diff-line.meta {
   font-weight: 600;
 }
+
+/* markdown */
+.message.assistant.completed {
+  white-space: normal;
+}
+
+.markdown > :first-child {
+  margin-top: 0;
+}
+
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown pre,
+.markdown table,
+.markdown blockquote {
+  margin: 0 0 8px;
+}
+
+.markdown ul,
+.markdown ol {
+  padding-left: 22px;
+}
+
+.markdown code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: #f3f4f6;
+  font-family: ui-monospace, monospace;
+  font-size: 0.9em;
+}
+
+.markdown pre {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f3f4f6;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.markdown pre code {
+  padding: 0;
+  background: none;
+}
+
+.markdown blockquote {
+  padding-left: 12px;
+  border-left: 3px solid #d1d5db;
+  color: #4b5563;
+}
+
+.markdown table {
+  border-collapse: collapse;
+  display: block;
+  overflow-x: auto;
+}
+
+.markdown th,
+.markdown td {
+  padding: 4px 8px;
+  border: 1px solid #e5e7eb;
+}
+
+.markdown a {
+  color: #2563eb;
+}

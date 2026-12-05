@@ -15,7 +15,9 @@
     "@zulv/contracts": "workspace:*",
     "@zulv/shared": "workspace:*",
     "react": "catalog:",
-    "react-dom": "catalog:"
+    "react-dom": "catalog:",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "4.0.1"
   },
   "devDependencies": {
     "@types/react": "catalog:",
