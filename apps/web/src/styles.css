@@ -1,6 +1,7 @@
 /* 全局基础(重置、控件、滚动条、高亮映射)在 theme/base.css。这里只放各区域的布局和配色,颜色一律用语义 token。 */
 
 .app-root {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -34,121 +35,20 @@
   font-size: var(--font-size-base);
 }
 
-/* sidebar */
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  width: 260px;
-  flex-shrink: 0;
-  border-right: 1px solid var(--border-subtle);
-  background: var(--bg-sidebar);
+/* 侧栏样式在 Sidebar.module.css。侧栏收起后,标题栏控件浮在主区左上角:顶部内容要给它们(和红绿灯)让位 */
+.app-root[data-sidebar="collapsed"] .thread-header {
+  padding-left: calc(var(--traffic-light-width) + var(--titlebar-controls-width));
 }
 
-.sidebar-titlebar,
-.titlebar-drag {
-  height: var(--titlebar-height);
-  flex-shrink: 0;
-}
-
-.sidebar-body {
-  display: flex;
+.fill {
   flex: 1;
-  flex-direction: column;
-  gap: 4px;
   min-height: 0;
-  padding: 12px;
-  overflow-y: auto;
 }
 
-.add-project {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-
-.add-project input {
-  flex: 1;
-  min-width: 0;
-}
-
-.project {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 8px;
-}
-
-.project-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--text-2);
-}
-
-.thread-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  text-align: left;
-}
-
-.thread-item:hover {
-  background: var(--bg-hover);
-}
-
-.thread-item.active {
-  background: var(--bg-active);
-}
-
-.dot {
-  width: 8px;
-  height: 8px;
+/* 顶部工具行的占位:内容不要钻到浮在上面的标题栏控件底下 */
+.toolbar-spacer {
+  height: var(--toolbar-height);
   flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--text-disabled);
-}
-
-.dot-starting,
-.dot-running {
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent-glow);
-  animation: signal 1.8s ease-in-out infinite;
-}
-
-@keyframes signal {
-  50% {
-    box-shadow: 0 0 2px var(--accent-glow);
-    opacity: 0.65;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .dot-starting,
-  .dot-running {
-    animation: none;
-  }
-}
-
-.dot-waiting {
-  background: var(--warning);
-}
-
-.dot-completed {
-  background: var(--success);
-}
-
-.dot-failed {
-  background: var(--danger);
-}
-
-.dot-interrupted {
-  background: var(--text-3);
 }
 
 /* thread */
@@ -309,10 +209,9 @@
 /* diff */
 .diff-panel {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  width: 45%;
-  max-width: 720px;
-  border-left: 1px solid var(--border-subtle);
+  min-width: 0;
   background: var(--bg-panel);
 }
 
@@ -517,11 +416,6 @@
   white-space: nowrap;
 }
 
-.project-actions {
-  display: flex;
-  gap: 4px;
-}
-
 .branch-tag {
   margin-left: 8px;
   padding: 0 6px;
@@ -555,10 +449,9 @@
 /* terminal */
 .terminal-panel {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  height: 260px;
-  flex-shrink: 0;
-  border-top: 1px solid var(--border-subtle);
+  min-height: 0;
   background: var(--bg-inset);
 }
 
@@ -585,9 +478,6 @@
 
 /* access */
 .access-panel {
-  margin-top: auto;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-subtle);
   font-size: var(--font-size-sm);
 }
 
@@ -595,7 +485,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin-top: 8px;
 }
 
 .access-row {
@@ -645,9 +534,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding-top: 12px;
-  margin-top: 12px;
-  border-top: 1px solid var(--border-subtle);
   font-size: var(--font-size-sm);
 }
 

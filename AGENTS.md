@@ -37,4 +37,7 @@ release. Add a tool name to select part of the graph. For example, run
 - JS 侧需要具体颜色的(xterm)用 `useTheme().resolved.terminal`,不要读 CSS 变量。
 - 新增主题 = 在 `themes.ts` 里 `deriveTheme(zulvDark, {...})` 并加进 `BUILTIN_THEMES`;用户自定义主题走 `themeController.importTheme`。
 - CSP 不允许内联脚本:首帧脚本放 `public/theme-boot.js`。
-- macOS 桌面版用 `hiddenInset` 标题栏(`apps/desktop/src/main.ts`):`public/shell-boot.js` 在 Electron+macOS 下设 `<html data-titlebar="inset">`,`--titlebar-inset` 随之为 40px、红绿灯占 `--traffic-light-width`。顶部区域(侧栏顶、线程头、diff 头、连接横幅)在 `base.css` 里声明为拖拽区,按钮/输入框等默认 `no-drag`;自定义的可点击元素要加 `no-drag` 类。Chromium 的拖拽区不看 z-index,浮层(Dialog 遮罩等)盖在拖拽区上时点击仍会被拖拽区吃掉,新做浮层时要注意。
+- macOS 桌面版用 `hiddenInset` 标题栏(`apps/desktop/src/main.ts`):`public/shell-boot.js` 在 Electron+macOS 下设 `<html data-titlebar="inset">`,`--titlebar-inset` 随之为 40px、红绿灯占 `--traffic-light-width`。整条顶部工具行只有一个拖拽层 `.titlebar-drag`(`App.tsx` 里第一个渲染,`base.css` 声明),各面板的顶栏自己不声明拖拽。Chromium 的拖拽区不看 z-index、只按文档顺序叠加:后出现的 `no-drag` 才能挖掉它,所以按钮/输入框默认 `no-drag`,自定义的可点击元素、分隔条、浮层(Dialog 遮罩、Menu)都要带 `no-drag` 类。
+- 可拖拽分栏用 `react-resizable-panels`,封装在 `src/ui/Resizable.tsx`(`SplitGroup`/`SplitPanel`/`SplitHandle`),布局按 group id 记在 localStorage(`zulv.layout.*`)。条件渲染的面板要把当前存在的 id 列进 `panelIds`。侧栏是外壳 group 里的可收起面板,收起/展开用 `withUserIntent` 包一层才会被记住(窗口缩放引起的变化故意不记)。对话框/菜单在 `src/ui/Dialog.tsx`、`src/ui/Menu.tsx`。
+- 路由用 TanStack Router(code-based,`src/router.tsx`),走 browser history 的 path(`/`、`/threads/$threadId`),不用 hash:`#token=`/`#pair=` 由 `runtime.ts` 读完即清。新增页面 = 在 `router.tsx` 加路由;服务端对没有扩展名的路径回退到 `index.html`(`apps/server/src/ws.ts` 的 `serveStatic`)。
+- 标题栏控件(收起侧栏、应用名、前进/后退)在 `src/Titlebar.tsx`,浮在顶部拖拽区之上:Electron 按文档顺序叠加拖拽/no-drag 区域,所以它必须渲染在所有拖拽区之后,按钮要带 `no-drag`。

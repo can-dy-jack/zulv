@@ -215,6 +215,19 @@ describe("serving the built web UI", () => {
     expect((await get("/missing.js")).status).toBe(404);
   });
 
+  it("falls back to index.html for client-side routes, but not for assets or /ws", async () => {
+    await setup({ webDist: makeDist() });
+    for (const path of ["/threads/abc", "/threads/abc?x=1", "/settings/appearance"]) {
+      const page = await get(path);
+      expect(page.status).toBe(200);
+      expect(await page.text()).toContain("<title>zulv</title>");
+      expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
+      expect(page.headers.get("cache-control")).toBe("no-cache");
+    }
+    for (const path of ["/assets/missing.js", "/assets/missing", "/ws"])
+      expect((await get(path)).status).toBe(404);
+  });
+
   it("serves nothing but /ws when no web build is configured", async () => {
     await setup();
     expect((await get("/")).status).toBe(404);

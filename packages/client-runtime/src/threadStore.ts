@@ -16,6 +16,8 @@ export interface ThreadState {
   readonly commandError: string | null;
   /** 线程已被删除(收到了 thread.deleted)。 */
   readonly deleted: boolean;
+  /** 服务端说没有这个线程(地址里的线程 id 过期了,或线程已在别处删除)。 */
+  readonly notFound: boolean;
 }
 
 export const initialThreadState: ThreadState = {
@@ -26,6 +28,7 @@ export const initialThreadState: ThreadState = {
   unconfirmed: [],
   commandError: null,
   deleted: false,
+  notFound: false,
 };
 
 /** 投影和游标必须在同一次赋值里更新:游标先走而数据没跟上,重连后就会永久漏掉一段。 */
@@ -66,6 +69,7 @@ export function createThreadStore(connection: Connection, threadId: string): Thr
         ...state,
         synced: status === "live",
         error: status === "failed" ? (error?.message ?? "Subscription failed.") : null,
+        notFound: status === "failed" && error?.code === "not_found",
       })),
   };
 

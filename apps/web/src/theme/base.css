@@ -21,6 +21,8 @@
      --titlebar-inset 由 public/shell-boot.js 在桌面版设置 data-titlebar="inset" 后生效,其他环境为 0。 */
   --titlebar-inset: 0px;
   --traffic-light-width: 0px;
+  /* 红绿灯右侧那排控件(收起侧栏、应用名、前进后退)的宽度;侧栏收起时主区顶部要给它让位 */
+  --titlebar-controls-width: 168px;
 
   --duration-fast: 120ms;
   --duration-base: 180ms;
@@ -35,17 +37,28 @@ html[data-titlebar="inset"] {
 /* 顶部有横幅时红绿灯落在横幅里,下面的区域不再各自留标题栏高度 */
 .app-root {
   --titlebar-height: var(--titlebar-inset);
+  /* 顶部工具行的高度:非桌面版没有标题栏,但控件行仍然要占一行 */
+  --toolbar-height: max(var(--titlebar-height), 41px);
 }
 
 .app-root[data-banner] {
   --titlebar-height: 0px;
+  --toolbar-height: 0px;
 }
 
-/* 拖拽区(只在 Electron 里有效);里面的可交互元素必须声明 no-drag,否则点不到 */
-.titlebar-drag,
-.sidebar-titlebar,
-.thread-header,
-.diff-panel > header,
+/* 拖拽区(只在 Electron 里有效)。Chromium 不看 z-index,只按文档顺序叠加,后出现的 no-drag 才能挖掉前面的拖拽区。
+   所以整条工具行只用一个 .titlebar-drag 层(App 里第一个渲染),各面板的顶栏自己不再声明拖拽;
+   按钮、输入框、分隔条、浮层等声明 no-drag 就能挖出来。z-index: -1:只当拖拽区用,不遮挡也不拦截任何点击。 */
+.titlebar-drag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: -1;
+  height: var(--toolbar-height);
+  -webkit-app-region: drag;
+}
+
 .connection-banner {
   -webkit-app-region: drag;
 }
@@ -124,10 +137,29 @@ button {
   border-radius: var(--radius-md);
   background: var(--bg-raised);
   color: var(--text-1);
-  cursor: default;
+  cursor: pointer;
   transition:
     background var(--duration-fast) var(--ease),
     border-color var(--duration-fast) var(--ease);
+}
+
+/* 其他能点的东西同样给手型;不可用的控件改回默认光标,别让人以为还能点 */
+a,
+summary,
+select,
+label:has(> input[type="radio"], > input[type="checkbox"]),
+[role="radio"],
+[role="menuitem"],
+[role="option"] {
+  cursor: pointer;
+}
+
+button:disabled,
+select:disabled,
+input:disabled,
+textarea:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
 }
 
 button:where(:hover:not(:disabled)) {

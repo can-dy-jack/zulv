@@ -109,11 +109,18 @@ function serveStatic(root: string, request: IncomingMessage, response: ServerRes
   } catch {
     return false;
   }
-  const relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
-  const target = resolve(root, relative);
+  let relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  let target = resolve(root, relative);
   // 路径穿越:解析后必须仍在 root 里
   if (target !== resolve(root) && !target.startsWith(resolve(root) + sep)) return false;
-  if (!existsSync(target) || !statSync(target).isFile()) return false;
+  if (!existsSync(target) || !statSync(target).isFile()) {
+    // 前端路由(如 /threads/xxx)在服务端没有对应文件:没有扩展名的路径回退到 index.html,刷新才不会 404。
+    // 带扩展名的(缺失的静态资源)、/assets、/ws 仍然 404,免得脚本请求拿到 html。
+    if (extname(pathname) !== "" || /^\/(assets|ws)(\/|$)/.test(pathname)) return false;
+    relative = "index.html";
+    target = resolve(root, relative);
+    if (!existsSync(target)) return false;
+  }
   const type = MIME[extname(target)] ?? "application/octet-stream";
   response.writeHead(200, {
     "Content-Type": type,

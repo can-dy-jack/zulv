@@ -1,0 +1,44 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.handle {
+  position: relative;
+  flex: none;
+  background: var(--border-subtle);
+  transition: background var(--duration-fast) var(--ease);
+}
+
+.column {
+  width: 1px;
+}
+
+.row {
+  height: 1px;
+}
+
+/* 视觉线条只有 1px,命中区用伪元素往两侧撑开 */
+.handle::after {
+  content: "";
+  position: absolute;
+}
+
+.column::after {
+  inset: 0 -4px;
+}
+
+.row::after {
+  inset: -4px 0;
+}
+
+.handle[data-separator="hover"],
+.handle[data-separator="active"] {
+  background: var(--accent);
+}
+
+.handle:focus-visible {
+  outline: none;
+  background: var(--accent);
+}

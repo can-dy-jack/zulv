@@ -1,6 +1,7 @@
+import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App } from "./App.tsx";
+import { router } from "./router.tsx";
 import "./theme/index.ts";
 import "./theme/base.css";
 import "./styles.css";
@@ -12,6 +13,6 @@ if (container === null) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <RouterProvider router={router} />
   </StrictMode>,
 );

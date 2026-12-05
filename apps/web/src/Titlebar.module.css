@@ -1,0 +1,54 @@
+.root {
+  position: absolute;
+  top: 0;
+  left: var(--traffic-light-width);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  width: var(--titlebar-controls-width);
+  height: var(--toolbar-height);
+  padding: 0 var(--space-2);
+  /* 容器本身不拦截鼠标,只有按钮响应;空白处交给下面的拖拽区 */
+  pointer-events: none;
+}
+
+.name {
+  flex: 1;
+  padding: 0 var(--space-2);
+  color: var(--text-2);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.nav {
+  display: flex;
+  gap: 2px;
+}
+
+.button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  pointer-events: auto;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-1);
+}
+
+.button:active:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.button:disabled {
+  opacity: 1;
+  color: var(--text-disabled);
+}

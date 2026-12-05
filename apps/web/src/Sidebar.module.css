@@ -1,0 +1,244 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  /* 面板被收起到 0 宽时内容不重排,只是被裁掉 */
+  min-width: 200px;
+  background: var(--bg-sidebar);
+}
+
+/* 给浮在顶部的标题栏控件(红绿灯、收起按钮等)留出一行 */
+.toolbar {
+  height: var(--toolbar-height);
+  flex-shrink: 0;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 var(--space-3) 0 var(--space-4);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.iconButton {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+}
+
+.iconButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-1);
+}
+
+.list {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: 0 var(--space-2) var(--space-2);
+  overflow-y: auto;
+}
+
+.project {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.projectHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-radius: var(--radius-md);
+}
+
+.projectHeader:hover {
+  background: var(--bg-hover);
+}
+
+.projectToggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-align: left;
+}
+
+.projectToggle:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text-1);
+}
+
+.projectName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex-shrink: 0;
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.chevron[data-open="true"] {
+  transform: rotate(90deg);
+}
+
+/* 项目行上的操作平时隐藏,悬停、键盘聚焦或菜单打开时出现 */
+.projectAction {
+  margin-right: 2px;
+  opacity: 0;
+}
+
+.projectHeader:hover .projectAction,
+.projectHeader:focus-within .projectAction,
+.projectAction[data-state="open"] {
+  opacity: 1;
+}
+
+.thread {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px var(--space-2) 5px 26px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  text-align: left;
+}
+
+.thread:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.thread[data-active="true"],
+.thread[data-active="true"]:hover:not(:disabled) {
+  background: var(--bg-active);
+}
+
+.threadTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.branch {
+  display: flex;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 3px;
+  max-width: 45%;
+  padding: 0 5px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--accent-subtle);
+  color: var(--link);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emptyThreads {
+  padding: 4px var(--space-2) 4px 26px;
+  color: var(--text-disabled);
+  font-size: var(--font-size-sm);
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--text-disabled);
+}
+
+.dot[data-status="starting"],
+.dot[data-status="running"] {
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-glow);
+  animation: signal 1.8s ease-in-out infinite;
+}
+
+@keyframes signal {
+  50% {
+    box-shadow: 0 0 2px var(--accent-glow);
+    opacity: 0.65;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot[data-status="starting"],
+  .dot[data-status="running"] {
+    animation: none;
+  }
+}
+
+.dot[data-status="waiting"] {
+  background: var(--warning);
+}
+
+.dot[data-status="completed"] {
+  background: var(--success);
+}
+
+.dot[data-status="failed"] {
+  background: var(--danger);
+}
+
+.dot[data-status="interrupted"] {
+  background: var(--text-3);
+}
+
+.footer {
+  display: flex;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.footerButton {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px var(--space-2);
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.footerButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text-1);
+}
+
+.addForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
