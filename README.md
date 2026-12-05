@@ -2,6 +2,8 @@
 
 **中文** | [English](README.en.md)
 
+![zulv — 面向 Coding Agent 的统一控制面](docs/assets/promo-zh.png)
+
 面向 coding agent 的控制面(Agent Control Plane / ADE):在一个界面里管理项目与线程,驱动 pi、opencode 等 agent,实时查看回复、思考和工具调用,审批权限请求,查看每一轮改动的 diff,并内置终端。
 
 ## 特性
