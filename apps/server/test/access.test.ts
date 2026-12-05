@@ -87,6 +87,7 @@ describe("scoped sessions", () => {
       ["subscribeTerminal", { threadId }],
       ["terminalInput", { threadId, data: "ls\n" }],
       ["addProject", { path: tempDir() }],
+      ["listDirectory", {}],
       ["openScratchProject", undefined],
       ["createPairing", { label: "x", scopes: ["read"] }],
       ["listAuthSessions", undefined],

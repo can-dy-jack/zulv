@@ -207,7 +207,11 @@ export function App() {
               onScopeChange={setScopeProjectId}
               onSelect={(threadId) => void selectThread(threadId)}
               onNewThread={() => setNewThreadOpen(true)}
-              onAddProject={async (path) => void (await shell.addProject(path))}
+              onAddProject={async (path) => {
+                const project = await shell.addProject(path);
+                // 添加完直接开一个该项目的空线程;没有写权限就只添加项目
+                if (canWrite) void createThread(project.id, false).catch(console.error);
+              }}
               onOpenSettings={() => setSettingsOpen(true)}
               onOpenPalette={() => setPaletteOpen(true)}
             />

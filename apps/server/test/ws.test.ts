@@ -1,6 +1,7 @@
 import { SCRATCH_PROJECT_ID } from "@zulv/contracts";
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { loadOrCreateToken } from "../src/auth.ts";
@@ -420,6 +421,24 @@ describe("ws rpc", () => {
     await expect(
       client.request("addProject", { path: "/definitely/missing" }),
     ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("lists directories for the project picker", async () => {
+    await setup();
+    const client = await connect();
+    const dir = tempDir();
+    mkdirSync(join(dir, "sub"));
+    const listing = await client.request("listDirectory", { path: dir });
+    expect(listing).toMatchObject({ path: dir, entries: [{ name: "sub", isGit: false }] });
+    expect((await client.request("listDirectory", {})).path).toBe(realpathSync(homedir()));
+    await expect(
+      client.request("listDirectory", { path: join(dir, "nope") }),
+    ).rejects.toMatchObject({
+      code: "invalid",
+      message: expect.stringContaining("Not a directory"),
+    });
+    const added = await client.request("addProject", { path: "~" });
+    expect(added.rootPath).toBe(realpathSync(homedir()));
   });
 
   it("opens the scratch project idempotently; its threads get their own folder on first run", async () => {

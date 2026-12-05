@@ -94,7 +94,18 @@ export const zhCN = {
   sidebar: {
     addProject: "添加项目",
     addProjectDescription: "选择本机上的一个目录作为项目,线程会在这个目录里工作。",
-    pathPlaceholder: "项目目录的绝对路径",
+    pathPlaceholder: "输入路径,或在下方选择目录",
+    directory: {
+      parent: "上一级",
+      home: "主目录",
+      loading: "正在读取…",
+      empty: "没有子目录",
+      noMatches: "没有匹配的目录",
+      alreadyAdded: "已添加",
+      gitRepository: "Git 仓库",
+      truncated: "子目录太多,只显示了前面一部分,继续输入名字缩小范围",
+      hints: "↵ 进入 · Tab 补全 · {{add}} 添加",
+    },
     add: "添加",
     newThread: "新建线程",
     searchPlaceholder: "搜索线程",
@@ -304,6 +315,10 @@ export const zhCN = {
     },
   },
   server: {
+    directory: {
+      notFound: "{{path}} 不是目录。",
+      unreadable: "无法读取目录 {{path}}。",
+    },
     run: {
       restarted: "服务端重启,本次运行已中断,agent 的会话上下文已重置。",
       threadMissing: "线程或消息已不存在。",

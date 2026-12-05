@@ -113,6 +113,12 @@ export const ClientFrame = Schema.Union([
       defaultThreadMode: Schema.optionalKey(Schema.Literals(["local", "worktree"])),
     }),
   }),
+  /** 列出服务端某个目录下的子目录(添加项目时浏览用);不传 path 就是主目录。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("listDirectory"),
+    params: Schema.Struct({ path: Schema.optionalKey(Schema.String) }),
+  }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
   Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),
   Schema.Struct({ id: Id, method: Schema.Literal("dispatchCommand"), params: Command }),
@@ -283,6 +289,27 @@ export type WorktreeStatus = typeof WorktreeStatus.Type;
 export const TurnDiff = Schema.Struct({ patch: Schema.String, truncated: Schema.Boolean });
 export type TurnDiff = typeof TurnDiff.Type;
 
+export const DirectoryEntry = Schema.Struct({
+  name: Schema.String,
+  path: Schema.String,
+  isGit: Schema.Boolean,
+});
+export type DirectoryEntry = typeof DirectoryEntry.Type;
+
+export const DirectoryListing = Schema.Struct({
+  /** 解析(realpath)后的绝对路径。 */
+  path: Schema.String,
+  /** 根目录没有上一级。 */
+  parent: Schema.NullOr(Schema.String),
+  home: Schema.String,
+  separator: Schema.Literals(["/", "\\"]),
+  /** 只含子目录,按名字排序。 */
+  entries: Schema.Array(DirectoryEntry),
+  /** 条目太多,只返回了前面一部分。 */
+  truncated: Schema.Boolean,
+});
+export type DirectoryListing = typeof DirectoryListing.Type;
+
 /** 各方法 result 的形状(线上的 result 字段是 unknown,调用方按方法收窄)。 */
 export interface RpcResults {
   readonly hello: ServerInfo;
@@ -290,6 +317,7 @@ export interface RpcResults {
   readonly addProject: Project;
   readonly updateProject: Project;
   readonly openScratchProject: Project;
+  readonly listDirectory: DirectoryListing;
   readonly dispatchCommand: { readonly sequence: number };
   readonly subscribeShell: Record<string, never>;
   readonly subscribeThread: Record<string, never>;

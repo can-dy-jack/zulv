@@ -1,66 +1,16 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
 import type { Project } from "@zulv/contracts";
 import { GitBranch, Search, Settings, SquarePen, X } from "lucide-react";
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { AddProjectDialog } from "./AddProjectDialog.tsx";
 import { useScopes } from "./hooks.ts";
-import { errorText } from "./i18n/messages.ts";
 import { useTranslation } from "./i18n/index.ts";
 import styles from "./Sidebar.module.css";
 import { useCommands } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, SHORTCUTS } from "./commands/shortcuts.ts";
 import { ProjectScopePicker } from "./ProjectScopePicker.tsx";
 import { filterSidebarThreads, projectLabel } from "./sidebarThreads.ts";
-import { Dialog } from "./ui/Dialog.tsx";
 import { Button } from "./ui/Button.tsx";
-
-function AddProjectDialog({
-  open,
-  onOpenChange,
-  onAddProject,
-}: {
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  readonly onAddProject: (path: string) => Promise<void>;
-}) {
-  const { t } = useTranslation();
-  const [path, setPath] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (path.trim() === "") return;
-    try {
-      await onAddProject(path.trim());
-      setPath("");
-      setError(null);
-      onOpenChange(false);
-    } catch (reason) {
-      setError(errorText(reason));
-    }
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title={t("sidebar.addProject")}
-      description={t("sidebar.addProjectDescription")}
-    >
-      <form className={styles.addForm} onSubmit={(event) => void submit(event)}>
-        <input
-          autoFocus
-          placeholder={t("sidebar.pathPlaceholder")}
-          value={path}
-          onChange={(event) => setPath(event.target.value)}
-        />
-        {error !== null && <div className="form-error">{error}</div>}
-        <Button type="submit" variant="primary" disabled={path.trim() === ""}>
-          {t("sidebar.add")}
-        </Button>
-      </form>
-    </Dialog>
-  );
-}
 
 interface SidebarProps {
   readonly state: ShellState;
@@ -245,6 +195,7 @@ export function Sidebar({
       <AddProjectDialog
         open={dialog === "add-project"}
         onOpenChange={closeDialog}
+        projects={projects}
         onAddProject={onAddProject}
       />
     </aside>

@@ -92,7 +92,19 @@ export const en = {
     addProject: "Add project",
     addProjectDescription:
       "Pick a directory on this machine as a project. Threads work inside that directory.",
-    pathPlaceholder: "Absolute path of the project directory",
+    pathPlaceholder: "Type a path, or pick a directory below",
+    directory: {
+      parent: "Parent directory",
+      home: "Home directory",
+      loading: "Loading…",
+      empty: "No sub-directories",
+      noMatches: "No matching directories",
+      alreadyAdded: "Added",
+      gitRepository: "Git repository",
+      truncated:
+        "Too many sub-directories; only the first ones are shown. Keep typing to narrow down.",
+      hints: "↵ open · Tab complete · {{add}} add",
+    },
     add: "Add",
     newThread: "New thread",
     searchPlaceholder: "Search threads",
@@ -305,6 +317,10 @@ export const en = {
     },
   },
   server: {
+    directory: {
+      notFound: "Not a directory: {{path}}",
+      unreadable: "Cannot read the directory: {{path}}",
+    },
     run: {
       restarted:
         "The server restarted; this run was interrupted and the agent's session context was reset.",

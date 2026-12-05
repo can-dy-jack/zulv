@@ -18,6 +18,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { serveMcp } from "./mcp.ts";
 import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
 import type { Core } from "./core.ts";
+import { listDirectory } from "./directories.ts";
 import { RpcError } from "./errors.ts";
 import { ref } from "./messages.ts";
 import { isAllowedOrigin } from "./origin.ts";
@@ -93,6 +94,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   closeTerminal: "terminal",
   subscribeTerminal: "terminal",
   addProject: "admin",
+  // 会暴露服务端的目录结构,和 addProject 同级
+  listDirectory: "admin",
   updateProject: "admin",
   createPairing: "admin",
   listAuthSessions: "admin",
@@ -327,6 +330,8 @@ export async function startWsServer(options: WsServerOptions) {
           }
           return reply<"addProject">(frame.id, project);
         }
+        case "listDirectory":
+          return reply<"listDirectory">(frame.id, await listDirectory(frame.params.path));
         case "updateProject": {
           try {
             return reply<"updateProject">(frame.id, updateProject(core.db, frame.params));

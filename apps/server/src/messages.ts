@@ -14,6 +14,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "session.fresh": () =>
     "Started a new agent session; it does not remember the earlier conversation.",
   "project.missing": () => "The project no longer exists.",
+  "directory.notFound": (p) => `Not a directory: ${p.path ?? ""}`,
+  "directory.unreadable": (p) => `Cannot read the directory: ${p.path ?? ""}`,
   "terminal.openFailed": (p) => `Cannot open the terminal: ${p.detail ?? ""}`,
   "worktree.setupFailed": (p) =>
     `The worktree setup command failed; continuing anyway:\n${p.detail ?? ""}`,

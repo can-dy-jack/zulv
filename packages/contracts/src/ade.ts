@@ -95,6 +95,8 @@ export const ServerMessageKey = Schema.Literals([
   "session.resumed",
   "session.fresh",
   "project.missing",
+  "directory.notFound",
+  "directory.unreadable",
   "terminal.openFailed",
   "worktree.setupFailed",
 ]);

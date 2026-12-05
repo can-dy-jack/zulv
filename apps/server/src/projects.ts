@@ -5,6 +5,7 @@ import { mkdirSync, realpathSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename } from "node:path";
 import { nowIso, type Db } from "./db.ts";
+import { expandHome } from "./directories.ts";
 import { messageText, ref } from "./messages.ts";
 import { ensureWorktree } from "./worktree.ts";
 import { runWorktreeSetup } from "./worktreeSetup.ts";
@@ -82,7 +83,7 @@ export function gitPrefix(cwd: string): string {
 export function addProject(db: Db, path: string): Project {
   let rootPath: string;
   try {
-    rootPath = realpathSync(path);
+    rootPath = realpathSync(expandHome(path));
     if (!statSync(rootPath).isDirectory()) throw new Error("not a directory");
   } catch {
     throw new Error(`Not a directory: ${path}`);

@@ -91,7 +91,18 @@ export const zhTW = {
   sidebar: {
     addProject: "新增專案",
     addProjectDescription: "選擇本機上的一個目錄作為專案,執行緒會在這個目錄中運作。",
-    pathPlaceholder: "專案目錄的絕對路徑",
+    pathPlaceholder: "輸入路徑,或在下方選擇目錄",
+    directory: {
+      parent: "上一層",
+      home: "主目錄",
+      loading: "正在讀取…",
+      empty: "沒有子目錄",
+      noMatches: "沒有符合的目錄",
+      alreadyAdded: "已新增",
+      gitRepository: "Git 儲存庫",
+      truncated: "子目錄太多,只顯示前面一部分,繼續輸入名稱縮小範圍",
+      hints: "↵ 進入 · Tab 補全 · {{add}} 新增",
+    },
     add: "新增",
     newThread: "建立執行緒",
     searchPlaceholder: "搜尋執行緒",
@@ -301,6 +312,10 @@ export const zhTW = {
     },
   },
   server: {
+    directory: {
+      notFound: "{{path}} 不是目錄。",
+      unreadable: "無法讀取目錄 {{path}}。",
+    },
     run: {
       restarted: "服務端重新啟動,本次執行已中斷,agent 的工作階段內容已重置。",
       threadMissing: "執行緒或訊息已不存在。",
