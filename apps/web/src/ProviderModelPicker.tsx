@@ -126,7 +126,7 @@ export function ProviderModelPicker({
           title={triggerTitle === "" ? t("model.pick") : `${triggerTitle} · ${t("model.pick")}`}
           data-model-picker
         >
-          {currentAgent !== undefined && <ProviderIcon name={currentAgent.name} />}
+          {currentAgent !== undefined && <ProviderIcon agent={currentAgent} />}
           <span className={styles.triggerLabel}>{modelLabel}</span>
           <ChevronDown size={12} strokeWidth={1.75} aria-hidden />
         </Button>
@@ -165,7 +165,7 @@ export function ProviderModelPicker({
                   data-provider-tab={agent.id}
                   onClick={() => setTab(agent.id)}
                 >
-                  <ProviderIcon name={agent.name} size="md" />
+                  <ProviderIcon agent={agent} size="md" />
                 </button>
               );
             })}
@@ -209,7 +209,7 @@ export function ProviderModelPicker({
                   title={reason ?? row.description ?? row.modelId ?? undefined}
                   onSelect={() => select(row)}
                 >
-                  <ProviderIcon name={row.agent.name} />
+                  <ProviderIcon agent={row.agent} />
                   <span className={styles.name}>
                     {row.name ?? t("model.default")}
                     <span className={styles.srOnly}>, {row.agent.name}</span>

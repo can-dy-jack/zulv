@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vite-plus/test";
+import { brandColorOf, brandKeyOf } from "./providerBrand.ts";
+
+const agent = (id: string, name: string, command: string[] = []) => ({ id, name, command });
+
+describe("provider brand", () => {
+  it("recognises the built-in agents", () => {
+    expect(brandKeyOf(agent("pi", "pi", ["pi"]))).toBe("pi");
+    expect(brandKeyOf(agent("opencode", "opencode", ["opencode", "acp"]))).toBe("opencode");
+    expect(brandKeyOf(agent("gemini", "Gemini CLI", ["gemini", "--experimental-acp"]))).toBe(
+      "gemini",
+    );
+  });
+
+  it("recognises custom commands by executable, package or name", () => {
+    expect(brandKeyOf(agent("u1", "x", ["npx", "-y", "@zed-industries/claude-code-acp"]))).toBe(
+      "claude",
+    );
+    expect(brandKeyOf(agent("u2", "My codex", ["/opt/bin/codex-acp"]))).toBe("codex");
+    expect(brandKeyOf(agent("u3", "Qwen Code", ["qwen", "--acp"]))).toBe("qwen");
+    expect(brandKeyOf(agent("u4", "cursor", ["cursor-agent", "acp"]))).toBe("cursor");
+  });
+
+  it("matches whole words only, and ignores option arguments and directories", () => {
+    expect(brandKeyOf(agent("u5", "Example", ["/usr/local/sample-agent"]))).toBeNull();
+    expect(brandKeyOf(agent("u6", "tool", ["tool", "--session-dir", "/tmp/pi"]))).toBeNull();
+    expect(brandKeyOf(agent("u7", "tool", ["/Users/pi/bin/tool"]))).toBeNull();
+    expect(brandKeyOf(agent("demo", "Demo"))).toBeNull();
+  });
+
+  it("knows the colour of brands that have one", () => {
+    expect(brandColorOf("claude")).toBe("#d97757");
+    expect(brandColorOf("codex")).toBeUndefined();
+  });
+});

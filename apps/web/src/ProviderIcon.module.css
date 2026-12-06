@@ -25,3 +25,25 @@
   border-radius: var(--radius-md);
   font-size: var(--font-size-base);
 }
+
+/* 品牌图标:没有底块,只画图形本身;默认颜色是主题的文字色,品牌有自己颜色时由内联 color 覆盖 */
+.brand {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  background: currentColor;
+  color: var(--text-1);
+  -webkit-mask: var(--icon-url) center / contain no-repeat;
+  mask: var(--icon-url) center / contain no-repeat;
+}
+
+.brand[data-size="md"] {
+  width: 20px;
+  height: 20px;
+}
+
+.brand[data-size="lg"] {
+  width: 26px;
+  height: 26px;
+}

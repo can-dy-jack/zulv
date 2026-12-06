@@ -540,7 +540,7 @@ function ListRow({ agent, isDefault, selected, onSelect }: ListRowProps) {
         aria-label={t("agents.select", { name: agent.name })}
         onClick={onSelect}
       />
-      <ProviderIcon name={agent.name} size="md" />
+      <ProviderIcon agent={agent} size="md" />
       <span className={styles.listText}>
         <span className={styles.listName}>
           {agent.name}
@@ -610,7 +610,7 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
   return (
     <div className={styles.detail}>
       <div className={styles.detailHead}>
-        <ProviderIcon name={agent.name} size="lg" />
+        <ProviderIcon agent={agent} size="lg" />
         <div className={styles.detailTitle}>
           <span className={styles.detailName}>{agent.name}</span>
           <span className={styles.detailMeta}>

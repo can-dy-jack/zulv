@@ -1,0 +1,91 @@
+/** 能识别的品牌图标(对应 assets/providers/<key>.svg)。后面引入新的 agent 时,往 BRANDS 里加一行、放一个 svg 即可。 */
+interface Brand {
+  readonly key: string;
+  /** 命中任意一个词(整词匹配,不分大小写)就算这个品牌。 */
+  readonly words: ReadonlyArray<string>;
+  /** 品牌自己的颜色;没有就跟随主题的文字色。这是品牌数据,不是主题 token。 */
+  readonly color?: string;
+}
+
+// 顺序有意义:先到先得
+const BRANDS: ReadonlyArray<Brand> = [
+  { key: "claude", words: ["claude", "claudecode"], color: "#d97757" },
+  { key: "codex", words: ["codex"] },
+  { key: "cursor", words: ["cursor"] },
+  { key: "gemini", words: ["gemini"] },
+  { key: "antigravity", words: ["antigravity"], color: "#5b87bf" },
+  { key: "opencode", words: ["opencode"] },
+  { key: "pi", words: ["pi"] },
+  { key: "grok", words: ["grok"] },
+  { key: "kiro", words: ["kiro"], color: "#9046ff" },
+  { key: "muse", words: ["muse"], color: "#0081fb" },
+  { key: "copilot", words: ["copilot"] },
+  { key: "qwen", words: ["qwen"] },
+  { key: "kimi", words: ["kimi"] },
+  { key: "goose", words: ["goose"] },
+  { key: "amp", words: ["amp"] },
+  { key: "cline", words: ["cline"] },
+  { key: "kilo", words: ["kilo", "kilocode"] },
+  { key: "junie", words: ["junie"] },
+  { key: "droid", words: ["droid"] },
+  { key: "devin", words: ["devin"] },
+  { key: "auggie", words: ["auggie", "augment"] },
+  { key: "mistral", words: ["mistral", "vibe"] },
+  { key: "qoder", words: ["qoder"] },
+  { key: "codebuddy", words: ["codebuddy"] },
+  { key: "deepagents", words: ["deepagents"] },
+  { key: "minimax", words: ["minimax"] },
+  { key: "glm", words: ["glm", "zai"] },
+  { key: "poolside", words: ["poolside"] },
+  { key: "fx", words: ["fx"] },
+];
+
+export interface BrandAgent {
+  readonly id: string;
+  readonly name: string;
+  readonly command: ReadonlyArray<string>;
+}
+
+const BRAND_BY_KEY = new Map(BRANDS.map((brand) => [brand.key, brand]));
+
+const basename = (part: string): string => part.split(/[\\/]/).pop() ?? part;
+
+const LAUNCHERS = new Set([
+  "npx",
+  "bunx",
+  "pnpx",
+  "uvx",
+  "pipx",
+  "node",
+  "bun",
+  "deno",
+  "python",
+  "python3",
+]);
+
+/** 名字、id 和命令里的程序名(用 npx、uvx 之类启动的,再加上它启动的包/脚本名)切成整词;选项和它们的参数不看。 */
+function wordsOf(agent: BrandAgent): Set<string> {
+  const [program, ...args] = agent.command;
+  const launched =
+    program !== undefined && LAUNCHERS.has(basename(program).toLowerCase())
+      ? args.find((part) => !part.startsWith("-"))
+      : undefined;
+  const parts = [agent.id, agent.name, program, launched].filter(
+    (part): part is string => part !== undefined,
+  );
+  return new Set(
+    parts
+      .map(basename)
+      .join(" ")
+      .toLowerCase()
+      .match(/[a-z0-9]+/g) ?? [],
+  );
+}
+
+/** 这个 agent 用哪个品牌图标;认不出来(自定义命令、demo)返回 null,界面退回首字母。 */
+export function brandKeyOf(agent: BrandAgent): string | null {
+  const words = wordsOf(agent);
+  return BRANDS.find((brand) => brand.words.some((word) => words.has(word)))?.key ?? null;
+}
+
+export const brandColorOf = (key: string): string | undefined => BRAND_BY_KEY.get(key)?.color;
