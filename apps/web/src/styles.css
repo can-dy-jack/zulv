@@ -267,6 +267,105 @@
   color: var(--danger);
 }
 
+.dev-warning {
+  color: var(--warning);
+}
+
+button.dev-label:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--accent-fg);
+}
+
+.dev-popover {
+  width: min(560px, calc(100vw - 16px));
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  padding: 12px;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.dev-popover-empty {
+  padding: 4px;
+}
+
+.dev-details-title {
+  margin-bottom: 4px;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.dev-section {
+  padding: 8px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.dev-section:first-of-type {
+  border-top: 0;
+  padding-top: 4px;
+}
+
+.dev-section h3,
+.dev-section h4 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.dev-section h3 {
+  margin-bottom: 6px;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.dev-section h4 {
+  margin: 8px 0 4px;
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.dev-detail-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 2px 0;
+}
+
+.dev-detail-value {
+  color: var(--text-1);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.dev-none {
+  color: var(--text-3);
+}
+
+.dev-effect,
+.dev-provider {
+  padding: 6px 0;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.dev-effect-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.dev-effect-meta {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.dev-effect-error {
+  margin-top: 4px;
+  color: var(--danger);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .branch-tag {
   margin-left: 8px;
   padding: 0 6px;

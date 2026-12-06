@@ -9,6 +9,7 @@ interface PopoverProps {
   readonly trigger: ReactNode;
   readonly children: ReactNode;
   readonly align?: "start" | "center" | "end";
+  readonly side?: "top" | "right" | "bottom" | "left";
   readonly className?: string;
 }
 
@@ -19,6 +20,7 @@ export function Popover({
   trigger,
   children,
   align = "start",
+  side = "bottom",
   className,
 }: PopoverProps) {
   return (
@@ -28,6 +30,7 @@ export function Popover({
         <PopoverPrimitive.Content
           className={`${styles.content} ${className ?? ""} no-drag`}
           align={align}
+          side={side}
           sideOffset={4}
           collisionPadding={8}
         >

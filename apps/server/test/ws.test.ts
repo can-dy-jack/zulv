@@ -159,15 +159,119 @@ describe("ws diagnostics (dev only)", () => {
       pid: process.pid,
       clients: 1,
       sessions: 0,
-      activeRuns: 0,
+      runs: { starting: 0, running: 0, waiting: 0, longestStartedAt: null },
       terminals: 0,
-      outbox: { pending: 0, running: 0, failed: 0 },
+      outbox: {
+        pending: 0,
+        running: 0,
+        failed: 0,
+        oldestPending: null,
+        latestFailure: null,
+      },
+      agentProblems: [],
     });
 
     const command = messageCommand(threadId, "please write");
     core.sink.dispatch(command);
     await waitForProjection(core, threadId, (p) => runStatus(p, command.runId) === "waiting");
-    expect(await client.request("getDiagnostics")).toMatchObject({ sessions: 1, activeRuns: 1 });
+    const diagnostics = await client.request("getDiagnostics");
+    expect(diagnostics.sessions).toBe(1);
+    expect(diagnostics.runs).toMatchObject({ starting: 0, running: 0, waiting: 1 });
+  });
+
+  it("reports outbox details for stuck and failed effects", async () => {
+    await setup({ mode: "dev" });
+    const client = await connect();
+    const { threadId } = createThread(core);
+    core.db
+      .prepare(
+        `INSERT INTO effect_outbox
+           (effect_id, command_id, thread_id, effect_type, payload_json, status, attempt_count,
+            available_at, created_at, updated_at, last_error)
+         VALUES (?, NULL, ?, ?, '{}', 'pending', 2, ?, ?, ?, ?)`,
+      )
+      .run(
+        "pending-effect",
+        threadId,
+        "thread.cleanup",
+        "2999-01-01T00:00:05.000Z",
+        "2026-01-01T00:00:00.000Z",
+        "2026-01-01T00:00:03.000Z",
+        "not yet",
+      );
+    core.db
+      .prepare(
+        `INSERT INTO effect_outbox
+           (effect_id, command_id, thread_id, effect_type, payload_json, status, attempt_count,
+            available_at, created_at, updated_at, last_error)
+         VALUES (?, NULL, ?, ?, '{}', 'failed', 3, ?, ?, ?, ?)`,
+      )
+      .run(
+        "failed-effect",
+        threadId,
+        "checkpoint.capture",
+        "2026-01-01T00:00:05.000Z",
+        "2026-01-01T00:00:01.000Z",
+        "2026-01-01T00:00:04.000Z",
+        "boom",
+      );
+
+    expect(await client.request("getDiagnostics")).toMatchObject({
+      outbox: {
+        pending: 1,
+        failed: 1,
+        oldestPending: {
+          type: "thread.cleanup",
+          threadId,
+          attemptCount: 2,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          availableAt: "2999-01-01T00:00:05.000Z",
+          lastError: "not yet",
+        },
+        latestFailure: {
+          type: "checkpoint.capture",
+          threadId,
+          attemptCount: 3,
+          updatedAt: "2026-01-01T00:00:04.000Z",
+          lastError: "boom",
+        },
+      },
+    });
+  });
+
+  it("reports enabled providers with warning or error status", async () => {
+    const base = singleAgent(fakeAgentAdapter());
+    const agents: ReturnType<typeof singleAgent> = (db) => {
+      const registry = base(db);
+      return {
+        ...registry,
+        list: () => {
+          const list = registry.list();
+          return {
+            ...list,
+            agents: list.agents.map((agent) => ({
+              ...agent,
+              status: "warning" as const,
+              auth: "unauthenticated" as const,
+              message: "sign in first",
+            })),
+          };
+        },
+      };
+    };
+    await setup({ mode: "dev", agents });
+    const client = await connect();
+    expect(await client.request("getDiagnostics")).toMatchObject({
+      agentProblems: [
+        {
+          id: "acp",
+          name: "acp",
+          status: "warning",
+          auth: "unauthenticated",
+          message: "sign in first",
+        },
+      ],
+    });
   });
 
   it("probes an agent: healthy", async () => {

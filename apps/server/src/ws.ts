@@ -233,19 +233,80 @@ export async function startWsServer(options: WsServerOptions) {
           .all() as { status: string; n: number }[]
       ).map((row) => [row.status, row.n]),
     );
+    const effectColumns = `
+      effect_type AS type, thread_id AS threadId, attempt_count AS attemptCount,
+      created_at AS createdAt, available_at AS availableAt, updated_at AS updatedAt,
+      last_error AS lastError
+    `;
+    type EffectRow = {
+      type: string;
+      threadId: string;
+      attemptCount: number;
+      createdAt: string;
+      availableAt: string;
+      updatedAt: string;
+      lastError: string | null;
+    };
+    const oldestPending =
+      (core.db
+        .prepare(
+          `SELECT ${effectColumns} FROM effect_outbox
+           WHERE status = 'pending' ORDER BY created_at, rowid LIMIT 1`,
+        )
+        .get() as EffectRow | undefined) ?? null;
+    const latestFailure =
+      (core.db
+        .prepare(
+          `SELECT ${effectColumns} FROM effect_outbox
+           WHERE status = 'failed' ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+        )
+        .get() as EffectRow | undefined) ?? null;
+
+    const active = listActiveRuns(core.db);
+    const runs = {
+      starting: 0,
+      running: 0,
+      waiting: 0,
+      longestStartedAt: null as string | null,
+    };
+    for (const run of active) {
+      if (run.status === "starting") runs.starting += 1;
+      else if (run.status === "running") runs.running += 1;
+      else if (run.status === "waiting") runs.waiting += 1;
+    }
+    runs.longestStartedAt =
+      active
+        .map((run) => run.startedAt)
+        .filter((value): value is string => value !== null)
+        .sort()[0] ?? null;
+
     return {
       pid: process.pid,
       startedAt,
       node: process.version,
       clients: wss.clients.size,
       sessions: core.sessions.count(),
-      activeRuns: listActiveRuns(core.db).length,
+      runs,
       terminals: core.terminals.count(),
       outbox: {
         pending: counts["pending"] ?? 0,
         running: counts["running"] ?? 0,
         failed: counts["failed"] ?? 0,
+        oldestPending,
+        latestFailure,
       },
+      agentProblems: core.agents
+        .list()
+        .agents.filter(
+          (agent) => agent.enabled && (agent.status === "warning" || agent.status === "error"),
+        )
+        .map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          status: agent.status,
+          auth: agent.auth,
+          message: agent.message ?? null,
+        })),
     };
   };
 
