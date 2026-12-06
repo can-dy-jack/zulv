@@ -233,6 +233,45 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     hint: { url: "https://antigravity.google/docs/ide/extensions" },
   },
   {
+    id: "kiro",
+    name: "Kiro",
+    kind: "acp",
+    command: ["kiro-cli", "acp"],
+    registryIds: ["kiro"],
+    builtin: true,
+    enabledByDefault: false,
+    // Amazon 只发预编译包(没有 npm 包):版本和 sha256 取自 ACP Registry,下载后校验再解压;登录走 `kiro-cli login`(终端)
+    install: {
+      package: "kiro-cli",
+      version: "3.8.2",
+      binary: {
+        "darwin-aarch64": {
+          archive:
+            "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-universal-darwin.tar.gz",
+          sha256: "b143e864ea265e7e163aa2954f229f76963a09d84bfd599025ecc61338e82778",
+          cmd: "./kirocli/bin/kiro-cli",
+        },
+        "darwin-x86_64": {
+          archive:
+            "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-universal-darwin.tar.gz",
+          sha256: "b143e864ea265e7e163aa2954f229f76963a09d84bfd599025ecc61338e82778",
+          cmd: "./kirocli/bin/kiro-cli",
+        },
+        "linux-x86_64": {
+          archive: "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-x86_64-linux.tar.gz",
+          sha256: "70f35929ff171198e99e498ef405c50f3a589b393c832623a4fe7a90b9963aa1",
+          cmd: "./kirocli/bin/kiro-cli",
+        },
+        "linux-aarch64": {
+          archive: "https://prod.download.cli.kiro.dev/stable/3.8.2/kirocli-aarch64-linux.tar.gz",
+          sha256: "9c7845697cb20c2024dcba38e73f330336a6d9aaad44b955da0495f7aff0c7b7",
+          cmd: "./kirocli/bin/kiro-cli",
+        },
+      },
+    },
+    hint: { url: "https://kiro.dev/docs/cli/acp/" },
+  },
+  {
     id: "fx",
     name: "fx",
     kind: "acp",
