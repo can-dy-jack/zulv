@@ -7,8 +7,8 @@
 
   --font-size-xs: 11px;
   --font-size-sm: 12px;
-  --font-size-base: 13px;
-  --font-size-lg: 15px;
+  --font-size-base: 14px;
+  --font-size-lg: 16px;
   --leading-base: 20px;
 
   --space-1: 4px;
@@ -198,7 +198,7 @@ textarea:disabled {
   opacity: 0.55;
 }
 
-/* lucide 默认描边 2 偏粗,13px 字号旁统一细一档;放在 :where() 里,显式写的 stroke-width 样式仍能覆盖 */
+/* lucide 默认描边 2 偏粗,14px 字号旁统一细一档;放在 :where() 里,显式写的 stroke-width 样式仍能覆盖 */
 :where(svg.lucide[stroke-width="2"]) {
   stroke-width: 1.75;
 }

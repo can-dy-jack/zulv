@@ -1,4 +1,9 @@
+/* 和 Dispatch 一致的层级:浅色下侧栏比内容区略深;深色下内容区最暗、侧栏略亮,卡片近乎透明只靠细边圈出。
+   light-dark() 跟着主题的 color-scheme 走,自定义主题也适用 */
 .root {
+  --settings-nav-bg: light-dark(var(--bg-sidebar), var(--bg-panel));
+  --settings-content-bg: light-dark(var(--bg-panel), var(--bg-inset));
+  --settings-icon: color-mix(in srgb, var(--text-2) 85%, var(--settings-nav-bg));
   display: flex;
   height: 100%;
 }
@@ -8,40 +13,113 @@
   flex: none;
   flex-direction: column;
   gap: var(--space-4);
-  width: 220px;
-  padding: var(--space-3);
+  width: 240px;
+  padding: var(--space-2);
   overflow-y: auto;
   border-right: 1px solid var(--border-subtle);
-  background: var(--bg-sidebar);
+  background: var(--settings-nav-bg);
+}
+
+/* 默认没有边框和底色,悬停变浅底,聚焦时用强调色描边(和主侧栏的线程搜索一致) */
+.search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  color: var(--text-3);
+  cursor: text;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease);
+}
+
+.search:hover {
+  background: var(--bg-hover);
+}
+
+.search:focus-within {
+  border-color: var(--accent);
+  background: transparent;
+}
+
+.searchIcon {
+  flex-shrink: 0;
+  color: var(--settings-icon);
+}
+
+.searchInput,
+.searchInput:focus-visible {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.empty {
+  padding: var(--space-5) var(--space-2);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-align: center;
 }
 
 .group {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .groupTitle {
-  padding: 0 var(--space-2) var(--space-1);
+  padding: 0 var(--space-2);
   color: var(--text-3);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
 }
 
 .navItem {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 6px var(--space-2);
+  height: 32px;
+  padding: 0 10px;
   border: none;
   background: transparent;
   color: var(--text-2);
+  font-weight: 500;
   text-align: left;
+}
+
+.navItem svg {
+  flex-shrink: 0;
+  color: var(--settings-icon);
 }
 
 .navItem:hover:not(:disabled) {
   background: var(--bg-hover);
   border-color: transparent;
+  color: var(--text-1);
+}
+
+.navItem:hover:not(:disabled) svg,
+.navItem[aria-current="page"] svg {
   color: var(--text-1);
 }
 
@@ -56,6 +134,7 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
+  background: var(--settings-content-bg);
 }
 
 .header {
@@ -64,12 +143,13 @@
   align-items: center;
   justify-content: space-between;
   height: 48px;
-  padding: 0 var(--space-3) 0 var(--space-5);
+  padding: 0 var(--space-2) 0 20px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .crumbs {
   display: flex;
-  gap: var(--space-2);
+  gap: var(--space-3);
   font-weight: 500;
 }
 
@@ -88,10 +168,10 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
-  max-width: 640px;
+  gap: 32px;
+  max-width: 896px;
   margin: 0 auto;
-  padding: var(--space-5);
+  padding: var(--space-5) var(--space-5) 48px;
 }
 
 .segmented {

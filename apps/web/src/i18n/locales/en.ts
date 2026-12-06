@@ -229,8 +229,13 @@ export const en = {
   settings: {
     title: "Settings",
     navLabel: "Settings categories",
+    search: "Search settings",
+    clearSearch: "Clear search",
+    noResults: "No matching settings",
     groups: {
       general: "General",
+      ai: "AI",
+      code: "Code",
       connection: "Connection",
     },
     pages: {

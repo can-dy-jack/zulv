@@ -6,6 +6,7 @@ import {
   Languages,
   MessagesSquare,
   Palette,
+  Search,
   Smartphone,
   X,
 } from "lucide-react";
@@ -32,27 +33,66 @@ interface PageDef {
   readonly render: () => ReactNode;
 }
 
-const GROUPS: ReadonlyArray<{
-  readonly id: "general" | "connection";
+interface GroupDef {
+  readonly id: "general" | "ai" | "code" | "connection";
+  /** 标题只给读屏用,屏幕上靠留白与上一组分开。 */
+  readonly headingHidden?: true;
   readonly pages: ReadonlyArray<PageDef>;
-}> = [
+}
+
+const GROUPS: ReadonlyArray<GroupDef> = [
   {
     id: "general",
+    headingHidden: true,
     pages: [
       {
         id: "appearance",
-        icon: <Palette size={15} strokeWidth={1.75} aria-hidden />,
+        icon: <Palette size={16} strokeWidth={1.75} aria-hidden />,
         render: () => <AppearancePage />,
       },
       {
         id: "shortcuts",
-        icon: <Keyboard size={15} strokeWidth={1.75} aria-hidden />,
+        icon: <Keyboard size={16} strokeWidth={1.75} aria-hidden />,
         render: () => <ShortcutsPage />,
       },
       {
         id: "language",
-        icon: <Languages size={15} strokeWidth={1.75} aria-hidden />,
+        icon: <Languages size={16} strokeWidth={1.75} aria-hidden />,
         render: () => <LanguagePage />,
+      },
+    ],
+  },
+  {
+    id: "ai",
+    pages: [
+      {
+        id: "agents",
+        icon: <Bot size={16} strokeWidth={1.75} aria-hidden />,
+        adminOnly: true,
+        render: () => <AgentsPage />,
+      },
+      {
+        id: "threads",
+        icon: <MessagesSquare size={16} strokeWidth={1.75} aria-hidden />,
+        adminOnly: true,
+        render: () => <ThreadsPage />,
+      },
+    ],
+  },
+  {
+    id: "code",
+    pages: [
+      {
+        id: "projects",
+        icon: <Folder size={16} strokeWidth={1.75} aria-hidden />,
+        adminOnly: true,
+        render: () => <ProjectsPage />,
+      },
+      {
+        id: "worktrees",
+        icon: <FolderGit2 size={16} strokeWidth={1.75} aria-hidden />,
+        adminOnly: true,
+        render: () => <WorktreesPage />,
       },
     ],
   },
@@ -61,33 +101,9 @@ const GROUPS: ReadonlyArray<{
     pages: [
       {
         id: "devices",
-        icon: <Smartphone size={15} strokeWidth={1.75} aria-hidden />,
+        icon: <Smartphone size={16} strokeWidth={1.75} aria-hidden />,
         adminOnly: true,
         render: () => <DevicesPage />,
-      },
-      {
-        id: "agents",
-        icon: <Bot size={15} strokeWidth={1.75} aria-hidden />,
-        adminOnly: true,
-        render: () => <AgentsPage />,
-      },
-      {
-        id: "projects",
-        icon: <Folder size={15} strokeWidth={1.75} aria-hidden />,
-        adminOnly: true,
-        render: () => <ProjectsPage />,
-      },
-      {
-        id: "threads",
-        icon: <MessagesSquare size={15} strokeWidth={1.75} aria-hidden />,
-        adminOnly: true,
-        render: () => <ThreadsPage />,
-      },
-      {
-        id: "worktrees",
-        icon: <FolderGit2 size={15} strokeWidth={1.75} aria-hidden />,
-        adminOnly: true,
-        render: () => <WorktreesPage />,
       },
     ],
   },
@@ -105,22 +121,87 @@ export function SettingsDialog({ open, onOpenChange, page: requestedPage }: Sett
   const { t } = useTranslation();
   const scopes = useScopes();
   const [pageId, setPageId] = useState<PageId>("appearance");
+  const [query, setQuery] = useState("");
   useEffect(() => {
     if (open && requestedPage != null) setPageId(requestedPage);
+    if (!open) setQuery("");
   }, [open, requestedPage]);
-  const groups = GROUPS.map((group) => ({
+  const allowed = GROUPS.map((group) => ({
     ...group,
-    pages: group.pages.filter((page) => page.adminOnly !== true || scopes.has("admin")),
+    pages: group.pages.filter((item) => item.adminOnly !== true || scopes.has("admin")),
   })).filter((group) => group.pages.length > 0);
-  const page = groups.flatMap((group) => group.pages).find((item) => item.id === pageId);
+  const page = allowed.flatMap((group) => group.pages).find((item) => item.id === pageId);
+  const needle = query.trim().toLowerCase();
+  const groups =
+    needle === ""
+      ? allowed
+      : allowed
+          .map((group) => {
+            const groupMatches = t(`settings.groups.${group.id}`).toLowerCase().includes(needle);
+            return {
+              ...group,
+              pages: group.pages.filter(
+                (item) =>
+                  groupMatches ||
+                  item.id.includes(needle) ||
+                  t(`settings.pages.${item.id}`).toLowerCase().includes(needle),
+              ),
+            };
+          })
+          .filter((group) => group.pages.length > 0);
+  const firstMatch = groups[0]?.pages[0];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={t("settings.title")} variant="settings">
       <div className={styles.root}>
         <nav className={styles.nav} aria-label={t("settings.navLabel")}>
+          <label className={styles.search}>
+            <Search size={16} strokeWidth={1.75} className={styles.searchIcon} aria-hidden />
+            <input
+              className={styles.searchInput}
+              type="text"
+              value={query}
+              placeholder={t("settings.search")}
+              aria-label={t("settings.search")}
+              spellCheck={false}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+                if (firstMatch !== undefined) setPageId(firstMatch.id);
+              }}
+            />
+            {query !== "" && (
+              <Button
+                variant="ghost"
+                size="xs"
+                icon
+                aria-label={t("settings.clearSearch")}
+                onClick={() => setQuery("")}
+              >
+                <X size={12} strokeWidth={1.75} aria-hidden />
+              </Button>
+            )}
+          </label>
+          {needle !== "" && groups.length === 0 && (
+            <div className={styles.empty} role="status">
+              {t("settings.noResults")}
+            </div>
+          )}
           {groups.map((group) => (
-            <div key={group.id} className={styles.group}>
-              <div className={styles.groupTitle}>{t(`settings.groups.${group.id}`)}</div>
+            <div
+              key={group.id}
+              role="group"
+              aria-labelledby={`settings-group-${group.id}`}
+              className={styles.group}
+            >
+              <div
+                id={`settings-group-${group.id}`}
+                className={
+                  group.headingHidden === true && needle === "" ? styles.srOnly : styles.groupTitle
+                }
+              >
+                {t(`settings.groups.${group.id}`)}
+              </div>
               {group.pages.map((item) => (
                 <button
                   key={item.id}

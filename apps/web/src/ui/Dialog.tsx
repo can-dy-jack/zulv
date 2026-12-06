@@ -39,6 +39,14 @@ export function Dialog({
         <DialogPrimitive.Overlay className={`${styles.overlay} no-drag`} />
         <DialogPrimitive.Content
           className={`${styles.content} ${variant === "default" ? "" : styles[variant]} no-drag`}
+          onOpenAutoFocus={
+            variant === "settings"
+              ? (event) => {
+                  event.preventDefault();
+                  (event.target as HTMLElement).focus();
+                }
+              : undefined
+          }
         >
           {variant !== "default" ? (
             <>

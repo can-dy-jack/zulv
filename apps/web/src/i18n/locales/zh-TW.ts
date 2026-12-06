@@ -226,8 +226,13 @@ export const zhTW = {
   settings: {
     title: "設定",
     navLabel: "設定分類",
+    search: "搜尋設定",
+    clearSearch: "清除搜尋",
+    noResults: "沒有符合的設定",
     groups: {
       general: "一般",
+      ai: "AI",
+      code: "程式碼",
       connection: "連線",
     },
     pages: {

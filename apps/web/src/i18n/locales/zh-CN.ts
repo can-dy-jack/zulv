@@ -229,8 +229,13 @@ export const zhCN = {
   settings: {
     title: "设置",
     navLabel: "设置分类",
+    search: "搜索设置",
+    clearSearch: "清除搜索",
+    noResults: "没有匹配的设置",
     groups: {
       general: "通用",
+      ai: "AI",
+      code: "代码",
       connection: "连接",
     },
     pages: {
