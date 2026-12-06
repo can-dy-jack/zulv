@@ -9,6 +9,7 @@ describe("provider brand", () => {
     expect(brandKeyOf(agent("claude", "Claude Code", ["claude-agent-acp"]))).toBe("claude");
     expect(brandKeyOf(agent("omp", "omp", ["omp", "acp"]))).toBe("omp");
     expect(brandKeyOf(agent("opencode", "opencode", ["opencode", "acp"]))).toBe("opencode");
+    expect(brandKeyOf(agent("fx", "fx", ["fx", "acp"]))).toBe("fx");
     expect(brandKeyOf(agent("gemini", "Gemini CLI", ["gemini", "--experimental-acp"]))).toBe(
       "gemini",
     );

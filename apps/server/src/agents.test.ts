@@ -41,6 +41,7 @@ describe("agent registry", () => {
       "opencode",
       "grok",
       "antigravity",
+      "fx",
       "demo",
     ]);
     expect(agents.filter((agent) => agent.installed).map((agent) => agent.id)).toEqual(["demo"]);

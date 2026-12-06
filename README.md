@@ -38,7 +38,7 @@ token 会被网页读取后立即从地址栏清除。数据保存在 `~/.zulv`�
 
 ### 选择 agent
 
-不用在启动前指定:在新建线程的输入框里选 agent,线程建好后固定用它。内置 pi、Claude Code、Codex、omp、opencode、Grok Build、Antigravity 和不消耗额度的 Demo。默认只开 pi,其余在 设置 → 提供商 → 添加提供商 里添加(同一个可以加多份,各有自己的环境变量);Claude Code、Codex、Grok Build、Antigravity 可以在那里一键安装到 zulv 自己的目录,其余的需要自己装好(没装的会灰掉,页面上有命令)。也能从 ACP Registry 搜索并安装别的 npx 类 agent,或填任意 ACP / pi 的启动命令(按空白切分,不经过 shell)。提供商页还能刷新状态、看版本,并在应用内登录。
+不用在启动前指定:在新建线程的输入框里选 agent,线程建好后固定用它。内置 pi、Claude Code、Codex、omp、opencode、Grok Build、Antigravity、fx 和不消耗额度的 Demo。默认只开 pi,其余在 设置 → 提供商 → 添加提供商 里添加(同一个可以加多份,各有自己的环境变量);Claude Code、Codex、Grok Build、Antigravity 可以在那里一键安装到 zulv 自己的目录,其余的需要自己装好(没装的会灰掉,页面上有命令)。也能从 ACP Registry 搜索并安装别的 npx 类 agent,或填任意 ACP / pi 的启动命令(按空白切分,不经过 shell)。提供商页还能刷新状态、看版本,并在应用内登录。
 
 ### 桌面版
 

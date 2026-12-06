@@ -233,6 +233,16 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     hint: { url: "https://antigravity.google/docs/ide/extensions" },
   },
   {
+    id: "fx",
+    name: "fx",
+    kind: "acp",
+    command: ["fx", "acp"],
+    builtin: true,
+    enabledByDefault: false,
+    // Vercel Labs 的原生二进制(Zig),没有 npm 包;只能用户自己装,登录也在终端里 `fx login`
+    hint: { command: "curl -fsSL https://fx.sh/setup.sh | bash", url: "https://fx.sh" },
+  },
+  {
     id: DEMO_AGENT_ID,
     name: "Demo",
     kind: "acp",
