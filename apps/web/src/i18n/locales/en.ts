@@ -439,6 +439,7 @@ export const en = {
   },
   agents: {
     addSection: "Add provider",
+    sourceRegistry: "ACP Registry",
     sourceBuiltinInstance: "Built-in preset instance",
     reset: "Reset",
     resetNamed: "Reset {{name}}",
@@ -464,6 +465,18 @@ export const en = {
       steps: "Steps",
       stepProvider: "Provider",
       stepIdentity: "Name",
+      registry: {
+        divider: "Or choose from the ACP Registry",
+        search: "Search the ACP Registry",
+        searching: "Searching…",
+        empty: "No installable providers found. Try a broader search.",
+        unavailable: "zulv cannot install Registry providers here: {{reason}}",
+        about: "About {{name}}",
+        add: "Add",
+        preparing: "Installing…",
+        added: "Added",
+        selected: "Selected",
+      },
       localCommand: "Local command",
       added: "Added",
       nameRequired: "Enter a name.",
@@ -522,6 +535,8 @@ export const en = {
       title: "Install",
       managedHint:
         "zulv installs {{pkg}} into its own folder (not globally), without running install scripts. Needs npm and Node.js on the machine that runs the server.",
+      managedHintRegistry:
+        "zulv installs {{pkg}} into its own folder (not globally; the package's own install scripts run). Needs npm and Node.js on the machine that runs the server.",
       manualHint: "Not installed. Install it yourself, then refresh.",
       blocked: "zulv can't install it here: {{reason}} Install it yourself instead.",
       button: "Install",

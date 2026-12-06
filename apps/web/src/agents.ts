@@ -1,5 +1,8 @@
 import { createStore } from "@zulv/client-runtime/store";
 import type {
+  AcpRegistryAgent,
+  AcpRegistryPrepareResult,
+  AcpRegistrySearchResult,
   AgentEnv,
   AgentInfo,
   AgentKind,
@@ -76,6 +79,19 @@ export async function saveAgent(params: {
   await refreshAgents();
   return saved;
 }
+
+/** 在 ACP 官方 Registry 里搜索(服务端联网;只列能装的)。 */
+export const searchAcpRegistry = (
+  query: string,
+  limit?: number,
+): Promise<AcpRegistrySearchResult> =>
+  connection.request("searchAcpRegistry", limit === undefined ? { query } : { query, limit });
+
+/** 把 Registry 里的 agent 装到 zulv 自己的目录(服务端跑 npm,要几十秒;装完才返回)。 */
+export const prepareAcpRegistryAgent = (registryId: string): Promise<AcpRegistryPrepareResult> =>
+  connection.request("prepareAcpRegistryAgent", { registryId });
+
+export type { AcpRegistryAgent };
 
 /** 添加一个 Provider 实例(内置预设的默认槽或额外实例、本地命令);成功后刷新列表。 */
 export async function addAgent(params: {

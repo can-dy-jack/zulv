@@ -35,6 +35,33 @@ export type AgentKind = typeof AgentKind.Type;
 export const AgentSource = Schema.Literals(["builtin", "registry", "command"]);
 export type AgentSource = typeof AgentSource.Type;
 
+/** ACP Registry 里的一个 agent(只含 zulv 能装的 npx 分发)。 */
+export const AcpRegistryAgent = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  version: Schema.String,
+  description: Schema.String,
+  website: Schema.NullOr(Schema.String),
+  repository: Schema.NullOr(Schema.String),
+  /** npm 包名和版本,装之前给用户看。 */
+  package: Schema.String,
+});
+export type AcpRegistryAgent = typeof AcpRegistryAgent.Type;
+
+export const AcpRegistrySearchResult = Schema.Struct({
+  agents: Schema.Array(AcpRegistryAgent),
+  /** 现在装不了的原因(英文兜底):服务端没有 npm、Windows 等。能装是没有这个字段。 */
+  unavailable: Schema.optionalKey(Schema.String),
+});
+export type AcpRegistrySearchResult = typeof AcpRegistrySearchResult.Type;
+
+export const AcpRegistryPrepareResult = Schema.Struct({
+  registryId: Schema.String,
+  version: Schema.String,
+  package: Schema.String,
+});
+export type AcpRegistryPrepareResult = typeof AcpRegistryPrepareResult.Type;
+
 /** 环境变量:名字到值。 */
 export const AgentEnv = Schema.Record(Schema.String, Schema.String);
 export type AgentEnv = typeof AgentEnv.Type;
@@ -327,6 +354,24 @@ export const ClientFrame = Schema.Union([
       command: Schema.optionalKey(Schema.String),
       env: Schema.optionalKey(AgentEnv),
     }),
+  }),
+  /** 在 ACP 官方 Registry 里搜索(只列 zulv 能装的 npx 类 agent);会联网。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("searchAcpRegistry"),
+    params: Schema.Struct({
+      query: Schema.String,
+      limit: Schema.optionalKey(Schema.Number),
+    }),
+  }),
+  /**
+   * 把 Registry 里的 agent 装到 zulv 自己的目录(固定到 Registry 当前的精确版本,会下载并运行 npm,所以是 admin)。
+   * 装完才返回;之后用 `addAgent`(`source: "registry"`)把它加成实例。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("prepareAcpRegistryAgent"),
+    params: Schema.Struct({ registryId: Schema.String }),
   }),
   /** 新建(不传 agentId)或修改自定义 agent;命令按空白切分,不经过 shell。内置预设实例只能改名字。 */
   Schema.Struct({
@@ -622,6 +667,8 @@ export interface RpcResults {
   readonly updateAgentModels: AgentModelState;
   readonly setModelFavorite: AgentModelState;
   readonly setAgentEnabled: AgentInfo;
+  readonly searchAcpRegistry: AcpRegistrySearchResult;
+  readonly prepareAcpRegistryAgent: AcpRegistryPrepareResult;
   readonly addAgent: AgentInfo;
   readonly saveAgent: AgentInfo;
   readonly getAgentEnv: AgentEnv;

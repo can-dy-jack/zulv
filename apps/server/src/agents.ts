@@ -4,6 +4,8 @@ import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
 import type {
+  AcpRegistryPrepareResult,
+  AcpRegistrySearchResult,
   AgentAuthStatus,
   AgentEnv,
   AgentInfo,
@@ -15,6 +17,7 @@ import type {
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
+import { createAcpRegistry, type AcpRegistry, type RegistryAgent } from "./acpRegistry.ts";
 import { createAgentInstaller, type InstallSpec, type SetupHint } from "./agentInstall.ts";
 import { deleteAgentModels, getAgentModelState, pickerModels } from "./agentModels.ts";
 import { nowIso, type Db } from "./db.ts";
@@ -32,8 +35,12 @@ export interface AgentDef {
   readonly source: AgentSource;
   /** `source` 为 builtin 的额外实例所基于的预设 id;默认槽没有。 */
   readonly base?: string;
-  /** 启动时追加的环境变量。 */
+  /** 用户设的环境变量(启动时追加)。 */
   readonly env: AgentEnv;
+  /** 来自 Registry 的固定环境变量,先于用户的 `env`。 */
+  readonly baseEnv?: AgentEnv;
+  /** 只用 zulv 装的那份,不看 PATH(Registry 来的 agent)。 */
+  readonly managedOnly?: boolean;
   /** 设置里没有开关记录时是不是开着:内置的只有 pi 和 demo 默认开(照 Dispatch,别的要用户自己打开);自定义的默认开。 */
   readonly enabledByDefault: boolean;
   /** zulv 能替用户装的(固定的 npm 包和版本,装到 zulv 自己的目录);没有就只能用户自己装。 */
@@ -68,6 +75,10 @@ export interface AgentRegistry extends AgentResolver {
   list(): AgentList;
   /** 添加实例:内置预设(`agentId` 等于预设 id 就是启用默认槽,否则是额外实例)或本地命令。 */
   add(input: AddAgentInput): AgentInfo;
+  /** 在 ACP Registry 里搜索(只列能装的 npx 类、且不是内置预设自己的)。会联网。 */
+  searchRegistry(query: string, limit?: number): Promise<AcpRegistrySearchResult>;
+  /** 把 Registry 里的 agent 装到 zulv 自己的目录(装完才返回);之后用 `add({ source: "registry" })` 加成实例。 */
+  prepareRegistryAgent(registryId: string): Promise<AcpRegistryPrepareResult>;
   save(input: { agentId?: string; name: string; kind: AgentKind; command: string }): AgentInfo;
   getEnv(agentId: string): AgentEnv;
   setEnv(agentId: string, env: AgentEnv): AgentInfo;
@@ -91,7 +102,10 @@ export interface AgentRegistry extends AgentResolver {
   ): Promise<{ readonly info: AgentInfo; readonly deferred: boolean }>;
 }
 
-type AgentPreset = Omit<AgentDef, "source" | "base" | "env">;
+type AgentPreset = Omit<AgentDef, "source" | "base" | "env" | "baseEnv" | "managedOnly"> & {
+  /** 这个预设对应的 ACP Registry agent id:Registry 搜索里不再列出它们。 */
+  readonly registryIds?: ReadonlyArray<string>;
+};
 
 /** 内置预设。以后要加别的 agent,往这里写一行即可。demo 的命令在运行时换成内置 fake agent。 */
 const PRESETS: ReadonlyArray<AgentPreset> = [
@@ -100,6 +114,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     name: "pi",
     kind: "pi",
     command: ["pi"],
+    registryIds: ["pi-acp"],
     builtin: true,
     enabledByDefault: true,
     hint: { command: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent" },
@@ -110,6 +125,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     kind: "acp",
     // Claude Code 本身不说 ACP,靠官方适配器;适配器 zulv 能替用户装(版本取发布满一周的稳定版)
     command: ["claude-agent-acp"],
+    registryIds: ["claude-acp"],
     builtin: true,
     enabledByDefault: false,
     install: {
@@ -133,6 +149,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     name: "opencode",
     kind: "acp",
     command: ["opencode", "acp"],
+    registryIds: ["opencode", "opencode-v2"],
     builtin: true,
     enabledByDefault: false,
     hint: { command: "npm install -g opencode-ai", url: "https://opencode.ai" },
@@ -142,6 +159,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     name: "Gemini CLI",
     kind: "acp",
     command: ["gemini", "--experimental-acp"],
+    registryIds: ["gemini"],
     builtin: true,
     enabledByDefault: false,
     hint: {
@@ -273,6 +291,18 @@ interface AgentRow {
   source: string;
   base: string | null;
   env_json: string;
+  install_json: string | null;
+}
+
+function parseSnapshot(json: string | null): RegistrySnapshot | null {
+  try {
+    const value = JSON.parse(json ?? "null") as RegistrySnapshot | null;
+    return value !== null && typeof value.package === "string" && typeof value.version === "string"
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface AgentRegistryOptions {
@@ -284,7 +314,42 @@ export interface AgentRegistryOptions {
   /** zulv 替用户装的 agent 放在这里(`<toolsDir>/<agentId>/<version>/`)。 */
   readonly toolsDir?: string;
   readonly env?: NodeJS.ProcessEnv;
+  /** ACP Registry 客户端;测试注入固定索引,默认读官方的。 */
+  readonly acpRegistry?: AcpRegistry;
 }
+
+/** 添加 Registry agent 时记下的快照:之后启动不依赖网络。 */
+interface RegistrySnapshot {
+  readonly name: string;
+  readonly package: string;
+  readonly version: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env: AgentEnv;
+  readonly website: string | null;
+  readonly candidates: ReadonlyArray<string>;
+}
+
+const registryInstallKey = (registryId: string): string => `registry-${registryId}`;
+
+const snapshotOf = (agent: RegistryAgent): RegistrySnapshot => {
+  const unscoped = agent.package.split("/").pop() ?? agent.package;
+  return {
+    name: agent.name,
+    package: agent.package,
+    version: agent.packageVersion,
+    args: agent.args,
+    env: agent.env,
+    website: agent.website,
+    candidates: [...new Set([agent.id, unscoped, unscoped.replace(/-acp$/, "")])],
+  };
+};
+
+const specOf = (snapshot: RegistrySnapshot): InstallSpec => ({
+  package: snapshot.package,
+  version: snapshot.version,
+  binCandidates: snapshot.candidates,
+  scripts: true,
+});
 
 export function createAgentRegistry({
   db,
@@ -292,7 +357,9 @@ export function createAgentRegistry({
   piSessionDir = join(tmpdir(), "zulv-pi-sessions"),
   toolsDir = join(tmpdir(), "zulv-tools"),
   env = process.env,
+  acpRegistry = createAcpRegistry({ cachePath: join(toolsDir, "..", "acp-registry.json") }),
 }: AgentRegistryOptions): AgentRegistry {
+  const prepared = new Map<string, RegistrySnapshot>();
   const adapters = new Map<string, { key: string; adapter: ProviderAdapter }>();
   const healths = new Map<string, { key: string; health: Health }>();
   const checks = new Map<string, Promise<{ info: AgentInfo; deferred: boolean }>>();
@@ -330,6 +397,29 @@ export function createAgentRegistry({
           },
         ];
       }
+      if (row.source === "registry") {
+        const snapshot = parseSnapshot(row.install_json);
+        if (snapshot === null || row.base === null) return [];
+        const spec = specOf(snapshot);
+        const managed = installer.managedCommand(registryInstallKey(row.base), spec);
+        return [
+          {
+            id: row.agent_id,
+            name: row.name,
+            kind: "acp",
+            command: [managed ?? snapshot.candidates[0] ?? row.agent_id, ...snapshot.args],
+            builtin: false,
+            source: "registry",
+            base: row.base,
+            env,
+            baseEnv: snapshot.env,
+            managedOnly: true,
+            enabledByDefault: true,
+            install: spec,
+            ...(snapshot.website === null ? {} : { hint: { url: snapshot.website } }),
+          },
+        ];
+      }
       return [
         {
           id: row.agent_id,
@@ -354,11 +444,18 @@ export function createAgentRegistry({
   const all = (): AgentDef[] => [...defaults(), ...custom()];
 
   /** 装到 tools 目录里的键:基于预设的额外实例和默认槽共用同一份。 */
-  const installKeyOf = (agent: AgentDef): string => agent.base ?? agent.id;
+  const installKeyOf = (agent: AgentDef): string =>
+    agent.source === "registry"
+      ? registryInstallKey(agent.base ?? agent.id)
+      : (agent.base ?? agent.id);
+
+  /** 启动用的环境变量:Registry 给的固定值在前,用户设的覆盖它。 */
+  const launchEnv = (agent: AgentDef): AgentEnv => ({ ...agent.baseEnv, ...agent.env });
 
   /** 用户自己装在 PATH 里的优先;没有才用 zulv 装的那份(换成绝对路径,不依赖 PATH)。 */
   const launchCommand = (agent: AgentDef): ReadonlyArray<string> => {
     if (agent.id === DEMO_AGENT_ID && agent.builtin) return fakeAgentCommand;
+    if (agent.managedOnly === true) return agent.command;
     const [command, ...rest] = agent.command;
     if (agent.install === undefined || command === undefined || findExecutable(command, env))
       return agent.command;
@@ -379,6 +476,11 @@ export function createAgentRegistry({
     if (agent.id === DEMO_AGENT_ID && agent.builtin) return true;
     const [command] = agent.command;
     if (command === undefined) return false;
+    if (agent.managedOnly === true)
+      return (
+        agent.install !== undefined &&
+        installer.managedCommand(installKeyOf(agent), agent.install) !== null
+      );
     return (
       findExecutable(command, env) ||
       (agent.install !== undefined &&
@@ -408,15 +510,16 @@ export function createAgentRegistry({
 
   function adapterFor(agent: AgentDef): ProviderAdapter {
     const command = launchCommand(agent);
-    const key = `${agent.kind}\0${command.join("\0")}\0${envKey(agent.env)}`;
+    const key = `${agent.kind}\0${command.join("\0")}\0${envKey(launchEnv(agent))}`;
     const cached = adapters.get(agent.id);
     if (cached?.key === key) return cached.adapter;
     const [file = process.execPath, ...args] = command;
-    const extraEnv = Object.keys(agent.env).length === 0 ? {} : { env: agent.env };
+    const spawnEnv = launchEnv(agent);
+    const extraEnv = Object.keys(spawnEnv).length === 0 ? {} : { env: spawnEnv };
     const adapter =
       agent.kind === "pi"
         ? createPiAdapter({
-            readVersion: (cwd) => readVersion(file, args, cwd, { ...env, ...agent.env }),
+            readVersion: (cwd) => readVersion(file, args, cwd, { ...env, ...spawnEnv }),
             spawn: (cwd, sessionId) => ({
               command: file,
               args: [
@@ -438,7 +541,7 @@ export function createAgentRegistry({
   }
 
   const keyOf = (agent: AgentDef): string =>
-    `${agent.kind}\0${launchCommand(agent).join("\0")}\0${envKey(agent.env)}`;
+    `${agent.kind}\0${launchCommand(agent).join("\0")}\0${envKey(launchEnv(agent))}`;
 
   /** 出现在设置列表里:额外实例总是;默认槽要默认开着,或用户开过、改过(有设置行)。 */
   const listedOf = (agent: AgentDef): boolean =>
@@ -562,12 +665,54 @@ export function createAgentRegistry({
       }
       return running;
     },
+    async searchRegistry(query, limit) {
+      const unavailable = installer.blocked();
+      const exclude = new Set(PRESETS.flatMap((preset) => preset.registryIds ?? []));
+      const agents = await acpRegistry.search(query, {
+        exclude,
+        ...(limit === undefined ? {} : { limit: Math.min(Math.max(1, Math.floor(limit)), 512) }),
+      });
+      return {
+        agents: agents.map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          version: agent.version,
+          description: agent.description,
+          website: agent.website,
+          repository: agent.repository,
+          package: `${agent.package}@${agent.packageVersion}`,
+        })),
+        ...(unavailable === undefined ? {} : { unavailable }),
+      };
+    },
+    async prepareRegistryAgent(registryId) {
+      const agent = await acpRegistry.find(registryId, { fresh: true });
+      if (agent === null)
+        throw new Error("This agent is not in the ACP Registry (or has no npx distribution).");
+      const snapshot = snapshotOf(agent);
+      await installer.install(registryInstallKey(registryId), specOf(snapshot));
+      if (installer.managedCommand(registryInstallKey(registryId), specOf(snapshot)) === null)
+        throw new Error("The package was installed, but zulv could not find its command.");
+      prepared.set(registryId, snapshot);
+      return { registryId, version: snapshot.version, package: snapshot.package };
+    },
     add(input) {
       const env = cleanEnv(input.env);
       const name = input.name?.trim() ?? "";
       const requested = input.agentId?.trim();
       const taken = (id: string) =>
         presetOf(id) !== undefined || custom().some((agent) => agent.id === id);
+      /** 没给 ID 时按 Registry id 推一个能用的。 */
+      const deriveId = (registryId: string) => {
+        const slug = registryId
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "_")
+          .replace(/^_+|_+$/g, "");
+        const stem = /^[a-z]/.test(slug) ? slug : `acp_${slug}`;
+        let candidate = stem.slice(0, 64);
+        for (let n = 2; taken(candidate); n += 1) candidate = `${stem.slice(0, 60)}_${n}`;
+        return candidate;
+      };
       const checkId = (id: string) => {
         if (!AGENT_ID_PATTERN.test(id))
           throw new Error(
@@ -601,6 +746,29 @@ export function createAgentRegistry({
         );
         return infoOf(custom().find((agent) => agent.id === requested)!);
       }
+      if (input.source === "registry") {
+        const registryId = input.base ?? "";
+        const snapshot = prepared.get(registryId);
+        if (snapshot === undefined) throw new Error("Prepare this agent before adding it.");
+        if (installer.managedCommand(registryInstallKey(registryId), specOf(snapshot)) === null)
+          throw new Error("The agent is not installed; prepare it again.");
+        if (custom().some((agent) => agent.source === "registry" && agent.base === registryId))
+          throw new Error("This agent was already added.");
+        const id = requested ?? deriveId(registryId);
+        checkId(id);
+        db.prepare(
+          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, base, install_json, env_json)
+           VALUES (?, ?, 'acp', '[]', ?, 'registry', ?, ?, ?)`,
+        ).run(
+          id,
+          name === "" ? snapshot.name : name,
+          nowIso(),
+          registryId,
+          JSON.stringify(snapshot),
+          JSON.stringify(env),
+        );
+        return infoOf(custom().find((agent) => agent.id === id)!);
+      }
       if (input.source === "command") {
         const parts = splitCommand(input.command);
         if (name === "") throw new Error("The agent needs a name.");
@@ -633,8 +801,8 @@ export function createAgentRegistry({
           presetOf(agentId) !== undefined ? "Built-in agents cannot be changed." : "Unknown agent.",
         );
       if (existing.kind !== kind) throw new Error("An agent's kind cannot be changed.");
-      // 基于预设的额外实例只能改名字,命令跟着预设走
-      if (existing.source === "builtin") {
+      // 基于预设和 Registry 的实例只能改名字,命令跟着来源走
+      if (existing.source !== "command") {
         db.prepare("UPDATE agents SET name = ? WHERE agent_id = ?").run(trimmed, agentId);
         return infoOf(custom().find((agent) => agent.id === agentId)!);
       }
@@ -671,8 +839,19 @@ export function createAgentRegistry({
         healths.delete(agentId);
         return;
       }
+      const removed = custom().find((agent) => agent.id === agentId);
       if (db.prepare("DELETE FROM agents WHERE agent_id = ?").run(agentId).changes === 0)
         throw new Error("Unknown agent.");
+      // Registry agent 没有别的实例在用了,就把装的那份一起删掉
+      if (
+        removed?.source === "registry" &&
+        !custom().some((agent) => agent.source === "registry" && agent.base === removed.base)
+      )
+        try {
+          installer.remove(registryInstallKey(removed.base ?? ""));
+        } catch {
+          // 还在安装:留着,不挡删除
+        }
       adapters.delete(agentId);
       healths.delete(agentId);
       deleteAgentModels(db, agentId);

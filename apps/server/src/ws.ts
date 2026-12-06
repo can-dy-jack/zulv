@@ -121,6 +121,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   revokeAuthSession: "admin",
   getDiagnostics: "admin",
   probeAgent: "admin",
+  // 会联网
+  searchAcpRegistry: "admin",
+  // 下载并运行 npm
+  prepareAcpRegistryAgent: "admin",
   addAgent: "admin",
   saveAgent: "admin",
   // 环境变量里常有密钥
@@ -589,6 +593,32 @@ export async function startWsServer(options: WsServerOptions) {
             throw new RpcError(
               "not_found",
               error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
+        }
+        case "searchAcpRegistry": {
+          try {
+            return reply<"searchAcpRegistry">(
+              frame.id,
+              await core.agents.searchRegistry(frame.params.query, frame.params.limit),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot reach the ACP Registry.",
+            );
+          }
+        }
+        case "prepareAcpRegistryAgent": {
+          try {
+            return reply<"prepareAcpRegistryAgent">(
+              frame.id,
+              await core.agents.prepareRegistryAgent(frame.params.registryId),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot prepare the agent.",
             );
           }
         }

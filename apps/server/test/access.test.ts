@@ -109,6 +109,8 @@ describe("scoped sessions", () => {
       ["probeAgent", { agentId: "acp" }],
       ["checkAgents", {}],
       ["saveAgent", { name: "x", kind: "acp", command: "x" }],
+      ["searchAcpRegistry", { query: "x" }],
+      ["prepareAcpRegistryAgent", { registryId: "x" }],
       ["addAgent", { source: "command", name: "x", command: "x" }],
       ["getAgentEnv", { agentId: "x" }],
       ["setAgentEnv", { agentId: "x", env: {} }],

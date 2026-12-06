@@ -26,6 +26,12 @@ export function takenIds(list: AgentList, base: string | null): Set<string> {
   );
 }
 
+/** Registry agent id 转成能放进实例 ID 的前缀(字母开头,小写字母数字和下划线)。 */
+export function registryBase(registryId: string): string {
+  const slug = slugOf(registryId);
+  return /^[a-z]/.test(slug) ? slug : `acp_${slug}`;
+}
+
 /**
  * 按名字推 ID:名字空着或就是预设的默认名,优先用预设自己的 ID(启用默认槽);
  * 否则 `预设_名字`,被占用就加 `_2`、`_3`…

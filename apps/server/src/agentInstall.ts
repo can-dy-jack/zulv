@@ -21,8 +21,14 @@ export interface InstallSpec {
   readonly package: string;
   /** 精确版本(不是范围、不是 latest)。 */
   readonly version: string;
-  /** 包提供的可执行文件名(`node_modules/.bin` 下的)。 */
-  readonly bin: string;
+  /**
+   * 包提供的可执行文件名(`node_modules/.bin` 下的)。不给就装完读包的 `bin` 推断:
+   * 只有一个就用它,否则依次试 `binCandidates` 和不带 scope 的包名。
+   */
+  readonly bin?: string;
+  readonly binCandidates?: ReadonlyArray<string>;
+  /** 允许跑包的安装脚本(很多包靠 postinstall 下载平台二进制)。内置的固定包不开。 */
+  readonly scripts?: boolean;
 }
 
 /** 用户自己装时给界面显示的提示。 */
@@ -76,17 +82,34 @@ const tail = (text: string): string => {
   return last.length > MESSAGE_CHARS ? `${last.slice(0, MESSAGE_CHARS)}…` : last;
 };
 
-const bin = (root: string, spec: InstallSpec): string =>
-  join(root, "node_modules", ".bin", spec.bin);
+const BIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** 从包的 `bin` 字段挑出可执行文件名。 */
+export function pickBin(
+  manifestBin: unknown,
+  packageName: string,
+  candidates: ReadonlyArray<string> = [],
+): string | null {
+  const unscoped = packageName.split("/").pop() ?? packageName;
+  let name: string | undefined;
+  if (typeof manifestBin === "string") name = unscoped;
+  else if (typeof manifestBin === "object" && manifestBin !== null) {
+    const names = Object.keys(manifestBin);
+    name = names.length === 1 ? names[0] : [...candidates, unscoped].find((c) => names.includes(c));
+  }
+  return name !== undefined && BIN_NAME.test(name) ? name : null;
+}
 
 /** 目录里装的是不是正好这个包这个版本,并且有可执行的入口。 */
 function verified(root: string, spec: InstallSpec): string | null {
   try {
     const manifest = JSON.parse(
       readFileSync(join(root, "node_modules", ...spec.package.split("/"), "package.json"), "utf8"),
-    ) as { name?: unknown; version?: unknown };
+    ) as { name?: unknown; version?: unknown; bin?: unknown };
     if (manifest.name !== spec.package || manifest.version !== spec.version) return null;
-    const command = bin(root, spec);
+    const name = spec.bin ?? pickBin(manifest.bin, spec.package, spec.binCandidates);
+    if (name === null) return null;
+    const command = join(root, "node_modules", ".bin", name);
     accessSync(command, constants.X_OK);
     return statSync(command).isFile() ? command : null;
   } catch {
@@ -121,7 +144,7 @@ export function createAgentInstaller({
           "install",
           "--prefix",
           dir,
-          "--ignore-scripts",
+          ...(spec.scripts === true ? [] : ["--ignore-scripts"]),
           "--no-save",
           "--no-package-lock",
           "--no-audit",

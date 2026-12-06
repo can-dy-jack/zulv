@@ -429,6 +429,7 @@ export const zhTW = {
   },
   agents: {
     addSection: "新增供應商",
+    sourceRegistry: "ACP Registry",
     sourceBuiltinInstance: "內建預設的實例",
     reset: "重設",
     resetNamed: "重設 {{name}}",
@@ -452,6 +453,18 @@ export const zhTW = {
       steps: "步驟",
       stepProvider: "供應商",
       stepIdentity: "名稱",
+      registry: {
+        divider: "或從 ACP Registry 選擇",
+        search: "搜尋 ACP Registry",
+        searching: "正在搜尋…",
+        empty: "沒有找到能安裝的供應商。試試更寬的關鍵字。",
+        unavailable: "zulv 在這裡裝不了 Registry 裡的供應商:{{reason}}",
+        about: "關於 {{name}}",
+        add: "新增",
+        preparing: "安裝中…",
+        added: "已新增",
+        selected: "已選擇",
+      },
       localCommand: "本機指令",
       added: "已新增",
       nameRequired: "請填寫名稱。",
@@ -509,6 +522,8 @@ export const zhTW = {
       title: "安裝",
       managedHint:
         "zulv 會把 {{pkg}} 裝到自己的目錄裡(不裝到全域,也不執行安裝腳本)。需要執行伺服器的那台機器上有 npm 和 Node.js。",
+      managedHintRegistry:
+        "zulv 會把 {{pkg}} 裝到自己的目錄裡(不裝到全域,會執行套件自帶的安裝腳本)。需要執行伺服端的那台機器上有 npm 和 Node.js。",
       manualHint: "尚未安裝。請自行安裝,然後按重新整理。",
       blocked: "zulv 在這裡裝不了:{{reason}} 請自行安裝。",
       button: "安裝",

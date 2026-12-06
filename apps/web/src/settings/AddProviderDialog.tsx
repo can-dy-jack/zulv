@@ -1,4 +1,4 @@
-import type { AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
+import type { AcpRegistryAgent, AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
 import { Terminal } from "lucide-react";
 import { useState } from "react";
 import { addAgent } from "../agents.ts";
@@ -11,6 +11,7 @@ import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { WizardSteps } from "../ui/WizardSteps.tsx";
 import {
   deriveAgentId,
+  registryBase,
   envFromRows,
   takenIds,
   validateAgentId,
@@ -18,8 +19,10 @@ import {
 } from "./addProvider.ts";
 import styles from "./AddProviderDialog.module.css";
 import { EnvEditor } from "./EnvEditor.tsx";
+import { RegistrySearch } from "./RegistrySearch.tsx";
 
 const COMMAND = ":command";
+const REGISTRY = ":registry";
 
 interface AddProviderDialogProps {
   readonly open: boolean;
@@ -45,6 +48,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   const [name, setName] = useState<string | null>(null);
   const [idOverride, setIdOverride] = useState<string | null>(null);
   const [env, setEnv] = useState<ReadonlyArray<EnvRow>>([]);
+  const [registryAgent, setRegistryAgent] = useState<AcpRegistryAgent | null>(null);
   const [kind, setKind] = useState<AgentKind>("acp");
   const [command, setCommand] = useState("");
   const [attempted, setAttempted] = useState(false);
@@ -52,23 +56,39 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   const [error, setError] = useState<string | null>(null);
 
   const isCommand = choice === COMMAND;
+  const isRegistry = registryAgent !== null && choice === REGISTRY;
   const preset = presets.find((agent) => agent.id === choice);
-  const defaultName = preset?.name ?? "";
+  const defaultName = isRegistry ? registryAgent.name : (preset?.name ?? "");
   const label = name ?? defaultName;
-  const taken = takenIds(list, isCommand ? null : choice);
-  const id = idOverride ?? deriveAgentId(isCommand ? "custom" : choice, label, defaultName, taken);
+  const taken = takenIds(list, isCommand || isRegistry ? null : choice);
+  const idBase = isRegistry ? registryBase(registryAgent.id) : isCommand ? "custom" : choice;
+  const id = idOverride ?? deriveAgentId(idBase, label, defaultName, taken);
   const idProblem = validateAgentId(id, taken);
   const commandMissing = isCommand && command.trim() === "";
   const nameMissing = isCommand && label.trim() === "";
 
-  const pick = (next: string) => {
-    if (next === choice) return;
-    setChoice(next);
+  const reset = () => {
     setName(null);
     setIdOverride(null);
     setEnv([]);
     setAttempted(false);
     setError(null);
+  };
+
+  const pick = (next: string) => {
+    if (next === choice) return;
+    setChoice(next);
+    setRegistryAgent(null);
+    reset();
+  };
+
+  const pickRegistry = (agent: AcpRegistryAgent) => {
+    if (!(choice === REGISTRY && registryAgent?.id === agent.id)) {
+      setChoice(REGISTRY);
+      setRegistryAgent(agent);
+      reset();
+    }
+    setStep(1);
   };
 
   const goto = (index: number) => {
@@ -98,13 +118,21 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
               command,
               env: parsed.env,
             }
-          : {
-              source: "builtin",
-              base: choice,
-              agentId: id,
-              name: label.trim() === "" ? defaultName : label.trim(),
-              env: parsed.env,
-            },
+          : isRegistry
+            ? {
+                source: "registry",
+                base: registryAgent.id,
+                agentId: id,
+                name: label.trim() === "" ? defaultName : label.trim(),
+                env: parsed.env,
+              }
+            : {
+                source: "builtin",
+                base: choice,
+                agentId: id,
+                name: label.trim() === "" ? defaultName : label.trim(),
+                env: parsed.env,
+              },
       );
       onCreated(added.id);
       onOpenChange(false);
@@ -177,6 +205,11 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
                 <span className={styles.cardName}>{t("agents.wizard.localCommand")}</span>
               </button>
             </div>
+            <RegistrySearch
+              list={list}
+              selectedId={isRegistry ? registryAgent.id : null}
+              onPicked={pickRegistry}
+            />
             {isCommand && (
               <div className={styles.form}>
                 <p className={styles.hint}>{t("agents.commandHint")}</p>

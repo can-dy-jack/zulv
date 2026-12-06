@@ -49,7 +49,7 @@ function AgentForm({ initial, onDone }: AgentFormProps) {
   const [name, setName] = useState(initial.name);
   const [command, setCommand] = useState(initial.command.join(" "));
   const kind: AgentKind = initial.kind;
-  const nameOnly = initial.source === "builtin";
+  const nameOnly = initial.source !== "command";
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -557,7 +557,12 @@ function InstallRow({ agent }: { readonly agent: AgentInfo }) {
         description={
           setup.installable
             ? setup.canInstall
-              ? t("agents.install.managedHint", { pkg })
+              ? t(
+                  agent.source === "registry"
+                    ? "agents.install.managedHintRegistry"
+                    : "agents.install.managedHint",
+                  { pkg },
+                )
               : t("agents.install.blocked", { reason: setup.installBlocked ?? "" })
             : t("agents.install.manualHint")
         }
@@ -817,7 +822,9 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
                 ? agent.builtin
                   ? t("agents.builtin")
                   : t("agents.sourceBuiltinInstance")
-                : t("agents.customAgent"),
+                : agent.source === "registry"
+                  ? t("agents.sourceRegistry")
+                  : t("agents.customAgent"),
               ...(agent.builtin ? [] : [agent.id]),
               ...(isDefault ? [t("agents.default")] : []),
             ].join(" · ")}

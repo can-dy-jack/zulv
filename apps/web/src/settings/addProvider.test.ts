@@ -4,6 +4,7 @@ import {
   deriveAgentId,
   envFromRows,
   newEnvRow,
+  registryBase,
   slugOf,
   takenIds,
   validateAgentId,
@@ -76,6 +77,15 @@ describe("deriveAgentId", () => {
     const next = deriveAgentId("claude", "x".repeat(100), "Claude Code", new Set([id]));
     expect(next).toHaveLength(64);
     expect(next.endsWith("_2")).toBe(true);
+  });
+});
+
+describe("registryBase", () => {
+  it("makes a letter-first prefix from a registry id", () => {
+    expect(registryBase("qwen-code")).toBe("qwen_code");
+    expect(registryBase("pi-acp")).toBe("pi_acp");
+    expect(registryBase("2fast")).toBe("acp_2fast");
+    expect(registryBase("a.b")).toBe("a_b");
   });
 });
 

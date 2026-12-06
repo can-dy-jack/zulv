@@ -432,6 +432,7 @@ export const zhCN = {
   },
   agents: {
     addSection: "添加提供商",
+    sourceRegistry: "ACP Registry",
     sourceBuiltinInstance: "内置预设的实例",
     reset: "重置",
     resetNamed: "重置 {{name}}",
@@ -455,6 +456,18 @@ export const zhCN = {
       steps: "步骤",
       stepProvider: "提供商",
       stepIdentity: "名称",
+      registry: {
+        divider: "或从 ACP Registry 选择",
+        search: "搜索 ACP Registry",
+        searching: "正在搜索…",
+        empty: "没有找到能安装的提供商。试试更宽的关键词。",
+        unavailable: "zulv 在这里装不了 Registry 里的提供商:{{reason}}",
+        about: "关于 {{name}}",
+        add: "添加",
+        preparing: "安装中…",
+        added: "已添加",
+        selected: "已选择",
+      },
       localCommand: "本地命令",
       added: "已添加",
       nameRequired: "请填写名称。",
@@ -512,6 +525,8 @@ export const zhCN = {
       title: "安装",
       managedHint:
         "zulv 会把 {{pkg}} 装到自己的目录里(不装到全局,也不运行安装脚本)。需要运行服务端的那台机器上有 npm 和 Node.js。",
+      managedHintRegistry:
+        "zulv 会把 {{pkg}} 装到自己的目录里(不装到全局,会运行包自带的安装脚本)。需要运行服务端的那台机器上有 npm 和 Node.js。",
       manualHint: "还没装。请自己安装,然后点刷新。",
       blocked: "zulv 在这里装不了:{{reason}} 请自己安装。",
       button: "安装",

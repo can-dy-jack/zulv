@@ -117,6 +117,8 @@ export const singleAgent =
       save: () => {
         throw new Error("Not supported in tests.");
       },
+      searchRegistry: () => Promise.reject(new Error("Not supported in tests.")),
+      prepareRegistryAgent: () => Promise.reject(new Error("Not supported in tests.")),
       getEnv: () => ({}),
       setEnv: () => {
         throw new Error("Not supported in tests.");
