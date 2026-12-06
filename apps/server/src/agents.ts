@@ -3,7 +3,15 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import type { AgentAuthStatus, AgentInfo, AgentKind, AgentList, AgentSetup } from "@zulv/contracts";
+import type {
+  AgentAuthStatus,
+  AgentEnv,
+  AgentInfo,
+  AgentKind,
+  AgentList,
+  AgentSetup,
+  AgentSource,
+} from "@zulv/contracts";
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
@@ -19,7 +27,13 @@ export interface AgentDef {
   readonly name: string;
   readonly kind: AgentKind;
   readonly command: ReadonlyArray<string>;
+  /** 内置预设的默认槽(不能改、不能删,只能重置);额外实例和自定义的都是 false。 */
   readonly builtin: boolean;
+  readonly source: AgentSource;
+  /** `source` 为 builtin 的额外实例所基于的预设 id;默认槽没有。 */
+  readonly base?: string;
+  /** 启动时追加的环境变量。 */
+  readonly env: AgentEnv;
   /** 设置里没有开关记录时是不是开着:内置的只有 pi 和 demo 默认开(照 Dispatch,别的要用户自己打开);自定义的默认开。 */
   readonly enabledByDefault: boolean;
   /** zulv 能替用户装的(固定的 npm 包和版本,装到 zulv 自己的目录);没有就只能用户自己装。 */
@@ -40,9 +54,24 @@ export interface AgentResolver {
   defaultId(): string;
 }
 
+export interface AddAgentInput {
+  readonly source: AgentSource;
+  readonly base?: string;
+  readonly agentId?: string;
+  readonly name?: string;
+  readonly kind?: AgentKind;
+  readonly command?: string;
+  readonly env?: AgentEnv;
+}
+
 export interface AgentRegistry extends AgentResolver {
   list(): AgentList;
+  /** 添加实例:内置预设(`agentId` 等于预设 id 就是启用默认槽,否则是额外实例)或本地命令。 */
+  add(input: AddAgentInput): AgentInfo;
   save(input: { agentId?: string; name: string; kind: AgentKind; command: string }): AgentInfo;
+  getEnv(agentId: string): AgentEnv;
+  setEnv(agentId: string, env: AgentEnv): AgentInfo;
+  /** 删除额外实例;内置默认槽是重置(回到出厂的显示和开关、清掉环境变量)。 */
   remove(agentId: string): void;
   setEnabled(agentId: string, enabled: boolean): AgentInfo;
   /** 把 agent 装到 zulv 自己的目录里(只有带 `install` 的内置 agent);装完才返回,失败抛错。 */
@@ -62,8 +91,10 @@ export interface AgentRegistry extends AgentResolver {
   ): Promise<{ readonly info: AgentInfo; readonly deferred: boolean }>;
 }
 
+type AgentPreset = Omit<AgentDef, "source" | "base" | "env">;
+
 /** 内置预设。以后要加别的 agent,往这里写一行即可。demo 的命令在运行时换成内置 fake agent。 */
-const BUILTINS: ReadonlyArray<AgentDef> = [
+const PRESETS: ReadonlyArray<AgentPreset> = [
   {
     id: "pi",
     name: "pi",
@@ -127,6 +158,40 @@ const BUILTINS: ReadonlyArray<AgentDef> = [
     enabledByDefault: true,
   },
 ];
+
+const presetOf = (id: string | null | undefined): AgentPreset | undefined =>
+  PRESETS.find((preset) => preset.id === id);
+
+/** 实例 ID:字母开头,字母数字和 `-`、`_`,最长 64。 */
+export const AGENT_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
+const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const MAX_ENV_ENTRIES = 64;
+const MAX_ENV_VALUE = 8192;
+
+/** 环境变量:名字合法、值是不太长的字符串;空名字丢掉。 */
+function cleanEnv(env: AgentEnv | undefined): AgentEnv {
+  const entries = Object.entries(env ?? {}).filter(([name]) => name.trim() !== "");
+  if (entries.length > MAX_ENV_ENTRIES) throw new Error("Too many environment variables.");
+  const clean: Record<string, string> = {};
+  for (const [name, value] of entries) {
+    if (!ENV_NAME_PATTERN.test(name)) throw new Error(`Invalid environment variable name: ${name}`);
+    if (value.length > MAX_ENV_VALUE) throw new Error(`The value of ${name} is too long.`);
+    clean[name] = value;
+  }
+  return clean;
+}
+
+const parseEnv = (json: string | null | undefined): AgentEnv => {
+  try {
+    const value = JSON.parse(json ?? "{}") as unknown;
+    return typeof value === "object" && value !== null ? (value as AgentEnv) : {};
+  } catch {
+    return {};
+  }
+};
+
+const envKey = (env: AgentEnv): string =>
+  JSON.stringify(Object.entries(env).sort(([a], [b]) => (a < b ? -1 : 1)));
 
 export const splitCommand = (command: string | undefined): string[] =>
   command?.trim().split(/\s+/).filter(Boolean) ?? [];
@@ -205,6 +270,9 @@ interface AgentRow {
   name: string;
   kind: string;
   command_json: string;
+  source: string;
+  base: string | null;
+  env_json: string;
 }
 
 export interface AgentRegistryOptions {
@@ -234,21 +302,59 @@ export function createAgentRegistry({
     hasCommand: (command) => findExecutable(command, env),
   });
 
+  const settingsRow = (agentId: string) =>
+    db.prepare("SELECT enabled, env_json FROM agent_settings WHERE agent_id = ?").get(agentId) as
+      | { enabled: number; env_json: string }
+      | undefined;
+
   const custom = (): AgentDef[] =>
     (
       db
         .prepare("SELECT * FROM agents ORDER BY created_at, agent_id")
         .all() as unknown as AgentRow[]
-    ).map((row) => ({
-      id: row.agent_id,
-      name: row.name,
-      kind: row.kind === "pi" ? "pi" : "acp",
-      command: JSON.parse(row.command_json) as string[],
-      builtin: false,
-      enabledByDefault: true,
+    ).flatMap((row): AgentDef[] => {
+      const env = parseEnv(row.env_json);
+      if (row.source === "builtin") {
+        const preset = presetOf(row.base);
+        if (preset === undefined) return [];
+        return [
+          {
+            ...preset,
+            id: row.agent_id,
+            name: row.name,
+            builtin: false,
+            enabledByDefault: true,
+            source: "builtin",
+            base: preset.id,
+            env,
+          },
+        ];
+      }
+      return [
+        {
+          id: row.agent_id,
+          name: row.name,
+          kind: row.kind === "pi" ? "pi" : "acp",
+          command: JSON.parse(row.command_json) as string[],
+          builtin: false,
+          source: "command",
+          env,
+          enabledByDefault: true,
+        },
+      ];
+    });
+
+  const defaults = (): AgentDef[] =>
+    PRESETS.map((preset) => ({
+      ...preset,
+      source: "builtin",
+      env: parseEnv(settingsRow(preset.id)?.env_json),
     }));
 
-  const all = (): AgentDef[] => [...BUILTINS, ...custom()];
+  const all = (): AgentDef[] => [...defaults(), ...custom()];
+
+  /** 装到 tools 目录里的键:基于预设的额外实例和默认槽共用同一份。 */
+  const installKeyOf = (agent: AgentDef): string => agent.base ?? agent.id;
 
   /** 用户自己装在 PATH 里的优先;没有才用 zulv 装的那份(换成绝对路径,不依赖 PATH)。 */
   const launchCommand = (agent: AgentDef): ReadonlyArray<string> => {
@@ -256,16 +362,14 @@ export function createAgentRegistry({
     const [command, ...rest] = agent.command;
     if (agent.install === undefined || command === undefined || findExecutable(command, env))
       return agent.command;
-    const managed = installer.managedCommand(agent.id, agent.install);
+    const managed = installer.managedCommand(installKeyOf(agent), agent.install);
     return managed === null ? agent.command : [managed, ...rest];
   };
 
   const isEnabled = (agentId: string): boolean => {
-    const row = db.prepare("SELECT enabled FROM agent_settings WHERE agent_id = ?").get(agentId) as
-      | { enabled: number }
-      | undefined;
+    const row = settingsRow(agentId);
     if (row !== undefined) return row.enabled === 1;
-    return BUILTINS.find((agent) => agent.id === agentId)?.enabledByDefault ?? true;
+    return presetOf(agentId)?.enabledByDefault ?? true;
   };
 
   /** demo 不依赖外部命令,总是好的,不用检查。 */
@@ -277,20 +381,22 @@ export function createAgentRegistry({
     if (command === undefined) return false;
     return (
       findExecutable(command, env) ||
-      (agent.install !== undefined && installer.managedCommand(agent.id, agent.install) !== null)
+      (agent.install !== undefined &&
+        installer.managedCommand(installKeyOf(agent), agent.install) !== null)
     );
   };
 
   const setupOf = (agent: AgentDef): AgentSetup | undefined => {
     const { install, hint } = agent;
     if (install === undefined && hint === undefined) return undefined;
-    const installing = installer.installing(agent.id);
+    const key = installKeyOf(agent);
+    const installing = installer.installing(key);
     const blocked = install === undefined ? undefined : installer.blocked();
-    const error = installer.lastError(agent.id);
+    const error = installer.lastError(key);
     return {
       installable: install !== undefined,
       canInstall: install !== undefined && blocked === undefined && !installing,
-      managed: install !== undefined && installer.managedCommand(agent.id, install) !== null,
+      managed: install !== undefined && installer.managedCommand(key, install) !== null,
       installing,
       ...(blocked === undefined ? {} : { installBlocked: blocked }),
       ...(error === undefined ? {} : { installError: error }),
@@ -302,14 +408,15 @@ export function createAgentRegistry({
 
   function adapterFor(agent: AgentDef): ProviderAdapter {
     const command = launchCommand(agent);
-    const key = `${agent.kind}\0${command.join("\0")}`;
+    const key = `${agent.kind}\0${command.join("\0")}\0${envKey(agent.env)}`;
     const cached = adapters.get(agent.id);
     if (cached?.key === key) return cached.adapter;
     const [file = process.execPath, ...args] = command;
+    const extraEnv = Object.keys(agent.env).length === 0 ? {} : { env: agent.env };
     const adapter =
       agent.kind === "pi"
         ? createPiAdapter({
-            readVersion: (cwd) => readVersion(file, args, cwd, env),
+            readVersion: (cwd) => readVersion(file, args, cwd, { ...env, ...agent.env }),
             spawn: (cwd, sessionId) => ({
               command: file,
               args: [
@@ -322,14 +429,20 @@ export function createAgentRegistry({
                 sessionId,
               ],
               cwd,
+              ...extraEnv,
             }),
           })
-        : createAcpAdapter({ connect: (cwd) => ({ command: file, args, cwd }) });
+        : createAcpAdapter({ connect: (cwd) => ({ command: file, args, cwd, ...extraEnv }) });
     adapters.set(agent.id, { key, adapter });
     return adapter;
   }
 
-  const keyOf = (agent: AgentDef): string => `${agent.kind}\0${launchCommand(agent).join("\0")}`;
+  const keyOf = (agent: AgentDef): string =>
+    `${agent.kind}\0${launchCommand(agent).join("\0")}\0${envKey(agent.env)}`;
+
+  /** 出现在设置列表里:额外实例总是;默认槽要默认开着,或用户开过、改过(有设置行)。 */
+  const listedOf = (agent: AgentDef): boolean =>
+    !agent.builtin || agent.enabledByDefault || settingsRow(agent.id) !== undefined;
 
   /** 状态:关着、没装(每次现算)优先,其次是上次检查的结果;还没检查过就当作好的(装着就行),等第一次检查来修正。 */
   function healthOf(agent: AgentDef): HealthView {
@@ -362,6 +475,10 @@ export function createAgentRegistry({
       kind: agent.kind,
       command: isDemo(agent) ? [] : agent.command,
       builtin: agent.builtin,
+      source: agent.source,
+      ...(agent.base === undefined ? {} : { base: agent.base }),
+      listed: listedOf(agent),
+      envNames: Object.keys(agent.env),
       installed: availableOf(agent),
       enabled: isEnabled(agent.id),
       ...healthOf(agent),
@@ -445,12 +562,65 @@ export function createAgentRegistry({
       }
       return running;
     },
+    add(input) {
+      const env = cleanEnv(input.env);
+      const name = input.name?.trim() ?? "";
+      const requested = input.agentId?.trim();
+      const taken = (id: string) =>
+        presetOf(id) !== undefined || custom().some((agent) => agent.id === id);
+      const checkId = (id: string) => {
+        if (!AGENT_ID_PATTERN.test(id))
+          throw new Error(
+            "The ID must start with a letter and use only letters, digits, '-' or '_' (64 characters at most).",
+          );
+        if (taken(id)) throw new Error(`An instance named '${id}' already exists.`);
+      };
+      if (input.source === "builtin") {
+        const preset = presetOf(input.base);
+        if (preset === undefined) throw new Error("Unknown built-in provider.");
+        // 启用默认槽:不新建行,只开启并记下环境变量
+        if (requested === undefined || requested === preset.id) {
+          db.prepare(
+            `INSERT INTO agent_settings (agent_id, enabled, env_json) VALUES (?, 1, ?)
+             ON CONFLICT(agent_id) DO UPDATE SET enabled = 1, env_json = excluded.env_json`,
+          ).run(preset.id, JSON.stringify(env));
+          return infoOf(all().find((agent) => agent.id === preset.id)!);
+        }
+        if (preset.id === DEMO_AGENT_ID) throw new Error("The demo provider cannot be duplicated.");
+        checkId(requested);
+        db.prepare(
+          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, base, env_json)
+           VALUES (?, ?, ?, '[]', ?, 'builtin', ?, ?)`,
+        ).run(
+          requested,
+          name === "" ? preset.name : name,
+          preset.kind,
+          nowIso(),
+          preset.id,
+          JSON.stringify(env),
+        );
+        return infoOf(custom().find((agent) => agent.id === requested)!);
+      }
+      if (input.source === "command") {
+        const parts = splitCommand(input.command);
+        if (name === "") throw new Error("The agent needs a name.");
+        if (parts.length === 0) throw new Error("The agent needs a command.");
+        const id = requested ?? randomUUID();
+        if (requested !== undefined) checkId(id);
+        db.prepare(
+          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, env_json)
+           VALUES (?, ?, ?, ?, ?, 'command', ?)`,
+        ).run(id, name, input.kind ?? "acp", JSON.stringify(parts), nowIso(), JSON.stringify(env));
+        return infoOf(custom().find((agent) => agent.id === id)!);
+      }
+      throw new Error("Unsupported provider source.");
+    },
     save({ agentId, name, kind, command }) {
       const trimmed = name.trim();
-      const parts = splitCommand(command);
       if (trimmed === "") throw new Error("The agent needs a name.");
-      if (parts.length === 0) throw new Error("The agent needs a command.");
       if (agentId === undefined) {
+        const parts = splitCommand(command);
+        if (parts.length === 0) throw new Error("The agent needs a command.");
         const id = randomUUID();
         db.prepare(
           "INSERT INTO agents (agent_id, name, kind, command_json, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -460,11 +630,16 @@ export function createAgentRegistry({
       const existing = custom().find((agent) => agent.id === agentId);
       if (existing === undefined)
         throw new Error(
-          BUILTINS.some((agent) => agent.id === agentId)
-            ? "Built-in agents cannot be changed."
-            : "Unknown agent.",
+          presetOf(agentId) !== undefined ? "Built-in agents cannot be changed." : "Unknown agent.",
         );
       if (existing.kind !== kind) throw new Error("An agent's kind cannot be changed.");
+      // 基于预设的额外实例只能改名字,命令跟着预设走
+      if (existing.source === "builtin") {
+        db.prepare("UPDATE agents SET name = ? WHERE agent_id = ?").run(trimmed, agentId);
+        return infoOf(custom().find((agent) => agent.id === agentId)!);
+      }
+      const parts = splitCommand(command);
+      if (parts.length === 0) throw new Error("The agent needs a command.");
       db.prepare("UPDATE agents SET name = ?, command_json = ? WHERE agent_id = ?").run(
         trimmed,
         JSON.stringify(parts),
@@ -472,9 +647,30 @@ export function createAgentRegistry({
       );
       return infoOf(custom().find((agent) => agent.id === agentId)!);
     },
+    getEnv(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      return agent.env;
+    },
+    setEnv(agentId, env) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      const json = JSON.stringify(cleanEnv(env));
+      if (agent.builtin)
+        db.prepare(
+          `INSERT INTO agent_settings (agent_id, enabled, env_json) VALUES (?, ?, ?)
+           ON CONFLICT(agent_id) DO UPDATE SET env_json = excluded.env_json`,
+        ).run(agentId, isEnabled(agentId) ? 1 : 0, json);
+      else db.prepare("UPDATE agents SET env_json = ? WHERE agent_id = ?").run(json, agentId);
+      return infoOf(all().find((candidate) => candidate.id === agentId)!);
+    },
     remove(agentId) {
-      if (BUILTINS.some((agent) => agent.id === agentId))
-        throw new Error("Built-in agents cannot be removed.");
+      if (presetOf(agentId) !== undefined) {
+        // 默认槽:重置到出厂状态(开关、环境变量),模型设置保留
+        db.prepare("DELETE FROM agent_settings WHERE agent_id = ?").run(agentId);
+        healths.delete(agentId);
+        return;
+      }
       if (db.prepare("DELETE FROM agents WHERE agent_id = ?").run(agentId).changes === 0)
         throw new Error("Unknown agent.");
       adapters.delete(agentId);
@@ -486,22 +682,23 @@ export function createAgentRegistry({
       const agent = all().find((candidate) => candidate.id === agentId);
       if (agent === undefined) throw new Error("Unknown agent.");
       if (agent.install === undefined) throw new Error("zulv cannot install this provider.");
-      await installer.install(agent.id, agent.install);
+      await installer.install(installKeyOf(agent), agent.install);
       // 装好后马上检查一次:拿版本,确认能起来
       return (await check(agent, false, false)).info;
     },
     cancelInstall(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);
       if (agent === undefined) throw new Error("Unknown agent.");
-      installer.cancel(agent.id);
+      installer.cancel(installKeyOf(agent));
       return infoOf(agent);
     },
     removeInstall(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);
       if (agent === undefined) throw new Error("Unknown agent.");
       if (agent.install === undefined) throw new Error("zulv did not install this provider.");
-      installer.remove(agent.id);
-      healths.delete(agent.id);
+      installer.remove(installKeyOf(agent));
+      for (const sibling of all())
+        if (installKeyOf(sibling) === installKeyOf(agent)) healths.delete(sibling.id);
       return infoOf(agent);
     },
     setEnabled(agentId, enabled) {

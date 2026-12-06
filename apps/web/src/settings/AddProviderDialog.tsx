@@ -1,0 +1,268 @@
+import type { AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
+import { Terminal } from "lucide-react";
+import { useState } from "react";
+import { addAgent } from "../agents.ts";
+import { useTranslation } from "../i18n/index.ts";
+import { errorText } from "../i18n/messages.ts";
+import { ProviderIcon } from "../ProviderIcon.tsx";
+import { Button } from "../ui/Button.tsx";
+import { Dialog } from "../ui/Dialog.tsx";
+import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { WizardSteps } from "../ui/WizardSteps.tsx";
+import {
+  deriveAgentId,
+  envFromRows,
+  takenIds,
+  validateAgentId,
+  type EnvRow,
+} from "./addProvider.ts";
+import styles from "./AddProviderDialog.module.css";
+import { EnvEditor } from "./EnvEditor.tsx";
+
+const COMMAND = ":command";
+
+interface AddProviderDialogProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly list: AgentList;
+  /** 添加成功后调用,参数是新实例的 id。 */
+  readonly onCreated: (agentId: string) => void;
+}
+
+/** 内置预设里能在向导里选的:默认槽(`builtin`),不含演示。 */
+const presetsOf = (list: AgentList): AgentInfo[] =>
+  list.agents.filter((agent) => agent.builtin && agent.id !== "demo");
+
+/**
+ * 添加 Provider 向导(照 Dispatch 的 AddProviderInstanceDialog):第一步选 Provider
+ * (内置预设或本地命令),第二步设名称、实例 ID 和环境变量。同一种 Provider 可以加多份。
+ */
+export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddProviderDialogProps) {
+  const { t } = useTranslation();
+  const presets = presetsOf(list);
+  const [step, setStep] = useState(0);
+  const [choice, setChoice] = useState<string>(presets[0]?.id ?? COMMAND);
+  const [name, setName] = useState<string | null>(null);
+  const [idOverride, setIdOverride] = useState<string | null>(null);
+  const [env, setEnv] = useState<ReadonlyArray<EnvRow>>([]);
+  const [kind, setKind] = useState<AgentKind>("acp");
+  const [command, setCommand] = useState("");
+  const [attempted, setAttempted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const isCommand = choice === COMMAND;
+  const preset = presets.find((agent) => agent.id === choice);
+  const defaultName = preset?.name ?? "";
+  const label = name ?? defaultName;
+  const taken = takenIds(list, isCommand ? null : choice);
+  const id = idOverride ?? deriveAgentId(isCommand ? "custom" : choice, label, defaultName, taken);
+  const idProblem = validateAgentId(id, taken);
+  const commandMissing = isCommand && command.trim() === "";
+  const nameMissing = isCommand && label.trim() === "";
+
+  const pick = (next: string) => {
+    if (next === choice) return;
+    setChoice(next);
+    setName(null);
+    setIdOverride(null);
+    setEnv([]);
+    setAttempted(false);
+    setError(null);
+  };
+
+  const goto = (index: number) => {
+    if (busy) return;
+    if (index > 0 && commandMissing) return;
+    setStep(index);
+  };
+
+  const submit = async () => {
+    setAttempted(true);
+    setError(null);
+    if (idProblem !== null || nameMissing) return;
+    const parsed = envFromRows(env);
+    if (parsed.problem !== null) {
+      setError(t(parsed.problem === "name" ? "agents.env.invalidName" : "agents.env.duplicate"));
+      return;
+    }
+    setBusy(true);
+    try {
+      const added = await addAgent(
+        isCommand
+          ? {
+              source: "command",
+              agentId: id,
+              name: label.trim(),
+              kind,
+              command,
+              env: parsed.env,
+            }
+          : {
+              source: "builtin",
+              base: choice,
+              agentId: id,
+              name: label.trim() === "" ? defaultName : label.trim(),
+              env: parsed.env,
+            },
+      );
+      onCreated(added.id);
+      onOpenChange(false);
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const steps = [
+    {
+      id: "provider",
+      label: t("agents.wizard.stepProvider"),
+      summary: isCommand ? t("agents.wizard.localCommand") : defaultName,
+    },
+    { id: "identity", label: t("agents.wizard.stepIdentity"), summary: step > 0 ? label : null },
+  ];
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => !busy && onOpenChange(next)}
+      title={t("agents.wizard.title")}
+      description={t("agents.wizard.description")}
+      variant="wide"
+    >
+      <div className={styles.root}>
+        <WizardSteps
+          label={t("agents.wizard.steps")}
+          steps={steps}
+          current={step}
+          onSelect={goto}
+          disabled={busy}
+        />
+
+        {step === 0 && (
+          <div className={styles.panel}>
+            <div
+              className={styles.grid}
+              role="radiogroup"
+              aria-label={t("agents.wizard.stepProvider")}
+            >
+              {presets.map((agent) => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={choice === agent.id}
+                  className={`${styles.card} no-drag`}
+                  data-preset={agent.id}
+                  onClick={() => pick(agent.id)}
+                >
+                  <ProviderIcon agent={agent} size="md" />
+                  <span className={styles.cardName}>{agent.name}</span>
+                  {agent.listed && (
+                    <span className={styles.cardTag}>{t("agents.wizard.added")}</span>
+                  )}
+                </button>
+              ))}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={isCommand}
+                className={`${styles.card} no-drag`}
+                data-preset={COMMAND}
+                onClick={() => pick(COMMAND)}
+              >
+                <Terminal size={16} strokeWidth={1.75} aria-hidden />
+                <span className={styles.cardName}>{t("agents.wizard.localCommand")}</span>
+              </button>
+            </div>
+            {isCommand && (
+              <div className={styles.form}>
+                <p className={styles.hint}>{t("agents.commandHint")}</p>
+                <SegmentedControl
+                  label={t("agents.kind")}
+                  value={kind}
+                  options={[
+                    { value: "acp", label: t("agents.kindAcp") },
+                    { value: "pi", label: t("agents.kindPi") },
+                  ]}
+                  onChange={setKind}
+                />
+                <input
+                  aria-label={t("agents.command")}
+                  placeholder={t(
+                    kind === "pi" ? "agents.commandPlaceholderPi" : "agents.commandPlaceholder",
+                  )}
+                  value={command}
+                  autoFocus
+                  onChange={(event) => setCommand(event.target.value)}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
+        {step === 1 && (
+          <div className={styles.panel}>
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>{t("agents.name")}</span>
+              <input
+                value={label}
+                placeholder={t("agents.namePlaceholder")}
+                autoFocus
+                onChange={(event) => setName(event.target.value)}
+              />
+              {attempted && nameMissing && (
+                <span className="form-error">{t("agents.wizard.nameRequired")}</span>
+              )}
+            </label>
+            <label className={styles.field}>
+              <span className={styles.fieldLabel}>{t("agents.wizard.instanceId")}</span>
+              <input
+                className={styles.mono}
+                value={id}
+                spellCheck={false}
+                aria-invalid={idProblem !== null || undefined}
+                onChange={(event) => setIdOverride(event.target.value)}
+              />
+              <span className={styles.hint}>{t("agents.wizard.instanceIdHint")}</span>
+              {idProblem !== null && (idOverride !== null || attempted) && (
+                <span className="form-error" role="alert">
+                  {t(`agents.wizard.id.${idProblem}`)}
+                </span>
+              )}
+            </label>
+            <div className={styles.field}>
+              <span className={styles.fieldLabel}>{t("agents.env.title")}</span>
+              <span className={styles.hint}>{t("agents.env.hint")}</span>
+              <EnvEditor rows={env} onChange={setEnv} disabled={busy} />
+            </div>
+          </div>
+        )}
+
+        {error !== null && <div className="form-error">{error}</div>}
+
+        <div className={styles.footer}>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() => (step === 0 ? onOpenChange(false) : setStep(step - 1))}
+          >
+            {step === 0 ? t("common.cancel") : t("agents.wizard.back")}
+          </Button>
+          {step === 0 ? (
+            <Button variant="primary" size="sm" disabled={commandMissing} onClick={() => goto(1)}>
+              {t("agents.wizard.next")}
+            </Button>
+          ) : (
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => void submit()}>
+              {busy ? t("agents.wizard.adding") : t("agents.wizard.addInstance")}
+            </Button>
+          )}
+        </div>
+      </div>
+    </Dialog>
+  );
+}

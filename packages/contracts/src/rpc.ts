@@ -31,6 +31,14 @@ export type AgentModel = typeof AgentModel.Type;
 export const AgentKind = Schema.Literals(["acp", "pi"]);
 export type AgentKind = typeof AgentKind.Type;
 
+/** Provider 实例的来源:`builtin` 内置预设(默认槽或额外实例)、`registry` ACP Registry 装的、`command` 本地命令。 */
+export const AgentSource = Schema.Literals(["builtin", "registry", "command"]);
+export type AgentSource = typeof AgentSource.Type;
+
+/** 环境变量:名字到值。 */
+export const AgentEnv = Schema.Record(Schema.String, Schema.String);
+export type AgentEnv = typeof AgentEnv.Type;
+
 /**
  * 权限范围。注意 `write` 意味着 agent 能在本机执行命令(发消息、批准工具调用都在其中);
  * `terminal` 是直接给一个 shell;`admin` 管理项目、设备配对和诊断。
@@ -302,7 +310,25 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("setAgentEnabled"),
     params: Schema.Struct({ agentId: Schema.String, enabled: Schema.Boolean }),
   }),
-  /** 新建(不传 agentId)或修改自定义 agent;命令按空白切分,不经过 shell。 */
+  /**
+   * 添加一个 Provider 实例(照 Dispatch 的"添加 Provider"):
+   * `builtin` 用内置预设 `base`(`agentId` 等于 `base` 就是启用默认槽,否则是同一预设的额外实例);
+   * `command` 是本地命令(命令按空白切分,不经过 shell)。`agentId` 不传就按名字生成。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("addAgent"),
+    params: Schema.Struct({
+      source: AgentSource,
+      base: Schema.optionalKey(Schema.String),
+      agentId: Schema.optionalKey(Schema.String),
+      name: Schema.optionalKey(Schema.String),
+      kind: Schema.optionalKey(AgentKind),
+      command: Schema.optionalKey(Schema.String),
+      env: Schema.optionalKey(AgentEnv),
+    }),
+  }),
+  /** 新建(不传 agentId)或修改自定义 agent;命令按空白切分,不经过 shell。内置预设实例只能改名字。 */
   Schema.Struct({
     id: Id,
     method: Schema.Literal("saveAgent"),
@@ -313,6 +339,19 @@ export const ClientFrame = Schema.Union([
       command: Schema.String,
     }),
   }),
+  /** 读某个 Provider 实例的环境变量(含值,所以是 admin)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAgentEnv"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
+  /** 整份替换某个 Provider 实例的环境变量(内置默认槽也可以)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setAgentEnv"),
+    params: Schema.Struct({ agentId: Schema.String, env: AgentEnv }),
+  }),
+  /** 删除 Provider 实例;内置默认槽是"重置"(回到出厂的显示和开关,清掉环境变量)。 */
   Schema.Struct({
     id: Id,
     method: Schema.Literal("removeAgent"),
@@ -390,8 +429,18 @@ export const AgentInfo = Schema.Struct({
   name: Schema.String,
   kind: AgentKind,
   command: Schema.Array(Schema.String),
-  /** 内置预设:不能改、不能删。 */
+  /** 内置预设的默认槽:不能改、不能删(只能重置)。 */
   builtin: Schema.Boolean,
+  source: AgentSource,
+  /** `builtin` 实例对应的预设 id;`registry` 实例对应的 registry agent id。 */
+  base: Schema.optionalKey(Schema.String),
+  /**
+   * 出现在设置的 Provider 列表里:额外实例总是;内置默认槽只有默认开着的、开过或改过的
+   * (没出现的在"添加 Provider"向导里选)。
+   */
+  listed: Schema.Boolean,
+  /** 设了哪些环境变量(只给名字,值只有 admin 通过 getAgentEnv 能读)。 */
+  envNames: Schema.Array(Schema.String),
   /** 命令找得到(只在 PATH 里找可执行文件,每次现算,不 spawn):找不到就是没装。 */
   installed: Schema.Boolean,
   /** 在设置里开着;关掉的不出现在选择器里,也不能用来开新对话。 */
@@ -573,7 +622,10 @@ export interface RpcResults {
   readonly updateAgentModels: AgentModelState;
   readonly setModelFavorite: AgentModelState;
   readonly setAgentEnabled: AgentInfo;
+  readonly addAgent: AgentInfo;
   readonly saveAgent: AgentInfo;
+  readonly getAgentEnv: AgentEnv;
+  readonly setAgentEnv: AgentInfo;
   readonly removeAgent: Record<string, never>;
 }
 

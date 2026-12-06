@@ -51,6 +51,18 @@
   font-size: var(--font-size-xs);
 }
 
+.listHeadActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.envBody {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
 .statusDetail {
   display: flex;
   flex-direction: column;
@@ -207,12 +219,6 @@
 
 .addRow:hover {
   background: var(--bg-hover);
-  color: var(--text-1);
-}
-
-.addRow[data-selected],
-.addRow[data-selected]:hover {
-  background: var(--bg-active);
   color: var(--text-1);
 }
 

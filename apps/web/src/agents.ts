@@ -1,10 +1,12 @@
 import { createStore } from "@zulv/client-runtime/store";
 import type {
+  AgentEnv,
   AgentInfo,
   AgentKind,
   AgentList,
   AgentModel,
   AgentModelState,
+  AgentSource,
   ProbeResult,
 } from "@zulv/contracts";
 import { useSyncExternalStore } from "react";
@@ -75,6 +77,31 @@ export async function saveAgent(params: {
   return saved;
 }
 
+/** 添加一个 Provider 实例(内置预设的默认槽或额外实例、本地命令);成功后刷新列表。 */
+export async function addAgent(params: {
+  source: AgentSource;
+  base?: string;
+  agentId?: string;
+  name?: string;
+  kind?: AgentKind;
+  command?: string;
+  env?: AgentEnv;
+}): Promise<AgentInfo> {
+  const added = await connection.request("addAgent", params);
+  await refreshAgents();
+  return added;
+}
+
+export const getAgentEnv = (agentId: string): Promise<AgentEnv> =>
+  connection.request("getAgentEnv", { agentId });
+
+export async function setAgentEnv(agentId: string, env: AgentEnv): Promise<AgentInfo> {
+  const info = await connection.request("setAgentEnv", { agentId, env });
+  await refreshAgents();
+  return info;
+}
+
+/** 删除额外实例;内置默认槽是重置。 */
 export async function removeAgent(agentId: string): Promise<void> {
   await connection.request("removeAgent", { agentId });
   await refreshAgents();

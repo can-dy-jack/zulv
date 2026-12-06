@@ -13,9 +13,10 @@ interface DialogProps {
   readonly children: ReactNode;
   /**
    * `settings`:大尺寸,没有内置标题栏和内边距,内容自己排版;
-   * `palette`:靠上居中的窄条,同样内容自己排版(命令面板)。标题只给读屏用。
+   * `palette`:靠上居中的窄条,同样内容自己排版(命令面板)。标题只给读屏用;
+   * `wide`:和默认一样带标题栏,只是更宽(多步向导)。
    */
-  readonly variant?: "default" | "settings" | "palette";
+  readonly variant?: "default" | "wide" | "settings" | "palette";
 }
 
 /** 配合 `settings` 对话框,自己摆放的关闭按钮。 */
@@ -33,6 +34,7 @@ export function Dialog({
   variant = "default",
 }: DialogProps) {
   const { t } = useTranslation();
+  const bare = variant === "settings" || variant === "palette";
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
@@ -48,7 +50,7 @@ export function Dialog({
               : undefined
           }
         >
-          {variant !== "default" ? (
+          {bare ? (
             <>
               <DialogPrimitive.Title className={styles.hidden}>{title}</DialogPrimitive.Title>
               <DialogPrimitive.Description className={styles.hidden}>

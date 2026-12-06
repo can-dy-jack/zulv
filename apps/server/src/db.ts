@@ -146,12 +146,30 @@ export function openDatabase(path: string): Db {
   if (!columns.some((column) => column.name === "icon_path"))
     db.exec("ALTER TABLE project_settings ADD COLUMN icon_path TEXT NOT NULL DEFAULT ''");
   migrateAgentModels(db);
+  migrateAgentInstances(db);
   keepBuiltinAgentsInUse(db);
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
     SCHEMA_VERSION,
   );
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('pruned_through', '0')").run();
   return db;
+}
+
+/**
+ * Provider 实例:agents 表加来源、基于的预设/registry agent、安装快照和环境变量;
+ * agent_settings 加内置默认槽的环境变量。旧的自定义 agent 都是 `command`。
+ */
+function migrateAgentInstances(db: Db): void {
+  const add = (table: string, column: string, ddl: string) => {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!columns.some((entry) => entry.name === column))
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
+  };
+  add("agents", "source", "TEXT NOT NULL DEFAULT 'command'");
+  add("agents", "base", "TEXT");
+  add("agents", "install_json", "TEXT");
+  add("agents", "env_json", "TEXT NOT NULL DEFAULT '{}'");
+  add("agent_settings", "env_json", "TEXT NOT NULL DEFAULT '{}'");
 }
 
 /**

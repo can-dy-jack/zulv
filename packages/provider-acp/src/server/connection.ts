@@ -42,6 +42,8 @@ export interface AcpSpawnOptions {
   readonly command: string;
   readonly args?: ReadonlyArray<string>;
   readonly cwd?: string;
+  /** 在当前进程环境之上追加的环境变量。 */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 export interface AcpExitInfo {
@@ -76,6 +78,7 @@ export class AcpConnection {
         typeof source === "string" ? { command: process.execPath, args: [source] } : source;
       const agent = spawn(spec.command, [...(spec.args ?? [])], {
         ...(spec.cwd === undefined ? {} : { cwd: spec.cwd }),
+        ...(spec.env === undefined ? {} : { env: { ...process.env, ...spec.env } }),
         stdio: ["pipe", "pipe", "inherit"],
         detached: process.platform !== "win32",
       });

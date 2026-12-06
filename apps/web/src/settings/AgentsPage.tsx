@@ -5,19 +5,21 @@ import type {
   AgentModelState,
   ProbeResult,
 } from "@zulv/contracts";
-import { ArrowDown, ArrowUp, Plus, RefreshCw, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Star, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   cancelAgentInstall,
   checkAgents,
   fetchAgentModels,
   getAgentModels,
+  getAgentEnv,
   installAgent,
   probeAgent,
   removeAgent,
   removeAgentInstall,
   saveAgent,
   setAgentEnabled,
+  setAgentEnv,
   setModelFavorite,
   updateAgentModels,
   useAgents,
@@ -29,24 +31,25 @@ import { formatDateTime } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
-import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import styles from "./AgentsPage.module.css";
+import { AddProviderDialog } from "./AddProviderDialog.tsx";
+import { envFromRows, envRows, type EnvRow } from "./addProvider.ts";
+import { EnvEditor } from "./EnvEditor.tsx";
 import { SettingsRow } from "./primitives.tsx";
 
-const ADD = ":add";
-
 interface AgentFormProps {
-  readonly initial?: AgentInfo;
-  readonly onDone: (agentId: string | null) => void;
+  readonly initial: AgentInfo;
+  readonly onDone: () => void;
 }
 
-/** 新建或修改自定义 agent:名字、协议(新建时才能选)、启动命令。 */
+/** 修改实例:名字和启动命令(基于内置预设的实例命令跟着预设走,只能改名字)。 */
 function AgentForm({ initial, onDone }: AgentFormProps) {
   const { t } = useTranslation();
-  const [name, setName] = useState(initial?.name ?? "");
-  const [kind, setKind] = useState<AgentKind>(initial?.kind ?? "acp");
-  const [command, setCommand] = useState(initial?.command.join(" ") ?? "");
+  const [name, setName] = useState(initial.name);
+  const [command, setCommand] = useState(initial.command.join(" "));
+  const kind: AgentKind = initial.kind;
+  const nameOnly = initial.source === "builtin";
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -54,13 +57,8 @@ function AgentForm({ initial, onDone }: AgentFormProps) {
     setError(null);
     setBusy(true);
     try {
-      const saved = await saveAgent({
-        ...(initial === undefined ? {} : { agentId: initial.id }),
-        name,
-        kind,
-        command,
-      });
-      onDone(saved.id);
+      await saveAgent({ agentId: initial.id, name, kind, command });
+      onDone();
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -82,33 +80,26 @@ function AgentForm({ initial, onDone }: AgentFormProps) {
         value={name}
         onChange={(event) => setName(event.target.value)}
       />
-      {initial === undefined && (
-        <SegmentedControl
-          label={t("agents.kind")}
-          value={kind}
-          options={[
-            { value: "acp", label: t("agents.kindAcp") },
-            { value: "pi", label: t("agents.kindPi") },
-          ]}
-          onChange={setKind}
+      {!nameOnly && (
+        <input
+          aria-label={t("agents.command")}
+          placeholder={t(
+            kind === "pi" ? "agents.commandPlaceholderPi" : "agents.commandPlaceholder",
+          )}
+          value={command}
+          onChange={(event) => setCommand(event.target.value)}
         />
       )}
-      <input
-        aria-label={t("agents.command")}
-        placeholder={t(kind === "pi" ? "agents.commandPlaceholderPi" : "agents.commandPlaceholder")}
-        value={command}
-        onChange={(event) => setCommand(event.target.value)}
-      />
       <div className={styles.actions}>
         <Button
           type="submit"
           variant="primary"
           size="sm"
-          disabled={busy || name.trim() === "" || command.trim() === ""}
+          disabled={busy || name.trim() === "" || (!nameOnly && command.trim() === "")}
         >
-          {initial === undefined ? t("agents.add") : t("agents.save")}
+          {t("agents.save")}
         </Button>
-        <Button size="sm" variant="ghost" onClick={() => onDone(null)}>
+        <Button size="sm" variant="ghost" onClick={onDone}>
           {t("common.cancel")}
         </Button>
       </div>
@@ -696,6 +687,72 @@ function ListRow({ agent, isDefault, selected, onSelect }: ListRowProps) {
   );
 }
 
+/** 环境变量:启动这个 Provider 时追加的变量(例如第二个账号的配置目录)。值只有 admin 读得到。 */
+function EnvSection({ agent }: { readonly agent: AgentInfo }) {
+  const { t } = useTranslation();
+  const [rows, setRows] = useState<ReadonlyArray<EnvRow> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    setRows(null);
+    getAgentEnv(agent.id).then(
+      (env) => current && setRows(envRows(env)),
+      (reason: unknown) => current && setError(errorText(reason)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [agent.id]);
+
+  const save = async () => {
+    if (rows === null) return;
+    const parsed = envFromRows(rows);
+    if (parsed.problem !== null) {
+      setError(t(parsed.problem === "name" ? "agents.env.invalidName" : "agents.env.duplicate"));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await setAgentEnv(agent.id, parsed.env);
+      setSaved(true);
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsRow title={t("agents.env.title")} description={t("agents.env.hint")}>
+      {rows === null ? (
+        <span className={styles.modelsEmpty}>{t("common.loading")}</span>
+      ) : (
+        <div className={styles.envBody}>
+          <EnvEditor
+            rows={rows}
+            disabled={busy}
+            onChange={(next) => {
+              setRows(next);
+              setSaved(false);
+            }}
+          />
+          <div className={styles.actions}>
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => void save()}>
+              {t("agents.save")}
+            </Button>
+            {saved && <span className={styles.modelsStatus}>{t("agents.env.saved")}</span>}
+          </div>
+        </div>
+      )}
+      {error !== null && <div className="form-error">{error}</div>}
+    </SettingsRow>
+  );
+}
+
 interface DetailProps {
   readonly agent: AgentInfo;
   readonly isDefault: boolean;
@@ -756,7 +813,12 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
           <span className={styles.detailMeta}>
             {[
               agent.kind === "pi" ? t("agents.kindPi") : t("agents.kindAcp"),
-              agent.builtin ? t("agents.builtin") : t("agents.customAgent"),
+              agent.source === "builtin"
+                ? agent.builtin
+                  ? t("agents.builtin")
+                  : t("agents.sourceBuiltinInstance")
+                : t("agents.customAgent"),
+              ...(agent.builtin ? [] : [agent.id]),
               ...(isDefault ? [t("agents.default")] : []),
             ].join(" · ")}
           </span>
@@ -777,18 +839,28 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
           <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.installed}>
             {t("agents.test")}
           </Button>
-          {!agent.builtin && (
+          {agent.id !== "demo" && (
             <Button
               size="sm"
               variant={confirming ? "danger" : "ghost"}
               icon={!confirming}
-              aria-label={t("agents.removeNamed", { name: agent.name })}
-              title={t("common.delete")}
+              aria-label={
+                agent.builtin
+                  ? t("agents.resetNamed", { name: agent.name })
+                  : t("agents.removeNamed", { name: agent.name })
+              }
+              title={agent.builtin ? t("agents.reset") : t("common.delete")}
               onClick={() => (confirming ? void remove() : setConfirming(true))}
               onBlur={() => setConfirming(false)}
             >
               {confirming ? (
-                t("agents.confirmRemove")
+                agent.builtin ? (
+                  t("agents.confirmReset")
+                ) : (
+                  t("agents.confirmRemove")
+                )
+              ) : agent.builtin ? (
+                <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
               ) : (
                 <Trash2 size={14} strokeWidth={1.75} aria-hidden />
               )}
@@ -840,6 +912,7 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
         >
           {editing && <AgentForm initial={agent} onDone={() => setEditing(false)} />}
         </SettingsRow>
+        <EnvSection agent={agent} />
       </div>
       <ModelsSection agent={agent} />
     </div>
@@ -856,14 +929,12 @@ export function AgentsPage() {
   const list = useAgents();
   const [picked, setPicked] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
+  const [adding, setAdding] = useState(false);
   if (info === null || !info.scopes.includes("admin")) return null;
   if (list === null) return <div className={styles.loading}>{t("common.loading")}</div>;
 
-  const selectedId =
-    picked === ADD || list.agents.some((agent) => agent.id === picked)
-      ? picked
-      : (list.agents[0]?.id ?? ADD);
-  const selected = list.agents.find((agent) => agent.id === selectedId);
+  const listed = list.agents.filter((agent) => agent.listed);
+  const selected = listed.find((agent) => agent.id === picked) ?? listed[0];
 
   return (
     <div className={styles.host}>
@@ -871,63 +942,64 @@ export function AgentsPage() {
         <div className={styles.list}>
           <div className={styles.listHead}>
             <span>{t("agents.providers")}</span>
-            <Button
-              size="xs"
-              variant="ghost"
-              icon
-              aria-label={t("agents.refreshAll")}
-              title={t("agents.refreshAll")}
-              disabled={checkingAll}
-              onClick={() => {
-                setCheckingAll(true);
-                checkAgents()
-                  .catch(() => {})
-                  .finally(() => setCheckingAll(false));
-              }}
-            >
-              <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
-            </Button>
+            <span className={styles.listHeadActions}>
+              <Button
+                size="xs"
+                variant="ghost"
+                icon
+                aria-label={t("agents.addSection")}
+                title={t("agents.addSection")}
+                data-add-provider
+                onClick={() => setAdding(true)}
+              >
+                <Plus size={13} strokeWidth={1.75} aria-hidden />
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                icon
+                aria-label={t("agents.refreshAll")}
+                title={t("agents.refreshAll")}
+                disabled={checkingAll}
+                onClick={() => {
+                  setCheckingAll(true);
+                  checkAgents()
+                    .catch(() => {})
+                    .finally(() => setCheckingAll(false));
+                }}
+              >
+                <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
+              </Button>
+            </span>
           </div>
-          {list.agents.map((agent) => (
+          {listed.map((agent) => (
             <ListRow
               key={agent.id}
               agent={agent}
               isDefault={agent.id === list.defaultAgentId}
-              selected={agent.id === selectedId}
+              selected={agent.id === selected?.id}
               onSelect={() => setPicked(agent.id)}
             />
           ))}
-          <button
-            type="button"
-            className={styles.addRow}
-            data-selected={selectedId === ADD || undefined}
-            onClick={() => setPicked(ADD)}
-          >
+          <button type="button" className={styles.addRow} onClick={() => setAdding(true)}>
             <Plus size={16} strokeWidth={1.75} aria-hidden />
             {t("agents.addSection")}
           </button>
         </div>
         <div className={styles.detailPane}>
-          {selected !== undefined ? (
+          {selected !== undefined && (
             <Detail
               key={selected.id}
               agent={selected}
               isDefault={selected.id === list.defaultAgentId}
               onRemoved={() => setPicked(null)}
             />
-          ) : (
-            <div className={styles.detail}>
-              <div className={styles.detailHead}>
-                <div className={styles.detailTitle}>
-                  <span className={styles.detailName}>{t("agents.addTitle")}</span>
-                  <span className={styles.detailMeta}>{t("agents.commandHint")}</span>
-                </div>
-              </div>
-              <AgentForm onDone={(agentId) => setPicked(agentId)} />
-            </div>
           )}
         </div>
       </div>
+      {adding && (
+        <AddProviderDialog open onOpenChange={setAdding} list={list} onCreated={setPicked} />
+      )}
     </div>
   );
 }

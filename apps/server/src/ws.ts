@@ -121,7 +121,11 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   revokeAuthSession: "admin",
   getDiagnostics: "admin",
   probeAgent: "admin",
+  addAgent: "admin",
   saveAgent: "admin",
+  // 环境变量里常有密钥
+  getAgentEnv: "admin",
+  setAgentEnv: "admin",
   removeAgent: "admin",
 };
 
@@ -585,6 +589,40 @@ export async function startWsServer(options: WsServerOptions) {
             throw new RpcError(
               "not_found",
               error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
+        }
+        case "addAgent": {
+          try {
+            const info = core.agents.add(frame.params);
+            void core.agents.refresh(info.id).catch(() => {});
+            return reply<"addAgent">(frame.id, info);
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid agent.",
+            );
+          }
+        }
+        case "getAgentEnv": {
+          try {
+            return reply<"getAgentEnv">(frame.id, core.agents.getEnv(frame.params.agentId));
+          } catch (error) {
+            throw new RpcError(
+              "not_found",
+              error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
+        }
+        case "setAgentEnv": {
+          try {
+            const info = core.agents.setEnv(frame.params.agentId, frame.params.env);
+            void core.agents.refresh(info.id).catch(() => {});
+            return reply<"setAgentEnv">(frame.id, info);
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid environment.",
             );
           }
         }

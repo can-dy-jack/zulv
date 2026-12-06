@@ -69,6 +69,8 @@ export const singleAgent =
       kind: "acp" as const,
       command: [],
       builtin: true,
+      source: "builtin" as const,
+      env: {},
       enabledByDefault: true,
     };
     const info = () => {
@@ -79,6 +81,9 @@ export const singleAgent =
         kind: agent.kind,
         command: agent.command,
         builtin: agent.builtin,
+        source: agent.source,
+        listed: true,
+        envNames: [],
         installed: true,
         enabled: true,
         status: "ready" as const,
@@ -106,7 +111,14 @@ export const singleAgent =
       removeInstall: () => {
         throw new Error("Not supported in tests.");
       },
+      add: () => {
+        throw new Error("Not supported in tests.");
+      },
       save: () => {
+        throw new Error("Not supported in tests.");
+      },
+      getEnv: () => ({}),
+      setEnv: () => {
         throw new Error("Not supported in tests.");
       },
       remove: () => {

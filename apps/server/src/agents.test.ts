@@ -130,12 +130,107 @@ describe("agent registry", () => {
 
   it("refuses to change or remove built-ins, and rejects empty input", () => {
     const agents = registry();
-    expect(() => agents.remove("pi")).toThrow(/Built-in/);
     expect(() => agents.save({ agentId: "pi", name: "x", kind: "pi", command: "x" })).toThrow(
       /Built-in/,
     );
     expect(() => agents.save({ name: " ", kind: "acp", command: "x" })).toThrow(/name/);
     expect(() => agents.save({ name: "x", kind: "acp", command: "  " })).toThrow(/command/);
+  });
+
+  it("lists only default-on presets until the user adds the others (like Dispatch)", () => {
+    const agents = registry();
+    const listed = () =>
+      agents
+        .list()
+        .agents.filter((agent) => agent.listed)
+        .map((agent) => agent.id);
+    expect(listed()).toEqual(["pi", "demo"]);
+    agents.add({ source: "builtin", base: "claude", agentId: "claude" });
+    expect(listed()).toEqual(["pi", "claude", "demo"]);
+    expect(agents.isEnabled("claude")).toBe(true);
+    // 关掉后仍在列表里;重置后才回到向导里
+    agents.setEnabled("claude", false);
+    expect(listed()).toContain("claude");
+    agents.remove("claude");
+    expect(listed()).toEqual(["pi", "demo"]);
+    expect(agents.isEnabled("claude")).toBe(false);
+    // 默认开着的预设重置后回到开着
+    agents.setEnabled("pi", false);
+    agents.remove("pi");
+    expect(agents.isEnabled("pi")).toBe(true);
+  });
+
+  it("adds extra instances of a preset with their own name and env", () => {
+    const agents = registry();
+    const added = agents.add({
+      source: "builtin",
+      base: "claude",
+      agentId: "claude_work",
+      name: "Claude (work)",
+      env: { CLAUDE_CONFIG_DIR: "/tmp/work" },
+    });
+    expect(added).toMatchObject({
+      id: "claude_work",
+      name: "Claude (work)",
+      source: "builtin",
+      base: "claude",
+      builtin: false,
+      listed: true,
+      command: ["claude-agent-acp"],
+      envNames: ["CLAUDE_CONFIG_DIR"],
+    });
+    expect(added.setup?.package).toBe("@agentclientprotocol/claude-agent-acp");
+    expect(agents.getEnv("claude_work")).toEqual({ CLAUDE_CONFIG_DIR: "/tmp/work" });
+    expect(agents.isEnabled("claude_work")).toBe(true);
+    // 只能改名字,命令跟预设走
+    expect(
+      agents.save({ agentId: "claude_work", name: "W", kind: "acp", command: "ignored" }),
+    ).toMatchObject({ name: "W", command: ["claude-agent-acp"] });
+    agents.remove("claude_work");
+    expect(agents.get("claude_work")).toBeNull();
+  });
+
+  it("validates instance ids and env", () => {
+    const agents = registry();
+    const add = (agentId: string) =>
+      agents.add({ source: "builtin", base: "claude", agentId, name: "x" });
+    expect(() => add("1bad")).toThrow(/start with a letter/);
+    expect(() => add("a".repeat(65))).toThrow(/start with a letter/);
+    expect(() => add("opencode")).toThrow(/already exists/);
+    add("claude_2");
+    expect(() => add("claude_2")).toThrow(/already exists/);
+    expect(() => agents.add({ source: "builtin", base: "demo", agentId: "demo_2" })).toThrow(
+      /demo/,
+    );
+    expect(() => agents.add({ source: "builtin", base: "nope" })).toThrow(/Unknown/);
+    expect(() => agents.setEnv("claude_2", { "BAD NAME": "x" })).toThrow(/Invalid environment/);
+    expect(() => agents.setEnv("missing", {})).toThrow(/Unknown/);
+  });
+
+  it("keeps env for default slots and rebuilds the adapter when it changes", () => {
+    const agents = registry();
+    agents.add({ source: "builtin", base: "omp", agentId: "omp", env: { A: "1" } });
+    expect(agents.getEnv("omp")).toEqual({ A: "1" });
+    const first = agents.get("omp")!.adapter;
+    agents.setEnv("omp", { A: "2" });
+    expect(agents.get("omp")!.adapter).not.toBe(first);
+    expect(agents.list().agents.find((agent) => agent.id === "omp")?.envNames).toEqual(["A"]);
+    agents.remove("omp");
+    expect(agents.getEnv("omp")).toEqual({});
+  });
+
+  it("adds a local command with a chosen id", () => {
+    const agents = registry();
+    const added = agents.add({
+      source: "command",
+      agentId: "mine",
+      name: "Mine",
+      kind: "pi",
+      command: "my-pi",
+      env: { K: "v" },
+    });
+    expect(added).toMatchObject({ id: "mine", kind: "pi", source: "command", command: ["my-pi"] });
+    expect(agents.getEnv("mine")).toEqual({ K: "v" });
   });
 
   it("reuses an adapter until the command changes", () => {
