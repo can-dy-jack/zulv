@@ -710,9 +710,36 @@ export function createAgentRegistry({
       if (agent === null)
         throw new Error("This agent is not in the ACP Registry (or has no npx distribution).");
       const snapshot = snapshotOf(agent);
-      await installer.install(registryInstallKey(registryId), specOf(snapshot));
-      if (installer.managedCommand(registryInstallKey(registryId), specOf(snapshot)) === null)
-        throw new Error("The package was installed, but zulv could not find its command.");
+      const key = registryInstallKey(registryId);
+      const spec = specOf(snapshot);
+      // npm 会悄悄跳过装失败的可选依赖(例如 codex 的平台二进制包),装完就起一次确认真的能启动;
+      // 起不来先清掉重装一次(多半是下载中途断了),还不行才报错,不留一份坏的安装
+      let failure: unknown = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await installer.install(key, spec);
+        const command = installer.managedCommand(key, spec);
+        if (command === null)
+          throw new Error("The package was installed, but zulv could not find its command.");
+        try {
+          await createAcpAdapter({
+            connect: (cwd) => ({
+              command,
+              args: snapshot.args,
+              cwd,
+              ...(Object.keys(snapshot.env).length === 0 ? {} : { env: snapshot.env }),
+            }),
+          }).inspect({ cwd: tmpdir(), deep: false });
+          failure = null;
+          break;
+        } catch (error) {
+          failure = error;
+          installer.remove(key);
+        }
+      }
+      if (failure !== null)
+        throw new Error(
+          `The agent was installed but could not start: ${(failure instanceof Error ? failure.message : String(failure)).replace(/\s+/g, " ").trim().slice(-400)}`,
+        );
       prepared.set(registryId, snapshot);
       return { registryId, version: snapshot.version, package: snapshot.package };
     },

@@ -33,7 +33,10 @@ const entry = (id: string, version = "1.2.3") => ({
   },
 });
 
-function setup(entries: unknown[] = [entry("alpha"), entry("claude-acp")]) {
+function setup(
+  entries: unknown[] = [entry("alpha"), entry("claude-acp")],
+  binExec = `${process.execPath} ${FAKE_AGENT}`,
+) {
   const bin = tempDir("zulv-fake-bin-");
   for (const [name, body] of [
     ["npm", FAKE_NPM],
@@ -47,7 +50,7 @@ function setup(entries: unknown[] = [entry("alpha"), entry("claude-acp")]) {
     db: openDatabase(":memory:"),
     fakeAgentCommand: [process.execPath],
     toolsDir,
-    env: { PATH: bin, FAKE_BIN_EXEC: `${process.execPath} ${FAKE_AGENT}` },
+    env: { PATH: bin, FAKE_BIN_EXEC: binExec },
     acpRegistry: createAcpRegistry({
       fetch: () => Promise.resolve(new Response(JSON.stringify({ version: "1", agents: entries }))),
     }),
@@ -131,6 +134,16 @@ describe.skipIf(process.platform === "win32")("ACP Registry providers", () => {
     expect(() => agents.add({ source: "registry", base: "alpha", agentId: "alpha_2" })).toThrow(
       /already/,
     );
+  });
+
+  it("does not keep an install that cannot start, and reports why", async () => {
+    const { agents, toolsDir } = setup(
+      [entry("alpha")],
+      "sh -c 'echo Missing optional dependency >&2; exit 1'",
+    );
+    await expect(agents.prepareRegistryAgent("alpha")).rejects.toThrow(/could not start/);
+    expect(existsSync(join(toolsDir, "registry-alpha", "1.2.3"))).toBe(false);
+    expect(() => agents.add({ source: "registry", base: "alpha" })).toThrow(/Prepare/);
   });
 
   it("derives an id and refuses unknown or clashing ones", async () => {
