@@ -49,6 +49,11 @@ export interface ProviderSession {
   interruptTurn(): void;
   respondToRequest(input: { nativeKey: string; optionId: string }): void;
   onEvent(listener: (event: AdapterEvent) => void): void;
+  /**
+   * 把会话换到另一个模型,对之后的回合生效;已经是它就什么都不做。agent 拒绝就 reject,会话保持原样。
+   * 调用方保证此时没有回合在跑。
+   */
+  setModel(model: string): Promise<void>;
   /** provider 自己的会话 id;存下来,服务端重启后用它接回原来的对话。 */
   readonly nativeSessionId: string;
   /** 这次是接回了此前的对话(true),还是开了新会话(false)。 */
@@ -65,7 +70,22 @@ export interface McpServerConfig {
   readonly headers: ReadonlyArray<{ readonly name: string; readonly value: string }>;
 }
 
+/** agent 声明的一个可选模型。`id` 原样回传给 agent,不解释。 */
+export interface ModelInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+}
+
+/** agent 当前能选的模型,以及它自己的默认(当前)模型;不支持选模型就是空列表。 */
+export interface ModelCatalog {
+  readonly models: ReadonlyArray<ModelInfo>;
+  readonly currentId: string | null;
+}
+
 export interface OpenSessionInput {
+  /** 要用的模型 id(来自 `listModels`);不传就用 agent 自己的默认。agent 拒绝时 openSession 失败。 */
+  readonly model?: string;
   /**
    * 要接给 agent 的 MCP 服务。是个函数:每次调用都会签发新的令牌,所以适配器只在
    * agent 声明支持、确实要传的时候才调用它,不白白签发用不上的凭据。
@@ -82,4 +102,6 @@ export interface ProviderAdapter {
   readonly id: string;
   readonly capabilities: ProviderCapabilities;
   openSession(input: OpenSessionInput): Promise<ProviderSession>;
+  /** 开一个临时会话读出 agent 的模型列表再关掉。会 spawn 进程,只在用户打开模型选择时才调。 */
+  listModels(input: { readonly cwd: string }): Promise<ModelCatalog>;
 }

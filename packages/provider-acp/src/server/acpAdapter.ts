@@ -5,6 +5,8 @@ import {
 } from "@zulv/provider-acp/server/connection";
 import type {
   AdapterEvent,
+  ModelCatalog,
+  ModelInfo,
   ProviderAdapter,
   ProviderSession,
 } from "@zulv/provider-core/server/adapter";
@@ -49,14 +51,124 @@ interface InitializeResult {
   readonly agentCapabilities?: {
     readonly loadSession?: boolean;
     readonly mcpCapabilities?: { readonly http?: boolean };
-    readonly sessionCapabilities?: { readonly resume?: unknown };
+    readonly sessionCapabilities?: {
+      readonly resume?: unknown;
+      readonly delete?: unknown;
+      readonly close?: unknown;
+    };
   };
+}
+
+interface SelectChoice {
+  readonly value: string;
+  readonly name?: string;
+  readonly description?: string | null;
+}
+
+interface ConfigOption {
+  readonly id?: string;
+  readonly category?: string | null;
+  readonly type?: string;
+  readonly currentValue?: unknown;
+  readonly options?: ReadonlyArray<
+    SelectChoice | { readonly options?: ReadonlyArray<SelectChoice> }
+  >;
+}
+
+/** `session/new`、`session/load`、`session/resume` 的响应里和选模型有关的部分。 */
+interface SessionSetup {
+  readonly configOptions?: ReadonlyArray<ConfigOption> | null;
+  readonly models?: {
+    readonly currentModelId?: string;
+    readonly availableModels?: ReadonlyArray<{
+      readonly modelId: string;
+      readonly name?: string;
+      readonly description?: string | null;
+    }>;
+  } | null;
+}
+
+const MAX_MODELS = 512;
+const LIST_MODELS_TIMEOUT_MS = 20_000;
+
+/** agent 用 `category: "model"` 的 select 配置项声明模型(新协议);同一类别取排在最前的。 */
+const modelOptionOf = (setup: SessionSetup | null | undefined) =>
+  setup?.configOptions?.find(
+    (option) =>
+      option.category === "model" &&
+      option.type === "select" &&
+      typeof option.id === "string" &&
+      option.id !== "",
+  );
+
+const flattenChoices = (option: ConfigOption): SelectChoice[] =>
+  (option.options ?? []).flatMap((entry) => ("value" in entry ? [entry] : (entry.options ?? [])));
+
+const modelInfo = (
+  id: string,
+  name: string | undefined,
+  description: string | null | undefined,
+) => {
+  const info: ModelInfo = { id, name: name?.trim() || id };
+  return description?.trim() ? { ...info, description: description.trim() } : info;
+};
+
+/** 读出 agent 声明的模型:优先 `configOptions` 里的 model 选项,否则用旧的 `models` 状态。 */
+export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCatalog {
+  const option = modelOptionOf(setup);
+  const candidates: ModelInfo[] =
+    option !== undefined
+      ? flattenChoices(option).map((c) => modelInfo(c.value, c.name, c.description))
+      : (setup?.models?.availableModels ?? []).map((m) =>
+          modelInfo(m.modelId, m.name, m.description),
+        );
+  const seen = new Set<string>();
+  const models = candidates
+    .filter((m) => m.id !== "" && !seen.has(m.id) && seen.add(m.id))
+    .slice(0, MAX_MODELS);
+  const current =
+    option !== undefined
+      ? typeof option.currentValue === "string"
+        ? option.currentValue
+        : null
+      : (setup?.models?.currentModelId ?? null);
+  return { models, currentId: current };
+}
+
+const hasModelInfo = (setup: SessionSetup | null | undefined): boolean =>
+  modelOptionOf(setup) !== undefined || (setup?.models?.availableModels?.length ?? 0) > 0;
+
+/** 把会话切到指定模型:有 model 配置项就改它,否则用旧的 `session/set_model`。agent 不认识会报错,由调用方处理。 */
+async function switchModel(
+  connection: AcpConnection,
+  sessionId: string,
+  configId: string | undefined,
+  model: string,
+): Promise<void> {
+  if (configId !== undefined)
+    await connection.request("session/set_config_option", { sessionId, configId, value: model });
+  else await connection.request("session/set_model", { sessionId, modelId: model });
+}
+
+async function initialize(connection: AcpConnection): Promise<InitializeResult | null> {
+  return connection.request<InitializeResult | null>("initialize", {
+    protocolVersion: 1,
+    clientCapabilities: {
+      fs: { readTextFile: false, writeTextFile: false },
+      terminal: false,
+    },
+  });
+}
+
+interface Resumed {
+  /** `session/resume` / `session/load` 的响应;agent 没带内容时为 null。 */
+  readonly setup: SessionSetup | null;
 }
 
 /**
  * 接回旧会话:agent 声明了 `session/resume` 就用它(不回放历史),否则用 `session/load`。
  * `session/load` 会先把历史当作 session/update 通知回放;这时还没有回合,通知会被忽略。
- * 失败(agent 不认识这个会话、或不支持)就返回 false,由调用方开新会话。
+ * 失败(agent 不认识这个会话、或不支持)就返回 null,由调用方开新会话。
  */
 async function tryResume(
   connection: AcpConnection,
@@ -64,7 +176,7 @@ async function tryResume(
   sessionId: string,
   cwd: string,
   mcpServers: ReadonlyArray<unknown>,
-): Promise<boolean> {
+): Promise<Resumed | null> {
   const capabilities = init?.agentCapabilities;
   const method =
     capabilities?.sessionCapabilities?.resume !== undefined
@@ -72,29 +184,47 @@ async function tryResume(
       : capabilities?.loadSession === true
         ? "session/load"
         : null;
-  if (method === null) return false;
+  if (method === null) return null;
   try {
-    await connection.request(method, { sessionId, cwd, mcpServers });
-    return true;
+    const setup = await connection.request<SessionSetup | null>(method, {
+      sessionId,
+      cwd,
+      mcpServers,
+    });
+    return { setup };
   } catch {
-    return false;
+    return null;
   }
+}
+
+/**
+ * 会话建好后切到线程选的模型。接回的会话不一定还停在当初选的模型;agent 没说它当前是哪个,
+ * 就当作不是,总会切一次(切到同一个模型对 agent 无害)。
+ */
+async function withModel(
+  connection: AcpConnection,
+  sessionId: string,
+  resumed: boolean,
+  setup: SessionSetup | null,
+  model: string | undefined,
+): Promise<AcpSession> {
+  const configId = modelOptionOf(setup)?.id;
+  let current = hasModelInfo(setup) ? acpModelCatalog(setup).currentId : null;
+  if (model !== undefined && model !== current) {
+    await switchModel(connection, sessionId, configId, model);
+    current = model;
+  }
+  return new AcpSession(connection, sessionId, resumed, configId, current);
 }
 
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
     id: "acp",
     capabilities: { approvals: true },
-    async openSession({ cwd, resume, mcpServers }) {
+    async openSession({ cwd, resume, mcpServers, model }) {
       const connection = new AcpConnection(options.connect(cwd));
       try {
-        const init = await connection.request<InitializeResult | null>("initialize", {
-          protocolVersion: 1,
-          clientCapabilities: {
-            fs: { readTextFile: false, writeTextFile: false },
-            terminal: false,
-          },
-        });
+        const init = await initialize(connection);
         // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)
         const mcp =
           init?.agentCapabilities?.mcpCapabilities?.http === true && mcpServers !== undefined
@@ -104,16 +234,51 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
                 headers: [...server.headers],
               }))
             : [];
-        if (resume !== undefined && (await tryResume(connection, init, resume, cwd, mcp)))
-          return new AcpSession(connection, resume, true);
-        const created = await connection.request<{ sessionId: string }>("session/new", {
-          cwd,
-          mcpServers: mcp,
-        });
-        return new AcpSession(connection, created.sessionId, false);
+        const resumed =
+          resume === undefined ? null : await tryResume(connection, init, resume, cwd, mcp);
+        if (resume !== undefined && resumed !== null)
+          return await withModel(connection, resume, true, resumed.setup, model);
+        const created = await connection.request<SessionSetup & { sessionId: string }>(
+          "session/new",
+          { cwd, mcpServers: mcp },
+        );
+        return await withModel(connection, created.sessionId, false, created, model);
       } catch (error) {
         connection.close();
         throw error;
+      }
+    },
+    async listModels({ cwd }) {
+      const connection = new AcpConnection(options.connect(cwd));
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        connection.close();
+      }, LIST_MODELS_TIMEOUT_MS);
+      try {
+        const init = await initialize(connection);
+        const created = await connection.request<SessionSetup & { sessionId: string }>(
+          "session/new",
+          { cwd, mcpServers: [] },
+        );
+        // 临时会话不该留在 agent 自己的会话列表里;agent 没声明能删/关就算了
+        const capabilities = init?.agentCapabilities?.sessionCapabilities;
+        const discard =
+          capabilities?.delete !== undefined
+            ? "session/delete"
+            : capabilities?.close !== undefined
+              ? "session/close"
+              : null;
+        if (discard !== null)
+          await connection.request(discard, { sessionId: created.sessionId }).catch(() => {});
+        return acpModelCatalog(created);
+      } catch (error) {
+        throw timedOut
+          ? new Error(`Listing models timed out after ${LIST_MODELS_TIMEOUT_MS}ms.`)
+          : error;
+      } finally {
+        clearTimeout(timer);
+        connection.close();
       }
     },
   };
@@ -137,9 +302,19 @@ class AcpSession implements ProviderSession {
 
   readonly nativeSessionId: string;
   readonly resumed: boolean;
+  private readonly modelConfigId: string | undefined;
+  private currentModel: string | null;
 
-  constructor(connection: AcpConnection, sessionId: string, resumed: boolean) {
+  constructor(
+    connection: AcpConnection,
+    sessionId: string,
+    resumed: boolean,
+    modelConfigId: string | undefined,
+    currentModel: string | null,
+  ) {
     this.connection = connection;
+    this.modelConfigId = modelConfigId;
+    this.currentModel = currentModel;
     this.sessionId = sessionId;
     this.nativeSessionId = sessionId;
     this.resumed = resumed;
@@ -208,6 +383,12 @@ class AcpSession implements ProviderSession {
     } catch {
       // 连接已关闭:turn.terminal 会由 onExit 补发
     }
+  }
+
+  async setModel(model: string): Promise<void> {
+    if (model === this.currentModel) return;
+    await switchModel(this.connection, this.sessionId, this.modelConfigId, model);
+    this.currentModel = model;
   }
 
   respondToRequest(input: { nativeKey: string; optionId: string }): void {

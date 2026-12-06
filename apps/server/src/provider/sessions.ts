@@ -42,6 +42,10 @@ export function createSessions({
     Promise<{ session: ProviderSession; created: boolean; resumed: boolean }>
   >();
   const watchdogs = new Map<string, ReturnType<typeof setTimeout>>();
+  /** 活着的会话是用哪个 agent 开的:线程中途换了 agent,下一回合要丢掉旧会话。 */
+  const agentOfSession = new WeakMap<ProviderSession, string>();
+  const threadAgentId = (threadId: string): string =>
+    getThread(db, threadId)?.agentId ?? agents.defaultId();
 
   const clearWatchdog = (threadId: string) => {
     const timer = watchdogs.get(threadId);
@@ -67,6 +71,7 @@ export function createSessions({
       session = await adapter.openSession({
         threadId,
         cwd,
+        ...(thread?.modelId === undefined ? {} : { model: thread.modelId }),
         ...(stored === null ? {} : { resume: stored }),
         ...(projectId === undefined || mcp === undefined
           ? {}
@@ -89,7 +94,17 @@ export function createSessions({
       clearWatchdog(threadId);
     });
     sessions.set(threadId, session);
+    agentOfSession.set(session, agentId);
     return { session, created: true, resumed: session.resumed };
+  }
+
+  /** 关掉某个线程的 agent 会话(线程被删除、或换了 agent)。没有会话就什么也不做。 */
+  async function closeThread(threadId: string): Promise<void> {
+    clearWatchdog(threadId);
+    const session = sessions.get(threadId);
+    sessions.delete(threadId);
+    mcp?.revokeThread(threadId);
+    await session?.close();
   }
 
   return {
@@ -100,7 +115,11 @@ export function createSessions({
     /** `created`:这次新开了 agent 进程;`resumed`:并且接回了此前的对话(否则 agent 不记得)。 */
     async ensure(threadId: string, cwd: string) {
       const existing = sessions.get(threadId);
-      if (existing !== undefined) return { session: existing, created: false, resumed: true };
+      if (existing !== undefined) {
+        if (agentOfSession.get(existing) === threadAgentId(threadId))
+          return { session: existing, created: false, resumed: true };
+        await closeThread(threadId);
+      }
       let pending = opening.get(threadId);
       if (pending === undefined) {
         pending = open(threadId, cwd).finally(() => opening.delete(threadId));
@@ -129,14 +148,7 @@ export function createSessions({
       watchdogs.set(threadId, timer);
     },
 
-    /** 关掉某个线程的 agent 会话(线程被删除时用)。没有会话就什么也不做。 */
-    async closeThread(threadId: string): Promise<void> {
-      clearWatchdog(threadId);
-      const session = sessions.get(threadId);
-      sessions.delete(threadId);
-      mcp?.revokeThread(threadId);
-      await session?.close();
-    },
+    closeThread,
 
     async closeAll(): Promise<void> {
       for (const threadId of [...watchdogs.keys()]) clearWatchdog(threadId);

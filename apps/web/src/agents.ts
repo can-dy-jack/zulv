@@ -1,5 +1,12 @@
 import { createStore } from "@zulv/client-runtime/store";
-import type { AgentInfo, AgentKind, AgentList, ProbeResult } from "@zulv/contracts";
+import type {
+  AgentInfo,
+  AgentKind,
+  AgentList,
+  AgentModel,
+  AgentModelState,
+  ProbeResult,
+} from "@zulv/contracts";
 import { useSyncExternalStore } from "react";
 import { connection } from "./runtime.ts";
 
@@ -51,3 +58,20 @@ export async function removeAgent(agentId: string): Promise<void> {
 
 export const probeAgent = (agentId: string): Promise<ProbeResult> =>
   connection.request("probeAgent", { agentId });
+
+export const getAgentModels = (agentId: string): Promise<AgentModelState> =>
+  connection.request("getAgentModels", { agentId });
+
+/** 手动读取 agent 报告的完整模型清单(服务端会 spawn 它);读不出来会抛错。 */
+export const fetchAgentModels = (agentId: string): Promise<AgentModelState> =>
+  connection.request("fetchAgentModels", { agentId });
+
+/** 存下用户挑出来在对话里可选的模型,并刷新 agent 列表让输入框里的选择马上更新。 */
+export async function setAgentModels(
+  agentId: string,
+  selected: ReadonlyArray<AgentModel>,
+): Promise<AgentModelState> {
+  const state = await connection.request("setAgentModels", { agentId, selected });
+  await refreshAgents();
+  return state;
+}

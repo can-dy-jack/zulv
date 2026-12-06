@@ -93,7 +93,7 @@ describe("mainline (fake ACP agent)", () => {
     const projection = await waitForProjection(core, threadId, ended);
 
     expect(runStatus(projection, command.runId)).toBe("failed");
-    expect(projection.runs[0]!.error).toContain("Failed to start the agent");
+    expect(projection.runs[0]!.error).toContain("Failed to start the provider");
     expect(projection.turnItems.at(-1)).toMatchObject({ type: "error", status: "failed" });
     expect(projection.turnItems.some((i) => i.status === "running")).toBe(false);
   });
@@ -126,7 +126,7 @@ describe("mainline (fake ACP agent)", () => {
 
     expect(
       projection.turnItems.some(
-        (i) => i.type === "notice" && i.text.includes("Resumed the previous agent session"),
+        (i) => i.type === "notice" && i.text.includes("Resumed the previous provider session"),
       ),
     ).toBe(true);
     expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: again ");
@@ -456,7 +456,7 @@ describe("queueing", () => {
     expect(projection.turnItems.map((i) => i.text)).toEqual([
       "first",
       "second",
-      "Started a new agent session; it does not remember the earlier conversation.",
+      "Started a new provider session; it does not remember the earlier conversation.",
       "echo: second ",
     ]);
   });

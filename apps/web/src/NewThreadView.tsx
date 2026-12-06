@@ -10,6 +10,7 @@ import { newId, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
 import { useTranslation } from "./i18n/index.ts";
 import { errorText } from "./i18n/messages.ts";
 import { NewThreadHero } from "./NewThreadHero.tsx";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { connection, shell } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 
@@ -44,6 +45,19 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
   const [pickedAgent, setPickedAgent] = useState<string | null>(null);
   const agentId =
     pickedAgent ?? (agents === null ? null : pickInitialAgent(agents, readLastAgent()));
+  // 模型跟着 agent 走:换了 agent 就回到它的默认
+  const [pickedModel, setPickedModel] = useState<{
+    agentId: string;
+    modelId: string | null;
+  } | null>(null);
+  const models = agents?.agents.find((agent) => agent.id === agentId)?.models ?? [];
+  // 挑好的模型在设置里被去掉了就回到默认,别把一个已经不在列表里的 id 发出去
+  const modelId =
+    pickedModel !== null &&
+    pickedModel.agentId === agentId &&
+    models.some((model) => model.id === pickedModel.modelId)
+      ? pickedModel.modelId
+      : null;
   const scratch = isScratchProject({ id: projectId });
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +99,7 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           title: worktree ? t("app.newWorktreeThread") : t("app.newThread"),
           ...(worktree ? { worktree: true } : {}),
           ...(agentId === null ? {} : { agentId }),
+          ...(modelId === null ? {} : { modelId }),
         },
         message: {
           type: "message.dispatch",
@@ -124,15 +139,23 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           disabled={!canWrite}
           disabledReason={t("thread.readOnly")}
           leading={
-            <AgentPicker
-              agents={agents}
-              value={agentId}
-              canManage={scopes.has("admin")}
-              onChange={(next) => {
-                setPickedAgent(next);
-                writeLastAgent(next);
-              }}
-            />
+            <>
+              <AgentPicker
+                agents={agents}
+                value={agentId}
+                canManage={scopes.has("admin")}
+                onChange={(next) => {
+                  setPickedAgent(next);
+                  writeLastAgent(next);
+                }}
+              />
+              <ModelPicker
+                models={models}
+                canManage={scopes.has("admin")}
+                value={modelId}
+                onChange={(next) => agentId !== null && setPickedModel({ agentId, modelId: next })}
+              />
+            </>
           }
           onSend={send}
           onStop={noop}

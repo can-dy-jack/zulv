@@ -38,8 +38,10 @@ export const Thread = Schema.Struct({
   createdAt: Iso,
   updatedAt: Iso,
   worktree: Schema.optionalKey(ThreadWorktree),
-  /** 线程用的 agent(创建时定下,之后不变)。旧线程没有,运行时当作服务端默认 agent。 */
+  /** 线程用的 agent(创建时选,之后可以用 thread.setAgent 换)。旧线程没有,运行时当作服务端默认 agent。 */
   agentId: Schema.optionalKey(Id),
+  /** 线程用的模型;id 来自 agent 自己的模型列表,原样交还给它。没有就是 agent 的默认。创建时选,之后可以用 thread.setModel 换(下一回合起生效)。 */
+  modelId: Schema.optionalKey(Id),
   /** 收纳(settled)的时刻;没有就是没收纳。收纳只改侧栏里的位置,新消息会自动取消。 */
   settledAt: Schema.optionalKey(Iso),
   /** 最近一次被取消收纳的时刻:算作一次活动,让线程重新计时,而不是从此免于自动收纳。 */
@@ -182,6 +184,8 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.deleted", Schema.Struct({ id: Id })),
   eventOf("thread.settled", Thread),
   eventOf("thread.unsettled", Thread),
+  eventOf("thread.modelChanged", Thread),
+  eventOf("thread.agentChanged", Thread),
   eventOf("run.created", Run),
   eventOf("run.updated", Run),
   eventOf("turn-item.updated", TurnItem),
@@ -240,7 +244,7 @@ export const ShellStreamItem = Schema.Union([
 ]);
 export type ShellStreamItem = typeof ShellStreamItem.Type;
 
-/** 客户端能发的只有 4 个命令;所有 id 由客户端生成,重发时不变。 */
+/** 客户端能发的命令;所有 id 由客户端生成,重发时不变。 */
 export const Command = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("thread.create"),
@@ -250,8 +254,10 @@ export const Command = Schema.Union([
     title: Schema.String,
     /** 为这个线程建独立的 git worktree(项目必须是 Git 仓库)。 */
     worktree: Schema.optionalKey(Schema.Boolean),
-    /** 用哪个 agent;不传就用服务端默认。线程创建后不能更换。 */
+    /** 用哪个 agent;不传就用服务端默认。 */
     agentId: Schema.optionalKey(Id),
+    /** 用哪个模型(见 listAgentModels);不传就用 agent 自己的默认。 */
+    modelId: Schema.optionalKey(Id),
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
@@ -276,6 +282,24 @@ export const Command = Schema.Union([
     ifIdleBefore: Schema.optionalKey(Iso),
   }),
   Schema.Struct({ type: Schema.Literal("thread.unsettle"), commandId: Id, threadId: Id }),
+  /** 换线程用的模型:有回合在跑也行,下一个回合开始前才切过去。只能换成具体的模型,回不到"默认"。 */
+  /**
+   * 换线程用的 agent:有回合在跑时被拒绝。新 agent 是全新的会话,不记得此前的对话;
+   * 模型 id 属于具体的 agent,所以换了之后回到新 agent 的默认,除非同时给 `modelId`。
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.setAgent"),
+    commandId: Id,
+    threadId: Id,
+    agentId: Id,
+    modelId: Schema.optionalKey(Id),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("thread.setModel"),
+    commandId: Id,
+    threadId: Id,
+    modelId: Id,
+  }),
   Schema.Struct({
     type: Schema.Literal("run.interrupt"),
     commandId: Id,

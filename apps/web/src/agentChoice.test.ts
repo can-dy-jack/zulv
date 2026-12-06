@@ -10,6 +10,7 @@ const agent = (id: string, available: boolean) => ({
   builtin: false,
   available,
   capabilities: { approvals: true },
+  models: [],
 });
 
 const list: AgentList = {

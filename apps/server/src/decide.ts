@@ -47,6 +47,10 @@ export function scratchFolderFor(project: Project, threadId: string, now: string
   return join(project.rootPath, `${now.slice(0, 10)}-${threadId.slice(0, 8)}`);
 }
 
+const MAX_MODEL_ID_LENGTH = 512;
+const validModelId = (modelId: string): boolean =>
+  modelId !== "" && modelId.length <= MAX_MODEL_ID_LENGTH;
+
 const reject = (error: string): Decision => ({ ok: false, error });
 
 /**
@@ -135,6 +139,8 @@ export function decide(
       if (command.worktree === true && !ctx.project.isGit)
         return reject("A worktree needs a Git project.");
       if (ctx.agentId === null) return reject("Unknown agent.");
+      const modelId = command.modelId?.trim();
+      if (modelId !== undefined && !validModelId(modelId)) return reject("Invalid model.");
       const worktree =
         command.worktree === true
           ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId)
@@ -153,6 +159,7 @@ export function decide(
         updatedAt: ctx.now,
         ...(worktree === null ? {} : { worktree }),
         ...(ctx.agentId === undefined ? {} : { agentId: ctx.agentId }),
+        ...(modelId === undefined ? {} : { modelId }),
       };
       return {
         ok: true,
@@ -266,6 +273,51 @@ export function decide(
     case "thread.unsettle": {
       if (state === null) return reject("Unknown thread.");
       return { ok: true, effects: [], events: unsettleEvents(state, ctx.now) };
+    }
+
+    case "thread.setAgent": {
+      if (state === null) return reject("Unknown thread.");
+      if (ctx.agentId === null) return reject("Unknown agent.");
+      // 没有 agent 的概念(测试)时用命令里的 id;否则以服务端确认过的为准
+      const agentId = ctx.agentId ?? command.agentId;
+      const modelId = command.modelId?.trim();
+      if (modelId !== undefined && !validModelId(modelId)) return reject("Invalid model.");
+      if (state.runs.some((run) => isActiveRunStatus(run.status)))
+        return reject("Stop the run first.");
+      if (state.thread.agentId === agentId && modelId === undefined)
+        return { ok: true, events: [], effects: [] };
+      const { modelId: _previous, ...thread } = state.thread;
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.agentChanged",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...thread, agentId, ...(modelId === undefined ? {} : { modelId }) },
+          },
+        ],
+      };
+    }
+
+    case "thread.setModel": {
+      if (state === null) return reject("Unknown thread.");
+      const modelId = command.modelId.trim();
+      if (!validModelId(modelId)) return reject("Invalid model.");
+      if (state.thread.modelId === modelId) return { ok: true, events: [], effects: [] };
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.modelChanged",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...state.thread, modelId },
+          },
+        ],
+      };
     }
 
     case "thread.delete": {

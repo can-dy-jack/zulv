@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import type {
   AdapterEvent,
+  ModelCatalog,
+  ModelInfo,
   ProviderAdapter,
   ProviderSession,
 } from "@zulv/provider-core/server/adapter";
@@ -29,6 +32,49 @@ const MAX_TITLE_CHARS = 120;
 const clip = (text: string) =>
   text.length > MAX_TITLE_CHARS ? `${text.slice(0, MAX_TITLE_CHARS)}…` : text;
 
+const MAX_MODELS = 512;
+const LIST_MODELS_TIMEOUT_MS = 20_000;
+
+/** pi 的模型要 provider 加 id 才唯一;对外统一成 `provider/id`(id 里可以再有斜杠,只按第一个斜杠拆)。 */
+export const piModelId = (provider: string, id: string): string => `${provider}/${id}`;
+
+export function splitPiModelId(model: string): { provider: string; modelId: string } | null {
+  const slash = model.indexOf("/");
+  return slash <= 0 || slash === model.length - 1
+    ? null
+    : { provider: model.slice(0, slash), modelId: model.slice(slash + 1) };
+}
+
+const piModelRef = (value: unknown): string | null => {
+  const model = rec(value);
+  const provider = str(model?.["provider"]);
+  const id = str(model?.["id"]);
+  return provider === undefined || id === undefined ? null : piModelId(provider, id);
+};
+
+/** `get_available_models` 的响应转成模型列表;`get_state` 里的 model 是当前模型。 */
+export function piModelCatalog(available: unknown, state: unknown): ModelCatalog {
+  const seen = new Set<string>();
+  const models: ModelInfo[] = [];
+  const list = rec(available)?.["models"];
+  for (const entry of Array.isArray(list) ? list : []) {
+    const id = piModelRef(entry);
+    if (id === null || seen.has(id)) continue;
+    seen.add(id);
+    const name = str(rec(entry)?.["name"])?.trim() || str(rec(entry)?.["id"]) || id;
+    const provider = str(rec(entry)?.["provider"]);
+    models.push({ id, name, ...(provider === undefined ? {} : { description: provider }) });
+    if (models.length === MAX_MODELS) break;
+  }
+  return { models, currentId: piModelRef(rec(state)?.["model"]) };
+}
+
+async function switchPiModel(connection: PiRpcConnection, model: string): Promise<void> {
+  const target = splitPiModelId(model);
+  if (target === null) throw new Error(`Unknown model: ${model}`);
+  await connection.request({ type: "set_model", ...target });
+}
+
 export const piToolKind = (toolName: string): string => TOOL_KINDS[toolName] ?? "other";
 
 /** 工具调用在时间线里的标题:bash 显示命令首行,读写类显示路径,其余只显示工具名。 */
@@ -51,17 +97,50 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
   return {
     id: "pi",
     capabilities: { approvals: false },
-    async openSession({ threadId, cwd, resume }) {
+    async openSession({ threadId, cwd, resume, model }) {
       // `pi --session-id` 存在就接回,不存在就用这个 id 新建:所以 id 一直用同一个
       const sessionId = resume ?? `zulv-${threadId}`;
       const connection = new PiRpcConnection(options.spawn(cwd, sessionId));
       try {
         const state = await connection.request({ type: "get_state" });
         const messages = (state as { messageCount?: unknown } | null)?.messageCount;
-        return new PiSession(connection, sessionId, typeof messages === "number" && messages > 0);
+        let current = piModelRef(rec(state)?.["model"]);
+        if (model !== undefined && current !== model) {
+          await switchPiModel(connection, model);
+          current = model;
+        }
+        return new PiSession(
+          connection,
+          sessionId,
+          typeof messages === "number" && messages > 0,
+          current,
+        );
       } catch (error) {
         connection.close();
         throw error;
+      }
+    },
+    async listModels({ cwd }) {
+      // 会话文件在第一条消息之后才会写,所以这个一次性的 id 不会留下东西
+      const connection = new PiRpcConnection(options.spawn(cwd, `zulv-models-${randomUUID()}`));
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        connection.close();
+      }, LIST_MODELS_TIMEOUT_MS);
+      try {
+        const [available, state] = await Promise.all([
+          connection.request({ type: "get_available_models" }),
+          connection.request({ type: "get_state" }),
+        ]);
+        return piModelCatalog(available, state);
+      } catch (error) {
+        throw timedOut
+          ? new Error(`Listing models timed out after ${LIST_MODELS_TIMEOUT_MS}ms.`)
+          : error;
+      } finally {
+        clearTimeout(timer);
+        connection.close();
       }
     },
   };
@@ -89,9 +168,16 @@ class PiSession implements ProviderSession {
 
   readonly nativeSessionId: string;
   readonly resumed: boolean;
+  private currentModel: string | null;
 
-  constructor(connection: PiRpcConnection, sessionId: string, resumed: boolean) {
+  constructor(
+    connection: PiRpcConnection,
+    sessionId: string,
+    resumed: boolean,
+    currentModel: string | null,
+  ) {
     this.connection = connection;
+    this.currentModel = currentModel;
     this.nativeSessionId = sessionId;
     this.resumed = resumed;
     this.exited = new Promise((resolve) => {
@@ -131,6 +217,12 @@ class PiSession implements ProviderSession {
     this.connection.request({ type: "abort" }).catch(() => {
       // 进程已退出:turn.terminal 会由 onExit 补发
     });
+  }
+
+  async setModel(model: string): Promise<void> {
+    if (model === this.currentModel) return;
+    await switchPiModel(this.connection, model);
+    this.currentModel = model;
   }
 
   respondToRequest(): void {

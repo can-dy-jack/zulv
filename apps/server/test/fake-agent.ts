@@ -10,6 +10,8 @@ import { createInterface } from "node:readline";
 //   crash  流式到一半 process.exit(1)
 //   long   连续输出几千块
 //   mcp-tools / mcp-threads / mcp-send  通过收到的 mcpServers 调用 ADE 的 MCP(列工具 / list_threads / send_message),把结果当作回复
+// 模型:session/new 的响应里带 category 为 model 的配置项(fake-fast 默认、fake-smart),回复前缀里带当前模型(非默认时);
+//   session/set_config_option 切换,收到不认识的值报错;--legacy-models 改用旧的 `models` 状态加 session/set_model;--no-models 什么都不声明。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错。
 // 接回旧会话(session/load)后,回复前缀变成 "echo[resumed]:"。
 
@@ -44,6 +46,39 @@ async function callMcp(method: string, params: unknown) {
   return `${response.status} ${await response.text()}`;
 }
 const noLoad = process.argv.includes("--no-load");
+const noModels = process.argv.includes("--no-models");
+const legacyModels = process.argv.includes("--legacy-models");
+const MODELS = [
+  { value: "fake-fast", name: "Fake Fast", description: "cheap" },
+  { value: "fake-smart", name: "Fake Smart" },
+];
+let model = MODELS[0]!.value;
+const modelSetup = () =>
+  noModels
+    ? {}
+    : legacyModels
+      ? {
+          models: {
+            currentModelId: model,
+            availableModels: MODELS.map(({ value, name, description }) => ({
+              modelId: value,
+              name,
+              ...(description === undefined ? {} : { description }),
+            })),
+          },
+        }
+      : {
+          configOptions: [
+            {
+              id: "model",
+              name: "Model",
+              category: "model",
+              type: "select",
+              currentValue: model,
+              options: MODELS,
+            },
+          ],
+        };
 const failLoad = process.argv.includes("--fail-load");
 
 const update = (sessionId: string, value: unknown) =>
@@ -86,7 +121,8 @@ async function prompt(id: number, sessionId: string, text: string) {
     return finish(id, "end_turn");
   }
 
-  const words = `echo${resumed ? "[resumed]" : ""}: ${text}`.split(" ");
+  const tag = model === MODELS[0]!.value ? "" : `[${model}]`;
+  const words = `echo${resumed ? "[resumed]" : ""}${tag}: ${text}`.split(" ");
   for (const [index, word] of words.entries()) {
     if (cancelled && !lower.includes("hang")) return finish(id, "cancelled");
     message(sessionId, `${word} `);
@@ -148,7 +184,11 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       id: request.id,
       result: {
         protocolVersion: 1,
-        agentCapabilities: { loadSession: !noLoad, mcpCapabilities: { http: mcpHttp } },
+        agentCapabilities: {
+          loadSession: !noLoad,
+          mcpCapabilities: { http: mcpHttp },
+          sessionCapabilities: { delete: {} },
+        },
       },
     });
   } else if (request.method === "session/load") {
@@ -165,7 +205,26 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   } else if (request.method === "session/new") {
     cwd = String(request.params?.cwd ?? cwd);
     mcpServers = request.params?.mcpServers ?? [];
-    send({ jsonrpc: "2.0", id: request.id, result: { sessionId: "s1" } });
+    send({ jsonrpc: "2.0", id: request.id, result: { sessionId: "s1", ...modelSetup() } });
+  } else if (
+    request.method === "session/set_config_option" ||
+    request.method === "session/set_model"
+  ) {
+    const value = String(request.params?.value ?? request.params?.modelId);
+    if (noModels) {
+      send({ jsonrpc: "2.0", id: request.id, error: { code: -32601, message: "no models" } });
+    } else if (!MODELS.some((candidate) => candidate.value === value)) {
+      send({
+        jsonrpc: "2.0",
+        id: request.id,
+        error: { code: -32602, message: `unknown model ${value}` },
+      });
+    } else {
+      model = value;
+      send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
+    }
+  } else if (request.method === "session/delete") {
+    send({ jsonrpc: "2.0", id: request.id, result: {} });
   } else if (request.method === "session/prompt") {
     void prompt(
       request.id as number,

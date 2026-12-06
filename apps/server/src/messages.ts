@@ -5,15 +5,15 @@ type Format = (params: MessageParams) => string;
 /** 英文兜底文案:界面按 key 翻译,这份给 MCP/agent 和不认识 key 的客户端用。 */
 const ENGLISH: Record<ServerMessageKey, Format> = {
   "run.restarted": () =>
-    "The server restarted; this run was interrupted and the agent's session context was reset.",
+    "The server restarted; this run was interrupted and the provider's session context was reset.",
   "run.threadMissing": () => "The conversation or message no longer exists.",
   "run.worktreeFailed": (p) => `Failed to create the worktree: ${p.detail ?? ""}`,
   "run.cwdFailed": (p) => `Failed to create the working directory: ${p.detail ?? ""}`,
-  "run.agentStartFailed": (p) => `Failed to start the agent: ${p.detail ?? ""}`,
-  "run.agentMissing": (p) => `The agent "${p.agent ?? ""}" no longer exists.`,
-  "session.resumed": () => "Resumed the previous agent session.",
+  "run.agentStartFailed": (p) => `Failed to start the provider: ${p.detail ?? ""}`,
+  "run.agentMissing": (p) => `The provider "${p.agent ?? ""}" no longer exists.`,
+  "session.resumed": () => "Resumed the previous provider session.",
   "session.fresh": () =>
-    "Started a new agent session; it does not remember the earlier conversation.",
+    "Started a new provider session; it does not remember the earlier conversation.",
   "project.missing": () => "The project no longer exists.",
   "project.iconInvalid": (p) =>
     `Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): ${p.path ?? ""}`,

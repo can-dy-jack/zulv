@@ -78,7 +78,8 @@ export function createSink(
         now,
         project,
         worktreeRoot,
-        ...(command.type === "thread.create" && agents !== undefined
+        ...((command.type === "thread.create" || command.type === "thread.setAgent") &&
+        agents !== undefined
           ? { agentId: resolveAgentId(agents, command.agentId) }
           : {}),
         ...(command.type === "thread.create" &&

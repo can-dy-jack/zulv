@@ -40,6 +40,8 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
     case "thread.created":
     case "thread.settled":
     case "thread.unsettled":
+    case "thread.modelChanged":
+    case "thread.agentChanged":
       return { ...projection, thread: event.payload };
     case "thread.deleted":
       // 线程没了:投影保持原样,由 store 标记 deleted
@@ -100,7 +102,9 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
       };
     }
     case "thread.settled":
-    case "thread.unsettled": {
+    case "thread.unsettled":
+    case "thread.modelChanged":
+    case "thread.agentChanged": {
       const existing = shell.threads.find((t) => t.thread.id === event.threadId);
       if (existing === undefined) return shell;
       return {

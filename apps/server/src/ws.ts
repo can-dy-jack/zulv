@@ -34,6 +34,7 @@ import {
 import { createProjectIcons, isUsableIconPath } from "./projectIcon.ts";
 import { getServerSettings, updateServerSettings } from "./settings.ts";
 import { CommandRejected } from "./sink.ts";
+import { getAgentModelState, saveSelectedModels } from "./agentModels.ts";
 import { createSubscriptions } from "./subscriptions.ts";
 import { worktreeInfo } from "./worktree.ts";
 import { listManagedWorktrees, removeManagedWorktree } from "./worktreeCleanup.ts";
@@ -80,6 +81,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   unsubscribe: null,
   listProjects: "read",
   listAgents: "read",
+  getAgentModels: "admin",
+  // 会 spawn agent 进程
+  fetchAgentModels: "admin",
+  setAgentModels: "admin",
   getProjectIcon: "read",
   getServerSettings: "admin",
   updateServerSettings: "admin",
@@ -470,6 +475,40 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"getDiagnostics">(frame.id, diagnostics());
         case "listAgents":
           return reply<"listAgents">(frame.id, core.agents.list());
+        case "getAgentModels":
+          return reply<"getAgentModels">(
+            frame.id,
+            getAgentModelState(core.db, frame.params.agentId),
+          );
+        case "fetchAgentModels": {
+          try {
+            return reply<"fetchAgentModels">(
+              frame.id,
+              await core.fetchAgentModels(frame.params.agentId),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot read the models.",
+            );
+          }
+        }
+        case "setAgentModels": {
+          if (core.agents.get(frame.params.agentId) === null)
+            throw new RpcError("not_found", "Unknown agent.");
+          try {
+            saveSelectedModels(core.db, frame.params.agentId, frame.params.selected);
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid model.",
+            );
+          }
+          return reply<"setAgentModels">(
+            frame.id,
+            getAgentModelState(core.db, frame.params.agentId),
+          );
+        }
         case "saveAgent": {
           try {
             return reply<"saveAgent">(frame.id, core.agents.save(frame.params));

@@ -91,7 +91,14 @@ export function createMcp(deps: McpDeps) {
     title: Schema.optionalKey(Schema.String),
     worktree: Schema.optionalKey(Schema.Boolean),
     agentId: Schema.optionalKey(Schema.String),
+    modelId: Schema.optionalKey(Schema.String),
   });
+  const SetAgentArgs = Schema.Struct({
+    threadId: Schema.String,
+    agentId: Schema.String,
+    modelId: Schema.optionalKey(Schema.String),
+  });
+  const SetModelArgs = Schema.Struct({ threadId: Schema.String, modelId: Schema.String });
   const SendArgs = Schema.Struct({ threadId: Schema.String, text: Schema.String });
 
   const tools: ReadonlyArray<Tool> = [
@@ -228,6 +235,11 @@ export function createMcp(deps: McpDeps) {
             description:
               "Agent to run the thread on (see list_agents). Omit to use the server's default; it cannot be changed later.",
           },
+          modelId: {
+            type: "string",
+            description:
+              "Model id as the agent reports it (list_agents shows the ones the user has enabled). Omit to use the agent's own default; it cannot be changed later.",
+          },
         },
         required: ["projectId"],
         additionalProperties: false,
@@ -245,9 +257,60 @@ export function createMcp(deps: McpDeps) {
             title: input.title?.trim() || "MCP thread",
             ...(input.worktree === true ? { worktree: true } : {}),
             ...(input.agentId === undefined ? {} : { agentId: input.agentId }),
+            ...(input.modelId === undefined ? {} : { modelId: input.modelId }),
           }),
         );
         return { threadId };
+      },
+    },
+    {
+      name: "set_thread_agent",
+      description:
+        "Switch the agent a thread runs on (see list_agents). Refused while a run is in progress. The new agent starts a fresh session and does not remember the earlier conversation; the model goes back to the new agent's default unless modelId is given.",
+      scope: "write",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string" },
+          agentId: { type: "string" },
+          modelId: { type: "string" },
+        },
+        required: ["threadId", "agentId"],
+        additionalProperties: false,
+      },
+      run: (args, principal) => {
+        const input = decode(SetAgentArgs, args);
+        requireThread(principal, input.threadId);
+        dispatchOrThrow(() =>
+          sink.dispatch({
+            type: "thread.setAgent",
+            commandId: randomUUID(),
+            threadId: input.threadId,
+            agentId: input.agentId,
+            ...(input.modelId === undefined ? {} : { modelId: input.modelId }),
+          }),
+        );
+        return { threadId: input.threadId, agentId: input.agentId };
+      },
+    },
+    {
+      name: "set_thread_model",
+      description:
+        "Switch the model a thread uses. Takes effect from the thread's next run (a run in progress is not affected). The model id is whatever the agent reports; the agent refuses unknown ones when the run starts.",
+      scope: "write",
+      inputSchema: {
+        type: "object",
+        properties: { threadId: { type: "string" }, modelId: { type: "string" } },
+        required: ["threadId", "modelId"],
+        additionalProperties: false,
+      },
+      run: (args, principal) => {
+        const { threadId, modelId } = decode(SetModelArgs, args);
+        requireThread(principal, threadId);
+        dispatchOrThrow(() =>
+          sink.dispatch({ type: "thread.setModel", commandId: randomUUID(), threadId, modelId }),
+        );
+        return { threadId, modelId: modelId.trim() };
       },
     },
     {

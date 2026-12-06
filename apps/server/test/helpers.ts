@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { createBus } from "../src/bus.ts";
 import type { AgentRegistry } from "../src/agents.ts";
 import type { Core } from "../src/core.ts";
-import { openDatabase } from "../src/db.ts";
+import { selectedModels } from "../src/agentModels.ts";
+import { openDatabase, type Db } from "../src/db.ts";
 import { loadProjection } from "../src/projection.ts";
 import { addProject } from "../src/projects.ts";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
@@ -61,13 +62,20 @@ export const count = (db: DatabaseSync, table: string): number =>
 /** 只有一个 agent 的注册表(id 就是适配器的 id),给 startCore 的 `agents` 用。 */
 export const singleAgent =
   (adapter: ProviderAdapter, id = adapter.id) =>
-  (): AgentRegistry => {
+  (db: Db): AgentRegistry => {
     const agent = { id, name: id, kind: "acp" as const, command: [], builtin: true };
     return {
       get: (agentId) => (agentId === id ? { agent, adapter } : null),
       defaultId: () => id,
       list: () => ({
-        agents: [{ ...agent, available: true, capabilities: adapter.capabilities }],
+        agents: [
+          {
+            ...agent,
+            available: true,
+            capabilities: adapter.capabilities,
+            models: selectedModels(db, id),
+          },
+        ],
         defaultAgentId: id,
       }),
       save: () => {

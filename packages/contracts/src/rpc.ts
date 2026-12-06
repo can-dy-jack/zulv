@@ -19,6 +19,14 @@ import {
 
 const Id = Schema.Number;
 
+export const AgentModel = Schema.Struct({
+  /** 原样回传给 agent;界面只当不透明字符串用。 */
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+});
+export type AgentModel = typeof AgentModel.Type;
+
 /** agent 的协议:acp(任意 ACP agent)或 pi(pi 的 RPC 模式)。 */
 export const AgentKind = Schema.Literals(["acp", "pi"]);
 export type AgentKind = typeof AgentKind.Type;
@@ -218,6 +226,27 @@ export const ClientFrame = Schema.Union([
     params: Schema.Struct({ agentId: Schema.String }),
   }),
   Schema.Struct({ id: Id, method: Schema.Literal("listAgents") }),
+  /** 某个 agent 的模型:上次读取到的完整清单,和用户挑出来在对话里可选的那部分。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAgentModels"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
+  /**
+   * 手动读取 agent 报告的模型清单(开一个临时会话,会 spawn 进程)并存下来;不会改用户已挑的那部分。
+   * 只在用户在设置里点"读取"时才调,对话里的选择只用已存下的那部分。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("fetchAgentModels"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
+  /** 存下用户挑出来在对话里可选的模型(整份替换,可以含清单里没有的、手填的 id)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setAgentModels"),
+    params: Schema.Struct({ agentId: Schema.String, selected: Schema.Array(AgentModel) }),
+  }),
   /** 新建(不传 agentId)或修改自定义 agent;命令按空白切分,不经过 shell。 */
   Schema.Struct({
     id: Id,
@@ -278,6 +307,8 @@ export const AgentInfo = Schema.Struct({
   /** 被动检查(只在 PATH 里找可执行文件):命令找得到才为 true。 */
   available: Schema.Boolean,
   capabilities: ProviderCapabilities,
+  /** 用户挑出来、在对话里可选的模型(设置里管理);空 = 只能用 agent 自己的默认。 */
+  models: Schema.Array(AgentModel),
 });
 export type AgentInfo = typeof AgentInfo.Type;
 
@@ -287,6 +318,21 @@ export const AgentList = Schema.Struct({
   defaultAgentId: Schema.String,
 });
 export type AgentList = typeof AgentList.Type;
+
+export const AgentModelState = Schema.Struct({
+  /** 上次手动读取到的完整清单;没读过就是 null。 */
+  fetched: Schema.NullOr(
+    Schema.Struct({
+      models: Schema.Array(AgentModel),
+      /** agent 自己的默认(当前)模型;不知道就是 null。 */
+      currentId: Schema.NullOr(Schema.String),
+      fetchedAt: Schema.String,
+    }),
+  ),
+  /** 用户挑出来、在对话里可选的模型。 */
+  selected: Schema.Array(AgentModel),
+});
+export type AgentModelState = typeof AgentModelState.Type;
 
 export const ServerInfo = Schema.Struct({
   mode: ServerMode,
@@ -410,6 +456,9 @@ export interface RpcResults {
   readonly getDiagnostics: Diagnostics;
   readonly probeAgent: ProbeResult;
   readonly listAgents: AgentList;
+  readonly getAgentModels: AgentModelState;
+  readonly fetchAgentModels: AgentModelState;
+  readonly setAgentModels: AgentModelState;
   readonly saveAgent: AgentInfo;
   readonly removeAgent: Record<string, never>;
 }

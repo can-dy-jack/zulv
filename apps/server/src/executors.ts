@@ -82,6 +82,20 @@ export function createExecutors({
         );
         return;
       }
+      // 线程中途换过模型:活着的会话要先切过去,这个回合才用新模型(刚开的会话已经在用它,这里什么都不做)
+      if (thread.modelId !== undefined) {
+        try {
+          await ensured.session.setModel(thread.modelId);
+        } catch (error) {
+          ingestor.finishRun(
+            thread.id,
+            runId,
+            "failed",
+            ref("run.agentStartFailed", { detail: message(error) }),
+          );
+          return;
+        }
+      }
       if (getRun(db, runId)?.status !== "starting") return;
 
       try {

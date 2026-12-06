@@ -1,5 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AgentModelState } from "@zulv/contracts";
+import { getAgentModelState, saveFetchedModels } from "./agentModels.ts";
 import { startAutoSettle } from "./autoSettle.ts";
 import { createBus } from "./bus.ts";
 import { createCheckpointService } from "./checkpoint.ts";
@@ -126,6 +128,29 @@ export function startCore(options: CoreOptions) {
     }
   }
 
+  const modelFetches = new Map<string, Promise<AgentModelState>>();
+
+  /**
+   * 手动读取 agent 的模型清单并存下来(开临时会话,会 spawn 进程)。同一个 agent 同一时刻只读一次;
+   * 读不出来就抛错,已存的清单和用户挑的那部分都不动。
+   */
+  function fetchAgentModels(agentId: string): Promise<AgentModelState> {
+    const resolved = agents.get(agentId);
+    if (resolved === null) return Promise.reject(new Error("Unknown agent."));
+    let fetching = modelFetches.get(agentId);
+    if (fetching === undefined) {
+      fetching = resolved.adapter
+        .listModels({ cwd: tmpdir() })
+        .then((catalog) => {
+          saveFetchedModels(db, agentId, catalog);
+          return getAgentModelState(db, agentId);
+        })
+        .finally(() => modelFetches.delete(agentId));
+      modelFetches.set(agentId, fetching);
+    }
+    return fetching;
+  }
+
   let closed = false;
   return {
     db,
@@ -135,6 +160,7 @@ export function startCore(options: CoreOptions) {
     worktreeRoot,
     agents,
     probeAgent,
+    fetchAgentModels,
     mcp,
     terminals,
     ingestor,

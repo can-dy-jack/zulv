@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { piToolKind, piToolTitle } from "./piAdapter.ts";
+import { piModelCatalog, piToolKind, piToolTitle, splitPiModelId } from "./piAdapter.ts";
 
 describe("piToolTitle", () => {
   it("shows the first line of a bash command", () => {
@@ -27,5 +27,37 @@ describe("piToolKind", () => {
       piToolKind("bash"),
     ]).toEqual(["read", "edit", "edit", "execute"]);
     expect(piToolKind("anything")).toBe("other");
+  });
+});
+
+describe("pi models", () => {
+  it("splits provider/id on the first slash only", () => {
+    expect(splitPiModelId("openrouter/~anthropic/claude-latest")).toEqual({
+      provider: "openrouter",
+      modelId: "~anthropic/claude-latest",
+    });
+    expect(splitPiModelId("nope")).toBeNull();
+    expect(splitPiModelId("/x")).toBeNull();
+  });
+
+  it("builds the catalog from get_available_models and get_state", () => {
+    const catalog = piModelCatalog(
+      {
+        models: [
+          { id: "a", name: "A", provider: "p" },
+          { id: "a", name: "dup", provider: "p" },
+          { id: "b", provider: "q" },
+          { name: "no id" },
+        ],
+      },
+      { model: { id: "b", provider: "q" } },
+    );
+    expect(catalog).toEqual({
+      models: [
+        { id: "p/a", name: "A", description: "p" },
+        { id: "q/b", name: "b", description: "q" },
+      ],
+      currentId: "q/b",
+    });
   });
 });

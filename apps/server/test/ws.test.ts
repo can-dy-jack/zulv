@@ -190,6 +190,43 @@ describe("ws diagnostics (dev only)", () => {
   });
 });
 
+describe("ws agent models", () => {
+  it("reads the list on demand, stores the user's picks, and offers only those", async () => {
+    await setup();
+    const client = await connect();
+    expect(await client.request("getAgentModels", { agentId: "acp" })).toEqual({
+      fetched: null,
+      selected: [],
+    });
+    const fetched = await client.request("fetchAgentModels", { agentId: "acp" });
+    expect(fetched.fetched?.models.map((model: { id: string }) => model.id)).toEqual([
+      "fake-fast",
+      "fake-smart",
+    ]);
+    expect(fetched.selected).toEqual([]);
+
+    const picked = await client.request("setAgentModels", {
+      agentId: "acp",
+      selected: [{ id: "fake-smart", name: "Fake Smart" }],
+    });
+    expect(picked.selected).toEqual([{ id: "fake-smart", name: "Fake Smart" }]);
+    const list = await client.request("listAgents");
+    expect(list.agents.find((agent: { id: string }) => agent.id === "acp")?.models).toEqual(
+      picked.selected,
+    );
+
+    await expect(
+      client.request("setAgentModels", { agentId: "acp", selected: [{ id: " ", name: "x" }] }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    await expect(
+      client.request("setAgentModels", { agentId: "nope", selected: [] }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await expect(client.request("fetchAgentModels", { agentId: "nope" })).rejects.toMatchObject({
+      code: "rejected",
+    });
+  });
+});
+
 describe("ws worktree status and thread deletion", () => {
   it("reports the worktree status, or null for a thread without one", async () => {
     await setup();

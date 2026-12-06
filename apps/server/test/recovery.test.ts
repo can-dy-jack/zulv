@@ -35,6 +35,7 @@ function start(dbPath: string, options: Partial<Parameters<typeof startCore>[0]>
 const stuckAdapter = (): ProviderAdapter => ({
   id: "stuck",
   capabilities: { approvals: true },
+  listModels: async () => ({ models: [], currentId: null }),
   async openSession(): Promise<ProviderSession> {
     let listener: (event: AdapterEvent) => void = () => {};
     return {
@@ -71,6 +72,7 @@ const stuckAdapter = (): ProviderAdapter => ({
       },
       interruptTurn() {},
       respondToRequest() {},
+      async setModel() {},
       async close() {},
     };
   },

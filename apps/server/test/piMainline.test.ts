@@ -201,6 +201,6 @@ describe("pi provider (fake pi --mode rpc)", () => {
     const projection = await waitForProjection(core, threadId, ended);
 
     expect(runStatus(projection, command.runId)).toBe("failed");
-    expect(projection.runs[0]!.error).toContain("Failed to start the agent");
+    expect(projection.runs[0]!.error).toContain("Failed to start the provider");
   });
 });

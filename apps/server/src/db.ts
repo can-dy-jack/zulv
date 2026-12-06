@@ -68,6 +68,14 @@ CREATE TABLE IF NOT EXISTS agents (
   created_at TEXT NOT NULL
 );
 
+-- 每个 agent 的模型:fetched 是上次手动读取到的完整清单,selected 是用户挑出来在对话里可选的那部分。
+CREATE TABLE IF NOT EXISTS agent_models (
+  agent_id TEXT PRIMARY KEY,
+  fetched_json TEXT,
+  fetched_at TEXT,
+  selected_json TEXT NOT NULL DEFAULT '[]'
+);
+
 CREATE TABLE IF NOT EXISTS provider_sessions (
   thread_id TEXT NOT NULL,
   provider TEXT NOT NULL,

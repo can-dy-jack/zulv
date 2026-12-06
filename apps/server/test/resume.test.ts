@@ -61,7 +61,7 @@ describe("session resume (ACP)", () => {
     const projection = await say(second, threadId, "again");
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: again ");
-    expect(notices(projection)).toEqual(["Resumed the previous agent session."]);
+    expect(notices(projection)).toEqual(["Resumed the previous provider session."]);
     expect(projection.turnItems.find((item) => item.type === "notice")?.message).toEqual({
       key: "session.resumed",
     });
@@ -95,7 +95,7 @@ describe("session resume (ACP)", () => {
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
     expect(notices(projection)).toEqual([
-      "Started a new agent session; it does not remember the earlier conversation.",
+      "Started a new provider session; it does not remember the earlier conversation.",
     ]);
   });
 
@@ -111,7 +111,7 @@ describe("session resume (ACP)", () => {
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
     expect(notices(projection)).toEqual([
-      "Started a new agent session; it does not remember the earlier conversation.",
+      "Started a new provider session; it does not remember the earlier conversation.",
     ]);
     expect(getProviderSession(core.db, threadId, "acp")).toBe("s1");
   });
@@ -131,7 +131,7 @@ describe("session resume (ACP)", () => {
       threadId,
       (p) => runStatus(p, command.runId) === "failed",
     );
-    expect(projection.runs.at(-1)!.error).toBe('The agent "acp" no longer exists.');
+    expect(projection.runs.at(-1)!.error).toBe('The provider "acp" no longer exists.');
     expect(getProviderSession(core.db, threadId, "acp")).toBe("s1");
   });
 
@@ -150,7 +150,7 @@ describe("session resume (ACP)", () => {
     // 默认 agent 换了名字,旧线程的会话 id 仍在适配器 id("acp")命名空间下
     const core = start(dbPath, fakeAgentAdapter(), "renamed");
     const projection = await say(core, threadId, "again");
-    expect(notices(projection)).toEqual(["Resumed the previous agent session."]);
+    expect(notices(projection)).toEqual(["Resumed the previous provider session."]);
     expect(getProviderSession(core.db, threadId, "renamed")).toBe("s1");
   });
 });
@@ -173,7 +173,7 @@ describe("session resume (pi)", () => {
     );
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo[resumed]: again ");
-    expect(notices(projection)).toEqual(["Resumed the previous agent session."]);
+    expect(notices(projection)).toEqual(["Resumed the previous provider session."]);
   });
 
   it("starts a new session when pi has no history for the id", async () => {
@@ -188,7 +188,7 @@ describe("session resume (pi)", () => {
 
     expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
     expect(notices(projection)).toEqual([
-      "Started a new agent session; it does not remember the earlier conversation.",
+      "Started a new provider session; it does not remember the earlier conversation.",
     ]);
   });
 });

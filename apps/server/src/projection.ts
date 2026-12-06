@@ -162,6 +162,8 @@ export function applyEvent(db: Db, event: DomainEvent): void {
     case "thread.created":
     case "thread.settled":
     case "thread.unsettled":
+    case "thread.modelChanged":
+    case "thread.agentChanged":
       db.prepare(
         `INSERT INTO projection_threads (thread_id, project_id, title, updated_at, payload_json)
          VALUES (?, ?, ?, ?, ?)

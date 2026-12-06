@@ -11,6 +11,7 @@ import { StringDecoder } from "node:string_decoder";
 //   hang     回合不结束,也不响应 abort
 //   crash    流式到一半 process.exit(1)
 //   long     连续输出几千块
+// 模型:get_available_models 返回 fake/fast(默认)和 fake/smart,set_model 切换(不认识的报错);回复前缀带非默认的模型。
 // 会话:`--session-dir DIR --session-id ID` 对应 DIR/ID.count 文件,里面是已有的消息数(模拟 pi 的会话文件);
 // 数量大于 0 就是接回了旧会话,回复前缀变成 "echo[resumed]:"。
 
@@ -28,6 +29,12 @@ const sessionId = argValue("--session-id") ?? "none";
 const sessionFile = join(argValue("--session-dir") ?? process.cwd(), `${sessionId}.count`);
 let messageCount = existsSync(sessionFile) ? Number(readFileSync(sessionFile, "utf8")) : 0;
 const resumedSession = messageCount > 0;
+
+const MODELS = [
+  { id: "fast", name: "Fake Fast", provider: "fake" },
+  { id: "smart", name: "Fake Smart", provider: "fake" },
+];
+let model = MODELS[0]!;
 
 let busy = false;
 let aborted = false;
@@ -92,7 +99,8 @@ async function runPrompt(message: string) {
     index += 1;
   } else {
     update({ type: "text_start", contentIndex: index });
-    for (const [n, word] of `echo${resumedSession ? "[resumed]" : ""}: ${message}`
+    const tag = model === MODELS[0] ? "" : `[${model.provider}/${model.id}]`;
+    for (const [n, word] of `echo${resumedSession ? "[resumed]" : ""}${tag}: ${message}`
       .split(" ")
       .entries()) {
       if (aborted && !hangs) break;
@@ -165,8 +173,25 @@ function handle(command: Rec) {
   switch (command["type"]) {
     case "get_state":
       return respond(id, "get_state", {
-        data: { model: { id: "fake", provider: "fake" }, sessionId, messageCount },
+        data: { model, sessionId, messageCount },
       });
+    case "get_available_models":
+      return respond(id, "get_available_models", { data: { models: MODELS } });
+    case "set_model": {
+      const next = MODELS.find(
+        (m) => m.provider === command["provider"] && m.id === command["modelId"],
+      );
+      if (next === undefined)
+        return send({
+          id,
+          type: "response",
+          command: "set_model",
+          success: false,
+          error: `Model not found: ${command["provider"]}/${command["modelId"]}`,
+        });
+      model = next;
+      return respond(id, "set_model", { data: next });
+    }
     case "prompt":
       if (busy)
         return send({

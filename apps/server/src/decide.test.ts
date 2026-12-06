@@ -51,6 +51,102 @@ describe("decide", () => {
     });
   });
 
+  it("records the model on the thread, and rejects a blank one", () => {
+    const create = {
+      type: "thread.create",
+      commandId: "c",
+      threadId: "t",
+      projectId: "p",
+      title: "x",
+    } as const;
+    const ok = decide(
+      null,
+      { ...create, modelId: " opencode/big-pickle " },
+      { now, project, worktreeRoot },
+    );
+    expect(ok.ok && ok.events[0]).toMatchObject({ payload: { modelId: "opencode/big-pickle" } });
+    expect(decide(null, { ...create, modelId: "  " }, { now, project, worktreeRoot })).toEqual({
+      ok: false,
+      error: "Invalid model.",
+    });
+  });
+
+  it("changes the model of an existing thread, and is a no-op for the same one", () => {
+    const state = {
+      thread: { id: "t", projectId: "p", title: "x", cwd: "/work", createdAt: now, updatedAt: now },
+      runs: [],
+      turnItems: [],
+      runtimeRequests: [],
+      checkpoints: [],
+    };
+    const set = (modelId: string) =>
+      ({ type: "thread.setModel", commandId: "c", threadId: "t", modelId }) as const;
+    const changed = decide(state, set(" m2 "), { now, project, worktreeRoot });
+    expect(changed.ok && changed.events).toMatchObject([
+      { type: "thread.modelChanged", payload: { id: "t", modelId: "m2" } },
+    ]);
+    const next = { ...state, thread: { ...state.thread, modelId: "m2" } };
+    expect(decide(next, set("m2"), { now, project, worktreeRoot })).toMatchObject({
+      ok: true,
+      events: [],
+    });
+    expect(decide(state, set(" "), { now, project, worktreeRoot })).toMatchObject({ ok: false });
+    expect(decide(null, set("m2"), { now, project, worktreeRoot })).toMatchObject({ ok: false });
+  });
+
+  it("changes the agent of a thread, drops its model, and refuses while a run is active", () => {
+    const thread = {
+      id: "t",
+      projectId: "p",
+      title: "x",
+      cwd: "/work",
+      createdAt: now,
+      updatedAt: now,
+      agentId: "pi",
+      modelId: "m",
+    };
+    const state = { thread, runs: [], turnItems: [], runtimeRequests: [], checkpoints: [] };
+    const set = (agentId: string, modelId?: string) =>
+      ({
+        type: "thread.setAgent",
+        commandId: "c",
+        threadId: "t",
+        agentId,
+        ...(modelId === undefined ? {} : { modelId }),
+      }) as const;
+    const ctx = (agentId: string | null) => ({ now, project, worktreeRoot, agentId });
+
+    const changed = decide(state, set("opencode"), ctx("opencode"));
+    expect(changed.ok && changed.events).toMatchObject([
+      { type: "thread.agentChanged", payload: { id: "t", agentId: "opencode" } },
+    ]);
+    expect(changed.ok && "modelId" in (changed.events[0] as any).payload).toBe(false);
+    const withModel = decide(state, set("opencode", "x"), ctx("opencode"));
+    expect(withModel.ok && withModel.events[0]).toMatchObject({ payload: { modelId: "x" } });
+    expect(decide(state, set("pi"), ctx("pi"))).toMatchObject({ ok: true, events: [] });
+    expect(decide(state, set("nope"), ctx(null))).toEqual({ ok: false, error: "Unknown agent." });
+    const busy = {
+      ...state,
+      runs: [
+        {
+          id: "r",
+          threadId: "t",
+          ordinal: 1,
+          status: "running" as const,
+          userItemId: "i",
+          stopRequested: false,
+          startedAt: now,
+          completedAt: null,
+          error: null,
+        },
+      ],
+    };
+    expect(decide(busy, set("opencode"), ctx("opencode"))).toEqual({
+      ok: false,
+      error: "Stop the run first.",
+    });
+  });
+
   it("creates a thread inside the project root", () => {
     const decision = decide(
       null,

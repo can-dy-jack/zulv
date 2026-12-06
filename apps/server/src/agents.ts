@@ -6,6 +6,7 @@ import type { AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
+import { deleteAgentModels, selectedModels } from "./agentModels.ts";
 import { nowIso, type Db } from "./db.ts";
 
 /** 内置 agent 的固定 id;其中 demo 不依赖任何外部命令。 */
@@ -161,6 +162,7 @@ export function createAgentRegistry({
     builtin: agent.builtin,
     available: availableOf(agent),
     capabilities: adapterFor(agent).capabilities,
+    models: selectedModels(db, agent.id),
   });
 
   function defaultId(): string {
@@ -208,6 +210,7 @@ export function createAgentRegistry({
       if (db.prepare("DELETE FROM agents WHERE agent_id = ?").run(agentId).changes === 0)
         throw new Error("Unknown agent.");
       adapters.delete(agentId);
+      deleteAgentModels(db, agentId);
     },
   };
 }

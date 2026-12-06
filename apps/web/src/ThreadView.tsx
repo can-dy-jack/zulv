@@ -12,6 +12,7 @@ import { DiffPanel } from "./DiffPanel.tsx";
 import emptyStyles from "./EmptyState.module.css";
 import { useTranslation } from "./i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { NewThreadHero } from "./NewThreadHero.tsx";
 import { connection, shell } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
@@ -260,7 +261,29 @@ export function ThreadView({
               commandError={state.commandError}
               disabled={!canWrite || agentMissing}
               disabledReason={agentMissing ? t("agent.removed") : t("thread.readOnly")}
-              leading={agents === null ? undefined : <AgentBadge name={agent?.name ?? null} />}
+              leading={
+                agents === null ? undefined : (
+                  <>
+                    <AgentBadge name={agent?.name ?? null} />
+                    <ModelPicker
+                      models={agent?.models ?? []}
+                      canManage={scopes.has("admin")}
+                      value={projection.thread.modelId ?? null}
+                      allowDefault={false}
+                      disabled={!canWrite || agentMissing}
+                      onChange={(modelId) =>
+                        modelId !== null &&
+                        void thread.send({
+                          type: "thread.setModel",
+                          commandId: newId(),
+                          threadId,
+                          modelId,
+                        })
+                      }
+                    />
+                  </>
+                )
+              }
               onSend={(text) =>
                 void thread.send({
                   type: "message.dispatch",
