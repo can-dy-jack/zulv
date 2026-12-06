@@ -195,7 +195,7 @@ describe("choosing a model per thread", () => {
     expect((await reply(core, create(core, project.id, bare, "fake-smart"))).status).toBe("failed");
   });
 
-  const EMPTY = { fetched: null, hidden: [], custom: [], favorites: [] };
+  const EMPTY = { fetched: null, hidden: [], custom: [], favorites: [], order: [] };
 
   it("offers the fetched models minus the hidden ones plus the custom ones, like Dispatch", async () => {
     const core = start();
@@ -227,12 +227,20 @@ describe("choosing a model per thread", () => {
     setModelFavorite(core.db, "demo", "my-custom", false);
     expect(getAgentModelState(core.db, "demo").favorites).toEqual(["fake-fast"]);
 
-    // 再读一次:清单更新,隐藏、手动添加、收藏都不变
+    // 手动排序:排过的在前,没排过的跟在后面;不在选择器里的 id 不影响
+    updateAgentModels(core.db, "demo", { order: ["my-custom", "gone", "fake-smart"] });
+    expect(demo().models.map((model) => model.id)).toEqual(["my-custom", "fake-smart"]);
+    updateAgentModels(core.db, "demo", { order: [] });
+    expect(demo().models.map((model) => model.id)).toEqual(["fake-smart", "my-custom"]);
+    updateAgentModels(core.db, "demo", { order: ["my-custom", "fake-smart"] });
+
+    // 再读一次:清单更新,隐藏、手动添加、收藏、顺序都不变
     const again = await core.fetchAgentModels("demo");
     expect(again).toMatchObject({
       hidden: ["fake-fast"],
       custom: [{ id: "my-custom" }],
       favorites: ["fake-fast"],
+      order: ["my-custom", "fake-smart"],
     });
     expect(() => updateAgentModels(core.db, "demo", { custom: [{ id: " ", name: "x" }] })).toThrow(
       /Invalid model/,
@@ -553,5 +561,19 @@ describe("migrating the old model picks", () => {
     const again = openDatabase(path);
     expect(getAgentModelState(again, "a").hidden).toEqual(["x"]);
     again.close();
+  });
+
+  it("adds the order column to a database from before manual ordering", () => {
+    const path = join(tempDir(), "mid.sqlite");
+    const mid = new DatabaseSync(path);
+    mid.exec(`CREATE TABLE agent_models (
+      agent_id TEXT PRIMARY KEY, fetched_json TEXT, fetched_at TEXT,
+      hidden_json TEXT NOT NULL DEFAULT '[]', custom_json TEXT NOT NULL DEFAULT '[]',
+      favorites_json TEXT NOT NULL DEFAULT '[]')`);
+    mid.prepare("INSERT INTO agent_models (agent_id, hidden_json) VALUES ('a', '[\"x\"]')").run();
+    mid.close();
+    const db = openDatabase(path);
+    expect(getAgentModelState(db, "a")).toMatchObject({ hidden: ["x"], order: [] });
+    db.close();
   });
 });

@@ -5,7 +5,7 @@ import type {
   AgentModelState,
   ProbeResult,
 } from "@zulv/contracts";
-import { Plus, RefreshCw, Star, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, RefreshCw, Star, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   fetchAgentModels,
@@ -121,6 +121,9 @@ interface ModelRowProps {
   readonly custom: boolean;
   readonly hidden: boolean;
   readonly favorite: boolean;
+  /** 能不能往上/往下挪;null = 现在不能手动排(筛选中,或隐藏的)。 */
+  readonly move: { readonly up: boolean; readonly down: boolean } | null;
+  readonly onMove: (direction: -1 | 1) => void;
   readonly onToggleFavorite: () => void;
   readonly onSetHidden: (hidden: boolean) => void;
   readonly onRemove: () => void;
@@ -132,6 +135,8 @@ function ModelRow({
   custom,
   hidden,
   favorite,
+  move,
+  onMove,
   onToggleFavorite,
   onSetHidden,
   onRemove,
@@ -164,6 +169,34 @@ function ModelRow({
         {model.name !== model.id && <code className={styles.modelId}>{model.id}</code>}
         {custom && <span className={styles.modelTag}>{t("agents.models.custom")}</span>}
       </span>
+      {move !== null && (
+        <>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            disabled={!move.up}
+            aria-label={t("agents.models.moveUpNamed", { name: model.name })}
+            title={t("agents.models.moveUp")}
+            data-move="up"
+            onClick={() => onMove(-1)}
+          >
+            <ArrowUp size={12} strokeWidth={1.75} aria-hidden />
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            disabled={!move.down}
+            aria-label={t("agents.models.moveDownNamed", { name: model.name })}
+            title={t("agents.models.moveDown")}
+            data-move="down"
+            onClick={() => onMove(1)}
+          >
+            <ArrowDown size={12} strokeWidth={1.75} aria-hidden />
+          </Button>
+        </>
+      )}
       {custom && (
         <Button
           variant="ghost"
@@ -231,7 +264,16 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
   const customIds = new Set(customModels.map((model) => model.id));
   const hidden = new Set(state?.hidden ?? []);
   const favorites = new Set(state?.favorites ?? []);
-  const all = [...reported, ...customModels];
+  // 手动排过的在前,没排过的跟在后面,保持清单里的先后
+  const rank = new Map((state?.order ?? []).map((id, index) => [id, index]));
+  const all = [...reported, ...customModels]
+    .map((model, index) => ({ model, index }))
+    .sort(
+      (a, b) =>
+        (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) ||
+        a.index - b.index,
+    )
+    .map(({ model }) => model);
   const groupOf = (model: AgentModel): ModelGroup =>
     favorites.has(model.id)
       ? "favorite"
@@ -253,6 +295,19 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
   const hiddenCount = reported.filter((model) => hidden.has(model.id)).length;
   const allHidden = reported.length > 0 && hiddenCount === reported.length;
 
+  // 只在同一组里挪(收藏 / 全部);和相邻的一项互换位置,写成完整的顺序
+  const move = (modelId: string, direction: -1 | 1) => {
+    const group = groupOf(all.find((model) => model.id === modelId)!);
+    const peers = all.filter((model) => groupOf(model) === group);
+    const at = peers.findIndex((model) => model.id === modelId);
+    const other = peers[at + direction];
+    if (other === undefined) return;
+    const ids = all.map((model) => model.id);
+    const a = ids.indexOf(modelId);
+    const b = ids.indexOf(other.id);
+    [ids[a], ids[b]] = [ids[b]!, ids[a]!];
+    run(updateAgentModels(agent.id, { order: ids }));
+  };
   const setHidden = (modelId: string, hide: boolean) =>
     run(
       updateAgentModels(agent.id, {
@@ -362,31 +417,41 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
               {needle !== "" ? t("agents.models.noMatch") : t("agents.models.empty")}
             </div>
           ) : (
-            display.map(({ model, group }, index) => (
-              <div key={model.id}>
-                {(index === 0 || display[index - 1]!.group !== group) &&
-                  (favoriteCount > 0 || group === "hidden") && (
-                    <div className={styles.groupLabel}>{groupLabel[group]}</div>
-                  )}
-                <ModelRow
-                  model={model}
-                  custom={customIds.has(model.id)}
-                  hidden={!customIds.has(model.id) && hidden.has(model.id)}
-                  favorite={favorites.has(model.id)}
-                  onToggleFavorite={() =>
-                    run(setModelFavorite(agent.id, model.id, !favorites.has(model.id)))
-                  }
-                  onSetHidden={(hide) => setHidden(model.id, hide)}
-                  onRemove={() =>
-                    run(
-                      updateAgentModels(agent.id, {
-                        custom: customModels.filter((entry) => entry.id !== model.id),
-                      }),
-                    )
-                  }
-                />
-              </div>
-            ))
+            display.map(({ model, group }, index) => {
+              const peers = display.filter((entry) => entry.group === group);
+              const at = peers.findIndex((entry) => entry.model.id === model.id);
+              return (
+                <div key={model.id}>
+                  {(index === 0 || display[index - 1]!.group !== group) &&
+                    (favoriteCount > 0 || group === "hidden") && (
+                      <div className={styles.groupLabel}>{groupLabel[group]}</div>
+                    )}
+                  <ModelRow
+                    model={model}
+                    custom={customIds.has(model.id)}
+                    hidden={!customIds.has(model.id) && hidden.has(model.id)}
+                    favorite={favorites.has(model.id)}
+                    move={
+                      needle !== "" || group === "hidden"
+                        ? null
+                        : { up: at > 0, down: at < peers.length - 1 }
+                    }
+                    onMove={(direction) => move(model.id, direction)}
+                    onToggleFavorite={() =>
+                      run(setModelFavorite(agent.id, model.id, !favorites.has(model.id)))
+                    }
+                    onSetHidden={(hide) => setHidden(model.id, hide)}
+                    onRemove={() =>
+                      run(
+                        updateAgentModels(agent.id, {
+                          custom: customModels.filter((entry) => entry.id !== model.id),
+                        }),
+                      )
+                    }
+                  />
+                </div>
+              );
+            })
           )}
         </div>
         {adding && (

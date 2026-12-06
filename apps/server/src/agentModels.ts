@@ -13,6 +13,7 @@ interface Row {
   hidden_json: string;
   custom_json: string;
   favorites_json: string;
+  order_json: string;
 }
 
 /** 去掉空 id、重复 id,裁掉过长的字段;`strict` 时遇到不合规的直接抛(用户提交的),否则悄悄丢掉。 */
@@ -49,13 +50,14 @@ const normalizeIds = (ids: ReadonlyArray<string>): string[] => {
 const row = (db: Db, agentId: string): Row | undefined =>
   db
     .prepare(
-      "SELECT fetched_json, fetched_at, hidden_json, custom_json, favorites_json FROM agent_models WHERE agent_id = ?",
+      "SELECT fetched_json, fetched_at, hidden_json, custom_json, favorites_json, order_json FROM agent_models WHERE agent_id = ?",
     )
     .get(agentId) as Row | undefined;
 
 export function getAgentModelState(db: Db, agentId: string): AgentModelState {
   const found = row(db, agentId);
-  if (found === undefined) return { fetched: null, hidden: [], custom: [], favorites: [] };
+  if (found === undefined)
+    return { fetched: null, hidden: [], custom: [], favorites: [], order: [] };
   const fetched =
     found.fetched_json === null || found.fetched_at === null
       ? null
@@ -71,12 +73,13 @@ export function getAgentModelState(db: Db, agentId: string): AgentModelState {
     hidden: JSON.parse(found.hidden_json) as string[],
     custom: JSON.parse(found.custom_json) as AgentModel[],
     favorites: JSON.parse(found.favorites_json) as string[],
+    order: JSON.parse(found.order_json) as string[],
   };
 }
 
 /**
  * 对话里可选的模型(和 Dispatch 一样):读取到的清单去掉隐藏的,再加上手动添加的;
- * 收藏只保留其中还在的。
+ * 收藏只保留其中还在的。手动排过的顺序优先,没排过的跟在后面(保持原来的先后)。
  */
 export function pickerModels(state: AgentModelState): {
   models: AgentModel[];
@@ -85,7 +88,15 @@ export function pickerModels(state: AgentModelState): {
   const hidden = new Set(state.hidden);
   const reported = (state.fetched?.models ?? []).filter((model) => !hidden.has(model.id));
   const reportedIds = new Set(reported.map((model) => model.id));
-  const models = [...reported, ...state.custom.filter((model) => !reportedIds.has(model.id))];
+  const rank = new Map(state.order.map((id, index) => [id, index]));
+  const models = [...reported, ...state.custom.filter((model) => !reportedIds.has(model.id))]
+    .map((model, index) => ({ model, index }))
+    .sort(
+      (a, b) =>
+        (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) ||
+        a.index - b.index,
+    )
+    .map(({ model }) => model);
   const ids = new Set(models.map((model) => model.id));
   return { models, favorites: state.favorites.filter((id) => ids.has(id)) };
 }
@@ -105,15 +116,25 @@ export function saveFetchedModels(db: Db, agentId: string, catalog: ModelCatalog
   );
 }
 
-/** 整份替换隐藏的 id 和/或手动添加的模型;不传的不动。 */
+/** 整份替换隐藏的 id、手动添加的模型和/或手动排的顺序;不传的不动。 */
 export function updateAgentModels(
   db: Db,
   agentId: string,
-  patch: { hidden?: ReadonlyArray<string>; custom?: ReadonlyArray<AgentModel> },
+  patch: {
+    hidden?: ReadonlyArray<string>;
+    custom?: ReadonlyArray<AgentModel>;
+    order?: ReadonlyArray<string>;
+  },
 ): void {
   const hidden = patch.hidden === undefined ? undefined : normalizeIds(patch.hidden);
   const custom = patch.custom === undefined ? undefined : normalizeModels(patch.custom, true);
+  const order = patch.order === undefined ? undefined : normalizeIds(patch.order);
   ensureRow(db, agentId);
+  if (order !== undefined)
+    db.prepare("UPDATE agent_models SET order_json = ? WHERE agent_id = ?").run(
+      JSON.stringify(order),
+      agentId,
+    );
   if (hidden !== undefined)
     db.prepare("UPDATE agent_models SET hidden_json = ? WHERE agent_id = ?").run(
       JSON.stringify(hidden),

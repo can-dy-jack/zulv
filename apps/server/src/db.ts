@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS agent_models (
   fetched_at TEXT,
   hidden_json TEXT NOT NULL DEFAULT '[]',
   custom_json TEXT NOT NULL DEFAULT '[]',
-  favorites_json TEXT NOT NULL DEFAULT '[]'
+  favorites_json TEXT NOT NULL DEFAULT '[]',
+  order_json TEXT NOT NULL DEFAULT '[]'
 );
 
 -- 内置和自定义 agent 共用的开关;没有行就是开着。
@@ -159,9 +160,13 @@ export function openDatabase(path: string): Db {
 function migrateAgentModels(db: Db): void {
   const columns = db.prepare("PRAGMA table_info(agent_models)").all() as { name: string }[];
   const has = (name: string) => columns.some((column) => column.name === name);
-  if (has("hidden_json")) return;
+  if (has("hidden_json")) {
+    if (!has("order_json"))
+      db.exec("ALTER TABLE agent_models ADD COLUMN order_json TEXT NOT NULL DEFAULT '[]'");
+    return;
+  }
   tx(db, () => {
-    for (const name of ["hidden_json", "custom_json", "favorites_json"])
+    for (const name of ["hidden_json", "custom_json", "favorites_json", "order_json"])
       db.exec(`ALTER TABLE agent_models ADD COLUMN ${name} TEXT NOT NULL DEFAULT '[]'`);
     if (!has("selected_json")) return;
     const rows = db

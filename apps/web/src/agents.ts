@@ -66,10 +66,14 @@ export const getAgentModels = (agentId: string): Promise<AgentModelState> =>
 export const fetchAgentModels = (agentId: string): Promise<AgentModelState> =>
   connection.request("fetchAgentModels", { agentId });
 
-/** 改隐藏的模型 id 和/或手动添加的模型(各自整份替换),并刷新 agent 列表让选择器马上更新。 */
+/** 改隐藏的模型 id、手动添加的模型和/或手动排的顺序(各自整份替换),并刷新 agent 列表让选择器马上更新。 */
 export async function updateAgentModels(
   agentId: string,
-  patch: { hidden?: ReadonlyArray<string>; custom?: ReadonlyArray<AgentModel> },
+  patch: {
+    hidden?: ReadonlyArray<string>;
+    custom?: ReadonlyArray<AgentModel>;
+    order?: ReadonlyArray<string>;
+  },
 ): Promise<AgentModelState> {
   const state = await connection.request("updateAgentModels", { agentId, ...patch });
   await refreshAgents();

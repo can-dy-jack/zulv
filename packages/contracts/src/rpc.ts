@@ -243,7 +243,7 @@ export const ClientFrame = Schema.Union([
   }),
   /**
    * 改模型在选择器里的显示:`hidden` 是从读取到的清单里隐藏的 id(整份替换),`custom` 是手动添加的模型
-   * (整份替换,总是显示)。不传的字段不动。
+   * (整份替换,总是显示),`order` 是手动排的顺序(整份替换)。不传的字段不动。
    */
   Schema.Struct({
     id: Id,
@@ -252,6 +252,7 @@ export const ClientFrame = Schema.Union([
       agentId: Schema.String,
       hidden: Schema.optionalKey(Schema.Array(Schema.String)),
       custom: Schema.optionalKey(Schema.Array(AgentModel)),
+      order: Schema.optionalKey(Schema.Array(Schema.String)),
     }),
   }),
   /** 收藏/取消收藏一个模型:收藏的排在前面,选择器里有单独的"收藏"页。 */
@@ -362,6 +363,8 @@ export const AgentModelState = Schema.Struct({
   custom: Schema.Array(AgentModel),
   /** 收藏的模型 id。 */
   favorites: Schema.Array(Schema.String),
+  /** 手动排的顺序(模型 id);不在里面的排在后面,保持清单里的顺序。 */
+  order: Schema.Array(Schema.String),
 });
 export type AgentModelState = typeof AgentModelState.Type;
 

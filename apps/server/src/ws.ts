@@ -513,6 +513,7 @@ export async function startWsServer(options: WsServerOptions) {
               updateAgentModels(core.db, params.agentId, {
                 ...(frame.params.hidden === undefined ? {} : { hidden: frame.params.hidden }),
                 ...(frame.params.custom === undefined ? {} : { custom: frame.params.custom }),
+                ...(frame.params.order === undefined ? {} : { order: frame.params.order }),
               });
           } catch (error) {
             throw new RpcError(

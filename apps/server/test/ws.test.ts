@@ -199,6 +199,7 @@ describe("ws agent models", () => {
       hidden: [],
       custom: [],
       favorites: [],
+      order: [],
     });
     const fetched = await client.request("fetchAgentModels", { agentId: "acp" });
     expect(fetched.fetched?.models.map((model: { id: string }) => model.id)).toEqual([
@@ -218,11 +219,16 @@ describe("ws agent models", () => {
       agentId: "acp",
       hidden: ["fake-fast"],
       custom: [{ id: "mine", name: "Mine" }],
+      order: ["mine", "fake-smart"],
     });
-    expect(updated).toMatchObject({ hidden: ["fake-fast"], custom: [{ id: "mine" }] });
+    expect(updated).toMatchObject({
+      hidden: ["fake-fast"],
+      custom: [{ id: "mine" }],
+      order: ["mine", "fake-smart"],
+    });
     await client.request("setModelFavorite", { agentId: "acp", modelId: "mine", favorite: true });
     const agent = await offered();
-    expect(agent.models.map((model: { id: string }) => model.id)).toEqual(["fake-smart", "mine"]);
+    expect(agent.models.map((model: { id: string }) => model.id)).toEqual(["mine", "fake-smart"]);
     expect(agent.favoriteModels).toEqual(["mine"]);
 
     await expect(
