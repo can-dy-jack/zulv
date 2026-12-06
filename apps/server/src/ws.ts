@@ -83,6 +83,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listAgents: "read",
   // 会 spawn agent 进程
   checkAgents: "admin",
+  // 下载并运行 npm
+  installAgent: "admin",
+  cancelAgentInstall: "admin",
+  removeAgentInstall: "admin",
   getAgentModels: "admin",
   // 会 spawn agent 进程
   fetchAgentModels: "admin",
@@ -492,6 +496,39 @@ export async function startWsServer(options: WsServerOptions) {
               .map((agent) => core.agents.refresh(agent.id, { deep: true })),
           );
           return reply<"checkAgents">(frame.id, core.agents.list());
+        }
+        case "installAgent": {
+          try {
+            await core.agents.install(frame.params.agentId);
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot install the provider.",
+            );
+          }
+          return reply<"installAgent">(frame.id, core.agents.list());
+        }
+        case "cancelAgentInstall": {
+          try {
+            core.agents.cancelInstall(frame.params.agentId);
+          } catch (error) {
+            throw new RpcError(
+              "not_found",
+              error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
+          return reply<"cancelAgentInstall">(frame.id, core.agents.list());
+        }
+        case "removeAgentInstall": {
+          try {
+            core.agents.removeInstall(frame.params.agentId);
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot remove the install.",
+            );
+          }
+          return reply<"removeAgentInstall">(frame.id, core.agents.list());
         }
         case "getAgentModels":
           return reply<"getAgentModels">(

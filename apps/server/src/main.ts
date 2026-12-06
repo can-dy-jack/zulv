@@ -56,6 +56,7 @@ const core = startCore({
       db,
       fakeAgentCommand: [process.execPath, fakeAgent],
       piSessionDir: join(home, "pi-sessions"),
+      toolsDir: join(home, "tools"),
     }),
   // 后台定时检查 Provider 状态:有客户端连着才查,启动时先查一次。ZULV_AGENT_HEALTH=0 关掉(测试里不想多出子进程)
   ...(process.env.ZULV_AGENT_HEALTH === "0"

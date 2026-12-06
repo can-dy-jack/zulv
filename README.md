@@ -38,7 +38,7 @@ token 会被网页读取后立即从地址栏清除。数据保存在 `~/.zulv`�
 
 ### 选择 agent
 
-不用在启动前指定:在新建线程的输入框里选 agent,线程建好后固定用它。内置 pi、Claude Code、omp、opencode、Gemini CLI(需要已装在 `PATH` 上,没装的会灰掉;默认只开 pi,其余在 设置 → 提供商 里打开,那里也能刷新状态、看版本和登录情况;Claude Code 要先装官方的 ACP 适配器:`npm i -g @agentclientprotocol/claude-agent-acp`)和不消耗额度的 Demo;其他 ACP agent 或 pi 的启动命令,管理员可以在 设置 → Agent 里添加。命令按空白切分,不经过 shell。
+不用在启动前指定:在新建线程的输入框里选 agent,线程建好后固定用它。内置 pi、Claude Code、omp、opencode、Gemini CLI(需要已装在 `PATH` 上,没装的会灰掉;默认只开 pi,其余在 设置 → 提供商 里打开,那里也能刷新状态、看版本和登录情况;Claude Code 的 ACP 适配器可以在那里一键安装,其余的需要自己装,页面上有命令)和不消耗额度的 Demo;其他 ACP agent 或 pi 的启动命令,管理员可以在 设置 → Agent 里添加。命令按空白切分,不经过 shell。
 
 ### 桌面版
 

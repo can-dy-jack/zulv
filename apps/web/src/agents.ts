@@ -41,6 +41,13 @@ if (typeof document !== "undefined") {
   });
 }
 
+// 有 Provider 在安装时(几十秒)拉得勤一点,别的设备上点的安装也能看到进度
+setInterval(() => {
+  const installing = store.getState()?.agents.some((agent) => agent.setup?.installing) ?? false;
+  if (installing && typeof document !== "undefined" && document.visibilityState === "visible")
+    void refreshAgents();
+}, 3000);
+
 /** 让服务端重新检查 Provider 的状态(版本、能否启动、登录状态);不传 id 就检查全部。会 spawn 进程,只有 admin 能调。 */
 export async function checkAgents(agentId?: string): Promise<void> {
   store.setState(await connection.request("checkAgents", agentId === undefined ? {} : { agentId }));
@@ -111,4 +118,23 @@ export async function setModelFavorite(
 export async function setAgentEnabled(agentId: string, enabled: boolean): Promise<void> {
   await connection.request("setAgentEnabled", { agentId, enabled });
   await refreshAgents();
+}
+
+/** 把 Provider 装到 zulv 自己的目录里(服务端跑 npm,要几十秒;装完才返回)。失败也刷新一次列表,好看到失败原因。 */
+export async function installAgent(agentId: string): Promise<void> {
+  try {
+    store.setState(await connection.request("installAgent", { agentId }));
+  } catch (error) {
+    await refreshAgents();
+    throw error;
+  }
+}
+
+export async function cancelAgentInstall(agentId: string): Promise<void> {
+  store.setState(await connection.request("cancelAgentInstall", { agentId }));
+}
+
+/** 删掉 zulv 装的那份(不碰用户自己装的)。 */
+export async function removeAgentInstall(agentId: string): Promise<void> {
+  store.setState(await connection.request("removeAgentInstall", { agentId }));
 }

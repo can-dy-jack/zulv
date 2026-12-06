@@ -38,7 +38,7 @@ The page reads the token and immediately removes it from the address bar. Data i
 
 ### Choosing an agent
 
-There is nothing to set before starting: pick the agent in the composer when you start a new thread, and the thread keeps it. pi, Claude Code, omp, opencode, Gemini CLI (must be on your `PATH`; the ones that are not installed are greyed out; only pi is on by default, turn the others on under Settings → Providers, where you can also refresh status and see version and sign-in; Claude Code needs the official ACP adapter first: `npm i -g @agentclientprotocol/claude-agent-acp`) and a free built-in Demo are included. Admins can add other ACP agents or a custom pi command under Settings → Agents. Commands are split on whitespace and do not go through a shell.
+There is nothing to set before starting: pick the agent in the composer when you start a new thread, and the thread keeps it. pi, Claude Code, omp, opencode, Gemini CLI (must be on your `PATH`; the ones that are not installed are greyed out; only pi is on by default, turn the others on under Settings → Providers, where you can also refresh status and see version and sign-in; Claude Code's ACP adapter can be installed from there with one click; for the others the page shows the command to run yourself) and a free built-in Demo are included. Admins can add other ACP agents or a custom pi command under Settings → Agents. Commands are split on whitespace and do not go through a shell.
 
 ### Desktop app
 

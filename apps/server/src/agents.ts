@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import type { AgentAuthStatus, AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
+import type { AgentAuthStatus, AgentInfo, AgentKind, AgentList, AgentSetup } from "@zulv/contracts";
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
+import { createAgentInstaller, type InstallSpec, type SetupHint } from "./agentInstall.ts";
 import { deleteAgentModels, getAgentModelState, pickerModels } from "./agentModels.ts";
 import { nowIso, type Db } from "./db.ts";
 
@@ -21,6 +22,10 @@ export interface AgentDef {
   readonly builtin: boolean;
   /** 设置里没有开关记录时是不是开着:内置的只有 pi 和 demo 默认开(照 Dispatch,别的要用户自己打开);自定义的默认开。 */
   readonly enabledByDefault: boolean;
+  /** zulv 能替用户装的(固定的 npm 包和版本,装到 zulv 自己的目录);没有就只能用户自己装。 */
+  readonly install?: InstallSpec;
+  /** 用户自己装时给界面显示的命令和文档。 */
+  readonly hint?: SetupHint;
 }
 
 export interface ResolvedAgent {
@@ -40,6 +45,12 @@ export interface AgentRegistry extends AgentResolver {
   save(input: { agentId?: string; name: string; kind: AgentKind; command: string }): AgentInfo;
   remove(agentId: string): void;
   setEnabled(agentId: string, enabled: boolean): AgentInfo;
+  /** 把 agent 装到 zulv 自己的目录里(只有带 `install` 的内置 agent);装完才返回,失败抛错。 */
+  install(agentId: string): Promise<AgentInfo>;
+  /** 取消正在进行的安装。 */
+  cancelInstall(agentId: string): AgentInfo;
+  /** 删掉 zulv 装的那份(不碰用户自己装的)。 */
+  removeInstall(agentId: string): AgentInfo;
   /**
    * 重新检查开着且装了的 agent 的状态(spawn 进程:握手、读版本和登录状态)并更新缓存。
    * `deep` 才会为 ACP agent 开一个临时会话确认登录状态,只在用户主动刷新时用;
@@ -53,15 +64,29 @@ export interface AgentRegistry extends AgentResolver {
 
 /** 内置预设。以后要加别的 agent,往这里写一行即可。demo 的命令在运行时换成内置 fake agent。 */
 const BUILTINS: ReadonlyArray<AgentDef> = [
-  { id: "pi", name: "pi", kind: "pi", command: ["pi"], builtin: true, enabledByDefault: true },
+  {
+    id: "pi",
+    name: "pi",
+    kind: "pi",
+    command: ["pi"],
+    builtin: true,
+    enabledByDefault: true,
+    hint: { command: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent" },
+  },
   {
     id: "claude",
     name: "Claude Code",
     kind: "acp",
-    // Claude Code 本身不说 ACP:要先装官方适配器(`npm i -g @agentclientprotocol/claude-agent-acp`),它再去用本机的 Claude 登录
+    // Claude Code 本身不说 ACP,靠官方适配器;适配器 zulv 能替用户装(版本取发布满一周的稳定版)
     command: ["claude-agent-acp"],
     builtin: true,
     enabledByDefault: false,
+    install: {
+      package: "@agentclientprotocol/claude-agent-acp",
+      version: "0.113.0",
+      bin: "claude-agent-acp",
+    },
+    hint: { url: "https://github.com/agentclientprotocol/claude-agent-acp" },
   },
   {
     id: "omp",
@@ -70,6 +95,7 @@ const BUILTINS: ReadonlyArray<AgentDef> = [
     command: ["omp", "acp"],
     builtin: true,
     enabledByDefault: false,
+    hint: { url: "https://omp.sh" },
   },
   {
     id: "opencode",
@@ -78,6 +104,7 @@ const BUILTINS: ReadonlyArray<AgentDef> = [
     command: ["opencode", "acp"],
     builtin: true,
     enabledByDefault: false,
+    hint: { command: "npm install -g opencode-ai", url: "https://opencode.ai" },
   },
   {
     id: "gemini",
@@ -86,6 +113,10 @@ const BUILTINS: ReadonlyArray<AgentDef> = [
     command: ["gemini", "--experimental-acp"],
     builtin: true,
     enabledByDefault: false,
+    hint: {
+      command: "npm install -g @google/gemini-cli",
+      url: "https://github.com/google-gemini/gemini-cli",
+    },
   },
   {
     id: DEMO_AGENT_ID,
@@ -182,6 +213,8 @@ export interface AgentRegistryOptions {
   readonly fakeAgentCommand: ReadonlyArray<string>;
   /** pi 的会话文件放在这个目录下,不污染用户自己的 ~/.pi。 */
   readonly piSessionDir?: string;
+  /** zulv 替用户装的 agent 放在这里(`<toolsDir>/<agentId>/<version>/`)。 */
+  readonly toolsDir?: string;
   readonly env?: NodeJS.ProcessEnv;
 }
 
@@ -189,11 +222,17 @@ export function createAgentRegistry({
   db,
   fakeAgentCommand,
   piSessionDir = join(tmpdir(), "zulv-pi-sessions"),
+  toolsDir = join(tmpdir(), "zulv-tools"),
   env = process.env,
 }: AgentRegistryOptions): AgentRegistry {
   const adapters = new Map<string, { key: string; adapter: ProviderAdapter }>();
   const healths = new Map<string, { key: string; health: Health }>();
   const checks = new Map<string, Promise<{ info: AgentInfo; deferred: boolean }>>();
+  const installer = createAgentInstaller({
+    toolsDir,
+    env,
+    hasCommand: (command) => findExecutable(command, env),
+  });
 
   const custom = (): AgentDef[] =>
     (
@@ -211,8 +250,15 @@ export function createAgentRegistry({
 
   const all = (): AgentDef[] => [...BUILTINS, ...custom()];
 
-  const launchCommand = (agent: AgentDef): ReadonlyArray<string> =>
-    agent.id === DEMO_AGENT_ID && agent.builtin ? fakeAgentCommand : agent.command;
+  /** 用户自己装在 PATH 里的优先;没有才用 zulv 装的那份(换成绝对路径,不依赖 PATH)。 */
+  const launchCommand = (agent: AgentDef): ReadonlyArray<string> => {
+    if (agent.id === DEMO_AGENT_ID && agent.builtin) return fakeAgentCommand;
+    const [command, ...rest] = agent.command;
+    if (agent.install === undefined || command === undefined || findExecutable(command, env))
+      return agent.command;
+    const managed = installer.managedCommand(agent.id, agent.install);
+    return managed === null ? agent.command : [managed, ...rest];
+  };
 
   const isEnabled = (agentId: string): boolean => {
     const row = db.prepare("SELECT enabled FROM agent_settings WHERE agent_id = ?").get(agentId) as
@@ -228,7 +274,30 @@ export function createAgentRegistry({
   const availableOf = (agent: AgentDef): boolean => {
     if (agent.id === DEMO_AGENT_ID && agent.builtin) return true;
     const [command] = agent.command;
-    return command !== undefined && findExecutable(command, env);
+    if (command === undefined) return false;
+    return (
+      findExecutable(command, env) ||
+      (agent.install !== undefined && installer.managedCommand(agent.id, agent.install) !== null)
+    );
+  };
+
+  const setupOf = (agent: AgentDef): AgentSetup | undefined => {
+    const { install, hint } = agent;
+    if (install === undefined && hint === undefined) return undefined;
+    const installing = installer.installing(agent.id);
+    const blocked = install === undefined ? undefined : installer.blocked();
+    const error = installer.lastError(agent.id);
+    return {
+      installable: install !== undefined,
+      canInstall: install !== undefined && blocked === undefined && !installing,
+      managed: install !== undefined && installer.managedCommand(agent.id, install) !== null,
+      installing,
+      ...(blocked === undefined ? {} : { installBlocked: blocked }),
+      ...(error === undefined ? {} : { installError: error }),
+      ...(install === undefined ? {} : { package: install.package, version: install.version }),
+      ...(hint?.command === undefined ? {} : { installCommand: hint.command }),
+      ...(hint?.url === undefined ? {} : { documentationUrl: hint.url }),
+    };
   };
 
   function adapterFor(agent: AgentDef): ProviderAdapter {
@@ -286,6 +355,7 @@ export function createAgentRegistry({
 
   const infoOf = (agent: AgentDef): AgentInfo => {
     const { models, favorites } = pickerModels(getAgentModelState(db, agent.id));
+    const setup = setupOf(agent);
     return {
       id: agent.id,
       name: agent.name,
@@ -295,6 +365,7 @@ export function createAgentRegistry({
       installed: availableOf(agent),
       enabled: isEnabled(agent.id),
       ...healthOf(agent),
+      ...(setup === undefined ? {} : { setup }),
       capabilities: adapterFor(agent).capabilities,
       models,
       favoriteModels: favorites,
@@ -410,6 +481,28 @@ export function createAgentRegistry({
       healths.delete(agentId);
       deleteAgentModels(db, agentId);
       db.prepare("DELETE FROM agent_settings WHERE agent_id = ?").run(agentId);
+    },
+    async install(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      if (agent.install === undefined) throw new Error("zulv cannot install this provider.");
+      await installer.install(agent.id, agent.install);
+      // 装好后马上检查一次:拿版本,确认能起来
+      return (await check(agent, false, false)).info;
+    },
+    cancelInstall(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      installer.cancel(agent.id);
+      return infoOf(agent);
+    },
+    removeInstall(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      if (agent.install === undefined) throw new Error("zulv did not install this provider.");
+      installer.remove(agent.id);
+      healths.delete(agent.id);
+      return infoOf(agent);
     },
     setEnabled(agentId, enabled) {
       const agent = all().find((candidate) => candidate.id === agentId);

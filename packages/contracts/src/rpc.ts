@@ -275,6 +275,27 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("checkAgents"),
     params: Schema.Struct({ agentId: Schema.optionalKey(Schema.String) }),
   }),
+  /**
+   * 把 Provider 装到 zulv 自己的目录里(固定的包和版本,不装到全局;需要服务端有 npm 和 Node)。会下载并运行 npm,所以是 admin。
+   * 装完才返回;失败抛错。没有 `setup.installable` 的 Provider 只能用户自己装。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("installAgent"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
+  /** 取消正在进行的安装(没有就什么也不做)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("cancelAgentInstall"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
+  /** 删掉 zulv 装的那份(不碰用户自己装的);安装还在进行时拒绝。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("removeAgentInstall"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
   /** 开启/关闭 Provider:关掉的不出现在选择器里,新对话和切换都会被拒绝,用它的对话发不出消息。 */
   Schema.Struct({
     id: Id,
@@ -342,6 +363,28 @@ export type AgentStatus = typeof AgentStatus.Type;
 export const AgentAuthStatus = Schema.Literals(["authenticated", "unauthenticated", "unknown"]);
 export type AgentAuthStatus = typeof AgentAuthStatus.Type;
 
+/** 怎么装(照 Dispatch 的 setup):zulv 能不能替用户装、装没装、装的进度,以及用户自己装时的提示。 */
+export const AgentSetup = Schema.Struct({
+  /** 有固定的包可以由 zulv 装到自己的目录里。 */
+  installable: Schema.Boolean,
+  /** 现在就能点安装:installable、没在装、服务端有 npm 和 Node。 */
+  canInstall: Schema.Boolean,
+  /** zulv 装过一份(不代表正在用它:用户自己装的在 PATH 里就优先用那个)。 */
+  managed: Schema.Boolean,
+  installing: Schema.Boolean,
+  /** installable 但现在装不了的原因(英文兜底):没有 npm、Windows 等。 */
+  installBlocked: Schema.optionalKey(Schema.String),
+  /** 上次安装失败的原因(英文兜底);下次安装开始时清掉。 */
+  installError: Schema.optionalKey(Schema.String),
+  /** zulv 会装的包和版本。 */
+  package: Schema.optionalKey(Schema.String),
+  version: Schema.optionalKey(Schema.String),
+  /** 用户自己装时的命令和文档,给界面显示/复制。 */
+  installCommand: Schema.optionalKey(Schema.String),
+  documentationUrl: Schema.optionalKey(Schema.String),
+});
+export type AgentSetup = typeof AgentSetup.Type;
+
 export const AgentInfo = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -361,6 +404,8 @@ export const AgentInfo = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
   /** 上次检查的时间;null 是还没检查过(此时 status 只反映命令在不在 PATH 里)。 */
   checkedAt: Schema.NullOr(Schema.String),
+  /** 安装相关;自定义命令和 demo 没有。 */
+  setup: Schema.optionalKey(AgentSetup),
   capabilities: ProviderCapabilities,
   /** 对话里可选的模型:读取到的清单去掉隐藏的,加上手动添加的;空 = 只能用 agent 自己的默认。 */
   models: Schema.Array(AgentModel),
@@ -520,6 +565,9 @@ export interface RpcResults {
   readonly probeAgent: ProbeResult;
   readonly listAgents: AgentList;
   readonly checkAgents: AgentList;
+  readonly installAgent: AgentList;
+  readonly cancelAgentInstall: AgentList;
+  readonly removeAgentInstall: AgentList;
   readonly getAgentModels: AgentModelState;
   readonly fetchAgentModels: AgentModelState;
   readonly updateAgentModels: AgentModelState;
