@@ -56,6 +56,8 @@ export const en = {
   commands: {
     settleThread: "Settle this conversation",
     unsettleThread: "Unsettle this conversation",
+    renameThread: "Rename this conversation",
+    regenerateTitle: "Regenerate this conversation’s title",
     newWorktreeThreadIn: "New worktree conversation ({{project}})",
     stopRun: "Stop the current run",
     addProject: "Add project…",
@@ -173,6 +175,12 @@ export const en = {
       hideTerminal: "Hide terminal",
       branchDiff: "View branch diff",
       copyPath: "Copy worktree path",
+      titleMenu: "Conversation title",
+      rename: "Rename",
+      regenerateTitle: "Regenerate title",
+      renameLabel: "Conversation title",
+      titleGenerating: "Generating title…",
+      titleFailed: "Title generation failed",
     },
   },
   timeline: {
@@ -424,6 +432,9 @@ export const en = {
     },
     worktree: {
       setupFailed: "The worktree setup command failed; continuing anyway: {{detail}}",
+    },
+    title: {
+      generationFailed: "Could not generate a title: {{detail}}",
     },
   },
   projectSettings: {

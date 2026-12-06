@@ -42,6 +42,7 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
     case "thread.unsettled":
     case "thread.modelChanged":
     case "thread.agentChanged":
+    case "thread.titleChanged":
       return { ...projection, thread: event.payload };
     case "thread.deleted":
       // 线程没了:投影保持原样,由 store 标记 deleted
@@ -76,7 +77,7 @@ const latest = (existing: Run | null, run: Run): Run | null => {
   return existing === null || run.ordinal >= existing.ordinal ? run : existing;
 };
 
-/** 侧栏用的线程列表:只关心线程创建、收纳和 run 的状态变化。 */
+/** 侧栏用的线程列表:只关心线程创建、收纳、改名和 run 的状态变化。 */
 export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): ShellSnapshot {
   switch (event.type) {
     case "thread.created":
@@ -104,7 +105,8 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
     case "thread.settled":
     case "thread.unsettled":
     case "thread.modelChanged":
-    case "thread.agentChanged": {
+    case "thread.agentChanged":
+    case "thread.titleChanged": {
       const existing = shell.threads.find((t) => t.thread.id === event.threadId);
       if (existing === undefined) return shell;
       return {

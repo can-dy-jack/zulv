@@ -220,6 +220,10 @@
   white-space: nowrap;
 }
 
+.threadTitle[data-generating] {
+  animation: signal 2s steps(8) infinite;
+}
+
 .time {
   flex-shrink: 0;
   color: var(--text-3);
@@ -314,7 +318,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .dot[data-status="starting"],
-  .dot[data-status="running"] {
+  .dot[data-status="running"],
+  .threadTitle[data-generating] {
     animation: none;
   }
 }

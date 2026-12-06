@@ -110,6 +110,13 @@ export interface OpenSessionInput {
   readonly mcpServers?: () => ReadonlyArray<McpServerConfig>;
   readonly threadId: string;
   readonly cwd: string;
+  /**
+   * 一次性的会话(给起标题这类后台小任务用):不接 MCP、不接回旧会话,也不该留在 agent 自己的会话列表里
+   * (关闭时尽量删掉)。
+   */
+  readonly ephemeral?: boolean;
+  /** 没给 `model` 时,按 agent 声明的模型清单挑一个(例如便宜的小模型);返回 undefined 就用 agent 自己的默认。 */
+  readonly pickModel?: (catalog: ModelCatalog) => string | undefined;
   /** 上次存下的 `nativeSessionId`。provider 能接回就接回;接不回就开新会话(`resumed` 为 false),不报错。 */
   readonly resume?: string;
 }

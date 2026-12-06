@@ -231,6 +231,7 @@ async function withModel(
   resumed: boolean,
   setup: SessionSetup | null,
   model: string | undefined,
+  discard?: () => Promise<void>,
 ): Promise<AcpSession> {
   const configId = modelOptionOf(setup)?.id;
   let current = hasModelInfo(setup) ? acpModelCatalog(setup).currentId : null;
@@ -238,20 +239,22 @@ async function withModel(
     await switchModel(connection, sessionId, configId, model);
     current = model;
   }
-  return new AcpSession(connection, sessionId, resumed, configId, current);
+  return new AcpSession(connection, sessionId, resumed, configId, current, discard);
 }
 
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
     id: "acp",
     capabilities: { approvals: true },
-    async openSession({ cwd, resume, mcpServers, model }) {
+    async openSession({ cwd, resume, mcpServers, model, ephemeral, pickModel }) {
       const connection = new AcpConnection(options.connect(cwd));
       try {
         const init = await initialize(connection);
-        // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)
+        // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)。一次性会话不接 MCP
         const mcp =
-          init?.agentCapabilities?.mcpCapabilities?.http === true && mcpServers !== undefined
+          ephemeral !== true &&
+          init?.agentCapabilities?.mcpCapabilities?.http === true &&
+          mcpServers !== undefined
             ? mcpServers().map((server) => ({
                 type: "http",
                 ...server,
@@ -259,14 +262,25 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
               }))
             : [];
         const resumed =
-          resume === undefined ? null : await tryResume(connection, init, resume, cwd, mcp);
+          resume === undefined || ephemeral === true
+            ? null
+            : await tryResume(connection, init, resume, cwd, mcp);
         if (resume !== undefined && resumed !== null)
           return await withModel(connection, resume, true, resumed.setup, model);
         const created = await connection.request<SessionSetup & { sessionId: string }>(
           "session/new",
           { cwd, mcpServers: mcp },
         );
-        return await withModel(connection, created.sessionId, false, created, model);
+        return await withModel(
+          connection,
+          created.sessionId,
+          false,
+          created,
+          model ?? pickModel?.(acpModelCatalog(created)),
+          ephemeral === true
+            ? () => discardSession(connection, init, created.sessionId)
+            : undefined,
+        );
       } catch (error) {
         connection.close();
         throw error;
@@ -357,6 +371,7 @@ class AcpSession implements ProviderSession {
   readonly nativeSessionId: string;
   readonly resumed: boolean;
   private readonly modelConfigId: string | undefined;
+  private readonly discard: (() => Promise<void>) | undefined;
   private currentModel: string | null;
 
   constructor(
@@ -365,8 +380,10 @@ class AcpSession implements ProviderSession {
     resumed: boolean,
     modelConfigId: string | undefined,
     currentModel: string | null,
+    discard?: () => Promise<void>,
   ) {
     this.connection = connection;
+    this.discard = discard;
     this.modelConfigId = modelConfigId;
     this.currentModel = currentModel;
     this.sessionId = sessionId;
@@ -454,6 +471,7 @@ class AcpSession implements ProviderSession {
 
   async close(): Promise<void> {
     this.finishTurn("interrupted", null);
+    await this.discard?.();
     this.connection.close();
     await Promise.race([this.exited, new Promise((resolve) => setTimeout(resolve, 3000).unref())]);
   }

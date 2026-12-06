@@ -230,7 +230,7 @@ function migrateAgentModels(db: Db): void {
 }
 
 /**
- * 内置 agent 原来默认全开,现在只有 pi 和 demo 默认开(见 agents.ts 的 `enabledByDefault`)。
+ * 内置 agent 原来默认全开,后来改成默认只开一部分(见 agents.ts 的 `enabledByDefault`)。
  * 升级时一次性把线程或会话正在用的其余内置 agent 记成明确开着,免得它们的对话突然发不出消息。
  */
 function keepBuiltinAgentsInUse(db: Db): void {

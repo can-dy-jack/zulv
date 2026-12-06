@@ -10,8 +10,11 @@ import type {
 import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
 
 export interface PiAdapterOptions {
-  /** 返回要 spawn 的命令;cwd 是线程的工作目录,sessionId 要原样传给 `pi --session-id`。 */
-  readonly spawn: (cwd: string, sessionId: string) => PiSpawnOptions;
+  /**
+   * 返回要 spawn 的命令;cwd 是线程的工作目录,sessionId 要原样传给 `pi --session-id`。
+   * `ephemeral`:一次性会话,不存会话文件、不开工具。
+   */
+  readonly spawn: (cwd: string, sessionId: string, ephemeral: boolean) => PiSpawnOptions;
   /** 读 pi 的版本(`pi --version`);读不出来就 null。pi 的 RPC 不报版本,所以由调用方提供。 */
   readonly readVersion?: (cwd: string) => Promise<string | null>;
 }
@@ -101,10 +104,10 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
   return {
     id: "pi",
     capabilities: { approvals: false },
-    async openSession({ threadId, cwd, resume, model }) {
+    async openSession({ threadId, cwd, resume, model, ephemeral }) {
       // `pi --session-id` 存在就接回,不存在就用这个 id 新建:所以 id 一直用同一个
       const sessionId = resume ?? `zulv-${threadId}`;
-      const connection = new PiRpcConnection(options.spawn(cwd, sessionId));
+      const connection = new PiRpcConnection(options.spawn(cwd, sessionId, ephemeral === true));
       try {
         const state = await connection.request({ type: "get_state" });
         const messages = (state as { messageCount?: unknown } | null)?.messageCount;
@@ -126,7 +129,9 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
     },
     async listModels({ cwd }) {
       // 会话文件在第一条消息之后才会写,所以这个一次性的 id 不会留下东西
-      const connection = new PiRpcConnection(options.spawn(cwd, `zulv-models-${randomUUID()}`));
+      const connection = new PiRpcConnection(
+        options.spawn(cwd, `zulv-models-${randomUUID()}`, false),
+      );
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;
@@ -149,7 +154,9 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
     },
     // 只读模型清单:pi 没有一个模型可用就是没登录(没配 /login 或 API key)。这一步不开会话,后台检查也能用
     async inspect({ cwd }): Promise<ProviderInspection> {
-      const connection = new PiRpcConnection(options.spawn(cwd, `zulv-inspect-${randomUUID()}`));
+      const connection = new PiRpcConnection(
+        options.spawn(cwd, `zulv-inspect-${randomUUID()}`, false),
+      );
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;

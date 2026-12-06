@@ -19,6 +19,7 @@ import { createSessions } from "./provider/sessions.ts";
 import { listActiveRuns } from "./projection.ts";
 import { createMcp } from "./mcp.ts";
 import { createSink } from "./sink.ts";
+import type { TitleGenerator } from "./threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./terminals.ts";
 import { startWorker } from "./worker.ts";
 
@@ -40,6 +41,11 @@ export interface CoreOptions {
   readonly keepEvents?: number;
   /** 自动收纳的扫描间隔;默认 10 分钟。 */
   readonly autoSettleIntervalMs?: number;
+  /**
+   * 起标题的生成器(默认用线程自己的 agent 开一次性会话,见 `createTitleGenerator`)。
+   * 不传就不自动起标题(第一条消息后标题保持原样),测试默认不碰外部命令;手动"重新生成标题"也不会换。
+   */
+  readonly titleGenerator?: (agents: AgentRegistry) => TitleGenerator;
   /** 后台检查 Provider 状态(会 spawn 进程)。不传就不检查,测试默认不碰外部命令。 */
   readonly agentHealth?: Omit<AgentHealthOptions, "agents">;
 }
@@ -54,7 +60,11 @@ export function startCore(options: CoreOptions) {
   const agents = options.agents(db);
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
   const scratchRoot = options.scratchRoot ?? join(tmpdir(), "zulv-scratch");
-  const sink = createSink(db, bus, { worktreeRoot, agents });
+  const sink = createSink(db, bus, {
+    worktreeRoot,
+    agents,
+    autoTitle: options.titleGenerator !== undefined,
+  });
   const terminals = createTerminals(options.terminals);
   const ingestor = createIngestor({
     db,
@@ -91,10 +101,12 @@ export function startCore(options: CoreOptions) {
     sink,
     sessions,
     ingestor,
+    agents,
+    titles: options.titleGenerator?.(agents),
     checkpoints: options.checkpoints ?? checkpoints,
   });
   const worker = startWorker(db, bus, executors, {
-    onPermanentFailure: createFailureHandler(ingestor),
+    onPermanentFailure: createFailureHandler(ingestor, sink),
     ...(options.retryBaseMs === undefined ? {} : { retryBaseMs: options.retryBaseMs }),
   });
   worker.wake();

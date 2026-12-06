@@ -23,6 +23,7 @@ const SHELL_EVENT_TYPES: ReadonlyArray<DomainEventType> = [
   "thread.unsettled",
   "thread.modelChanged",
   "thread.agentChanged",
+  "thread.titleChanged",
   "run.created",
   "run.updated",
 ];

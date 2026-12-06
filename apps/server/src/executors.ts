@@ -1,4 +1,5 @@
-import type { ThreadWorktree } from "@zulv/contracts";
+import type { DomainEvent, MessageRef, Thread, ThreadWorktree } from "@zulv/contracts";
+import type { AgentResolver } from "./agents.ts";
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
 import { ref } from "./messages.ts";
@@ -18,6 +19,7 @@ import { getSyncedRunOrdinal, markSessionSynced } from "./providerSessions.ts";
 import { ensureThreadCwd, getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
 import type { Terminals } from "./terminals.ts";
+import { firstUserText, renderTitleContext, type TitleGenerator } from "./threadTitle.ts";
 import { removeWorktree } from "./worktree.ts";
 import { deleteThreadCheckpointRefs } from "./checkpoint.ts";
 import type { Executors } from "./worker.ts";
@@ -36,6 +38,9 @@ export interface ExecutorDeps {
   readonly sink: Sink;
   readonly sessions: Sessions;
   readonly ingestor: Ingestor;
+  readonly agents: AgentResolver;
+  /** 没有就不起标题:请求直接结束,标题保持原样。 */
+  readonly titles: TitleGenerator | undefined;
   readonly checkpoints?: CheckpointService | undefined;
 }
 
@@ -60,6 +65,8 @@ export function createExecutors({
   sink,
   sessions,
   ingestor,
+  agents,
+  titles,
   checkpoints,
 }: ExecutorDeps): Executors {
   return {
@@ -254,15 +261,71 @@ export function createExecutors({
     "checkpoint.capture": async ({ runId }: { runId: string }) => {
       await checkpoints?.captureFinal(runId);
     },
+
+    // 用便宜的模型起标题。结果只在这次请求还是线程当前的请求时才写入(其间被改名、重新触发、删除都算过期)。
+    "thread.title.generate": async (
+      { requestId, mode }: { requestId: string; mode: "initial" | "regenerate" },
+      row,
+    ) => {
+      const thread = getThread(db, row.thread_id);
+      if (thread === null || thread.titleRegeneration?.requestId !== requestId) return;
+      const items = listThreadItems(db, thread.id);
+      const text = mode === "initial" ? firstUserText(items) : renderTitleContext(items);
+      if (text === "") throw new Error("There is nothing to title yet.");
+      const title =
+        (await titles?.generate({
+          agentId: thread.agentId ?? agents.defaultId(),
+          mode,
+          text,
+          previousTitle: thread.title,
+        })) ?? null;
+      sink.writeIfThread(thread.id, (current) =>
+        current.titleRegeneration?.requestId !== requestId
+          ? null
+          : { events: [settleTitle(current, { title })] },
+      );
+    },
   };
 }
 
+/**
+ * 标题生成结束:去掉"正在生成"和上次的错误。成功换了标题(`title`)就同时取消"用户自己定的"标记;
+ * 没换(`title: null`)就保持原样;失败(`error`)只记下原因。
+ */
+function settleTitle(
+  thread: Thread,
+  outcome: { readonly title: string | null } | { readonly error: MessageRef },
+): DomainEvent {
+  const { titleRegeneration: _regeneration, titleError: _error, ...rest } = thread;
+  let payload: Thread = rest;
+  if ("error" in outcome) payload = { ...rest, titleError: outcome.error };
+  else if (outcome.title !== null) {
+    const { titleRenamed: _renamed, ...base } = rest;
+    payload = { ...base, title: outcome.title };
+  }
+  return { type: "thread.titleChanged", threadId: thread.id, occurredAt: nowIso(), payload };
+}
+
 /** 副作用永久失败时,把失败写回领域状态。 */
-export function createFailureHandler(ingestor: Ingestor) {
+export function createFailureHandler(ingestor: Ingestor, sink: Sink) {
   return (row: OutboxRow, error: unknown): void => {
     if (row.effect_type === "provider-turn.start") {
       const { runId } = JSON.parse(row.payload_json) as { runId: string };
       ingestor.finishRun(row.thread_id, runId, "failed", message(error));
+    } else if (row.effect_type === "thread.title.generate") {
+      // 标题保持现状(第一条消息的开头,或原来的标题),只记下为什么没换成功
+      const { requestId } = JSON.parse(row.payload_json) as { requestId: string };
+      sink.writeIfThread(row.thread_id, (current) =>
+        current.titleRegeneration?.requestId !== requestId
+          ? null
+          : {
+              events: [
+                settleTitle(current, {
+                  error: ref("title.generationFailed", { detail: message(error) }),
+                }),
+              ],
+            },
+      );
     } else console.error(`effect ${row.effect_type} failed`, error);
   };
 }

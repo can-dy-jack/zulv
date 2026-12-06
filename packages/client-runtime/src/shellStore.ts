@@ -37,6 +37,10 @@ export interface ShellStore {
   /** 收纳/取消收纳线程(幂等)。 */
   settleThread(threadId: string): Promise<void>;
   unsettleThread(threadId: string): Promise<void>;
+  /** 手动改名(此后标题不再被自动生成覆盖)。 */
+  renameThread(threadId: string, title: string): Promise<void>;
+  /** 用整段对话重新生成标题(已经在生成就什么都不做)。 */
+  regenerateThreadTitle(threadId: string): Promise<void>;
   /** 确保"无项目"(scratch 项目)存在,并把它放进项目列表。 */
   openScratchProject(): Promise<Project>;
   /** 开始订阅;返回停止函数。 */
@@ -75,7 +79,10 @@ export function createShellStore(connection: Connection): ShellStore {
     return project;
   };
 
-  const dispatch = async (type: "thread.settle" | "thread.unsettle", threadId: string) => {
+  const dispatch = async (
+    type: "thread.settle" | "thread.unsettle" | "thread.regenerateTitle",
+    threadId: string,
+  ) => {
     await connection.request("dispatchCommand", { type, commandId: crypto.randomUUID(), threadId });
   };
 
@@ -83,6 +90,15 @@ export function createShellStore(connection: Connection): ShellStore {
     store,
     settleThread: (threadId) => dispatch("thread.settle", threadId),
     unsettleThread: (threadId) => dispatch("thread.unsettle", threadId),
+    renameThread: async (threadId, title) => {
+      await connection.request("dispatchCommand", {
+        type: "thread.rename",
+        commandId: crypto.randomUUID(),
+        threadId,
+        title,
+      });
+    },
+    regenerateThreadTitle: (threadId) => dispatch("thread.regenerateTitle", threadId),
     addProject: async (path) => remember(await connection.request("addProject", { path })),
     updateProject: async (params) => remember(await connection.request("updateProject", params)),
     openScratchProject: async () => remember(await connection.request("openScratchProject")),

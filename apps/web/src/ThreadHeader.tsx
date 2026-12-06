@@ -1,14 +1,40 @@
-import { Copy, FileDiff, GitBranch, SquareTerminal } from "lucide-react";
-import type { ReactNode } from "react";
+import { MAX_THREAD_TITLE_CHARS, type MessageRef } from "@zulv/contracts";
+import {
+  ChevronDown,
+  Copy,
+  FileDiff,
+  GitBranch,
+  Pencil,
+  RefreshCw,
+  SquareTerminal,
+  TriangleAlert,
+} from "lucide-react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "./i18n/index.ts";
+import { serverMessage } from "./i18n/messages.ts";
 import styles from "./ThreadHeader.module.css";
 import { Button } from "./ui/Button.tsx";
 import { Menu } from "./ui/Menu.tsx";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
 
+/** 标题的操作;没有(只读连接)就只显示标题。 */
+interface TitleActions {
+  readonly renaming: boolean;
+  readonly onStartRename: () => void;
+  readonly onCancelRename: () => void;
+  readonly onRename: (title: string) => void;
+  /** 没有消息可起标题、或已经在生成时没有这一项。 */
+  readonly onRegenerate: (() => void) | undefined;
+}
+
 interface ThreadHeaderProps {
   readonly title: string;
+  /** 正在自动生成标题。 */
+  readonly generating: boolean;
+  /** 上次自动生成标题失败的原因。 */
+  readonly titleError: MessageRef | undefined;
+  readonly titleActions: TitleActions | null;
   readonly worktree: { readonly branch: string; readonly path: string } | undefined;
   readonly connection: ConnectionStatus;
   readonly synced: boolean;
@@ -25,8 +51,58 @@ interface ThreadHeaderProps {
  * 线程顶栏:标题和分支在左,右边是状态和操作。
  * 连接、同步都正常时只显示一个绿点,不占文字;出问题才展开成文字。
  */
+/** 就地改名的输入框:回车或失焦提交,Esc 取消;空的或没变的不提交。 */
+function TitleInput({
+  title,
+  label,
+  onCommit,
+  onCancel,
+}: {
+  readonly title: string;
+  readonly label: string;
+  readonly onCommit: (title: string) => void;
+  readonly onCancel: () => void;
+}) {
+  const [draft, setDraft] = useState(title);
+  const [done, setDone] = useState(false);
+  const finish = (commit: boolean) => {
+    if (done) return;
+    setDone(true);
+    const next = draft.trim();
+    if (commit && next !== "" && next !== title) onCommit(next);
+    else onCancel();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter") {
+      event.preventDefault();
+      finish(true);
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      finish(false);
+    }
+  };
+  return (
+    <input
+      className={`${styles.titleInput} no-drag`}
+      value={draft}
+      aria-label={label}
+      maxLength={MAX_THREAD_TITLE_CHARS}
+      spellCheck={false}
+      autoFocus
+      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => setDraft(event.target.value)}
+      onKeyDown={onKeyDown}
+      onBlur={() => finish(true)}
+    />
+  );
+}
+
 export function ThreadHeader({
   title,
+  generating,
+  titleError,
+  titleActions,
   worktree,
   connection,
   synced,
@@ -48,9 +124,64 @@ export function ThreadHeader({
   return (
     <header className={`thread-header ${styles.root}`}>
       <div className={styles.title}>
-        <span className={styles.name} title={title}>
-          {title}
-        </span>
+        {titleActions?.renaming === true ? (
+          <TitleInput
+            title={title}
+            label={t("thread.header.renameLabel")}
+            onCommit={titleActions.onRename}
+            onCancel={titleActions.onCancelRename}
+          />
+        ) : titleActions === null ? (
+          <span className={styles.name} title={title} data-generating={generating || undefined}>
+            {title}
+          </span>
+        ) : (
+          <Menu
+            align="start"
+            trigger={
+              <Button
+                variant="ghost"
+                size="sm"
+                className={styles.titleButton}
+                aria-label={t("thread.header.titleMenu")}
+                data-title-menu
+              >
+                <span
+                  className={styles.name}
+                  title={generating ? t("thread.header.titleGenerating") : title}
+                  data-generating={generating || undefined}
+                >
+                  {title}
+                </span>
+                <ChevronDown size={12} strokeWidth={1.75} aria-hidden />
+              </Button>
+            }
+            items={[
+              {
+                label: t("thread.header.rename"),
+                icon: <Pencil size={14} strokeWidth={1.75} aria-hidden />,
+                onSelect: titleActions.onStartRename,
+              },
+              ...(titleActions.onRegenerate === undefined
+                ? []
+                : [
+                    {
+                      label: t("thread.header.regenerateTitle"),
+                      icon: <RefreshCw size={14} strokeWidth={1.75} aria-hidden />,
+                      onSelect: titleActions.onRegenerate,
+                    },
+                  ]),
+            ]}
+          />
+        )}
+        {titleError !== undefined && (
+          <span
+            className={styles.titleError}
+            title={`${t("thread.header.titleFailed")}: ${serverMessage(titleError)}`}
+          >
+            <TriangleAlert size={13} strokeWidth={1.75} aria-hidden />
+          </span>
+        )}
         {worktree !== undefined && (
           <Menu
             align="start"

@@ -4,6 +4,7 @@ import {
   threadActivityAt,
   Command,
   DomainEvent,
+  EffectRequest,
   ThreadStreamItem,
   type Checkpoint,
   type Run,
@@ -141,6 +142,40 @@ describe("Command", () => {
       };
       expect(roundTrip(DomainEvent, event)).toEqual(event);
     }
+  });
+
+  it("round-trips the title commands, the title event and a thread's title state", () => {
+    for (const command of [
+      { type: "thread.rename", commandId: "c", threadId: "t", title: "Mine" },
+      { type: "thread.regenerateTitle", commandId: "c", threadId: "t" },
+      {
+        type: "thread.create",
+        commandId: "c",
+        threadId: "t",
+        projectId: "p",
+        title: "x",
+        titleRenamed: true,
+      },
+    ] as const)
+      expect(roundTrip(Command, command)).toEqual(command);
+    const event: DomainEvent = {
+      type: "thread.titleChanged",
+      threadId: "t",
+      occurredAt: now,
+      payload: {
+        ...thread,
+        titleRenamed: true,
+        titleRegeneration: { requestId: "c", startedAt: now },
+        titleError: { key: "title.generationFailed", params: { detail: "x" } },
+      },
+    };
+    expect(roundTrip(DomainEvent, event)).toEqual(event);
+    const generate: EffectRequest = {
+      type: "thread.title.generate",
+      requestId: "c",
+      mode: "initial",
+    };
+    expect(roundTrip(EffectRequest, generate)).toEqual(generate);
   });
 
   it("takes the latest of creation, unsettling and the latest run as the activity time", () => {

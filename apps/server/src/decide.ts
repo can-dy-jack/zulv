@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import {
   MAX_QUEUED_RUNS,
+  MAX_THREAD_TITLE_CHARS,
   isActiveRunStatus,
   isScratchProject,
   isShellVisibleRun,
@@ -11,8 +12,10 @@ import {
   type EffectType,
   type Project,
   type Run,
+  type Thread,
   type ThreadProjection,
 } from "@zulv/contracts";
+import { clipGraphemes, seedTitle } from "./threadTitle.ts";
 
 export type Decision =
   | {
@@ -34,6 +37,8 @@ export interface DecideContext {
   readonly agentId?: string | null | undefined;
   /** 那个 agent 在设置里被关掉了。 */
   readonly agentDisabled?: boolean | undefined;
+  /** 线程的第一条消息之后自动起标题(服务端装了标题生成器才开;测试默认不开,免得碰外部命令)。 */
+  readonly autoTitle?: boolean | undefined;
 }
 
 /** 线程的 worktree:路径与分支名只由 threadId 决定,所以重复创建是幂等的。 */
@@ -52,6 +57,9 @@ export function scratchFolderFor(project: Project, threadId: string, now: string
 const MAX_MODEL_ID_LENGTH = 512;
 const validModelId = (modelId: string): boolean =>
   modelId !== "" && modelId.length <= MAX_MODEL_ID_LENGTH;
+
+/** 自动生成标题超过这么久还没结果,就当它丢了:允许再点一次"重新生成标题"。 */
+const TITLE_GENERATION_STALE_MS = 120_000;
 
 const reject = (error: string): Decision => ({ ok: false, error });
 const AGENT_DISABLED = "This provider is turned off in settings.";
@@ -111,18 +119,28 @@ export const latestVisibleRun = (runs: ReadonlyArray<Run>): Run | null =>
       null,
     );
 
-/** 线程在收纳状态时,产生"取消收纳"事件(记下时刻,算作一次活动);否则没有事件。 */
+/** 线程在收纳状态时,取消收纳后的样子(记下时刻,算作一次活动);否则原样。 */
+function unsettledThread(state: ThreadProjection, now: string): Thread {
+  if (state.thread.settledAt === undefined) return state.thread;
+  const { settledAt: _settledAt, ...thread } = state.thread;
+  return { ...thread, unsettledAt: now };
+}
+
+/** 线程在收纳状态时,产生"取消收纳"事件;否则没有事件。 */
 function unsettleEvents(state: ThreadProjection, now: string): DomainEvent[] {
   if (state.thread.settledAt === undefined) return [];
-  const { settledAt: _settledAt, ...thread } = state.thread;
-  return [
-    {
-      type: "thread.unsettled",
-      threadId: thread.id,
-      occurredAt: now,
-      payload: { ...thread, unsettledAt: now },
-    },
-  ];
+  const thread = unsettledThread(state, now);
+  return [{ type: "thread.unsettled", threadId: thread.id, occurredAt: now, payload: thread }];
+}
+
+/** 标题自动生成的状态(进行中、上次的错误)从线程上去掉。 */
+function withoutTitleState(thread: Thread): Thread {
+  const { titleRegeneration: _regeneration, titleError: _error, ...rest } = thread;
+  return rest;
+}
+
+function titleChanged(thread: Thread, now: string): DomainEvent {
+  return { type: "thread.titleChanged", threadId: thread.id, occurredAt: now, payload: thread };
 }
 
 function runUpdated(run: Run, now: string): DomainEvent {
@@ -153,6 +171,7 @@ export function decide(
         id: command.threadId,
         projectId: ctx.project.id,
         title: command.title,
+        ...(command.titleRenamed === true ? { titleRenamed: true } : {}),
         cwd:
           worktree !== null
             ? join(worktree.path, (ctx.worktreeSubdir ?? "").replace(/\/+$/, ""))
@@ -239,14 +258,44 @@ export function decide(
         tool: null,
         updatedAt: ctx.now,
       };
+      // 线程的第一条消息:标题先用消息开头顶着,同时让便宜的模型起一个真正的标题(用户自己定过的不动)
+      const titling =
+        ctx.autoTitle === true &&
+        state.runs.length === 0 &&
+        state.thread.titleRenamed !== true &&
+        state.thread.titleRegeneration === undefined;
+      const title: DomainEvent[] = titling
+        ? [
+            titleChanged(
+              {
+                ...withoutTitleState(unsettledThread(state, ctx.now)),
+                title: seedTitle(command.text) ?? state.thread.title,
+                titleRegeneration: { requestId: command.commandId, startedAt: ctx.now },
+              },
+              ctx.now,
+            ),
+          ]
+        : [];
       return {
         ok: true,
         events: [
           ...unsettle,
+          ...title,
           { type: "run.created", threadId: run.threadId, occurredAt: ctx.now, payload: run },
           { type: "turn-item.updated", threadId: run.threadId, occurredAt: ctx.now, payload: item },
         ],
-        effects: [{ type: "provider-turn.start", runId: run.id }],
+        effects: [
+          { type: "provider-turn.start", runId: run.id },
+          ...(titling
+            ? [
+                {
+                  type: "thread.title.generate" as const,
+                  requestId: command.commandId,
+                  mode: "initial" as const,
+                },
+              ]
+            : []),
+        ],
       };
     }
 
@@ -277,6 +326,59 @@ export function decide(
     case "thread.unsettle": {
       if (state === null) return reject("Unknown thread.");
       return { ok: true, effects: [], events: unsettleEvents(state, ctx.now) };
+    }
+
+    case "thread.rename": {
+      if (state === null) return reject("Unknown thread.");
+      const title = clipGraphemes(
+        command.title.replace(/\s+/g, " ").trim(),
+        MAX_THREAD_TITLE_CHARS,
+      ).text.trim();
+      if (title === "") return reject("The title cannot be empty.");
+      const thread = state.thread;
+      if (
+        thread.title === title &&
+        thread.titleRenamed === true &&
+        thread.titleRegeneration === undefined &&
+        thread.titleError === undefined
+      )
+        return { ok: true, events: [], effects: [] };
+      return {
+        ok: true,
+        effects: [],
+        // 正在进行的自动生成:还没开始的作废;已经在跑的,回来时 requestId 对不上,也不会生效
+        cancelEffectTypes: ["thread.title.generate"],
+        events: [
+          titleChanged({ ...withoutTitleState(thread), title, titleRenamed: true }, ctx.now),
+        ],
+      };
+    }
+
+    case "thread.regenerateTitle": {
+      if (state === null) return reject("Unknown thread.");
+      if (state.runs.length === 0) return reject("Send a message first.");
+      const running = state.thread.titleRegeneration;
+      if (
+        running !== undefined &&
+        Date.parse(ctx.now) - Date.parse(running.startedAt) < TITLE_GENERATION_STALE_MS
+      )
+        return { ok: true, events: [], effects: [] };
+      return {
+        ok: true,
+        cancelEffectTypes: ["thread.title.generate"],
+        events: [
+          titleChanged(
+            {
+              ...withoutTitleState(state.thread),
+              titleRegeneration: { requestId: command.commandId, startedAt: ctx.now },
+            },
+            ctx.now,
+          ),
+        ],
+        effects: [
+          { type: "thread.title.generate", requestId: command.commandId, mode: "regenerate" },
+        ],
+      };
     }
 
     case "thread.setAgent": {

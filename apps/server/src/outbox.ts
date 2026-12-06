@@ -23,7 +23,13 @@ export const PROCESS_BOUND_EFFECT_TYPES: ReadonlyArray<EffectType> = [
 export const REPLAY_SAFE_EFFECT_TYPES: ReadonlyArray<EffectType> = [
   "checkpoint.capture",
   "thread.cleanup",
+  "thread.title.generate",
 ];
+
+/** 起标题要等一个 agent 进程,可能很久:单独一条通道,不占线程的串行位(否则会挡住同线程的 interrupt)。 */
+const TITLE_EFFECT = "thread.title.generate";
+/** 同一时刻最多几个标题在生成(每个都要起一个 agent 进程)。 */
+export const MAX_RUNNING_TITLES = 2;
 
 export function enqueue(
   db: Db,
@@ -42,7 +48,10 @@ export function enqueue(
   return effectId;
 }
 
-/** 原子地把一行从 pending 改成 running。同一线程已有 running 的副作用时不认领,保证线程内串行。 */
+/**
+ * 原子地把一行从 pending 改成 running。同一线程已有 running 的副作用时不认领,保证线程内串行;
+ * 标题生成不参与这个串行(既不挡别人,也不被别人挡),只限制同线程一个、全局 `MAX_RUNNING_TITLES` 个。
+ */
 export function claimNext(db: Db): OutboxRow | undefined {
   const now = nowIso();
   return db
@@ -52,15 +61,26 @@ export function claimNext(db: Db): OutboxRow | undefined {
        WHERE effect_id = (
          SELECT c.effect_id FROM effect_outbox c
          WHERE c.status = 'pending' AND c.available_at <= ?
-           AND NOT EXISTS (
-             SELECT 1 FROM effect_outbox r WHERE r.thread_id = c.thread_id AND r.status = 'running'
-           )
+           AND CASE WHEN c.effect_type = '${TITLE_EFFECT}'
+             THEN NOT EXISTS (
+                    SELECT 1 FROM effect_outbox r
+                    WHERE r.thread_id = c.thread_id AND r.status = 'running'
+                      AND r.effect_type = '${TITLE_EFFECT}'
+                  )
+                  AND (SELECT COUNT(*) FROM effect_outbox r
+                       WHERE r.status = 'running' AND r.effect_type = '${TITLE_EFFECT}') < ?
+             ELSE NOT EXISTS (
+                    SELECT 1 FROM effect_outbox r
+                    WHERE r.thread_id = c.thread_id AND r.status = 'running'
+                      AND r.effect_type != '${TITLE_EFFECT}'
+                  )
+           END
          ORDER BY c.available_at, c.created_at, c.rowid
          LIMIT 1
        )
        RETURNING *`,
     )
-    .get(now, now) as OutboxRow | undefined;
+    .get(now, now, MAX_RUNNING_TITLES) as OutboxRow | undefined;
 }
 
 export function settle(

@@ -9,7 +9,8 @@ import { allowedOriginsFor } from "./origin.ts";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
 import { onAncestorGone } from "@zulv/shared/node/orphan";
 import { resolvePort } from "./network.ts";
-import { createAgentRegistry } from "./agents.ts";
+import { createAgentRegistry, type AgentRegistry } from "./agents.ts";
+import { createTitleGenerator } from "./threadTitle.ts";
 import { startWsServer } from "./ws.ts";
 
 loadEnvFiles(
@@ -58,6 +59,10 @@ const core = startCore({
       piSessionDir: join(home, "pi-sessions"),
       toolsDir: join(home, "tools"),
     }),
+  // 第一条消息之后用线程自己的 agent 起标题(会 spawn 进程)。ZULV_AUTO_TITLE=0 关掉
+  ...(process.env.ZULV_AUTO_TITLE === "0"
+    ? {}
+    : { titleGenerator: (agents: AgentRegistry) => createTitleGenerator({ agents }) }),
   // 后台定时检查 Provider 状态:有客户端连着才查,启动时先查一次。ZULV_AGENT_HEALTH=0 关掉(测试里不想多出子进程)
   ...(process.env.ZULV_AGENT_HEALTH === "0"
     ? {}

@@ -45,6 +45,8 @@ export function ThreadView({
     load: () => Promise<TurnDiff>;
   } | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  useEffect(() => setRenaming(false), [threadId]);
   const openDiff = useCallback(
     (runId: string) =>
       setDiffPanel({ title: t("diff.title"), load: () => thread.getTurnDiff(runId) }),
@@ -72,7 +74,31 @@ export function ThreadView({
     ) ?? false;
   const toggleSettled = () =>
     void (settled ? shell.unsettleThread(threadId) : shell.settleThread(threadId)).catch(() => {});
+  // 还没有任何 run 就没有可起标题的内容;已经在生成就不必再点
+  const generatingTitle = state.projection?.thread.titleRegeneration !== undefined;
+  const canRegenerateTitle =
+    canWrite && (state.projection?.runs.length ?? 0) > 0 && !generatingTitle;
+  const regenerateTitle = () =>
+    void thread.send({ type: "thread.regenerateTitle", commandId: newId(), threadId });
+  const renameThread = (title: string) => {
+    setRenaming(false);
+    void thread.send({ type: "thread.rename", commandId: newId(), threadId, title });
+  };
   useCommands([
+    {
+      id: "rename-thread",
+      title: t("commands.renameThread"),
+      group: t("groups.thread"),
+      enabled: canWrite && state.projection !== null,
+      run: () => setRenaming(true),
+    },
+    {
+      id: "regenerate-title",
+      title: t("commands.regenerateTitle"),
+      group: t("groups.thread"),
+      enabled: canRegenerateTitle,
+      run: regenerateTitle,
+    },
     {
       id: "toggle-settled",
       title: settled ? t("commands.unsettleThread") : t("commands.settleThread"),
@@ -186,6 +212,19 @@ export function ThreadView({
         <main className="thread" data-empty={isEmpty ? "" : undefined}>
           <ThreadHeader
             title={projection.thread.title}
+            generating={projection.thread.titleRegeneration !== undefined}
+            titleError={projection.thread.titleError}
+            titleActions={
+              canWrite
+                ? {
+                    renaming,
+                    onStartRename: () => setRenaming(true),
+                    onCancelRename: () => setRenaming(false),
+                    onRename: renameThread,
+                    onRegenerate: canRegenerateTitle ? regenerateTitle : undefined,
+                  }
+                : null
+            }
             worktree={projection.thread.worktree}
             connection={connectionStatus}
             synced={state.synced}

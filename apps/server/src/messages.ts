@@ -28,6 +28,7 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "terminal.openFailed": (p) => `Cannot open the terminal: ${p.detail ?? ""}`,
   "worktree.setupFailed": (p) =>
     `The worktree setup command failed; continuing anyway:\n${p.detail ?? ""}`,
+  "title.generationFailed": (p) => `Could not generate a title: ${p.detail ?? ""}`,
 };
 
 export const messageText = (ref: MessageRef): string => ENGLISH[ref.key](ref.params ?? {});

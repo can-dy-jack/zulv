@@ -56,6 +56,8 @@ export const zhTW = {
   commands: {
     settleThread: "收納目前對話",
     unsettleThread: "取消收納目前對話",
+    renameThread: "重新命名目前對話",
+    regenerateTitle: "重新產生目前對話的標題",
     newWorktreeThreadIn: "新 worktree 對話({{project}})",
     stopRun: "停止目前的執行",
     addProject: "新增專案…",
@@ -170,6 +172,12 @@ export const zhTW = {
       hideTerminal: "隱藏終端機",
       branchDiff: "檢視整分支 diff",
       copyPath: "複製 worktree 路徑",
+      titleMenu: "對話標題",
+      rename: "重新命名",
+      regenerateTitle: "重新產生標題",
+      renameLabel: "對話標題",
+      titleGenerating: "正在產生標題…",
+      titleFailed: "標題產生失敗",
     },
   },
   timeline: {
@@ -416,6 +424,9 @@ export const zhTW = {
     },
     worktree: {
       setupFailed: "worktree 的建立後指令失敗(仍繼續):{{detail}}",
+    },
+    title: {
+      generationFailed: "產生標題失敗:{{detail}}",
     },
   },
   projectSettings: {

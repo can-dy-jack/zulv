@@ -595,4 +595,114 @@ describe("decide", () => {
       ]);
     });
   });
+
+  describe("thread titles", () => {
+    const later = "2026-01-01T00:05:00.000Z";
+    const ctx = { now, project, worktreeRoot, autoTitle: true };
+    const titled = (thread: Partial<ThreadProjection["thread"]> = {}): ThreadProjection => ({
+      ...state(),
+      thread: { ...state().thread, ...thread },
+    });
+    const generate = (decision: ReturnType<typeof decide>) =>
+      decision.ok ? decision.effects.filter((e) => e.type === "thread.title.generate") : [];
+
+    it("seeds the title from the first message and asks for a generated one", () => {
+      const decision = decide(titled(), { ...message, text: "  \n fix the login bug \nmore" }, ctx);
+      expect(decision.ok && decision.events.map((e) => e.type)).toEqual([
+        "thread.titleChanged",
+        "run.created",
+        "turn-item.updated",
+      ]);
+      expect(decision.ok && decision.events[0]?.payload).toMatchObject({
+        title: "fix the login bug",
+        titleRegeneration: { requestId: "c", startedAt: now },
+      });
+      expect(generate(decision)).toEqual([
+        { type: "thread.title.generate", requestId: "c", mode: "initial" },
+      ]);
+      // provider-turn.start comes first, so the turn never waits for the title
+      expect(decision.ok && decision.effects[0]).toEqual({
+        type: "provider-turn.start",
+        runId: "r2",
+      });
+    });
+
+    it("leaves the title alone when it was chosen, when it is not the first message, or when off", () => {
+      expect(generate(decide(titled({ titleRenamed: true }), message, ctx))).toEqual([]);
+      expect(generate(decide(state([run({ status: "completed" })]), message, ctx))).toEqual([]);
+      expect(generate(decide(titled(), message, { ...ctx, autoTitle: false }))).toEqual([]);
+      expect(
+        generate(
+          decide(titled({ titleRegeneration: { requestId: "x", startedAt: now } }), message, ctx),
+        ),
+      ).toEqual([]);
+    });
+
+    it("renames by hand: single line, capped, not auto-overwritten, cancelling a pending generation", () => {
+      const rename = (title: string, projection = titled()) =>
+        decide(projection, { type: "thread.rename", commandId: "c", threadId: "t", title }, ctx);
+      const decision = rename("  my \n  title ");
+      expect(decision).toMatchObject({
+        ok: true,
+        cancelEffectTypes: ["thread.title.generate"],
+        events: [
+          { type: "thread.titleChanged", payload: { title: "my title", titleRenamed: true } },
+        ],
+      });
+      const long = rename("x".repeat(500));
+      const longPayload = long.ok ? long.events[0]?.payload : undefined;
+      expect(longPayload).toMatchObject({ title: "x".repeat(200) });
+      expect(rename("   ")).toEqual({ ok: false, error: "The title cannot be empty." });
+      expect(
+        decide(null, { type: "thread.rename", commandId: "c", threadId: "t", title: "x" }, ctx),
+      ).toEqual({ ok: false, error: "Unknown thread." });
+      // drops the pending generation and the last error
+      const cleared = rename(
+        "new",
+        titled({
+          titleRegeneration: { requestId: "x", startedAt: now },
+          titleError: { key: "title.generationFailed" },
+        }),
+      );
+      const payload = cleared.ok ? cleared.events[0]?.payload : undefined;
+      expect(payload).not.toHaveProperty("titleRegeneration");
+      expect(payload).not.toHaveProperty("titleError");
+      // same title again: nothing to do
+      expect(rename("same", titled({ title: "same", titleRenamed: true }))).toEqual({
+        ok: true,
+        events: [],
+        effects: [],
+      });
+    });
+
+    it("regenerates the title once there is a message, and does not start a second one", () => {
+      const regenerate = (projection: ThreadProjection, at = later) =>
+        decide(
+          projection,
+          { type: "thread.regenerateTitle", commandId: "c2", threadId: "t" },
+          { ...ctx, now: at },
+        );
+      expect(regenerate(state())).toEqual({ ok: false, error: "Send a message first." });
+      const started = regenerate(state([run({ status: "completed" })]));
+      expect(started).toMatchObject({
+        ok: true,
+        events: [
+          { type: "thread.titleChanged", payload: { titleRegeneration: { requestId: "c2" } } },
+        ],
+        effects: [{ type: "thread.title.generate", requestId: "c2", mode: "regenerate" }],
+      });
+      const running = {
+        ...state([run({ status: "completed" })]),
+        thread: {
+          ...state().thread,
+          titleRegeneration: { requestId: "c1", startedAt: "2026-01-01T00:04:30.000Z" },
+        },
+      };
+      expect(regenerate(running)).toEqual({ ok: true, events: [], effects: [] });
+      // a generation that never came back does not block it forever
+      expect(regenerate(running, "2026-01-01T00:10:00.000Z")).toMatchObject({
+        events: [{ payload: { titleRegeneration: { requestId: "c2" } } }],
+      });
+    });
+  });
 });

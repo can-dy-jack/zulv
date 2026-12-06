@@ -75,7 +75,12 @@ function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: T
               title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
             />
           )}
-          <span className={styles.threadTitle}>{thread.title}</span>
+          <span
+            className={styles.threadTitle}
+            data-generating={thread.titleRegeneration !== undefined || undefined}
+          >
+            {thread.title}
+          </span>
           <time className={styles.time} dateTime={activityAt} title={formatDateTime(activityAt)}>
             {formatRelativeTime(activityAt, now)}
           </time>

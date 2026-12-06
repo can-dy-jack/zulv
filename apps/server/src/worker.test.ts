@@ -17,6 +17,7 @@ const executors = (overrides: Partial<Executors> = {}): Executors => ({
   "runtime-request.respond": noop,
   "checkpoint.capture": noop,
   "thread.cleanup": noop,
+  "thread.title.generate": noop,
   ...overrides,
 });
 const rows = (core: ReturnType<typeof createCore>) =>

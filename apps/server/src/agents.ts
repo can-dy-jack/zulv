@@ -41,8 +41,10 @@ export interface AgentDef {
   readonly baseEnv?: AgentEnv;
   /** 只用 zulv 装的那份,不看 PATH(Registry 来的 agent)。 */
   readonly managedOnly?: boolean;
-  /** 设置里没有开关记录时是不是开着:内置的只有 pi 和 demo 默认开(照 Dispatch,别的要用户自己打开);自定义的默认开。 */
+  /** 设置里没有开关记录时是不是开着:内置的 pi、claude、codex 和 demo 默认开,别的要用户自己打开;自定义的默认开。 */
   readonly enabledByDefault: boolean;
+  /** 起标题这类小任务偏好的便宜模型:按顺序用正则匹配 agent 自己模型清单里的 id,命中第一个就用;都没有就用 agent 的默认模型。 */
+  readonly titleModels?: ReadonlyArray<RegExp>;
   /** zulv 能替用户装的(固定的 npm 包和版本,装到 zulv 自己的目录);没有就只能用户自己装。 */
   readonly install?: InstallSpec;
   /** 用户自己装时给界面显示的命令和文档。 */
@@ -140,7 +142,8 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     command: ["claude-agent-acp"],
     registryIds: ["claude-acp"],
     builtin: true,
-    enabledByDefault: false,
+    enabledByDefault: true,
+    titleModels: [/^haiku$/, /haiku/i],
     install: {
       package: "@agentclientprotocol/claude-agent-acp",
       version: "0.113.0",
@@ -156,7 +159,8 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     command: ["codex-acp"],
     registryIds: ["codex-acp"],
     builtin: true,
-    enabledByDefault: false,
+    enabledByDefault: true,
+    titleModels: [/^gpt-6-luna$/, /luna/i, /mini/i],
     install: { package: "@agentclientprotocol/codex-acp", version: "2.13.0", bin: "codex-acp" },
     hint: { url: "https://github.com/agentclientprotocol/codex-acp" },
   },
@@ -634,16 +638,15 @@ export function createAgentRegistry({
       agent.kind === "pi"
         ? createPiAdapter({
             readVersion: (cwd) => readVersion(file, args, cwd, { ...env, ...spawnEnv }),
-            spawn: (cwd, sessionId) => ({
+            spawn: (cwd, sessionId, ephemeral) => ({
               command: file,
               args: [
                 ...args,
                 "--mode",
                 "rpc",
-                "--session-dir",
-                piSessionDir,
-                "--session-id",
-                sessionId,
+                ...(ephemeral
+                  ? ["--no-session", "--no-tools", "--no-context-files"]
+                  : ["--session-dir", piSessionDir, "--session-id", sessionId]),
               ],
               cwd,
               ...extraEnv,

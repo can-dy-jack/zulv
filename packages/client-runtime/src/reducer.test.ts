@@ -198,6 +198,30 @@ describe("applyShellEvent", () => {
     expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r1" });
   });
 
+  it("follows a retitled thread in the thread view and the sidebar", () => {
+    const retitled = {
+      ...thread,
+      title: "Better",
+      titleRegeneration: { requestId: "c", startedAt: now },
+    };
+    const event: DomainEvent = {
+      type: "thread.titleChanged",
+      threadId: "t",
+      occurredAt: now,
+      payload: retitled,
+    };
+    const projection = applyEvent(
+      { thread, runs: [], turnItems: [], runtimeRequests: [], checkpoints: [] },
+      event,
+    );
+    expect(projection.thread).toEqual(retitled);
+    const shell = applyShellEvent(
+      { projects: [], threads: [{ thread, latestRun: run({ status: "completed" }) }] },
+      event,
+    );
+    expect(shell.threads[0]).toMatchObject({ thread: retitled, latestRun: { id: "r1" } });
+  });
+
   it("ignores events for unknown threads and unrelated event types", () => {
     const shell = { projects: [], threads: [] };
     expect(

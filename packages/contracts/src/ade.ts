@@ -30,10 +30,52 @@ export const isScratchProject = (project: Pick<Project, "id">): boolean =>
 export const ThreadWorktree = Schema.Struct({ path: Schema.String, branch: Schema.String });
 export type ThreadWorktree = typeof ThreadWorktree.Type;
 
+/** 服务端产生的、需要按界面语言翻译的提示。`text` 里仍存英文兜底,给 MCP/agent 和旧客户端用。 */
+export const ServerMessageKey = Schema.Literals([
+  "run.restarted",
+  "run.threadMissing",
+  "run.worktreeFailed",
+  "run.cwdFailed",
+  "run.agentStartFailed",
+  "run.agentMissing",
+  "run.agentDisabled",
+  "session.resumed",
+  "session.fresh",
+  "session.handoff",
+  "session.handoffDelta",
+  "project.missing",
+  "project.iconInvalid",
+  "directory.notFound",
+  "directory.unreadable",
+  "terminal.openFailed",
+  "worktree.setupFailed",
+  "title.generationFailed",
+]);
+export type ServerMessageKey = typeof ServerMessageKey.Type;
+
+export const MessageParams = Schema.Record(Schema.String, Schema.String);
+export type MessageParams = typeof MessageParams.Type;
+
+export const MessageRef = Schema.Struct({
+  key: ServerMessageKey,
+  params: Schema.optionalKey(MessageParams),
+});
+export type MessageRef = typeof MessageRef.Type;
+
+/** 正在自动生成标题:`requestId` 是触发它的命令 id,只有它对得上的结果才会生效(其间被改名、又被重新触发都算过期)。 */
+export const TitleRegeneration = Schema.Struct({ requestId: Id, startedAt: Iso });
+export type TitleRegeneration = typeof TitleRegeneration.Type;
+
 export const Thread = Schema.Struct({
   id: Id,
   projectId: Id,
   title: Schema.String,
+  /** 标题是用户自己定的(手动改名,或创建时明确给的):不会再被自动生成的标题覆盖;重新生成标题成功后才会取消它。 */
+  titleRenamed: Schema.optionalKey(Schema.Boolean),
+  /** 正在自动生成标题(第一条消息之后,或用户点了"重新生成标题");期间 `title` 是临时的。 */
+  titleRegeneration: Schema.optionalKey(TitleRegeneration),
+  /** 上一次自动生成标题失败的原因;下一次改标题或重新生成时清掉。 */
+  titleError: Schema.optionalKey(MessageRef),
   cwd: Schema.String,
   createdAt: Iso,
   updatedAt: Iso,
@@ -94,37 +136,6 @@ export type TurnItemType = typeof TurnItemType.Type;
 
 export const TurnItemStatus = Schema.Literals(["running", "completed", "failed"]);
 export type TurnItemStatus = typeof TurnItemStatus.Type;
-
-/** 服务端产生的、需要按界面语言翻译的提示。`text` 里仍存英文兜底,给 MCP/agent 和旧客户端用。 */
-export const ServerMessageKey = Schema.Literals([
-  "run.restarted",
-  "run.threadMissing",
-  "run.worktreeFailed",
-  "run.cwdFailed",
-  "run.agentStartFailed",
-  "run.agentMissing",
-  "run.agentDisabled",
-  "session.resumed",
-  "session.fresh",
-  "session.handoff",
-  "session.handoffDelta",
-  "project.missing",
-  "project.iconInvalid",
-  "directory.notFound",
-  "directory.unreadable",
-  "terminal.openFailed",
-  "worktree.setupFailed",
-]);
-export type ServerMessageKey = typeof ServerMessageKey.Type;
-
-export const MessageParams = Schema.Record(Schema.String, Schema.String);
-export type MessageParams = typeof MessageParams.Type;
-
-export const MessageRef = Schema.Struct({
-  key: ServerMessageKey,
-  params: Schema.optionalKey(MessageParams),
-});
-export type MessageRef = typeof MessageRef.Type;
 
 export const TurnItem = Schema.Struct({
   id: Id,
@@ -189,6 +200,8 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.unsettled", Thread),
   eventOf("thread.modelChanged", Thread),
   eventOf("thread.agentChanged", Thread),
+  /** 标题变了:用户改名、自动生成开始/结束/失败。 */
+  eventOf("thread.titleChanged", Thread),
   eventOf("run.created", Run),
   eventOf("run.updated", Run),
   eventOf("turn-item.updated", TurnItem),
@@ -255,6 +268,8 @@ export const Command = Schema.Union([
     threadId: Id,
     projectId: Id,
     title: Schema.String,
+    /** 标题是调用方明确给的(不是占位名):第一条消息之后不再自动生成标题。 */
+    titleRenamed: Schema.optionalKey(Schema.Boolean),
     /** 为这个线程建独立的 git worktree(项目必须是 Git 仓库)。 */
     worktree: Schema.optionalKey(Schema.Boolean),
     /** 用哪个 agent;不传就用服务端默认。 */
@@ -285,6 +300,15 @@ export const Command = Schema.Union([
     ifIdleBefore: Schema.optionalKey(Iso),
   }),
   Schema.Struct({ type: Schema.Literal("thread.unsettle"), commandId: Id, threadId: Id }),
+  /** 手动改名:此后标题不再被自动生成覆盖(直到用户点"重新生成标题");也会取消正在进行的自动生成。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.rename"),
+    commandId: Id,
+    threadId: Id,
+    title: Schema.String,
+  }),
+  /** 用整段对话重新生成标题(已经在生成就什么都不做);线程里还没有消息时被拒绝。 */
+  Schema.Struct({ type: Schema.Literal("thread.regenerateTitle"), commandId: Id, threadId: Id }),
   /**
    * 换线程用的 agent:关掉的 agent 会被拒绝;有回合在跑也行,在跑的回合不受影响,下一个回合开一个全新的会话,
    * 此前的对话记录作为上下文随第一条消息交给它(context handoff);
@@ -330,6 +354,12 @@ export const EffectRequest = Schema.Union([
     optionId: Id,
   }),
   Schema.Struct({ type: Schema.Literal("checkpoint.capture"), runId: Id }),
+  /** 用便宜的模型给线程起标题:`requestId` 对不上线程当前的 `titleRegeneration` 就是过期,什么都不做。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.title.generate"),
+    requestId: Id,
+    mode: Schema.Literals(["initial", "regenerate"]),
+  }),
   /** 线程删除后的善后:关掉 agent 会话、删检查点的隐藏 ref、按需删除 worktree 和分支。幂等,可重放。 */
   Schema.Struct({
     type: Schema.Literal("thread.cleanup"),
@@ -342,6 +372,8 @@ export const EffectRequest = Schema.Union([
 export type EffectRequest = typeof EffectRequest.Type;
 export type EffectType = EffectRequest["type"];
 
+/** 标题最长多少个字符(手动改名按它截断,界面输入框也用它)。 */
+export const MAX_THREAD_TITLE_CHARS = 200;
 /** 线程里最多同时排队的消息数。 */
 export const MAX_QUEUED_RUNS = 20;
 /** 侧栏显示的"最近一次 run":排队中和排队时被取消的不算。 */

@@ -255,6 +255,7 @@ export function createMcp(deps: McpDeps) {
             threadId,
             projectId: input.projectId,
             title: input.title?.trim() || "MCP thread",
+            ...(input.title?.trim() ? { titleRenamed: true } : {}),
             ...(input.worktree === true ? { worktree: true } : {}),
             ...(input.agentId === undefined ? {} : { agentId: input.agentId }),
             ...(input.modelId === undefined ? {} : { modelId: input.modelId }),

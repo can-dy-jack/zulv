@@ -53,14 +53,14 @@ describe("agent registry", () => {
     });
   });
 
-  it("only turns pi and demo on by default (like Dispatch, the rest are opt-in)", () => {
+  it("turns pi, Claude Code, Codex and demo on by default; the rest are opt-in", () => {
     const agents = registry();
     expect(
       agents
         .list()
         .agents.filter((agent) => agent.enabled)
         .map((agent) => agent.id),
-    ).toEqual(["pi", "demo"]);
+    ).toEqual(["pi", "claude", "codex", "demo"]);
     expect(agents.isEnabled("omp")).toBe(false);
     expect(agents.list().agents.find((agent) => agent.id === "omp")?.status).toBe("disabled");
     agents.setEnabled("omp", true);
@@ -148,16 +148,16 @@ describe("agent registry", () => {
         .list()
         .agents.filter((agent) => agent.listed)
         .map((agent) => agent.id);
-    expect(listed()).toEqual(["pi", "demo"]);
-    agents.add({ source: "builtin", base: "claude", agentId: "claude" });
-    expect(listed()).toEqual(["pi", "claude", "demo"]);
-    expect(agents.isEnabled("claude")).toBe(true);
+    expect(listed()).toEqual(["pi", "claude", "codex", "demo"]);
+    agents.add({ source: "builtin", base: "omp", agentId: "omp" });
+    expect(listed()).toEqual(["pi", "claude", "codex", "omp", "demo"]);
+    expect(agents.isEnabled("omp")).toBe(true);
     // 关掉后仍在列表里;重置后才回到向导里
-    agents.setEnabled("claude", false);
-    expect(listed()).toContain("claude");
-    agents.remove("claude");
-    expect(listed()).toEqual(["pi", "demo"]);
-    expect(agents.isEnabled("claude")).toBe(false);
+    agents.setEnabled("omp", false);
+    expect(listed()).toContain("omp");
+    agents.remove("omp");
+    expect(listed()).toEqual(["pi", "claude", "codex", "demo"]);
+    expect(agents.isEnabled("omp")).toBe(false);
     // 默认开着的预设重置后回到开着
     agents.setEnabled("pi", false);
     agents.remove("pi");

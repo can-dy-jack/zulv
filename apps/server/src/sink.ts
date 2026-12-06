@@ -4,6 +4,7 @@ import {
   type DomainEvent,
   type EffectRequest,
   type Run,
+  type Thread,
 } from "@zulv/contracts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,7 +21,7 @@ import {
   type StoredEvent,
 } from "./eventLog.ts";
 import { cancelUnsettled, enqueue } from "./outbox.ts";
-import { applyEvent, getRun, loadProjection } from "./projection.ts";
+import { applyEvent, getRun, getThread, loadProjection } from "./projection.ts";
 import { getProject, gitPrefix } from "./projects.ts";
 
 /** 没指定就用默认 agent;不认识的 id 为 null,关掉的带上 agentDisabled(decide 会拒绝)。 */
@@ -46,7 +47,7 @@ export interface RunWrite {
 export function createSink(
   db: Db,
   bus: Bus,
-  options: { worktreeRoot?: string; agents?: AgentResolver } = {},
+  options: { worktreeRoot?: string; agents?: AgentResolver; autoTitle?: boolean } = {},
 ) {
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
   const agents = options.agents;
@@ -79,6 +80,7 @@ export function createSink(
         now,
         project,
         worktreeRoot,
+        autoTitle: options.autoTitle === true,
         ...((command.type === "thread.create" || command.type === "thread.setAgent") &&
         agents !== undefined
           ? agentContext(agents, command.agentId)
@@ -160,7 +162,25 @@ export function createSink(
     return true;
   }
 
-  return { dispatch, write, writeIfRunActive };
+  /**
+   * 只在线程还在时写入:`build` 在事务内拿到最新的线程实体,返回 null 表示放弃。
+   * 用来挡掉迟到的后台结果(例如线程已被删、标题又被改过)。返回是否写入。
+   */
+  function writeIfThread(threadId: string, build: (thread: Thread) => RunWrite | null): boolean {
+    const outcome = tx(db, () => {
+      const thread = getThread(db, threadId);
+      if (thread === null) return null;
+      const result = build(thread);
+      if (result === null) return null;
+      const effects = result.effects ?? [];
+      return { stored: persist(null, threadId, result.events, effects), effects: effects.length };
+    });
+    if (outcome === null) return false;
+    publish(outcome.stored, outcome.effects > 0);
+    return true;
+  }
+
+  return { dispatch, write, writeIfRunActive, writeIfThread };
 }
 
 export type Sink = ReturnType<typeof createSink>;

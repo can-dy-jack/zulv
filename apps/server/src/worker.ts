@@ -12,7 +12,11 @@ export interface WorkerOptions {
   readonly maxAttempts?: number;
 }
 
-const RETRYABLE: ReadonlyArray<EffectType> = ["checkpoint.capture", "thread.cleanup"];
+const RETRYABLE: ReadonlyArray<EffectType> = [
+  "checkpoint.capture",
+  "thread.cleanup",
+  "thread.title.generate",
+];
 
 /**
  * 认领 outbox 里的副作用并执行。执行器必须"发出去就返回":

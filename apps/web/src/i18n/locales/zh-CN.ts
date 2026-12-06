@@ -59,6 +59,8 @@ export const zhCN = {
   commands: {
     settleThread: "收纳当前对话",
     unsettleThread: "取消收纳当前对话",
+    renameThread: "重命名当前对话",
+    regenerateTitle: "重新生成当前对话的标题",
     newWorktreeThreadIn: "新 worktree 对话({{project}})",
     stopRun: "停止当前运行",
     addProject: "添加项目…",
@@ -173,6 +175,12 @@ export const zhCN = {
       hideTerminal: "隐藏终端",
       branchDiff: "查看整分支 diff",
       copyPath: "复制 worktree 路径",
+      titleMenu: "对话标题",
+      rename: "重命名",
+      regenerateTitle: "重新生成标题",
+      renameLabel: "对话标题",
+      titleGenerating: "正在生成标题…",
+      titleFailed: "标题生成失败",
     },
   },
   timeline: {
@@ -419,6 +427,9 @@ export const zhCN = {
     },
     worktree: {
       setupFailed: "worktree 的创建后命令失败(仍继续):{{detail}}",
+    },
+    title: {
+      generationFailed: "生成标题失败:{{detail}}",
     },
   },
   projectSettings: {

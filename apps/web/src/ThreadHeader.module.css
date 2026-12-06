@@ -16,10 +16,61 @@
 }
 
 .name {
+  min-width: 0;
   overflow: hidden;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.titleButton {
+  min-width: 0;
+  flex-shrink: 1;
+  padding: 0 var(--space-2);
+  color: var(--text-1);
+}
+
+.titleButton svg {
+  color: var(--text-3);
+}
+
+.name[data-generating] {
+  animation: title-pulse 2s steps(8) infinite;
+}
+
+@keyframes title-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .name[data-generating] {
+    animation: none;
+  }
+}
+
+.titleInput {
+  min-width: 0;
+  width: min(420px, 60vw);
+  height: 24px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-weight: 500;
+  outline: none;
+}
+
+.titleInput:focus {
+  border-color: var(--accent);
+}
+
+.titleError {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--warning);
 }
 
 .branch {
