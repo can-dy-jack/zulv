@@ -1,24 +1,67 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   accessSync,
+  chmodSync,
   constants,
+  createWriteStream,
   mkdirSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, relative, isAbsolute } from "node:path";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { killProcessGroup } from "@zulv/provider-core/server/processGroup";
+
+/** 一个平台上的预编译包:下载地址、sha256(必须)、解压后的可执行文件(相对解压目录)。 */
+export interface BinaryTarget {
+  readonly archive: string;
+  readonly sha256: string;
+  readonly cmd: string;
+}
+
+const ARCHIVE_KINDS: ReadonlyArray<readonly [RegExp, ReadonlyArray<string>]> = [
+  [/\.zip$/i, ["unzip", "-q", "-o"]],
+  [/\.(tar\.gz|tgz)$/i, ["tar", "-xzf"]],
+  [/\.tar\.bz2$/i, ["tar", "-xjf"]],
+];
+
+const archiveTool = (archive: string): ReadonlyArray<string> | undefined => {
+  const pathname = (() => {
+    try {
+      return new URL(archive).pathname;
+    } catch {
+      return archive;
+    }
+  })();
+  return ARCHIVE_KINDS.find(([pattern]) => pattern.test(pathname))?.[1];
+};
+
+/** 当前平台在 Registry / 预编译包里的名字,例如 `darwin-aarch64`;不支持的平台是 null。 */
+export function platformTarget(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string | null {
+  const os = platform === "darwin" ? "darwin" : platform === "linux" ? "linux" : null;
+  const cpu = arch === "arm64" ? "aarch64" : arch === "x64" ? "x86_64" : null;
+  return os !== null && cpu !== null ? `${os}-${cpu}` : null;
+}
 
 /**
  * zulv 能替用户装的 Provider:固定的 npm 包和精确版本(照 Dispatch:装到自己的目录,不装到全局,
  * 不跑安装脚本;版本写死在代码里,升级要改代码)。装完核对包的名字和版本,不对就当没装。
+ * 也可以是各平台的预编译包(`binary`,下载 → 校验 sha256 → 解压),`package` 这时只是个名字。
  */
 export interface InstallSpec {
   readonly package: string;
+  /** 各平台的预编译包;有它就走下载安装,不用 npm。 */
+  readonly binary?: Readonly<Record<string, BinaryTarget>>;
   /** 精确版本(不是范围、不是 latest)。 */
   readonly version: string;
   /**
@@ -52,14 +95,35 @@ export interface AgentInstallerOptions {
 interface Job {
   promise: Promise<void>;
   child: ChildProcess | null;
+  abort: AbortController | null;
   cancelled: boolean;
+}
+
+const BINARY_MARKER = ".zulv-binary.json";
+const MAX_ARCHIVE_BYTES = 1024 * 1024 * 1024;
+const DOWNLOAD_TIMEOUT_MS = 20 * 60_000;
+
+const targetOf = (spec: InstallSpec): BinaryTarget | undefined => {
+  const key = platformTarget();
+  return key === null ? undefined : spec.binary?.[key];
+};
+
+/** 下载地址只认 https(本机回环的 http 给测试用)。 */
+function downloadUrl(archive: string): URL {
+  const url = new URL(archive);
+  const local = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local))
+    throw new Error("Only https downloads are allowed.");
+  if (url.username !== "" || url.password !== "")
+    throw new Error("Download URLs cannot carry credentials.");
+  return url;
 }
 
 export interface AgentInstaller {
   /** 已装好的那份可执行文件的绝对路径;没装好(没有、名字或版本不对、不可执行)是 null。 */
   managedCommand(agentId: string, spec: InstallSpec): string | null;
-  /** 现在装不了的原因(英文兜底);能装是 undefined。 */
-  blocked(): string | undefined;
+  /** 现在装不了的原因(英文兜底);能装是 undefined。不给 `spec` 按 npm 包算。 */
+  blocked(spec?: InstallSpec): string | undefined;
   installing(agentId: string): boolean;
   /** 上次失败的原因;下次安装开始时清掉。 */
   lastError(agentId: string): string | undefined;
@@ -103,6 +167,7 @@ export function pickBin(
 /** 目录里装的是不是正好这个包这个版本,并且有可执行的入口。 */
 function verified(root: string, spec: InstallSpec): string | null {
   try {
+    if (spec.binary !== undefined) return verifiedBinary(root, spec);
     const manifest = JSON.parse(
       readFileSync(join(root, "node_modules", ...spec.package.split("/"), "package.json"), "utf8"),
     ) as { name?: unknown; version?: unknown; bin?: unknown };
@@ -117,6 +182,22 @@ function verified(root: string, spec: InstallSpec): string | null {
   }
 }
 
+/** 预编译包:记号文件里的版本和 sha256 对得上,可执行文件还在解压目录里并且能执行。 */
+function verifiedBinary(root: string, spec: InstallSpec): string | null {
+  const target = targetOf(spec);
+  if (target === undefined) return null;
+  const marker = JSON.parse(readFileSync(join(root, BINARY_MARKER), "utf8")) as {
+    version?: unknown;
+    sha256?: unknown;
+  };
+  if (marker.version !== spec.version || marker.sha256 !== target.sha256) return null;
+  const command = join(root, target.cmd);
+  const inside = relative(realpathSync(root), realpathSync(command));
+  if (inside.startsWith("..") || isAbsolute(inside)) return null;
+  accessSync(command, constants.X_OK);
+  return statSync(command).isFile() ? command : null;
+}
+
 export function createAgentInstaller({
   toolsDir,
   env,
@@ -127,8 +208,16 @@ export function createAgentInstaller({
 
   const versionDir = (agentId: string, spec: InstallSpec) => join(toolsDir, agentId, spec.version);
 
-  const blocked = (): string | undefined => {
+  const blocked = (spec?: InstallSpec): string | undefined => {
     if (process.platform === "win32") return "Installing from zulv is not supported on Windows.";
+    if (spec?.binary !== undefined) {
+      const target = targetOf(spec);
+      if (target === undefined)
+        return `There is no build for ${platformTarget() ?? process.platform}.`;
+      const tool = archiveTool(target.archive)?.[0];
+      if (tool === undefined) return "Unsupported archive format.";
+      return hasCommand(tool) ? undefined : `${tool} was not found on the server's PATH.`;
+    }
     if (!hasCommand("npm")) return "npm was not found on the server's PATH.";
     if (!hasCommand("node")) return "Node.js was not found on the server's PATH.";
     return undefined;
@@ -184,15 +273,108 @@ export function createAgentInstaller({
     });
   }
 
+  /** 下载 → 边下边算 sha256 → 对不上就丢掉 → 解压 → 确认可执行文件在解压目录里。 */
+  async function runBinary(dir: string, spec: InstallSpec, job: Job): Promise<void> {
+    const target = targetOf(spec);
+    if (target === undefined) throw new Error("There is no build for this platform.");
+    const tool = archiveTool(target.archive);
+    if (tool === undefined) throw new Error("Unsupported archive format.");
+    const abort = new AbortController();
+    job.abort = abort;
+    const timer = setTimeout(() => abort.abort(), DOWNLOAD_TIMEOUT_MS);
+    const file = join(dir, ".download");
+    try {
+      const response = await fetch(downloadUrl(target.archive), { signal: abort.signal }).catch(
+        (error: unknown) => {
+          if (job.cancelled) throw new Error("Install cancelled.");
+          throw new Error(
+            `Download failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        },
+      );
+      if (!response.ok || response.body === null)
+        throw new Error(`Download failed (HTTP ${response.status}).`);
+      const hash = createHash("sha256");
+      let size = 0;
+      await pipeline(
+        Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
+        async function* (source: AsyncIterable<Buffer>) {
+          for await (const chunk of source) {
+            size += chunk.length;
+            if (size > MAX_ARCHIVE_BYTES) throw new Error("The download is too large.");
+            hash.update(chunk);
+            yield chunk;
+          }
+        },
+        createWriteStream(file),
+        { signal: abort.signal },
+      ).catch((error: unknown) => {
+        if (job.cancelled) throw new Error("Install cancelled.");
+        if (abort.signal.aborted) throw new Error("Install timed out.");
+        throw error;
+      });
+      if (hash.digest("hex") !== target.sha256.toLowerCase())
+        throw new Error("The download does not match its checksum.");
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise<void>((resolve, reject) => {
+      let output = "";
+      const [command, ...args] = tool;
+      const child = spawn(
+        command!,
+        [...args, file, ...(command === "unzip" ? ["-d", dir] : ["-C", dir])],
+        {
+          cwd: dir,
+          env,
+          stdio: ["ignore", "pipe", "pipe"],
+          detached: process.platform !== "win32",
+        },
+      );
+      job.child = child;
+      const keep = (chunk: Buffer) => {
+        output = (output + chunk.toString("utf8")).slice(-OUTPUT_TAIL_CHARS);
+      };
+      child.stdout.on("data", keep);
+      child.stderr.on("data", keep);
+      child.on("error", (error) => reject(new Error(`Could not run ${command}: ${error.message}`)));
+      child.on("close", (code) => {
+        if (job.cancelled) return reject(new Error("Install cancelled."));
+        if (code === 0) return resolve();
+        const detail = tail(output);
+        reject(new Error(`Extracting failed (exit ${code})${detail === "" ? "" : `: ${detail}`}`));
+      });
+    });
+    rmSync(file, { force: true });
+    const command = join(dir, target.cmd);
+    const inside = relative(dir, command);
+    if (inside.startsWith("..") || isAbsolute(inside))
+      throw new Error("The archive's command is outside its folder.");
+    try {
+      chmodSync(command, 0o755);
+    } catch {
+      throw new Error("The archive does not contain its command.");
+    }
+    writeFileSync(
+      join(dir, BINARY_MARKER),
+      JSON.stringify({ version: spec.version, sha256: target.sha256 }),
+    );
+  }
+
   async function run(agentId: string, spec: InstallSpec, job: Job): Promise<void> {
     const root = join(toolsDir, agentId);
     // 先装到临时目录,核对没问题再改名:半截装的东西不会被当成装好了
     const staging = join(root, `.installing-${randomUUID()}`);
     mkdirSync(staging, { recursive: true });
     try {
-      await runNpm(staging, spec, job);
+      if (spec.binary === undefined) await runNpm(staging, spec, job);
+      else await runBinary(staging, spec, job);
       if (verified(staging, spec) === null)
-        throw new Error(`npm installed something other than ${spec.package}@${spec.version}.`);
+        throw new Error(
+          spec.binary === undefined
+            ? `npm installed something other than ${spec.package}@${spec.version}.`
+            : "The download did not contain the expected command.",
+        );
       const target = versionDir(agentId, spec);
       rmSync(target, { recursive: true, force: true });
       renameSync(staging, target);
@@ -213,11 +395,11 @@ export function createAgentInstaller({
     install(agentId, spec) {
       const running = jobs.get(agentId);
       if (running !== undefined) return running.promise;
-      const reason = blocked();
+      const reason = blocked(spec);
       if (reason !== undefined) return Promise.reject(new Error(reason));
       errors.delete(agentId);
       // run 要用到 job(记子进程、看有没有被取消),所以先建 job 再给它 promise
-      const job = { child: null, cancelled: false } as unknown as Job;
+      const job = { child: null, abort: null, cancelled: false } as unknown as Job;
       job.promise = run(agentId, spec, job)
         .catch((error: unknown) => {
           // 用户自己取消的不算失败
@@ -233,6 +415,7 @@ export function createAgentInstaller({
       const job = jobs.get(agentId);
       if (job === undefined) return false;
       job.cancelled = true;
+      job.abort?.abort();
       if (job.child !== null) killProcessGroup(job.child);
       return true;
     },

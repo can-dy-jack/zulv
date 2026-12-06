@@ -36,9 +36,11 @@ describe("agent registry", () => {
     expect(agents.map((agent) => agent.id)).toEqual([
       "pi",
       "claude",
+      "codex",
       "omp",
       "opencode",
-      "gemini",
+      "grok",
+      "antigravity",
       "demo",
     ]);
     expect(agents.filter((agent) => agent.installed).map((agent) => agent.id)).toEqual(["demo"]);
@@ -89,15 +91,15 @@ describe("agent registry", () => {
   });
 
   it("defaults to the first enabled, installed non-demo agent", () => {
-    const dir = binDir("pi", "opencode", "gemini");
+    const dir = binDir("pi", "opencode", "omp");
     const agents = registry({ PATH: dir });
     expect(agents.defaultId()).toBe("pi");
     agents.setEnabled("pi", false);
-    // opencode and gemini are installed but off, so the default falls back to demo
+    // opencode and omp are installed but off, so the default falls back to demo
     expect(agents.defaultId()).toBe("demo");
-    agents.setEnabled("gemini", true);
-    expect(agents.defaultId()).toBe("gemini");
-    expect(agents.list().agents.find((agent) => agent.id === "gemini")?.installed).toBe(true);
+    agents.setEnabled("omp", true);
+    expect(agents.defaultId()).toBe("omp");
+    expect(agents.list().agents.find((agent) => agent.id === "omp")?.installed).toBe(true);
   });
 
   it("adds, edits and removes custom agents", () => {

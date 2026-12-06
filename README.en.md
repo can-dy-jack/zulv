@@ -38,7 +38,7 @@ The page reads the token and immediately removes it from the address bar. Data i
 
 ### Choosing an agent
 
-There is nothing to set before starting: pick the agent in the composer when you start a new thread, and the thread keeps it. pi, Claude Code, omp, opencode, Gemini CLI (must be on your `PATH`; the ones that are not installed are greyed out; only pi is on by default, turn the others on under Settings → Providers, where you can also refresh status and see version and sign-in; Claude Code's ACP adapter can be installed from there with one click; for the others the page shows the command to run yourself) and a free built-in Demo are included. Admins can add other ACP agents or a custom pi command under Settings → Agents. Commands are split on whitespace and do not go through a shell.
+There is nothing to set before starting: pick the agent in the composer when you start a new thread, and the thread keeps it. pi, Claude Code, Codex, omp, opencode, Grok Build, Antigravity and a free built-in Demo are included. Only pi is on by default; add the others under Settings → Providers → Add provider (you can add the same one several times, each with its own environment variables). Claude Code, Codex, Grok Build and Antigravity can be installed from there with one click into zulv's own folder; for the others you install the CLI yourself (the ones that are not installed are greyed out, and the page shows the command). You can also search the ACP Registry for other npx agents, or enter any ACP / pi command (split on whitespace, no shell). The Providers page also refreshes status, shows versions and signs in from inside the app.
 
 ### Desktop app
 

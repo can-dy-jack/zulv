@@ -149,6 +149,18 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     hint: { url: "https://github.com/agentclientprotocol/claude-agent-acp" },
   },
   {
+    id: "codex",
+    name: "Codex",
+    kind: "acp",
+    // Codex 本身不说 ACP,靠官方适配器(它再带 @openai/codex 的平台二进制);适配器 zulv 能替用户装
+    command: ["codex-acp"],
+    registryIds: ["codex-acp"],
+    builtin: true,
+    enabledByDefault: false,
+    install: { package: "@agentclientprotocol/codex-acp", version: "2.13.0", bin: "codex-acp" },
+    hint: { url: "https://github.com/agentclientprotocol/codex-acp" },
+  },
+  {
     id: "omp",
     name: "omp",
     kind: "acp",
@@ -168,17 +180,57 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     hint: { command: "npm install -g opencode-ai", url: "https://opencode.ai" },
   },
   {
-    id: "gemini",
-    name: "Gemini CLI",
+    id: "grok",
+    name: "Grok Build",
     kind: "acp",
-    command: ["gemini", "--experimental-acp"],
-    registryIds: ["gemini"],
+    command: ["grok", "agent", "stdio"],
+    registryIds: ["grok-build"],
     builtin: true,
     enabledByDefault: false,
-    hint: {
-      command: "npm install -g @google/gemini-cli",
-      url: "https://github.com/google-gemini/gemini-cli",
+    // 不跑安装脚本也能用:它的启动脚本会直接去找对应平台的二进制子包
+    install: { package: "@xai-official/grok", version: "1.0.105", bin: "grok" },
+    hint: { url: "https://x.ai/cli" },
+  },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    kind: "acp",
+    command: ["agy-acp-server", ...(process.platform === "linux" ? ["--uid="] : [])],
+    registryIds: ["antigravity-acp"],
+    builtin: true,
+    enabledByDefault: false,
+    // Google 只发预编译包(没有 npm 包):固定版本和各平台的 sha256,下载后校验再解压
+    install: {
+      package: "antigravity-acp",
+      version: "1.5.2",
+      binary: {
+        "darwin-aarch64": {
+          archive:
+            "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-1.5.2-darwin-arm64.zip",
+          sha256: "123a16d5c40a8ac99e20f01a62b68dd860fd96b1c528dfb8eaa37ca8733d4845",
+          cmd: "./agy_acp_server.par",
+        },
+        "darwin-x86_64": {
+          archive:
+            "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-1.5.2-darwin-x86_64.zip",
+          sha256: "92addb5580577b5356d35484d72d1a113d9c5312ad766bcb304983aa8e3fbb06",
+          cmd: "./agy_acp_server.par",
+        },
+        "linux-x86_64": {
+          archive:
+            "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.5.2-linux-x86_64.zip",
+          sha256: "99dd8612450805011619d7b8447ce374c289e00549d8557f36790e1dd6256852",
+          cmd: "./agy_acp_server.par",
+        },
+        "linux-aarch64": {
+          archive:
+            "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.5.2-linux-arm64.zip",
+          sha256: "e729e05ef54ef0763e48900032466b47fa7c9939cde257f93ba49410ab577acb",
+          cmd: "./agy_acp_server.par",
+        },
+      },
     },
+    hint: { url: "https://antigravity.google/docs/ide/extensions" },
   },
   {
     id: DEMO_AGENT_ID,
@@ -506,7 +558,7 @@ export function createAgentRegistry({
     if (install === undefined && hint === undefined) return undefined;
     const key = installKeyOf(agent);
     const installing = installer.installing(key);
-    const blocked = install === undefined ? undefined : installer.blocked();
+    const blocked = install === undefined ? undefined : installer.blocked(install);
     const error = installer.lastError(key);
     return {
       installable: install !== undefined,
@@ -908,9 +960,17 @@ export function createAgentRegistry({
       const agent = all().find((candidate) => candidate.id === agentId);
       if (agent === undefined) throw new Error("Unknown agent.");
       if (agent.install === undefined) throw new Error("zulv cannot install this provider.");
-      await installer.install(installKeyOf(agent), agent.install);
+      const key = installKeyOf(agent);
+      await installer.install(key, agent.install);
       // 装好后马上检查一次:拿版本,确认能起来
-      return (await check(agent, false, false)).info;
+      let { info } = await check(agent, false, false);
+      // 起不来多半是 npm 悄悄跳过了装失败的可选依赖(平台二进制包):清掉重装一次
+      if (info.enabled && info.status === "error") {
+        installer.remove(key);
+        await installer.install(key, agent.install);
+        info = (await check(agent, false, false)).info;
+      }
+      return info;
     },
     cancelInstall(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);
