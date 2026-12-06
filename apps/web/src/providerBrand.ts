@@ -16,6 +16,7 @@ const BRANDS: ReadonlyArray<Brand> = [
   { key: "antigravity", words: ["antigravity"], color: "#5b87bf" },
   { key: "opencode", words: ["opencode"] },
   { key: "pi", words: ["pi"] },
+  { key: "omp", words: ["omp"] },
   { key: "grok", words: ["grok"] },
   { key: "kiro", words: ["kiro"], color: "#9046ff" },
   { key: "muse", words: ["muse"], color: "#0081fb" },

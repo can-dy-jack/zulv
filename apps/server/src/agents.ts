@@ -42,6 +42,7 @@ export interface AgentRegistry extends AgentResolver {
 /** 内置预设。以后要加别的 agent,往这里写一行即可。demo 的命令在运行时换成内置 fake agent。 */
 const BUILTINS: ReadonlyArray<AgentDef> = [
   { id: "pi", name: "pi", kind: "pi", command: ["pi"], builtin: true },
+  { id: "omp", name: "omp", kind: "acp", command: ["omp", "acp"], builtin: true },
   { id: "opencode", name: "opencode", kind: "acp", command: ["opencode", "acp"], builtin: true },
   {
     id: "gemini",

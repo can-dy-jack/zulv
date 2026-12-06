@@ -38,7 +38,7 @@ token 会被网页读取后立即从地址栏清除。数据保存在 `~/.zulv`�
 
 ### 选择 agent
 
-不用在启动前指定:在新建线程的输入框里选 agent,线程建好后固定用它。内置 pi、opencode、Gemini CLI(需要已装在 `PATH` 上,没装的会灰掉)和不消耗额度的 Demo;其他 ACP agent 或 pi 的启动命令,管理员可以在 设置 → Agent 里添加。命令按空白切分,不经过 shell。
+不用在启动前指定:在新建线程的输入框里选 agent,线程建好后固定用它。内置 pi、omp、opencode、Gemini CLI(需要已装在 `PATH` 上,没装的会灰掉)和不消耗额度的 Demo;其他 ACP agent 或 pi 的启动命令,管理员可以在 设置 → Agent 里添加。命令按空白切分,不经过 shell。
 
 ### 桌面版
 

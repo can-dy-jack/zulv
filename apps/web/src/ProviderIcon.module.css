@@ -38,12 +38,23 @@
   mask: var(--icon-url) center / contain no-repeat;
 }
 
-.brand[data-size="md"] {
+/* 官方彩色图标:原样显示(自带底色和渐变),不跟主题走 */
+.brandColor {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  background: var(--icon-url) center / contain no-repeat;
+}
+
+.brand[data-size="md"],
+.brandColor[data-size="md"] {
   width: 20px;
   height: 20px;
 }
 
-.brand[data-size="lg"] {
+.brand[data-size="lg"],
+.brandColor[data-size="lg"] {
   width: 26px;
   height: 26px;
 }
