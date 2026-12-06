@@ -34,6 +34,7 @@ import { itemText } from "./i18n/messages.ts";
 import { RichText } from "./RichText.tsx";
 import styles from "./Timeline.module.css";
 import { Button } from "./ui/Button.tsx";
+import { useFollowEnd } from "./useFollowEnd.ts";
 import { useThrottledValue } from "./useThrottledValue.ts";
 
 const toolIcons: Record<string, LucideIcon> = {
@@ -327,31 +328,17 @@ interface TimelineProps {
 
 export function Timeline({ items, runs, checkpoints, working, onOpenDiff }: TimelineProps) {
   const { t } = useTranslation();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const stickToBottom = useRef(true);
-  const [atBottom, setAtBottom] = useState(true);
+  const { scrollRef, contentRef, away, scrollToEnd } = useFollowEnd<
+    HTMLDivElement,
+    HTMLDivElement
+  >();
   const rows = useMemo(() => buildRows(items, runs, checkpoints), [items, runs, checkpoints]);
   const open = useCallback((runId: string) => onOpenDiff(runId), [onOpenDiff]);
 
-  // 只有用户本来就在底部时才自动滚到底;往上翻了就不动。
-  useLayoutEffect(() => {
-    const element = containerRef.current;
-    if (element !== null && stickToBottom.current) element.scrollTop = element.scrollHeight;
-  }, [rows, working]);
-
   return (
     <div className={styles.root}>
-      <div
-        className={styles.scroll}
-        ref={containerRef}
-        onScroll={(event) => {
-          const el = event.currentTarget;
-          const bottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-          stickToBottom.current = bottom;
-          setAtBottom(bottom);
-        }}
-      >
-        <div className={styles.column}>
+      <div className={styles.scroll} ref={scrollRef}>
+        <div className={styles.column} ref={contentRef}>
           {rows.map((row) =>
             row.kind === "item" ? (
               <ItemRow key={row.key} item={row.item} />
@@ -366,18 +353,14 @@ export function Timeline({ items, runs, checkpoints, working, onOpenDiff }: Time
           {working !== null && <WorkingRows working={working} />}
         </div>
       </div>
-      {!atBottom && (
+      {away && (
         <Button
           icon
           round
           className={styles.toBottom}
           aria-label={t("timeline.scrollToBottom")}
           title={t("timeline.scrollToBottom")}
-          onClick={() => {
-            const element = containerRef.current;
-            if (element !== null)
-              element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
-          }}
+          onClick={scrollToEnd}
         >
           <ArrowDown size={16} strokeWidth={1.75} aria-hidden />
         </Button>
