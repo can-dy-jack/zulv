@@ -101,7 +101,7 @@ export const DEFAULT_AUTO_SETTLE_DAYS = 7;
  */
 export const ResponseStreaming = Schema.Literals(["realtime", "paragraph"]);
 export type ResponseStreaming = typeof ResponseStreaming.Type;
-export const DEFAULT_RESPONSE_STREAMING: ResponseStreaming = "paragraph"; // realtime
+export const DEFAULT_RESPONSE_STREAMING: ResponseStreaming = "realtime"; // realtime ｜ paragraph
 
 export const ServerSettings = Schema.Struct({
   autoSettleDays: AutoSettleDays,
