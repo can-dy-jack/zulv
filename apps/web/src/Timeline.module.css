@@ -23,6 +23,20 @@
   max-width: 760px;
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) var(--space-5);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.column :global(.markdown) h1 {
+  font-size: 1.3em;
+}
+
+.column :global(.markdown) h2 {
+  font-size: 1.18em;
+}
+
+.column :global(.markdown) h3 {
+  font-size: 1.07em;
 }
 
 .srOnly {
@@ -57,7 +71,7 @@
 /* 助手消息:不加气泡,直接铺在内容列里 */
 .assistant {
   position: relative;
-  line-height: 22px;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
@@ -153,7 +167,7 @@
 /* 思考:可折叠,弱化显示,内容缩进并带一条竖线 */
 .reasoning {
   color: var(--text-3);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
 }
 
 .reasoningSummary {
@@ -190,7 +204,7 @@
   padding-left: var(--space-3);
   border-left: 2px solid var(--border);
   font-size: var(--font-size-sm);
-  line-height: 20px;
+  line-height: 18px;
   overflow-wrap: anywhere;
   /* 内容再长也只占这么高,内部滚动,方便收起 */
   max-height: 240px;
@@ -213,8 +227,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 26px;
-  font-size: var(--font-size-sm);
+  min-height: 24px;
+  font-size: var(--font-size-xs);
 }
 
 .toolIcon {
@@ -271,7 +285,7 @@
   align-items: center;
   gap: var(--space-3);
   color: var(--text-3);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
 }
 
 .notice::before,

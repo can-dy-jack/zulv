@@ -28,6 +28,13 @@ const THEME_MODES = ["system", "light", "dark"] as const;
 const LANGUAGE_CHOICES = ["system", ...SUPPORTED_LOCALES] as const;
 
 /** 根路由的布局:连接横幅、侧栏、标题栏控件;当前页面(空状态或线程)由 `<Outlet/>` 渲染。 */
+/** 侧栏最窄也要容得下浮在它顶部的标题栏控件(红绿灯 + 收起按钮 + 应用名 + 前进后退),否则控件会溢出到主区上。 */
+function sidebarMinWidth() {
+  const style = getComputedStyle(document.documentElement);
+  const px = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
+  return Math.max(200, px("--traffic-light-width") + px("--titlebar-controls-width"));
+}
+
 export function App() {
   const { t } = useTranslation();
   const state = useStore(shell.store);
@@ -201,7 +208,7 @@ export function App() {
             id="sidebar"
             panelRef={sidebarRef}
             defaultSize="260px"
-            minSize="200px"
+            minSize={`${sidebarMinWidth()}px`}
             maxSize="480px"
             collapsible
             fixedPixels
