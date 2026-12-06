@@ -11,6 +11,10 @@ export const zhTW = {
     loading: "載入中…",
     revoke: "撤銷",
   },
+  markdown: {
+    plainText: "文字",
+    wrap: "自動換行",
+  },
   status: {
     run: {
       starting: "啟動中",
@@ -156,7 +160,6 @@ export const zhTW = {
     newHint: "傳送第一則訊息,開始這個對話",
     worktreeHint: "首次傳送時才會建立 worktree 和分支",
     syncing: "同步中…",
-    approvalsOff: "目前的供應商不會要求核准:工具呼叫由它直接執行,無法在這裡拒絕。",
     loadingTerminal: "載入終端機…",
     readOnly: "唯讀連線:沒有傳送訊息的權限",
     header: {
@@ -429,6 +432,11 @@ export const zhTW = {
     off: "關閉",
     days_one: "{{count}} 天",
     days_other: "{{count}} 天",
+    streaming: "回覆的推送方式",
+    streamingHint:
+      "即時:邊產生邊顯示。按段落:只在一段、一個清單項目或一個程式碼區塊寫完時才顯示,畫面更穩、傳輸更少;停頓超過一會兒會把已有的全部顯示出來。",
+    streamingRealtime: "即時",
+    streamingParagraph: "按段落",
   },
   worktrees: {
     projects: "按專案的設定",
@@ -583,6 +591,7 @@ export const zhTW = {
     statusFailed: "啟動失敗",
     statusNotSignedIn: "未登入",
     status: "狀態",
+    approvalsOff: "不會要求核准:工具呼叫由它直接執行,無法在對話裡拒絕。",
     statusHint:
       "重新整理會檢查供應商能否啟動、讀取它的版本,並開一個短暫的工作階段確認是否已登入。伺服器每隔幾分鐘也會在背景重新檢查。",
     version: "版本 {{version}}",

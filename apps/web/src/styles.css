@@ -89,10 +89,21 @@
   margin-bottom: 0;
 }
 
+/* 流式输出时,新出现的块(段落、代码块…)淡入一次。@starting-style 只在元素第一次插入时生效;
+   重新挂载时 Markdown 不给已经展示过的回复加 data-streaming,所以不会重放。只动 opacity。 */
+@media (prefers-reduced-motion: no-preference) {
+  .markdown[data-streaming] > * {
+    transition: opacity 600ms ease-out;
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+}
+
 .markdown p,
 .markdown ul,
 .markdown ol,
-.markdown pre,
 .markdown table,
 .markdown blockquote {
   margin: 0 0 0.65em;
@@ -161,15 +172,6 @@
   font-size: 0.88em;
 }
 
-.markdown pre {
-  padding: 10px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--bg-inset);
-  overflow-x: auto;
-  white-space: pre;
-}
-
 .markdown pre code,
 .markdown pre code.hljs {
   padding: 0;
@@ -215,14 +217,6 @@
 
 .plain {
   white-space: pre-wrap;
-}
-
-.capability-note {
-  padding: 6px 16px;
-  background: var(--warning-subtle);
-  border-bottom: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
-  color: var(--warning);
-  font-size: var(--font-size-sm);
 }
 
 /* dev panel */

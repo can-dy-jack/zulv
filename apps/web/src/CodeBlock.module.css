@@ -1,0 +1,101 @@
+.block {
+  margin: 0 0 0.65em;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  overflow: hidden;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 30px;
+  padding: 0 6px 0 var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--text-1) 4%, transparent);
+  line-height: 1;
+}
+
+.lights {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.lights i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  opacity: 0.85;
+}
+
+.lights i:nth-child(1) {
+  background: var(--danger);
+}
+
+.lights i:nth-child(2) {
+  background: var(--warning);
+}
+
+.lights i:nth-child(3) {
+  background: var(--success);
+}
+
+/* 还在写的代码块:三个点依次呼吸 */
+.block[data-writing] .lights i {
+  animation: writing 1.2s ease-in-out infinite;
+}
+
+.block[data-writing] .lights i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.block[data-writing] .lights i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes writing {
+  0%,
+  80%,
+  100% {
+    opacity: 0.35;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .block[data-writing] .lights i {
+    animation: none;
+  }
+}
+
+.lang {
+  min-width: 0;
+  margin-left: var(--space-1);
+  overflow: hidden;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.actions {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+}
+
+.pre {
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.pre[data-wrap="true"] {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

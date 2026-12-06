@@ -43,6 +43,13 @@ describe("Markdown", () => {
     expect(html).toContain("hljs-keyword");
   });
 
+  it("wraps fenced code in a block with a header (language, wrap, copy)", () => {
+    const html = render("```ts\nconst x = 1;\n```");
+    expect(html).toContain(">ts</span>");
+    expect(html).toContain("<pre");
+    expect(html.match(/<button/g)).toHaveLength(2);
+  });
+
   it("leaves unknown or unlabeled code blocks unhighlighted without failing", () => {
     expect(render("```nonsense-lang\nfoo bar\n```")).toContain("foo bar");
     expect(render("```\nconst x = 1;\n```")).not.toContain("hljs-keyword");

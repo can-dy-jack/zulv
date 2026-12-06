@@ -626,11 +626,21 @@ describe("ws rpc", () => {
   it("reads and updates the server settings", async () => {
     await setup();
     const client = await connect();
-    expect(await client.request("getServerSettings")).toEqual({ autoSettleDays: 7 });
+    expect(await client.request("getServerSettings")).toEqual({
+      autoSettleDays: 7,
+      responseStreaming: "paragraph",
+    });
     expect(await client.request("updateServerSettings", { autoSettleDays: 14 })).toEqual({
       autoSettleDays: 14,
+      responseStreaming: "paragraph",
     });
-    expect(await client.request("getServerSettings")).toEqual({ autoSettleDays: 14 });
+    expect(await client.request("updateServerSettings", { responseStreaming: "realtime" })).toEqual(
+      { autoSettleDays: 14, responseStreaming: "realtime" },
+    );
+    expect(await client.request("getServerSettings")).toEqual({
+      autoSettleDays: 14,
+      responseStreaming: "realtime",
+    });
   });
 
   it("lists directories for the project picker", async () => {

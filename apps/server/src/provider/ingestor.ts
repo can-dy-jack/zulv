@@ -1,4 +1,4 @@
-import type { DomainEvent, MessageRef, TurnItem } from "@zulv/contracts";
+import type { DomainEvent, MessageRef, ResponseStreaming, TurnItem } from "@zulv/contracts";
 import { nowIso, type Db } from "../db.ts";
 import { messageText } from "../messages.ts";
 import { promoteNextQueued } from "../decide.ts";
@@ -12,12 +12,19 @@ import {
 import { getProject } from "../projects.ts";
 import type { Sink } from "../sink.ts";
 import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
+import { splitBufferedText } from "./paragraphs.ts";
 
 export interface IngestorOptions {
   readonly db: Db;
   readonly sink: Sink;
   /** 文本增量合并后写库的间隔。 */
   readonly flushMs?: number;
+  /** 回复文本的推送方式,每次要推文本时读一次(设置里随时可改);不传就是 realtime。 */
+  readonly streaming?: () => ResponseStreaming;
+  /** paragraph 模式:两次推送文本的最小间隔、没有新文本多久后放出全部、被压住时重试的间隔。 */
+  readonly paragraphMs?: number;
+  readonly idleFlushMs?: number;
+  readonly retryMs?: number;
 }
 
 type TerminalStatus = "completed" | "interrupted" | "failed";
@@ -28,6 +35,10 @@ interface RunState {
   nextOrdinal: number;
   readonly items: Map<string, TurnItem>;
   readonly dirty: Set<string>;
+  /** 每个条目最近一次推给客户端的文本和时间(paragraph 模式据此决定要不要再推)。 */
+  readonly delivered: Map<string, { readonly text: string; readonly at: number }>;
+  /** 最近一次收到文本的时间。 */
+  lastTextAt: number;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
@@ -37,7 +48,15 @@ const isText = (item: TurnItem) => item.type === "assistant_message" || item.typ
  * AdapterEvent → 领域事件。provider 的 id 只是引用,应用自己的 id 是主键:
  * turnItemId = runId + ":" + nativeKey,requestId 同理。
  */
-export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
+export function createIngestor({
+  db,
+  sink,
+  flushMs = 50,
+  streaming = () => "realtime",
+  paragraphMs = 400,
+  idleFlushMs = 800,
+  retryMs = 100,
+}: IngestorOptions) {
   const runs = new Map<string, RunState>();
 
   function ensureState(threadId: string, runId: string): RunState {
@@ -49,6 +68,8 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
         nextOrdinal: maxTurnItemOrdinal(db, threadId) + 1,
         items: new Map(),
         dirty: new Set(),
+        delivered: new Map(),
+        lastTextAt: 0,
         timer: null,
       };
       runs.set(runId, state);
@@ -104,29 +125,63 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
     }
   }
 
-  function takeDirtyEvents(state: RunState): DomainEvent[] {
+  /**
+   * 取出要推给客户端的条目事件。`mayHold` 时,paragraph 模式下还在写的文本只推到最后一个
+   * 写完的 Markdown 块,并且两次推送至少隔 `paragraphMs`;被压住的条目留在 dirty 里等下一轮。
+   */
+  function takeDirtyEvents(state: RunState, mayHold = false): DomainEvent[] {
     const at = nowIso();
-    const events = [...state.dirty].flatMap((key) => {
+    const now = Date.now();
+    let paragraph: boolean | undefined;
+    const events: DomainEvent[] = [];
+    for (const key of [...state.dirty]) {
       const item = state.items.get(key);
-      return item === undefined ? [] : [itemEvent(item, at)];
-    });
-    state.dirty.clear();
+      if (item === undefined) {
+        state.dirty.delete(key);
+        continue;
+      }
+      let shown = item;
+      if (mayHold && isText(item) && item.status === "running") {
+        paragraph ??= streaming() === "paragraph";
+        if (paragraph) {
+          const previous = state.delivered.get(key);
+          const ready = splitBufferedText(item.text).ready;
+          if (
+            (previous !== undefined && now - previous.at < paragraphMs) ||
+            ready.length <= (previous?.text.length ?? 0)
+          )
+            continue;
+          shown = { ...item, text: ready };
+        }
+      }
+      state.delivered.set(key, { text: shown.text, at: now });
+      // 只推了一部分的留在 dirty 里:之后写完新块,或者停顿超过 idleFlushMs,再补上
+      if (shown === item) state.dirty.delete(key);
+      events.push(itemEvent(shown, at));
+    }
     return events;
   }
 
-  function flush(state: RunState): void {
+  /** `force`:不压文本,全部推出去(要弹出审批卡片之类,前面的文字必须先到)。 */
+  function flush(state: RunState, force = false): void {
     if (state.timer !== null) clearTimeout(state.timer);
     state.timer = null;
     if (state.dirty.size === 0) return;
-    const written = sink.writeIfRunActive(state.threadId, state.runId, () => ({
-      events: takeDirtyEvents(state),
-    }));
-    if (!written) drop(state);
+    const idle = Date.now() - state.lastTextAt >= idleFlushMs;
+    const events = takeDirtyEvents(state, !force && !idle);
+    if (
+      events.length > 0 &&
+      !sink.writeIfRunActive(state.threadId, state.runId, () => ({ events }))
+    ) {
+      drop(state);
+      return;
+    }
+    if (state.dirty.size > 0) scheduleFlush(state, retryMs);
   }
 
-  function scheduleFlush(state: RunState): void {
+  function scheduleFlush(state: RunState, ms = flushMs): void {
     if (state.timer !== null) return;
-    state.timer = setTimeout(() => flush(state), flushMs);
+    state.timer = setTimeout(() => flush(state), ms);
   }
 
   function finish(
@@ -204,6 +259,7 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
       switch (event.type) {
         case "item.delta": {
           settleText(state, event.nativeKey);
+          state.lastTextAt = Date.now();
           const existing = state.items.get(event.nativeKey);
           upsert(state, event.nativeKey, {
             type: event.itemType,
@@ -216,11 +272,12 @@ export function createIngestor({ db, sink, flushMs = 50 }: IngestorOptions) {
         }
         case "item.updated":
           settleText(state, event.nativeKey);
+          if (event.item.type !== "tool_call") state.lastTextAt = Date.now();
           upsert(state, event.nativeKey, event.item);
           flush(state);
           return;
         case "request.opened":
-          flush(state);
+          flush(state, true);
           sink.writeIfRunActive(threadId, event.runId, (run) => {
             const at = nowIso();
             return {

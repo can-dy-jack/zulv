@@ -14,6 +14,10 @@ export const zhCN = {
     loading: "加载中…",
     revoke: "撤销",
   },
+  markdown: {
+    plainText: "文本",
+    wrap: "自动换行",
+  },
   status: {
     run: {
       starting: "启动中",
@@ -159,7 +163,6 @@ export const zhCN = {
     newHint: "发送第一条消息,开始这个对话",
     worktreeHint: "首次发送时才会创建 worktree 和分支",
     syncing: "同步中…",
-    approvalsOff: "当前提供商不会请求审批:工具调用由它直接执行,无法在这里拒绝。",
     loadingTerminal: "加载终端…",
     readOnly: "只读连接:没有发消息的权限",
     header: {
@@ -432,6 +435,11 @@ export const zhCN = {
     off: "关闭",
     days_one: "{{count}} 天",
     days_other: "{{count}} 天",
+    streaming: "回复的推送方式",
+    streamingHint:
+      "实时:边生成边显示。按段落:只在一段、一个列表项或一个代码块写完时才显示,画面更稳、传输更少;停顿超过一会儿会把已有的全部显示出来。",
+    streamingRealtime: "实时",
+    streamingParagraph: "按段落",
   },
   worktrees: {
     projects: "按项目的设置",
@@ -586,6 +594,7 @@ export const zhCN = {
     statusFailed: "启动失败",
     statusNotSignedIn: "未登录",
     status: "状态",
+    approvalsOff: "不会请求审批:工具调用由它直接执行,无法在对话里拒绝。",
     statusHint:
       "刷新会检查提供商能否启动、读取它的版本,并开一个短暂的会话确认是否已登录。服务端每隔几分钟也会在后台重新检查。",
     version: "版本 {{version}}",

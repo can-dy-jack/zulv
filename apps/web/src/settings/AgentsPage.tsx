@@ -771,6 +771,9 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
             {agent.message !== undefined && agent.installed && agent.enabled && (
               <span className={styles.statusMessage}>{agent.message}</span>
             )}
+            {agent.capabilities.approvals === false && (
+              <span className={styles.statusMessage}>{t("agents.approvalsOff")}</span>
+            )}
           </div>
         </SettingsRow>
         <InstallRow agent={agent} />

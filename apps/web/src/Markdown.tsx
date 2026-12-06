@@ -1,7 +1,10 @@
-import { memo } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
+import { CodeBlock } from "./CodeBlock.tsx";
+import { splitMarkdownBlocks } from "./markdownBlocks.ts";
+import { MarkdownBlockContext } from "./markdownContext.ts";
 
 const remarkPlugins = [remarkGfm];
 // 只高亮标了语言的围栏代码块;不自动猜测语言,未知语言原样显示。
@@ -11,13 +14,22 @@ const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [
 
 // 原始 HTML 不会被渲染(react-markdown 默认转义)。链接新标签打开;图片不加载,避免模型输出触发外部请求。
 const components: Components = {
+  pre: CodeBlock,
   a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
   img: ({ alt }) => <span className="md-image-alt">{alt}</span>,
 };
 
-export const Markdown = memo(function Markdown({ text }: { readonly text: string }) {
+// 一块 Markdown 一个 memo:流式输出时前面的块 props 不变,只有最后一块重新解析、重新高亮。
+export const MarkdownBlock = memo(function MarkdownBlock({
+  text,
+  live,
+}: {
+  readonly text: string;
+  readonly live: boolean;
+}) {
+  const context = useMemo(() => ({ text, live }), [text, live]);
   return (
-    <div className="markdown">
+    <MarkdownBlockContext.Provider value={context}>
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}
@@ -25,6 +37,50 @@ export const Markdown = memo(function Markdown({ text }: { readonly text: string
       >
         {text}
       </ReactMarkdown>
+    </MarkdownBlockContext.Provider>
+  );
+});
+
+// 记下展示过的流式回复:切换线程、虚拟滚动导致重新挂载时,已经显示的内容不再重放淡入。
+const shownStreamingIds = new Set<string>();
+
+interface MarkdownProps {
+  readonly text: string;
+  readonly streaming?: boolean;
+  /** 流式回复的标识(跨重新挂载保持不变)。 */
+  readonly streamingId?: string;
+}
+
+export const Markdown = memo(function Markdown({
+  text,
+  streaming = false,
+  streamingId,
+}: MarkdownProps) {
+  const [textAtMount] = useState(text);
+  const [remounted] = useState(
+    () => streamingId !== undefined && shownStreamingIds.has(streamingId),
+  );
+  useEffect(() => {
+    if (streaming && streamingId !== undefined) shownStreamingIds.add(streamingId);
+  }, [streaming, streamingId]);
+  const blocks = useMemo(
+    () => (streaming ? (splitMarkdownBlocks(text) ?? [text]) : [text]),
+    [streaming, text],
+  );
+  return (
+    <div
+      className="markdown"
+      data-streaming={streaming && (!remounted || text !== textAtMount) ? "" : undefined}
+    >
+      {blocks.map((source, index) => (
+        <MarkdownBlock
+          // 流式时只有最后一块会变,下标就是稳定的 key
+          // eslint-disable-next-line react/no-array-index-key
+          key={index}
+          text={source}
+          live={streaming && index === blocks.length - 1}
+        />
+      ))}
     </div>
   );
 });

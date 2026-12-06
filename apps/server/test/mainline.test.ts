@@ -1,6 +1,7 @@
 import type { DomainEvent } from "@zulv/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
+import { updateServerSettings } from "../src/settings.ts";
 import {
   count,
   createThread,
@@ -24,6 +25,8 @@ function start(options: Partial<Parameters<typeof startCore>[0]> = {}) {
     agents: singleAgent(fakeAgentAdapter()),
     ...options,
   });
+  // 这些用例等第一段文字出现就打断;按段落推送会把没写完的段落压住,所以固定成实时
+  updateServerSettings(core.db, { responseStreaming: "realtime" });
   cores.push(core);
   return core;
 }

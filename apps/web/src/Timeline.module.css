@@ -134,10 +134,14 @@
   }
 }
 
+/* 整条消息的复制:放在消息正文下方(占位,不盖住正文和代码块),悬停时显示 */
+.actions {
+  display: flex;
+  height: 24px;
+  margin: 2px 0 -4px -4px;
+}
+
 .copy {
-  position: absolute;
-  top: -4px;
-  right: 0;
   opacity: 0;
 }
 
@@ -188,6 +192,10 @@
   font-size: var(--font-size-sm);
   line-height: 20px;
   overflow-wrap: anywhere;
+  /* 内容再长也只占这么高,内部滚动,方便收起 */
+  max-height: 240px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* 工具调用:连续的合成一组轻量的行,没有外框 */
@@ -195,6 +203,10 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+  /* 连续调用很多时,卡片最多这么高,内部滚动 */
+  max-height: 188px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .tool {

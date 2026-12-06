@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
+import { updateServerSettings } from "../src/settings.ts";
 import {
   createThread,
   ended,
@@ -20,6 +21,8 @@ afterEach(async () => {
 
 function start(options: Partial<Parameters<typeof startCore>[0]> = {}) {
   const core = startCore({ dbPath: ":memory:", agents: singleAgent(fakePiAdapter()), ...options });
+  // 这些用例等第一段文字出现就打断;按段落推送会把没写完的段落压住,所以固定成实时
+  updateServerSettings(core.db, { responseStreaming: "realtime" });
   cores.push(core);
   return core;
 }

@@ -94,7 +94,19 @@ export const AutoSettleDays = Schema.Number.pipe(
 );
 export const DEFAULT_AUTO_SETTLE_DAYS = 7;
 
-export const ServerSettings = Schema.Struct({ autoSettleDays: AutoSettleDays });
+/**
+ * 回复文本怎么推给客户端。realtime:边生成边推(每 50ms 合并一次);
+ * paragraph:只在 Markdown 块写完时推(段落、列表项、闭合的代码块),最多每 400ms 一次,
+ * 停顿超过 800ms 就把已有的全部放出来。
+ */
+export const ResponseStreaming = Schema.Literals(["realtime", "paragraph"]);
+export type ResponseStreaming = typeof ResponseStreaming.Type;
+export const DEFAULT_RESPONSE_STREAMING: ResponseStreaming = "paragraph"; // realtime
+
+export const ServerSettings = Schema.Struct({
+  autoSettleDays: AutoSettleDays,
+  responseStreaming: ResponseStreaming,
+});
 export type ServerSettings = typeof ServerSettings.Type;
 
 const TerminalSize = Schema.Number.pipe(
@@ -263,12 +275,15 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("getProjectIcon"),
     params: Schema.Struct({ projectId: Schema.String }),
   }),
-  /** 服务端的全局设置(目前只有自动收纳);只有 admin 能读写。 */
+  /** 服务端的全局设置(自动收纳、回复推送方式);只有 admin 能读写。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getServerSettings") }),
   Schema.Struct({
     id: Id,
     method: Schema.Literal("updateServerSettings"),
-    params: Schema.Struct({ autoSettleDays: Schema.optionalKey(AutoSettleDays) }),
+    params: Schema.Struct({
+      autoSettleDays: Schema.optionalKey(AutoSettleDays),
+      responseStreaming: Schema.optionalKey(ResponseStreaming),
+    }),
   }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
   Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),

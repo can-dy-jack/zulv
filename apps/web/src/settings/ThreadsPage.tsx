@@ -1,3 +1,4 @@
+import type { ResponseStreaming, ServerSettings } from "@zulv/contracts";
 import { useEffect, useState } from "react";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useServerInfo } from "../hooks.ts";
@@ -10,8 +11,9 @@ import { Select } from "../ui/Select.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
 const PRESET_DAYS = [0, 1, 3, 7, 14, 30, 90];
+const RESPONSE_STREAMINGS: ReadonlyArray<ResponseStreaming> = ["realtime", "paragraph"];
 
-/** 对话:输入框的发送键(本机偏好,人人可改),以及自动收纳的天数(只有 admin 看得到)。 */
+/** 对话:输入框的发送键(本机偏好,人人可改),以及自动收纳的天数、回复的推送方式(这两项只有 admin 看得到)。 */
 export function ThreadsPage() {
   const info = useServerInfo();
   return (
@@ -58,29 +60,30 @@ function SendKeySection() {
 
 function AutoSettleSection() {
   const { t } = useTranslation();
-  const [days, setDays] = useState<number | null>(null);
+  const [settings, setSettings] = useState<ServerSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    connection.request("getServerSettings").then(
-      (settings) => setDays(settings.autoSettleDays),
-      (reason: unknown) => setError(errorText(reason)),
-    );
+    connection
+      .request("getServerSettings")
+      .then(setSettings, (reason: unknown) => setError(errorText(reason)));
   }, []);
-  const save = async (value: string) => {
+  const save = async (patch: Partial<ServerSettings>) => {
     setError(null);
     try {
-      const settings = await connection.request("updateServerSettings", {
-        autoSettleDays: Number(value),
-      });
-      setDays(settings.autoSettleDays);
+      setSettings(await connection.request("updateServerSettings", patch));
     } catch (reason) {
       setError(errorText(reason));
     }
   };
   const label = (value: number) =>
     value === 0 ? t("threadSettings.off") : t("threadSettings.days", { count: value });
+  const days = settings?.autoSettleDays ?? null;
   const choices =
     days === null || PRESET_DAYS.includes(days) ? PRESET_DAYS : [...PRESET_DAYS, days];
+  const streamingLabels: Record<ResponseStreaming, string> = {
+    realtime: t("threadSettings.streamingRealtime"),
+    paragraph: t("threadSettings.streamingParagraph"),
+  };
 
   return (
     <SettingsSection>
@@ -93,7 +96,24 @@ function AutoSettleSection() {
               label={t("threadSettings.autoSettle")}
               value={String(days)}
               options={choices.map((value) => ({ value: String(value), label: label(value) }))}
-              onChange={(value) => void save(value)}
+              onChange={(value) => void save({ autoSettleDays: Number(value) })}
+            />
+          )
+        }
+      />
+      <SettingsRow
+        title={t("threadSettings.streaming")}
+        description={t("threadSettings.streamingHint")}
+        control={
+          settings !== null && (
+            <Select
+              label={t("threadSettings.streaming")}
+              value={settings.responseStreaming}
+              options={RESPONSE_STREAMINGS.map((value) => ({
+                value,
+                label: streamingLabels[value],
+              }))}
+              onChange={(value) => void save({ responseStreaming: value as ResponseStreaming })}
             />
           )
         }

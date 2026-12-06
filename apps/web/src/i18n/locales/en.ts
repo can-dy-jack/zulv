@@ -11,6 +11,10 @@ export const en = {
     loading: "Loading…",
     revoke: "Revoke",
   },
+  markdown: {
+    plainText: "text",
+    wrap: "Wrap lines",
+  },
   status: {
     run: {
       starting: "Starting",
@@ -159,8 +163,6 @@ export const en = {
     newHint: "Send a first message to start this conversation",
     worktreeHint: "The worktree and branch are created when you send the first message",
     syncing: "Syncing…",
-    approvalsOff:
-      "This provider does not ask for approval: tool calls run directly and cannot be rejected here.",
     loadingTerminal: "Loading terminal…",
     readOnly: "Read-only connection: no permission to send messages",
     header: {
@@ -438,6 +440,11 @@ export const en = {
     off: "Off",
     days_one: "{{count}} day",
     days_other: "{{count}} days",
+    streaming: "Reply streaming",
+    streamingHint:
+      "Real time: text appears as it is generated. By paragraph: a paragraph, list item or code block appears once it is complete, which keeps the view steadier and sends less; if the agent pauses, everything written so far is shown.",
+    streamingRealtime: "Real time",
+    streamingParagraph: "By paragraph",
   },
   worktrees: {
     projects: "Per-project settings",
@@ -598,6 +605,8 @@ export const en = {
     statusFailed: "Failed to start",
     statusNotSignedIn: "Not signed in",
     status: "Status",
+    approvalsOff:
+      "Does not ask for approval: tool calls run directly and cannot be rejected in a conversation.",
     statusHint:
       "Refresh checks that the provider starts and reads its version. It also opens a short-lived session to see whether it is signed in. The server rechecks in the background every few minutes.",
     version: "Version {{version}}",

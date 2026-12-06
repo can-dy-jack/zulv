@@ -5,10 +5,22 @@ const Markdown = lazy(() =>
   import("./Markdown.tsx").then((module) => ({ default: module.Markdown })),
 );
 
-export function RichText({ text }: { readonly text: string }) {
+export function RichText({
+  text,
+  streaming = false,
+  streamingId,
+}: {
+  readonly text: string;
+  readonly streaming?: boolean;
+  readonly streamingId?: string;
+}) {
   return (
     <Suspense fallback={<span className="plain">{text}</span>}>
-      <Markdown text={text} />
+      <Markdown
+        text={text}
+        streaming={streaming}
+        {...(streamingId === undefined ? {} : { streamingId })}
+      />
     </Suspense>
   );
 }

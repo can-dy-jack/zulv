@@ -19,12 +19,13 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import { useTranslation } from "./i18n/index.ts";
 import { itemText } from "./i18n/messages.ts";
 import { RichText } from "./RichText.tsx";
 import styles from "./Timeline.module.css";
 import { Button } from "./ui/Button.tsx";
+import { useThrottledValue } from "./useThrottledValue.ts";
 
 const toolIcons: Record<string, LucideIcon> = {
   read: FileText,
@@ -87,9 +88,66 @@ const ToolRow = memo(function ToolRow({ item }: { readonly item: TurnItem }) {
   );
 });
 
-function ToolGroup({ items }: { readonly items: ReadonlyArray<TurnItem> }) {
+// 内容变多时跟着滚到底(进行中的思考、新增的工具调用);用户往上翻了就不动。
+function useFollowBottom<T extends HTMLElement>(active: boolean, dependency: unknown) {
+  const ref = useRef<T>(null);
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (active && element !== null && following.current) element.scrollTop = element.scrollHeight;
+  }, [active, dependency]);
+  const onScroll = useCallback((event: UIEvent<T>) => {
+    const el = event.currentTarget;
+    following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  }, []);
+  return { ref, onScroll };
+}
+
+// 流式文本最多每 STREAM_THROTTLE_MS 渲染一次 Markdown;结束时立刻补齐
+const STREAM_THROTTLE_MS = 120;
+
+function AssistantMessage({ item }: { readonly item: TurnItem }) {
+  const { t } = useTranslation();
+  const streaming = item.status === "running";
+  const text = useThrottledValue(item.text, STREAM_THROTTLE_MS, streaming);
   return (
-    <div className={styles.tools}>
+    <div
+      className={`${styles.assistant} ${streaming ? styles.streaming : ""} selectable`}
+      data-status={item.status}
+    >
+      {text === "" ? (
+        <span className={styles.dots} aria-label={t("timeline.typing")}>
+          <i />
+          <i />
+          <i />
+        </span>
+      ) : (
+        <RichText text={text} streaming={streaming} streamingId={item.id} />
+      )}
+      {!streaming && (
+        <div className={styles.actions}>
+          <CopyButton text={item.text} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReasoningBody({ item }: { readonly item: TurnItem }) {
+  const running = item.status === "running";
+  const text = useThrottledValue(item.text, STREAM_THROTTLE_MS, running);
+  const { ref, onScroll } = useFollowBottom<HTMLDivElement>(running, text);
+  return (
+    <div ref={ref} onScroll={onScroll} className={`${styles.reasoningBody} selectable`}>
+      <RichText text={text} streaming={running} streamingId={item.id} />
+    </div>
+  );
+}
+
+function ToolGroup({ items }: { readonly items: ReadonlyArray<TurnItem> }) {
+  const { ref, onScroll } = useFollowBottom<HTMLDivElement>(true, items.length);
+  return (
+    <div ref={ref} onScroll={onScroll} className={styles.tools}>
       {items.map((item) => (
         <ToolRow key={item.id} item={item} />
       ))}
@@ -108,28 +166,7 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
         </div>
       );
     case "assistant_message":
-      // 流式中按纯文本渲染(每次更新只重排文本);完成后再走 Markdown。
-      return item.status === "completed" ? (
-        <div className={`${styles.assistant} selectable`}>
-          <RichText text={item.text} />
-          <CopyButton text={item.text} />
-        </div>
-      ) : (
-        <div
-          className={`${styles.assistant} ${styles.streaming} selectable`}
-          data-status={item.status}
-        >
-          {item.text === "" ? (
-            <span className={styles.dots} aria-label={t("timeline.typing")}>
-              <i />
-              <i />
-              <i />
-            </span>
-          ) : (
-            <span className={styles.plain}>{item.text}</span>
-          )}
-        </div>
-      );
+      return <AssistantMessage item={item} />;
     case "reasoning":
       // 与助手消息一致:流式中纯文本,完成后 Markdown。
       return (
@@ -142,13 +179,7 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
             <ChevronRight size={14} strokeWidth={1.75} className={styles.chevron} aria-hidden />
             {item.status === "running" ? t("timeline.thinking") : t("timeline.thought")}
           </summary>
-          <div className={`${styles.reasoningBody} selectable`}>
-            {item.status === "completed" ? (
-              <RichText text={item.text} />
-            ) : (
-              <span className={styles.plain}>{item.text}</span>
-            )}
-          </div>
+          <ReasoningBody item={item} />
         </details>
       );
     case "tool_call":

@@ -217,9 +217,6 @@ export function ThreadView({
               />
             )}
           </ThreadHeader>
-          {agent?.capabilities.approvals === false && (
-            <div className="capability-note">{t("thread.approvalsOff")}</div>
-          )}
           {isEmpty ? (
             <NewThreadHero
               projectId={projection.thread.projectId}
