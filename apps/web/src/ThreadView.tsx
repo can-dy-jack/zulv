@@ -67,6 +67,13 @@ export function ThreadView({
   );
 
   const runningRun = state.projection?.runs.find((run) => isActiveRunStatus(run.status));
+  // 回合在跑就在时间线末尾显示"工作中"(等审批时不算);末尾没有进行中的条目时再加"思考中"
+  const lastItem = state.projection?.turnItems.at(-1);
+  const working =
+    runningRun !== undefined &&
+    (runningRun.status === "starting" || runningRun.status === "running")
+      ? { startedAt: runningRun.startedAt, idle: lastItem?.status !== "running" }
+      : null;
   const settled = state.projection?.thread.settledAt !== undefined;
   const settleBusy =
     state.projection?.runs.some(
@@ -278,6 +285,7 @@ export function ThreadView({
                   items={projection.turnItems}
                   runs={projection.runs}
                   checkpoints={projection.checkpoints}
+                  working={working}
                   onOpenDiff={openDiff}
                 />
               </SplitPanel>

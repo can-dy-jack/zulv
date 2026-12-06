@@ -186,6 +186,7 @@ export const en = {
   timeline: {
     typing: "Typing",
     thinking: "Thinking…",
+    workingFor: "Working for {{time}}",
     thought: "Thought",
     noChanges: "No file changes in this turn",
     fileCount_one: "{{count}} file",

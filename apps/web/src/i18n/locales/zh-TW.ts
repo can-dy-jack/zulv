@@ -183,6 +183,7 @@ export const zhTW = {
   timeline: {
     typing: "正在輸入",
     thinking: "思考中…",
+    workingFor: "已工作 {{time}}",
     thought: "思考",
     noChanges: "本輪沒有檔案變更",
     fileCount_one: "{{count}} 個檔案",

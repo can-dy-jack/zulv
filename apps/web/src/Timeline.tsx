@@ -19,7 +19,16 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type UIEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type UIEvent,
+} from "react";
 import { useTranslation } from "./i18n/index.ts";
 import { itemText } from "./i18n/messages.ts";
 import { RichText } from "./RichText.tsx";
@@ -196,6 +205,42 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
   }
 });
 
+function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  return minutes === 0 ? `${total}s` : `${minutes}m ${String(total % 60).padStart(2, "0")}s`;
+}
+
+// 秒表只在这个小组件里 tick,不会带着整条时间线重渲染。
+function WorkingTimer({ since }: { readonly since: string | null }) {
+  const { t } = useTranslation();
+  const [start] = useState(() => (since === null ? Date.now() : Date.parse(since)));
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{t("timeline.workingFor", { time: formatElapsed(now - start) })}</>;
+}
+
+// 照 Dispatch:回合进行中,时间线末尾一直有"Working for 12s";还没有任何实时内容(思考、回复、工具)时,上面再加一行带扫光的"Thinking"。
+function WorkingRows({ working }: { readonly working: WorkingState }) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.workingRows} role="status">
+      {working.idle && (
+        <div className={styles.thinkingRow}>
+          <Brain size={14} strokeWidth={1.75} className={styles.thinkingIcon} aria-hidden />
+          <span className={styles.shine}>{t("timeline.thinking")}</span>
+        </div>
+      )}
+      <div className={styles.workingFor}>
+        <WorkingTimer since={working.startedAt} />
+      </div>
+    </div>
+  );
+}
+
 function Notice({ text }: { readonly text: string }) {
   return <div className={styles.notice}>{text}</div>;
 }
@@ -265,14 +310,22 @@ function buildRows(
   return rows;
 }
 
+export interface WorkingState {
+  readonly startedAt: string | null;
+  /** 末尾没有任何正在进行的条目:agent 还在想,界面上没有别的动静。 */
+  readonly idle: boolean;
+}
+
 interface TimelineProps {
   readonly items: ReadonlyArray<TurnItem>;
   readonly runs: ReadonlyArray<Run>;
   readonly checkpoints: ReadonlyArray<Checkpoint>;
+  /** 有回合在跑(不含等审批)时给出开始时间和是否空闲;否则 null。 */
+  readonly working: WorkingState | null;
   readonly onOpenDiff: (runId: string) => void;
 }
 
-export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps) {
+export function Timeline({ items, runs, checkpoints, working, onOpenDiff }: TimelineProps) {
   const { t } = useTranslation();
   const containerRef = useRef<HTMLDivElement>(null);
   const stickToBottom = useRef(true);
@@ -284,7 +337,7 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
   useLayoutEffect(() => {
     const element = containerRef.current;
     if (element !== null && stickToBottom.current) element.scrollTop = element.scrollHeight;
-  }, [rows]);
+  }, [rows, working]);
 
   return (
     <div className={styles.root}>
@@ -310,6 +363,7 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
               <Notice key={row.key} text={t("timeline.stopped")} />
             ),
           )}
+          {working !== null && <WorkingRows working={working} />}
         </div>
       </div>
       {!atBottom && (

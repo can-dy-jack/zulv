@@ -113,6 +113,33 @@
   animation-delay: 0.3s;
 }
 
+/* 等待回复(照 Dispatch):"Thinking" 带扫光,下面一行弱化的 "Working for 12s" */
+.workingRows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.thinkingRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  color: var(--text-2);
+}
+
+.thinkingIcon {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.workingFor {
+  min-height: 24px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 @keyframes blink {
   to {
     visibility: hidden;
@@ -328,6 +355,21 @@
     .tool[data-status="running"] {
       opacity: 0;
     }
+  }
+
+  /* "Thinking" 文案:与运行中的工具同一道扫光 */
+  .shine {
+    background-image:
+      linear-gradient(to right, transparent, var(--text-1), transparent),
+      linear-gradient(var(--text-2), var(--text-2));
+    background-repeat: no-repeat;
+    background-size:
+      4.5rem 100%,
+      100% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: tool-shine 2.4s steps(20) infinite;
   }
 
   /* 运行中的工具:标题上扫过一道高光,分步播放,每秒只重绘约 8 帧 */

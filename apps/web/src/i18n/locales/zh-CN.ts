@@ -186,6 +186,7 @@ export const zhCN = {
   timeline: {
     typing: "正在输入",
     thinking: "思考中…",
+    workingFor: "已工作 {{time}}",
     thought: "思考",
     noChanges: "本轮没有文件改动",
     fileCount_one: "{{count}} 个文件",
