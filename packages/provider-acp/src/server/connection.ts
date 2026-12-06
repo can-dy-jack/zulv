@@ -237,14 +237,15 @@ export class AcpConnection {
 
     let replied = false;
 
+    // 连接已经关了(例如等用户时被取消),回复没有意义也不该抛错
     const reply = (result: unknown) => {
-      if (replied) return;
+      if (replied || this.closed) return;
       this.write({ id: message.id, result });
       replied = true;
     };
 
     const fail = (error: unknown) => {
-      if (replied) return;
+      if (replied || this.closed) return;
       this.write({
         id: message.id,
         error: {

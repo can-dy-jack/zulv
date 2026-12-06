@@ -18,7 +18,9 @@ import {
   type EnvRow,
 } from "./addProvider.ts";
 import styles from "./AddProviderDialog.module.css";
+import { AgentAuthSection } from "./AgentAuthSection.tsx";
 import { EnvEditor } from "./EnvEditor.tsx";
+import { InstallRow } from "./InstallRow.tsx";
 import { RegistrySearch } from "./RegistrySearch.tsx";
 
 const COMMAND = ":command";
@@ -51,6 +53,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   const [registryAgent, setRegistryAgent] = useState<AcpRegistryAgent | null>(null);
   const [kind, setKind] = useState<AgentKind>("acp");
   const [command, setCommand] = useState("");
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,6 +67,10 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   const idBase = isRegistry ? registryBase(registryAgent.id) : isCommand ? "custom" : choice;
   const id = idOverride ?? deriveAgentId(idBase, label, defaultName, taken);
   const idProblem = validateAgentId(id, taken);
+  // 能在应用内登录的(ACP)才有第三步;pi 之类的添加完就结束
+  const hasAuth = isRegistry || (isCommand ? kind === "acp" : preset?.kind === "acp");
+  const created =
+    createdId === null ? undefined : list.agents.find((agent) => agent.id === createdId);
   const commandMissing = isCommand && command.trim() === "";
   const nameMissing = isCommand && label.trim() === "";
 
@@ -92,7 +99,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   };
 
   const goto = (index: number) => {
-    if (busy) return;
+    if (busy || createdId !== null) return;
     if (index > 0 && commandMissing) return;
     setStep(index);
   };
@@ -135,7 +142,10 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
               },
       );
       onCreated(added.id);
-      onOpenChange(false);
+      if (hasAuth) {
+        setCreatedId(added.id);
+        setStep(2);
+      } else onOpenChange(false);
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -150,6 +160,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
       summary: isCommand ? t("agents.wizard.localCommand") : defaultName,
     },
     { id: "identity", label: t("agents.wizard.stepIdentity"), summary: step > 0 ? label : null },
+    ...(hasAuth ? [{ id: "signin", label: t("agents.wizard.stepSignIn"), summary: null }] : []),
   ];
 
   return (
@@ -166,7 +177,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
           steps={steps}
           current={step}
           onSelect={goto}
-          disabled={busy}
+          disabled={busy || createdId !== null}
         />
 
         {step === 0 && (
@@ -274,25 +285,57 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
           </div>
         )}
 
+        {step === 2 && created !== undefined && (
+          <div className={styles.panel}>
+            <div className={styles.rows}>
+              <InstallRow agent={created} />
+              <AgentAuthSection agent={created} />
+            </div>
+          </div>
+        )}
+
         {error !== null && <div className="form-error">{error}</div>}
 
         <div className={styles.footer}>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => (step === 0 ? onOpenChange(false) : setStep(step - 1))}
-          >
-            {step === 0 ? t("common.cancel") : t("agents.wizard.back")}
-          </Button>
-          {step === 0 ? (
-            <Button variant="primary" size="sm" disabled={commandMissing} onClick={() => goto(1)}>
-              {t("agents.wizard.next")}
+          {step === 2 ? (
+            <Button
+              variant={created?.auth === "authenticated" ? "primary" : "outline"}
+              size="sm"
+              onClick={() => onOpenChange(false)}
+            >
+              {created?.auth === "authenticated"
+                ? t("agents.wizard.done")
+                : t("agents.wizard.skipSignIn")}
             </Button>
           ) : (
-            <Button variant="primary" size="sm" disabled={busy} onClick={() => void submit()}>
-              {busy ? t("agents.wizard.adding") : t("agents.wizard.addInstance")}
-            </Button>
+            <>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={busy}
+                onClick={() => (step === 0 ? onOpenChange(false) : setStep(step - 1))}
+              >
+                {step === 0 ? t("common.cancel") : t("agents.wizard.back")}
+              </Button>
+              {step === 0 ? (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={commandMissing}
+                  onClick={() => goto(1)}
+                >
+                  {t("agents.wizard.next")}
+                </Button>
+              ) : (
+                <Button variant="primary" size="sm" disabled={busy} onClick={() => void submit()}>
+                  {busy
+                    ? t("agents.wizard.adding")
+                    : hasAuth
+                      ? t("agents.wizard.continueToSignIn")
+                      : t("agents.wizard.addInstance")}
+                </Button>
+              )}
+            </>
           )}
         </div>
       </div>

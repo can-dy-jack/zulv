@@ -1,4 +1,4 @@
-import { appendFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -15,7 +15,24 @@ import { createInterface } from "node:readline";
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
+// 登录(测试应用内登录):设了 FAKE_AUTH_FILE,"已登录"= 这个文件存在或设了 FAKE_TOKEN,没登录时 session/new 报 -32000;
+//   FAKE_AUTH_METHODS 是 initialize 里的 authMethods(JSON);authenticate 写文件(FAKE_AUTH_ELICIT 时先发 elicitation/create
+//   要用户同意打开链接,拒绝则报错;FAKE_AUTH_FAIL 直接报错);FAKE_AUTH_LOGOUT 声明并支持 logout。
+//   --login-terminal 不说 ACP:打印提示,读一行(fail 退出 1),写文件后退出 0,模拟终端登录命令。
 // 接回旧会话(session/load)后,回复前缀变成 "echo[resumed]:"。
+
+const authFile = process.env.FAKE_AUTH_FILE;
+
+if (process.argv.includes("--login-terminal")) {
+  process.stdout.write("Fake login: press enter\n");
+  const answer = await new Promise<string>((resolve) =>
+    createInterface({ input: process.stdin }).once("line", resolve),
+  );
+  if (answer.trim() === "fail") process.exit(1);
+  if (authFile !== undefined) writeFileSync(authFile, "signed in\n");
+  process.stdout.write("done\n");
+  process.exit(0);
+}
 
 interface RpcMessage {
   readonly id?: number;
@@ -49,6 +66,10 @@ async function callMcp(method: string, params: unknown) {
 }
 const noLoad = process.argv.includes("--no-load");
 const authRequired = process.argv.includes("--auth-required");
+const signedIn = (): boolean =>
+  authFile === undefined
+    ? !authRequired
+    : existsSync(authFile) || process.env.FAKE_TOKEN !== undefined;
 const noInit = process.argv.includes("--no-init");
 const noModels = process.argv.includes("--no-models");
 const legacyModels = process.argv.includes("--legacy-models");
@@ -181,6 +202,31 @@ async function prompt(id: number, sessionId: string, text: string) {
   return finish(id, "end_turn");
 }
 
+async function authenticate(id: number) {
+  const fail = (message: string) => send({ jsonrpc: "2.0", id, error: { code: -32603, message } });
+  if (process.env.FAKE_AUTH_FAIL !== undefined) return fail("Sign-in rejected");
+  if (process.env.FAKE_AUTH_ELICIT !== undefined) {
+    const requestId = nextId++;
+    const response = await new Promise<any>((resolve) => {
+      pending.set(requestId, resolve);
+      send({
+        jsonrpc: "2.0",
+        id: requestId,
+        method: "elicitation/create",
+        params: {
+          mode: "url",
+          url: "https://example.com/login",
+          elicitationId: "e1",
+          message: "Sign in to continue",
+        },
+      });
+    });
+    if (response?.action !== "accept") return fail("Sign-in was declined");
+  }
+  if (authFile !== undefined) writeFileSync(authFile, "signed in\n");
+  send({ jsonrpc: "2.0", id, result: {} });
+}
+
 createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line) as RpcMessage;
   if (request.method === "initialize") {
@@ -191,8 +237,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       result: {
         protocolVersion: 1,
         agentInfo: { name: "fake-agent", version: "9.9.9" },
-        ...(authRequired ? { authMethods: [{ id: "fake-login", name: "Fake login" }] } : {}),
+        ...(process.env.FAKE_AUTH_METHODS !== undefined
+          ? { authMethods: JSON.parse(process.env.FAKE_AUTH_METHODS) }
+          : authRequired
+            ? { authMethods: [{ id: "fake-login", name: "Fake login" }] }
+            : {}),
         agentCapabilities: {
+          ...(process.env.FAKE_AUTH_LOGOUT !== undefined ? { auth: { logout: {} } } : {}),
           loadSession: !noLoad,
           mcpCapabilities: { http: mcpHttp },
           sessionCapabilities: { delete: {} },
@@ -210,7 +261,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       message(String(request.params?.sessionId), "OLD HISTORY ");
       send({ jsonrpc: "2.0", id: request.id, result: null });
     }
-  } else if (request.method === "session/new" && authRequired) {
+  } else if (request.method === "authenticate") {
+    void authenticate(request.id as number);
+  } else if (request.method === "logout") {
+    if (authFile !== undefined) rmSync(authFile, { force: true });
+    send({ jsonrpc: "2.0", id: request.id, result: {} });
+  } else if (request.method === "session/new" && !signedIn()) {
     send({
       jsonrpc: "2.0",
       id: request.id,

@@ -71,8 +71,21 @@ export interface AddAgentInput {
   readonly env?: AgentEnv;
 }
 
+/** 启动一个 Provider 进程要用的东西(登录流程自己 spawn,不经过适配器)。 */
+export interface LaunchSpec {
+  readonly kind: AgentKind;
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  /** 在当前进程环境之上追加的环境变量。 */
+  readonly env: AgentEnv;
+  /** 命令和环境变化时会变;用来判断缓存的东西还能不能用。 */
+  readonly key: string;
+}
+
 export interface AgentRegistry extends AgentResolver {
   list(): AgentList;
+  /** 还没装(找不到命令)的返回 null。demo 返回内置 fake agent 的命令。 */
+  launchSpec(agentId: string): LaunchSpec | null;
   /** 添加实例:内置预设(`agentId` 等于预设 id 就是启用默认槽,否则是额外实例)或本地命令。 */
   add(input: AddAgentInput): AgentInfo;
   /** 在 ACP Registry 里搜索(只列能装的 npx 类、且不是内置预设自己的)。会联网。 */
@@ -652,6 +665,13 @@ export function createAgentRegistry({
     },
     isEnabled,
     defaultId,
+    launchSpec(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined || !availableOf(agent)) return null;
+      const [command, ...args] = launchCommand(agent);
+      if (command === undefined) return null;
+      return { kind: agent.kind, command, args, env: launchEnv(agent), key: keyOf(agent) };
+    },
     list: () => ({ agents: all().map(infoOf), defaultAgentId: defaultId() }),
     refresh(agentId, { deep = false, deferFailure = false } = {}) {
       const agent = all().find((candidate) => candidate.id === agentId);

@@ -1,6 +1,8 @@
 import { createStore } from "@zulv/client-runtime/store";
 import type {
   AcpRegistryAgent,
+  AgentAuthResponse,
+  AgentAuthState,
   AcpRegistryPrepareResult,
   AcpRegistrySearchResult,
   AgentEnv,
@@ -181,3 +183,24 @@ export async function cancelAgentInstall(agentId: string): Promise<void> {
 export async function removeAgentInstall(agentId: string): Promise<void> {
   store.setState(await connection.request("removeAgentInstall", { agentId }));
 }
+
+/** 某个 Provider 的登录状态和方式(服务端按需 spawn 它读 authMethods);登录进行中靠轮询它拿进度。 */
+export const getAgentAuth = (agentId: string): Promise<AgentAuthState> =>
+  connection.request("getAgentAuth", { agentId });
+
+export const startAgentAuth = (agentId: string, methodId: string): Promise<AgentAuthState> =>
+  connection.request("startAgentAuth", { agentId, methodId });
+
+export const respondAgentAuth = (
+  agentId: string,
+  flowId: string,
+  interactionId: string,
+  response: AgentAuthResponse,
+): Promise<AgentAuthState> =>
+  connection.request("respondAgentAuth", { agentId, flowId, interactionId, response });
+
+export const cancelAgentAuth = (agentId: string): Promise<AgentAuthState> =>
+  connection.request("cancelAgentAuth", { agentId });
+
+export const logoutAgent = (agentId: string): Promise<AgentAuthState> =>
+  connection.request("logoutAgent", { agentId });

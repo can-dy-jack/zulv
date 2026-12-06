@@ -121,6 +121,12 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   revokeAuthSession: "admin",
   getDiagnostics: "admin",
   probeAgent: "admin",
+  // 会 spawn Provider 进程;终端方式的登录还会在服务端开 pty
+  getAgentAuth: "admin",
+  startAgentAuth: "admin",
+  respondAgentAuth: "admin",
+  cancelAgentAuth: "admin",
+  logoutAgent: "admin",
   // 会联网
   searchAcpRegistry: "admin",
   // 下载并运行 npm
@@ -593,6 +599,43 @@ export async function startWsServer(options: WsServerOptions) {
             throw new RpcError(
               "not_found",
               error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
+        }
+        case "getAgentAuth":
+        case "startAgentAuth":
+        case "respondAgentAuth":
+        case "cancelAgentAuth":
+        case "logoutAgent": {
+          const { agentAuth } = core;
+          try {
+            switch (frame.method) {
+              case "getAgentAuth":
+                return reply<"getAgentAuth">(frame.id, await agentAuth.state(frame.params.agentId));
+              case "startAgentAuth":
+                return reply<"startAgentAuth">(
+                  frame.id,
+                  await agentAuth.start(frame.params.agentId, frame.params.methodId),
+                );
+              case "respondAgentAuth":
+                return reply<"respondAgentAuth">(
+                  frame.id,
+                  agentAuth.respond(
+                    frame.params.agentId,
+                    frame.params.flowId,
+                    frame.params.interactionId,
+                    frame.params.response,
+                  ),
+                );
+              case "cancelAgentAuth":
+                return reply<"cancelAgentAuth">(frame.id, agentAuth.cancel(frame.params.agentId));
+              case "logoutAgent":
+                return reply<"logoutAgent">(frame.id, await agentAuth.logout(frame.params.agentId));
+            }
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot sign in.",
             );
           }
         }

@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentModelState } from "@zulv/contracts";
+import { createAgentAuth } from "./agentAuth.ts";
 import { getAgentModelState, saveFetchedModels } from "./agentModels.ts";
 import { startAgentHealth, type AgentHealthOptions } from "./agentHealth.ts";
 import { startAutoSettle } from "./autoSettle.ts";
@@ -136,6 +137,8 @@ export function startCore(options: CoreOptions) {
     }
   }
 
+  const agentAuth = createAgentAuth({ agents });
+
   const modelFetches = new Map<string, Promise<AgentModelState>>();
 
   /**
@@ -167,6 +170,7 @@ export function startCore(options: CoreOptions) {
     scratchRoot,
     worktreeRoot,
     agents,
+    agentAuth,
     probeAgent,
     fetchAgentModels,
     mcp,
@@ -181,6 +185,7 @@ export function startCore(options: CoreOptions) {
       stopAgentHealth();
       stopAutoSettle();
       terminals.closeAll();
+      agentAuth.closeAll();
       await sessions.closeAll();
       await worker.stop();
       ingestor.dispose();

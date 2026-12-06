@@ -9,33 +9,8 @@ import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
 import styles from "./TerminalPanel.module.css";
 import { Button } from "./ui/Button.tsx";
-import { useFonts, useTheme, type TerminalPalette } from "./theme/index.ts";
-
-const monoFamily = () => getComputedStyle(document.documentElement).getPropertyValue("--font-mono");
-
-const toXtermTheme = (palette: TerminalPalette) => ({
-  background: palette.background,
-  foreground: palette.foreground,
-  cursor: palette.cursor,
-  cursorAccent: palette.background,
-  selectionBackground: palette.selection,
-  black: palette.ansi[0],
-  red: palette.ansi[1],
-  green: palette.ansi[2],
-  yellow: palette.ansi[3],
-  blue: palette.ansi[4],
-  magenta: palette.ansi[5],
-  cyan: palette.ansi[6],
-  white: palette.ansi[7],
-  brightBlack: palette.ansi[8],
-  brightRed: palette.ansi[9],
-  brightGreen: palette.ansi[10],
-  brightYellow: palette.ansi[11],
-  brightBlue: palette.ansi[12],
-  brightMagenta: palette.ansi[13],
-  brightCyan: palette.ansi[14],
-  brightWhite: palette.ansi[15],
-});
+import { monoFamily, toXtermTheme } from "./terminalTheme.ts";
+import { useFonts, useTheme } from "./theme/index.ts";
 
 type State =
   | { readonly kind: "starting" }

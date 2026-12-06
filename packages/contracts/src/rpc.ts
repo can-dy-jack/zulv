@@ -125,6 +125,86 @@ export const TerminalInfo = Schema.Struct({
 });
 export type TerminalInfo = typeof TerminalInfo.Type;
 
+/** Provider 在应用内登录的方式(ACP 的 authMethods):agent 自己完成、在终端里跑它的登录命令、或填环境变量。 */
+export const AgentAuthMethod = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  description: Schema.NullOr(Schema.String),
+  type: Schema.Literals(["agent", "terminal", "env_var"]),
+  /** `env_var` 方法要填的环境变量(去 Provider 的"环境变量"里设)。 */
+  envVars: Schema.optionalKey(
+    Schema.Array(
+      Schema.Struct({
+        name: Schema.String,
+        label: Schema.String,
+        secret: Schema.Boolean,
+        optional: Schema.Boolean,
+      }),
+    ),
+  ),
+  /** `env_var` 方法给的获取凭据的页面(https)。 */
+  link: Schema.optionalKey(Schema.String),
+});
+export type AgentAuthMethod = typeof AgentAuthMethod.Type;
+
+/** 登录过程中需要用户参与的事:浏览器里确认一个链接、或在终端里操作。 */
+export const AgentAuthInteraction = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("browser"),
+    id: Schema.String,
+    /** http(s) 链接;只有用户点"继续"才会打开。 */
+    url: Schema.String,
+    message: Schema.String,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("terminal"),
+    id: Schema.String,
+    /** 最近的输出(尾部);`outputOffset` 是 `output` 末尾对应的已产生字符总数,客户端据此只写没写过的部分。 */
+    output: Schema.String,
+    outputOffset: Schema.Number,
+  }),
+]);
+export type AgentAuthInteraction = typeof AgentAuthInteraction.Type;
+
+export const AgentAuthPhase = Schema.Literals([
+  "idle",
+  "starting",
+  "waiting",
+  "verifying",
+  "succeeded",
+  "failed",
+  "cancelled",
+]);
+export type AgentAuthPhase = typeof AgentAuthPhase.Type;
+
+export const AgentAuthState = Schema.Struct({
+  agentId: Schema.String,
+  /** 只有 ACP Provider 能在应用内登录(pi 等没有)。 */
+  supported: Schema.Boolean,
+  phase: AgentAuthPhase,
+  flowId: Schema.NullOr(Schema.String),
+  /** 失败原因或进度说明(英文兜底)。 */
+  message: Schema.NullOr(Schema.String),
+  methods: Schema.Array(AgentAuthMethod),
+  canLogout: Schema.Boolean,
+  interaction: Schema.NullOr(AgentAuthInteraction),
+});
+export type AgentAuthState = typeof AgentAuthState.Type;
+
+export const AgentAuthResponse = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("browser"),
+    action: Schema.Literals(["accept", "decline"]),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("terminal"),
+    data: Schema.optionalKey(Schema.String),
+    cols: Schema.optionalKey(TerminalSize),
+    rows: Schema.optionalKey(TerminalSize),
+  }),
+]);
+export type AgentAuthResponse = typeof AgentAuthResponse.Type;
+
 export const ClientFrame = Schema.Union([
   Schema.Struct({
     id: Id,
@@ -354,6 +434,40 @@ export const ClientFrame = Schema.Union([
       command: Schema.optionalKey(Schema.String),
       env: Schema.optionalKey(AgentEnv),
     }),
+  }),
+  /** 某个 Provider 的登录状态和可用的登录方式(会按需 spawn 它来读 authMethods)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAgentAuth"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
+  /** 开始用某个登录方式登录;立刻返回,进度靠 `getAgentAuth` 轮询。终端方式会在服务端开 pty,所以是 admin。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("startAgentAuth"),
+    params: Schema.Struct({ agentId: Schema.String, methodId: Schema.String }),
+  }),
+  /** 回应登录中的交互:确认/拒绝打开链接,或给终端输入、调整大小。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("respondAgentAuth"),
+    params: Schema.Struct({
+      agentId: Schema.String,
+      flowId: Schema.String,
+      interactionId: Schema.String,
+      response: AgentAuthResponse,
+    }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("cancelAgentAuth"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
+  /** 登出(只有 agent 声明支持 logout 的)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("logoutAgent"),
+    params: Schema.Struct({ agentId: Schema.String }),
   }),
   /** 在 ACP 官方 Registry 里搜索(只列 zulv 能装的 npx 类 agent);会联网。 */
   Schema.Struct({
@@ -667,6 +781,11 @@ export interface RpcResults {
   readonly updateAgentModels: AgentModelState;
   readonly setModelFavorite: AgentModelState;
   readonly setAgentEnabled: AgentInfo;
+  readonly getAgentAuth: AgentAuthState;
+  readonly startAgentAuth: AgentAuthState;
+  readonly respondAgentAuth: AgentAuthState;
+  readonly cancelAgentAuth: AgentAuthState;
+  readonly logoutAgent: AgentAuthState;
   readonly searchAcpRegistry: AcpRegistrySearchResult;
   readonly prepareAcpRegistryAgent: AcpRegistryPrepareResult;
   readonly addAgent: AgentInfo;
