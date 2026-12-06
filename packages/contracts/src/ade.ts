@@ -107,6 +107,7 @@ export const ServerMessageKey = Schema.Literals([
   "session.resumed",
   "session.fresh",
   "session.handoff",
+  "session.handoffDelta",
   "project.missing",
   "project.iconInvalid",
   "directory.notFound",

@@ -34,6 +34,17 @@ describe("context handoff", () => {
     expect(withHandoff("ctx", "hi")).toBe("ctx\n\nUser message:\nhi");
   });
 
+  it("words the delta handoff as what the resumed session missed", () => {
+    const context = renderHandoff(
+      [item("r2", "user_message", "only this", 1)],
+      "r3",
+      undefined,
+      "delta",
+    );
+    expect(context).toMatch(/^Context handoff: since your last turn/);
+    expect(context).toContain("User: only this");
+  });
+
   it("returns null with nothing to hand over, and keeps the most recent messages within the budget", () => {
     expect(renderHandoff([item("r1", "user_message", "only now", 1)], "r1")).toBeNull();
     const items = [1, 2, 3, 4].map((n) =>

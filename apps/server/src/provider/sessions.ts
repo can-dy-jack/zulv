@@ -1,6 +1,11 @@
 import type { Db } from "../db.ts";
 import { getThread } from "../projection.ts";
-import { getProviderSession, putProviderSession } from "../providerSessions.ts";
+import {
+  getProviderSession,
+  getSyncedRunOrdinal,
+  markSessionSynced,
+  putProviderSession,
+} from "../providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
 import type { McpServerConfig, ProviderSession } from "@zulv/provider-core/server/adapter";
 import type { AgentResolver } from "../agents.ts";
@@ -49,7 +54,7 @@ export function createSessions({
   const sessions = new Map<string, ProviderSession>();
   const opening = new Map<
     string,
-    Promise<{ session: ProviderSession; created: boolean; resumed: boolean }>
+    Promise<{ session: ProviderSession; created: boolean; resumed: boolean; agentId: string }>
   >();
   const watchdogs = new Map<string, ReturnType<typeof setTimeout>>();
   /** 活着的会话是用哪个 agent 开的:线程中途换了 agent,下一回合要丢掉旧会话。 */
@@ -72,9 +77,9 @@ export function createSessions({
     const { adapter } = resolved;
     // 上次存下的会话 id:能接回就接回(服务端重启、agent 进程退出之后),接不回由适配器开新会话。
     // 旧线程的会话 id 存在旧的命名空间(适配器 id)下
-    const stored =
-      getProviderSession(db, threadId, agentId) ??
-      (thread?.agentId === undefined ? getProviderSession(db, threadId, adapter.id) : null);
+    const own = getProviderSession(db, threadId, agentId);
+    const legacy = own === null && thread?.agentId === undefined;
+    const stored = own ?? (legacy ? getProviderSession(db, threadId, adapter.id) : null);
     const projectId = thread?.projectId;
     let session;
     try {
@@ -92,6 +97,9 @@ export function createSessions({
       throw error;
     }
     putProviderSession(db, threadId, agentId, session.nativeSessionId);
+    // 旧命名空间接回来的会话,游标跟着带过来
+    if (legacy && stored !== null && session.nativeSessionId === stored)
+      markSessionSynced(db, threadId, agentId, getSyncedRunOrdinal(db, threadId, adapter.id));
     session.onEvent((event) => {
       if (event.type === "turn.terminal") clearWatchdog(threadId);
       ingestor.handle(threadId, event);
@@ -105,7 +113,7 @@ export function createSessions({
     });
     sessions.set(threadId, session);
     agentOfSession.set(session, agentId);
-    return { session, created: true, resumed: session.resumed };
+    return { session, created: true, resumed: session.resumed, agentId };
   }
 
   /** 关掉某个线程的 agent 会话(线程被删除、或换了 agent)。没有会话就什么也不做。 */
@@ -130,7 +138,7 @@ export function createSessions({
       const existing = sessions.get(threadId);
       if (existing !== undefined) {
         if (agentOfSession.get(existing) === agentId)
-          return { session: existing, created: false, resumed: true };
+          return { session: existing, created: false, resumed: true, agentId };
         await closeThread(threadId);
       }
       let pending = opening.get(threadId);

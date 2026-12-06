@@ -12,7 +12,9 @@ import {
   getThread,
   getTurnItem,
   listThreadItems,
+  loadProjection,
 } from "./projection.ts";
+import { getSyncedRunOrdinal, markSessionSynced } from "./providerSessions.ts";
 import { ensureThreadCwd, getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
 import type { Terminals } from "./terminals.ts";
@@ -38,6 +40,18 @@ export interface ExecutorDeps {
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** 序号大于 `afterRunOrdinal` 的 run 的条目(0 = 全部)。 */
+function missedItems(db: Db, threadId: string, afterRunOrdinal: number) {
+  const items = listThreadItems(db, threadId);
+  if (afterRunOrdinal === 0) return items;
+  const missed = new Set(
+    (loadProjection(db, threadId)?.runs ?? [])
+      .filter((run) => run.ordinal > afterRunOrdinal)
+      .map((run) => run.id),
+  );
+  return items.filter((item) => missed.has(item.runId));
+}
 
 export function createExecutors({
   terminals,
@@ -141,10 +155,21 @@ export function createExecutors({
       );
       if (!started) return;
 
-      // 新会话接不回此前的对话(换了 Provider,或旧会话没了):把此前的对话作为上下文随这条消息交给它
+      // 新开的会话:接不回(换了 Provider,或旧会话没了)就把此前的对话整段交给它;
+      // 接回了原会话,只补发它游标之后错过的回合(别的 Provider 在中间跑的那几轮)
+      const cursor =
+        ensured.created && ensured.resumed
+          ? getSyncedRunOrdinal(db, thread.id, ensured.agentId)
+          : 0;
+      const delta = ensured.resumed && cursor > 0;
       const handoff =
-        ensured.created && !ensured.resumed && run.ordinal > 1
-          ? renderHandoff(listThreadItems(db, thread.id), runId)
+        ensured.created && run.ordinal > 1 && (!ensured.resumed || delta)
+          ? renderHandoff(
+              missedItems(db, thread.id, delta ? cursor : 0),
+              runId,
+              undefined,
+              delta ? "delta" : "full",
+            )
           : null;
       if (ensured.created && run.ordinal > 1)
         ingestor.notice(
@@ -152,7 +177,9 @@ export function createExecutors({
           runId,
           ref(
             ensured.resumed
-              ? "session.resumed"
+              ? handoff === null
+                ? "session.resumed"
+                : "session.handoffDelta"
               : handoff === null
                 ? "session.fresh"
                 : "session.handoff",
@@ -163,6 +190,7 @@ export function createExecutors({
           runId,
           text: handoff === null ? userItem.text : withHandoff(handoff, userItem.text),
         });
+        markSessionSynced(db, thread.id, ensured.agentId, run.ordinal);
       } catch (error) {
         ingestor.finishRun(thread.id, runId, "failed", message(error));
       }

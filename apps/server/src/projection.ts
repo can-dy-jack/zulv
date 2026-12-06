@@ -179,12 +179,8 @@ export function applyEvent(db: Db, event: DomainEvent): void {
       ])
         db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(event.payload.id);
       return;
+    // thread.agentChanged:各 agent 的会话记录保留,切回时接回原会话,按游标只补发它错过的回合
     case "thread.agentChanged":
-      // 换了 agent:之前存下的会话都不再接回(中间的对话它们没参与),下一回合开新会话并带上此前的对话
-      if (getThread(db, event.payload.id)?.agentId !== event.payload.agentId)
-        db.prepare("DELETE FROM provider_sessions WHERE thread_id = ?").run(event.payload.id);
-      upsertThread(db, event.payload, json);
-      return;
     case "thread.created":
     case "thread.settled":
     case "thread.unsettled":

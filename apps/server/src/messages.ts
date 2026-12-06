@@ -18,6 +18,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "Started a new provider session; it does not remember the earlier conversation.",
   "session.handoff": () =>
     "Started a new provider session and handed it the earlier conversation as context.",
+  "session.handoffDelta": () =>
+    "Resumed the previous provider session and handed it the turns it missed as context.",
   "project.missing": () => "The project no longer exists.",
   "project.iconInvalid": (p) =>
     `Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): ${p.path ?? ""}`,

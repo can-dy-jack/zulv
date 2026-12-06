@@ -410,6 +410,8 @@ export const en = {
       resumed: "Resumed the previous provider session.",
       fresh: "Started a new provider session; it does not remember the earlier conversation.",
       handoff: "Started a new provider session and handed it the earlier conversation as context.",
+      handoffDelta:
+        "Resumed the previous provider session and handed it the turns it missed as context.",
     },
     project: {
       missing: "The project no longer exists.",

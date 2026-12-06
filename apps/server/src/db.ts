@@ -90,6 +90,7 @@ CREATE TABLE IF NOT EXISTS provider_sessions (
   provider TEXT NOT NULL,
   native_session_id TEXT NOT NULL,
   updated_at TEXT NOT NULL,
+  synced_run_ordinal INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (thread_id, provider)
 );
 
@@ -147,6 +148,7 @@ export function openDatabase(path: string): Db {
     db.exec("ALTER TABLE project_settings ADD COLUMN icon_path TEXT NOT NULL DEFAULT ''");
   migrateAgentModels(db);
   migrateAgentInstances(db);
+  migrateProviderSessions(db);
   keepBuiltinAgentsInUse(db);
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
     SCHEMA_VERSION,
@@ -170,6 +172,25 @@ function migrateAgentInstances(db: Db): void {
   add("agents", "install_json", "TEXT");
   add("agents", "env_json", "TEXT NOT NULL DEFAULT '{}'");
   add("agent_settings", "env_json", "TEXT NOT NULL DEFAULT '{}'");
+}
+
+/**
+ * provider_sessions 加游标 `synced_run_ordinal`(该会话已经看过到第几个 run)。
+ * 旧会话回填成线程最大的 run ordinal:它们一直在被使用,不能因为没有游标,
+ * 重启后接回时被当成什么都没看过而收到整段历史。
+ */
+function migrateProviderSessions(db: Db): void {
+  const columns = db.prepare("PRAGMA table_info(provider_sessions)").all() as { name: string }[];
+  if (columns.some((column) => column.name === "synced_run_ordinal")) return;
+  tx(db, () => {
+    db.exec(
+      "ALTER TABLE provider_sessions ADD COLUMN synced_run_ordinal INTEGER NOT NULL DEFAULT 0",
+    );
+    db.exec(
+      `UPDATE provider_sessions SET synced_run_ordinal = COALESCE(
+         (SELECT MAX(ordinal) FROM projection_runs WHERE projection_runs.thread_id = provider_sessions.thread_id), 0)`,
+    );
+  });
 }
 
 /**

@@ -8,7 +8,7 @@ import { startCore, type Core } from "../src/core.ts";
 import { openDatabase } from "../src/db.ts";
 import { addProject } from "../src/projects.ts";
 import { loadProjection } from "../src/projection.ts";
-import { getProviderSession } from "../src/providerSessions.ts";
+import { getProviderSession, getSyncedRunOrdinal } from "../src/providerSessions.ts";
 import {
   FAKE_AGENT,
   FAKE_PI,
@@ -385,8 +385,8 @@ describe("switching the agent of a thread", () => {
 
     expect((await send(core, threadId)).text).toBe("echo: hello ");
     setAgent(core, threadId, pi.id);
-    // 换了 agent:旧会话不再接回
-    expect(getProviderSession(core.db, threadId, "demo")).toBeNull();
+    // 换了 agent:旧会话的记录保留,切回时接回(demo 接不回,见下面)
+    expect(getProviderSession(core.db, threadId, "demo")).not.toBeNull();
     const onPi = await send(core, threadId);
     expect(onPi.projection.thread.agentId).toBe(pi.id);
     // 新会话不是接回的,此前的对话作为上下文随消息交给它
@@ -400,15 +400,59 @@ describe("switching the agent of a thread", () => {
     // 下一条消息在同一个会话里继续,不再重复交接
     expect((await send(core, threadId)).text).toBe("echo: hello ");
 
-    // 换回来也是新会话(中间的对话旧会话没参与),交接的记录里有在 pi 上的那几轮
+    // 换回来:接回 demo 原来的会话,只补发它没参与的、在 pi 上的那几轮
     setAgent(core, threadId, "demo");
     const back = await send(core, threadId);
     expect(back.projection.thread.agentId).toBe("demo");
-    expect(back.text).toMatch(/^echo: Context handoff/);
+    expect(back.text).toMatch(/^echo\[resumed\]: Context handoff: since your last turn/);
     expect(back.text).toContain("Assistant: echo: Context handoff");
-    expect(back.notices).toEqual(["session.handoff", "session.handoff"]);
+    expect(back.notices).toEqual(["session.handoff", "session.handoffDelta"]);
     expect(core.sessions.count()).toBe(1);
   });
+
+  it("resumes the earlier session when switching back, handing it only the turns it missed", async () => {
+    const core = start();
+    const project = addProject(core.db, tempDir());
+    const launch = `${process.execPath} ${FAKE_AGENT}`;
+    const a = core.agents.save({ name: "fake a", kind: "acp", command: launch }).id;
+    const b = core.agents.save({ name: "fake b", kind: "acp", command: launch }).id;
+    const threadId = create(core, project.id, a);
+    const say = async (text: string) => {
+      core.sink.dispatch(messageCommand(threadId, text));
+      const projection = await waitForProjection(core, threadId, ended);
+      return {
+        text: projection.turnItems.findLast((item) => item.type === "assistant_message")?.text,
+        notices: projection.turnItems
+          .filter((item) => item.type === "notice")
+          .map((item) => item.message?.key),
+      };
+    };
+
+    await say("one");
+    setAgent(core, threadId, b);
+    expect((await say("two")).notices).toEqual(["session.handoff"]);
+    await say("three");
+    expect(getSyncedRunOrdinal(core.db, threadId, a)).toBe(1);
+    expect(getSyncedRunOrdinal(core.db, threadId, b)).toBe(3);
+
+    setAgent(core, threadId, a);
+    const back = await say("four");
+    // 接回了 a 原来的会话,只补发它没参与的第 2、3 轮
+    expect(back.text).toMatch(/^echo\[resumed\]: Context handoff: since your last turn/);
+    expect(back.text).toContain("User: two");
+    expect(back.text).toContain("User: three");
+    // 第一条就是第 2 轮(b 的回复里回显了它自己收到的整段交接,所以不能直接搜 "User: one")
+    expect(back.text).toMatch(/Continue from it\.\n\nUser: two\n/);
+    expect(back.text).toMatch(/User message:\nfour $/);
+    expect(back.notices).toEqual(["session.handoff", "session.handoffDelta"]);
+    expect(getSyncedRunOrdinal(core.db, threadId, a)).toBe(4);
+
+    // 再来回一次:游标已经推进到第 4 轮,这次只补第 5 轮
+    setAgent(core, threadId, b);
+    await say("five");
+    setAgent(core, threadId, a);
+    expect((await say("six")).text).toMatch(/Continue from it\.\n\nUser: five\n/);
+  }, 30_000);
 
   it("does not drop the session when only the model changes through setAgent", async () => {
     const core = start();
