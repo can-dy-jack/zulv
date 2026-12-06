@@ -77,7 +77,6 @@ const GROUPS: ReadonlyArray<GroupDef> = [
       {
         id: "threads",
         icon: <MessagesSquare size={16} strokeWidth={1.75} aria-hidden />,
-        adminOnly: true,
         render: () => <ThreadsPage />,
       },
     ],

@@ -80,6 +80,15 @@ export const zhTW = {
     "worktree-diff": "檢視整分支 diff",
     "toggle-model-picker": "切換供應商與模型",
   },
+  sendKey: {
+    section: "輸入框",
+    title: "傳送訊息的按鍵",
+    description: "選擇 Enter 是傳送訊息還是換行;Shift+Enter 一律換行。",
+    enter: "Enter 傳送",
+    modEnterMultiline: "多行訊息用 {{mod}}+Enter 傳送",
+    modEnter: "一律用 {{mod}}+Enter 傳送",
+    restoreDefault: "還原預設",
+  },
   palette: {
     title: "命令面板",
     placeholder: "輸入命令或對話名稱…",
@@ -176,7 +185,6 @@ export const zhTW = {
     cancelQueued: "取消排隊",
     placeholder: "輸入訊息…",
     label: "訊息",
-    hint: "Enter 傳送 · Shift+Enter 換行",
     stopping: "正在停止",
     stop: "停止",
     send: "傳送",

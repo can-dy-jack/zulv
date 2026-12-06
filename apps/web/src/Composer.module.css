@@ -67,11 +67,6 @@
   min-width: 0;
 }
 
-.hint {
-  color: var(--text-disabled);
-  font-size: var(--font-size-xs);
-}
-
 .actions {
   display: flex;
   align-items: center;

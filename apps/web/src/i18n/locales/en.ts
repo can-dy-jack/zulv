@@ -80,6 +80,16 @@ export const en = {
     "worktree-diff": "View branch diff",
     "toggle-model-picker": "Switch provider and model",
   },
+  sendKey: {
+    section: "Composer",
+    title: "Send shortcut",
+    description:
+      "Choose when Enter sends a message or inserts a new line. Shift+Enter always inserts a new line.",
+    enter: "Enter",
+    modEnterMultiline: "{{mod}}+Enter for multiline messages",
+    modEnter: "{{mod}}+Enter always",
+    restoreDefault: "Restore default",
+  },
   palette: {
     title: "Command palette",
     placeholder: "Type a command or conversation name…",
@@ -179,7 +189,6 @@ export const en = {
     cancelQueued: "Cancel queued message",
     placeholder: "Type a message…",
     label: "Message",
-    hint: "Enter to send · Shift+Enter for a new line",
     stopping: "Stopping",
     stop: "Stop",
     send: "Send",

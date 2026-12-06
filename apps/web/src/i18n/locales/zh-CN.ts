@@ -83,6 +83,15 @@ export const zhCN = {
     "worktree-diff": "查看整分支 diff",
     "toggle-model-picker": "切换提供商和模型",
   },
+  sendKey: {
+    section: "输入框",
+    title: "发送消息的按键",
+    description: "选择 Enter 是发送消息还是换行;Shift+Enter 始终换行。",
+    enter: "Enter 发送",
+    modEnterMultiline: "多行消息用 {{mod}}+Enter 发送",
+    modEnter: "始终用 {{mod}}+Enter 发送",
+    restoreDefault: "恢复默认",
+  },
   palette: {
     title: "命令面板",
     placeholder: "输入命令或对话名…",
@@ -179,7 +188,6 @@ export const zhCN = {
     cancelQueued: "取消排队",
     placeholder: "输入消息…",
     label: "消息",
-    hint: "Enter 发送 · Shift+Enter 换行",
     stopping: "正在停止",
     stop: "停止",
     send: "发送",

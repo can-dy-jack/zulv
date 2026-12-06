@@ -8,7 +8,9 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { isMacPlatform } from "./commands/shortcuts.ts";
 import { useTranslation } from "./i18n/index.ts";
+import { isSendKeyEvent, useSendKey } from "./sendKey.ts";
 import styles from "./Composer.module.css";
 import { Button } from "./ui/Button.tsx";
 
@@ -44,6 +46,7 @@ export function Composer({
   leading,
 }: ComposerProps) {
   const { t } = useTranslation();
+  const sendKey = useSendKey();
   const [draft, setDraft] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
   const empty = draft.trim() === "";
@@ -65,7 +68,7 @@ export function Composer({
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (isSendKeyEvent(event.nativeEvent, sendKey, isMacPlatform(), draft)) {
       event.preventDefault();
       submit();
     }
@@ -118,10 +121,7 @@ export function Composer({
           onKeyDown={onKeyDown}
         />
         <div className={styles.bar}>
-          <span className={styles.lead}>
-            {leading}
-            <span className={styles.hint}>{t("composer.hint")}</span>
-          </span>
+          <span className={styles.lead}>{leading}</span>
           <span className={styles.actions}>
             {activeRun !== undefined && (
               <Button
