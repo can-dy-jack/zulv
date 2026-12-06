@@ -442,15 +442,42 @@ describe("switching the agent of a thread", () => {
     expect(loadProjection(core.db, threadId)?.thread.modelId).toBe("fake-smart");
   });
 
-  it("rejects an unknown agent and a switch while a run is in progress", async () => {
+  it("rejects an unknown agent", () => {
     const core = start();
     const project = addProject(core.db, tempDir());
     const threadId = create(core, project.id, "demo");
     expect(() => setAgent(core, threadId, "nope")).toThrow(/Unknown agent/);
+  });
 
-    core.sink.dispatch(messageCommand(threadId, "hang"));
-    await waitForProjection(core, threadId, (p) => p.runs.some((run) => run.status === "running"));
-    expect(() => setAgent(core, threadId, "pi")).toThrow(/Stop the run first/);
+  it("takes a switch during a run, lets that run finish on the old agent, and runs the queued message on the new one", async () => {
+    const core = start();
+    const project = addProject(core.db, tempDir());
+    const pi = core.agents.save({
+      name: "fake pi",
+      kind: "pi",
+      command: `${process.execPath} ${FAKE_PI}`,
+    });
+    const threadId = create(core, project.id, "demo");
+    await send(core, threadId);
+
+    const slow = messageCommand(threadId, "think");
+    core.sink.dispatch(slow);
+    await waitForProjection(core, threadId, (p) => runStatus(p, slow.runId) === "running");
+    setAgent(core, threadId, pi.id);
+    const queued = messageCommand(threadId, "next");
+    core.sink.dispatch(queued);
+
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, slow.runId) === "completed" && runStatus(p, queued.runId) === "completed",
+    );
+    expect(projection.thread.agentId).toBe(pi.id);
+    // 在跑的那个回合是在旧会话里完成的;排队的消息在新 agent 的新会话里,并带着此前的对话
+    expect(
+      projection.turnItems.findLast((item) => item.type === "assistant_message")?.text,
+    ).toMatch(/^echo: Context handoff[\s\S]*User message:\nnext $/);
+    expect(core.sessions.count()).toBe(1);
   });
 
   it("lets a thread whose agent was removed move to another one", async () => {

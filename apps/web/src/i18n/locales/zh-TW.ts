@@ -394,7 +394,6 @@ export const zhTW = {
     manage: "管理 Provider 與模型…",
     removed: "此對話使用的 Provider 已被移除:換一個 Provider 繼續。",
     disabledInThread: "此對話使用的 Provider 已在設定中關閉:開啟它,或換一個 Provider 繼續。",
-    switchWhileRunning: "回合結束後才能換 Provider",
   },
   model: {
     pick: "選擇 Provider 與模型",
@@ -407,6 +406,7 @@ export const zhTW = {
     noFavorites: "還沒有收藏的模型",
     favorite: "收藏",
     unfavorite: "取消收藏",
+    nextMessage: "從下一則訊息起生效",
     noBackToDefault: "對話開始後只能換成具體的模型",
   },
   agents: {

@@ -137,12 +137,11 @@ export function ThreadView({
   const agentOff = agent?.enabled === false;
   const currentAgentId = projection.thread.agentId ?? agents?.defaultAgentId ?? null;
   const currentModelId = projection.thread.modelId ?? null;
-  // 换 Provider 要等回合结束(服务端也会拒绝);同一个 Provider 里换模型随时可以,下一回合起生效
-  const pickerReason = ({ agentId, modelId }: PickerSelection): string | null => {
-    if (agentId !== currentAgentId)
-      return activeRun === undefined ? null : t("agent.switchWhileRunning");
-    return modelId === null && currentModelId !== null ? t("model.noBackToDefault") : null;
-  };
+  // 换 Provider 和换模型一样:有回合在跑也能换,从下一条消息起生效
+  const pickerReason = ({ agentId, modelId }: PickerSelection): string | null =>
+    agentId === currentAgentId && modelId === null && currentModelId !== null
+      ? t("model.noBackToDefault")
+      : null;
   const pick = ({ agentId, modelId }: PickerSelection) => {
     if (agentId !== currentAgentId)
       void thread.send({
@@ -300,6 +299,7 @@ export function ThreadView({
                   canFavorite={canWrite}
                   disabled={!canWrite}
                   disabledReason={pickerReason}
+                  hint={activeRun === undefined ? undefined : t("model.nextMessage")}
                   onChange={pick}
                 />
               }

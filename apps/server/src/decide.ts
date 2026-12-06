@@ -287,8 +287,7 @@ export function decide(
       const agentId = ctx.agentId ?? command.agentId;
       const modelId = command.modelId?.trim();
       if (modelId !== undefined && !validModelId(modelId)) return reject("Invalid model.");
-      if (state.runs.some((run) => isActiveRunStatus(run.status)))
-        return reject("Stop the run first.");
+      // 有回合在跑也行:在跑的回合继续用旧 agent,下一个回合开始前才换(ensure 发现会话的 agent 不对就重开)
       if (state.thread.agentId === agentId && modelId === undefined)
         return { ok: true, events: [], effects: [] };
       const { modelId: _previous, ...thread } = state.thread;

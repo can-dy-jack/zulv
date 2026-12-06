@@ -285,7 +285,7 @@ export const Command = Schema.Union([
   }),
   Schema.Struct({ type: Schema.Literal("thread.unsettle"), commandId: Id, threadId: Id }),
   /**
-   * 换线程用的 agent:有回合在跑时被拒绝,关掉的 agent 也会被拒绝。下一个回合开一个全新的会话,
+   * 换线程用的 agent:关掉的 agent 会被拒绝;有回合在跑也行,在跑的回合不受影响,下一个回合开一个全新的会话,
    * 此前的对话记录作为上下文随第一条消息交给它(context handoff);
    * 模型 id 属于具体的 agent,所以换了之后回到新 agent 的默认,除非同时给 `modelId`。
    */

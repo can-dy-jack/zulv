@@ -125,6 +125,7 @@ describe("decide", () => {
     expect(withModel.ok && withModel.events[0]).toMatchObject({ payload: { modelId: "x" } });
     expect(decide(state, set("pi"), ctx("pi"))).toMatchObject({ ok: true, events: [] });
     expect(decide(state, set("nope"), ctx(null))).toEqual({ ok: false, error: "Unknown agent." });
+    // 有回合在跑也能换:在跑的回合不受影响,从下一个回合起生效
     const busy = {
       ...state,
       runs: [
@@ -141,9 +142,9 @@ describe("decide", () => {
         },
       ],
     };
-    expect(decide(busy, set("opencode"), ctx("opencode"))).toEqual({
-      ok: false,
-      error: "Stop the run first.",
+    expect(decide(busy, set("opencode"), ctx("opencode"))).toMatchObject({
+      ok: true,
+      events: [{ type: "thread.agentChanged", payload: { agentId: "opencode" } }],
     });
   });
 

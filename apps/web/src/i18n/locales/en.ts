@@ -402,7 +402,6 @@ export const en = {
       "This conversation's provider has been removed. Switch to another provider to continue.",
     disabledInThread:
       "This conversation's provider is turned off in settings. Turn it on, or switch to another provider to continue.",
-    switchWhileRunning: "Wait for the run to finish to switch providers",
   },
   model: {
     pick: "Choose provider and model",
@@ -415,6 +414,7 @@ export const en = {
     noFavorites: "No favorites yet",
     favorite: "Add to favorites",
     unfavorite: "Remove from favorites",
+    nextMessage: "Takes effect from the next message",
     noBackToDefault: "Once the conversation has started, pick a specific model",
   },
   agents: {

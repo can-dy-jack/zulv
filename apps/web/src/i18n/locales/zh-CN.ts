@@ -397,7 +397,6 @@ export const zhCN = {
     manage: "管理 Provider 和模型…",
     removed: "该对话使用的 Provider 已被移除:换一个 Provider 继续。",
     disabledInThread: "该对话使用的 Provider 已在设置里关闭:打开它,或换一个 Provider 继续。",
-    switchWhileRunning: "回合结束后才能换 Provider",
   },
   model: {
     pick: "选择 Provider 和模型",
@@ -410,6 +409,7 @@ export const zhCN = {
     noFavorites: "还没有收藏的模型",
     favorite: "收藏",
     unfavorite: "取消收藏",
+    nextMessage: "从下一条消息起生效",
     noBackToDefault: "对话开始后只能换成具体的模型",
   },
   agents: {

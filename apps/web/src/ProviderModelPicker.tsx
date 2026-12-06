@@ -34,6 +34,8 @@ interface ProviderModelPickerProps {
   /** 能发消息的连接才能收藏模型。 */
   readonly canFavorite: boolean;
   readonly disabled?: boolean;
+  /** 列表底下的一行提示(例如"从下一条消息起生效")。 */
+  readonly hint?: string | undefined;
 }
 
 /**
@@ -48,6 +50,7 @@ export function ProviderModelPicker({
   canManage,
   canFavorite,
   disabled = false,
+  hint,
 }: ProviderModelPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -249,6 +252,7 @@ export function ProviderModelPicker({
               );
             })}
           </Command.List>
+          {hint !== undefined && <div className={styles.hint}>{hint}</div>}
           {canManage && (
             <button
               type="button"

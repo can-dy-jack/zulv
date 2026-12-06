@@ -266,7 +266,7 @@ export function createMcp(deps: McpDeps) {
     {
       name: "set_thread_agent",
       description:
-        "Switch the agent a thread runs on (see list_agents). Refused while a run is in progress or when the agent is turned off. The next run starts a fresh session on the new agent and hands it the earlier conversation as context; the model goes back to the new agent's default unless modelId is given.",
+        "Switch the agent a thread runs on (see list_agents). Refused when the agent is turned off. A run in progress is not affected; from the next run on, it starts a fresh session on the new agent and hands it the earlier conversation as context; the model goes back to the new agent's default unless modelId is given.",
       scope: "write",
       inputSchema: {
         type: "object",
