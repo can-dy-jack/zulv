@@ -17,6 +17,8 @@ interface DialogProps {
    * `wide`:和默认一样带标题栏,只是更宽(多步向导)。
    */
   readonly variant?: "default" | "wide" | "settings" | "palette";
+  /** 开在另一个对话框之上(例如设置里的"添加 Provider"):遮罩和内容要盖住下面那个对话框。 */
+  readonly nested?: boolean;
 }
 
 /** 配合 `settings` 对话框,自己摆放的关闭按钮。 */
@@ -32,15 +34,18 @@ export function Dialog({
   description,
   children,
   variant = "default",
+  nested = false,
 }: DialogProps) {
   const { t } = useTranslation();
   const bare = variant === "settings" || variant === "palette";
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className={`${styles.overlay} no-drag`} />
+        <DialogPrimitive.Overlay
+          className={`${styles.overlay} ${nested ? styles.nestedOverlay : ""} no-drag`}
+        />
         <DialogPrimitive.Content
-          className={`${styles.content} ${variant === "default" ? "" : styles[variant]} no-drag`}
+          className={`${styles.content} ${variant === "default" ? "" : styles[variant]} ${nested ? styles.nestedContent : ""} no-drag`}
           onOpenAutoFocus={
             variant === "settings"
               ? (event) => {

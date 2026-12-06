@@ -99,6 +99,15 @@
   animation-name: palette-out;
 }
 
+/* 嵌套的对话框要盖住下面的:仍低于浮层(60)和下拉(70) */
+.nestedOverlay {
+  z-index: 55;
+}
+
+.nestedContent {
+  z-index: 56;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

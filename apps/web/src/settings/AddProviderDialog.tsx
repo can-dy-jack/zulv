@@ -170,6 +170,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
       title={t("agents.wizard.title")}
       description={t("agents.wizard.description")}
       variant="wide"
+      nested
     >
       <div className={styles.root}>
         <WizardSteps
