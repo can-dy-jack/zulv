@@ -30,6 +30,8 @@ interface PageDef {
   readonly id: PageId;
   readonly icon: ReactNode;
   readonly adminOnly?: boolean;
+  /** 撑满内容区、不带标题和边距,内部自己处理滚动(主从布局的页面)。 */
+  readonly fill?: boolean;
   readonly render: () => ReactNode;
 }
 
@@ -69,6 +71,7 @@ const GROUPS: ReadonlyArray<GroupDef> = [
         id: "agents",
         icon: <Bot size={16} strokeWidth={1.75} aria-hidden />,
         adminOnly: true,
+        fill: true,
         render: () => <AgentsPage />,
       },
       {
@@ -230,9 +233,13 @@ export function SettingsDialog({ open, onOpenChange, page: requestedPage }: Sett
               </Button>
             </DialogClose>
           </header>
-          <div className={styles.scroll}>
-            <div className={styles.page}>{page?.render()}</div>
-          </div>
+          {page?.fill === true ? (
+            <div className={styles.fill}>{page.render()}</div>
+          ) : (
+            <div className={styles.scroll}>
+              <div className={styles.page}>{page?.render()}</div>
+            </div>
+          )}
         </section>
       </div>
     </Dialog>

@@ -1,11 +1,17 @@
 /* 和 Dispatch 一致的层级:浅色下侧栏比内容区略深;深色下内容区最暗、侧栏略亮,卡片近乎透明只靠细边圈出。
-   light-dark() 跟着主题的 color-scheme 走,自定义主题也适用 */
+   按 html 上的 data-color-scheme 切换(构建会把 light-dark() 里的 var() 转坏,所以不用它),自定义主题也适用。
+   浅色下内容区是纯白(bg-raised),和灰色侧栏分开 */
 .root {
-  --settings-nav-bg: light-dark(var(--bg-sidebar), var(--bg-panel));
-  --settings-content-bg: light-dark(var(--bg-panel), var(--bg-inset));
+  --settings-nav-bg: color-mix(in srgb, var(--bg-app) 30%, var(--bg-raised));
+  --settings-content-bg: var(--bg-raised);
   --settings-icon: color-mix(in srgb, var(--text-2) 85%, var(--settings-nav-bg));
   display: flex;
   height: 100%;
+}
+
+:global(html[data-color-scheme="dark"]) .root {
+  --settings-nav-bg: var(--bg-panel);
+  --settings-content-bg: var(--bg-inset);
 }
 
 .nav {
@@ -14,7 +20,7 @@
   flex-direction: column;
   gap: var(--space-4);
   width: 240px;
-  padding: var(--space-2);
+  padding: var(--space-3);
   overflow-y: auto;
   border-right: 1px solid var(--border-subtle);
   background: var(--settings-nav-bg);
@@ -38,12 +44,14 @@
 }
 
 .search:hover {
-  background: var(--bg-hover);
+  background: var(--settings-content-bg);
+  box-shadow: 0 0 0 1px var(--border-subtle);
 }
 
 .search:focus-within {
   border-color: var(--accent);
   background: transparent;
+  box-shadow: none;
 }
 
 .searchIcon {
@@ -78,6 +86,36 @@
   gap: var(--space-1);
 }
 
+/* 窄屏(手机访问 web):导航从侧栏改成顶部一排可换行的条目,分组标题只留给读屏 */
+@media (max-width: 719px) {
+  .root {
+    flex-direction: column;
+  }
+
+  .nav {
+    flex: none;
+    width: auto;
+    max-height: 42%;
+    gap: var(--space-2);
+    border-right: none;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+
+  .group {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+
+  .groupTitle {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
 .srOnly {
   position: absolute;
   width: 1px;
@@ -94,6 +132,7 @@
   font-weight: 500;
 }
 
+/* 圆角块:悬停/选中的底色被圆角裁住,四周由 .nav 的内边距留白,不会顶到侧栏边缘 */
 .navItem {
   display: flex;
   align-items: center;
@@ -101,6 +140,7 @@
   height: 32px;
   padding: 0 10px;
   border: none;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-2);
   font-weight: 500;
@@ -110,11 +150,12 @@
 .navItem svg {
   flex-shrink: 0;
   color: var(--settings-icon);
+  transition: color var(--duration-fast) var(--ease);
 }
 
 .navItem:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: transparent;
+  background: var(--settings-content-bg);
+  box-shadow: 0 0 0 1px var(--border-subtle);
   color: var(--text-1);
 }
 
@@ -125,8 +166,17 @@
 
 .navItem[aria-current="page"],
 .navItem[aria-current="page"]:hover:not(:disabled) {
-  background: var(--bg-active);
+  background: var(--settings-content-bg);
+  box-shadow:
+    0 0 0 1px var(--border),
+    0 1px 2px color-mix(in srgb, var(--text-1) 6%, transparent);
   color: var(--text-1);
+}
+
+.navItem:focus-visible,
+.navItem[aria-current="page"]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .main {
@@ -163,6 +213,12 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+}
+
+.fill {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .page {

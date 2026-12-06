@@ -11,7 +11,7 @@ export const zulvDark: ThemeDefinition = {
   colorScheme: "dark",
   tokens: {
     "bg-app": "#0b0b0c",
-    "bg-sidebar": "#0b0b0c",
+    "bg-sidebar": "rgba(255, 255, 255, 0)",
     "bg-panel": "#111112",
     "bg-raised": "#171719",
     "bg-overlay": "#1b1b1e",
@@ -92,8 +92,8 @@ export const zulvLight: ThemeDefinition = {
   colorScheme: "light",
   tokens: {
     "bg-app": "#ececef",
-    "bg-sidebar": "#f3f3f5",
-    "bg-panel": "#fcfcfd",
+    "bg-sidebar": "rgba(255, 255, 255, 0.72)",
+    "bg-panel": "#ffffff",
     "bg-raised": "#ffffff",
     "bg-overlay": "#ffffff",
     "bg-inset": "#f3f3f5",
@@ -174,7 +174,7 @@ export const zulvNavy: ThemeDefinition = deriveTheme(zulvDark, {
   colorScheme: "dark",
   tokens: {
     "bg-app": "#080c16",
-    "bg-sidebar": "#0b101d",
+    "bg-sidebar": "rgba(120, 150, 220, 0.04)",
     "bg-panel": "#0f1524",
     "bg-raised": "#151c2e",
     "bg-overlay": "#1a2236",

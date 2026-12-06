@@ -9,6 +9,7 @@
   padding: 0 var(--space-4);
   font-size: var(--font-size-lg);
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
 /* 卡片近乎透明,只靠半透明边框圈出;--border 再淡一档,避免盒子感 */

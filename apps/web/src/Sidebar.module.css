@@ -194,6 +194,17 @@
   color: var(--text-1);
 }
 
+/* 浅色下侧栏本身已接近白,行往"更亮"走(照 Dispatch):hover 是画布色,选中是纯白加一圈细边;深色沿用上面的半透明叠色 */
+:global(html[data-color-scheme="light"]) .thread:hover:not(:disabled) {
+  background: var(--bg-panel);
+}
+
+:global(html[data-color-scheme="light"]) .thread[data-active="true"],
+:global(html[data-color-scheme="light"]) .thread[data-active="true"]:hover:not(:disabled) {
+  background: var(--bg-raised);
+  box-shadow: 0 0 0 1px var(--border-subtle);
+}
+
 .titleRow {
   display: flex;
   align-items: center;

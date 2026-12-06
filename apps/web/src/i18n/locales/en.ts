@@ -425,7 +425,6 @@ export const en = {
     noBackToDefault: "Once the conversation has started, pick a specific model",
   },
   agents: {
-    list: "Providers",
     addSection: "Add provider",
     addTitle: "Custom command",
     select: "Show {{name}}",
@@ -438,7 +437,6 @@ export const en = {
     kindPi: "pi",
     builtin: "Built-in",
     customAgent: "Custom",
-    status: "Status",
     statusOff: "Turned off",
     command: "Command",
     commandPlaceholder: "e.g. opencode acp",

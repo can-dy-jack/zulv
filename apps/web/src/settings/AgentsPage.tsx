@@ -27,7 +27,7 @@ import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import styles from "./AgentsPage.module.css";
-import { SettingsRow, SettingsSection } from "./primitives.tsx";
+import { SettingsRow } from "./primitives.tsx";
 
 const ADD = ":add";
 
@@ -294,6 +294,8 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
   const favoriteCount = all.filter((model) => favorites.has(model.id)).length;
   const hiddenCount = reported.filter((model) => hidden.has(model.id)).length;
   const allHidden = reported.length > 0 && hiddenCount === reported.length;
+  // 显示出来的有几个组;不止一个时才需要分组标签
+  const groupsShown = new Set(display.map((entry) => entry.group)).size;
 
   // 只在同一组里挪(收藏 / 全部);和相邻的一项互换位置,写成完整的顺序
   const move = (modelId: string, direction: -1 | 1) => {
@@ -383,12 +385,7 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
               }}
             />
           )}
-          {reported.length > 0 && (
-            <Button size="xs" variant="ghost" onClick={toggleAll}>
-              {allHidden ? t("agents.models.showAll") : t("agents.models.hideAll")}
-            </Button>
-          )}
-          <span className={styles.modelsStatus}>
+          <span className={styles.modelsCount}>
             {[
               t("agents.models.count", { count: all.length }),
               ...(favoriteCount > 0
@@ -397,13 +394,13 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
               ...(hiddenCount > 0 ? [t("agents.models.hiddenCount", { count: hiddenCount })] : []),
             ].join(" · ")}
           </span>
+          {reported.length > 0 && (
+            <Button size="xs" variant="ghost" onClick={toggleAll}>
+              {allHidden ? t("agents.models.showAll") : t("agents.models.hideAll")}
+            </Button>
+          )}
           {!adding && (
-            <Button
-              size="xs"
-              variant="ghost"
-              className={styles.push}
-              onClick={() => setAdding(true)}
-            >
+            <Button size="xs" variant="ghost" onClick={() => setAdding(true)}>
               <Plus size={12} strokeWidth={1.75} aria-hidden />
               {t("agents.models.addCustom")}
             </Button>
@@ -422,10 +419,9 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
               const at = peers.findIndex((entry) => entry.model.id === model.id);
               return (
                 <div key={model.id}>
-                  {(index === 0 || display[index - 1]!.group !== group) &&
-                    (favoriteCount > 0 || group === "hidden") && (
-                      <div className={styles.groupLabel}>{groupLabel[group]}</div>
-                    )}
+                  {(index === 0 || display[index - 1]!.group !== group) && groupsShown > 1 && (
+                    <div className={styles.groupLabel}>{groupLabel[group]}</div>
+                  )}
                   <ModelRow
                     model={model}
                     custom={customIds.has(model.id)}
@@ -540,7 +536,9 @@ function ListRow({ agent, isDefault, selected, onSelect }: ListRowProps) {
         aria-label={t("agents.select", { name: agent.name })}
         onClick={onSelect}
       />
-      <ProviderIcon agent={agent} size="md" />
+      <span className={styles.listIcon}>
+        <ProviderIcon agent={agent} size="md" />
+      </span>
       <span className={styles.listText}>
         <span className={styles.listName}>
           {agent.name}
@@ -620,41 +618,36 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
               ...(isDefault ? [t("agents.default")] : []),
             ].join(" · ")}
           </span>
+          <span className={styles.statusLine}>
+            <StatusDot tone={status.tone} />
+            {[status.text, probeText].filter(Boolean).join(" · ")}
+          </span>
         </div>
-        {!agent.builtin && (
-          <Button
-            size="sm"
-            variant={confirming ? "danger" : "ghost"}
-            icon={!confirming}
-            aria-label={t("agents.removeNamed", { name: agent.name })}
-            title={t("common.delete")}
-            onClick={() => (confirming ? void remove() : setConfirming(true))}
-            onBlur={() => setConfirming(false)}
-          >
-            {confirming ? (
-              t("agents.confirmRemove")
-            ) : (
-              <Trash2 size={14} strokeWidth={1.75} aria-hidden />
-            )}
+        <div className={styles.detailActions}>
+          <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.available}>
+            {t("agents.test")}
           </Button>
-        )}
+          {!agent.builtin && (
+            <Button
+              size="sm"
+              variant={confirming ? "danger" : "ghost"}
+              icon={!confirming}
+              aria-label={t("agents.removeNamed", { name: agent.name })}
+              title={t("common.delete")}
+              onClick={() => (confirming ? void remove() : setConfirming(true))}
+              onBlur={() => setConfirming(false)}
+            >
+              {confirming ? (
+                t("agents.confirmRemove")
+              ) : (
+                <Trash2 size={14} strokeWidth={1.75} aria-hidden />
+              )}
+            </Button>
+          )}
+        </div>
       </div>
       {error !== null && <div className="form-error">{error}</div>}
       <div className={styles.rows}>
-        <SettingsRow
-          title={t("agents.status")}
-          description={
-            <span className={styles.statusLine}>
-              <StatusDot tone={status.tone} />
-              {[status.text, probeText].filter(Boolean).join(" · ")}
-            </span>
-          }
-          control={
-            <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.available}>
-              {t("agents.test")}
-            </Button>
-          }
-        />
         <SettingsRow
           title={t("agents.command")}
           description={
@@ -690,12 +683,7 @@ export function AgentsPage() {
   const list = useAgents();
   const [picked, setPicked] = useState<string | null>(null);
   if (info === null || !info.scopes.includes("admin")) return null;
-  if (list === null)
-    return (
-      <SettingsSection title={t("agents.list")}>
-        <SettingsRow title={t("common.loading")} />
-      </SettingsSection>
-    );
+  if (list === null) return <div className={styles.loading}>{t("common.loading")}</div>;
 
   const selectedId =
     picked === ADD || list.agents.some((agent) => agent.id === picked)
@@ -704,51 +692,49 @@ export function AgentsPage() {
   const selected = list.agents.find((agent) => agent.id === selectedId);
 
   return (
-    <SettingsSection title={t("agents.list")}>
-      <div className={styles.host}>
-        <div className={styles.split}>
-          <div className={styles.list}>
-            {list.agents.map((agent) => (
-              <ListRow
-                key={agent.id}
-                agent={agent}
-                isDefault={agent.id === list.defaultAgentId}
-                selected={agent.id === selectedId}
-                onSelect={() => setPicked(agent.id)}
-              />
-            ))}
-            <button
-              type="button"
-              className={styles.addRow}
-              data-selected={selectedId === ADD || undefined}
-              onClick={() => setPicked(ADD)}
-            >
-              <Plus size={16} strokeWidth={1.75} aria-hidden />
-              {t("agents.addSection")}
-            </button>
-          </div>
-          <div className={styles.detailPane}>
-            {selected !== undefined ? (
-              <Detail
-                key={selected.id}
-                agent={selected}
-                isDefault={selected.id === list.defaultAgentId}
-                onRemoved={() => setPicked(null)}
-              />
-            ) : (
-              <div className={styles.detail}>
-                <div className={styles.detailHead}>
-                  <div className={styles.detailTitle}>
-                    <span className={styles.detailName}>{t("agents.addTitle")}</span>
-                    <span className={styles.detailMeta}>{t("agents.commandHint")}</span>
-                  </div>
+    <div className={styles.host}>
+      <div className={styles.split}>
+        <div className={styles.list}>
+          {list.agents.map((agent) => (
+            <ListRow
+              key={agent.id}
+              agent={agent}
+              isDefault={agent.id === list.defaultAgentId}
+              selected={agent.id === selectedId}
+              onSelect={() => setPicked(agent.id)}
+            />
+          ))}
+          <button
+            type="button"
+            className={styles.addRow}
+            data-selected={selectedId === ADD || undefined}
+            onClick={() => setPicked(ADD)}
+          >
+            <Plus size={16} strokeWidth={1.75} aria-hidden />
+            {t("agents.addSection")}
+          </button>
+        </div>
+        <div className={styles.detailPane}>
+          {selected !== undefined ? (
+            <Detail
+              key={selected.id}
+              agent={selected}
+              isDefault={selected.id === list.defaultAgentId}
+              onRemoved={() => setPicked(null)}
+            />
+          ) : (
+            <div className={styles.detail}>
+              <div className={styles.detailHead}>
+                <div className={styles.detailTitle}>
+                  <span className={styles.detailName}>{t("agents.addTitle")}</span>
+                  <span className={styles.detailMeta}>{t("agents.commandHint")}</span>
                 </div>
-                <AgentForm onDone={(agentId) => setPicked(agentId)} />
               </div>
-            )}
-          </div>
+              <AgentForm onDone={(agentId) => setPicked(agentId)} />
+            </div>
+          )}
         </div>
       </div>
-    </SettingsSection>
+    </div>
   );
 }

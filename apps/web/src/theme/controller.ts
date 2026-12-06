@@ -145,6 +145,7 @@ export function createThemeController(env: ThemeEnv): ThemeController {
     if (style.textContent !== css) style.textContent = css;
     const root = document.documentElement;
     root.dataset.theme = state.resolved.id;
+    root.dataset.colorScheme = state.resolved.colorScheme;
     root.style.removeProperty("background");
     root.style.removeProperty("color-scheme");
     // 自定义强调色以内联自定义属性覆盖主题规则里的同名 token
