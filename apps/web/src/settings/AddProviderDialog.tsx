@@ -25,6 +25,8 @@ import { RegistrySearch } from "./RegistrySearch.tsx";
 
 const COMMAND = ":command";
 const REGISTRY = ":registry";
+/** 收在"显示更多"里的内置预设:不常用的,不占第一屏。 */
+const MORE_PRESETS: ReadonlySet<string> = new Set(["kiro"]);
 
 interface AddProviderDialogProps {
   readonly open: boolean;
@@ -45,9 +47,11 @@ const presetsOf = (list: AgentList): AgentInfo[] =>
 export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddProviderDialogProps) {
   const { t } = useTranslation();
   const presets = presetsOf(list);
+  const mainPresets = presets.filter((agent) => !MORE_PRESETS.has(agent.id));
+  const morePresets = presets.filter((agent) => MORE_PRESETS.has(agent.id));
   const [step, setStep] = useState(0);
   const [showMore, setShowMore] = useState(false);
-  const [choice, setChoice] = useState<string>(presets[0]?.id ?? COMMAND);
+  const [choice, setChoice] = useState<string>(mainPresets[0]?.id ?? COMMAND);
   const [name, setName] = useState<string | null>(null);
   const [idOverride, setIdOverride] = useState<string | null>(null);
   const [env, setEnv] = useState<ReadonlyArray<EnvRow>>([]);
@@ -155,6 +159,22 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
     }
   };
 
+  const presetCard = (agent: AgentInfo) => (
+    <button
+      key={agent.id}
+      type="button"
+      role="radio"
+      aria-checked={choice === agent.id}
+      className={`${styles.card} no-drag`}
+      data-preset={agent.id}
+      onClick={() => pick(agent.id)}
+    >
+      <ProviderIcon agent={agent} size="md" />
+      <span className={styles.cardName}>{agent.name}</span>
+      {agent.listed && <span className={styles.cardTag}>{t("agents.wizard.added")}</span>}
+    </button>
+  );
+
   const steps = [
     {
       id: "provider",
@@ -190,23 +210,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
               role="radiogroup"
               aria-label={t("agents.wizard.stepProvider")}
             >
-              {presets.map((agent) => (
-                <button
-                  key={agent.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={choice === agent.id}
-                  className={`${styles.card} no-drag`}
-                  data-preset={agent.id}
-                  onClick={() => pick(agent.id)}
-                >
-                  <ProviderIcon agent={agent} size="md" />
-                  <span className={styles.cardName}>{agent.name}</span>
-                  {agent.listed && (
-                    <span className={styles.cardTag}>{t("agents.wizard.added")}</span>
-                  )}
-                </button>
-              ))}
+              {mainPresets.map(presetCard)}
             </div>
             <div>
               <Button
@@ -232,6 +236,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
                   role="radiogroup"
                   aria-label={t("agents.wizard.localCommand")}
                 >
+                  {morePresets.map(presetCard)}
                   <button
                     type="button"
                     role="radio"
