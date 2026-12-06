@@ -55,6 +55,15 @@ export interface AgentRegistry extends AgentResolver {
 const BUILTINS: ReadonlyArray<AgentDef> = [
   { id: "pi", name: "pi", kind: "pi", command: ["pi"], builtin: true, enabledByDefault: true },
   {
+    id: "claude",
+    name: "Claude Code",
+    kind: "acp",
+    // Claude Code 本身不说 ACP:要先装官方适配器(`npm i -g @agentclientprotocol/claude-agent-acp`),它再去用本机的 Claude 登录
+    command: ["claude-agent-acp"],
+    builtin: true,
+    enabledByDefault: false,
+  },
+  {
     id: "omp",
     name: "omp",
     kind: "acp",

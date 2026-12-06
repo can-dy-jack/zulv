@@ -6,6 +6,7 @@ const agent = (id: string, name: string, command: string[] = []) => ({ id, name,
 describe("provider brand", () => {
   it("recognises the built-in agents", () => {
     expect(brandKeyOf(agent("pi", "pi", ["pi"]))).toBe("pi");
+    expect(brandKeyOf(agent("claude", "Claude Code", ["claude-agent-acp"]))).toBe("claude");
     expect(brandKeyOf(agent("omp", "omp", ["omp", "acp"]))).toBe("omp");
     expect(brandKeyOf(agent("opencode", "opencode", ["opencode", "acp"]))).toBe("opencode");
     expect(brandKeyOf(agent("gemini", "Gemini CLI", ["gemini", "--experimental-acp"]))).toBe(

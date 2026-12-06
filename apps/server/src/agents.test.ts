@@ -33,7 +33,14 @@ describe("findExecutable", () => {
 describe("agent registry", () => {
   it("lists the built-in presets; only demo is installed without any CLI", () => {
     const { agents, defaultAgentId } = registry().list();
-    expect(agents.map((agent) => agent.id)).toEqual(["pi", "omp", "opencode", "gemini", "demo"]);
+    expect(agents.map((agent) => agent.id)).toEqual([
+      "pi",
+      "claude",
+      "omp",
+      "opencode",
+      "gemini",
+      "demo",
+    ]);
     expect(agents.filter((agent) => agent.installed).map((agent) => agent.id)).toEqual(["demo"]);
     expect(defaultAgentId).toBe("demo");
     expect(agents.find((agent) => agent.id === "pi")?.capabilities).toEqual({ approvals: false });
