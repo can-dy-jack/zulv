@@ -9,6 +9,7 @@ import {
   type WebContents,
 } from "electron";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isLocale, resolveLocale } from "@zulv/shared/i18n";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
@@ -32,11 +33,22 @@ app.setAboutPanelOptions({
   version: `Electron ${process.versions.electron}`,
 });
 
+// 开发时从仓库里直接跑源码;打包后 `scripts/package.mjs` 把编好的服务端和网页放在应用目录里(app.getAppPath())
 const root = resolve(import.meta.dirname, "../../..");
 
-loadEnvFiles(process.env, defaultEnvFiles(undefined, undefined, root));
-const serverEntry = process.env.ZULV_SERVER_ENTRY ?? join(root, "apps/server/src/bin.ts");
-const webDist = process.env.ZULV_WEB_DIST ?? join(root, "apps/web/dist");
+// 打包版不在仓库里,当前目录也是随启动方式变的(Finder 里是 /):只认 ~/.zulv/.env
+loadEnvFiles(
+  process.env,
+  app.isPackaged ? [join(homedir(), ".zulv", ".env")] : defaultEnvFiles(undefined, undefined, root),
+);
+const serverEntry =
+  process.env.ZULV_SERVER_ENTRY ??
+  (app.isPackaged
+    ? join(app.getAppPath(), "server/bin.mjs")
+    : join(root, "apps/server/src/bin.ts"));
+const webDist =
+  process.env.ZULV_WEB_DIST ??
+  (app.isPackaged ? join(app.getAppPath(), "web") : join(root, "apps/web/dist"));
 
 let server: ServerHandle | null = null;
 let window: BrowserWindow | null = null;
@@ -178,7 +190,8 @@ else
       (_webContents, permission) => permission === "clipboard-sanitized-write",
     );
     installMenu();
-    if (process.platform === "darwin")
+    // 打包后 Dock 图标来自 .app 自己的图标,只有开发时(跑的是 Electron.app)要手动设
+    if (process.platform === "darwin" && !app.isPackaged)
       app.dock?.setIcon(join(root, "apps/desktop/public/icon.png"));
 
     let handle: ServerHandle;

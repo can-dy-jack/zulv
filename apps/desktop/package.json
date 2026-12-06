@@ -8,7 +8,8 @@
     "setup": "node node_modules/electron/install.js",
     "start": "node scripts/start.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "vp test run --passWithNoTests"
+    "test": "vp test run --passWithNoTests",
+    "package": "node scripts/package.mjs"
   },
   "dependencies": {
     "@zulv/shared": "workspace:*"
@@ -16,6 +17,7 @@
   "devDependencies": {
     "@types/node": "catalog:",
     "electron": "45.5.0",
+    "electron-builder": "26.18.0",
     "typescript": "catalog:",
     "vite-plus": "catalog:"
   }
