@@ -539,6 +539,8 @@ export const zhTW = {
         added: "已新增",
         selected: "已選擇",
       },
+      showMore: "顯示更多",
+      showLess: "收起",
       localCommand: "本機指令",
       added: "已新增",
       nameRequired: "請填寫名稱。",

@@ -542,6 +542,8 @@ export const zhCN = {
         added: "已添加",
         selected: "已选择",
       },
+      showMore: "显示更多",
+      showLess: "收起",
       localCommand: "本地命令",
       added: "已添加",
       nameRequired: "请填写名称。",

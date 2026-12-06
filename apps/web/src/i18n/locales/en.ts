@@ -552,6 +552,8 @@ export const en = {
         added: "Added",
         selected: "Selected",
       },
+      showMore: "Show more",
+      showLess: "Show less",
       localCommand: "Local command",
       added: "Added",
       nameRequired: "Enter a name.",

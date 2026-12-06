@@ -1,5 +1,5 @@
 import type { AcpRegistryAgent, AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
-import { Terminal } from "lucide-react";
+import { ChevronDown, Terminal } from "lucide-react";
 import { useState } from "react";
 import { addAgent } from "../agents.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -46,6 +46,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   const { t } = useTranslation();
   const presets = presetsOf(list);
   const [step, setStep] = useState(0);
+  const [showMore, setShowMore] = useState(false);
   const [choice, setChoice] = useState<string>(presets[0]?.id ?? COMMAND);
   const [name, setName] = useState<string | null>(null);
   const [idOverride, setIdOverride] = useState<string | null>(null);
@@ -90,6 +91,7 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   };
 
   const pickRegistry = (agent: AcpRegistryAgent) => {
+    setShowMore(true);
     if (!(choice === REGISTRY && registryAgent?.id === agent.id)) {
       setChoice(REGISTRY);
       setRegistryAgent(agent);
@@ -205,23 +207,50 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
                   )}
                 </button>
               ))}
-              <button
-                type="button"
-                role="radio"
-                aria-checked={isCommand}
-                className={`${styles.card} no-drag`}
-                data-preset={COMMAND}
-                onClick={() => pick(COMMAND)}
-              >
-                <Terminal size={16} strokeWidth={1.75} aria-hidden />
-                <span className={styles.cardName}>{t("agents.wizard.localCommand")}</span>
-              </button>
             </div>
-            <RegistrySearch
-              list={list}
-              selectedId={isRegistry ? registryAgent.id : null}
-              onPicked={pickRegistry}
-            />
+            <div>
+              <Button
+                size="xs"
+                variant="ghost"
+                aria-expanded={showMore}
+                data-show-more
+                onClick={() => setShowMore((open) => !open)}
+              >
+                {showMore ? t("agents.wizard.showLess") : t("agents.wizard.showMore")}
+                <ChevronDown
+                  size={12}
+                  strokeWidth={1.75}
+                  aria-hidden
+                  className={showMore ? styles.chevronOpen : undefined}
+                />
+              </Button>
+            </div>
+            {showMore && (
+              <>
+                <div
+                  className={styles.grid}
+                  role="radiogroup"
+                  aria-label={t("agents.wizard.localCommand")}
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={isCommand}
+                    className={`${styles.card} no-drag`}
+                    data-preset={COMMAND}
+                    onClick={() => pick(COMMAND)}
+                  >
+                    <Terminal size={16} strokeWidth={1.75} aria-hidden />
+                    <span className={styles.cardName}>{t("agents.wizard.localCommand")}</span>
+                  </button>
+                </div>
+                <RegistrySearch
+                  list={list}
+                  selectedId={isRegistry ? registryAgent.id : null}
+                  onPicked={pickRegistry}
+                />
+              </>
+            )}
             {isCommand && (
               <div className={styles.form}>
                 <p className={styles.hint}>{t("agents.commandHint")}</p>
