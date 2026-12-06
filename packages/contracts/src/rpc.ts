@@ -226,26 +226,49 @@ export const ClientFrame = Schema.Union([
     params: Schema.Struct({ agentId: Schema.String }),
   }),
   Schema.Struct({ id: Id, method: Schema.Literal("listAgents") }),
-  /** 某个 agent 的模型:上次读取到的完整清单,和用户挑出来在对话里可选的那部分。 */
+  /** 某个 agent 的模型:上次读取到的完整清单,以及隐藏、手动添加、收藏的设置。 */
   Schema.Struct({
     id: Id,
     method: Schema.Literal("getAgentModels"),
     params: Schema.Struct({ agentId: Schema.String }),
   }),
   /**
-   * 手动读取 agent 报告的模型清单(开一个临时会话,会 spawn 进程)并存下来;不会改用户已挑的那部分。
-   * 只在用户在设置里点"读取"时才调,对话里的选择只用已存下的那部分。
+   * 手动读取 agent 报告的模型清单(开一个临时会话,会 spawn 进程)并存下来;不会改隐藏、收藏和手动添加的设置。
+   * 只在用户在设置里点"读取"时才调,对话里的选择只用已存下的清单。
    */
   Schema.Struct({
     id: Id,
     method: Schema.Literal("fetchAgentModels"),
     params: Schema.Struct({ agentId: Schema.String }),
   }),
-  /** 存下用户挑出来在对话里可选的模型(整份替换,可以含清单里没有的、手填的 id)。 */
+  /**
+   * 改模型在选择器里的显示:`hidden` 是从读取到的清单里隐藏的 id(整份替换),`custom` 是手动添加的模型
+   * (整份替换,总是显示)。不传的字段不动。
+   */
   Schema.Struct({
     id: Id,
-    method: Schema.Literal("setAgentModels"),
-    params: Schema.Struct({ agentId: Schema.String, selected: Schema.Array(AgentModel) }),
+    method: Schema.Literal("updateAgentModels"),
+    params: Schema.Struct({
+      agentId: Schema.String,
+      hidden: Schema.optionalKey(Schema.Array(Schema.String)),
+      custom: Schema.optionalKey(Schema.Array(AgentModel)),
+    }),
+  }),
+  /** 收藏/取消收藏一个模型:收藏的排在前面,选择器里有单独的"收藏"页。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setModelFavorite"),
+    params: Schema.Struct({
+      agentId: Schema.String,
+      modelId: Schema.String,
+      favorite: Schema.Boolean,
+    }),
+  }),
+  /** 开启/关闭 Provider:关掉的不出现在选择器里,新对话和切换都会被拒绝,用它的对话发不出消息。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setAgentEnabled"),
+    params: Schema.Struct({ agentId: Schema.String, enabled: Schema.Boolean }),
   }),
   /** 新建(不传 agentId)或修改自定义 agent;命令按空白切分,不经过 shell。 */
   Schema.Struct({
@@ -306,9 +329,13 @@ export const AgentInfo = Schema.Struct({
   builtin: Schema.Boolean,
   /** 被动检查(只在 PATH 里找可执行文件):命令找得到才为 true。 */
   available: Schema.Boolean,
+  /** 在设置里开着;关掉的不出现在选择器里,也不能用来开新对话。 */
+  enabled: Schema.Boolean,
   capabilities: ProviderCapabilities,
-  /** 用户挑出来、在对话里可选的模型(设置里管理);空 = 只能用 agent 自己的默认。 */
+  /** 对话里可选的模型:读取到的清单去掉隐藏的,加上手动添加的;空 = 只能用 agent 自己的默认。 */
   models: Schema.Array(AgentModel),
+  /** 收藏的模型 id(只含 `models` 里有的)。 */
+  favoriteModels: Schema.Array(Schema.String),
 });
 export type AgentInfo = typeof AgentInfo.Type;
 
@@ -329,8 +356,12 @@ export const AgentModelState = Schema.Struct({
       fetchedAt: Schema.String,
     }),
   ),
-  /** 用户挑出来、在对话里可选的模型。 */
-  selected: Schema.Array(AgentModel),
+  /** 从读取到的清单里隐藏的模型 id。 */
+  hidden: Schema.Array(Schema.String),
+  /** 手动添加的模型(清单里没有的),总是显示。 */
+  custom: Schema.Array(AgentModel),
+  /** 收藏的模型 id。 */
+  favorites: Schema.Array(Schema.String),
 });
 export type AgentModelState = typeof AgentModelState.Type;
 
@@ -458,7 +489,9 @@ export interface RpcResults {
   readonly listAgents: AgentList;
   readonly getAgentModels: AgentModelState;
   readonly fetchAgentModels: AgentModelState;
-  readonly setAgentModels: AgentModelState;
+  readonly updateAgentModels: AgentModelState;
+  readonly setModelFavorite: AgentModelState;
+  readonly setAgentEnabled: AgentInfo;
   readonly saveAgent: AgentInfo;
   readonly removeAgent: Record<string, never>;
 }

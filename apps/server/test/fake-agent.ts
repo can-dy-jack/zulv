@@ -92,7 +92,8 @@ const finish = (id: number, stopReason: string) =>
 
 async function prompt(id: number, sessionId: string, text: string) {
   cancelled = false;
-  const lower = text.toLowerCase();
+  // 关键字只看用户这次说的话:交接上下文(context handoff)里的旧消息不再触发场景
+  const lower = text.slice(text.lastIndexOf("User message:\n") + 1).toLowerCase();
 
   if (lower.includes("think")) {
     for (const part of ["hmm ", "let me ", "see "]) {

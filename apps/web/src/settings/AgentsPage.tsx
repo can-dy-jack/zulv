@@ -5,6 +5,7 @@ import type {
   AgentModelState,
   ProbeResult,
 } from "@zulv/contracts";
+import { Plus, RefreshCw, Star, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   fetchAgentModels,
@@ -12,21 +13,27 @@ import {
   probeAgent,
   removeAgent,
   saveAgent,
-  setAgentModels,
+  setAgentEnabled,
+  setModelFavorite,
+  updateAgentModels,
   useAgents,
 } from "../agents.ts";
 import { useServerInfo } from "../hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { formatDateTime } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
+import { ProviderIcon } from "../ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { Switch } from "../ui/Switch.tsx";
 import styles from "./AgentsPage.module.css";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
+const ADD = ":add";
+
 interface AgentFormProps {
   readonly initial?: AgentInfo;
-  readonly onDone: () => void;
+  readonly onDone: (agentId: string | null) => void;
 }
 
 /** 新建或修改自定义 agent:名字、协议(新建时才能选)、启动命令。 */
@@ -42,17 +49,13 @@ function AgentForm({ initial, onDone }: AgentFormProps) {
     setError(null);
     setBusy(true);
     try {
-      await saveAgent({
+      const saved = await saveAgent({
         ...(initial === undefined ? {} : { agentId: initial.id }),
         name,
         kind,
         command,
       });
-      if (initial === undefined) {
-        setName("");
-        setCommand("");
-      }
-      onDone();
+      onDone(saved.id);
     } catch (reason) {
       setError(errorText(reason));
     } finally {
@@ -100,11 +103,9 @@ function AgentForm({ initial, onDone }: AgentFormProps) {
         >
           {initial === undefined ? t("agents.add") : t("agents.save")}
         </Button>
-        {initial !== undefined && (
-          <Button size="sm" variant="ghost" onClick={onDone}>
-            {t("common.cancel")}
-          </Button>
-        )}
+        <Button size="sm" variant="ghost" onClick={() => onDone(null)}>
+          {t("common.cancel")}
+        </Button>
       </div>
       {error !== null && <div className="form-error">{error}</div>}
     </form>
@@ -113,20 +114,102 @@ function AgentForm({ initial, onDone }: AgentFormProps) {
 
 const FILTER_THRESHOLD = 8;
 
+type ModelGroup = "favorite" | "visible" | "hidden";
+
+interface ModelRowProps {
+  readonly model: AgentModel;
+  readonly custom: boolean;
+  readonly hidden: boolean;
+  readonly favorite: boolean;
+  readonly onToggleFavorite: () => void;
+  readonly onSetHidden: (hidden: boolean) => void;
+  readonly onRemove: () => void;
+}
+
+/** 一个模型:星标收藏、名字和 id、手动添加的可删除,开关决定它出不出现在选择器里(照 Dispatch)。 */
+function ModelRow({
+  model,
+  custom,
+  hidden,
+  favorite,
+  onToggleFavorite,
+  onSetHidden,
+  onRemove,
+}: ModelRowProps) {
+  const { t } = useTranslation();
+  return (
+    <div className={styles.modelRow} data-hidden={hidden || undefined} data-model-id={model.id}>
+      <Button
+        variant="ghost"
+        size="xs"
+        icon
+        aria-label={
+          favorite
+            ? t("agents.models.unfavoriteNamed", { name: model.name })
+            : t("agents.models.favoriteNamed", { name: model.name })
+        }
+        title={favorite ? t("model.unfavorite") : t("model.favorite")}
+        onClick={onToggleFavorite}
+      >
+        <Star
+          size={12}
+          strokeWidth={1.75}
+          fill={favorite ? "currentColor" : "none"}
+          className={favorite ? styles.starred : undefined}
+          aria-hidden
+        />
+      </Button>
+      <span className={styles.modelText} title={model.description ?? model.id}>
+        <span className={styles.modelName}>{model.name}</span>
+        {model.name !== model.id && <code className={styles.modelId}>{model.id}</code>}
+        {custom && <span className={styles.modelTag}>{t("agents.models.custom")}</span>}
+      </span>
+      {custom && (
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("agents.models.removeNamed", { name: model.id })}
+          title={t("agents.models.remove")}
+          onClick={onRemove}
+        >
+          <X size={12} strokeWidth={1.75} aria-hidden />
+        </Button>
+      )}
+      <Switch
+        size="sm"
+        checked={!hidden}
+        disabled={custom}
+        aria-label={t("agents.models.showNamed", { name: model.name })}
+        title={
+          custom
+            ? t("agents.models.customAlwaysShown")
+            : hidden
+              ? t("agents.models.hiddenFromPicker")
+              : t("agents.models.shownInPicker")
+        }
+        onCheckedChange={(checked) => onSetHidden(!checked)}
+      />
+    </div>
+  );
+}
+
 /**
- * 一个 provider 的模型:手动点"读取"问 provider 要完整清单,勾出要在对话里用的那一部分(存在服务端),
- * 对话里的选择只显示勾了的,不会再去问 provider。清单里没有的模型可以手填 id。
+ * 一个 Provider 的模型(照 Dispatch):读到的模型默认就出现在对话的选择器里,开关可以隐藏;
+ * 清单里没有的可以手动添加(总是显示);星标收藏的排在前面。清单只在点"读取模型"时才向 Provider 要。
  */
-function ModelsPanel({ agent }: { readonly agent: AgentInfo }) {
+function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
   const { t } = useTranslation();
   const [state, setState] = useState<AgentModelState | null>(null);
   const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [adding, setAdding] = useState(false);
   const [custom, setCustom] = useState("");
 
   useEffect(() => {
     let current = true;
+    setState(null);
     getAgentModels(agent.id).then(
       (next) => current && setState(next),
       (reason: unknown) => current && setError(errorText(reason)),
@@ -136,46 +219,64 @@ function ModelsPanel({ agent }: { readonly agent: AgentInfo }) {
     };
   }, [agent.id]);
 
-  const selected = state?.selected ?? [];
-  const selectedIds = new Set(selected.map((model) => model.id));
+  const run = (task: Promise<AgentModelState>) => {
+    setError(null);
+    task.then(setState, (reason: unknown) => setError(errorText(reason)));
+  };
+
   const fetched = state?.fetched ?? null;
   const reported = fetched?.models ?? [];
   const reportedIds = new Set(reported.map((model) => model.id));
-  // 手填的,或者 provider 后来不再报告的
-  const extra = selected.filter((model) => !reportedIds.has(model.id));
+  const customModels = (state?.custom ?? []).filter((model) => !reportedIds.has(model.id));
+  const customIds = new Set(customModels.map((model) => model.id));
+  const hidden = new Set(state?.hidden ?? []);
+  const favorites = new Set(state?.favorites ?? []);
+  const all = [...reported, ...customModels];
+  const groupOf = (model: AgentModel): ModelGroup =>
+    favorites.has(model.id)
+      ? "favorite"
+      : !customIds.has(model.id) && hidden.has(model.id)
+        ? "hidden"
+        : "visible";
+  const order: ReadonlyArray<ModelGroup> = ["favorite", "visible", "hidden"];
   const needle = filter.trim().toLowerCase();
-  const visible =
-    needle === ""
-      ? reported
-      : reported.filter(
-          (model) =>
-            model.name.toLowerCase().includes(needle) || model.id.toLowerCase().includes(needle),
-        );
+  const display = all
+    .filter(
+      (model) =>
+        needle === "" ||
+        model.name.toLowerCase().includes(needle) ||
+        model.id.toLowerCase().includes(needle),
+    )
+    .map((model) => ({ model, group: groupOf(model) }))
+    .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
+  const favoriteCount = all.filter((model) => favorites.has(model.id)).length;
+  const hiddenCount = reported.filter((model) => hidden.has(model.id)).length;
+  const allHidden = reported.length > 0 && hiddenCount === reported.length;
 
-  const apply = (next: ReadonlyArray<AgentModel>) => {
-    setError(null);
-    setAgentModels(agent.id, next).then(setState, (reason: unknown) => setError(errorText(reason)));
-  };
-  const toggle = (model: AgentModel) =>
-    apply(
-      selectedIds.has(model.id)
-        ? selected.filter((entry) => entry.id !== model.id)
-        : [...selected, model],
+  const setHidden = (modelId: string, hide: boolean) =>
+    run(
+      updateAgentModels(agent.id, {
+        hidden: hide ? [...hidden, modelId] : [...hidden].filter((id) => id !== modelId),
+      }),
     );
-  const allVisibleSelected = visible.length > 0 && visible.every((m) => selectedIds.has(m.id));
-  const toggleVisible = () => {
-    const visibleIds = new Set(visible.map((model) => model.id));
-    apply(
-      allVisibleSelected
-        ? selected.filter((model) => !visibleIds.has(model.id))
-        : [...selected, ...visible.filter((model) => !selectedIds.has(model.id))],
+  const toggleAll = () =>
+    run(
+      updateAgentModels(agent.id, {
+        hidden: allHidden
+          ? [...hidden].filter((id) => !reportedIds.has(id))
+          : [...new Set([...hidden, ...reported.map((model) => model.id)])],
+      }),
     );
-  };
   const addCustom = () => {
     const id = custom.trim();
     if (id === "") return;
+    if (reportedIds.has(id) || customIds.has(id)) {
+      setError(t("agents.models.duplicate"));
+      return;
+    }
     setCustom("");
-    if (!selectedIds.has(id)) apply([...selected, { id, name: id }]);
+    setAdding(false);
+    run(updateAgentModels(agent.id, { custom: [...customModels, { id, name: id }] }));
   };
   const fetchModels = () => {
     setFetching(true);
@@ -185,95 +286,231 @@ function ModelsPanel({ agent }: { readonly agent: AgentInfo }) {
       .finally(() => setFetching(false));
   };
 
-  const row = (model: AgentModel, removable: boolean) => (
-    <label key={model.id} className={styles.modelRow}>
-      <input type="checkbox" checked={selectedIds.has(model.id)} onChange={() => toggle(model)} />
-      <span className={styles.modelName}>{model.name}</span>
-      <span className={styles.modelId}>
-        {model.description ?? (model.name === model.id ? "" : model.id)}
-      </span>
-      {removable && <span className={styles.modelTag}>{t("agents.models.manual")}</span>}
-    </label>
-  );
+  const groupLabel: Record<ModelGroup, string> = {
+    favorite: t("agents.models.groupFavorites"),
+    visible: t("agents.models.groupAll"),
+    hidden: t("agents.models.groupHidden"),
+  };
 
   return (
-    <div className={styles.models}>
-      <div className={styles.modelsHead}>
-        <Button size="sm" onClick={fetchModels} disabled={fetching || !agent.available}>
-          {fetching
-            ? t("agents.models.fetching")
-            : fetched === null
-              ? t("agents.models.fetch")
-              : t("agents.models.refetch")}
-        </Button>
-        <span className={styles.modelsStatus}>
-          {fetched === null
-            ? t("agents.models.neverFetched")
-            : t("agents.models.fetchedInfo", {
-                count: reported.length,
-                time: formatDateTime(fetched.fetchedAt),
-              })}
-          {" · "}
-          {t("agents.models.selectedCount", { count: selected.length })}
-        </span>
-      </div>
-      <div className={styles.modelsHint}>{t("agents.models.hint")}</div>
-      {reported.length > FILTER_THRESHOLD && (
-        <div className={styles.modelsTools}>
-          <input
-            aria-label={t("agents.models.filter")}
-            placeholder={t("agents.models.filter")}
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-          />
-          <Button size="sm" variant="ghost" onClick={toggleVisible} disabled={visible.length === 0}>
-            {allVisibleSelected
-              ? t("agents.models.clearVisible")
-              : t("agents.models.selectVisible")}
+    <section className={styles.detailSection}>
+      <h4 className={styles.detailSectionTitle}>{t("agents.models.title")}</h4>
+      <div className={styles.models}>
+        <div className={styles.modelsHint}>{t("agents.models.hint")}</div>
+        <div className={styles.modelsFetch}>
+          <Button size="sm" onClick={fetchModels} disabled={fetching || !agent.available}>
+            <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
+            {fetching
+              ? t("agents.models.fetching")
+              : fetched === null
+                ? t("agents.models.fetch")
+                : t("agents.models.refetch")}
           </Button>
+          <span className={styles.modelsStatus}>
+            {fetched === null
+              ? t("agents.models.neverFetched")
+              : t("agents.models.fetchedAt", { time: formatDateTime(fetched.fetchedAt) })}
+          </span>
         </div>
-      )}
-      {(reported.length > 0 || extra.length > 0) && (
-        <div className={styles.modelList}>
-          {extra.map((model) => row(model, true))}
-          {visible.map((model) => row(model, false))}
-          {visible.length === 0 && reported.length > 0 && (
-            <div className={styles.modelsHint}>{t("agents.models.noMatch")}</div>
+        <div className={styles.modelsTools}>
+          {all.length > FILTER_THRESHOLD && (
+            <input
+              className={styles.filter}
+              aria-label={t("agents.models.filter")}
+              placeholder={t("agents.models.filter")}
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && filter !== "") {
+                  event.stopPropagation();
+                  setFilter("");
+                }
+              }}
+            />
+          )}
+          {reported.length > 0 && (
+            <Button size="xs" variant="ghost" onClick={toggleAll}>
+              {allHidden ? t("agents.models.showAll") : t("agents.models.hideAll")}
+            </Button>
+          )}
+          <span className={styles.modelsStatus}>
+            {[
+              t("agents.models.count", { count: all.length }),
+              ...(favoriteCount > 0
+                ? [t("agents.models.favoriteCount", { count: favoriteCount })]
+                : []),
+              ...(hiddenCount > 0 ? [t("agents.models.hiddenCount", { count: hiddenCount })] : []),
+            ].join(" · ")}
+          </span>
+          {!adding && (
+            <Button
+              size="xs"
+              variant="ghost"
+              className={styles.push}
+              onClick={() => setAdding(true)}
+            >
+              <Plus size={12} strokeWidth={1.75} aria-hidden />
+              {t("agents.models.addCustom")}
+            </Button>
           )}
         </div>
-      )}
-      <form
-        className={styles.modelCustom}
-        onSubmit={(event) => {
-          event.preventDefault();
-          addCustom();
+        <div className={styles.modelList}>
+          {state === null ? (
+            <div className={styles.modelsEmpty}>{t("common.loading")}</div>
+          ) : display.length === 0 ? (
+            <div className={styles.modelsEmpty}>
+              {needle !== "" ? t("agents.models.noMatch") : t("agents.models.empty")}
+            </div>
+          ) : (
+            display.map(({ model, group }, index) => (
+              <div key={model.id}>
+                {(index === 0 || display[index - 1]!.group !== group) &&
+                  (favoriteCount > 0 || group === "hidden") && (
+                    <div className={styles.groupLabel}>{groupLabel[group]}</div>
+                  )}
+                <ModelRow
+                  model={model}
+                  custom={customIds.has(model.id)}
+                  hidden={!customIds.has(model.id) && hidden.has(model.id)}
+                  favorite={favorites.has(model.id)}
+                  onToggleFavorite={() =>
+                    run(setModelFavorite(agent.id, model.id, !favorites.has(model.id)))
+                  }
+                  onSetHidden={(hide) => setHidden(model.id, hide)}
+                  onRemove={() =>
+                    run(
+                      updateAgentModels(agent.id, {
+                        custom: customModels.filter((entry) => entry.id !== model.id),
+                      }),
+                    )
+                  }
+                />
+              </div>
+            ))
+          )}
+        </div>
+        {adding && (
+          <form
+            className={styles.modelCustom}
+            onSubmit={(event) => {
+              event.preventDefault();
+              addCustom();
+            }}
+          >
+            <input
+              autoFocus
+              aria-label={t("agents.models.customLabel")}
+              placeholder={t("agents.models.customPlaceholder")}
+              value={custom}
+              onChange={(event) => {
+                setCustom(event.target.value);
+                setError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.stopPropagation();
+                  setAdding(false);
+                  setCustom("");
+                }
+              }}
+            />
+            <Button type="submit" size="sm" disabled={custom.trim() === ""}>
+              {t("agents.models.customAdd")}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setAdding(false);
+                setCustom("");
+              }}
+            >
+              {t("common.cancel")}
+            </Button>
+          </form>
+        )}
+        {error !== null && <div className="form-error">{error}</div>}
+      </div>
+    </section>
+  );
+}
+
+type Status = { readonly tone: "ok" | "warn" | "off"; readonly text: string };
+
+function useStatus(agent: AgentInfo): Status {
+  const { t } = useTranslation();
+  if (!agent.enabled) return { tone: "off", text: t("agents.statusOff") };
+  if (!agent.available)
+    return { tone: "warn", text: t("agents.notFound", { command: agent.command[0] ?? "" }) };
+  return { tone: "ok", text: t("agents.available") };
+}
+
+function StatusDot({ tone }: { readonly tone: Status["tone"] }) {
+  return <span className={styles.dot} data-tone={tone} aria-hidden />;
+}
+
+interface ListRowProps {
+  readonly agent: AgentInfo;
+  readonly isDefault: boolean;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+}
+
+/** 左侧列表的一行:点击看详情,右边的开关启用/关闭(照 Dispatch)。 */
+function ListRow({ agent, isDefault, selected, onSelect }: ListRowProps) {
+  const { t } = useTranslation();
+  const status = useStatus(agent);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <div
+      className={styles.listRow}
+      data-selected={selected || undefined}
+      data-off={!agent.enabled || undefined}
+      data-agent-row={agent.id}
+    >
+      <button
+        type="button"
+        className={styles.listSelect}
+        aria-pressed={selected}
+        aria-label={t("agents.select", { name: agent.name })}
+        onClick={onSelect}
+      />
+      <ProviderIcon name={agent.name} size="md" />
+      <span className={styles.listText}>
+        <span className={styles.listName}>
+          {agent.name}
+          {isDefault && <span className={styles.badge}>{t("agents.default")}</span>}
+        </span>
+        <span className={styles.listStatus} title={error ?? status.text}>
+          <StatusDot tone={status.tone} />
+          {error ?? status.text}
+        </span>
+      </span>
+      <Switch
+        checked={agent.enabled}
+        aria-label={t("agents.enableNamed", { name: agent.name })}
+        onCheckedChange={(enabled) => {
+          setError(null);
+          setAgentEnabled(agent.id, enabled).catch((reason: unknown) =>
+            setError(errorText(reason)),
+          );
         }}
-      >
-        <input
-          aria-label={t("agents.models.customLabel")}
-          placeholder={t("agents.models.customPlaceholder")}
-          value={custom}
-          onChange={(event) => setCustom(event.target.value)}
-        />
-        <Button type="submit" size="sm" disabled={custom.trim() === ""}>
-          {t("agents.models.customAdd")}
-        </Button>
-      </form>
-      {error !== null && <div className="form-error">{error}</div>}
+      />
     </div>
   );
 }
 
-function AgentRow({
-  agent,
-  isDefault,
-}: {
+interface DetailProps {
   readonly agent: AgentInfo;
   readonly isDefault: boolean;
-}) {
+  readonly onRemoved: () => void;
+}
+
+/** 右侧详情:状态、启动命令、测试启动、编辑/删除(自定义的),以及模型。 */
+function Detail({ agent, isDefault, onRemoved }: DetailProps) {
   const { t } = useTranslation();
+  const status = useStatus(agent);
   const [editing, setEditing] = useState(false);
-  const [showModels, setShowModels] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | "running" | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -288,6 +525,7 @@ function AgentRow({
     setError(null);
     try {
       await removeAgent(agent.id);
+      onRemoved();
     } catch (reason) {
       setError(errorText(reason));
       setConfirming(false);
@@ -295,78 +533,157 @@ function AgentRow({
   };
 
   const command = agent.command.join(" ");
-  const status = !agent.available
-    ? t("agents.notFound", { command: agent.command[0] ?? "" })
-    : probe === "running"
-      ? t("agents.testing")
-      : probe === null
-        ? t("agents.available")
+  const probeText =
+    probe === null
+      ? null
+      : probe === "running"
+        ? t("agents.testing")
         : probe.ok
           ? t("agents.testOk", { ms: probe.ms })
           : t("agents.testBad", { detail: probe.error ?? "" });
-  const description = [agent.builtin && command === "" ? t("agents.demoHint") : command, status]
-    .filter((part) => part !== "")
-    .join(" · ");
 
   return (
-    <SettingsRow
-      title={`${agent.name}${isDefault ? ` · ${t("agents.default")}` : ""}`}
-      description={description}
-      control={
-        <div className={styles.controls}>
-          <Button size="sm" onClick={runProbe} disabled={probe === "running"}>
-            {t("agents.test")}
+    <div className={styles.detail}>
+      <div className={styles.detailHead}>
+        <ProviderIcon name={agent.name} size="lg" />
+        <div className={styles.detailTitle}>
+          <span className={styles.detailName}>{agent.name}</span>
+          <span className={styles.detailMeta}>
+            {[
+              agent.kind === "pi" ? t("agents.kindPi") : t("agents.kindAcp"),
+              agent.builtin ? t("agents.builtin") : t("agents.customAgent"),
+              ...(isDefault ? [t("agents.default")] : []),
+            ].join(" · ")}
+          </span>
+        </div>
+        {!agent.builtin && (
+          <Button
+            size="sm"
+            variant={confirming ? "danger" : "ghost"}
+            icon={!confirming}
+            aria-label={t("agents.removeNamed", { name: agent.name })}
+            title={t("common.delete")}
+            onClick={() => (confirming ? void remove() : setConfirming(true))}
+            onBlur={() => setConfirming(false)}
+          >
+            {confirming ? (
+              t("agents.confirmRemove")
+            ) : (
+              <Trash2 size={14} strokeWidth={1.75} aria-hidden />
+            )}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setShowModels((value) => !value)}>
-            {t("agents.models.button", { count: agent.models.length })}
-          </Button>
-          {!agent.builtin && (
-            <>
+        )}
+      </div>
+      {error !== null && <div className="form-error">{error}</div>}
+      <div className={styles.rows}>
+        <SettingsRow
+          title={t("agents.status")}
+          description={
+            <span className={styles.statusLine}>
+              <StatusDot tone={status.tone} />
+              {[status.text, probeText].filter(Boolean).join(" · ")}
+            </span>
+          }
+          control={
+            <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.available}>
+              {t("agents.test")}
+            </Button>
+          }
+        />
+        <SettingsRow
+          title={t("agents.command")}
+          description={
+            agent.builtin && command === "" ? (
+              t("agents.demoHint")
+            ) : (
+              <code className={styles.command}>{command}</code>
+            )
+          }
+          control={
+            agent.builtin ? undefined : (
               <Button size="sm" variant="ghost" onClick={() => setEditing((value) => !value)}>
                 {t("agents.edit")}
               </Button>
-              <Button
-                size="sm"
-                variant={confirming ? "primary" : "ghost"}
-                onClick={() => (confirming ? void remove() : setConfirming(true))}
-              >
-                {confirming ? t("agents.confirmRemove") : t("common.delete")}
-              </Button>
-            </>
-          )}
-        </div>
-      }
-    >
-      {showModels && <ModelsPanel agent={agent} />}
-      {editing && <AgentForm initial={agent} onDone={() => setEditing(false)} />}
-      {error !== null && <div className="form-error">{error}</div>}
-    </SettingsRow>
+            )
+          }
+        >
+          {editing && <AgentForm initial={agent} onDone={() => setEditing(false)} />}
+        </SettingsRow>
+      </div>
+      <ModelsSection agent={agent} />
+    </div>
   );
 }
 
-/** Agent(只有 admin 看得到):内置预设加自定义命令;新线程在输入框里选其中一个。 */
+/**
+ * Provider(只有 admin 看得到),照 Dispatch 的布局:左边列出所有 Provider(开关启用/关闭),
+ * 右边是选中那个的详情和模型;最下面可以添加自定义命令。
+ */
 export function AgentsPage() {
   const { t } = useTranslation();
   const info = useServerInfo();
   const list = useAgents();
+  const [picked, setPicked] = useState<string | null>(null);
   if (info === null || !info.scopes.includes("admin")) return null;
+  if (list === null)
+    return (
+      <SettingsSection title={t("agents.list")}>
+        <SettingsRow title={t("common.loading")} />
+      </SettingsSection>
+    );
+
+  const selectedId =
+    picked === ADD || list.agents.some((agent) => agent.id === picked)
+      ? picked
+      : (list.agents[0]?.id ?? ADD);
+  const selected = list.agents.find((agent) => agent.id === selectedId);
 
   return (
-    <>
-      <SettingsSection title={t("agents.list")}>
-        {list === null ? (
-          <SettingsRow title={t("common.loading")} />
-        ) : (
-          list.agents.map((agent) => (
-            <AgentRow key={agent.id} agent={agent} isDefault={agent.id === list.defaultAgentId} />
-          ))
-        )}
-      </SettingsSection>
-      <SettingsSection title={t("agents.addSection")}>
-        <SettingsRow title={t("agents.addTitle")} description={t("agents.commandHint")}>
-          <AgentForm onDone={() => {}} />
-        </SettingsRow>
-      </SettingsSection>
-    </>
+    <SettingsSection title={t("agents.list")}>
+      <div className={styles.host}>
+        <div className={styles.split}>
+          <div className={styles.list}>
+            {list.agents.map((agent) => (
+              <ListRow
+                key={agent.id}
+                agent={agent}
+                isDefault={agent.id === list.defaultAgentId}
+                selected={agent.id === selectedId}
+                onSelect={() => setPicked(agent.id)}
+              />
+            ))}
+            <button
+              type="button"
+              className={styles.addRow}
+              data-selected={selectedId === ADD || undefined}
+              onClick={() => setPicked(ADD)}
+            >
+              <Plus size={16} strokeWidth={1.75} aria-hidden />
+              {t("agents.addSection")}
+            </button>
+          </div>
+          <div className={styles.detailPane}>
+            {selected !== undefined ? (
+              <Detail
+                key={selected.id}
+                agent={selected}
+                isDefault={selected.id === list.defaultAgentId}
+                onRemoved={() => setPicked(null)}
+              />
+            ) : (
+              <div className={styles.detail}>
+                <div className={styles.detailHead}>
+                  <div className={styles.detailTitle}>
+                    <span className={styles.detailName}>{t("agents.addTitle")}</span>
+                    <span className={styles.detailMeta}>{t("agents.commandHint")}</span>
+                  </div>
+                </div>
+                <AgentForm onDone={(agentId) => setPicked(agentId)} />
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </SettingsSection>
   );
 }

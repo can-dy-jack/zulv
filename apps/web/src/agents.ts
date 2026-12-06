@@ -66,12 +66,28 @@ export const getAgentModels = (agentId: string): Promise<AgentModelState> =>
 export const fetchAgentModels = (agentId: string): Promise<AgentModelState> =>
   connection.request("fetchAgentModels", { agentId });
 
-/** 存下用户挑出来在对话里可选的模型,并刷新 agent 列表让输入框里的选择马上更新。 */
-export async function setAgentModels(
+/** 改隐藏的模型 id 和/或手动添加的模型(各自整份替换),并刷新 agent 列表让选择器马上更新。 */
+export async function updateAgentModels(
   agentId: string,
-  selected: ReadonlyArray<AgentModel>,
+  patch: { hidden?: ReadonlyArray<string>; custom?: ReadonlyArray<AgentModel> },
 ): Promise<AgentModelState> {
-  const state = await connection.request("setAgentModels", { agentId, selected });
+  const state = await connection.request("updateAgentModels", { agentId, ...patch });
   await refreshAgents();
   return state;
+}
+
+/** 收藏/取消收藏一个模型(收藏的排在前面,选择器里有"收藏"页)。 */
+export async function setModelFavorite(
+  agentId: string,
+  modelId: string,
+  favorite: boolean,
+): Promise<AgentModelState> {
+  const state = await connection.request("setModelFavorite", { agentId, modelId, favorite });
+  await refreshAgents();
+  return state;
+}
+
+export async function setAgentEnabled(agentId: string, enabled: boolean): Promise<void> {
+  await connection.request("setAgentEnabled", { agentId, enabled });
+  await refreshAgents();
 }

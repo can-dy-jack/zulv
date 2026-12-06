@@ -13,6 +13,7 @@ export const SHORTCUTS = {
   "go-forward": { keys: "mod+]" },
   "toggle-terminal": { keys: "mod+j" },
   "focus-composer": { keys: "mod+l" },
+  "toggle-model-picker": { keys: "mod+shift+m" },
 } as const;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

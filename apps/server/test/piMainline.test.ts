@@ -174,7 +174,10 @@ describe("pi provider (fake pi --mode rpc)", () => {
       threadId,
       (p) => runStatus(p, next.runId) === "completed",
     );
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
+    // pi 没存下崩掉的那次会话,新会话带着此前的对话(包括崩之前说了一半的)继续
+    expect(projection.turnItems.at(-1)!.text).toMatch(
+      /^echo: Context handoff[\s\S]*User: crash now\n\nAssistant: echo: crash[\s\S]*User message:\nagain $/,
+    );
   });
 
   it("throttles streaming updates", async () => {

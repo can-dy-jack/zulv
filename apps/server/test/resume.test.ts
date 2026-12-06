@@ -93,9 +93,12 @@ describe("session resume (ACP)", () => {
       "again",
     );
 
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
+    // 新会话不记得此前的对话:把此前的对话作为上下文随这条消息交给它
+    expect(projection.turnItems.at(-1)!.text).toMatch(
+      /^echo: Context handoff[\s\S]*User: hello\n\nAssistant: echo: hello[\s\S]*User message:\nagain $/,
+    );
     expect(notices(projection)).toEqual([
-      "Started a new provider session; it does not remember the earlier conversation.",
+      "Started a new provider session and handed it the earlier conversation as context.",
     ]);
   });
 
@@ -109,9 +112,12 @@ describe("session resume (ACP)", () => {
     const core = start(dbPath, fakeAgentAdapter(process.execPath, [FAKE_AGENT, "--fail-load"]));
     const projection = await say(core, threadId, "again");
 
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
+    // 新会话不记得此前的对话:把此前的对话作为上下文随这条消息交给它
+    expect(projection.turnItems.at(-1)!.text).toMatch(
+      /^echo: Context handoff[\s\S]*User: hello\n\nAssistant: echo: hello[\s\S]*User message:\nagain $/,
+    );
     expect(notices(projection)).toEqual([
-      "Started a new provider session; it does not remember the earlier conversation.",
+      "Started a new provider session and handed it the earlier conversation as context.",
     ]);
     expect(getProviderSession(core.db, threadId, "acp")).toBe("s1");
   });
@@ -186,9 +192,12 @@ describe("session resume (pi)", () => {
     // 会话目录换了,pi 里没有这个 id 的历史
     const projection = await say(start(dbPath, fakePiAdapter()), threadId, "again");
 
-    expect(projection.turnItems.at(-1)!.text).toBe("echo: again ");
+    // 新会话不记得此前的对话:把此前的对话作为上下文随这条消息交给它
+    expect(projection.turnItems.at(-1)!.text).toMatch(
+      /^echo: Context handoff[\s\S]*User: hello\n\nAssistant: echo: hello[\s\S]*User message:\nagain $/,
+    );
     expect(notices(projection)).toEqual([
-      "Started a new provider session; it does not remember the earlier conversation.",
+      "Started a new provider session and handed it the earlier conversation as context.",
     ]);
   });
 });

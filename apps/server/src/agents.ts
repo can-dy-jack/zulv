@@ -6,7 +6,7 @@ import type { AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
-import { deleteAgentModels, selectedModels } from "./agentModels.ts";
+import { deleteAgentModels, getAgentModelState, pickerModels } from "./agentModels.ts";
 import { nowIso, type Db } from "./db.ts";
 
 /** 内置 agent 的固定 id;其中 demo 不依赖任何外部命令。 */
@@ -25,9 +25,10 @@ export interface ResolvedAgent {
   readonly adapter: ProviderAdapter;
 }
 
-/** 会话和编排只依赖这个:按 id 取 agent 和它的适配器,以及没指定时用哪个。 */
+/** 会话和编排只依赖这个:按 id 取 agent 和它的适配器、它开着没有,以及没指定时用哪个。 */
 export interface AgentResolver {
   get(agentId: string): ResolvedAgent | null;
+  isEnabled(agentId: string): boolean;
   defaultId(): string;
 }
 
@@ -35,6 +36,7 @@ export interface AgentRegistry extends AgentResolver {
   list(): AgentList;
   save(input: { agentId?: string; name: string; kind: AgentKind; command: string }): AgentInfo;
   remove(agentId: string): void;
+  setEnabled(agentId: string, enabled: boolean): AgentInfo;
 }
 
 /** 内置预设。以后要加别的 agent,往这里写一行即可。demo 的命令在运行时换成内置 fake agent。 */
@@ -120,6 +122,13 @@ export function createAgentRegistry({
   const launchCommand = (agent: AgentDef): ReadonlyArray<string> =>
     agent.id === DEMO_AGENT_ID && agent.builtin ? fakeAgentCommand : agent.command;
 
+  const isEnabled = (agentId: string): boolean => {
+    const row = db.prepare("SELECT enabled FROM agent_settings WHERE agent_id = ?").get(agentId) as
+      | { enabled: number }
+      | undefined;
+    return row === undefined || row.enabled === 1;
+  };
+
   const availableOf = (agent: AgentDef): boolean => {
     if (agent.id === DEMO_AGENT_ID && agent.builtin) return true;
     const [command] = agent.command;
@@ -154,20 +163,31 @@ export function createAgentRegistry({
     return adapter;
   }
 
-  const infoOf = (agent: AgentDef): AgentInfo => ({
-    id: agent.id,
-    name: agent.name,
-    kind: agent.kind,
-    command: agent.id === DEMO_AGENT_ID && agent.builtin ? [] : agent.command,
-    builtin: agent.builtin,
-    available: availableOf(agent),
-    capabilities: adapterFor(agent).capabilities,
-    models: selectedModels(db, agent.id),
-  });
+  const infoOf = (agent: AgentDef): AgentInfo => {
+    const { models, favorites } = pickerModels(getAgentModelState(db, agent.id));
+    return {
+      id: agent.id,
+      name: agent.name,
+      kind: agent.kind,
+      command: agent.id === DEMO_AGENT_ID && agent.builtin ? [] : agent.command,
+      builtin: agent.builtin,
+      available: availableOf(agent),
+      enabled: isEnabled(agent.id),
+      capabilities: adapterFor(agent).capabilities,
+      models,
+      favoriteModels: favorites,
+    };
+  };
 
+  /** 开着且装了的第一个(demo 只在别的都不行时才用);全都关了就退回 demo,由 decide 拒绝。 */
   function defaultId(): string {
-    const candidates = all().filter((agent) => agent.id !== DEMO_AGENT_ID);
-    return candidates.find(availableOf)?.id ?? DEMO_AGENT_ID;
+    const enabled = all().filter((agent) => isEnabled(agent.id));
+    return (
+      enabled.find((agent) => agent.id !== DEMO_AGENT_ID && availableOf(agent))?.id ??
+      enabled.find((agent) => agent.id === DEMO_AGENT_ID)?.id ??
+      enabled[0]?.id ??
+      DEMO_AGENT_ID
+    );
   }
 
   return {
@@ -175,6 +195,7 @@ export function createAgentRegistry({
       const agent = all().find((candidate) => candidate.id === agentId);
       return agent === undefined ? null : { agent, adapter: adapterFor(agent) };
     },
+    isEnabled,
     defaultId,
     list: () => ({ agents: all().map(infoOf), defaultAgentId: defaultId() }),
     save({ agentId, name, kind, command }) {
@@ -211,6 +232,16 @@ export function createAgentRegistry({
         throw new Error("Unknown agent.");
       adapters.delete(agentId);
       deleteAgentModels(db, agentId);
+      db.prepare("DELETE FROM agent_settings WHERE agent_id = ?").run(agentId);
+    },
+    setEnabled(agentId, enabled) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      db.prepare(
+        `INSERT INTO agent_settings (agent_id, enabled) VALUES (?, ?)
+         ON CONFLICT(agent_id) DO UPDATE SET enabled = excluded.enabled`,
+      ).run(agentId, enabled ? 1 : 0);
+      return infoOf(agent);
     },
   };
 }

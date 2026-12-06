@@ -113,7 +113,7 @@ export function createMcp(deps: McpDeps) {
     {
       name: "list_agents",
       description:
-        "List the agents a thread can run on (id, name, kind, whether the command is installed, capabilities) and the server's default agent id.",
+        "List the agents a thread can run on (id, name, kind, whether the command is installed, whether it is turned on in settings, capabilities, the models the user has enabled and favorited) and the server's default agent id. Agents that are turned off cannot be used.",
       scope: "read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       run: () => agents.list(),
@@ -233,12 +233,12 @@ export function createMcp(deps: McpDeps) {
           agentId: {
             type: "string",
             description:
-              "Agent to run the thread on (see list_agents). Omit to use the server's default; it cannot be changed later.",
+              "Agent to run the thread on (see list_agents). Omit to use the server's default; switch later with set_thread_agent.",
           },
           modelId: {
             type: "string",
             description:
-              "Model id as the agent reports it (list_agents shows the ones the user has enabled). Omit to use the agent's own default; it cannot be changed later.",
+              "Model id as the agent reports it (list_agents shows the ones the user has enabled). Omit to use the agent's own default; switch later with set_thread_model.",
           },
         },
         required: ["projectId"],
@@ -266,7 +266,7 @@ export function createMcp(deps: McpDeps) {
     {
       name: "set_thread_agent",
       description:
-        "Switch the agent a thread runs on (see list_agents). Refused while a run is in progress. The new agent starts a fresh session and does not remember the earlier conversation; the model goes back to the new agent's default unless modelId is given.",
+        "Switch the agent a thread runs on (see list_agents). Refused while a run is in progress or when the agent is turned off. The next run starts a fresh session on the new agent and hands it the earlier conversation as context; the model goes back to the new agent's default unless modelId is given.",
       scope: "write",
       inputSchema: {
         type: "object",

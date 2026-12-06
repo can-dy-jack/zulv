@@ -90,6 +90,17 @@ export function listRunItems(db: Db, runId: string): TurnItem[] {
   );
 }
 
+export function listThreadItems(db: Db, threadId: string): TurnItem[] {
+  return decodeRows(
+    db
+      .prepare(
+        "SELECT payload_json FROM projection_turn_items WHERE thread_id = ? ORDER BY ordinal, turn_item_id",
+      )
+      .all(threadId),
+    decodeItem,
+  );
+}
+
 export function listRunRequests(db: Db, runId: string): RuntimeRequest[] {
   return decodeRows(
     db
@@ -144,6 +155,15 @@ function latestRun(db: Db, threadId: string): Run | null {
   return row === undefined ? null : decodeRun(JSON.parse(row.payload_json));
 }
 
+function upsertThread(db: Db, thread: Thread, json: string): void {
+  db.prepare(
+    `INSERT INTO projection_threads (thread_id, project_id, title, updated_at, payload_json)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(thread_id) DO UPDATE SET
+       title = excluded.title, updated_at = excluded.updated_at, payload_json = excluded.payload_json`,
+  ).run(thread.id, thread.projectId, thread.title, thread.updatedAt, json);
+}
+
 export function applyEvent(db: Db, event: DomainEvent): void {
   const json = JSON.stringify(event.payload);
   switch (event.type) {
@@ -159,23 +179,17 @@ export function applyEvent(db: Db, event: DomainEvent): void {
       ])
         db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(event.payload.id);
       return;
+    case "thread.agentChanged":
+      // 换了 agent:之前存下的会话都不再接回(中间的对话它们没参与),下一回合开新会话并带上此前的对话
+      if (getThread(db, event.payload.id)?.agentId !== event.payload.agentId)
+        db.prepare("DELETE FROM provider_sessions WHERE thread_id = ?").run(event.payload.id);
+      upsertThread(db, event.payload, json);
+      return;
     case "thread.created":
     case "thread.settled":
     case "thread.unsettled":
     case "thread.modelChanged":
-    case "thread.agentChanged":
-      db.prepare(
-        `INSERT INTO projection_threads (thread_id, project_id, title, updated_at, payload_json)
-         VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(thread_id) DO UPDATE SET
-           title = excluded.title, updated_at = excluded.updated_at, payload_json = excluded.payload_json`,
-      ).run(
-        event.payload.id,
-        event.payload.projectId,
-        event.payload.title,
-        event.payload.updatedAt,
-        json,
-      );
+      upsertThread(db, event.payload, json);
       return;
     case "run.created":
     case "run.updated":

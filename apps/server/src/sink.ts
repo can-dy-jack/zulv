@@ -23,10 +23,11 @@ import { cancelUnsettled, enqueue } from "./outbox.ts";
 import { applyEvent, getRun, loadProjection } from "./projection.ts";
 import { getProject, gitPrefix } from "./projects.ts";
 
-/** 没指定就用默认 agent;不认识的返回 null(decide 会拒绝)。 */
-const resolveAgentId = (agents: AgentResolver, requested: string | undefined): string | null => {
+/** 没指定就用默认 agent;不认识的 id 为 null,关掉的带上 agentDisabled(decide 会拒绝)。 */
+const agentContext = (agents: AgentResolver, requested: string | undefined) => {
   const id = requested ?? agents.defaultId();
-  return agents.get(id) === null ? null : id;
+  if (agents.get(id) === null) return { agentId: null };
+  return { agentId: id, agentDisabled: !agents.isEnabled(id) };
 };
 
 export class CommandRejected extends Error {
@@ -80,7 +81,7 @@ export function createSink(
         worktreeRoot,
         ...((command.type === "thread.create" || command.type === "thread.setAgent") &&
         agents !== undefined
-          ? { agentId: resolveAgentId(agents, command.agentId) }
+          ? agentContext(agents, command.agentId)
           : {}),
         ...(command.type === "thread.create" &&
         command.worktree === true &&

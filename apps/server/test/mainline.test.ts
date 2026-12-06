@@ -452,12 +452,12 @@ describe("queueing", () => {
     );
 
     expect(runStatus(projection, first.runId)).toBe("interrupted");
-    // 第一条从未到达 agent;第二条在新会话里运行,所以有"新会话"的说明
+    // 第一条从未到达 agent;第二条在新会话里运行,所以有"新会话"的说明,第一条作为上下文交给它
     expect(projection.turnItems.map((i) => i.text)).toEqual([
       "first",
       "second",
-      "Started a new provider session; it does not remember the earlier conversation.",
-      "echo: second ",
+      "Started a new provider session and handed it the earlier conversation as context.",
+      expect.stringMatching(/^echo: Context handoff[\s\S]*User: first\n\nUser message:\nsecond $/),
     ]);
   });
 

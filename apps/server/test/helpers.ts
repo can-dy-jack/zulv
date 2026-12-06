@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { createBus } from "../src/bus.ts";
 import type { AgentRegistry } from "../src/agents.ts";
 import type { Core } from "../src/core.ts";
-import { selectedModels } from "../src/agentModels.ts";
+import { getAgentModelState, pickerModels } from "../src/agentModels.ts";
 import { openDatabase, type Db } from "../src/db.ts";
 import { loadProjection } from "../src/projection.ts";
 import { addProject } from "../src/projects.ts";
@@ -64,20 +64,25 @@ export const singleAgent =
   (adapter: ProviderAdapter, id = adapter.id) =>
   (db: Db): AgentRegistry => {
     const agent = { id, name: id, kind: "acp" as const, command: [], builtin: true };
+    const info = () => {
+      const { models, favorites } = pickerModels(getAgentModelState(db, id));
+      return {
+        ...agent,
+        available: true,
+        enabled: true,
+        capabilities: adapter.capabilities,
+        models,
+        favoriteModels: favorites,
+      };
+    };
     return {
       get: (agentId) => (agentId === id ? { agent, adapter } : null),
+      isEnabled: () => true,
       defaultId: () => id,
-      list: () => ({
-        agents: [
-          {
-            ...agent,
-            available: true,
-            capabilities: adapter.capabilities,
-            models: selectedModels(db, id),
-          },
-        ],
-        defaultAgentId: id,
-      }),
+      list: () => ({ agents: [info()], defaultAgentId: id }),
+      setEnabled: () => {
+        throw new Error("Not supported in tests.");
+      },
       save: () => {
         throw new Error("Not supported in tests.");
       },

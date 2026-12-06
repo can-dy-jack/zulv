@@ -45,7 +45,8 @@ const update = (assistantMessageEvent: Rec) =>
   send({ type: "message_update", assistantMessageEvent });
 
 async function runPrompt(message: string) {
-  const lower = message.toLowerCase();
+  // 关键字只看用户这次说的话:交接上下文(context handoff)里的旧消息不再触发场景
+  const lower = message.slice(message.lastIndexOf("User message:\n") + 1).toLowerCase();
   hangs = lower.includes("hang");
   send({ type: "agent_start" });
   send({ type: "turn_start" });

@@ -3,7 +3,6 @@ import { isActiveRunStatus, type RuntimeRequest, type Run, type TurnDiff } from 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { Archive, ArchiveRestore } from "lucide-react";
 import { useCommands } from "./commands/registry.ts";
-import { AgentBadge } from "./AgentPicker.tsx";
 import { agentOfThread, useAgents } from "./agents.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "./Composer.tsx";
@@ -12,8 +11,9 @@ import { DiffPanel } from "./DiffPanel.tsx";
 import emptyStyles from "./EmptyState.module.css";
 import { useTranslation } from "./i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
-import { ModelPicker } from "./ModelPicker.tsx";
 import { NewThreadHero } from "./NewThreadHero.tsx";
+import { ProviderModelPicker } from "./ProviderModelPicker.tsx";
+import type { PickerSelection } from "./providerPicker.ts";
 import { connection, shell } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline } from "./Timeline.tsx";
@@ -131,9 +131,30 @@ export function ThreadView({
 
   const activeRun: Run | undefined = projection.runs.find((run) => isActiveRunStatus(run.status));
   const queuedRuns = projection.runs.filter((run) => run.status === "queued");
-  // 线程的 agent 在创建时定下;列表还没拿到时先不下结论
+  // 列表还没拿到时先不下结论
   const agent = agents === null ? undefined : agentOfThread(agents, projection.thread.agentId);
   const agentMissing = agents !== null && agent === undefined;
+  const agentOff = agent?.enabled === false;
+  const currentAgentId = projection.thread.agentId ?? agents?.defaultAgentId ?? null;
+  const currentModelId = projection.thread.modelId ?? null;
+  // 换 Provider 要等回合结束(服务端也会拒绝);同一个 Provider 里换模型随时可以,下一回合起生效
+  const pickerReason = ({ agentId, modelId }: PickerSelection): string | null => {
+    if (agentId !== currentAgentId)
+      return activeRun === undefined ? null : t("agent.switchWhileRunning");
+    return modelId === null && currentModelId !== null ? t("model.noBackToDefault") : null;
+  };
+  const pick = ({ agentId, modelId }: PickerSelection) => {
+    if (agentId !== currentAgentId)
+      void thread.send({
+        type: "thread.setAgent",
+        commandId: newId(),
+        threadId,
+        agentId,
+        ...(modelId === null ? {} : { modelId }),
+      });
+    else if (modelId !== null)
+      void thread.send({ type: "thread.setModel", commandId: newId(), threadId, modelId });
+  };
   const deleteThread = (discardWorktree: boolean) =>
     void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
   const showTerminal = terminalOpen && scopes.has("terminal");
@@ -259,30 +280,28 @@ export function ThreadView({
               }
               unconfirmed={state.unconfirmed}
               commandError={state.commandError}
-              disabled={!canWrite || agentMissing}
-              disabledReason={agentMissing ? t("agent.removed") : t("thread.readOnly")}
+              disabled={!canWrite || agentMissing || agentOff}
+              disabledReason={
+                !canWrite
+                  ? t("thread.readOnly")
+                  : agentMissing
+                    ? t("agent.removed")
+                    : t("agent.disabledInThread")
+              }
               leading={
-                agents === null ? undefined : (
-                  <>
-                    <AgentBadge name={agent?.name ?? null} />
-                    <ModelPicker
-                      models={agent?.models ?? []}
-                      canManage={scopes.has("admin")}
-                      value={projection.thread.modelId ?? null}
-                      allowDefault={false}
-                      disabled={!canWrite || agentMissing}
-                      onChange={(modelId) =>
-                        modelId !== null &&
-                        void thread.send({
-                          type: "thread.setModel",
-                          commandId: newId(),
-                          threadId,
-                          modelId,
-                        })
-                      }
-                    />
-                  </>
-                )
+                <ProviderModelPicker
+                  agents={agents}
+                  value={
+                    currentAgentId === null
+                      ? null
+                      : { agentId: currentAgentId, modelId: currentModelId }
+                  }
+                  canManage={scopes.has("admin")}
+                  canFavorite={canWrite}
+                  disabled={!canWrite}
+                  disabledReason={pickerReason}
+                  onChange={pick}
+                />
               }
               onSend={(text) =>
                 void thread.send({

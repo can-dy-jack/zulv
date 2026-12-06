@@ -100,6 +100,7 @@ export function buildMenuTemplate({
       command("toggle-sidebar", m.toggleSidebar),
       command("toggle-terminal", m.toggleTerminal),
       command("focus-composer", m.focusComposer),
+      command("toggle-model-picker", m.toggleModelPicker),
       separator,
       command("go-back", m.back),
       command("go-forward", m.forward),

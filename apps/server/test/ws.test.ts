@@ -191,39 +191,52 @@ describe("ws diagnostics (dev only)", () => {
 });
 
 describe("ws agent models", () => {
-  it("reads the list on demand, stores the user's picks, and offers only those", async () => {
+  it("reads the list on demand, hides and adds models, and keeps favorites", async () => {
     await setup();
     const client = await connect();
     expect(await client.request("getAgentModels", { agentId: "acp" })).toEqual({
       fetched: null,
-      selected: [],
+      hidden: [],
+      custom: [],
+      favorites: [],
     });
     const fetched = await client.request("fetchAgentModels", { agentId: "acp" });
     expect(fetched.fetched?.models.map((model: { id: string }) => model.id)).toEqual([
       "fake-fast",
       "fake-smart",
     ]);
-    expect(fetched.selected).toEqual([]);
+    const offered = async () =>
+      (await client.request("listAgents")).agents.find(
+        (agent: { id: string }) => agent.id === "acp",
+      )!;
+    expect((await offered()).models.map((model: { id: string }) => model.id)).toEqual([
+      "fake-fast",
+      "fake-smart",
+    ]);
 
-    const picked = await client.request("setAgentModels", {
+    const updated = await client.request("updateAgentModels", {
       agentId: "acp",
-      selected: [{ id: "fake-smart", name: "Fake Smart" }],
+      hidden: ["fake-fast"],
+      custom: [{ id: "mine", name: "Mine" }],
     });
-    expect(picked.selected).toEqual([{ id: "fake-smart", name: "Fake Smart" }]);
-    const list = await client.request("listAgents");
-    expect(list.agents.find((agent: { id: string }) => agent.id === "acp")?.models).toEqual(
-      picked.selected,
-    );
+    expect(updated).toMatchObject({ hidden: ["fake-fast"], custom: [{ id: "mine" }] });
+    await client.request("setModelFavorite", { agentId: "acp", modelId: "mine", favorite: true });
+    const agent = await offered();
+    expect(agent.models.map((model: { id: string }) => model.id)).toEqual(["fake-smart", "mine"]);
+    expect(agent.favoriteModels).toEqual(["mine"]);
 
     await expect(
-      client.request("setAgentModels", { agentId: "acp", selected: [{ id: " ", name: "x" }] }),
+      client.request("updateAgentModels", { agentId: "acp", custom: [{ id: " ", name: "x" }] }),
     ).rejects.toMatchObject({ code: "invalid" });
     await expect(
-      client.request("setAgentModels", { agentId: "nope", selected: [] }),
+      client.request("updateAgentModels", { agentId: "nope", hidden: [] }),
     ).rejects.toMatchObject({ code: "not_found" });
     await expect(client.request("fetchAgentModels", { agentId: "nope" })).rejects.toMatchObject({
       code: "rejected",
     });
+    await expect(
+      client.request("setAgentEnabled", { agentId: "nope", enabled: false }),
+    ).rejects.toMatchObject({ code: "not_found" });
   });
 });
 

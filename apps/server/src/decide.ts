@@ -32,6 +32,8 @@ export interface DecideContext {
   readonly worktreeSubdir?: string | undefined;
   /** 新线程用的 agent:string = 已确认存在;null = 不认识;undefined = 没有 agent 的概念(测试)。 */
   readonly agentId?: string | null | undefined;
+  /** 那个 agent 在设置里被关掉了。 */
+  readonly agentDisabled?: boolean | undefined;
 }
 
 /** 线程的 worktree:路径与分支名只由 threadId 决定,所以重复创建是幂等的。 */
@@ -52,6 +54,7 @@ const validModelId = (modelId: string): boolean =>
   modelId !== "" && modelId.length <= MAX_MODEL_ID_LENGTH;
 
 const reject = (error: string): Decision => ({ ok: false, error });
+const AGENT_DISABLED = "This provider is turned off in settings.";
 
 /**
  * 当前 run 结束时,让队列里最早的一条开始:生成它的用户消息条目(这时才分配 ordinal,
@@ -139,6 +142,7 @@ export function decide(
       if (command.worktree === true && !ctx.project.isGit)
         return reject("A worktree needs a Git project.");
       if (ctx.agentId === null) return reject("Unknown agent.");
+      if (ctx.agentDisabled === true) return reject(AGENT_DISABLED);
       const modelId = command.modelId?.trim();
       if (modelId !== undefined && !validModelId(modelId)) return reject("Invalid model.");
       const worktree =
@@ -278,6 +282,7 @@ export function decide(
     case "thread.setAgent": {
       if (state === null) return reject("Unknown thread.");
       if (ctx.agentId === null) return reject("Unknown agent.");
+      if (ctx.agentDisabled === true) return reject(AGENT_DISABLED);
       // 没有 agent 的概念(测试)时用命令里的 id;否则以服务端确认过的为准
       const agentId = ctx.agentId ?? command.agentId;
       const modelId = command.modelId?.trim();

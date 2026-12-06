@@ -10,7 +10,9 @@ const MAX_DESCRIPTION_LENGTH = 1024;
 interface Row {
   fetched_json: string | null;
   fetched_at: string | null;
-  selected_json: string;
+  hidden_json: string;
+  custom_json: string;
+  favorites_json: string;
 }
 
 /** 去掉空 id、重复 id,裁掉过长的字段;`strict` 时遇到不合规的直接抛(用户提交的),否则悄悄丢掉。 */
@@ -33,20 +35,27 @@ export function normalizeModels(models: ReadonlyArray<AgentModel>, strict = fals
   return result;
 }
 
+const normalizeIds = (ids: ReadonlyArray<string>): string[] => {
+  const result = new Set<string>();
+  for (const raw of ids) {
+    const id = raw.trim();
+    if (id === "" || id.length > MAX_ID_LENGTH) throw new Error("Invalid model.");
+    result.add(id);
+    if (result.size === MAX_MODELS) break;
+  }
+  return [...result];
+};
+
 const row = (db: Db, agentId: string): Row | undefined =>
   db
-    .prepare("SELECT fetched_json, fetched_at, selected_json FROM agent_models WHERE agent_id = ?")
+    .prepare(
+      "SELECT fetched_json, fetched_at, hidden_json, custom_json, favorites_json FROM agent_models WHERE agent_id = ?",
+    )
     .get(agentId) as Row | undefined;
-
-/** 用户挑出来、在对话里可选的模型。 */
-export function selectedModels(db: Db, agentId: string): AgentModel[] {
-  const found = row(db, agentId);
-  return found === undefined ? [] : (JSON.parse(found.selected_json) as AgentModel[]);
-}
 
 export function getAgentModelState(db: Db, agentId: string): AgentModelState {
   const found = row(db, agentId);
-  if (found === undefined) return { fetched: null, selected: [] };
+  if (found === undefined) return { fetched: null, hidden: [], custom: [], favorites: [] };
   const fetched =
     found.fetched_json === null || found.fetched_at === null
       ? null
@@ -57,29 +66,79 @@ export function getAgentModelState(db: Db, agentId: string): AgentModelState {
           >),
           fetchedAt: found.fetched_at,
         };
-  return { fetched, selected: JSON.parse(found.selected_json) as AgentModel[] };
+  return {
+    fetched,
+    hidden: JSON.parse(found.hidden_json) as string[],
+    custom: JSON.parse(found.custom_json) as AgentModel[],
+    favorites: JSON.parse(found.favorites_json) as string[],
+  };
 }
 
-/** 存下手动读取到的清单;不动用户已经挑的那部分。 */
+/**
+ * 对话里可选的模型(和 Dispatch 一样):读取到的清单去掉隐藏的,再加上手动添加的;
+ * 收藏只保留其中还在的。
+ */
+export function pickerModels(state: AgentModelState): {
+  models: AgentModel[];
+  favorites: string[];
+} {
+  const hidden = new Set(state.hidden);
+  const reported = (state.fetched?.models ?? []).filter((model) => !hidden.has(model.id));
+  const reportedIds = new Set(reported.map((model) => model.id));
+  const models = [...reported, ...state.custom.filter((model) => !reportedIds.has(model.id))];
+  const ids = new Set(models.map((model) => model.id));
+  return { models, favorites: state.favorites.filter((id) => ids.has(id)) };
+}
+
+const ensureRow = (db: Db, agentId: string): void => {
+  db.prepare("INSERT OR IGNORE INTO agent_models (agent_id) VALUES (?)").run(agentId);
+};
+
+/** 存下手动读取到的清单;不动隐藏、手动添加和收藏的设置。 */
 export function saveFetchedModels(db: Db, agentId: string, catalog: ModelCatalog): void {
   const models = normalizeModels(catalog.models);
-  db.prepare(
-    `INSERT INTO agent_models (agent_id, fetched_json, fetched_at) VALUES (?, ?, ?)
-     ON CONFLICT(agent_id) DO UPDATE SET
-       fetched_json = excluded.fetched_json, fetched_at = excluded.fetched_at`,
-  ).run(agentId, JSON.stringify({ models, currentId: catalog.currentId }), nowIso());
+  ensureRow(db, agentId);
+  db.prepare("UPDATE agent_models SET fetched_json = ?, fetched_at = ? WHERE agent_id = ?").run(
+    JSON.stringify({ models, currentId: catalog.currentId }),
+    nowIso(),
+    agentId,
+  );
 }
 
-/** 整份替换用户挑出来的模型;可以含清单里没有的(手填)。 */
-export function saveSelectedModels(
+/** 整份替换隐藏的 id 和/或手动添加的模型;不传的不动。 */
+export function updateAgentModels(
   db: Db,
   agentId: string,
-  selected: ReadonlyArray<AgentModel>,
+  patch: { hidden?: ReadonlyArray<string>; custom?: ReadonlyArray<AgentModel> },
 ): void {
-  db.prepare(
-    `INSERT INTO agent_models (agent_id, selected_json) VALUES (?, ?)
-     ON CONFLICT(agent_id) DO UPDATE SET selected_json = excluded.selected_json`,
-  ).run(agentId, JSON.stringify(normalizeModels(selected, true)));
+  const hidden = patch.hidden === undefined ? undefined : normalizeIds(patch.hidden);
+  const custom = patch.custom === undefined ? undefined : normalizeModels(patch.custom, true);
+  ensureRow(db, agentId);
+  if (hidden !== undefined)
+    db.prepare("UPDATE agent_models SET hidden_json = ? WHERE agent_id = ?").run(
+      JSON.stringify(hidden),
+      agentId,
+    );
+  if (custom !== undefined)
+    db.prepare("UPDATE agent_models SET custom_json = ? WHERE agent_id = ?").run(
+      JSON.stringify(custom),
+      agentId,
+    );
+}
+
+export function setModelFavorite(
+  db: Db,
+  agentId: string,
+  modelId: string,
+  favorite: boolean,
+): void {
+  const [id] = normalizeIds([modelId]);
+  const current = getAgentModelState(db, agentId).favorites.filter((entry) => entry !== id);
+  ensureRow(db, agentId);
+  db.prepare("UPDATE agent_models SET favorites_json = ? WHERE agent_id = ?").run(
+    JSON.stringify(favorite ? [...current, id] : current),
+    agentId,
+  );
 }
 
 export function deleteAgentModels(db: Db, agentId: string): void {

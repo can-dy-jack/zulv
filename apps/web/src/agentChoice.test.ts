@@ -9,12 +9,14 @@ const agent = (id: string, available: boolean) => ({
   command: [id],
   builtin: false,
   available,
+  enabled: id !== "off",
   capabilities: { approvals: true },
   models: [],
+  favoriteModels: [],
 });
 
 const list: AgentList = {
-  agents: [agent("pi", true), agent("opencode", false), agent("demo", true)],
+  agents: [agent("pi", true), agent("opencode", false), agent("demo", true), agent("off", true)],
   defaultAgentId: "pi",
 };
 
@@ -25,6 +27,7 @@ describe("pickInitialAgent", () => {
 
   it("falls back to the server default when the last choice is gone or not installed", () => {
     expect(pickInitialAgent(list, "opencode")).toBe("pi");
+    expect(pickInitialAgent(list, "off")).toBe("pi");
     expect(pickInitialAgent(list, "removed")).toBe("pi");
     expect(pickInitialAgent(list, null)).toBe("pi");
   });

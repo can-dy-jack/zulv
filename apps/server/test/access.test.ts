@@ -111,7 +111,9 @@ describe("scoped sessions", () => {
       ["removeAgent", { agentId: "x" }],
       ["getAgentModels", { agentId: "acp" }],
       ["fetchAgentModels", { agentId: "acp" }],
-      ["setAgentModels", { agentId: "acp", selected: [] }],
+      ["updateAgentModels", { agentId: "acp", hidden: [] }],
+      ["setModelFavorite", { agentId: "acp", modelId: "m", favorite: true }],
+      ["setAgentEnabled", { agentId: "acp", enabled: false }],
     ] as const)
       await expect(client.request(method, params)).rejects.toMatchObject({ code: "forbidden" });
     expect(core.terminals.count()).toBe(0);

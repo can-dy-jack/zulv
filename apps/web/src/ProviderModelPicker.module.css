@@ -1,0 +1,227 @@
+.triggerLabel {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 固定高度:切换标签时浮层不跟着变高变矮(Dispatch 也是这样) */
+.root {
+  display: flex;
+  width: min(360px, calc(100vw - 16px));
+  height: min(346px, var(--radix-popover-content-available-height, 346px));
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.sidebar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  width: 44px;
+  padding: var(--space-1);
+  overflow-y: auto;
+  border-right: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-hover) 40%, transparent);
+  scrollbar-width: none;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.tab:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.tab[aria-pressed="true"] {
+  background: var(--bg-active);
+  color: var(--text-1);
+}
+
+/* 选中的标签右侧一道强调色竖条 */
+.tab[aria-pressed="true"]::after {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  width: 3px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--accent);
+  content: "";
+  transform: translateY(-50%);
+}
+
+.tab:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.tab:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.divider {
+  flex: none;
+  margin: 0 var(--space-1);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.inputRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-3);
+}
+
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.input:focus-visible {
+  border: none;
+  box-shadow: none;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+}
+
+.empty {
+  padding: var(--space-5) var(--space-3);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 30px;
+  padding: 2px var(--space-1) 2px var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.row[data-selected="true"] {
+  background: var(--bg-hover);
+}
+
+.row[data-disabled-row] {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+
+.name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.check {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.detail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-disabled);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 星标贴在行尾:没收藏的只在悬停/高亮时出现 */
+.star,
+.starOn {
+  margin-left: auto;
+}
+
+.star {
+  opacity: 0;
+}
+
+.row:hover .star,
+.row[data-selected="true"] .star,
+.star:focus-visible {
+  opacity: 1;
+}
+
+.starredIcon {
+  color: var(--warning);
+}
+
+@media (pointer: coarse) {
+  .star {
+    opacity: 1;
+  }
+}
+
+.footer {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.footer:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}

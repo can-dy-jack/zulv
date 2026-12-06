@@ -15,6 +15,16 @@ export class AgentMissingError extends Error {
   }
 }
 
+/** 线程用的 agent 在设置里被关掉了。 */
+export class AgentDisabledError extends Error {
+  override readonly name = "AgentDisabledError";
+  readonly agentId: string;
+  constructor(agentId: string) {
+    super(`The provider is turned off: ${agentId}`);
+    this.agentId = agentId;
+  }
+}
+
 export interface SessionsOptions {
   readonly db: Db;
   /** 给 agent 接上 ADE 自己的 MCP 服务;没有就不接。 */
@@ -114,9 +124,12 @@ export function createSessions({
 
     /** `created`:这次新开了 agent 进程;`resumed`:并且接回了此前的对话(否则 agent 不记得)。 */
     async ensure(threadId: string, cwd: string) {
+      const agentId = threadAgentId(threadId);
+      if (agents.get(agentId) !== null && !agents.isEnabled(agentId))
+        throw new AgentDisabledError(agentId);
       const existing = sessions.get(threadId);
       if (existing !== undefined) {
-        if (agentOfSession.get(existing) === threadAgentId(threadId))
+        if (agentOfSession.get(existing) === agentId)
           return { session: existing, created: false, resumed: true };
         await closeThread(threadId);
       }

@@ -52,6 +52,7 @@ export interface MenuMessages {
   readonly toggleSidebar: string;
   readonly toggleTerminal: string;
   readonly focusComposer: string;
+  readonly toggleModelPicker: string;
   readonly back: string;
   readonly forward: string;
   readonly reload: string;
@@ -110,6 +111,7 @@ const zhCN: Messages = {
     toggleSidebar: "收起/展开侧栏",
     toggleTerminal: "打开/隐藏终端",
     focusComposer: "聚焦输入框",
+    toggleModelPicker: "切换 Provider 和模型",
     back: "后退",
     forward: "前进",
     reload: "重新加载",
@@ -169,6 +171,7 @@ const zhTW: Messages = {
     toggleSidebar: "收合/展開側欄",
     toggleTerminal: "開啟/隱藏終端機",
     focusComposer: "聚焦輸入框",
+    toggleModelPicker: "切換 Provider 與模型",
     back: "上一頁",
     forward: "下一頁",
     reload: "重新載入",
@@ -229,6 +232,7 @@ const en: Messages = {
     toggleSidebar: "Toggle Sidebar",
     toggleTerminal: "Toggle Terminal",
     focusComposer: "Focus Composer",
+    toggleModelPicker: "Switch Provider and Model",
     back: "Back",
     forward: "Forward",
     reload: "Reload",

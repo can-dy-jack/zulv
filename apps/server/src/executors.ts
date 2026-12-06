@@ -4,8 +4,15 @@ import { nowIso } from "./db.ts";
 import { ref } from "./messages.ts";
 import type { OutboxRow } from "./outbox.ts";
 import type { Ingestor } from "./provider/ingestor.ts";
-import { AgentMissingError, type Sessions } from "./provider/sessions.ts";
-import { getRun, getRuntimeRequest, getThread, getTurnItem } from "./projection.ts";
+import { renderHandoff, withHandoff } from "./provider/handoff.ts";
+import { AgentDisabledError, AgentMissingError, type Sessions } from "./provider/sessions.ts";
+import {
+  getRun,
+  getRuntimeRequest,
+  getThread,
+  getTurnItem,
+  listThreadItems,
+} from "./projection.ts";
 import { ensureThreadCwd, getProject } from "./projects.ts";
 import type { Sink } from "./sink.ts";
 import type { Terminals } from "./terminals.ts";
@@ -78,7 +85,9 @@ export function createExecutors({
           "failed",
           error instanceof AgentMissingError
             ? ref("run.agentMissing", { agent: error.agentId })
-            : ref("run.agentStartFailed", { detail: message(error) }),
+            : error instanceof AgentDisabledError
+              ? ref("run.agentDisabled", { agent: error.agentId })
+              : ref("run.agentStartFailed", { detail: message(error) }),
         );
         return;
       }
@@ -132,14 +141,28 @@ export function createExecutors({
       );
       if (!started) return;
 
+      // 新会话接不回此前的对话(换了 Provider,或旧会话没了):把此前的对话作为上下文随这条消息交给它
+      const handoff =
+        ensured.created && !ensured.resumed && run.ordinal > 1
+          ? renderHandoff(listThreadItems(db, thread.id), runId)
+          : null;
       if (ensured.created && run.ordinal > 1)
         ingestor.notice(
           thread.id,
           runId,
-          ref(ensured.resumed ? "session.resumed" : "session.fresh"),
+          ref(
+            ensured.resumed
+              ? "session.resumed"
+              : handoff === null
+                ? "session.fresh"
+                : "session.handoff",
+          ),
         );
       try {
-        ensured.session.startTurn({ runId, text: userItem.text });
+        ensured.session.startTurn({
+          runId,
+          text: handoff === null ? userItem.text : withHandoff(handoff, userItem.text),
+        });
       } catch (error) {
         ingestor.finishRun(thread.id, runId, "failed", message(error));
       }

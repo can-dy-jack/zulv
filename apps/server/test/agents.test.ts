@@ -1,7 +1,10 @@
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { getAgentModelState, saveSelectedModels } from "../src/agentModels.ts";
+import { getAgentModelState, setModelFavorite, updateAgentModels } from "../src/agentModels.ts";
 import { createAgentRegistry } from "../src/agents.ts";
 import { startCore, type Core } from "../src/core.ts";
+import { openDatabase } from "../src/db.ts";
 import { addProject } from "../src/projects.ts";
 import { loadProjection } from "../src/projection.ts";
 import { getProviderSession } from "../src/providerSessions.ts";
@@ -49,6 +52,9 @@ const create = (core: Core, projectId: string, agentId?: string, modelId?: strin
   });
   return threadId;
 };
+
+const savedAgent = (core: Core, kind: "acp" | "pi", command: string) =>
+  core.agents.save({ name: `fake ${kind}`, kind, command }).id;
 
 describe("choosing an agent per thread", () => {
   it("runs two threads on two different agents and keeps each session separate", async () => {
@@ -118,9 +124,6 @@ describe("choosing a model per thread", () => {
     const projection = await waitForProjection(core, threadId, ended);
     return { projection, status: runStatus(projection, command.runId) };
   };
-
-  const savedAgent = (core: Core, kind: "acp" | "pi", command: string) =>
-    core.agents.save({ name: `fake ${kind}`, kind, command }).id;
 
   it("lists what an ACP agent offers, and runs a thread on the chosen model", async () => {
     const core = start();
@@ -192,52 +195,69 @@ describe("choosing a model per thread", () => {
     expect((await reply(core, create(core, project.id, bare, "fake-smart"))).status).toBe("failed");
   });
 
-  it("keeps the fetched list and the user's picks apart, and only offers the picks", async () => {
+  const EMPTY = { fetched: null, hidden: [], custom: [], favorites: [] };
+
+  it("offers the fetched models minus the hidden ones plus the custom ones, like Dispatch", async () => {
     const core = start();
-    const offered = () => core.agents.list().agents.find((agent) => agent.id === "demo")!.models;
-    expect(getAgentModelState(core.db, "demo")).toEqual({ fetched: null, selected: [] });
+    const demo = () => core.agents.list().agents.find((agent) => agent.id === "demo")!;
+    const offered = () => demo().models.map((model) => model.id);
+    expect(getAgentModelState(core.db, "demo")).toEqual(EMPTY);
     expect(offered()).toEqual([]);
 
     await core.fetchAgentModels("demo");
-    // 读取不会替用户选
-    expect(offered()).toEqual([]);
+    // 读到的模型默认就在选择器里
+    expect(offered()).toEqual(["fake-fast", "fake-smart"]);
 
-    saveSelectedModels(core.db, "demo", [
-      { id: "fake-smart", name: "Fake Smart" },
-      { id: "my-custom", name: "  ", description: " mine " },
-      { id: "fake-smart", name: "dup" },
-    ]);
-    expect(offered()).toEqual([
+    updateAgentModels(core.db, "demo", {
+      hidden: ["fake-fast"],
+      custom: [
+        { id: "my-custom", name: "  ", description: " mine " },
+        { id: "my-custom", name: "dup" },
+      ],
+    });
+    expect(demo().models).toEqual([
       { id: "fake-smart", name: "Fake Smart" },
       { id: "my-custom", name: "my-custom", description: "mine" },
     ]);
 
-    // 再读一次:清单更新,用户挑的保持不变
+    // 收藏只保留选择器里还有的
+    setModelFavorite(core.db, "demo", "my-custom", true);
+    setModelFavorite(core.db, "demo", "fake-fast", true);
+    expect(demo().favoriteModels).toEqual(["my-custom"]);
+    setModelFavorite(core.db, "demo", "my-custom", false);
+    expect(getAgentModelState(core.db, "demo").favorites).toEqual(["fake-fast"]);
+
+    // 再读一次:清单更新,隐藏、手动添加、收藏都不变
     const again = await core.fetchAgentModels("demo");
-    expect(again.selected.map((model) => model.id)).toEqual(["fake-smart", "my-custom"]);
-    expect(() => saveSelectedModels(core.db, "demo", [{ id: " ", name: "x" }])).toThrow(
+    expect(again).toMatchObject({
+      hidden: ["fake-fast"],
+      custom: [{ id: "my-custom" }],
+      favorites: ["fake-fast"],
+    });
+    expect(() => updateAgentModels(core.db, "demo", { custom: [{ id: " ", name: "x" }] })).toThrow(
       /Invalid model/,
     );
+    expect(() => updateAgentModels(core.db, "demo", { hidden: [""] })).toThrow(/Invalid model/);
   });
 
   it("forgets the models of a removed agent", async () => {
     const core = start();
     const agentId = savedAgent(core, "acp", `${process.execPath} ${FAKE_AGENT}`);
     await core.fetchAgentModels(agentId);
-    saveSelectedModels(core.db, agentId, [{ id: "fake-fast", name: "Fake Fast" }]);
+    updateAgentModels(core.db, agentId, { hidden: ["fake-fast"] });
     core.agents.remove(agentId);
-    expect(getAgentModelState(core.db, agentId)).toEqual({ fetched: null, selected: [] });
+    expect(getAgentModelState(core.db, agentId)).toEqual(EMPTY);
   });
 
   it("rejects when an agent cannot be read, and leaves what was stored alone", async () => {
     const core = start();
     await core.fetchAgentModels("demo");
-    saveSelectedModels(core.db, "demo", [{ id: "fake-smart", name: "Fake Smart" }]);
+    updateAgentModels(core.db, "demo", { hidden: ["fake-smart"] });
     const bad = savedAgent(core, "acp", "/nonexistent/agent");
     await expect(core.fetchAgentModels(bad)).rejects.toThrow();
     await expect(core.fetchAgentModels("nope")).rejects.toThrow(/Unknown agent/);
-    expect(getAgentModelState(core.db, bad)).toEqual({ fetched: null, selected: [] });
-    expect(getAgentModelState(core.db, "demo").selected).toHaveLength(1);
+    expect(getAgentModelState(core.db, bad)).toEqual(EMPTY);
+    expect(getAgentModelState(core.db, "demo").hidden).toEqual(["fake-smart"]);
   });
 
   const setModel = (core: Core, threadId: string, modelId: string) =>
@@ -344,7 +364,7 @@ describe("switching the agent of a thread", () => {
     };
   };
 
-  it("runs the next turn on the new agent, and picks the old session back up when switching back", async () => {
+  it("runs the next turn on the new agent and hands it the earlier conversation", async () => {
     const core = start();
     const project = addProject(core.db, tempDir());
     const pi = core.agents.save({
@@ -356,21 +376,41 @@ describe("switching the agent of a thread", () => {
 
     expect((await send(core, threadId)).text).toBe("echo: hello ");
     setAgent(core, threadId, pi.id);
+    // 换了 agent:旧会话不再接回
+    expect(getProviderSession(core.db, threadId, "demo")).toBeNull();
     const onPi = await send(core, threadId);
     expect(onPi.projection.thread.agentId).toBe(pi.id);
-    // 新 agent 是全新的会话,不记得此前的对话
-    expect(onPi.text).toBe("echo: hello ");
-    expect(onPi.notices).toEqual(["session.fresh"]);
+    // 新会话不是接回的,此前的对话作为上下文随消息交给它
+    expect(onPi.text).toMatch(/^echo: Context handoff/);
+    expect(onPi.text).toContain("User: hello\n\nAssistant: echo: hello");
+    expect(onPi.text).toMatch(/User message:\nhello $/);
+    expect(onPi.notices).toEqual(["session.handoff"]);
     expect(core.sessions.count()).toBe(1);
-    expect(getProviderSession(core.db, threadId, "demo")).not.toBeNull();
     expect(getProviderSession(core.db, threadId, pi.id)).not.toBeNull();
 
+    // 下一条消息在同一个会话里继续,不再重复交接
+    expect((await send(core, threadId)).text).toBe("echo: hello ");
+
+    // 换回来也是新会话(中间的对话旧会话没参与),交接的记录里有在 pi 上的那几轮
     setAgent(core, threadId, "demo");
     const back = await send(core, threadId);
     expect(back.projection.thread.agentId).toBe("demo");
-    expect(back.text).toBe("echo[resumed]: hello ");
-    expect(back.notices).toEqual(["session.fresh", "session.resumed"]);
+    expect(back.text).toMatch(/^echo: Context handoff/);
+    expect(back.text).toContain("Assistant: echo: Context handoff");
+    expect(back.notices).toEqual(["session.handoff", "session.handoff"]);
     expect(core.sessions.count()).toBe(1);
+  });
+
+  it("does not drop the session when only the model changes through setAgent", async () => {
+    const core = start();
+    const project = addProject(core.db, tempDir());
+    const threadId = create(core, project.id, "demo");
+    await send(core, threadId);
+    setAgent(core, threadId, "demo", "fake-smart");
+    expect(getProviderSession(core.db, threadId, "demo")).not.toBeNull();
+    const next = await send(core, threadId);
+    expect(next.text).toBe("echo[fake-smart]: hello ");
+    expect(next.notices).toEqual([]);
   });
 
   it("drops the model when the agent changes, unless a new one is given", async () => {
@@ -418,5 +458,100 @@ describe("switching the agent of a thread", () => {
 
     setAgent(core, threadId, "demo");
     expect((await send(core, threadId)).status).toBe("completed");
+  });
+});
+
+describe("turning providers on and off", () => {
+  it("leaves turned-off providers out of the default and refuses new threads and switches", async () => {
+    const core = start();
+    const project = addProject(core.db, tempDir());
+    const info = core.agents.setEnabled("demo", false);
+    expect(info.enabled).toBe(false);
+    expect(core.agents.list().agents.find((agent) => agent.id === "demo")?.enabled).toBe(false);
+    expect(() => create(core, project.id, "demo")).toThrow(/turned off/);
+    // 只剩没装的内置 agent:默认退回第一个开着的
+    expect(core.agents.defaultId()).not.toBe("demo");
+
+    core.agents.setEnabled("demo", true);
+    expect(core.agents.defaultId()).toBe("demo");
+    const threadId = create(core, project.id, "demo");
+    expect(() => core.agents.setEnabled("nope", false)).toThrow(/Unknown agent/);
+
+    // 关掉之后,用它的对话发不出消息,换到别的 Provider 也会被拒绝
+    core.agents.setEnabled("demo", false);
+    const command = messageCommand(threadId, "hello");
+    core.sink.dispatch(command);
+    const projection = await waitForProjection(core, threadId, ended);
+    expect(runStatus(projection, command.runId)).toBe("failed");
+    expect(projection.turnItems.find((item) => item.type === "error")?.message?.key).toBe(
+      "run.agentDisabled",
+    );
+    expect(() =>
+      core.sink.dispatch({
+        type: "thread.setAgent",
+        commandId: id("cmd"),
+        threadId,
+        agentId: "demo",
+      }),
+    ).toThrow(/turned off/);
+
+    // 打开后恢复
+    core.agents.setEnabled("demo", true);
+    const again = messageCommand(threadId, "hello");
+    core.sink.dispatch(again);
+    expect(runStatus(await waitForProjection(core, threadId, ended), again.runId)).toBe(
+      "completed",
+    );
+  });
+
+  it("forgets the switch of a removed agent", () => {
+    const core = start();
+    const agentId = savedAgent(core, "acp", `${process.execPath} ${FAKE_AGENT}`);
+    core.agents.setEnabled(agentId, false);
+    core.agents.remove(agentId);
+    const again = savedAgent(core, "acp", `${process.execPath} ${FAKE_AGENT}`);
+    expect(core.agents.list().agents.find((agent) => agent.id === again)?.enabled).toBe(true);
+  });
+});
+
+describe("migrating the old model picks", () => {
+  it("turns the picked list into hidden and custom models", () => {
+    const path = join(tempDir(), "old.sqlite");
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE agent_models (
+      agent_id TEXT PRIMARY KEY, fetched_json TEXT, fetched_at TEXT,
+      selected_json TEXT NOT NULL DEFAULT '[]')`);
+    old.prepare("INSERT INTO agent_models VALUES (?, ?, ?, ?)").run(
+      "a",
+      JSON.stringify({
+        models: [
+          { id: "x", name: "X" },
+          { id: "y", name: "Y" },
+        ],
+        currentId: null,
+      }),
+      "2026-01-01T00:00:00.000Z",
+      JSON.stringify([
+        { id: "y", name: "Y" },
+        { id: "typed", name: "typed" },
+      ]),
+    );
+    old
+      .prepare("INSERT INTO agent_models VALUES (?, NULL, NULL, ?)")
+      .run("b", JSON.stringify([{ id: "only", name: "only" }]));
+    old.close();
+
+    const db = openDatabase(path);
+    expect(getAgentModelState(db, "a")).toMatchObject({
+      hidden: ["x"],
+      custom: [{ id: "typed", name: "typed" }],
+      favorites: [],
+    });
+    expect(getAgentModelState(db, "b")).toMatchObject({ hidden: [], custom: [{ id: "only" }] });
+    db.close();
+    // 再打开不会重复迁移
+    const again = openDatabase(path);
+    expect(getAgentModelState(again, "a").hidden).toEqual(["x"]);
+    again.close();
   });
 });

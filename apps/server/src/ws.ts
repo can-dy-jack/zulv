@@ -34,7 +34,7 @@ import {
 import { createProjectIcons, isUsableIconPath } from "./projectIcon.ts";
 import { getServerSettings, updateServerSettings } from "./settings.ts";
 import { CommandRejected } from "./sink.ts";
-import { getAgentModelState, saveSelectedModels } from "./agentModels.ts";
+import { getAgentModelState, setModelFavorite, updateAgentModels } from "./agentModels.ts";
 import { createSubscriptions } from "./subscriptions.ts";
 import { worktreeInfo } from "./worktree.ts";
 import { listManagedWorktrees, removeManagedWorktree } from "./worktreeCleanup.ts";
@@ -84,7 +84,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getAgentModels: "admin",
   // 会 spawn agent 进程
   fetchAgentModels: "admin",
-  setAgentModels: "admin",
+  updateAgentModels: "admin",
+  // 收藏只影响选择器里的排列,能发消息的连接就能改
+  setModelFavorite: "write",
+  setAgentEnabled: "admin",
   getProjectIcon: "read",
   getServerSettings: "admin",
   updateServerSettings: "admin",
@@ -493,21 +496,44 @@ export async function startWsServer(options: WsServerOptions) {
             );
           }
         }
-        case "setAgentModels": {
-          if (core.agents.get(frame.params.agentId) === null)
+        case "updateAgentModels":
+        case "setModelFavorite": {
+          const { params } = frame;
+          if (core.agents.get(params.agentId) === null)
             throw new RpcError("not_found", "Unknown agent.");
           try {
-            saveSelectedModels(core.db, frame.params.agentId, frame.params.selected);
+            if (frame.method === "setModelFavorite")
+              setModelFavorite(
+                core.db,
+                params.agentId,
+                frame.params.modelId,
+                frame.params.favorite,
+              );
+            else
+              updateAgentModels(core.db, params.agentId, {
+                ...(frame.params.hidden === undefined ? {} : { hidden: frame.params.hidden }),
+                ...(frame.params.custom === undefined ? {} : { custom: frame.params.custom }),
+              });
           } catch (error) {
             throw new RpcError(
               "invalid",
               error instanceof Error ? error.message : "Invalid model.",
             );
           }
-          return reply<"setAgentModels">(
-            frame.id,
-            getAgentModelState(core.db, frame.params.agentId),
-          );
+          return reply<"updateAgentModels">(frame.id, getAgentModelState(core.db, params.agentId));
+        }
+        case "setAgentEnabled": {
+          try {
+            return reply<"setAgentEnabled">(
+              frame.id,
+              core.agents.setEnabled(frame.params.agentId, frame.params.enabled),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "not_found",
+              error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
         }
         case "saveAgent": {
           try {

@@ -68,12 +68,20 @@ CREATE TABLE IF NOT EXISTS agents (
   created_at TEXT NOT NULL
 );
 
--- 每个 agent 的模型:fetched 是上次手动读取到的完整清单,selected 是用户挑出来在对话里可选的那部分。
+-- 每个 agent 的模型:fetched 是上次手动读取到的完整清单;对话里可选的是清单去掉 hidden、加上 custom(手动添加的)。
 CREATE TABLE IF NOT EXISTS agent_models (
   agent_id TEXT PRIMARY KEY,
   fetched_json TEXT,
   fetched_at TEXT,
-  selected_json TEXT NOT NULL DEFAULT '[]'
+  hidden_json TEXT NOT NULL DEFAULT '[]',
+  custom_json TEXT NOT NULL DEFAULT '[]',
+  favorites_json TEXT NOT NULL DEFAULT '[]'
+);
+
+-- 内置和自定义 agent 共用的开关;没有行就是开着。
+CREATE TABLE IF NOT EXISTS agent_settings (
+  agent_id TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS provider_sessions (
@@ -136,11 +144,44 @@ export function openDatabase(path: string): Db {
   const columns = db.prepare("PRAGMA table_info(project_settings)").all() as { name: string }[];
   if (!columns.some((column) => column.name === "icon_path"))
     db.exec("ALTER TABLE project_settings ADD COLUMN icon_path TEXT NOT NULL DEFAULT ''");
+  migrateAgentModels(db);
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
     SCHEMA_VERSION,
   );
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('pruned_through', '0')").run();
   return db;
+}
+
+/**
+ * 旧库的 agent_models 只有 selected_json(白名单:勾了才显示)。改成和 Dispatch 一样的黑名单:
+ * 清单里没勾的记为隐藏,不在清单里的(手填的)记为手动添加。
+ */
+function migrateAgentModels(db: Db): void {
+  const columns = db.prepare("PRAGMA table_info(agent_models)").all() as { name: string }[];
+  const has = (name: string) => columns.some((column) => column.name === name);
+  if (has("hidden_json")) return;
+  tx(db, () => {
+    for (const name of ["hidden_json", "custom_json", "favorites_json"])
+      db.exec(`ALTER TABLE agent_models ADD COLUMN ${name} TEXT NOT NULL DEFAULT '[]'`);
+    if (!has("selected_json")) return;
+    const rows = db
+      .prepare("SELECT agent_id, fetched_json, selected_json FROM agent_models")
+      .all() as { agent_id: string; fetched_json: string | null; selected_json: string }[];
+    for (const row of rows) {
+      const selected = JSON.parse(row.selected_json) as { id: string; name: string }[];
+      const reported =
+        row.fetched_json === null
+          ? []
+          : (JSON.parse(row.fetched_json) as { models: { id: string }[] }).models;
+      const selectedIds = new Set(selected.map((model) => model.id));
+      const reportedIds = new Set(reported.map((model) => model.id));
+      db.prepare("UPDATE agent_models SET hidden_json = ?, custom_json = ? WHERE agent_id = ?").run(
+        JSON.stringify(reported.filter((model) => !selectedIds.has(model.id)).map((m) => m.id)),
+        JSON.stringify(selected.filter((model) => !reportedIds.has(model.id))),
+        row.agent_id,
+      );
+    }
+  });
 }
 
 /** BEGIN IMMEDIATE:先读后写时能避免 busy_timeout 救不了的升级冲突。 */
