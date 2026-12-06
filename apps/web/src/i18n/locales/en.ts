@@ -267,6 +267,13 @@ export const en = {
     accent: "Accent color",
     accentDescription:
       "Color of buttons, selections, focused inputs and more. Follows the selected theme by default.",
+    fontSection: "Fonts",
+    sansFont: "Interface font",
+    sansFontDescription:
+      "Used for text across the app. Separate several fonts with commas; the default stack is the fallback.",
+    codeFont: "Code font",
+    codeFontDescription: "Used for code, diffs, paths and the terminal.",
+    fontPlaceholder: "e.g. Inter, PingFang SC",
     restoreDefault: "Restore default",
     customColor: "Custom color",
     customColorLabel: "Custom accent color",

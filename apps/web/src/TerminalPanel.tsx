@@ -9,7 +9,9 @@ import { errorText } from "./i18n/messages.ts";
 import { connection } from "./runtime.ts";
 import styles from "./TerminalPanel.module.css";
 import { Button } from "./ui/Button.tsx";
-import { useTheme, type TerminalPalette } from "./theme/index.ts";
+import { useFonts, useTheme, type TerminalPalette } from "./theme/index.ts";
+
+const monoFamily = () => getComputedStyle(document.documentElement).getPropertyValue("--font-mono");
 
 const toXtermTheme = (palette: TerminalPalette) => ({
   background: palette.background,
@@ -52,6 +54,8 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
   const [state, setState] = useState<State>({ kind: "starting" });
   const [attempt, setAttempt] = useState(0);
   const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const codeFont = useFonts().code;
   const terminalPalette = useTheme().resolved.terminal;
   const paletteRef = useRef(terminalPalette);
   paletteRef.current = terminalPalette;
@@ -61,19 +65,26 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
   }, [terminalPalette]);
 
   useEffect(() => {
+    if (termRef.current === null) return;
+    termRef.current.options.fontFamily = monoFamily();
+    fitRef.current?.fit();
+  }, [codeFont]);
+
+  useEffect(() => {
     const element = container.current;
     if (element === null) return;
     let disposed = false;
     setState({ kind: "starting" });
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono"),
+      fontFamily: monoFamily(),
       fontSize: 13,
       scrollback: 5000,
       theme: toXtermTheme(paletteRef.current),
     });
     termRef.current = term;
     const fit = new FitAddon();
+    fitRef.current = fit;
     term.loadAddon(fit);
     term.open(element);
     fit.fit();
@@ -126,6 +137,7 @@ export default function TerminalPanel({ threadId }: { readonly threadId: string 
       sessionRef.current = null;
       term.dispose();
       termRef.current = null;
+      fitRef.current = null;
     };
   }, [threadId, attempt]);
 

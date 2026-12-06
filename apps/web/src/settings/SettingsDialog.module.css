@@ -201,6 +201,10 @@
   font-size: var(--font-size-sm);
 }
 
+.fontInput {
+  width: 100%;
+}
+
 .accent {
   display: flex;
   flex-wrap: wrap;

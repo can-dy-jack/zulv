@@ -2,7 +2,14 @@ import { useTranslation } from "../i18n/index.ts";
 import { Select } from "../ui/Select.tsx";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
-import { ACCENT_PRESETS, themeController, useTheme, type ThemeMode } from "../theme/index.ts";
+import {
+  ACCENT_PRESETS,
+  fontController,
+  themeController,
+  useFonts,
+  useTheme,
+  type ThemeMode,
+} from "../theme/index.ts";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 import styles from "./SettingsDialog.module.css";
 
@@ -74,7 +81,62 @@ export function AppearancePage() {
           <AccentPicker />
         </SettingsRow>
       </SettingsSection>
+      <FontsSection />
     </>
+  );
+}
+
+function FontsSection() {
+  const { t } = useTranslation();
+  const fonts = useFonts();
+  const rows = [
+    {
+      key: "sans",
+      title: t("appearance.sansFont"),
+      description: t("appearance.sansFontDescription"),
+      value: fonts.sans,
+      set: (value: string) => fontController.setSans(value),
+    },
+    {
+      key: "code",
+      title: t("appearance.codeFont"),
+      description: t("appearance.codeFontDescription"),
+      value: fonts.code,
+      set: (value: string) => fontController.setCode(value),
+    },
+  ] as const;
+  return (
+    <SettingsSection title={t("appearance.fontSection")}>
+      {rows.map(({ key, title, description, value, set }) => (
+        <SettingsRow
+          key={key}
+          title={title}
+          description={description}
+          control={
+            value !== "" && (
+              <Button size="sm" onClick={() => set("")}>
+                {t("appearance.restoreDefault")}
+              </Button>
+            )
+          }
+        >
+          <input
+            key={value}
+            className={styles.fontInput}
+            type="text"
+            defaultValue={value}
+            placeholder={t("appearance.fontPlaceholder")}
+            aria-label={title}
+            spellCheck={false}
+            onBlur={(event) => set(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.nativeEvent.isComposing)
+                event.currentTarget.blur();
+            }}
+          />
+        </SettingsRow>
+      ))}
+    </SettingsSection>
   );
 }
 

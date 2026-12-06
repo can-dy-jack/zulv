@@ -1,9 +1,13 @@
 /* 与主题无关的 token:字体、字号、间距、动效。颜色和圆角由主题提供(见 tokens.ts)。 */
 :root {
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "PingFang SC",
+  /* 默认字体栈;用户在设置里自定义的字体由 theme/fonts.ts 写到 --font-*-custom(后面再接默认栈作后备) */
+  --font-sans-default:
+    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, "PingFang SC",
     "Microsoft YaHei", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --font-mono-default:
+    "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", ui-monospace, monospace;
+  --font-sans: var(--font-sans-custom, var(--font-sans-default));
+  --font-mono: var(--font-mono-custom, var(--font-mono-default));
 
   --font-size-xs: 11px;
   --font-size-sm: 12px;
@@ -34,8 +38,8 @@
 
 /* 繁体中文用繁体字形的字体,否则会回退到简体字形 */
 :root:lang(zh-TW) {
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, "PingFang TC",
+  --font-sans-default:
+    -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, "PingFang TC",
     "Microsoft JhengHei", sans-serif;
 }
 
