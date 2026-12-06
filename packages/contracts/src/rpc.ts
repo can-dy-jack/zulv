@@ -265,6 +265,16 @@ export const ClientFrame = Schema.Union([
       favorite: Schema.Boolean,
     }),
   }),
+  /**
+   * 重新检查 Provider 的状态(版本、能否启动、登录状态)并返回最新列表;会 spawn agent 进程,所以是 admin。
+   * 不传 agentId 就检查所有开着且装了的。这是用户主动点"刷新",对 ACP agent 会多开一个临时会话来确认登录状态;
+   * 后台定时检查不做这一步。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("checkAgents"),
+    params: Schema.Struct({ agentId: Schema.optionalKey(Schema.String) }),
+  }),
   /** 开启/关闭 Provider:关掉的不出现在选择器里,新对话和切换都会被拒绝,用它的对话发不出消息。 */
   Schema.Struct({
     id: Id,
@@ -321,6 +331,17 @@ export type ProviderCapabilities = typeof ProviderCapabilities.Type;
 export const ServerMode = Schema.Literals(["dev", "prod"]);
 export type ServerMode = typeof ServerMode.Type;
 
+/**
+ * Provider 的整体状态(照 Dispatch):ready 能用;warning 装着但有问题(例如没登录);error 没装或起不来;
+ * disabled 在设置里关着。
+ */
+export const AgentStatus = Schema.Literals(["ready", "warning", "error", "disabled"]);
+export type AgentStatus = typeof AgentStatus.Type;
+
+/** 登录状态:unknown 是没法确定(例如后台只做了握手,没开会话)。 */
+export const AgentAuthStatus = Schema.Literals(["authenticated", "unauthenticated", "unknown"]);
+export type AgentAuthStatus = typeof AgentAuthStatus.Type;
+
 export const AgentInfo = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -328,10 +349,18 @@ export const AgentInfo = Schema.Struct({
   command: Schema.Array(Schema.String),
   /** 内置预设:不能改、不能删。 */
   builtin: Schema.Boolean,
-  /** 被动检查(只在 PATH 里找可执行文件):命令找得到才为 true。 */
-  available: Schema.Boolean,
+  /** 命令找得到(只在 PATH 里找可执行文件,每次现算,不 spawn):找不到就是没装。 */
+  installed: Schema.Boolean,
   /** 在设置里开着;关掉的不出现在选择器里,也不能用来开新对话。 */
   enabled: Schema.Boolean,
+  status: AgentStatus,
+  auth: AgentAuthStatus,
+  /** agent 自己报告的版本;不知道就是 null。 */
+  version: Schema.NullOr(Schema.String),
+  /** 状态的英文说明(没装、起不来、没登录等);一切正常时没有。 */
+  message: Schema.optionalKey(Schema.String),
+  /** 上次检查的时间;null 是还没检查过(此时 status 只反映命令在不在 PATH 里)。 */
+  checkedAt: Schema.NullOr(Schema.String),
   capabilities: ProviderCapabilities,
   /** 对话里可选的模型:读取到的清单去掉隐藏的,加上手动添加的;空 = 只能用 agent 自己的默认。 */
   models: Schema.Array(AgentModel),
@@ -490,6 +519,7 @@ export interface RpcResults {
   readonly getDiagnostics: Diagnostics;
   readonly probeAgent: ProbeResult;
   readonly listAgents: AgentList;
+  readonly checkAgents: AgentList;
   readonly getAgentModels: AgentModelState;
   readonly fetchAgentModels: AgentModelState;
   readonly updateAgentModels: AgentModelState;

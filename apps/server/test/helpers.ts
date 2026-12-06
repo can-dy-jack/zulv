@@ -63,13 +63,28 @@ export const count = (db: DatabaseSync, table: string): number =>
 export const singleAgent =
   (adapter: ProviderAdapter, id = adapter.id) =>
   (db: Db): AgentRegistry => {
-    const agent = { id, name: id, kind: "acp" as const, command: [], builtin: true };
+    const agent = {
+      id,
+      name: id,
+      kind: "acp" as const,
+      command: [],
+      builtin: true,
+      enabledByDefault: true,
+    };
     const info = () => {
       const { models, favorites } = pickerModels(getAgentModelState(db, id));
       return {
-        ...agent,
-        available: true,
+        id: agent.id,
+        name: agent.name,
+        kind: agent.kind,
+        command: agent.command,
+        builtin: agent.builtin,
+        installed: true,
         enabled: true,
+        status: "ready" as const,
+        auth: "unknown" as const,
+        version: null,
+        checkedAt: null,
         capabilities: adapter.capabilities,
         models,
         favoriteModels: favorites,
@@ -80,6 +95,7 @@ export const singleAgent =
       isEnabled: () => true,
       defaultId: () => id,
       list: () => ({ agents: [info()], defaultAgentId: id }),
+      refresh: async () => ({ info: info(), deferred: false }),
       setEnabled: () => {
         throw new Error("Not supported in tests.");
       },

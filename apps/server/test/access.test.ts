@@ -107,6 +107,7 @@ describe("scoped sessions", () => {
       ["getServerSettings", undefined],
       ["updateServerSettings", { autoSettleDays: 1 }],
       ["probeAgent", { agentId: "acp" }],
+      ["checkAgents", {}],
       ["saveAgent", { name: "x", kind: "acp", command: "x" }],
       ["removeAgent", { agentId: "x" }],
       ["getAgentModels", { agentId: "acp" }],

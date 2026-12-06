@@ -46,6 +46,7 @@ const home = process.env.ZULV_HOME ?? join(homedir(), ".zulv");
 mkdirSync(home, { recursive: true });
 
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
+let clientCount = (): number => 0;
 const core = startCore({
   dbPath: join(home, "zulv.sqlite"),
   worktreeRoot: join(home, "worktrees"),
@@ -56,11 +57,15 @@ const core = startCore({
       fakeAgentCommand: [process.execPath, fakeAgent],
       piSessionDir: join(home, "pi-sessions"),
     }),
+  // 后台定时检查 Provider 状态:有客户端连着才查,启动时先查一次。ZULV_AGENT_HEALTH=0 关掉(测试里不想多出子进程)
+  ...(process.env.ZULV_AGENT_HEALTH === "0"
+    ? {}
+    : { agentHealth: { shouldRun: () => clientCount() > 0 } }),
 });
 const agentList = core.agents.list();
 console.log(
   `agents: ${agentList.agents
-    .filter((agent) => agent.available)
+    .filter((agent) => agent.installed && agent.enabled)
     .map((agent) => agent.id)
     .join(", ")} (default: ${agentList.defaultAgentId})`,
 );
@@ -91,6 +96,7 @@ const server = await startWsServer({
   throw error;
 });
 
+clientCount = server.clientCount;
 console.log(`zulv server: ws://${HOST}:${server.port}/ws`);
 if (network.remote)
   console.warn(

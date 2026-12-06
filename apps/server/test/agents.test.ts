@@ -1,3 +1,4 @@
+import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -602,5 +603,122 @@ describe("migrating the old model picks", () => {
     const db = openDatabase(path);
     expect(getAgentModelState(db, "a")).toMatchObject({ hidden: ["x"], order: [] });
     db.close();
+  });
+});
+
+describe("agent status", () => {
+  const status = (core: Core, agentId: string) =>
+    core.agents.list().agents.find((agent) => agent.id === agentId)!;
+  const acp = (core: Core, flags = "") =>
+    savedAgent(core, "acp", `${process.execPath} ${FAKE_AGENT} ${flags}`.trim());
+
+  it("checks an ACP agent: the handshake gives the version, a deep check confirms sign-in", async () => {
+    const core = start();
+    const agentId = acp(core);
+    expect(status(core, agentId)).toMatchObject({ status: "ready", checkedAt: null });
+
+    const shallow = (await core.agents.refresh(agentId)).info;
+    expect(shallow).toMatchObject({ status: "ready", auth: "unknown", version: "9.9.9" });
+    expect(shallow.checkedAt).not.toBeNull();
+
+    const deep = (await core.agents.refresh(agentId, { deep: true })).info;
+    expect(deep).toMatchObject({ status: "ready", auth: "authenticated", version: "9.9.9" });
+  });
+
+  it("reports an ACP agent that is not signed in as a warning, and stops defaulting to it", async () => {
+    const core = start();
+    const agentId = acp(core, "--auth-required");
+    expect(core.agents.defaultId()).toBe(agentId);
+
+    // without a session the handshake cannot tell
+    expect((await core.agents.refresh(agentId)).info.auth).toBe("unknown");
+    const { info } = await core.agents.refresh(agentId, { deep: true });
+    expect(info).toMatchObject({ status: "warning", auth: "unauthenticated" });
+    expect(info.message).toContain("Fake login");
+    expect(core.agents.defaultId()).toBe("demo");
+  });
+
+  it("reports an agent that cannot start as an error with a short reason", async () => {
+    const core = start();
+    const agentId = savedAgent(core, "acp", `${process.execPath} -e process.exit(1)`);
+    const { info } = await core.agents.refresh(agentId);
+    expect(info.status).toBe("error");
+    expect(info.message).toBeTruthy();
+    expect(info.message).not.toContain("\n");
+    expect(core.agents.defaultId()).toBe("demo");
+  });
+
+  it("checks pi: the version comes from --version, no usable model means not signed in", async () => {
+    const core = start();
+    const ok = savedAgent(core, "pi", `${process.execPath} ${FAKE_PI}`);
+    expect((await core.agents.refresh(ok)).info).toMatchObject({
+      status: "ready",
+      auth: "authenticated",
+      version: "1.2.3",
+    });
+
+    const signedOut = savedAgent(core, "pi", `${process.execPath} ${FAKE_PI} --no-models`);
+    const { info } = await core.agents.refresh(signedOut);
+    expect(info).toMatchObject({ status: "warning", auth: "unauthenticated", version: "1.2.3" });
+    expect(info.message).toContain("/login");
+  });
+
+  it("does not check agents that are off, missing, or the demo", async () => {
+    const core = start();
+    const agentId = acp(core);
+    core.agents.setEnabled(agentId, false);
+    expect((await core.agents.refresh(agentId)).info).toMatchObject({
+      status: "disabled",
+      checkedAt: null,
+    });
+    // pi is on by default but not installed (PATH is empty)
+    expect((await core.agents.refresh("pi")).info).toMatchObject({
+      installed: false,
+      status: "error",
+      checkedAt: null,
+    });
+    expect((await core.agents.refresh("demo")).info).toMatchObject({
+      status: "ready",
+      checkedAt: null,
+    });
+    await expect(core.agents.refresh("nope")).rejects.toThrow(/Unknown/);
+  });
+
+  it("drops the result when the command changes", async () => {
+    const core = start();
+    const agentId = acp(core);
+    await core.agents.refresh(agentId);
+    expect(status(core, agentId).checkedAt).not.toBeNull();
+    core.agents.save({
+      agentId,
+      name: "renamed",
+      kind: "acp",
+      command: `${process.execPath} ${FAKE_AGENT} --mcp-http`,
+    });
+    expect(status(core, agentId)).toMatchObject({ checkedAt: null, version: null });
+  });
+
+  it("holds back one failed background check over a ready agent, but not a manual refresh", async () => {
+    const core = start();
+    const dir = tempDir("zulv-flaky-");
+    const script = join(dir, "flaky.sh");
+    writeFileSync(
+      script,
+      `#!/bin/sh\n[ -e "${script}.fail" ] && exit 1\nexec "${process.execPath}" "${FAKE_AGENT}" "$@"\n`,
+    );
+    chmodSync(script, 0o755);
+    const agentId = savedAgent(core, "acp", script);
+    expect((await core.agents.refresh(agentId)).info.status).toBe("ready");
+
+    writeFileSync(`${script}.fail`, "");
+    const held = await core.agents.refresh(agentId, { deferFailure: true });
+    expect(held.deferred).toBe(true);
+    expect(held.info.status).toBe("ready");
+
+    const shown = await core.agents.refresh(agentId);
+    expect(shown.deferred).toBe(false);
+    expect(shown.info.status).toBe("error");
+    // once it is already failing, a background check shows the failure straight away
+    expect((await core.agents.refresh(agentId, { deferFailure: true })).deferred).toBe(false);
   });
 });

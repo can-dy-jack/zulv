@@ -2,7 +2,7 @@ import type { AgentList } from "@zulv/contracts";
 import { Command } from "cmdk";
 import { Check, ChevronDown, Search, Settings2, Star } from "lucide-react";
 import { useState } from "react";
-import { isPickable } from "./agentChoice.ts";
+import { agentProblem, isPickable } from "./agentChoice.ts";
 import { refreshAgents, setModelFavorite } from "./agents.ts";
 import { useCommands } from "./commands/registry.ts";
 import { useTranslation } from "./i18n/index.ts";
@@ -42,6 +42,13 @@ interface ProviderModelPickerProps {
  * 输入框里的 Provider + 模型选择(照 Dispatch):左边一列是收藏和各个 Provider,右边是搜索框和模型列表;
  * 搜索跨所有 Provider。模型列表是设置里留下的那部分,不会在这里去问 Provider。
  */
+const PROBLEM_TOOLTIP = {
+  disabled: "agent.disabledTooltip",
+  notInstalled: "agent.notInstalledTooltip",
+  notSignedIn: "agent.notSignedInTooltip",
+  failed: "agent.failedTooltip",
+} as const;
+
 export function ProviderModelPicker({
   agents,
   value,
@@ -104,12 +111,20 @@ export function ProviderModelPicker({
     ? highlight
     : ((rows.find((row) => row.key === selectedKey) ?? rows[0])?.key ?? "");
 
-  const reasonOf = (row: PickerRow): string | null =>
-    !row.agent.enabled
-      ? t("agent.disabledShort")
-      : !row.agent.available
-        ? t("agent.notInstalled")
-        : (disabledReason?.(row) ?? null);
+  const reasonOf = (row: PickerRow): string | null => {
+    switch (agentProblem(row.agent)) {
+      case "disabled":
+        return t("agent.disabledShort");
+      case "notInstalled":
+        return t("agent.notInstalled");
+      case "notSignedIn":
+        return t("agent.notSignedIn");
+      case "failed":
+        return t("agent.failed");
+      case null:
+        return disabledReason?.(row) ?? null;
+    }
+  };
 
   const select = (row: PickerRow) => {
     setOpen(false);
@@ -151,11 +166,9 @@ export function ProviderModelPicker({
             <div className={styles.divider} aria-hidden />
             {sidebar.map((agent) => {
               const usable = isPickable(agent) || agent.id === currentAgentId;
-              const tooltip = !agent.enabled
-                ? t("agent.disabledTooltip", { name: agent.name })
-                : !agent.available
-                  ? t("agent.notInstalledTooltip", { name: agent.name })
-                  : agent.name;
+              const problem = agentProblem(agent);
+              const tooltip =
+                problem === null ? agent.name : t(PROBLEM_TOOLTIP[problem], { name: agent.name });
               return (
                 <button
                   key={agent.id}

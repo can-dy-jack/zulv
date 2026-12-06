@@ -1,8 +1,9 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
-import type { AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
+import type { AgentAuthStatus, AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
@@ -18,6 +19,8 @@ export interface AgentDef {
   readonly kind: AgentKind;
   readonly command: ReadonlyArray<string>;
   readonly builtin: boolean;
+  /** 设置里没有开关记录时是不是开着:内置的只有 pi 和 demo 默认开(照 Dispatch,别的要用户自己打开);自定义的默认开。 */
+  readonly enabledByDefault: boolean;
 }
 
 export interface ResolvedAgent {
@@ -37,21 +40,52 @@ export interface AgentRegistry extends AgentResolver {
   save(input: { agentId?: string; name: string; kind: AgentKind; command: string }): AgentInfo;
   remove(agentId: string): void;
   setEnabled(agentId: string, enabled: boolean): AgentInfo;
+  /**
+   * 重新检查开着且装了的 agent 的状态(spawn 进程:握手、读版本和登录状态)并更新缓存。
+   * `deep` 才会为 ACP agent 开一个临时会话确认登录状态,只在用户主动刷新时用;
+   * `deferFailure` 用于后台定时检查:原本 ready 的这次检查失败时先不更新(`deferred`),由调用方稍后重查。
+   */
+  refresh(
+    agentId: string,
+    options?: { readonly deep?: boolean; readonly deferFailure?: boolean },
+  ): Promise<{ readonly info: AgentInfo; readonly deferred: boolean }>;
 }
 
 /** 内置预设。以后要加别的 agent,往这里写一行即可。demo 的命令在运行时换成内置 fake agent。 */
 const BUILTINS: ReadonlyArray<AgentDef> = [
-  { id: "pi", name: "pi", kind: "pi", command: ["pi"], builtin: true },
-  { id: "omp", name: "omp", kind: "acp", command: ["omp", "acp"], builtin: true },
-  { id: "opencode", name: "opencode", kind: "acp", command: ["opencode", "acp"], builtin: true },
+  { id: "pi", name: "pi", kind: "pi", command: ["pi"], builtin: true, enabledByDefault: true },
+  {
+    id: "omp",
+    name: "omp",
+    kind: "acp",
+    command: ["omp", "acp"],
+    builtin: true,
+    enabledByDefault: false,
+  },
+  {
+    id: "opencode",
+    name: "opencode",
+    kind: "acp",
+    command: ["opencode", "acp"],
+    builtin: true,
+    enabledByDefault: false,
+  },
   {
     id: "gemini",
     name: "Gemini CLI",
     kind: "acp",
     command: ["gemini", "--experimental-acp"],
     builtin: true,
+    enabledByDefault: false,
   },
-  { id: DEMO_AGENT_ID, name: "Demo", kind: "acp", command: [], builtin: true },
+  {
+    id: DEMO_AGENT_ID,
+    name: "Demo",
+    kind: "acp",
+    command: [],
+    builtin: true,
+    enabledByDefault: true,
+  },
 ];
 
 export const splitCommand = (command: string | undefined): string[] =>
@@ -81,6 +115,51 @@ export function findExecutable(command: string, env: NodeJS.ProcessEnv = process
     .some((dir) => candidates(join(dir, command)).some(isExecutable));
 }
 
+/** 上次检查的结果(只缓存在内存里,重启后重新检查);命令或协议变了就作废。 */
+interface Health {
+  readonly status: "ready" | "warning" | "error";
+  readonly auth: AgentAuthStatus;
+  readonly version: string | null;
+  readonly message: string | undefined;
+  readonly checkedAt: string;
+}
+
+/** 对外的状态部分(AgentInfo 里和检查有关的字段)。 */
+type HealthView = Pick<AgentInfo, "status" | "auth" | "version" | "checkedAt"> & {
+  readonly message?: string;
+};
+
+const MAX_MESSAGE_CHARS = 300;
+const VERSION_TIMEOUT_MS = 5000;
+
+/** 错误信息给人看:只留第一行,截短。 */
+const brief = (error: unknown): string => {
+  const text = (error instanceof Error ? error.message : String(error)).trim().split("\n")[0] ?? "";
+  return text.length > MAX_MESSAGE_CHARS ? `${text.slice(0, MAX_MESSAGE_CHARS)}…` : text;
+};
+
+/** `<command> --version`,读不出来(没这个选项、超时、非零退出)就是 null。pi 的 RPC 不报版本,只能这样问。 */
+function readVersion(
+  file: string,
+  args: ReadonlyArray<string>,
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(
+      file,
+      [...args, "--version"],
+      { cwd, env, timeout: VERSION_TIMEOUT_MS, windowsHide: true },
+      (error, stdout, stderr) =>
+        resolve(
+          error === null
+            ? (`${stdout}\n${stderr}`.match(/\bv?(\d+\.\d+\.\d+\S*)/)?.[1] ?? null)
+            : null,
+        ),
+    );
+  });
+}
+
 interface AgentRow {
   agent_id: string;
   name: string;
@@ -104,6 +183,8 @@ export function createAgentRegistry({
   env = process.env,
 }: AgentRegistryOptions): AgentRegistry {
   const adapters = new Map<string, { key: string; adapter: ProviderAdapter }>();
+  const healths = new Map<string, { key: string; health: Health }>();
+  const checks = new Map<string, Promise<{ info: AgentInfo; deferred: boolean }>>();
 
   const custom = (): AgentDef[] =>
     (
@@ -116,6 +197,7 @@ export function createAgentRegistry({
       kind: row.kind === "pi" ? "pi" : "acp",
       command: JSON.parse(row.command_json) as string[],
       builtin: false,
+      enabledByDefault: true,
     }));
 
   const all = (): AgentDef[] => [...BUILTINS, ...custom()];
@@ -127,8 +209,12 @@ export function createAgentRegistry({
     const row = db.prepare("SELECT enabled FROM agent_settings WHERE agent_id = ?").get(agentId) as
       | { enabled: number }
       | undefined;
-    return row === undefined || row.enabled === 1;
+    if (row !== undefined) return row.enabled === 1;
+    return BUILTINS.find((agent) => agent.id === agentId)?.enabledByDefault ?? true;
   };
+
+  /** demo 不依赖外部命令,总是好的,不用检查。 */
+  const isDemo = (agent: AgentDef): boolean => agent.id === DEMO_AGENT_ID && agent.builtin;
 
   const availableOf = (agent: AgentDef): boolean => {
     if (agent.id === DEMO_AGENT_ID && agent.builtin) return true;
@@ -145,6 +231,7 @@ export function createAgentRegistry({
     const adapter =
       agent.kind === "pi"
         ? createPiAdapter({
+            readVersion: (cwd) => readVersion(file, args, cwd, env),
             spawn: (cwd, sessionId) => ({
               command: file,
               args: [
@@ -164,31 +251,98 @@ export function createAgentRegistry({
     return adapter;
   }
 
+  const keyOf = (agent: AgentDef): string => `${agent.kind}\0${launchCommand(agent).join("\0")}`;
+
+  /** 状态:关着、没装(每次现算)优先,其次是上次检查的结果;还没检查过就当作好的(装着就行),等第一次检查来修正。 */
+  function healthOf(agent: AgentDef): HealthView {
+    const cached = healths.get(agent.id);
+    const last = cached?.key === keyOf(agent) ? cached.health : undefined;
+    const base = {
+      auth: last?.auth ?? ("unknown" as const),
+      version: last?.version ?? null,
+      checkedAt: last?.checkedAt ?? null,
+    };
+    if (!isEnabled(agent.id)) return { ...base, status: "disabled" };
+    if (!availableOf(agent))
+      return {
+        status: "error",
+        auth: "unknown",
+        version: null,
+        message: `Command not found: ${agent.command[0] ?? ""}`,
+        checkedAt: base.checkedAt,
+      };
+    if (last === undefined) return { ...base, status: "ready" };
+    return { ...base, status: last.status, ...(last.message ? { message: last.message } : {}) };
+  }
+
   const infoOf = (agent: AgentDef): AgentInfo => {
     const { models, favorites } = pickerModels(getAgentModelState(db, agent.id));
     return {
       id: agent.id,
       name: agent.name,
       kind: agent.kind,
-      command: agent.id === DEMO_AGENT_ID && agent.builtin ? [] : agent.command,
+      command: isDemo(agent) ? [] : agent.command,
       builtin: agent.builtin,
-      available: availableOf(agent),
+      installed: availableOf(agent),
       enabled: isEnabled(agent.id),
+      ...healthOf(agent),
       capabilities: adapterFor(agent).capabilities,
       models,
       favoriteModels: favorites,
     };
   };
 
-  /** 开着且装了的第一个(demo 只在别的都不行时才用);全都关了就退回 demo,由 decide 拒绝。 */
+  /** 能用来开新对话:开着、装着、没起不来、没确认过"没登录"。 */
+  const usable = (agent: AgentDef): boolean => {
+    const { status, auth } = healthOf(agent);
+    return status === "ready" || (status === "warning" && auth !== "unauthenticated");
+  };
+
+  /** 开着且好的第一个(demo 只在别的都不行时才用);全都关了就退回 demo,由 decide 拒绝。 */
   function defaultId(): string {
     const enabled = all().filter((agent) => isEnabled(agent.id));
     return (
-      enabled.find((agent) => agent.id !== DEMO_AGENT_ID && availableOf(agent))?.id ??
-      enabled.find((agent) => agent.id === DEMO_AGENT_ID)?.id ??
+      enabled.find((agent) => !isDemo(agent) && usable(agent))?.id ??
+      enabled.find(isDemo)?.id ??
       enabled[0]?.id ??
       DEMO_AGENT_ID
     );
+  }
+
+  async function check(
+    agent: AgentDef,
+    deep: boolean,
+    deferFailure: boolean,
+  ): Promise<{ info: AgentInfo; deferred: boolean }> {
+    if (!isEnabled(agent.id) || !availableOf(agent) || isDemo(agent))
+      return { info: infoOf(agent), deferred: false };
+    const key = keyOf(agent);
+    const before = healths.get(agent.id);
+    let health: Health;
+    try {
+      const result = await adapterFor(agent).inspect({ cwd: tmpdir(), deep });
+      health = {
+        status: result.auth === "unauthenticated" ? "warning" : "ready",
+        auth: result.auth,
+        version: result.version,
+        message: result.message,
+        checkedAt: nowIso(),
+      };
+    } catch (error) {
+      // 后台检查里,原本好的 agent 偶尔一次失败多半是暂时的:先不显示,让调用方稍后重查
+      if (deferFailure && before?.key === key && before.health.status === "ready")
+        return { info: infoOf(agent), deferred: true };
+      health = {
+        status: "error",
+        auth: "unknown",
+        version: null,
+        message: brief(error),
+        checkedAt: nowIso(),
+      };
+    }
+    // 检查期间命令被改了:这份结果属于旧命令,不要覆盖
+    if (key === keyOf(agent)) healths.set(agent.id, { key, health });
+    return { info: infoOf(agent), deferred: false };
   }
 
   return {
@@ -199,6 +353,18 @@ export function createAgentRegistry({
     isEnabled,
     defaultId,
     list: () => ({ agents: all().map(infoOf), defaultAgentId: defaultId() }),
+    refresh(agentId, { deep = false, deferFailure = false } = {}) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) return Promise.reject(new Error("Unknown agent."));
+      // 同一个 agent 同样的检查同一时刻只做一次
+      const slot = `${agentId}\0${deep}\0${deferFailure}`;
+      let running = checks.get(slot);
+      if (running === undefined) {
+        running = check(agent, deep, deferFailure).finally(() => checks.delete(slot));
+        checks.set(slot, running);
+      }
+      return running;
+    },
     save({ agentId, name, kind, command }) {
       const trimmed = name.trim();
       const parts = splitCommand(command);
@@ -232,6 +398,7 @@ export function createAgentRegistry({
       if (db.prepare("DELETE FROM agents WHERE agent_id = ?").run(agentId).changes === 0)
         throw new Error("Unknown agent.");
       adapters.delete(agentId);
+      healths.delete(agentId);
       deleteAgentModels(db, agentId);
       db.prepare("DELETE FROM agent_settings WHERE agent_id = ?").run(agentId);
     },

@@ -146,6 +146,7 @@ export function openDatabase(path: string): Db {
   if (!columns.some((column) => column.name === "icon_path"))
     db.exec("ALTER TABLE project_settings ADD COLUMN icon_path TEXT NOT NULL DEFAULT ''");
   migrateAgentModels(db);
+  keepBuiltinAgentsInUse(db);
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
     SCHEMA_VERSION,
   );
@@ -186,6 +187,30 @@ function migrateAgentModels(db: Db): void {
         row.agent_id,
       );
     }
+  });
+}
+
+/**
+ * 内置 agent 原来默认全开,现在只有 pi 和 demo 默认开(见 agents.ts 的 `enabledByDefault`)。
+ * 升级时一次性把线程或会话正在用的其余内置 agent 记成明确开着,免得它们的对话突然发不出消息。
+ */
+function keepBuiltinAgentsInUse(db: Db): void {
+  const marker = "agent_defaults_v2";
+  if (db.prepare("SELECT 1 FROM meta WHERE key = ?").get(marker) !== undefined) return;
+  const nowOff = new Set(["omp", "opencode", "gemini"]);
+  tx(db, () => {
+    const used = db
+      .prepare(
+        `SELECT json_extract(payload_json, '$.agentId') AS id FROM projection_threads
+         UNION SELECT provider AS id FROM provider_sessions`,
+      )
+      .all() as { id: unknown }[];
+    for (const { id } of used)
+      if (typeof id === "string" && nowOff.has(id))
+        db.prepare("INSERT OR IGNORE INTO agent_settings (agent_id, enabled) VALUES (?, 1)").run(
+          id,
+        );
+    db.prepare("INSERT INTO meta (key, value) VALUES (?, '1')").run(marker);
   });
 }
 

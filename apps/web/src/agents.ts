@@ -12,7 +12,7 @@ import { connection } from "./runtime.ts";
 
 const store = createStore<AgentList | null>(null);
 
-/** 重新向服务端要一份 agent 列表(可用性是服务端每次现算的)。 */
+/** 重新向服务端要一份 agent 列表(状态是服务端缓存的上次检查结果,命令在不在 PATH 里是每次现算的)。 */
 export function refreshAgents(): Promise<void> {
   return connection.request("listAgents").then(
     (list) => store.setState(list),
@@ -28,6 +28,23 @@ const onStatus = () => {
 };
 connection.subscribeStatus(onStatus);
 onStatus();
+
+// 服务端会在后台定时检查 Provider 状态,没有推送,所以页面开着时隔一会儿、切回来时各拉一次(拉的是缓存,不会 spawn)
+const POLL_MS = 30_000;
+if (typeof document !== "undefined") {
+  const visible = () => document.visibilityState === "visible" && connection.getStatus() === "open";
+  setInterval(() => {
+    if (visible()) void refreshAgents();
+  }, POLL_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (visible()) void refreshAgents();
+  });
+}
+
+/** 让服务端重新检查 Provider 的状态(版本、能否启动、登录状态);不传 id 就检查全部。会 spawn 进程,只有 admin 能调。 */
+export async function checkAgents(agentId?: string): Promise<void> {
+  store.setState(await connection.request("checkAgents", agentId === undefined ? {} : { agentId }));
+}
 
 /** 服务端的 agent 列表;还没拿到时为 null。 */
 export const useAgents = (): AgentList | null =>

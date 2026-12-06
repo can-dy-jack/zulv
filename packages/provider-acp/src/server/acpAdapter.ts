@@ -8,6 +8,7 @@ import type {
   ModelCatalog,
   ModelInfo,
   ProviderAdapter,
+  ProviderInspection,
   ProviderSession,
 } from "@zulv/provider-core/server/adapter";
 
@@ -48,6 +49,8 @@ const toolStatus = (status: string | null | undefined): ToolStatus | undefined =
         : undefined;
 
 interface InitializeResult {
+  readonly agentInfo?: { readonly name?: string; readonly version?: string } | null;
+  readonly authMethods?: ReadonlyArray<{ readonly name?: string }> | null;
   readonly agentCapabilities?: {
     readonly loadSession?: boolean;
     readonly mcpCapabilities?: { readonly http?: boolean };
@@ -90,6 +93,27 @@ interface SessionSetup {
 
 const MAX_MODELS = 512;
 const LIST_MODELS_TIMEOUT_MS = 20_000;
+const INSPECT_TIMEOUT_MS = 15_000;
+
+/** 没登录:ACP 规定用 -32000(auth_required)回答;连接层把错误拼成 `code: message`,也认文字里明说要认证的。 */
+const isAuthError = (error: unknown): boolean =>
+  error instanceof Error && /^-32000\b|\bauth(entication|orization)?\b/i.test(error.message);
+
+/** 临时会话不该留在 agent 自己的会话列表里;agent 没声明能删/关就算了。 */
+async function discardSession(
+  connection: AcpConnection,
+  init: InitializeResult | null,
+  sessionId: string,
+): Promise<void> {
+  const capabilities = init?.agentCapabilities?.sessionCapabilities;
+  const discard =
+    capabilities?.delete !== undefined
+      ? "session/delete"
+      : capabilities?.close !== undefined
+        ? "session/close"
+        : null;
+  if (discard !== null) await connection.request(discard, { sessionId }).catch(() => {});
+}
 
 /** agent 用 `category: "model"` 的 select 配置项声明模型(新协议);同一类别取排在最前的。 */
 const modelOptionOf = (setup: SessionSetup | null | undefined) =>
@@ -261,21 +285,51 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           "session/new",
           { cwd, mcpServers: [] },
         );
-        // 临时会话不该留在 agent 自己的会话列表里;agent 没声明能删/关就算了
-        const capabilities = init?.agentCapabilities?.sessionCapabilities;
-        const discard =
-          capabilities?.delete !== undefined
-            ? "session/delete"
-            : capabilities?.close !== undefined
-              ? "session/close"
-              : null;
-        if (discard !== null)
-          await connection.request(discard, { sessionId: created.sessionId }).catch(() => {});
+        await discardSession(connection, init, created.sessionId);
         return acpModelCatalog(created);
       } catch (error) {
         throw timedOut
           ? new Error(`Listing models timed out after ${LIST_MODELS_TIMEOUT_MS}ms.`)
           : error;
+      } finally {
+        clearTimeout(timer);
+        connection.close();
+      }
+    },
+    async inspect({ cwd, deep }): Promise<ProviderInspection> {
+      const connection = new AcpConnection(options.connect(cwd));
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        connection.close();
+      }, INSPECT_TIMEOUT_MS);
+      try {
+        const init = await initialize(connection);
+        const version = init?.agentInfo?.version?.trim() || null;
+        if (!deep) return { version, auth: "unknown" };
+        try {
+          const created = await connection.request<{ sessionId: string }>("session/new", {
+            cwd,
+            mcpServers: [],
+          });
+          await discardSession(connection, init, created.sessionId);
+          return { version, auth: "authenticated" };
+        } catch (error) {
+          if (timedOut || !isAuthError(error)) throw error;
+          const methods = (init?.authMethods ?? []).flatMap((method) =>
+            method.name?.trim() ? [method.name.trim()] : [],
+          );
+          return {
+            version,
+            auth: "unauthenticated",
+            message:
+              methods.length === 0
+                ? "The agent is not signed in."
+                : `The agent is not signed in (${methods.join(", ")}).`,
+          };
+        }
+      } catch (error) {
+        throw timedOut ? new Error(`Checking timed out after ${INSPECT_TIMEOUT_MS}ms.`) : error;
       } finally {
         clearTimeout(timer);
         connection.close();

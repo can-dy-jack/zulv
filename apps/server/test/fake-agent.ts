@@ -12,7 +12,9 @@ import { createInterface } from "node:readline";
 //   mcp-tools / mcp-threads / mcp-send  通过收到的 mcpServers 调用 ADE 的 MCP(列工具 / list_threads / send_message),把结果当作回复
 // 模型:session/new 的响应里带 category 为 model 的配置项(fake-fast 默认、fake-smart),回复前缀里带当前模型(非默认时);
 //   session/set_config_option 切换,收到不认识的值报错;--legacy-models 改用旧的 `models` 状态加 session/set_model;--no-models 什么都不声明。
-// 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错。
+// 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
+//   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
+//   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
 // 接回旧会话(session/load)后,回复前缀变成 "echo[resumed]:"。
 
 interface RpcMessage {
@@ -46,6 +48,8 @@ async function callMcp(method: string, params: unknown) {
   return `${response.status} ${await response.text()}`;
 }
 const noLoad = process.argv.includes("--no-load");
+const authRequired = process.argv.includes("--auth-required");
+const noInit = process.argv.includes("--no-init");
 const noModels = process.argv.includes("--no-models");
 const legacyModels = process.argv.includes("--legacy-models");
 const MODELS = [
@@ -180,11 +184,14 @@ async function prompt(id: number, sessionId: string, text: string) {
 createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line) as RpcMessage;
   if (request.method === "initialize") {
+    if (noInit) return;
     send({
       jsonrpc: "2.0",
       id: request.id,
       result: {
         protocolVersion: 1,
+        agentInfo: { name: "fake-agent", version: "9.9.9" },
+        ...(authRequired ? { authMethods: [{ id: "fake-login", name: "Fake login" }] } : {}),
         agentCapabilities: {
           loadSession: !noLoad,
           mcpCapabilities: { http: mcpHttp },
@@ -203,6 +210,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       message(String(request.params?.sessionId), "OLD HISTORY ");
       send({ jsonrpc: "2.0", id: request.id, result: null });
     }
+  } else if (request.method === "session/new" && authRequired) {
+    send({
+      jsonrpc: "2.0",
+      id: request.id,
+      error: { code: -32000, message: "Authentication required" },
+    });
   } else if (request.method === "session/new") {
     cwd = String(request.params?.cwd ?? cwd);
     mcpServers = request.params?.mcpServers ?? [];

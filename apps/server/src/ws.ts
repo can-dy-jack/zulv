@@ -81,6 +81,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   unsubscribe: null,
   listProjects: "read",
   listAgents: "read",
+  // 会 spawn agent 进程
+  checkAgents: "admin",
   getAgentModels: "admin",
   // 会 spawn agent 进程
   fetchAgentModels: "admin",
@@ -478,6 +480,19 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"getDiagnostics">(frame.id, diagnostics());
         case "listAgents":
           return reply<"listAgents">(frame.id, core.agents.list());
+        case "checkAgents": {
+          const { agentId } = frame.params;
+          const known = core.agents.list().agents;
+          if (agentId !== undefined && !known.some((agent) => agent.id === agentId))
+            throw new RpcError("not_found", "Unknown agent.");
+          // 用户主动刷新:开着且装了的并行检查,ACP agent 会多开一个临时会话确认登录状态
+          await Promise.all(
+            known
+              .filter((agent) => agentId === undefined || agent.id === agentId)
+              .map((agent) => core.agents.refresh(agent.id, { deep: true })),
+          );
+          return reply<"checkAgents">(frame.id, core.agents.list());
+        }
         case "getAgentModels":
           return reply<"getAgentModels">(
             frame.id,
@@ -525,10 +540,10 @@ export async function startWsServer(options: WsServerOptions) {
         }
         case "setAgentEnabled": {
           try {
-            return reply<"setAgentEnabled">(
-              frame.id,
-              core.agents.setEnabled(frame.params.agentId, frame.params.enabled),
-            );
+            const info = core.agents.setEnabled(frame.params.agentId, frame.params.enabled);
+            // 刚打开的 Provider 马上检查一次,别等下一轮定时检查
+            if (info.enabled) void core.agents.refresh(info.id).catch(() => {});
+            return reply<"setAgentEnabled">(frame.id, info);
           } catch (error) {
             throw new RpcError(
               "not_found",
@@ -538,7 +553,9 @@ export async function startWsServer(options: WsServerOptions) {
         }
         case "saveAgent": {
           try {
-            return reply<"saveAgent">(frame.id, core.agents.save(frame.params));
+            const info = core.agents.save(frame.params);
+            void core.agents.refresh(info.id).catch(() => {});
+            return reply<"saveAgent">(frame.id, info);
           } catch (error) {
             throw new RpcError(
               "invalid",
@@ -640,6 +657,8 @@ export async function startWsServer(options: WsServerOptions) {
 
   return {
     port: (http.address() as AddressInfo).port,
+    /** 当前连着的客户端数(后台检查据此判断有没有人在用)。 */
+    clientCount: () => wss.clients.size,
     /** 停止接受新连接并断开现有连接。 */
     async close(): Promise<void> {
       core.mcp.setBaseUrl(null);

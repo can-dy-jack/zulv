@@ -83,6 +83,23 @@ export interface ModelCatalog {
   readonly currentId: string | null;
 }
 
+/** `inspect` 的结果:agent 能起来;版本和登录状态(不知道就是 null / unknown)。起不来由 `inspect` 抛错。 */
+export interface ProviderInspection {
+  readonly version: string | null;
+  readonly auth: "authenticated" | "unauthenticated" | "unknown";
+  /** 没登录时说明怎么办(英文兜底)。 */
+  readonly message?: string;
+}
+
+export interface InspectInput {
+  readonly cwd: string;
+  /**
+   * 默认只做不开会话的检查(握手、读状态)。`deep` 才允许开一个临时会话来确认登录状态,
+   * 只在用户主动刷新时用:会话可能让 agent 启动 MCP、跑 hook,后台定时检查不该碰它。
+   */
+  readonly deep: boolean;
+}
+
 export interface OpenSessionInput {
   /** 要用的模型 id(来自 `listModels`);不传就用 agent 自己的默认。agent 拒绝时 openSession 失败。 */
   readonly model?: string;
@@ -104,4 +121,6 @@ export interface ProviderAdapter {
   openSession(input: OpenSessionInput): Promise<ProviderSession>;
   /** 开一个临时会话读出 agent 的模型列表再关掉。会 spawn 进程,只在用户打开模型选择时才调。 */
   listModels(input: { readonly cwd: string }): Promise<ModelCatalog>;
+  /** 检查 agent 能不能起来、版本和登录状态(会 spawn 进程)。起不来就 reject,message 给人看。 */
+  inspect(input: InspectInput): Promise<ProviderInspection>;
 }

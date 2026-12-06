@@ -2,6 +2,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentModelState } from "@zulv/contracts";
 import { getAgentModelState, saveFetchedModels } from "./agentModels.ts";
+import { startAgentHealth, type AgentHealthOptions } from "./agentHealth.ts";
 import { startAutoSettle } from "./autoSettle.ts";
 import { createBus } from "./bus.ts";
 import { createCheckpointService } from "./checkpoint.ts";
@@ -37,6 +38,8 @@ export interface CoreOptions {
   readonly keepEvents?: number;
   /** 自动收纳的扫描间隔;默认 10 分钟。 */
   readonly autoSettleIntervalMs?: number;
+  /** 后台检查 Provider 状态(会 spawn 进程)。不传就不检查,测试默认不碰外部命令。 */
+  readonly agentHealth?: Omit<AgentHealthOptions, "agents">;
 }
 
 const RESTART_REF = ref("run.restarted");
@@ -98,6 +101,11 @@ export function startCore(options: CoreOptions) {
     (threadId) => terminals.get(threadId)?.exited === null,
     options.autoSettleIntervalMs,
   );
+
+  const stopAgentHealth =
+    options.agentHealth === undefined
+      ? () => {}
+      : startAgentHealth({ agents, ...options.agentHealth });
 
   /** 开一个临时会话再关掉,确认 agent 能真的起来(spawn、握手)。会 spawn 进程,只在用户明确点"测试"时用。 */
   async function probeAgent(
@@ -170,6 +178,7 @@ export function startCore(options: CoreOptions) {
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
+      stopAgentHealth();
       stopAutoSettle();
       terminals.closeAll();
       await sessions.closeAll();

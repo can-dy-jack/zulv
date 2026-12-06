@@ -8,6 +8,7 @@ import type {
 import { ArrowDown, ArrowUp, Plus, RefreshCw, Star, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  checkAgents,
   fetchAgentModels,
   getAgentModels,
   probeAgent,
@@ -18,6 +19,7 @@ import {
   updateAgentModels,
   useAgents,
 } from "../agents.ts";
+import { agentProblem } from "../agentChoice.ts";
 import { useServerInfo } from "../hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { formatDateTime } from "../i18n/format.ts";
@@ -355,7 +357,7 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
       <div className={styles.models}>
         <div className={styles.modelsHint}>{t("agents.models.hint")}</div>
         <div className={styles.modelsFetch}>
-          <Button size="sm" onClick={fetchModels} disabled={fetching || !agent.available}>
+          <Button size="sm" onClick={fetchModels} disabled={fetching || !agent.installed}>
             <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
             {fetching
               ? t("agents.models.fetching")
@@ -500,10 +502,18 @@ type Status = { readonly tone: "ok" | "warn" | "off"; readonly text: string };
 
 function useStatus(agent: AgentInfo): Status {
   const { t } = useTranslation();
-  if (!agent.enabled) return { tone: "off", text: t("agents.statusOff") };
-  if (!agent.available)
-    return { tone: "warn", text: t("agents.notFound", { command: agent.command[0] ?? "" }) };
-  return { tone: "ok", text: t("agents.available") };
+  switch (agentProblem(agent)) {
+    case "disabled":
+      return { tone: "off", text: t("agents.statusOff") };
+    case "notInstalled":
+      return { tone: "warn", text: t("agents.notFound", { command: agent.command[0] ?? "" }) };
+    case "notSignedIn":
+      return { tone: "warn", text: t("agents.statusNotSignedIn") };
+    case "failed":
+      return { tone: "warn", text: t("agents.statusFailed") };
+    case null:
+      return { tone: "ok", text: t("agents.available") };
+  }
 }
 
 function StatusDot({ tone }: { readonly tone: Status["tone"] }) {
@@ -576,7 +586,16 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [probe, setProbe] = useState<ProbeResult | "running" | null>(null);
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const recheck = () => {
+    setChecking(true);
+    setError(null);
+    checkAgents(agent.id)
+      .catch((reason: unknown) => setError(errorText(reason)))
+      .finally(() => setChecking(false));
+  };
 
   const runProbe = () => {
     setProbe("running");
@@ -624,7 +643,15 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
           </span>
         </div>
         <div className={styles.detailActions}>
-          <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.available}>
+          <Button
+            size="sm"
+            onClick={recheck}
+            disabled={checking || !agent.enabled || !agent.installed}
+          >
+            <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
+            {checking ? t("agents.refreshing") : t("agents.refresh")}
+          </Button>
+          <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.installed}>
             {t("agents.test")}
           </Button>
           {!agent.builtin && (
@@ -648,6 +675,28 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
       </div>
       {error !== null && <div className="form-error">{error}</div>}
       <div className={styles.rows}>
+        <SettingsRow title={t("agents.status")} description={t("agents.statusHint")}>
+          <div className={styles.statusDetail}>
+            <span>
+              {[
+                agent.version === null ? null : t("agents.version", { version: agent.version }),
+                agent.auth === "authenticated"
+                  ? t("agents.authYes")
+                  : agent.auth === "unauthenticated"
+                    ? t("agents.authNo")
+                    : t("agents.authUnknown"),
+                agent.checkedAt === null
+                  ? t("agents.neverChecked")
+                  : t("agents.checkedAt", { time: formatDateTime(agent.checkedAt) }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+            {agent.message !== undefined && agent.installed && agent.enabled && (
+              <span className={styles.statusMessage}>{agent.message}</span>
+            )}
+          </div>
+        </SettingsRow>
         <SettingsRow
           title={t("agents.command")}
           description={
@@ -682,6 +731,7 @@ export function AgentsPage() {
   const info = useServerInfo();
   const list = useAgents();
   const [picked, setPicked] = useState<string | null>(null);
+  const [checkingAll, setCheckingAll] = useState(false);
   if (info === null || !info.scopes.includes("admin")) return null;
   if (list === null) return <div className={styles.loading}>{t("common.loading")}</div>;
 
@@ -695,6 +745,25 @@ export function AgentsPage() {
     <div className={styles.host}>
       <div className={styles.split}>
         <div className={styles.list}>
+          <div className={styles.listHead}>
+            <span>{t("agents.providers")}</span>
+            <Button
+              size="xs"
+              variant="ghost"
+              icon
+              aria-label={t("agents.refreshAll")}
+              title={t("agents.refreshAll")}
+              disabled={checkingAll}
+              onClick={() => {
+                setCheckingAll(true);
+                checkAgents()
+                  .catch(() => {})
+                  .finally(() => setCheckingAll(false));
+              }}
+            >
+              <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
+            </Button>
+          </div>
           {list.agents.map((agent) => (
             <ListRow
               key={agent.id}

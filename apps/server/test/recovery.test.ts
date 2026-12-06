@@ -36,6 +36,7 @@ const stuckAdapter = (): ProviderAdapter => ({
   id: "stuck",
   capabilities: { approvals: true },
   listModels: async () => ({ models: [], currentId: null }),
+  inspect: async () => ({ version: null, auth: "unknown" }),
   async openSession(): Promise<ProviderSession> {
     let listener: (event: AdapterEvent) => void = () => {};
     return {

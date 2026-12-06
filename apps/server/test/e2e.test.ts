@@ -43,7 +43,13 @@ function freePort(): Promise<number> {
 }
 
 async function startServer(home: string, port: number): Promise<RunningServer> {
-  const env: NodeJS.ProcessEnv = { ...process.env, ZULV_HOME: home, ZULV_PORT: String(port) };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ZULV_HOME: home,
+    ZULV_PORT: String(port),
+    // 后台检查 Provider 状态会多 spawn 子进程,这里要数的是 agent 的子进程
+    ZULV_AGENT_HEALTH: "0",
+  };
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", BIN], {
     env,
     stdio: ["ignore", "pipe", "inherit"],
@@ -147,6 +153,7 @@ describe("real server process", () => {
         ...process.env,
         ZULV_HOME: tempDir("ade-home-"),
         ZULV_PORT: String(port),
+        ZULV_AGENT_HEALTH: "0",
       };
       const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", BIN], {
         env,

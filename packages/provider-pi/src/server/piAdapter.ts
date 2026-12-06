@@ -4,6 +4,7 @@ import type {
   ModelCatalog,
   ModelInfo,
   ProviderAdapter,
+  ProviderInspection,
   ProviderSession,
 } from "@zulv/provider-core/server/adapter";
 import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
@@ -11,6 +12,8 @@ import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
 export interface PiAdapterOptions {
   /** 返回要 spawn 的命令;cwd 是线程的工作目录,sessionId 要原样传给 `pi --session-id`。 */
   readonly spawn: (cwd: string, sessionId: string) => PiSpawnOptions;
+  /** 读 pi 的版本(`pi --version`);读不出来就 null。pi 的 RPC 不报版本,所以由调用方提供。 */
+  readonly readVersion?: (cwd: string) => Promise<string | null>;
 }
 
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -34,6 +37,7 @@ const clip = (text: string) =>
 
 const MAX_MODELS = 512;
 const LIST_MODELS_TIMEOUT_MS = 20_000;
+const INSPECT_TIMEOUT_MS = 15_000;
 
 /** pi 的模型要 provider 加 id 才唯一;对外统一成 `provider/id`(id 里可以再有斜杠,只按第一个斜杠拆)。 */
 export const piModelId = (provider: string, id: string): string => `${provider}/${id}`;
@@ -138,6 +142,34 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
         throw timedOut
           ? new Error(`Listing models timed out after ${LIST_MODELS_TIMEOUT_MS}ms.`)
           : error;
+      } finally {
+        clearTimeout(timer);
+        connection.close();
+      }
+    },
+    // 只读模型清单:pi 没有一个模型可用就是没登录(没配 /login 或 API key)。这一步不开会话,后台检查也能用
+    async inspect({ cwd }): Promise<ProviderInspection> {
+      const connection = new PiRpcConnection(options.spawn(cwd, `zulv-inspect-${randomUUID()}`));
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        connection.close();
+      }, INSPECT_TIMEOUT_MS);
+      try {
+        const [available, version] = await Promise.all([
+          connection.request({ type: "get_available_models" }),
+          options.readVersion?.(cwd).catch(() => null) ?? null,
+        ]);
+        return piModelCatalog(available, null).models.length > 0
+          ? { version, auth: "authenticated" }
+          : {
+              version,
+              auth: "unauthenticated",
+              message:
+                "pi has no usable models. Run `pi` in a terminal and use /login, or configure an API key.",
+            };
+      } catch (error) {
+        throw timedOut ? new Error(`Checking timed out after ${INSPECT_TIMEOUT_MS}ms.`) : error;
       } finally {
         clearTimeout(timer);
         connection.close();

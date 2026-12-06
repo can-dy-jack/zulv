@@ -12,8 +12,15 @@ import { StringDecoder } from "node:string_decoder";
 //   crash    流式到一半 process.exit(1)
 //   long     连续输出几千块
 // 模型:get_available_models 返回 fake/fast(默认)和 fake/smart,set_model 切换(不认识的报错);回复前缀带非默认的模型。
+// `--no-models` 没有任何可用模型(没登录)。
 // 会话:`--session-dir DIR --session-id ID` 对应 DIR/ID.count 文件,里面是已有的消息数(模拟 pi 的会话文件);
 // 数量大于 0 就是接回了旧会话,回复前缀变成 "echo[resumed]:"。
+
+// `--version` 打印版本就退出(给版本检查用)。
+if (process.argv.includes("--version")) {
+  console.log("pi 1.2.3");
+  process.exit(0);
+}
 
 type Rec = Record<string, any>;
 const send = (record: Rec) => process.stdout.write(`${JSON.stringify(record)}\n`);
@@ -177,7 +184,9 @@ function handle(command: Rec) {
         data: { model, sessionId, messageCount },
       });
     case "get_available_models":
-      return respond(id, "get_available_models", { data: { models: MODELS } });
+      return respond(id, "get_available_models", {
+        data: { models: process.argv.includes("--no-models") ? [] : MODELS },
+      });
     case "set_model": {
       const next = MODELS.find(
         (m) => m.provider === command["provider"] && m.id === command["modelId"],
