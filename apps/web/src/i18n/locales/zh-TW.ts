@@ -232,7 +232,7 @@ export const zhTW = {
     noResults: "沒有符合的設定",
     groups: {
       general: "一般",
-      ai: "AI",
+      agent: "智慧代理",
       code: "程式碼",
       connection: "連線",
     },

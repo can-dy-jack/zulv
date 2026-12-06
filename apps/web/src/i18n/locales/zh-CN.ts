@@ -235,7 +235,7 @@ export const zhCN = {
     noResults: "没有匹配的设置",
     groups: {
       general: "通用",
-      ai: "AI",
+      agent: "智能体",
       code: "代码",
       connection: "连接",
     },

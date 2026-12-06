@@ -235,7 +235,7 @@ export const en = {
     noResults: "No matching settings",
     groups: {
       general: "General",
-      ai: "AI",
+      agent: "Agent",
       code: "Code",
       connection: "Connection",
     },

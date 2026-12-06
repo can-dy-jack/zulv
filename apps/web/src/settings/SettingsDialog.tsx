@@ -36,7 +36,7 @@ interface PageDef {
 }
 
 interface GroupDef {
-  readonly id: "general" | "ai" | "code" | "connection";
+  readonly id: "general" | "agent" | "code" | "connection";
   /** 标题只给读屏用,屏幕上靠留白与上一组分开。 */
   readonly headingHidden?: true;
   readonly pages: ReadonlyArray<PageDef>;
@@ -65,7 +65,7 @@ const GROUPS: ReadonlyArray<GroupDef> = [
     ],
   },
   {
-    id: "ai",
+    id: "agent",
     pages: [
       {
         id: "agents",
