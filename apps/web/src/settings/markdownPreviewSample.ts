@@ -31,6 +31,8 @@ Setext H2
 
 **粗体** *斜体* ***粗斜体*** ~~删除线~~ \`行内代码\` \`\`含 \` 反引号的行内代码\`\` 实体 &amp; &copy;
 
+扩展行内语法:==高亮== ++插入++ x^2^ 与 **粗体** 嵌套 ==**粗体高亮**==;不会误伤:C++ 和 C++、a==b、2 ^ 3 ^ 4、\`==代码里的==\`
+
 [普通链接](https://example.com) [带标题的链接](https://example.com "悬停标题") 自动链接 <https://example.com> 裸链接 www.example.com 邮箱 <hi@example.com>
 
 引用式链接见 [参考链接]。
@@ -197,7 +199,7 @@ export const MARKDOWN_PREVIEW_STREAMING = `## 流式分块渲染示例
 
 这一份不含跨块语法,streaming 渲染时会按空行切块、每块一个 memo(只有最后一块 live)。
 
-段落 with **bold** ~~del~~ \`code\` [link](https://example.com) ![alt](https://example.com/i.png)
+段落 with **bold** ~~del~~ ==mark== ++ins++ x^2^ \`code\` [link](https://example.com) ![alt](https://example.com/i.png)
 
 - 嵌套
   - 列表

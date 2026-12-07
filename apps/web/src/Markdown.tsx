@@ -7,8 +7,9 @@ import { FootnoteRef } from "./FootnotePreview.tsx";
 import { useTranslation } from "./i18n/index.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
+import { remarkInlineExtras } from "./remarkInlineExtras.ts";
 
-const remarkPlugins = [remarkGfm];
+const remarkPlugins = [remarkGfm, remarkInlineExtras];
 // 只高亮标了语言的围栏代码块;不自动猜测语言,未知语言原样显示。
 const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [
   [rehypeHighlight, { detect: false, ignoreMissing: true }],

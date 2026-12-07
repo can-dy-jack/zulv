@@ -14,6 +14,48 @@ describe("Markdown", () => {
     expect(html).toContain("<del>gone</del>");
   });
 
+  describe("inline extras (==mark==, ++ins++, ^sup^)", () => {
+    const body = (text: string) => /<p>([\s\S]*?)<\/p>/.exec(render(text))?.[1];
+
+    it("renders mark, ins and sup", () => {
+      expect(body("a ==hi== b")).toBe("a <mark>hi</mark> b");
+      expect(body("a ++new++ b")).toBe("a <ins>new</ins> b");
+      expect(body("x^2^ + y^n^")).toBe("x<sup>2</sup> + y<sup>n</sup>");
+    });
+
+    it("works next to CJK text without spaces", () => {
+      expect(body("这是==高亮==文字")).toBe("这是<mark>高亮</mark>文字");
+    });
+
+    it("pairs across formatting and nests", () => {
+      expect(body("==**bold** text==")).toBe("<mark><strong>bold</strong> text</mark>");
+      expect(body("==a ++b++ c==")).toBe("<mark>a <ins>b</ins> c</mark>");
+      expect(body("[==link text==](https://example.com)")).toContain("<mark>link text</mark>");
+    });
+
+    it("leaves code and unmatched markers alone", () => {
+      expect(body("`==code==`")).toBe("<code>==code==</code>");
+      expect(render("```\n==a==\n```")).not.toContain("<mark>");
+      expect(body("==open only")).toBe("==open only");
+      expect(body("close only==")).toBe("close only==");
+      expect(body("== spaced ==")).toBe("== spaced ==");
+      expect(body("====")).toBe("====");
+    });
+
+    it("does not misfire on ordinary text", () => {
+      expect(body("C++ and C++")).toBe("C++ and C++");
+      expect(body("if a==b and c==d")).toBe("if a==b and c==d");
+      expect(body("2 ^ 3 ^ 4")).toBe("2 ^ 3 ^ 4");
+      expect(body("[^a] and [^b]")).toBe("[^a] and [^b]");
+    });
+
+    it("keeps footnote references working", () => {
+      const html = render("see[^1] and x^2^\n\n[^1]: n");
+      expect(html).toContain("<sup>2</sup>");
+      expect(html).toContain("data-footnote-ref");
+    });
+  });
+
   it("opens links in a new tab without leaking the opener", () => {
     const html = render("[x](https://example.com)");
     expect(html).toContain('href="https://example.com"');

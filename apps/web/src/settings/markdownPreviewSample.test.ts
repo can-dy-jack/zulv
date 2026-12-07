@@ -11,6 +11,9 @@ describe("markdown preview samples", () => {
       "=========",
       "**粗体**",
       "~~删除线~~",
+      "==高亮==",
+      "++插入++",
+      "x^2^",
       "`行内代码`",
       "[普通链接](https://example.com)",
       "www.example.com",
@@ -47,6 +50,7 @@ describe("markdown preview samples", () => {
     expect((blocks ?? []).length).toBeGreaterThan(1);
     const fragments = [
       '```ts title="src/app.ts"',
+      "==mark== ++ins++ x^2^",
       "```py [script.py]",
       "```unknown-lang",
       "- [ ]",

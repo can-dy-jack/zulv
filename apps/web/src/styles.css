@@ -293,6 +293,19 @@
   line-height: 0;
 }
 
+/* ==高亮==:半透明的警示色底,不盖住文字;++插入++:下划线弱化成次要文字色 */
+.markdown mark {
+  padding: 0.05em 0.2em;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 30%, transparent);
+  color: inherit;
+}
+
+.markdown ins {
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 0.2em;
+}
+
 .markdown :is([data-footnote-ref], [data-footnote-backref]) {
   text-decoration: none;
 }
