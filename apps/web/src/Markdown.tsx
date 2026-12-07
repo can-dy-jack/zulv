@@ -12,10 +12,16 @@ const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [
   [rehypeHighlight, { detect: false, ignoreMissing: true }],
 ];
 
-// 原始 HTML 不会被渲染(react-markdown 默认转义)。链接新标签打开;图片不加载,避免模型输出触发外部请求。
+// 原始 HTML 不会被渲染(react-markdown 默认转义)。外部链接新标签打开;纯锚点(#fn-1 脚注跳转)
+// 不加 target,走浏览器默认的页内滚动。图片不加载,避免模型输出触发外部请求。
 const components: Components = {
   pre: CodeBlock,
-  a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noopener noreferrer" />,
+  a: ({ node: _node, href, ...props }) =>
+    typeof href === "string" && href.startsWith("#") ? (
+      <a href={href} {...props} />
+    ) : (
+      <a href={href} {...props} target="_blank" rel="noopener noreferrer" />
+    ),
   img: ({ alt }) => <span className="md-image-alt">{alt}</span>,
 };
 

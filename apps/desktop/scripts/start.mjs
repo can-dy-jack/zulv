@@ -64,5 +64,16 @@ const child = spawn(command, [".", ...process.argv.slice(2)], {
   stdio: "inherit",
   env,
 });
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => child.kill(signal));
+// 信号只转发不够:GUI 版 Electron 有时会吞掉 SIGINT,超时后强杀,保证脚本自己能退出。
+let forwarding = false;
+for (const signal of ["SIGINT", "SIGTERM"]) {
+  process.on(signal, () => {
+    if (forwarding) return;
+    forwarding = true;
+    child.kill(signal);
+    setTimeout(() => child.kill("SIGKILL"), 3000).unref();
+  });
+}
+// 兜底:脚本自己一死(被强杀、终端关闭),子进程必须跟着死,别留孤儿。
+process.on("exit", () => child.kill("SIGKILL"));
 child.on("exit", (code, signal) => process.exit(code ?? (signal === null ? 0 : 1)));

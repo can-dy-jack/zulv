@@ -9,6 +9,8 @@ export interface ServerHandle {
   readonly exited: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
   /** 先 SIGTERM 让服务端优雅退出(它会收拾 agent 和终端),超时再 SIGKILL。 */
   stop(): Promise<void>;
+  /** 立即 SIGKILL(同步,只给进程退出钩子用),保证主进程一死服务端必死、不留孤儿占端口。 */
+  kill(): void;
 }
 
 export interface StartServerOptions {
@@ -86,7 +88,7 @@ export function startServer(options: StartServerOptions): Promise<ServerHandle> 
         if (ready !== null && !settled) {
           settled = true;
           clearTimeout(timeout);
-          resolve({ ...ready, exited, stop });
+          resolve({ ...ready, exited, stop, kill: () => child.kill("SIGKILL") });
         }
       }
     });

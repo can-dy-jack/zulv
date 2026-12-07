@@ -105,6 +105,17 @@ describe("startServer", () => {
     expect(await handle.exited).toMatchObject({ signal: "SIGKILL" });
   });
 
+  it("kill() immediately SIGKILLs the server (used by the main process exit hook)", async () => {
+    const handle = await startServer(
+      node(`console.log("open: http://127.0.0.1:1/#token=t"); setInterval(()=>{},1000)`),
+    );
+    handles.push(handle);
+
+    handle.kill();
+
+    expect(await handle.exited).toMatchObject({ signal: "SIGKILL" });
+  });
+
   it("reports an unexpected exit through `exited`", async () => {
     const handle = await startServer(
       node(

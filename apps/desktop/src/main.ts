@@ -54,6 +54,10 @@ let server: ServerHandle | null = null;
 let window: BrowserWindow | null = null;
 let quitting = false;
 
+// 兜底:主进程被信号直接杀死时 before-quit 不会走,'exit' 里同步 SIGKILL 服务端,
+// 避免留下孤儿进程占端口(正常退出走 before-quit 里的 server.stop())。
+process.on("exit", () => server?.kill());
+
 function fatal(message: string): never {
   dialog.showErrorBox(messages().startFailedTitle, message);
   app.exit(1);

@@ -21,6 +21,23 @@ describe("Markdown", () => {
     expect(html).toContain('rel="noopener noreferrer"');
   });
 
+  it("keeps footnote anchors as in-page links instead of opening a tab", () => {
+    const html = render("see[^1]\n\n[^1]: the note");
+    const ref = /<a [^>]*href="#user-content-fn-1"[^>]*>/.exec(html)?.[0] ?? "";
+    const backref = /<a [^>]*href="#user-content-fnref-1"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(ref).not.toBe("");
+    expect(backref).not.toBe("");
+    for (const tag of [ref, backref]) {
+      expect(tag).not.toContain("target=");
+      expect(tag).not.toContain("rel=");
+    }
+    // 外部链接仍然新开标签
+    const external = /<a [^>]*href="https:\/\/example\.com"[^>]*>/.exec(
+      render("[x](https://example.com)\n\nsee[^1]\n\n[^1]: n"),
+    )?.[0];
+    expect(external).toContain('target="_blank"');
+  });
+
   it("escapes raw HTML instead of rendering it", () => {
     const html = render('<script>alert(1)</script><b onclick="x()">hi</b>');
     expect(html).not.toContain("<script");
