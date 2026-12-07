@@ -171,6 +171,52 @@
   margin-top: 2px;
 }
 
+/* GFM 任务列表(- [ ] / - [x]):去掉圆点和列表缩进,checkbox 绝对定位在首行行高正中,
+   松散列表里 checkbox 在 <p> 里也一样对得齐。只读展示,不是交互控件。 */
+.markdown .contains-task-list {
+  padding-left: 0;
+}
+
+.markdown .task-list-item {
+  position: relative;
+  padding-left: 22px;
+  list-style: none;
+}
+
+.markdown .task-list-item input[type="checkbox"] {
+  appearance: none;
+  position: absolute;
+  top: calc((1lh - 14px) / 2);
+  left: 0;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  opacity: 1;
+  cursor: default;
+}
+
+.markdown .task-list-item input[type="checkbox"]:checked {
+  border-color: var(--text-2);
+  background: var(--text-2);
+}
+
+.markdown .task-list-item input[type="checkbox"]:checked::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 4px;
+  width: 4px;
+  height: 8px;
+  border: solid var(--bg-app);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
 .markdown hr {
   height: 1px;
   margin: 1em 0;
