@@ -19,6 +19,13 @@ export const en = {
     collapse: "Collapse",
     footnotes: "Footnotes",
     footnoteBack: "Back to reference {{ref}}",
+    callout: {
+      note: "Note",
+      tip: "Tip",
+      important: "Important",
+      warning: "Warning",
+      caution: "Caution",
+    },
   },
   status: {
     run: {

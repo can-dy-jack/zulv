@@ -19,6 +19,13 @@ export const zhTW = {
     collapse: "收合",
     footnotes: "註腳",
     footnoteBack: "返回引用 {{ref}}",
+    callout: {
+      note: "備註",
+      tip: "提示",
+      important: "重要",
+      warning: "警告",
+      caution: "注意",
+    },
   },
   status: {
     run: {

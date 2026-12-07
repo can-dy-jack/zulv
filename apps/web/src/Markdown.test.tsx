@@ -56,6 +56,53 @@ describe("Markdown", () => {
     });
   });
 
+  describe("callouts (> [!NOTE])", () => {
+    it("renders each type as a titled callout without the marker line", () => {
+      const labels = {
+        note: "Note",
+        tip: "Tip",
+        important: "Important",
+        warning: "Warning",
+        caution: "Caution",
+      };
+      for (const [type, label] of Object.entries(labels)) {
+        const html = render(`> [!${type.toUpperCase()}]\n> body **bold**`);
+        expect(html).toContain(`data-callout="${type}"`);
+        expect(html).toContain('role="note"');
+        expect(html).toContain(label);
+        expect(html).toContain("<strong>bold</strong>");
+        expect(html).not.toContain("[!");
+        expect(html).not.toContain("<blockquote");
+      }
+    });
+
+    it("is case-insensitive and accepts content in following paragraphs and blocks", () => {
+      const html = render("> [!tip]\n>\n> first\n>\n> - a\n> - b");
+      expect(html).toContain('data-callout="tip"');
+      expect(html).toContain("<p>first</p>");
+      expect(html).toContain("<li>a</li>");
+    });
+
+    it("keeps ordinary quotes and unknown or inline markers as blockquotes", () => {
+      for (const source of [
+        "> plain quote",
+        "> [!UNKNOWN]\n> x",
+        "> [!NOTE] same line",
+        "> text\n> [!NOTE]\n> x",
+      ]) {
+        const html = render(source);
+        expect(html).toContain("<blockquote");
+        expect(html).not.toContain("data-callout");
+      }
+    });
+
+    it("works inside lists and nests inline extras", () => {
+      const html = render("- item\n\n  > [!WARNING]\n  > ==careful==");
+      expect(html).toContain('data-callout="warning"');
+      expect(html).toContain("<mark>careful</mark>");
+    });
+  });
+
   it("opens links in a new tab without leaking the opener", () => {
     const html = render("[x](https://example.com)");
     expect(html).toContain('href="https://example.com"');

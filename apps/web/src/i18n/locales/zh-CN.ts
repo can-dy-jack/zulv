@@ -22,6 +22,13 @@ export const zhCN = {
     collapse: "收起",
     footnotes: "脚注",
     footnoteBack: "返回引用 {{ref}}",
+    callout: {
+      note: "备注",
+      tip: "提示",
+      important: "重要",
+      warning: "警告",
+      caution: "注意",
+    },
   },
   status: {
     run: {

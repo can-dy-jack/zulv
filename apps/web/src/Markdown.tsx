@@ -1,4 +1,12 @@
-import { memo, useEffect, useId, useMemo, useState } from "react";
+import {
+  Info,
+  Lightbulb,
+  MessageSquareWarning,
+  OctagonAlert,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
+import { memo, useEffect, useId, useMemo, useState, type ComponentProps } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
@@ -7,9 +15,10 @@ import { FootnoteRef } from "./FootnotePreview.tsx";
 import { useTranslation } from "./i18n/index.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
+import { isCalloutType, remarkCallouts, type CalloutType } from "./remarkCallouts.ts";
 import { remarkInlineExtras } from "./remarkInlineExtras.ts";
 
-const remarkPlugins = [remarkGfm, remarkInlineExtras];
+const remarkPlugins = [remarkGfm, remarkInlineExtras, remarkCallouts];
 // 只高亮标了语言的围栏代码块;不自动猜测语言,未知语言原样显示。
 const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [
   [rehypeHighlight, { detect: false, ignoreMissing: true }],
@@ -19,6 +28,7 @@ const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [
 // 不加 target,走浏览器默认的页内滚动。
 const components: Components = {
   pre: CodeBlock,
+  blockquote: Blockquote,
   a: ({ node: _node, href, ...props }) =>
     typeof href === "string" && href.startsWith("#") ? (
       "data-footnote-ref" in props ? (
@@ -31,6 +41,35 @@ const components: Components = {
     ),
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
 };
+
+const CALLOUT_ICONS: Record<CalloutType, LucideIcon> = {
+  note: Info,
+  tip: Lightbulb,
+  important: MessageSquareWarning,
+  warning: TriangleAlert,
+  caution: OctagonAlert,
+};
+
+/** 普通引用块;带 data-callout(见 remarkCallouts)的渲染成提示块:图标 + 随语言变的标题 + 正文。 */
+function Blockquote({
+  node: _node,
+  children,
+  ...props
+}: ComponentProps<"blockquote"> & { node?: unknown }) {
+  const { t } = useTranslation();
+  const type = (props as { "data-callout"?: unknown })["data-callout"];
+  if (!isCalloutType(type)) return <blockquote {...props}>{children}</blockquote>;
+  const Icon = CALLOUT_ICONS[type];
+  return (
+    <div className="callout" data-callout={type} role="note">
+      <div className="callout-title">
+        <Icon size={14} strokeWidth={1.75} aria-hidden />
+        {t(`markdown.callout.${type}`)}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 /**
  * 对话里的图片:CSP 的 img-src 只放行 'self' / data: / https / 本地 http,react-markdown 的
