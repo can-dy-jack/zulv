@@ -1,0 +1,69 @@
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: var(--space-2) var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 别名可能两三行,图标跟着第一行排,不要垂直居中 */
+.item {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 5px var(--space-2);
+  border-radius: var(--radius-sm);
+}
+
+.item:hover {
+  background: var(--bg-hover);
+}
+
+.preview {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.key {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+/* 别名:每个独立成块,放不下就整块换行(不截断,也不会断在 `c++` 中间) */
+.aliases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.alias {
+  white-space: nowrap;
+}
+
+/* 官方标本身没有颜色、跟主题文字色画的那几个 */
+.tag {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+}

@@ -50,6 +50,16 @@ describe("Markdown", () => {
     expect(html.match(/<button/g)).toHaveLength(2);
   });
 
+  it("puts the language icon in front of the language name", () => {
+    expect(render("```ts\nconst x = 1;\n```")).toContain('data-language="typescript"');
+    expect(render("```py\nprint(1)\n```")).toContain('data-language="python"');
+  });
+
+  it("shows no icon for a language it does not know", () => {
+    expect(render("```nonsense-lang\nfoo bar\n```")).not.toContain("data-language=");
+    expect(render("```\nconst x = 1;\n```")).not.toContain("data-language=");
+  });
+
   it("leaves unknown or unlabeled code blocks unhighlighted without failing", () => {
     expect(render("```nonsense-lang\nfoo bar\n```")).toContain("foo bar");
     expect(render("```\nconst x = 1;\n```")).not.toContain("hljs-keyword");

@@ -9,7 +9,7 @@ import {
   parseFontFamilies,
   type FontEnv,
 } from "./fonts.ts";
-import { BUILTIN_THEMES, zulvDark, zulvLight, zulvNavy } from "./themes.ts";
+import { BUILTIN_THEMES, zulvDark, zulvLight } from "./themes.ts";
 import { TOKEN_NAMES } from "./tokens.ts";
 
 function fakeEnv(initial: Record<string, string> = {}, dark = true) {
@@ -74,17 +74,18 @@ describe("themes", () => {
   });
 
   it("derive: overrides tokens and individual ansi slots, keeps the rest", () => {
-    expect(zulvNavy.tokens["bg-app"]).not.toBe(zulvDark.tokens["bg-app"]);
-    expect(zulvNavy.tokens["syntax-keyword"]).toBe(zulvDark.tokens["syntax-keyword"]);
-    expect(zulvNavy.terminal.ansi[0]).toBe("#1b2335");
-    expect(zulvNavy.terminal.ansi[1]).toBe(zulvDark.terminal.ansi[1]);
-    expect(zulvNavy.terminal.ansi).toHaveLength(16);
-  });
-
-  it("keeps the previous navy palette as a selectable theme", () => {
-    expect(BUILTIN_THEMES).toContain(zulvNavy);
-    expect(zulvNavy.tokens["bg-app"]).toBe("#080c16");
-    expect(zulvNavy.tokens.accent).toBe(zulvDark.tokens.accent);
+    const derived = deriveTheme(zulvDark, {
+      id: "derived",
+      name: "Derived",
+      colorScheme: "dark",
+      tokens: { "bg-app": "#080c16" },
+      terminal: { ansi: { 0: "#1b2335" } },
+    });
+    expect(derived.tokens["bg-app"]).toBe("#080c16");
+    expect(derived.tokens["syntax-keyword"]).toBe(zulvDark.tokens["syntax-keyword"]);
+    expect(derived.terminal.ansi[0]).toBe("#1b2335");
+    expect(derived.terminal.ansi[1]).toBe(zulvDark.terminal.ansi[1]);
+    expect(derived.terminal.ansi).toHaveLength(16);
   });
 
   it("themeToCss scopes variables to the theme id and sets color-scheme", () => {
@@ -133,7 +134,8 @@ describe("theme controller", () => {
     const fake = fakeEnv();
     createThemeController(fake.env);
     expect(fake.root.dataset.theme).toBe("zulv-dark");
-    expect(fake.style.textContent).toContain('html[data-theme="zulv-navy"]');
+    expect(fake.style.textContent).toContain('html[data-theme="zulv-dark"]');
+    expect(fake.style.textContent).toContain('html[data-theme="zulv-light"]');
     expect(JSON.parse(fake.data.get(BOOT_KEY)!)).toEqual({
       scheme: "dark",
       bg: zulvDark.tokens["bg-app"],
@@ -153,16 +155,22 @@ describe("theme controller", () => {
   it("persists the preference and restores it", () => {
     const fake = fakeEnv();
     const controller = createThemeController(fake.env);
+    controller.importTheme({
+      id: "ocean",
+      name: "Ocean",
+      colorScheme: "dark",
+      tokens: { accent: "#0af" },
+    });
     controller.setMode("dark");
-    controller.setTheme("dark", "zulv-navy");
+    controller.setTheme("dark", "ocean");
     const restored = createThemeController(fakeEnv(Object.fromEntries(fake.data)).env);
     expect(restored.store.getState().preference).toEqual({
       mode: "dark",
       light: "zulv-light",
-      dark: "zulv-navy",
+      dark: "ocean",
       accent: null,
     });
-    expect(restored.store.getState().resolved.id).toBe("zulv-navy");
+    expect(restored.store.getState().resolved.id).toBe("ocean");
   });
 
   it("ignores stored preferences that point at unknown or wrong-scheme themes", () => {
@@ -174,6 +182,14 @@ describe("theme controller", () => {
       dark: "zulv-dark",
       accent: null,
     });
+  });
+
+  // 主题被删掉(zulv-navy 那次)时,存着旧 id 的用户要静默退回默认深色,不要报错
+  it("falls back to the default theme when the stored one no longer exists", () => {
+    const stored = JSON.stringify({ mode: "dark", light: "zulv-light", dark: "zulv-navy" });
+    const controller = createThemeController(fakeEnv({ [PREFERENCE_KEY]: stored }).env);
+    expect(controller.store.getState().preference.dark).toBe("zulv-dark");
+    expect(controller.store.getState().resolved.id).toBe("zulv-dark");
   });
 
   it("imports, persists and removes custom themes", () => {
@@ -198,7 +214,7 @@ describe("theme controller", () => {
     controller.removeTheme("ocean");
     expect(controller.store.getState().resolved.id).toBe("zulv-dark");
     expect(() =>
-      controller.importTheme({ id: "zulv-navy", name: "x", colorScheme: "dark" }),
+      controller.importTheme({ id: "zulv-dark", name: "x", colorScheme: "dark" }),
     ).toThrow();
   });
 });

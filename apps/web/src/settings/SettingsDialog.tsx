@@ -1,5 +1,6 @@
 import {
   Bot,
+  Code2,
   Folder,
   FolderGit2,
   Keyboard,
@@ -11,11 +12,12 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useScopes } from "../hooks.ts";
+import { useScopes, useServerInfo } from "../hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { Button } from "../ui/Button.tsx";
 import { AgentsPage } from "./AgentsPage.tsx";
+import { CodeIconsPage } from "./CodeIconsPage.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
@@ -36,7 +38,9 @@ interface PageDef {
 }
 
 interface GroupDef {
-  readonly id: "general" | "agent" | "code" | "connection";
+  readonly id: "general" | "agent" | "code" | "connection" | "diagnostics";
+  /** 只在服务端开放诊断时出现(dev,或 ZULV_DIAGNOSTICS=1)。 */
+  readonly devOnly?: true;
   /** 标题只给读屏用,屏幕上靠留白与上一组分开。 */
   readonly headingHidden?: true;
   readonly pages: ReadonlyArray<PageDef>;
@@ -109,6 +113,17 @@ const GROUPS: ReadonlyArray<GroupDef> = [
       },
     ],
   },
+  {
+    id: "diagnostics",
+    devOnly: true,
+    pages: [
+      {
+        id: "codeIcons",
+        icon: <Code2 size={16} strokeWidth={1.75} aria-hidden />,
+        render: () => <CodeIconsPage />,
+      },
+    ],
+  },
 ];
 
 interface SettingsDialogProps {
@@ -122,16 +137,20 @@ interface SettingsDialogProps {
 export function SettingsDialog({ open, onOpenChange, page: requestedPage }: SettingsDialogProps) {
   const { t } = useTranslation();
   const scopes = useScopes();
+  // 诊断相关的页面只在开发时出现:服务端 --dev,或 ZULV_DIAGNOSTICS=1
+  const diagnostics = useServerInfo()?.diagnostics === true;
   const [pageId, setPageId] = useState<PageId>("appearance");
   const [query, setQuery] = useState("");
   useEffect(() => {
     if (open && requestedPage != null) setPageId(requestedPage);
     if (!open) setQuery("");
   }, [open, requestedPage]);
-  const allowed = GROUPS.map((group) => ({
-    ...group,
-    pages: group.pages.filter((item) => item.adminOnly !== true || scopes.has("admin")),
-  })).filter((group) => group.pages.length > 0);
+  const allowed = GROUPS.filter((group) => group.devOnly !== true || diagnostics)
+    .map((group) => ({
+      ...group,
+      pages: group.pages.filter((item) => item.adminOnly !== true || scopes.has("admin")),
+    }))
+    .filter((group) => group.pages.length > 0);
   const page = allowed.flatMap((group) => group.pages).find((item) => item.id === pageId);
   const needle = query.trim().toLowerCase();
   const groups =

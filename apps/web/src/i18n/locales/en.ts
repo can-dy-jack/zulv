@@ -307,6 +307,7 @@ export const en = {
       agent: "Agent",
       code: "Code",
       connection: "Connection",
+      diagnostics: "Diagnostics",
     },
     pages: {
       appearance: "Appearance",
@@ -317,7 +318,16 @@ export const en = {
       projects: "Projects",
       threads: "Conversations",
       worktrees: "Worktrees",
+      codeIcons: "Code icons",
     },
+  },
+  codeIcons: {
+    title: "Code icons",
+    description:
+      "The icon in front of the language name on a code block header. They are Devicon’s official colour SVGs. Ones tagged “mono” have no colour of their own, so they follow the theme text colour; a language without an icon only shows its name.",
+    count_one: "{{count}} language",
+    count_other: "{{count}} languages",
+    mono: "mono",
   },
   appearance: {
     themeSection: "Theme",

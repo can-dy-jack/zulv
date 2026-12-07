@@ -307,6 +307,7 @@ export const zhCN = {
       agent: "智能体",
       code: "代码",
       connection: "连接",
+      diagnostics: "诊断",
     },
     pages: {
       appearance: "外观",
@@ -317,7 +318,16 @@ export const zhCN = {
       projects: "项目",
       threads: "对话",
       worktrees: "Worktree",
+      codeIcons: "代码图标",
     },
+  },
+  codeIcons: {
+    title: "代码图标",
+    description:
+      "代码块顶栏里语言名前面那个图标,用的是 Devicon 的官方彩色 SVG。标了「单色」的是官方标本身没有颜色、跟主题文字色画;认不出的语言不画图标,只显示语言名。",
+    count_one: "{{count}} 种语言",
+    count_other: "{{count}} 种语言",
+    mono: "单色",
   },
   appearance: {
     themeSection: "主题",

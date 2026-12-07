@@ -1,4 +1,3 @@
-import { deriveTheme } from "./derive.ts";
 import type { ThemeDefinition } from "./tokens.ts";
 
 /**
@@ -167,44 +166,7 @@ export const zulvLight: ThemeDefinition = {
   },
 };
 
-/** 原来的默认配色:深海军蓝底、拉丝钢的冷灰。 */
-export const zulvNavy: ThemeDefinition = deriveTheme(zulvDark, {
-  id: "zulv-navy",
-  name: "Zulv Navy",
-  colorScheme: "dark",
-  tokens: {
-    "bg-app": "#080c16",
-    "bg-sidebar": "rgba(120, 150, 220, 0.04)",
-    "bg-panel": "#0f1524",
-    "bg-raised": "#151c2e",
-    "bg-overlay": "#1a2236",
-    "bg-inset": "#0a0f1b",
-    "bg-hover": "rgba(148, 170, 210, 0.08)",
-    "bg-active": "rgba(148, 170, 210, 0.15)",
-    "bg-message": "rgba(148, 170, 210, 0.1)",
-    "bg-glass": "rgba(26, 34, 54, 0.78)",
-    "text-1": "#e6ebf5",
-    "text-2": "#9aa6bd",
-    "text-3": "#7e8aa3",
-    "text-disabled": "#465068",
-    "border-subtle": "rgba(148, 170, 210, 0.09)",
-    border: "rgba(148, 170, 210, 0.14)",
-    "border-strong": "rgba(148, 170, 210, 0.24)",
-    scrim: "rgba(3, 6, 12, 0.6)",
-    "shadow-popover":
-      "0 18px 44px -14px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(148, 170, 210, 0.14), inset 0 1px 0 rgba(200, 215, 245, 0.06)",
-    "syntax-comment": "#5c6a86",
-    "syntax-variable": "#e6ebf5",
-    "syntax-meta": "#9aa6bd",
-  },
-  terminal: {
-    background: "#0a0f1b",
-    foreground: "#d7deee",
-    ansi: { 0: "#1b2335", 7: "#c9d2e6", 8: "#4a5775", 15: "#f1f5fc" },
-  },
-});
-
-export const BUILTIN_THEMES: readonly ThemeDefinition[] = [zulvDark, zulvLight, zulvNavy];
+export const BUILTIN_THEMES: readonly ThemeDefinition[] = [zulvDark, zulvLight];
 
 export const DEFAULT_LIGHT_THEME = zulvLight.id;
 export const DEFAULT_DARK_THEME = zulvDark.id;

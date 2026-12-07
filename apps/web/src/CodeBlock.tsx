@@ -2,6 +2,7 @@ import { WrapText } from "lucide-react";
 import { useContext, useState, type ReactNode } from "react";
 import styles from "./CodeBlock.module.css";
 import { useTranslation } from "./i18n/index.ts";
+import { LanguageIcon } from "./LanguageIcon.tsx";
 import { isClosedCodeFence } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
 import { Button } from "./ui/Button.tsx";
@@ -65,7 +66,10 @@ export function CodeBlock({
           <i />
           <i />
         </span>
-        <span className={styles.lang}>{language ?? t("markdown.plainText")}</span>
+        <span className={styles.lang}>
+          <LanguageIcon language={language} />
+          <span className={styles.langName}>{language ?? t("markdown.plainText")}</span>
+        </span>
         <span className={styles.actions}>
           <Button
             variant="ghost"

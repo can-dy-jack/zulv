@@ -1,0 +1,21 @@
+/* 语言图标:官方彩色 SVG 原样画出来(品牌自己的颜色,不跟主题走,和 ProviderIcon 的 .brandColor 一样)。
+   只有本来就没有颜色的黑标(data-mono,rust / markdown)才当遮罩、用当前文字色,否则它在深色主题里看不见。 */
+.icon {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+  background: var(--icon-url) center / contain no-repeat;
+}
+
+.icon[data-mono] {
+  background: currentColor;
+  -webkit-mask: var(--icon-url) center / contain no-repeat;
+  mask: var(--icon-url) center / contain no-repeat;
+}
+
+/* 设置里的预览放大一档,方便看清是哪个 logo */
+.icon[data-size="lg"] {
+  width: 20px;
+  height: 20px;
+}

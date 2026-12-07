@@ -304,6 +304,7 @@ export const zhTW = {
       agent: "智慧代理",
       code: "程式碼",
       connection: "連線",
+      diagnostics: "診斷",
     },
     pages: {
       appearance: "外觀",
@@ -314,7 +315,16 @@ export const zhTW = {
       projects: "專案",
       threads: "對話",
       worktrees: "Worktree",
+      codeIcons: "程式圖示",
     },
+  },
+  codeIcons: {
+    title: "程式圖示",
+    description:
+      "程式碼區塊頂列語言名稱前面的圖示,用的是 Devicon 的官方彩色 SVG。標了「單色」的是官方標誌本身沒有顏色、改用主題文字色繪製;認不出的語言不畫圖示,只顯示語言名稱。",
+    count_one: "{{count}} 種語言",
+    count_other: "{{count}} 種語言",
+    mono: "單色",
   },
   appearance: {
     themeSection: "主題",

@@ -74,13 +74,21 @@
   }
 }
 
+/* 语言名:图标 + 名字,名字长到放不下时只截名字 */
 .lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   min-width: 0;
   margin-left: var(--space-1);
-  overflow: hidden;
   color: var(--text-3);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
+}
+
+.langName {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

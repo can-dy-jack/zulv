@@ -6,7 +6,8 @@ export type SettingsPageId =
   | "agents"
   | "projects"
   | "threads"
-  | "worktrees";
+  | "worktrees"
+  | "codeIcons";
 
 export const OPEN_SETTINGS_EVENT = "zulv:open-settings";
 
