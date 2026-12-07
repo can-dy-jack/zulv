@@ -1,6 +1,6 @@
 import { useTranslation } from "../i18n/index.ts";
-import { LanguageIcon } from "../LanguageIcon.tsx";
-import { LANGUAGE_ICONS } from "../languageIcons.ts";
+import { LanguageIcon } from "../icons/LanguageIcon.tsx";
+import { LANGUAGE_ICONS } from "../icons/languageIcons.ts";
 import styles from "./CodeIconsPage.module.css";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 

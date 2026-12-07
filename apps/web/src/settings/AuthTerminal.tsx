@@ -2,7 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
-import { monoFamily, toXtermTheme } from "../terminalTheme.ts";
+import { monoFamily, toXtermTheme } from "../panels/terminalTheme.ts";
 import { useFonts, useTheme } from "../theme/index.ts";
 import styles from "./AuthTerminal.module.css";
 

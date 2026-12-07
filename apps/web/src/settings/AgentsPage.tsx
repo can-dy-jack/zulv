@@ -20,13 +20,13 @@ import {
   setModelFavorite,
   updateAgentModels,
   useAgents,
-} from "../agents.ts";
-import { agentProblem } from "../agentChoice.ts";
-import { useServerInfo } from "../hooks.ts";
+} from "../agents/agents.ts";
+import { agentProblem } from "../agents/agentChoice.ts";
+import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { formatDateTime } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
-import { ProviderIcon } from "../ProviderIcon.tsx";
+import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import styles from "./AgentsPage.module.css";

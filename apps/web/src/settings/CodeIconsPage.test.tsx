@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
-import { LANGUAGE_ICONS } from "../languageIcons.ts";
+import { LANGUAGE_ICONS } from "../icons/languageIcons.ts";
 import { CodeIconsPage } from "./CodeIconsPage.tsx";
 
 describe("CodeIconsPage", () => {

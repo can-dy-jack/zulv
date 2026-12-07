@@ -1,10 +1,10 @@
 import type { AcpRegistryAgent, AgentList } from "@zulv/contracts";
 import { ExternalLink, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { prepareAcpRegistryAgent, searchAcpRegistry } from "../agents.ts";
+import { prepareAcpRegistryAgent, searchAcpRegistry } from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
-import { ProviderIcon } from "../ProviderIcon.tsx";
+import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import styles from "./RegistrySearch.module.css";
 

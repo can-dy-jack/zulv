@@ -7,9 +7,9 @@ import {
 } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { App } from "./App.tsx";
-import { HomeEmpty } from "./HomeEmpty.tsx";
-import { NewThreadView } from "./NewThreadView.tsx";
-import { ThreadView } from "./ThreadView.tsx";
+import { HomeEmpty } from "./new-thread/HomeEmpty.tsx";
+import { NewThreadView } from "./new-thread/NewThreadView.tsx";
+import { ThreadView } from "./thread/ThreadView.tsx";
 
 function ThreadRoute() {
   const { threadId } = threadRoute.useParams();

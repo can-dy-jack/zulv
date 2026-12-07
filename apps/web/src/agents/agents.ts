@@ -1,0 +1,206 @@
+import { createStore } from "@zulv/client-runtime/store";
+import type {
+  AcpRegistryAgent,
+  AgentAuthResponse,
+  AgentAuthState,
+  AcpRegistryPrepareResult,
+  AcpRegistrySearchResult,
+  AgentEnv,
+  AgentInfo,
+  AgentKind,
+  AgentList,
+  AgentModel,
+  AgentModelState,
+  AgentSource,
+  ProbeResult,
+} from "@zulv/contracts";
+import { useSyncExternalStore } from "react";
+import { connection } from "../state/runtime.ts";
+
+const store = createStore<AgentList | null>(null);
+
+/** 重新向服务端要一份 agent 列表(状态是服务端缓存的上次检查结果,命令在不在 PATH 里是每次现算的)。 */
+export function refreshAgents(): Promise<void> {
+  return connection.request("listAgents").then(
+    (list) => store.setState(list),
+    () => {},
+  );
+}
+
+let wasOpen = false;
+const onStatus = () => {
+  const open = connection.getStatus() === "open";
+  if (open && !wasOpen) void refreshAgents();
+  wasOpen = open;
+};
+connection.subscribeStatus(onStatus);
+onStatus();
+
+// 服务端会在后台定时检查 Provider 状态,没有推送,所以页面开着时隔一会儿、切回来时各拉一次(拉的是缓存,不会 spawn)
+const POLL_MS = 30_000;
+if (typeof document !== "undefined") {
+  const visible = () => document.visibilityState === "visible" && connection.getStatus() === "open";
+  setInterval(() => {
+    if (visible()) void refreshAgents();
+  }, POLL_MS);
+  document.addEventListener("visibilitychange", () => {
+    if (visible()) void refreshAgents();
+  });
+}
+
+// 有 Provider 在安装时(几十秒)拉得勤一点,别的设备上点的安装也能看到进度
+setInterval(() => {
+  const installing = store.getState()?.agents.some((agent) => agent.setup?.installing) ?? false;
+  if (installing && typeof document !== "undefined" && document.visibilityState === "visible")
+    void refreshAgents();
+}, 3000);
+
+/** 让服务端重新检查 Provider 的状态(版本、能否启动、登录状态);不传 id 就检查全部。会 spawn 进程,只有 admin 能调。 */
+export async function checkAgents(agentId?: string): Promise<void> {
+  store.setState(await connection.request("checkAgents", agentId === undefined ? {} : { agentId }));
+}
+
+/** 服务端的 agent 列表;还没拿到时为 null。 */
+export const useAgents = (): AgentList | null =>
+  useSyncExternalStore(store.subscribe, store.getState);
+
+/** 线程用的 agent:旧线程没有记录,当作服务端默认。找不到(已被删除)返回 undefined。 */
+export const agentOfThread = (
+  list: AgentList,
+  agentId: string | undefined,
+): AgentInfo | undefined =>
+  list.agents.find((agent) => agent.id === (agentId ?? list.defaultAgentId));
+
+export async function saveAgent(params: {
+  agentId?: string;
+  name: string;
+  kind: AgentKind;
+  command: string;
+}): Promise<AgentInfo> {
+  const saved = await connection.request("saveAgent", params);
+  await refreshAgents();
+  return saved;
+}
+
+/** 在 ACP 官方 Registry 里搜索(服务端联网;只列能装的)。 */
+export const searchAcpRegistry = (
+  query: string,
+  limit?: number,
+): Promise<AcpRegistrySearchResult> =>
+  connection.request("searchAcpRegistry", limit === undefined ? { query } : { query, limit });
+
+/** 把 Registry 里的 agent 装到 zulv 自己的目录(服务端跑 npm,要几十秒;装完才返回)。 */
+export const prepareAcpRegistryAgent = (registryId: string): Promise<AcpRegistryPrepareResult> =>
+  connection.request("prepareAcpRegistryAgent", { registryId });
+
+export type { AcpRegistryAgent };
+
+/** 添加一个 Provider 实例(内置预设的默认槽或额外实例、本地命令);成功后刷新列表。 */
+export async function addAgent(params: {
+  source: AgentSource;
+  base?: string;
+  agentId?: string;
+  name?: string;
+  kind?: AgentKind;
+  command?: string;
+  env?: AgentEnv;
+}): Promise<AgentInfo> {
+  const added = await connection.request("addAgent", params);
+  await refreshAgents();
+  return added;
+}
+
+export const getAgentEnv = (agentId: string): Promise<AgentEnv> =>
+  connection.request("getAgentEnv", { agentId });
+
+export async function setAgentEnv(agentId: string, env: AgentEnv): Promise<AgentInfo> {
+  const info = await connection.request("setAgentEnv", { agentId, env });
+  await refreshAgents();
+  return info;
+}
+
+/** 删除额外实例;内置默认槽是重置。 */
+export async function removeAgent(agentId: string): Promise<void> {
+  await connection.request("removeAgent", { agentId });
+  await refreshAgents();
+}
+
+export const probeAgent = (agentId: string): Promise<ProbeResult> =>
+  connection.request("probeAgent", { agentId });
+
+export const getAgentModels = (agentId: string): Promise<AgentModelState> =>
+  connection.request("getAgentModels", { agentId });
+
+/** 手动读取 agent 报告的完整模型清单(服务端会 spawn 它);读不出来会抛错。 */
+export const fetchAgentModels = (agentId: string): Promise<AgentModelState> =>
+  connection.request("fetchAgentModels", { agentId });
+
+/** 改隐藏的模型 id、手动添加的模型和/或手动排的顺序(各自整份替换),并刷新 agent 列表让选择器马上更新。 */
+export async function updateAgentModels(
+  agentId: string,
+  patch: {
+    hidden?: ReadonlyArray<string>;
+    custom?: ReadonlyArray<AgentModel>;
+    order?: ReadonlyArray<string>;
+  },
+): Promise<AgentModelState> {
+  const state = await connection.request("updateAgentModels", { agentId, ...patch });
+  await refreshAgents();
+  return state;
+}
+
+/** 收藏/取消收藏一个模型(收藏的排在前面,选择器里有"收藏"页)。 */
+export async function setModelFavorite(
+  agentId: string,
+  modelId: string,
+  favorite: boolean,
+): Promise<AgentModelState> {
+  const state = await connection.request("setModelFavorite", { agentId, modelId, favorite });
+  await refreshAgents();
+  return state;
+}
+
+export async function setAgentEnabled(agentId: string, enabled: boolean): Promise<void> {
+  await connection.request("setAgentEnabled", { agentId, enabled });
+  await refreshAgents();
+}
+
+/** 把 Provider 装到 zulv 自己的目录里(服务端跑 npm,要几十秒;装完才返回)。失败也刷新一次列表,好看到失败原因。 */
+export async function installAgent(agentId: string): Promise<void> {
+  try {
+    store.setState(await connection.request("installAgent", { agentId }));
+  } catch (error) {
+    await refreshAgents();
+    throw error;
+  }
+}
+
+export async function cancelAgentInstall(agentId: string): Promise<void> {
+  store.setState(await connection.request("cancelAgentInstall", { agentId }));
+}
+
+/** 删掉 zulv 装的那份(不碰用户自己装的)。 */
+export async function removeAgentInstall(agentId: string): Promise<void> {
+  store.setState(await connection.request("removeAgentInstall", { agentId }));
+}
+
+/** 某个 Provider 的登录状态和方式(服务端按需 spawn 它读 authMethods);登录进行中靠轮询它拿进度。 */
+export const getAgentAuth = (agentId: string): Promise<AgentAuthState> =>
+  connection.request("getAgentAuth", { agentId });
+
+export const startAgentAuth = (agentId: string, methodId: string): Promise<AgentAuthState> =>
+  connection.request("startAgentAuth", { agentId, methodId });
+
+export const respondAgentAuth = (
+  agentId: string,
+  flowId: string,
+  interactionId: string,
+  response: AgentAuthResponse,
+): Promise<AgentAuthState> =>
+  connection.request("respondAgentAuth", { agentId, flowId, interactionId, response });
+
+export const cancelAgentAuth = (agentId: string): Promise<AgentAuthState> =>
+  connection.request("cancelAgentAuth", { agentId });
+
+export const logoutAgent = (agentId: string): Promise<AgentAuthState> =>
+  connection.request("logoutAgent", { agentId });

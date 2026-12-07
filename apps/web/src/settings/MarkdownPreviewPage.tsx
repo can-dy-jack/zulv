@@ -1,5 +1,5 @@
 import { useTranslation } from "../i18n/index.ts";
-import { RichText } from "../RichText.tsx";
+import { RichText } from "../markdown/RichText.tsx";
 import { MARKDOWN_PREVIEW_FULL, MARKDOWN_PREVIEW_STREAMING } from "./markdownPreviewSample.ts";
 import styles from "./MarkdownPreviewPage.module.css";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";

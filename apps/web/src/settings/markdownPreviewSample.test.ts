@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { splitMarkdownBlocks } from "../markdownBlocks.ts";
+import { splitMarkdownBlocks } from "../markdown/markdownBlocks.ts";
 import { MARKDOWN_PREVIEW_FULL, MARKDOWN_PREVIEW_STREAMING } from "./markdownPreviewSample.ts";
 
 // 预览页的示例文档必须覆盖所有已支持的语法;新增渲染支持时同步补这里。

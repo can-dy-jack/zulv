@@ -1,10 +1,10 @@
 import type { AcpRegistryAgent, AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
 import { ChevronDown, Terminal } from "lucide-react";
 import { useState } from "react";
-import { addAgent } from "../agents.ts";
+import { addAgent } from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
-import { ProviderIcon } from "../ProviderIcon.tsx";
+import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";

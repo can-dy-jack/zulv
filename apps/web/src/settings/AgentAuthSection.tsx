@@ -12,7 +12,7 @@ import {
   refreshAgents,
   respondAgentAuth,
   startAgentAuth,
-} from "../agents.ts";
+} from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { Button } from "../ui/Button.tsx";

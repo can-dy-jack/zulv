@@ -3,18 +3,18 @@ import { Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-route
 import { useEffect, useRef, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./commands/shortcuts.ts";
-import { DevPanel } from "./DevPanel.tsx";
-import { useHistoryNav } from "./historyNav.ts";
-import { useAuthError, useConnectionStatus, useScopes, useStore } from "./hooks.ts";
-import { NewThreadDialog } from "./NewThreadDialog.tsx";
-import { shell } from "./runtime.ts";
+import { DevPanel } from "./panels/DevPanel.tsx";
+import { useHistoryNav } from "./layout/historyNav.ts";
+import { useAuthError, useConnectionStatus, useScopes, useStore } from "./state/hooks.ts";
+import { NewThreadDialog } from "./new-thread/NewThreadDialog.tsx";
+import { shell } from "./state/runtime.ts";
 import { OPEN_SETTINGS_EVENT, type SettingsPageId } from "./settings/openSettings.ts";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
-import { Sidebar } from "./Sidebar.tsx";
-import { projectLabel, resolveScope, useProjectScope } from "./sidebarThreads.ts";
+import { Sidebar } from "./sidebar/Sidebar.tsx";
+import { projectLabel, resolveScope, useProjectScope } from "./sidebar/sidebarThreads.ts";
 import { localeController, useTranslation } from "./i18n/index.ts";
 import { themeController } from "./theme/index.ts";
-import { Titlebar } from "./Titlebar.tsx";
+import { Titlebar } from "./layout/Titlebar.tsx";
 import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
 import {
   SplitGroup,

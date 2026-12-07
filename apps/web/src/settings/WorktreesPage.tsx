@@ -1,9 +1,9 @@
 import { isScratchProject, type ManagedWorktree, type Project } from "@zulv/contracts";
 import { useCallback, useEffect, useState } from "react";
-import { useServerInfo, useStore } from "../hooks.ts";
+import { useServerInfo, useStore } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
-import { connection, shell } from "../runtime.ts";
+import { connection, shell } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Select } from "../ui/Select.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";

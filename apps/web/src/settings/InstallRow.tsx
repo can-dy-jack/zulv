@@ -1,6 +1,6 @@
 import type { AgentInfo } from "@zulv/contracts";
 import { useState } from "react";
-import { cancelAgentInstall, installAgent, removeAgentInstall } from "../agents.ts";
+import { cancelAgentInstall, installAgent, removeAgentInstall } from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { Button } from "../ui/Button.tsx";

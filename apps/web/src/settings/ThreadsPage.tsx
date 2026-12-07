@@ -1,11 +1,17 @@
 import type { ResponseStreaming, ServerSettings } from "@zulv/contracts";
 import { useEffect, useState } from "react";
 import { isMacPlatform } from "../commands/shortcuts.ts";
-import { useServerInfo } from "../hooks.ts";
+import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
-import { connection } from "../runtime.ts";
-import { DEFAULT_SEND_KEY, SEND_KEYS, setSendKey, useSendKey, type SendKey } from "../sendKey.ts";
+import { connection } from "../state/runtime.ts";
+import {
+  DEFAULT_SEND_KEY,
+  SEND_KEYS,
+  setSendKey,
+  useSendKey,
+  type SendKey,
+} from "../composer/sendKey.ts";
 import { Button } from "../ui/Button.tsx";
 import { Select } from "../ui/Select.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";

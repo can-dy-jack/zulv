@@ -1,10 +1,10 @@
 import { isScratchProject, type Project } from "@zulv/contracts";
 import { useState } from "react";
-import { useServerInfo, useStore } from "../hooks.ts";
+import { useServerInfo, useStore } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
-import { ProjectIcon } from "../ProjectIcon.tsx";
-import { shell } from "../runtime.ts";
+import { ProjectIcon } from "../icons/ProjectIcon.tsx";
+import { shell } from "../state/runtime.ts";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
 /** 图标路径输入框:失焦或回车时保存(空串 = 清除,回到自动查找)。 */

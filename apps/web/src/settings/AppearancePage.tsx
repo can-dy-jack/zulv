@@ -1,5 +1,5 @@
 import { useTranslation } from "../i18n/index.ts";
-import { markdownPrefsController, useMarkdownPrefs } from "../markdownPrefs.ts";
+import { markdownPrefsController, useMarkdownPrefs } from "../markdown/markdownPrefs.ts";
 import { Select } from "../ui/Select.tsx";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";

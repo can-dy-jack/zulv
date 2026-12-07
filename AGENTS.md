@@ -32,6 +32,7 @@ release. Add a tool name to select part of the graph. For example, run
 
 # Web UI 主题约定(apps/web)
 
+- 目录(`apps/web/src`):按功能分组,新文件放进最贴近的组,别堆在 `src` 根(根上只留入口 `main.tsx`、`App.tsx`、`router.tsx`、`styles.css`)。`markdown/`(渲染入口、分块、偏好)下 `plugins/` 放 remark/rehype 解析期插件(`remark*`、`mathPlugins`、`mathDelimiters`),`extensions/` 放渲染期的功能扩展(代码块、Mermaid、脚注预览、外链、公式复制);`icons/` 语言/项目/Provider 图标;`thread/` 对话页(时间线、线程顶栏、审批卡);`composer/` 输入框;`agents/` agent 选择与模型选择器;`panels/` 右侧面板(diff、终端、DevPanel);`new-thread/` 新建线程和首页空态;`sidebar/` 侧栏和项目筛选;`layout/` 标题栏和前进后退;`state/` 服务端连接与 hooks(`runtime.ts`、`hooks.ts`);另有 `commands/`、`i18n/`、`settings/`、`theme/`、`ui/`(交互原语和通用 hook)、`assets/`。测试和被测文件、CSS Module 和组件放同一目录。
 - 颜色、圆角只能用语义 token(`var(--bg-panel)`、`var(--accent)`、`var(--radius-md)`),不要写 hex。token 清单在 `src/theme/tokens.ts`,新增 token 要同时补全 `src/theme/themes.ts` 里所有内置主题。
 - 与主题无关的值(字体、字号、间距、动效)在 `src/theme/base.css`。新组件用 CSS Modules(`*.module.css`);交互原语(Dialog、Menu、Tooltip 等)用 `radix-ui`,封装在 `src/ui/` 里,业务代码不直接 import Radix。
 - JS 侧需要具体颜色的(xterm)用 `useTheme().resolved.terminal`,不要读 CSS 变量。
@@ -67,7 +68,7 @@ release. Add a tool name to select part of the graph. For example, run
 - macOS 的应用名(菜单栏第一个菜单、Dock、⌘Tab、关于)取自 .app 的 Info.plist,不看 `app.setName`:开发时 `apps/desktop/scripts/start.mjs` 把 Electron.app 复制成 `apps/desktop/.electron-runtime/zulv.app`、改名换图标并 ad-hoc 签名(已 gitignore,Electron 升级后自动重建)。打包版的名字来自 `electron-builder.config.mjs` 的 `productName`。
 - 桌面打包:`vp run package:desktop`(`--dir` 只出 .app,不打 dmg),入口是 `apps/desktop/scripts/package.mjs`:构建网页 → `vp pack`(配置在 `apps/desktop/vite.config.ts` 的 `pack`)把壳和服务端各编成一个自包含的 `dist/app/main.mjs`、`dist/app/server/bin.mjs`(只有 `electron`、`@lydell/node-pty` 和 ws 的两个可选加速模块是外部的) → 拷网页到 `dist/app/web`、把 node-pty 和**当前平台**的预编译包铺平拷进 `dist/app/node_modules`、生成 `dist/app/package.json` → electron-builder(`electron-builder.config.mjs`,用 node_modules 里的 Electron,不下载)装到 `dist/release/`。不压 asar(node-pty 的 `spawn-helper` 要是真文件)。`main.ts` 靠 `app.isPackaged` 分路径:打包后服务端和网页在 `app.getAppPath()` 下,`.env` 只认 `~/.zulv/.env`;开发时仍跑仓库源码。调 electron-builder 时要去掉环境里 pnpm 的标记(`package.mjs` 里已处理),否则它按 pnpm 结构找依赖,会把 apps/desktop 自己的依赖整份拷进去并丢掉铺平的 node_modules。目前只出 macOS 当前架构的包,ad-hoc 签名、不公证(没有开发者证书;有了再开 `hardenedRuntime` 并配 `notarize`);Windows/Linux、自动更新、跨架构打包都还没做,`start.mjs` 里那份开发用的 .app 副本与打包无关。
 - 桌面应用菜单在 `apps/desktop/src/menu.ts`(`buildMenuTemplate` 纯函数,有测试):业务菜单项只带命令 id,主进程没有 preload,点了用 `webContents.executeJavaScript` 在页面派发 `MENU_COMMAND_EVENT`,由 `useShortcutHost` 按 id 执行(和快捷键同一套对话框拦截规则)。新增菜单命令 = 页面里 `useCommands` 注册该 id + 在 `menu.ts` 加一项 + 补 `MenuMessages` 三份文案;菜单上的快捷键读 `SHORTCUTS`,不要另写。
-- 标题栏控件(收起侧栏、应用名、前进/后退)在 `src/Titlebar.tsx`,浮在顶部拖拽区之上:Electron 按文档顺序叠加拖拽/no-drag 区域,所以它必须渲染在所有拖拽区之后,按钮要带 `no-drag`。
+- 标题栏控件(收起侧栏、应用名、前进/后退)在 `src/layout/Titlebar.tsx`,浮在顶部拖拽区之上:Electron 按文档顺序叠加拖拽/no-drag 区域,所以它必须渲染在所有拖拽区之后,按钮要带 `no-drag`。
 
 # 多语言约定(apps/web、apps/desktop、apps/server)
 

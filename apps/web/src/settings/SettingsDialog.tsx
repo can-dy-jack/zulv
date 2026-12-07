@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
-import { useScopes, useServerInfo } from "../hooks.ts";
+import { useScopes, useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { Button } from "../ui/Button.tsx";

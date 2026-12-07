@@ -1,10 +1,10 @@
 import type { AuthSessionInfo, Scope } from "@zulv/contracts";
 import { useCallback, useEffect, useState } from "react";
-import { useServerInfo } from "../hooks.ts";
+import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { formatDateTime, formatTime } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
-import { connection } from "../runtime.ts";
+import { connection } from "../state/runtime.ts";
 import { Select } from "../ui/Select.tsx";
 import { Button } from "../ui/Button.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
