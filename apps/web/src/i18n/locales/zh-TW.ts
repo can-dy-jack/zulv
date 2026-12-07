@@ -15,6 +15,8 @@ export const zhTW = {
     plainText: "文字",
     wrap: "自動換行",
     download: "下載",
+    expand: "展開",
+    collapse: "收合",
   },
   status: {
     run: {

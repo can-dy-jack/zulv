@@ -15,6 +15,8 @@ export const en = {
     plainText: "text",
     wrap: "Wrap lines",
     download: "Download",
+    expand: "Expand",
+    collapse: "Collapse",
   },
   status: {
     run: {

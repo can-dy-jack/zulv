@@ -65,6 +65,28 @@ describe("Markdown", () => {
     expect(render("```ts\nconst x = 1;\n```")).toContain('aria-label="Download"');
   });
 
+  it("shows line numbers in a gutter next to the code", () => {
+    const html = render("```ts\nline1\nline2\n```");
+    expect(html).toContain("data-gutter");
+    expect(html).toContain("<span>1</span><span>2</span>");
+    // 短代码块不折叠
+    expect(html).not.toContain("data-collapsed");
+    expect(html.match(/<button/g)).toHaveLength(3);
+  });
+
+  it("collapses long code blocks and only renders the visible line numbers", () => {
+    const long =
+      "```ts\n" + Array.from({ length: 30 }, (_, i) => `// ${i + 1}`).join("\n") + "\n```";
+    const html = render(long);
+    expect(html).toContain("data-collapsed");
+    // 折叠按钮(展开)出现
+    expect(html.match(/<button/g)).toHaveLength(4);
+    expect(html).toContain('aria-label="Expand"');
+    // 行号只渲染前 20 行
+    expect(html).toContain("<span>20</span>");
+    expect(html).not.toContain("<span>21</span>");
+  });
+
   it("puts the language icon in front of the language name", () => {
     expect(render("```ts\nconst x = 1;\n```")).toContain('data-language="typescript"');
     expect(render("```py\nprint(1)\n```")).toContain('data-language="python"');

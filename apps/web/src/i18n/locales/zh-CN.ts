@@ -18,6 +18,8 @@ export const zhCN = {
     plainText: "文本",
     wrap: "自动换行",
     download: "下载",
+    expand: "展开",
+    collapse: "收起",
   },
   status: {
     run: {

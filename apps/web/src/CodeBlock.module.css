@@ -114,14 +114,51 @@
   margin-left: auto;
 }
 
-.pre {
-  margin: 0;
-  padding: 10px 12px;
-  overflow-x: auto;
-  white-space: pre;
+/* 代码区 = 行号列 + pre;两者字号、行高一致才能对齐(wrap 时折行不增加行号,干脆隐藏行号列) */
+.body {
+  display: flex;
+  align-items: stretch;
 }
 
-.pre[data-wrap="true"] {
+.gutter {
+  flex: none;
+  padding: 10px 6px 10px 12px;
+  border-right: 1px solid var(--border-subtle);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: inherit;
+  line-height: 1.5;
+  text-align: right;
+  user-select: none;
+}
+
+.gutter span {
+  display: block;
+}
+
+.pre {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 10px 12px 10px 6px;
+  overflow-x: auto;
+  white-space: pre;
+  line-height: 1.5;
+}
+
+.block[data-wrap="true"] .gutter {
+  display: none;
+}
+
+.block[data-wrap="true"] .pre {
+  padding-left: 12px;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+/* 折叠长代码块:高度 = COLLAPSED_MAX_LINES(20) 行 + 上下 padding,底部淡出提示下面还有内容 */
+.block[data-collapsed="true"] .body {
+  max-height: calc(1.5em * 20 + 20px);
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, black calc(100% - 36px), transparent);
 }
