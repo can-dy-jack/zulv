@@ -25,23 +25,26 @@
   gap: 6px;
 }
 
+/* macOS 窗口红绿灯:品牌固定色不透明,带一圈 0.5px 的深色描边(真实描边约为各色混黑) */
 .lights i {
   width: 9px;
   height: 9px;
   border-radius: 50%;
-  opacity: 0.85;
 }
 
 .lights i:nth-child(1) {
-  background: var(--danger);
+  background: var(--traffic-light-red);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--traffic-light-red) 80%, black);
 }
 
 .lights i:nth-child(2) {
-  background: var(--warning);
+  background: var(--traffic-light-yellow);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--traffic-light-yellow) 80%, black);
 }
 
 .lights i:nth-child(3) {
-  background: var(--success);
+  background: var(--traffic-light-green);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--traffic-light-green) 80%, black);
 }
 
 /* 还在写的代码块:三个点依次呼吸 */

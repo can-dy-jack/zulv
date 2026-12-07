@@ -42,6 +42,10 @@ export const COLOR_TOKENS = [
   // 其他
   "selection",
   "scrim",
+  // macOS 窗口红绿灯:品牌固定色,所有内置主题取值相同
+  "traffic-light-red",
+  "traffic-light-yellow",
+  "traffic-light-green",
   "shadow-popover",
   "shadow-control",
   "shadow-composer",
