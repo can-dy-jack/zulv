@@ -20,6 +20,8 @@ export const zhCN = {
     download: "下载",
     expand: "展开",
     collapse: "收起",
+    footnotes: "脚注",
+    footnoteBack: "返回引用 {{ref}}",
   },
   status: {
     run: {

@@ -5,7 +5,7 @@ import { isClosedCodeFence, splitMarkdownBlocks } from "./markdownBlocks.ts";
 
 // 顶层块之间的空白在渲染结果里会合并
 const html = (source: string) =>
-  renderToStaticMarkup(<MarkdownBlock text={source} live={false} />)
+  renderToStaticMarkup(<MarkdownBlock text={source} live={false} idPrefix="user-content-" />)
     .replace(/>\s+</g, "><")
     .trim();
 

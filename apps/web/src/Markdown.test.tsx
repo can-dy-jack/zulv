@@ -23,8 +23,8 @@ describe("Markdown", () => {
 
   it("keeps footnote anchors as in-page links instead of opening a tab", () => {
     const html = render("see[^1]\n\n[^1]: the note");
-    const ref = /<a [^>]*href="#user-content-fn-1"[^>]*>/.exec(html)?.[0] ?? "";
-    const backref = /<a [^>]*href="#user-content-fnref-1"[^>]*>/.exec(html)?.[0] ?? "";
+    const ref = /<a [^>]*href="#user-content-[\w-]*fn-1"[^>]*>/.exec(html)?.[0] ?? "";
+    const backref = /<a [^>]*href="#user-content-[\w-]*fnref-1"[^>]*>/.exec(html)?.[0] ?? "";
     expect(ref).not.toBe("");
     expect(backref).not.toBe("");
     for (const tag of [ref, backref]) {
@@ -36,6 +36,30 @@ describe("Markdown", () => {
       render("[x](https://example.com)\n\nsee[^1]\n\n[^1]: n"),
     )?.[0];
     expect(external).toContain('target="_blank"');
+  });
+
+  it("gives each message its own footnote ids so anchors never collide", () => {
+    const source = "see[^1]\n\n[^1]: the note";
+    const html = renderToStaticMarkup(
+      <>
+        <Markdown text={source} />
+        <Markdown text={source} />
+      </>,
+    );
+    // 标题的 id(footnote-label)是 mdast-util-to-hast 写死的,aria-describedby 也指向它,不在此列
+    const ids = [...html.matchAll(/ id="([^"]+)"/g)]
+      .map((m) => m[1]!)
+      .filter((id) => id !== "footnote-label");
+    expect(ids.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(ids).size).toBe(ids.length);
+    const hrefs = [...html.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]!);
+    for (const href of hrefs) expect(ids).toContain(href);
+  });
+
+  it("localizes the footnote labels", () => {
+    const html = render("see[^1]\n\n[^1]: n");
+    expect(html).toContain("Footnotes");
+    expect(html).toContain('aria-label="Back to reference 1"');
   });
 
   it("escapes raw HTML instead of rendering it", () => {

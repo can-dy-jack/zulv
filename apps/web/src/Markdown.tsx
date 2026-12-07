@@ -1,8 +1,10 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useId, useMemo, useState } from "react";
 import ReactMarkdown, { type Components, type Options } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "./CodeBlock.tsx";
+import { FootnoteRef } from "./FootnotePreview.tsx";
+import { useTranslation } from "./i18n/index.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
 
@@ -18,7 +20,11 @@ const components: Components = {
   pre: CodeBlock,
   a: ({ node: _node, href, ...props }) =>
     typeof href === "string" && href.startsWith("#") ? (
-      <a href={href} {...props} />
+      "data-footnote-ref" in props ? (
+        <FootnoteRef href={href} {...props} />
+      ) : (
+        <a href={href} {...props} />
+      )
     ) : (
       <a href={href} {...props} target="_blank" rel="noopener noreferrer" />
     ),
@@ -55,17 +61,33 @@ function MarkdownImage({
 export const MarkdownBlock = memo(function MarkdownBlock({
   text,
   live,
+  idPrefix,
 }: {
   readonly text: string;
   readonly live: boolean;
+  /** 脚注锚点 id 的前缀;同一页面有多条消息时靠它避免 id 重复。 */
+  readonly idPrefix: string;
 }) {
+  const { t } = useTranslation();
   const context = useMemo(() => ({ text, live }), [text, live]);
+  const remarkRehypeOptions = useMemo<NonNullable<Options["remarkRehypeOptions"]>>(
+    () => ({
+      clobberPrefix: idPrefix,
+      footnoteLabel: t("markdown.footnotes"),
+      footnoteBackLabel: (referenceIndex, rereferenceIndex) =>
+        t("markdown.footnoteBack", {
+          ref: `${referenceIndex + 1}${rereferenceIndex > 1 ? `-${rereferenceIndex}` : ""}`,
+        }),
+    }),
+    [idPrefix, t],
+  );
   return (
     <MarkdownBlockContext.Provider value={context}>
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}
         components={components}
+        remarkRehypeOptions={remarkRehypeOptions}
       >
         {text}
       </ReactMarkdown>
@@ -95,6 +117,9 @@ export const Markdown = memo(function Markdown({
   useEffect(() => {
     if (streaming && streamingId !== undefined) shownStreamingIds.add(streamingId);
   }, [streaming, streamingId]);
+  // 每个 Markdown 实例一个脚注 id 前缀(useId 含冒号等字符,只留 id 能用的部分);保留
+  // user-content- 前缀,它是 DOM clobbering 防护的约定。
+  const idPrefix = `user-content-${useId().replace(/[^\w-]/g, "")}-`;
   const blocks = useMemo(
     () => (streaming ? (splitMarkdownBlocks(text) ?? [text]) : [text]),
     [streaming, text],
@@ -111,6 +136,7 @@ export const Markdown = memo(function Markdown({
           key={index}
           text={source}
           live={streaming && index === blocks.length - 1}
+          idPrefix={idPrefix}
         />
       ))}
     </div>

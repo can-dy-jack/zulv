@@ -17,6 +17,8 @@ export const zhTW = {
     download: "下載",
     expand: "展開",
     collapse: "收合",
+    footnotes: "註腳",
+    footnoteBack: "返回引用 {{ref}}",
   },
   status: {
     run: {

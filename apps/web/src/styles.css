@@ -275,6 +275,57 @@
   color: var(--link);
 }
 
+/* 脚注:引用是小号上标(不撑高行距),脚注区缩小、弱化并和正文隔开。remark-rehype 生成的
+   "Footnotes" 标题只给读屏用,视觉上隐藏。↩ 在 macOS 上默认可能变成 emoji,强制文字样式。 */
+.markdown .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.markdown sup {
+  line-height: 0;
+}
+
+.markdown :is([data-footnote-ref], [data-footnote-backref]) {
+  text-decoration: none;
+}
+
+.markdown [data-footnote-ref] {
+  padding: 0 1px;
+  border-radius: var(--radius-sm);
+  font-size: 0.85em;
+}
+
+.markdown [data-footnote-backref] {
+  margin-inline-start: 0.25em;
+  font-variant-emoji: text;
+}
+
+.markdown .footnotes {
+  margin-top: 1.25em;
+  padding-top: 0.75em;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 0.9em;
+}
+
+.markdown .footnotes ol {
+  margin-bottom: 0;
+}
+
+.markdown .footnotes li:target,
+.markdown [data-footnote-ref]:target {
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--text-1) 10%, transparent);
+}
+
 /* 对话里的图片:不超过内容列宽;加载失败或危险协议退回 alt 占位(虚线框) */
 .markdown img {
   max-width: 100%;

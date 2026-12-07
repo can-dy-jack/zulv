@@ -17,6 +17,8 @@ export const en = {
     download: "Download",
     expand: "Expand",
     collapse: "Collapse",
+    footnotes: "Footnotes",
+    footnoteBack: "Back to reference {{ref}}",
   },
   status: {
     run: {
