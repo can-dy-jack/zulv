@@ -1,0 +1,28 @@
+/* 一行 20px(和对话正文行高一致),里面画一条居中的灰条;最后一行短一些 */
+.skeleton {
+  display: flex;
+  flex-direction: column;
+}
+
+.line {
+  display: block;
+  height: 20px;
+  background: linear-gradient(var(--bg-hover), var(--bg-hover)) center / 100% 10px no-repeat;
+  border-radius: var(--radius-sm);
+}
+
+.line:last-child:not(:first-child) {
+  width: 60%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton {
+    animation: skeleton-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
