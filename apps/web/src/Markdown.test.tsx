@@ -48,10 +48,20 @@ describe("Markdown", () => {
     expect(render("[x](javascript:alert(1))")).not.toContain("javascript:");
   });
 
-  it("does not load remote images", () => {
+  it("renders images lazily and without sending a referrer", () => {
     const html = render("![logo](https://example.com/a.png)");
+    expect(html).toContain("<img");
+    expect(html).toContain('src="https://example.com/a.png"');
+    expect(html).toContain('alt="logo"');
+    expect(html).toContain('loading="lazy"');
+    expect(html).toMatch(/referrerpolicy="no-referrer"/i);
+  });
+
+  it("falls back to the alt placeholder for dangerous image urls", () => {
+    const html = render("![x](javascript:alert(1))");
     expect(html).not.toContain("<img");
-    expect(html).toContain("logo");
+    expect(html).toContain("md-image-alt");
+    expect(html).toContain("x");
   });
 
   it("highlights fenced code blocks that name a language", () => {

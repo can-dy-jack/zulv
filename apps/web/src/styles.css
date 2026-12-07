@@ -229,6 +229,23 @@
   color: var(--link);
 }
 
+/* 对话里的图片:不超过内容列宽;加载失败或危险协议退回 alt 占位(虚线框) */
+.markdown img {
+  max-width: 100%;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  vertical-align: middle;
+}
+
+.md-image-alt {
+  display: inline-block;
+  padding: 1px 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
 .plain {
   white-space: pre-wrap;
 }

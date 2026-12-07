@@ -35,7 +35,13 @@ Setext H2
 
 引用式链接见 [参考链接]。
 
-![图片不加载,只显示 alt 文本](https://example.com/logo.png)
+同源/https 图片正常加载(懒加载、不带 referrer):
+
+![应用图标](/favicon-32x32.png)
+
+加载失败或危险协议(javascript: 等)退回 alt 占位(虚线框):
+
+![这张图加载失败,显示 alt](https://example.com/logo.png)
 
 ## 列表
 

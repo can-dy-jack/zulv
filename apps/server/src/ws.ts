@@ -151,9 +151,11 @@ const MIME: Record<string, string> = {
   ".map": "application/json; charset=utf-8",
 };
 
-/** 网页的内容安全策略:只加载同源脚本;连接只去同源的 /ws(含 wss)。xterm 需要内联样式。 */
+/** 网页的内容安全策略:只加载同源脚本;连接只去同源的 /ws(含 wss)。xterm 需要内联样式。
+ * img-src 放开 https 和本地 http(对话里的图片可能来自本地服务),不放任意明文 http 外站。 */
 const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data: https: http://127.0.0.1:* http://localhost:*; " +
   "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 function serveStatic(root: string, request: IncomingMessage, response: ServerResponse): boolean {
