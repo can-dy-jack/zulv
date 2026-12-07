@@ -57,6 +57,8 @@ let quitting = false;
 // 兜底:主进程被信号直接杀死时 before-quit 不会走,'exit' 里同步 SIGKILL 服务端,
 // 避免留下孤儿进程占端口(正常退出走 before-quit 里的 server.stop())。
 process.on("exit", () => server?.kill());
+// 开发时终端 Ctrl+C / 脚本转发的信号:走正常退出流程(before-quit 里优雅停服务端),退出码为 0。
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
 
 function fatal(message: string): never {
   dialog.showErrorBox(messages().startFailedTitle, message);

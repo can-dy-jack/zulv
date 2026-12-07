@@ -76,4 +76,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 }
 // 兜底:脚本自己一死(被强杀、终端关闭),子进程必须跟着死,别留孤儿。
 process.on("exit", () => child.kill("SIGKILL"));
-child.on("exit", (code, signal) => process.exit(code ?? (signal === null ? 0 : 1)));
+// 用户主动停止(收到并转发了信号)算正常退出,否则 vp run 会把这个任务记成失败。
+child.on("exit", (code, signal) =>
+  process.exit(forwarding ? 0 : (code ?? (signal === null ? 0 : 1))),
+);
