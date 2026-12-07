@@ -110,6 +110,19 @@ describe("Markdown", () => {
     expect(html).toContain('rel="noopener noreferrer"');
   });
 
+  it("marks external links with an icon but not in-page anchors", () => {
+    expect(render("[x](https://example.com)")).toContain(
+      'class="lucide lucide-external-link md-external"',
+    );
+    expect(render("see[^1]\n\n[^1]: the note")).not.toContain("md-external");
+  });
+
+  it("renders links whose text differs from the address with a tooltip trigger", () => {
+    const html = render("[docs](https://example.com/a?b=1) and <https://example.com>");
+    expect(html).toContain('data-state="closed"');
+    expect(html.match(/data-state="closed"/g)).toHaveLength(1);
+  });
+
   it("keeps footnote anchors as in-page links instead of opening a tab", () => {
     const html = render("see[^1]\n\n[^1]: the note");
     const ref = /<a [^>]*href="#user-content-[\w-]*fn-1"[^>]*>/.exec(html)?.[0] ?? "";

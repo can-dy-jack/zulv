@@ -16,9 +16,11 @@ import { useTranslation } from "./i18n/index.ts";
 import { MATH_HINT, normalizeMathDelimiters } from "./mathDelimiters.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
+import { ExternalAnchor } from "./MarkdownLink.tsx";
 import { isCalloutType, remarkCallouts, type CalloutType } from "./remarkCallouts.ts";
 import { remarkHtmlSubset } from "./remarkHtmlSubset.ts";
 import { remarkInlineExtras } from "./remarkInlineExtras.ts";
+import { TooltipProvider } from "./ui/Tooltip.tsx";
 
 const remarkPlugins = [remarkGfm, remarkHtmlSubset, remarkInlineExtras, remarkCallouts];
 // 只高亮标了语言的围栏代码块;不自动猜测语言,未知语言原样显示。
@@ -60,15 +62,21 @@ function useMath(enabled: boolean): MathBundle | null {
 const components: Components = {
   pre: CodeBlock,
   blockquote: Blockquote,
-  a: ({ node: _node, href, ...props }) =>
+  a: ({ node: _node, href, children, ...props }) =>
     typeof href === "string" && href.startsWith("#") ? (
       "data-footnote-ref" in props ? (
-        <FootnoteRef href={href} {...props} />
+        <FootnoteRef href={href} {...props}>
+          {children}
+        </FootnoteRef>
       ) : (
-        <a href={href} {...props} />
+        <a href={href} {...props}>
+          {children}
+        </a>
       )
     ) : (
-      <a href={href} {...props} target="_blank" rel="noopener noreferrer" />
+      <ExternalAnchor href={href} {...props}>
+        {children}
+      </ExternalAnchor>
     ),
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
   table: ({ node: _node, ...props }) => (
@@ -171,14 +179,16 @@ export const MarkdownBlock = memo(function MarkdownBlock({
   );
   return (
     <MarkdownBlockContext.Provider value={context}>
-      <ReactMarkdown
-        remarkPlugins={remark}
-        rehypePlugins={rehype}
-        components={components}
-        remarkRehypeOptions={remarkRehypeOptions}
-      >
-        {text}
-      </ReactMarkdown>
+      <TooltipProvider>
+        <ReactMarkdown
+          remarkPlugins={remark}
+          rehypePlugins={rehype}
+          components={components}
+          remarkRehypeOptions={remarkRehypeOptions}
+        >
+          {text}
+        </ReactMarkdown>
+      </TooltipProvider>
     </MarkdownBlockContext.Provider>
   );
 });
