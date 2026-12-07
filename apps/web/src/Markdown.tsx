@@ -16,15 +16,16 @@ import { useTranslation } from "./i18n/index.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
 import { isCalloutType, remarkCallouts, type CalloutType } from "./remarkCallouts.ts";
+import { remarkHtmlSubset } from "./remarkHtmlSubset.ts";
 import { remarkInlineExtras } from "./remarkInlineExtras.ts";
 
-const remarkPlugins = [remarkGfm, remarkInlineExtras, remarkCallouts];
+const remarkPlugins = [remarkGfm, remarkHtmlSubset, remarkInlineExtras, remarkCallouts];
 // 只高亮标了语言的围栏代码块;不自动猜测语言,未知语言原样显示。
 const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [
   [rehypeHighlight, { detect: false, ignoreMissing: true }],
 ];
 
-// 原始 HTML 不会被渲染(react-markdown 默认转义)。外部链接新标签打开;纯锚点(#fn-1 脚注跳转)
+// 原始 HTML 不会被渲染(react-markdown 默认转义),只有 remarkHtmlSubset 放行的白名单标签例外。外部链接新标签打开;纯锚点(#fn-1 脚注跳转)
 // 不加 target,走浏览器默认的页内滚动。
 const components: Components = {
   pre: CodeBlock,

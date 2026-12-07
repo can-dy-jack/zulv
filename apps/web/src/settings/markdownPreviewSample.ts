@@ -199,7 +199,30 @@ ${Array.from({ length: 30 }, (_, i) => "// line " + (i + 1)).join("\n")}
 
 [参考链接]: https://example.com/ref "参考标题"
 
-## 原始 HTML 会被转义
+## 白名单里的原始 HTML
+
+只放行不带任何属性的 \`<details>\`(可带 \`open\`)、\`<summary>\`、\`<kbd>\`、\`<mark>\`、\`<sub>\`、\`<sup>\`、\`<br>\`:
+
+按 <kbd>⌘</kbd> + <kbd>K</kbd> 打开命令面板,H<sub>2</sub>O,x<sup>2</sup>,<mark>标记</mark>。
+
+<details>
+<summary>点击展开(默认折叠)</summary>
+
+折叠里的内容照常按 **Markdown** 渲染:
+
+- 列表项
+- \`行内代码\`
+
+</details>
+
+<details open>
+<summary>默认展开</summary>
+
+\`<details open>\` 默认是展开的。
+
+</details>
+
+## 其余原始 HTML 会被转义
 
 <div onclick="alert(1)">不会渲染成元素</div>
 <script>alert(1)</script>

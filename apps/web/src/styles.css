@@ -244,6 +244,46 @@
   color: var(--text-2);
 }
 
+/* 白名单里的原始 HTML(remarkHtmlSubset):折叠块、键帽、下标 */
+.markdown details {
+  margin: 0 0 0.65em;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.markdown details > :last-child {
+  margin-bottom: 0;
+}
+
+.markdown summary {
+  margin: -6px -12px;
+  padding: 6px 12px;
+  font-weight: 500;
+}
+
+.markdown summary::marker {
+  color: var(--text-3);
+}
+
+.markdown details[open] > summary {
+  margin-bottom: 0.4em;
+}
+
+.markdown kbd {
+  padding: 0.05em 0.45em;
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+}
+
+.markdown sub {
+  line-height: 0;
+}
+
 /* GitHub 风格提示块(> [!NOTE]):左侧色条 + 同色淡底,标题带图标;颜色只用语义 token */
 .markdown .callout {
   --callout-color: var(--text-2);

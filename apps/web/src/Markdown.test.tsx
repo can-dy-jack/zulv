@@ -157,6 +157,84 @@ describe("Markdown", () => {
     expect(html).not.toContain("<b ");
   });
 
+  describe("whitelisted raw HTML (<details>, <kbd>, ...)", () => {
+    it("renders details/summary with markdown content after the blank line", () => {
+      const html = render(
+        "<details>\n<summary>More info</summary>\n\nhidden **bold** text\n\n- a\n- b\n\n</details>",
+      );
+      expect(html).toContain("<details>");
+      expect(html).toContain("<summary>More info</summary>");
+      expect(html).toContain("<strong>bold</strong>");
+      expect(html).toContain("<li>a</li>");
+      expect(html).toContain("</details>");
+      expect(html).not.toContain("&lt;");
+    });
+
+    it("supports open, one-line summary and case-insensitive tags", () => {
+      expect(render("<details open><summary>S</summary>\n\nbody\n\n</details>")).toContain(
+        "<details open=",
+      );
+      expect(render("<DETAILS><SUMMARY>S</SUMMARY>\n\nbody\n\n</DETAILS>")).toContain(
+        "<summary>S</summary>",
+      );
+    });
+
+    it("renders inline kbd, mark, sub, sup and br", () => {
+      const html = render(
+        "press <kbd>Ctrl</kbd>+<kbd>C</kbd>, <mark>hi</mark> H<sub>2</sub>O x<sup>2</sup><br>next",
+      );
+      expect(html).toContain("<kbd>Ctrl</kbd>+<kbd>C</kbd>");
+      expect(html).toContain("<mark>hi</mark>");
+      expect(html).toContain("H<sub>2</sub>O");
+      expect(html).toContain("x<sup>2</sup>");
+      expect(html).toContain("<br/>");
+    });
+
+    it("nests with markdown inside inline tags and keeps code literal", () => {
+      expect(render("<kbd>**⌘**</kbd>")).toContain("<kbd><strong>⌘</strong></kbd>");
+      const code = render("`<kbd>x</kbd>`");
+      expect(code).toContain("&lt;kbd&gt;");
+      expect(code).not.toContain("<kbd>");
+    });
+
+    it("never passes attributes through", () => {
+      for (const source of [
+        '<details onclick="x()"><summary>S</summary>\n\nb\n\n</details>',
+        '<kbd class="x" onmouseover="y()">K</kbd>',
+        "<summary open>S</summary>",
+        "<kbd open>K</kbd>",
+      ]) {
+        const html = render(source);
+        // 属性只会出现在被转义的文字里,不会出现在真正的标签里
+        expect(html).not.toMatch(/<[^>]*(onclick|onmouseover)/);
+        expect(html).not.toContain("<kbd ");
+        expect(html).not.toContain("<details ");
+        expect(html).not.toContain("<summary open");
+      }
+    });
+
+    it("keeps other tags and unmatched whitelisted tags escaped", () => {
+      const other = render(
+        '<div onclick="x()">a</div><script>alert(1)</script><img src=x onerror=y()>',
+      );
+      expect(other.replace('<div class="markdown">', "")).not.toMatch(/<(div|script|img)[ >]/);
+      expect(other).toContain("&lt;div");
+      // 流式输出时还没写完的 <details> 先按文字显示
+      const open = render("<details>\n<summary>S</summary>\n\nstill writing");
+      expect(open).not.toContain("<details>");
+      expect(open).toContain("&lt;details&gt;");
+      expect(render("a </kbd> b <kbd>c")).not.toContain("<kbd>");
+    });
+
+    it("works inside lists and quotes", () => {
+      const html = render(
+        "- item\n\n  <details>\n  <summary>S</summary>\n\n  body\n\n  </details>\n\n> <kbd>Esc</kbd>",
+      );
+      expect(html).toContain("<summary>S</summary>");
+      expect(html).toContain("<kbd>Esc</kbd>");
+    });
+  });
+
   it("neutralizes javascript: links", () => {
     expect(render("[x](javascript:alert(1))")).not.toContain("javascript:");
   });
