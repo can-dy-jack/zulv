@@ -20,6 +20,10 @@ export const zhCN = {
     download: "下载",
     expand: "展开",
     collapse: "收起",
+    viewSource: "查看源码",
+    viewDiagram: "查看图表",
+    downloadSvg: "下载 SVG",
+    diagramError: "图表渲染失败:{{message}}",
     footnotes: "脚注",
     footnoteBack: "返回引用 {{ref}}",
     callout: {

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Download, WrapText } from "lucide-react";
-import { useContext, useState, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useState, type ReactNode } from "react";
 import {
   codeDownloadName,
   codeFenceLines,
@@ -29,6 +29,11 @@ interface HastNode {
   readonly properties?: { readonly className?: unknown } | undefined;
   readonly children?: ReadonlyArray<HastNode> | undefined;
 }
+
+// 图表渲染(mermaid 本体 + 主题)按需加载;加载完成前先显示普通代码块。
+const MermaidBlock = lazy(() =>
+  import("./MermaidBlock.tsx").then((module) => ({ default: module.MermaidBlock })),
+);
 
 // 超过这么多行的代码块默认折叠;值要和 CodeBlock.module.css 里折叠高度保持一致。
 const COLLAPSED_MAX_LINES = 20;
@@ -124,7 +129,7 @@ export function CodeBlock({
   };
   // 折叠时只渲染看得见的行号,长文件不会把 DOM 撑爆
   const gutterLines = collapsed ? Math.min(lineCount, COLLAPSED_MAX_LINES) : lineCount;
-  return (
+  const renderPlain = (leading?: ReactNode, notice?: ReactNode) => (
     <div
       className={styles.block}
       data-writing={writing || undefined}
@@ -148,6 +153,7 @@ export function CodeBlock({
           </span>
         )}
         <span className={styles.actions}>
+          {leading}
           <Button
             variant="ghost"
             size="xs"
@@ -201,6 +207,7 @@ export function CodeBlock({
           </Button>
         </span>
       </div>
+      {notice}
       <div className={styles.body}>
         <div className={styles.gutter} data-gutter aria-hidden>
           {Array.from({ length: gutterLines }, (_, i) => (
@@ -213,4 +220,12 @@ export function CodeBlock({
       </div>
     </div>
   );
+  // mermaid 围栏:写完后画成图,画不出来或切到"源码"时退回上面这个普通代码块
+  if (language === "mermaid")
+    return (
+      <Suspense fallback={renderPlain()}>
+        <MermaidBlock code={code} writing={writing} renderSource={renderPlain} />
+      </Suspense>
+    );
+  return renderPlain();
 }

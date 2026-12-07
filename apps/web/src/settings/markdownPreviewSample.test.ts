@@ -37,6 +37,8 @@ describe("markdown preview samples", () => {
       "<details>",
       "<details open>",
       "<kbd>⌘</kbd>",
+      "```mermaid\ngraph TD",
+      "```mermaid\nsequenceDiagram",
       "$E=mc^2$",
       "\\(\\sum",
       "$$\n\\int",

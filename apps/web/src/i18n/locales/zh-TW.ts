@@ -17,6 +17,10 @@ export const zhTW = {
     download: "下載",
     expand: "展開",
     collapse: "收合",
+    viewSource: "查看原始碼",
+    viewDiagram: "查看圖表",
+    downloadSvg: "下載 SVG",
+    diagramError: "圖表渲染失敗:{{message}}",
     footnotes: "註腳",
     footnoteBack: "返回引用 {{ref}}",
     callout: {

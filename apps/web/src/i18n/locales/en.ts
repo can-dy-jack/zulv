@@ -17,6 +17,10 @@ export const en = {
     download: "Download",
     expand: "Expand",
     collapse: "Collapse",
+    viewSource: "View source",
+    viewDiagram: "View diagram",
+    downloadSvg: "Download SVG",
+    diagramError: "Diagram failed to render: {{message}}",
     footnotes: "Footnotes",
     footnoteBack: "Back to reference {{ref}}",
     callout: {

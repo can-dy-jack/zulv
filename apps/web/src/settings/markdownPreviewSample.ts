@@ -227,6 +227,33 @@ ${Array.from({ length: 30 }, (_, i) => "// line " + (i + 1)).join("\n")}
 <div onclick="alert(1)">不会渲染成元素</div>
 <script>alert(1)</script>
 
+## 图表(Mermaid)
+
+围栏写完后画成图(按需加载 mermaid,配色跟主题;顶栏可切换"源码"、下载 SVG);流式输出时围栏没闭合先显示代码:
+
+\`\`\`mermaid
+graph TD
+  A[开始] --> B{条件}
+  B -- 是 --> C[处理]
+  B -- 否 --> D[结束]
+  C --> D
+\`\`\`
+
+\`\`\`mermaid
+sequenceDiagram
+  participant U as 用户
+  participant S as 服务
+  U->>S: 请求
+  S-->>U: 响应
+\`\`\`
+
+语法有误的图表退回代码块,并在顶栏下提示错误:
+
+\`\`\`mermaid
+graph TD
+  A --> -->
+\`\`\`
+
 ## 数学公式
 
 行内:$E=mc^2$ 和 \\(\\sum_{i=1}^n i = \\frac{n(n+1)}{2}\\);金额 $5 和 $10 不会被当成公式;\`$代码里的$\` 不处理。

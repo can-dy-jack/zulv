@@ -23,6 +23,7 @@
     "i18next": "27.2.10",
     "katex": "0.16.47",
     "lucide-react": "1.82.0",
+    "mermaid": "12.4.0",
     "motion": "14.14.0",
     "radix-ui": "1.8.1",
     "react": "catalog:",

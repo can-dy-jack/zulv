@@ -255,6 +255,13 @@ describe("Markdown", () => {
     expect(html).toContain("x");
   });
 
+  it("shows a mermaid fence as a plain code block until the diagram is ready", () => {
+    const html = render("```mermaid\ngraph TD\n  A --> B\n```");
+    expect(html).toContain("language-mermaid");
+    expect(html).toContain("graph TD");
+    expect(html).not.toContain("<svg id=");
+  });
+
   it("highlights fenced code blocks that name a language", () => {
     const html = render("```ts\nconst x: number = 1;\n```");
     expect(html).toContain("language-ts");

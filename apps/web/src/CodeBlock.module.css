@@ -114,6 +114,17 @@
   margin-left: auto;
 }
 
+/* 图表画不出来时,代码块顶栏下面的一行错误提示 */
+.notice {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--danger-subtle);
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 /* 代码区 = 行号列 + pre;两者字号、行高一致才能对齐(wrap 时折行不增加行号,干脆隐藏行号列) */
 .body {
   display: flex;

@@ -1,0 +1,12 @@
+/* 图表区:整图不超过内容列宽,居中;太宽的图(mermaid 自己按容器缩放后仍然很宽)横向滚动 */
+.stage {
+  display: flex;
+  justify-content: center;
+  padding: 14px 12px;
+  overflow-x: auto;
+}
+
+.stage svg {
+  max-width: 100%;
+  height: auto;
+}
