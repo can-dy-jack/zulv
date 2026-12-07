@@ -1,5 +1,6 @@
-import { WrapText } from "lucide-react";
+import { Download, WrapText } from "lucide-react";
 import { useContext, useState, type ReactNode } from "react";
+import { codeDownloadName, codeFenceTitle } from "./codeMeta.ts";
 import styles from "./CodeBlock.module.css";
 import { useTranslation } from "./i18n/index.ts";
 import { LanguageIcon } from "./LanguageIcon.tsx";
@@ -48,16 +49,22 @@ export function CodeBlock({
   const language = languageOf(node);
   const rawCode = node === undefined ? "" : textOf(node);
   const code = rawCode.replace(/\n$/, "");
-  // 流式输出中最后一块里的围栏可能还没写完:没闭合时代码还在增长,先不让复制
+  // 流式输出中最后一块里的围栏可能还没写完:没闭合时代码还在增长,先不让复制/下载
   const start = node?.position?.start.offset;
   const end = node?.position?.end.offset;
-  const writing =
-    block.live &&
-    !(
-      start !== undefined &&
-      end !== undefined &&
-      isClosedCodeFence(block.text.slice(start, end), rawCode)
-    );
+  const fenceSource =
+    start !== undefined && end !== undefined ? block.text.slice(start, end) : null;
+  const writing = block.live && !(fenceSource !== null && isClosedCodeFence(fenceSource, rawCode));
+  // info 串里的文件名(```ts title="src/main.ts" / ```ts [src/main.ts])
+  const title = fenceSource === null ? null : codeFenceTitle(fenceSource);
+  const download = () => {
+    const url = URL.createObjectURL(new Blob([code], { type: "text/plain;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = codeDownloadName(title, language);
+    link.click();
+    URL.revokeObjectURL(url);
+  };
   return (
     <div className={styles.block} data-writing={writing || undefined}>
       <div className={styles.head}>
@@ -70,6 +77,11 @@ export function CodeBlock({
           <LanguageIcon language={language} />
           <span className={styles.langName}>{language ?? t("markdown.plainText")}</span>
         </span>
+        {title !== null && (
+          <span className={styles.file} data-file={title} title={title}>
+            {title}
+          </span>
+        )}
         <span className={styles.actions}>
           <Button
             variant="ghost"
@@ -81,6 +93,17 @@ export function CodeBlock({
             onClick={() => setWrap((value) => !value)}
           >
             <WrapText size={13} strokeWidth={1.75} aria-hidden />
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-label={t("markdown.download")}
+            title={t("markdown.download")}
+            disabled={writing}
+            onClick={download}
+          >
+            <Download size={13} strokeWidth={1.75} aria-hidden />
           </Button>
           <Button
             variant="ghost"

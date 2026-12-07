@@ -17,6 +17,7 @@ export const zhCN = {
   markdown: {
     plainText: "文本",
     wrap: "自动换行",
+    download: "下载",
   },
   status: {
     run: {

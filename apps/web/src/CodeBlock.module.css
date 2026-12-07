@@ -93,6 +93,18 @@
   white-space: nowrap;
 }
 
+/* info 串里的文件名:夹在语言名和操作按钮之间,太长时截断 */
+.file {
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
 .actions {
   display: inline-flex;
   gap: 2px;

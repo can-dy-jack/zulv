@@ -43,11 +43,26 @@ describe("Markdown", () => {
     expect(html).toContain("hljs-keyword");
   });
 
-  it("wraps fenced code in a block with a header (language, wrap, copy)", () => {
+  it("wraps fenced code in a block with a header (language, wrap, download, copy)", () => {
     const html = render("```ts\nconst x = 1;\n```");
     expect(html).toContain(">ts</span>");
     expect(html).toContain("<pre");
-    expect(html.match(/<button/g)).toHaveLength(2);
+    expect(html.match(/<button/g)).toHaveLength(3);
+  });
+
+  it("shows the file name from the fence info string in the header", () => {
+    expect(render('```ts title="src/main.ts"\nconst x = 1;\n```')).toContain(
+      'data-file="src/main.ts"',
+    );
+    expect(render("```ts [docs/read me.md]\nconst x = 1;\n```")).toContain(
+      'data-file="docs/read me.md"',
+    );
+    expect(render("```ts\nconst x = 1;\n```")).not.toContain("data-file");
+    expect(render("```ts {1,3-4}\nconst x = 1;\n```")).not.toContain("data-file");
+  });
+
+  it("marks the download button with a translated label", () => {
+    expect(render("```ts\nconst x = 1;\n```")).toContain('aria-label="Download"');
   });
 
   it("puts the language icon in front of the language name", () => {

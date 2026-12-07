@@ -14,6 +14,7 @@ export const en = {
   markdown: {
     plainText: "text",
     wrap: "Wrap lines",
+    download: "Download",
   },
   status: {
     run: {
