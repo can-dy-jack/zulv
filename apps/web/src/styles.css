@@ -284,6 +284,18 @@
   line-height: 0;
 }
 
+/* KaTeX 公式:字号略收,块公式和段落同样的间距,太宽时横向滚动而不是撑破对话列 */
+.markdown .katex {
+  font-size: 1.05em;
+}
+
+.markdown .katex-display {
+  margin: 0 0 0.65em;
+  padding: 0.2em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
 /* GitHub 风格提示块(> [!NOTE]):左侧色条 + 同色淡底,标题带图标;颜色只用语义 token */
 .markdown .callout {
   --callout-color: var(--text-2);

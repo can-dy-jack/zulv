@@ -227,13 +227,23 @@ ${Array.from({ length: 30 }, (_, i) => "// line " + (i + 1)).join("\n")}
 <div onclick="alert(1)">不会渲染成元素</div>
 <script>alert(1)</script>
 
+## 数学公式
+
+行内:$E=mc^2$ 和 \\(\\sum_{i=1}^n i = \\frac{n(n+1)}{2}\\);金额 $5 和 $10 不会被当成公式;\`$代码里的$\` 不处理。
+
+块公式(\`$$…$$\` 和 \`\\[…\\]\` 两种写法):
+
+$$
+\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}
+$$
+
+\\[
+\\begin{aligned} a &= b + c \\\\ d &= e \\end{aligned}
+\\]
+
+写错的公式不抛异常,按源码加错误色显示:$\\frac{1$
+
 ## 目前不渲染、但会触发整篇渲染路径的语法
-
-数学块(原样显示):
-
-$$
-E = mc^2
-$$
 
 容器指令(原样显示):
 
@@ -246,7 +256,7 @@ export const MARKDOWN_PREVIEW_STREAMING = `## 流式分块渲染示例
 
 这一份不含跨块语法,streaming 渲染时会按空行切块、每块一个 memo(只有最后一块 live)。
 
-段落 with **bold** ~~del~~ ==mark== ++ins++ x^2^ \`code\` [link](https://example.com) ![alt](https://example.com/i.png)
+段落 with **bold** ~~del~~ ==mark== ++ins++ x^2^ 公式 $a^2+b^2=c^2$ \`code\` [link](https://example.com) ![alt](https://example.com/i.png)
 
 - 嵌套
   - 列表

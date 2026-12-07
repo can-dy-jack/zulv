@@ -21,6 +21,7 @@
     "cmdk": "1.1.1",
     "highlight.js": "11.12.0",
     "i18next": "27.2.10",
+    "katex": "0.16.47",
     "lucide-react": "1.82.0",
     "motion": "14.14.0",
     "radix-ui": "1.8.1",
@@ -30,7 +31,9 @@
     "react-markdown": "10.1.0",
     "react-resizable-panels": "4.25.1",
     "rehype-highlight": "7.0.2",
-    "remark-gfm": "4.0.1"
+    "rehype-katex": "7.0.1",
+    "remark-gfm": "4.0.1",
+    "remark-math": "6.0.0"
   },
   "devDependencies": {
     "@types/react": "catalog:",

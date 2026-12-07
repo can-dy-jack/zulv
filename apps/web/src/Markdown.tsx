@@ -13,6 +13,7 @@ import remarkGfm from "remark-gfm";
 import { CodeBlock } from "./CodeBlock.tsx";
 import { FootnoteRef } from "./FootnotePreview.tsx";
 import { useTranslation } from "./i18n/index.ts";
+import { MATH_HINT, normalizeMathDelimiters } from "./mathDelimiters.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
 import { isCalloutType, remarkCallouts, type CalloutType } from "./remarkCallouts.ts";
@@ -24,6 +25,35 @@ const remarkPlugins = [remarkGfm, remarkHtmlSubset, remarkInlineExtras, remarkCa
 const rehypePlugins: NonNullable<Options["rehypePlugins"]> = [
   [rehypeHighlight, { detect: false, ignoreMissing: true }],
 ];
+
+type MathBundle = typeof import("./mathPlugins.ts");
+let loadedMath: MathBundle | null = null;
+let mathLoading: Promise<MathBundle> | null = null;
+
+/** 文本里可能有公式时才动态加载 KaTeX(单独的块);加载完成前先按原文显示,完成后重新渲染。 */
+function useMath(enabled: boolean): MathBundle | null {
+  const [bundle, setBundle] = useState(loadedMath);
+  useEffect(() => {
+    if (!enabled || bundle !== null) return;
+    let cancelled = false;
+    mathLoading ??= Promise.all([import("./mathPlugins.ts"), import("./mathCopy.ts")]).then(
+      ([plugins]) => plugins,
+    );
+    mathLoading.then(
+      (loaded) => {
+        loadedMath = loaded;
+        if (!cancelled) setBundle(loaded);
+      },
+      () => {
+        mathLoading = null;
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [enabled, bundle]);
+  return enabled ? bundle : null;
+}
 
 // 原始 HTML 不会被渲染(react-markdown 默认转义),只有 remarkHtmlSubset 放行的白名单标签例外。外部链接新标签打开;纯锚点(#fn-1 脚注跳转)
 // 不加 target,走浏览器默认的页内滚动。
@@ -103,11 +133,14 @@ export const MarkdownBlock = memo(function MarkdownBlock({
   text,
   live,
   idPrefix,
+  math = null,
 }: {
   readonly text: string;
   readonly live: boolean;
   /** 脚注锚点 id 的前缀;同一页面有多条消息时靠它避免 id 重复。 */
   readonly idPrefix: string;
+  /** KaTeX 加载好后传入;null 时公式按原文显示。 */
+  readonly math?: MathBundle | null;
 }) {
   const { t } = useTranslation();
   const context = useMemo(() => ({ text, live }), [text, live]);
@@ -122,11 +155,20 @@ export const MarkdownBlock = memo(function MarkdownBlock({
     }),
     [idPrefix, t],
   );
+  const remark = useMemo(
+    () => (math === null ? remarkPlugins : [...remarkPlugins, ...math.mathRemarkPlugins]),
+    [math],
+  );
+  // KaTeX 要排在 rehype-highlight 前面:块公式先变成公式节点,不会被当成 language-math 的代码块
+  const rehype = useMemo(
+    () => (math === null ? rehypePlugins : [...math.mathRehypePlugins, ...rehypePlugins]),
+    [math],
+  );
   return (
     <MarkdownBlockContext.Provider value={context}>
       <ReactMarkdown
-        remarkPlugins={remarkPlugins}
-        rehypePlugins={rehypePlugins}
+        remarkPlugins={remark}
+        rehypePlugins={rehype}
         components={components}
         remarkRehypeOptions={remarkRehypeOptions}
       >
@@ -161,23 +203,30 @@ export const Markdown = memo(function Markdown({
   // 每个 Markdown 实例一个脚注 id 前缀(useId 含冒号等字符,只留 id 能用的部分);保留
   // user-content- 前缀,它是 DOM clobbering 防护的约定。
   const idPrefix = `user-content-${useId().replace(/[^\w-]/g, "")}-`;
+  const math = useMath(MATH_HINT.test(text));
+  // 定界符统一在解析前改写(\( \) \[ \] 和保守配对的 $…$);改写后的文本再切块
+  const source = useMemo(
+    () => (math === null ? text : normalizeMathDelimiters(text)),
+    [math, text],
+  );
   const blocks = useMemo(
-    () => (streaming ? (splitMarkdownBlocks(text) ?? [text]) : [text]),
-    [streaming, text],
+    () => (streaming ? (splitMarkdownBlocks(source) ?? [source]) : [source]),
+    [streaming, source],
   );
   return (
     <div
       className="markdown"
       data-streaming={streaming && (!remounted || text !== textAtMount) ? "" : undefined}
     >
-      {blocks.map((source, index) => (
+      {blocks.map((block, index) => (
         <MarkdownBlock
           // 流式时只有最后一块会变,下标就是稳定的 key
           // eslint-disable-next-line react/no-array-index-key
           key={index}
-          text={source}
+          text={block}
           live={streaming && index === blocks.length - 1}
           idPrefix={idPrefix}
+          math={math}
         />
       ))}
     </div>

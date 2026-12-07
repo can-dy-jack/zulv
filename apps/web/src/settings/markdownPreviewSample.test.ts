@@ -37,7 +37,10 @@ describe("markdown preview samples", () => {
       "<details>",
       "<details open>",
       "<kbd>⌘</kbd>",
-      "$$",
+      "$E=mc^2$",
+      "\\(\\sum",
+      "$$\n\\int",
+      "\\[\n",
       ":::",
       "长代码块",
       "{1,3-4}",
@@ -56,7 +59,7 @@ describe("markdown preview samples", () => {
     expect((blocks ?? []).length).toBeGreaterThan(1);
     const fragments = [
       '```ts title="src/app.ts"',
-      "==mark== ++ins++ x^2^",
+      "==mark== ++ins++ x^2^ 公式 $a^2+b^2=c^2$",
       "```py [script.py]",
       "```unknown-lang",
       "- [ ]",
