@@ -4,11 +4,12 @@ import {
   dialog,
   Menu,
   nativeTheme,
+  screen,
   session,
   shell,
   type WebContents,
 } from "electron";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isLocale, resolveLocale } from "@zulv/shared/i18n";
@@ -20,6 +21,13 @@ import { buildMenuTemplate } from "./menu.ts";
 import { externalUrl, isSameOrigin } from "./navigation.ts";
 import { desktopPort, portInUseHint } from "./port.ts";
 import { startServer, type ServerHandle } from "./serverProcess.ts";
+import {
+  MIN_WINDOW_SIZE,
+  parseWindowState,
+  resolveInitialBounds,
+  sameWindowState,
+  type WindowState,
+} from "./windowState.ts";
 
 // 桌面壳:主进程拉起服务端子进程,窗口加载服务端托管的同一个网页。
 // 服务端拥有文件系统、agent 进程和状态;壳只是个窗口,所以界面里不需要(也没有)任何 Node 权限。
@@ -53,6 +61,8 @@ const webDist =
 let server: ServerHandle | null = null;
 let window: BrowserWindow | null = null;
 let quitting = false;
+/** 把窗口当前状态立刻写盘(关窗口、退出前调用);窗口没了就什么也不做。 */
+let flushWindowState: () => void = () => {};
 
 // 兜底:主进程被信号直接杀死时 before-quit 不会走,'exit' 里同步 SIGKILL 服务端,
 // 避免留下孤儿进程占端口(正常退出走 before-quit 里的 server.stop())。
@@ -138,12 +148,77 @@ async function syncLocaleFromPage(contents: WebContents): Promise<void> {
   installMenu();
 }
 
+const WINDOW_STATE_SAVE_DELAY_MS = 500;
+
+function windowStateFile(): string {
+  return join(app.getPath("userData"), "window-state.json");
+}
+
+function loadWindowState(): WindowState | null {
+  try {
+    return parseWindowState(JSON.parse(readFileSync(windowStateFile(), "utf8")));
+  } catch {
+    return null;
+  }
+}
+
+/** 窗口当前状态;最大化或全屏时 bounds 取还原后的大小。最小化的窗口在部分平台上报的是旧值,返回 null 沿用之前的。 */
+function readWindowState(target: BrowserWindow): WindowState | null {
+  if (target.isDestroyed() || target.isMinimized()) return null;
+  const maximized = target.isMaximized();
+  const { x, y, width, height } =
+    maximized || target.isFullScreen() ? target.getNormalBounds() : target.getBounds();
+  return parseWindowState({
+    bounds: {
+      x: Math.round(x),
+      y: Math.round(y),
+      width: Math.round(width),
+      height: Math.round(height),
+    },
+    maximized,
+  });
+}
+
+/** 记住窗口的位置、大小和是否最大化:变化时防抖写盘,关窗口和退出时立即写。 */
+function trackWindowState(target: BrowserWindow, initial: WindowState | null): void {
+  let last = initial;
+  let timer: NodeJS.Timeout | null = null;
+  const save = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    const state = readWindowState(target);
+    if (state === null || (last !== null && sameWindowState(state, last))) return;
+    last = state;
+    try {
+      writeFileSync(windowStateFile(), JSON.stringify(state));
+    } catch {
+      // 写不了(磁盘满、权限)只是下次不记得窗口大小,不值得打扰用户
+    }
+  };
+  const schedule = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(save, WINDOW_STATE_SAVE_DELAY_MS);
+  };
+  target.on("resize", schedule);
+  target.on("move", schedule);
+  target.on("maximize", schedule);
+  target.on("unmaximize", schedule);
+  target.on("close", save);
+  flushWindowState = save;
+}
+
 function createWindow(handle: ServerHandle): void {
+  const saved = loadWindowState();
+  const maximized = saved?.maximized ?? false;
   window = new BrowserWindow({
-    width: 1280,
-    height: 860,
-    minWidth: 720,
-    minHeight: 480,
+    ...resolveInitialBounds(
+      saved,
+      screen.getAllDisplays().map((display) => display.bounds),
+    ),
+    minWidth: MIN_WINDOW_SIZE.width,
+    minHeight: MIN_WINDOW_SIZE.height,
+    // 上次是最大化:先不显示,下面 maximize() 会把它以最大化的样子显示出来,避免先闪一下普通大小
+    show: !maximized,
     title: "zulv",
     // 网页加载出来之前的底色:与 Zulv 主题的 bg-app 对齐,避免启动时闪白(值见 apps/web/src/theme/themes.ts)
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#080c16" : "#e6eaf2",
@@ -176,6 +251,8 @@ function createWindow(handle: ServerHandle): void {
   webContents.on("did-finish-load", () => void syncLocaleFromPage(webContents));
   webContents.on("did-navigate-in-page", () => void syncLocaleFromPage(webContents));
   window.on("closed", () => (window = null));
+  trackWindowState(window, saved);
+  if (maximized) window.maximize();
   void window.loadURL(handle.url);
 }
 
@@ -229,6 +306,8 @@ app.on("window-all-closed", () => {
 
 // 退出前先让服务端优雅退出(收拾 agent 和终端),再真正退出
 app.on("before-quit", (event) => {
+  // app.exit() 不会触发窗口的 close 事件,所以退出前先把窗口状态写下来
+  flushWindowState();
   if (quitting || server === null) return;
   event.preventDefault();
   quitting = true;
