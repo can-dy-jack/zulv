@@ -46,6 +46,9 @@ export const COLOR_TOKENS = [
   "traffic-light-red",
   "traffic-light-yellow",
   "traffic-light-green",
+  // 代码块行底色:diff 的新增/删除行(行高亮直接用 accent-subtle)
+  "line-added",
+  "line-removed",
   "shadow-popover",
   "shadow-control",
   "shadow-composer",

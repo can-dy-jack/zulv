@@ -87,6 +87,26 @@ describe("Markdown", () => {
     expect(html).not.toContain("<span>21</span>");
   });
 
+  it("paints line backgrounds for ranges in the fence info string", () => {
+    const html = render("```ts {1,3-4}\na\nb\nc\nd\ne\n```");
+    expect(html).toContain("background-image:");
+    expect(html).toContain("accent-subtle");
+    // 第 1 行和合并后的第 3-4 行:padding-top 10px + (行号-1)*1.5em
+    expect(html).toContain("calc(10px + 0em)");
+    expect(html).toContain("calc(10px + 3em)");
+    expect(html).not.toContain("calc(10px + 1.5em)");
+  });
+
+  it("paints added/removed line backgrounds for diff blocks", () => {
+    const html = render("```diff\n--- a/f.ts\n+++ b/f.ts\n@@\n keep\n-old\n+new\n```");
+    expect(html).toContain("--line-added");
+    expect(html).toContain("--line-removed");
+  });
+
+  it("renders no line backgrounds without ranges or language", () => {
+    expect(render("```ts\na\nb\n```")).not.toContain("background-image:");
+  });
+
   it("puts the language icon in front of the language name", () => {
     expect(render("```ts\nconst x = 1;\n```")).toContain('data-language="typescript"');
     expect(render("```py\nprint(1)\n```")).toContain('data-language="python"');

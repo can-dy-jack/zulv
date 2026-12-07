@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { codeDownloadName, codeFenceTitle } from "./codeMeta.ts";
+import { codeDownloadName, codeFenceLines, codeFenceTitle, mergeLineRanges } from "./codeMeta.ts";
 
 describe("codeFenceTitle", () => {
   it.each([
@@ -24,6 +24,55 @@ describe("codeFenceTitle", () => {
     "plain paragraph, not a fence",
   ])("returns null without a title: %j", (source) => {
     expect(codeFenceTitle(source)).toBeNull();
+  });
+});
+
+describe("codeFenceLines", () => {
+  it.each([
+    [
+      "```ts {1,3-5}\nx\n```",
+      [
+        [1, 1],
+        [3, 5],
+      ],
+    ],
+    [
+      "```ts {1, 3-4, 7}\nx\n```",
+      [
+        [1, 1],
+        [3, 4],
+        [7, 7],
+      ],
+    ],
+    ['```ts title="a{9}.ts" {2}\nx\n```', [[2, 2]]],
+    ['```ts title="{1}.ts"\nx\n```', []],
+    ["```ts {5-2}\nx\n```", []],
+    ["```ts\nx\n```", []],
+    ["plain text", []],
+  ])("parses line ranges from the info string: %j", (source, expected) => {
+    expect(codeFenceLines(source)).toEqual(expected);
+  });
+});
+
+describe("mergeLineRanges", () => {
+  it("merges adjacent or overlapping ranges of the same kind only", () => {
+    expect(
+      mergeLineRanges([
+        { from: 3, to: 4, kind: "added" },
+        { from: 1, to: 2, kind: "added" },
+        { from: 5, to: 5, kind: "removed" },
+        { from: 10, to: 12, kind: "highlight" },
+        { from: 11, to: 13, kind: "highlight" },
+      ]),
+    ).toEqual([
+      { from: 1, to: 4, kind: "added" },
+      { from: 5, to: 5, kind: "removed" },
+      { from: 10, to: 13, kind: "highlight" },
+    ]);
+  });
+
+  it("returns an empty list for no ranges", () => {
+    expect(mergeLineRanges([])).toEqual([]);
   });
 });
 

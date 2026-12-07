@@ -30,6 +30,8 @@ describe("markdown preview samples", () => {
       "$$",
       ":::",
       "长代码块",
+      "{1,3-4}",
+      "```diff",
     ];
     for (const fragment of fragments) expect(MARKDOWN_PREVIEW_FULL).toContain(fragment);
     // 含跨块语法,切块函数返回 null,渲染时整篇走单块路径
@@ -50,6 +52,8 @@ describe("markdown preview samples", () => {
       "| h1 |",
       "> >",
       "长代码块",
+      "{2}",
+      "```diff",
     ];
     for (const fragment of fragments) expect(MARKDOWN_PREVIEW_STREAMING).toContain(fragment);
   });

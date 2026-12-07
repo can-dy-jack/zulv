@@ -1,6 +1,12 @@
 import { ChevronDown, ChevronUp, Download, WrapText } from "lucide-react";
 import { useContext, useState, type ReactNode } from "react";
-import { codeDownloadName, codeFenceTitle } from "./codeMeta.ts";
+import {
+  codeDownloadName,
+  codeFenceLines,
+  codeFenceTitle,
+  mergeLineRanges,
+  type LineRange,
+} from "./codeMeta.ts";
 import styles from "./CodeBlock.module.css";
 import { useTranslation } from "./i18n/index.ts";
 import { LanguageIcon } from "./LanguageIcon.tsx";
@@ -25,6 +31,13 @@ interface HastNode {
 
 // 超过这么多行的代码块默认折叠;值要和 CodeBlock.module.css 里折叠高度保持一致。
 const COLLAPSED_MAX_LINES = 20;
+
+// 行底色:info 串高亮行用强调色淡底,diff 的 +/- 行用新增/删除底色。
+const LINE_BG: Record<LineRange["kind"], string> = {
+  highlight: "var(--accent-subtle)",
+  added: "var(--line-added)",
+  removed: "var(--line-removed)",
+};
 
 const textOf = (node: HastNode): string =>
   node.type === "text" ? (node.value ?? "") : (node.children ?? []).map(textOf).join("");
@@ -63,6 +76,39 @@ export function CodeBlock({
   const writing = block.live && !(fenceSource !== null && isClosedCodeFence(fenceSource, rawCode));
   // 流式中围栏还没写完时不折叠,避免高度跳动
   const collapsed = collapsible && !expanded && !writing;
+  // 带底色的行:info 串里的 {1,3-5} 高亮,以及 diff 语言的 +/- 行(跳过 +++/--- 文件头)
+  const lineRanges: LineRange[] = [];
+  if (fenceSource !== null) {
+    for (const [from, to] of codeFenceLines(fenceSource)) {
+      const lo = Math.max(1, from);
+      const hi = Math.min(lineCount, to);
+      if (hi >= lo) lineRanges.push({ from: lo, to: hi, kind: "highlight" });
+    }
+  }
+  if (language === "diff") {
+    code.split("\n").forEach((line, index) => {
+      if (line.startsWith("+++") || line.startsWith("---")) return;
+      if (line.startsWith("+")) lineRanges.push({ from: index + 1, to: index + 1, kind: "added" });
+      else if (line.startsWith("-"))
+        lineRanges.push({ from: index + 1, to: index + 1, kind: "removed" });
+    });
+  }
+  const mergedLines = mergeLineRanges(lineRanges);
+  // 行高固定 1.5em、pre 的 padding-top 是 10px(和 CodeBlock.module.css 保持一致),背景按行定位;
+  // wrap 时折行会错位,不画行底色
+  const lineBgStyle =
+    mergedLines.length > 0 && !wrap
+      ? {
+          backgroundImage: mergedLines
+            .map((range) => `linear-gradient(${LINE_BG[range.kind]} 0 0)`)
+            .join(","),
+          backgroundSize: mergedLines.map(() => "100% 1.5em").join(","),
+          backgroundPosition: mergedLines
+            .map((range) => `0 calc(10px + ${(range.from - 1) * 1.5}em)`)
+            .join(","),
+          backgroundRepeat: "no-repeat",
+        }
+      : undefined;
   // info 串里的文件名(```ts title="src/main.ts" / ```ts [src/main.ts])
   const title = fenceSource === null ? null : codeFenceTitle(fenceSource);
   const download = () => {
@@ -157,7 +203,9 @@ export function CodeBlock({
             <span key={i}>{i + 1}</span>
           ))}
         </div>
-        <pre className={styles.pre}>{children}</pre>
+        <pre className={styles.pre} style={lineBgStyle}>
+          {children}
+        </pre>
       </div>
     </div>
   );

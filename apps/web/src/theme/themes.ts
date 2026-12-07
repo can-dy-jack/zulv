@@ -44,6 +44,8 @@ export const zulvDark: ThemeDefinition = {
     "traffic-light-red": "#ff5f57",
     "traffic-light-yellow": "#febc2e",
     "traffic-light-green": "#28c840",
+    "line-added": "rgba(63, 207, 142, 0.13)",
+    "line-removed": "rgba(240, 97, 109, 0.13)",
     "shadow-popover":
       "0 18px 44px -14px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.05)",
     "shadow-control": "0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16)",
@@ -128,6 +130,8 @@ export const zulvLight: ThemeDefinition = {
     "traffic-light-red": "#ff5f57",
     "traffic-light-yellow": "#febc2e",
     "traffic-light-green": "#28c840",
+    "line-added": "rgba(18, 128, 92, 0.12)",
+    "line-removed": "rgba(204, 47, 61, 0.1)",
     "shadow-popover":
       "0 16px 40px -14px rgba(20, 20, 30, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.7)",
     "shadow-control": "0 1px 2px rgba(20, 40, 90, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
