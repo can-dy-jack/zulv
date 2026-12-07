@@ -1,6 +1,7 @@
 import {
   Bot,
   Code2,
+  FileText,
   Folder,
   FolderGit2,
   Keyboard,
@@ -18,6 +19,7 @@ import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { Button } from "../ui/Button.tsx";
 import { AgentsPage } from "./AgentsPage.tsx";
 import { CodeIconsPage } from "./CodeIconsPage.tsx";
+import { MarkdownPreviewPage } from "./MarkdownPreviewPage.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
@@ -121,6 +123,11 @@ const GROUPS: ReadonlyArray<GroupDef> = [
         id: "codeIcons",
         icon: <Code2 size={16} strokeWidth={1.75} aria-hidden />,
         render: () => <CodeIconsPage />,
+      },
+      {
+        id: "markdownPreview",
+        icon: <FileText size={16} strokeWidth={1.75} aria-hidden />,
+        render: () => <MarkdownPreviewPage />,
       },
     ],
   },

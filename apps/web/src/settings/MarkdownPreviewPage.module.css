@@ -1,0 +1,6 @@
+/* 预览区:坐在设置卡片里,补一条分隔线和内边距;内容可选中(全局 .markdown 已放开) */
+.preview {
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  user-select: text;
+}

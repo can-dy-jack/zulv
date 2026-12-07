@@ -317,7 +317,16 @@ export const zhTW = {
       threads: "對話",
       worktrees: "Worktree",
       codeIcons: "程式圖示",
+      markdownPreview: "Markdown 預覽",
     },
+  },
+  markdownPreview: {
+    title: "Markdown 預覽",
+    fullTitle: "整篇渲染(非串流)",
+    fullDescription:
+      "用對話裡同款的渲染組件渲染,覆蓋目前支持的所有語法,方便調試;給 Markdown 渲染新增任何支持都要同步更新 settings/markdownPreviewSample.ts 裡的用例。這一份含跨區塊語法(腳註、引用式連結、原始 HTML、:::、$$),整篇走單一區塊渲染路徑。",
+    streamingTitle: "串流分塊渲染(streaming)",
+    streamingDescription: "這一份不含跨區塊語法,按空行切塊、每塊一個 memo,只有最後一塊是 live。",
   },
   codeIcons: {
     title: "程式圖示",

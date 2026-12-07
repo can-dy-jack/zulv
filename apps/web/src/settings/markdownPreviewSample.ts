@@ -1,0 +1,200 @@
+/**
+ * Markdown 预览页(settings/MarkdownPreviewPage.tsx)用的示例文档,只在 ZULV_DIAGNOSTICS=1 时可见。
+ * 用对话里同款的渲染组件渲染,覆盖目前支持的所有语法(含嵌套和各种边界情况)。
+ * 给 Markdown 渲染组件新增任何支持,都要在这里补对应的用例。
+ *
+ * 两份文档分别覆盖两条渲染路径:
+ * - FULL 含跨块语法(脚注、引用式链接、原始 HTML、:::、$$),splitMarkdownBlocks 返回 null,整篇渲染;
+ * - STREAMING 不含跨块语法,streaming 渲染时按空行切块、每块一个 memo。
+ */
+
+export const MARKDOWN_PREVIEW_FULL = `# Markdown 预览(整篇渲染)
+
+下面覆盖目前支持的所有语法。这一份含跨块语法(脚注、引用式链接、原始 HTML、\`:::\`、\`$$\`),整篇走单块渲染路径。
+
+## 各级标题
+
+# H1
+## H2
+### H3
+#### H4
+##### H5
+###### H6
+
+Setext H1
+=========
+
+Setext H2
+---------
+
+## 行内格式
+
+**粗体** *斜体* ***粗斜体*** ~~删除线~~ \`行内代码\` \`\`含 \` 反引号的行内代码\`\` 实体 &amp; &copy;
+
+[普通链接](https://example.com) [带标题的链接](https://example.com "悬停标题") 自动链接 <https://example.com> 裸链接 www.example.com 邮箱 <hi@example.com>
+
+引用式链接见 [参考链接]。
+
+![图片不加载,只显示 alt 文本](https://example.com/logo.png)
+
+## 列表
+
+- 无序项
+  - 嵌套无序
+    - 三级嵌套
+1. 有序项
+   1. 嵌套有序
+   2. 再来一项
+2. 第二项
+- [ ] 未完成任务
+- [x] 已完成任务
+
+松散列表(项之间有空行):
+
+- 一
+
+- 二
+
+## 引用
+
+> 一级引用,**可带格式**
+> > 二级嵌套引用
+> > > 三级嵌套引用
+>
+> 引用里也可以放列表:
+> - a
+> - b
+
+## 分隔线
+
+---
+
+***
+
+___
+
+## 表格
+
+| 左对齐 | 居中 | 右对齐 | 默认 |
+| :----- | :--: | -----: | ---- |
+| \`code\` | **bold** | 右 | [链接](https://example.com) |
+| a | b | c | d |
+
+## 代码块
+
+语言高亮 + info 串文件名(\`title=") + 下载按钮:
+
+\`\`\`ts title="src/main.ts"
+const x: number = 1;
+console.log(x);
+\`\`\`
+
+VitePress 风格的 [文件名]:
+
+\`\`\`ts [docs/read me.md]
+console.log("hello");
+\`\`\`
+
+未知语言不高亮、原样显示:
+
+\`\`\`nonsense-lang
+whatever ???
+\`\`\`
+
+没有语言:
+
+\`\`\`
+plain text
+\`\`\`
+
+波浪线围栏:
+
+~~~python title="scripts/hello.py"
+def hello():
+    print("hi")
+~~~
+
+列表里的缩进围栏:
+
+- 列表项
+  \`\`\`js
+  nested();
+  \`\`\`
+
+超长行(试试顶栏的自动换行按钮):
+
+\`\`\`txt
+${"a".repeat(160)}
+\`\`\`
+
+## 脚注
+
+正文里的脚注[^1]和多行脚注[^long]。
+
+[^1]: 脚注内容
+[^long]: 第一行
+    缩进续行
+
+## 引用式链接定义
+
+[参考链接]: https://example.com/ref "参考标题"
+
+## 原始 HTML 会被转义
+
+<div onclick="alert(1)">不会渲染成元素</div>
+<script>alert(1)</script>
+
+## 目前不渲染、但会触发整篇渲染路径的语法
+
+数学块(原样显示):
+
+$$
+E = mc^2
+$$
+
+容器指令(原样显示):
+
+:::note
+内容
+:::
+`;
+
+export const MARKDOWN_PREVIEW_STREAMING = `## 流式分块渲染示例
+
+这一份不含跨块语法,streaming 渲染时会按空行切块、每块一个 memo(只有最后一块 live)。
+
+段落 with **bold** ~~del~~ \`code\` [link](https://example.com) ![alt](https://example.com/i.png)
+
+- 嵌套
+  - 列表
+- [ ] 任务
+- [x] 完成
+
+> 嵌套引用
+> > 二级
+
+---
+
+| h1 | h2 |
+| -- | -- |
+| a  | b  |
+
+Setext 标题
+===========
+
+\`\`\`ts title="src/app.ts"
+export const app = 1;
+\`\`\`
+
+\`\`\`py [script.py]
+print("hi")
+\`\`\`
+
+\`\`\`unknown-lang
+原样显示
+\`\`\`
+
+\`\`\`
+无语言
+\`\`\`
+`;

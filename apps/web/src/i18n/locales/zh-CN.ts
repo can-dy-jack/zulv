@@ -320,7 +320,16 @@ export const zhCN = {
       threads: "对话",
       worktrees: "Worktree",
       codeIcons: "代码图标",
+      markdownPreview: "Markdown 预览",
     },
+  },
+  markdownPreview: {
+    title: "Markdown 预览",
+    fullTitle: "整篇渲染(非流式)",
+    fullDescription:
+      "用对话里同款的渲染组件渲染,覆盖目前支持的所有语法,方便调试;给 Markdown 渲染新增任何支持都要同步更新 settings/markdownPreviewSample.ts 里的用例。这一份含跨块语法(脚注、引用式链接、原始 HTML、:::、$$),整篇走单块渲染路径。",
+    streamingTitle: "流式分块渲染(streaming)",
+    streamingDescription: "这一份不含跨块语法,按空行切块、每块一个 memo,只有最后一块 live。",
   },
   codeIcons: {
     title: "代码图标",

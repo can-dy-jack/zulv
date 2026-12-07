@@ -320,7 +320,17 @@ export const en = {
       threads: "Conversations",
       worktrees: "Worktrees",
       codeIcons: "Code icons",
+      markdownPreview: "Markdown preview",
     },
+  },
+  markdownPreview: {
+    title: "Markdown preview",
+    fullTitle: "Whole-document render (non-streaming)",
+    fullDescription:
+      "Rendered with the same component as conversations, covering every supported syntax for debugging; when you add support for anything new to the Markdown renderer, add a case to settings/markdownPreviewSample.ts too. This sample contains document-wide syntax (footnotes, reference links, raw HTML, :::, $$), so it renders as a single block.",
+    streamingTitle: "Streaming block-by-block render",
+    streamingDescription:
+      "This sample has no document-wide syntax, so it is split at blank lines into one memo per block; only the last block is live.",
   },
   codeIcons: {
     title: "Code icons",
