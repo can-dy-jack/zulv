@@ -118,7 +118,6 @@
 .markdown p,
 .markdown ul,
 .markdown ol,
-.markdown table,
 .markdown blockquote {
   margin: 0 0 0.65em;
 }
@@ -335,10 +334,22 @@
   margin-bottom: 0;
 }
 
-.markdown table {
-  border-collapse: collapse;
-  display: block;
-  overflow-x: auto;
+/* 表格自带一层滚动容器(见 Markdown.tsx 的 components.table):横向超宽时在里面滚,太高时在里面纵向滚,
+   这样表头的 sticky 才有参照物。容器自己有不透明底色,表头和斑马纹叠在它上面,放在任何表面上都一致。 */
+.markdown .md-table {
+  margin: 0 0 0.65em;
+  max-height: min(70vh, 480px);
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+/* separate + spacing 0:collapse 模式下 sticky 表头的下边框不会跟着走 */
+.markdown .md-table table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
 }
 
 .markdown th,
@@ -351,15 +362,26 @@
 
 .markdown th {
   border-bottom-color: var(--border);
+  background: color-mix(in srgb, var(--text-1) 8%, var(--bg-panel));
   font-weight: 600;
 }
 
-.markdown :is(th, td):first-child {
-  padding-inline-start: 0;
+.markdown thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
 
-.markdown :is(th, td):last-child {
-  padding-inline-end: 0;
+.markdown tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.markdown tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--bg-hover) 50%, transparent);
+}
+
+.markdown tbody tr:hover td {
+  background: var(--bg-hover);
 }
 
 .markdown a {

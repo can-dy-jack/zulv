@@ -71,6 +71,11 @@ const components: Components = {
       <a href={href} {...props} target="_blank" rel="noopener noreferrer" />
     ),
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
+  table: ({ node: _node, ...props }) => (
+    <div className="md-table">
+      <table {...props} />
+    </div>
+  ),
 };
 
 const CALLOUT_ICONS: Record<CalloutType, LucideIcon> = {
