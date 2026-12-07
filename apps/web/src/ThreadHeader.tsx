@@ -1,4 +1,9 @@
-import { MAX_THREAD_TITLE_CHARS, type MessageRef } from "@zulv/contracts";
+import {
+  isScratchProject,
+  MAX_THREAD_TITLE_CHARS,
+  type MessageRef,
+  type Project,
+} from "@zulv/contracts";
 import {
   ChevronDown,
   Copy,
@@ -12,9 +17,12 @@ import {
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "./i18n/index.ts";
 import { serverMessage } from "./i18n/messages.ts";
+import { ProjectIcon } from "./ProjectIcon.tsx";
+import { projectLabel } from "./sidebarThreads.ts";
 import styles from "./ThreadHeader.module.css";
 import { Button } from "./ui/Button.tsx";
 import { Menu } from "./ui/Menu.tsx";
+import { Tooltip } from "./ui/Tooltip.tsx";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
 
@@ -30,6 +38,9 @@ interface TitleActions {
 
 interface ThreadHeaderProps {
   readonly title: string;
+  /** 线程所属的项目;"无项目"(scratch)在列表还没同步到时用 projectId 兜底显示。 */
+  readonly projectId: string;
+  readonly project: Project | undefined;
   /** 正在自动生成标题。 */
   readonly generating: boolean;
   /** 上次自动生成标题失败的原因。 */
@@ -100,6 +111,8 @@ function TitleInput({
 
 export function ThreadHeader({
   title,
+  projectId,
+  project,
   generating,
   titleError,
   titleActions,
@@ -112,6 +125,12 @@ export function ThreadHeader({
   children,
 }: ThreadHeaderProps) {
   const { t } = useTranslation();
+  // 项目列表还没同步到时,"无项目"也要能显示(图标和名称都只看 id)
+  const shownProject =
+    project ??
+    (isScratchProject({ id: projectId })
+      ? { id: projectId, name: "", rootPath: "", isGit: false }
+      : undefined);
   const healthy = connection === "open" && synced;
   const syncLabel = synced ? t("thread.header.synced") : t("thread.header.notSynced");
   const detail = t("thread.header.detail", {
@@ -124,6 +143,28 @@ export function ThreadHeader({
   return (
     <header className={`thread-header ${styles.root}`}>
       <div className={styles.title}>
+        {shownProject !== undefined && (
+          <>
+            <Tooltip
+              side="bottom"
+              align="start"
+              trigger={
+                <button type="button" className={`${styles.project} no-drag`}>
+                  <ProjectIcon project={shownProject} size={13} />
+                  <span className={styles.projectName}>
+                    {projectLabel(shownProject, t("sidebar.noProject"))}
+                  </span>
+                </button>
+              }
+            >
+              {projectLabel(shownProject, t("sidebar.noProject"))}
+              {shownProject.rootPath === "" ? null : `\n${shownProject.rootPath}`}
+            </Tooltip>
+            <span className={styles.crumbSep} aria-hidden>
+              /
+            </span>
+          </>
+        )}
         {titleActions?.renaming === true ? (
           <TitleInput
             title={title}

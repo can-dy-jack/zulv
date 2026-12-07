@@ -8,6 +8,7 @@ import "./theme/index.ts";
 import "./theme/base.css";
 import "./styles.css";
 import { MotionProvider } from "./ui/Motion.tsx";
+import { TooltipProvider } from "./ui/Tooltip.tsx";
 
 const container = document.getElementById("zulv");
 if (container === null) {
@@ -17,7 +18,9 @@ if (container === null) {
 createRoot(container).render(
   <StrictMode>
     <MotionProvider>
-      <RouterProvider router={router} />
+      <TooltipProvider>
+        <RouterProvider router={router} />
+      </TooltipProvider>
     </MotionProvider>
   </StrictMode>,
 );

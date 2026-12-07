@@ -116,6 +116,8 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
     <main className="thread" data-empty="">
       <ThreadHeader
         title={worktree ? t("app.newWorktreeThread") : t("app.newThread")}
+        projectId={projectId}
+        project={project}
         generating={false}
         titleError={undefined}
         titleActions={null}

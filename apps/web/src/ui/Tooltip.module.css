@@ -1,0 +1,42 @@
+.content {
+  composes: surface from "./Popover.module.css";
+  z-index: 70;
+  max-width: 320px;
+  padding: 5px 8px;
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  transform-origin: var(--radix-tooltip-content-transform-origin);
+}
+
+.content[data-state="delayed-open"],
+.content[data-state="instant-open"] {
+  animation: tooltip-in var(--duration-fast) var(--ease-out-strong);
+}
+
+.content[data-state="closed"] {
+  animation: tooltip-out var(--duration-fast) var(--ease) forwards;
+}
+
+@keyframes tooltip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@keyframes tooltip-out {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content[data-state] {
+    animation: none;
+  }
+}

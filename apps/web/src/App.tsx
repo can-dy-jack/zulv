@@ -47,15 +47,35 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarAnimating, setSidebarAnimating] = useState(false);
   const animatingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(animatingTimer.current), []);
+  // onSize 回调里读不到最新 state,用 ref 镜像
+  const animatingRef = useRef(false);
+  useEffect(
+    () => () => {
+      clearTimeout(animatingTimer.current);
+      animatingRef.current = false;
+    },
+    [],
+  );
   const toggleSidebar = () => {
     const panel = sidebarRef.current;
     if (panel === null) return;
+    const collapsing = !panel.isCollapsed();
+    // 折叠状态要和 animating 同一提交生效:header 的 padding-left 与面板宽度同步开始过渡
+    setSidebarCollapsed(collapsing);
     // 只在按钮/快捷键触发的收起展开期间开启过渡,拖拽和窗口缩放保持跟手
+    animatingRef.current = true;
     setSidebarAnimating(true);
     clearTimeout(animatingTimer.current);
-    animatingTimer.current = setTimeout(() => setSidebarAnimating(false), 300);
-    withUserIntent(() => (panel.isCollapsed() ? panel.expand() : panel.collapse()));
+    animatingTimer.current = setTimeout(() => {
+      animatingRef.current = false;
+      setSidebarAnimating(false);
+    }, 300);
+    withUserIntent(() => (collapsing ? panel.collapse() : panel.expand()));
+  };
+  // 过渡期间 flex-grow 在渐变,onSize 会一路报中间百分比;那时状态以 toggleSidebar 设置的为准,
+  // 否则会被反复写回 false,header 内容卡在最左直到动画末帧才跳回来
+  const syncCollapsedFromSize = (size: { readonly asPercentage: number }) => {
+    if (!animatingRef.current) setSidebarCollapsed(size.asPercentage === 0);
   };
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
@@ -212,7 +232,7 @@ export function App() {
             maxSize="480px"
             collapsible
             fixedPixels
-            onSize={({ asPercentage }) => setSidebarCollapsed(asPercentage === 0)}
+            onSize={syncCollapsedFromSize}
           >
             <Sidebar
               state={state}

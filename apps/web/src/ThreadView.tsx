@@ -223,6 +223,8 @@ export function ThreadView({
         <main className="thread" data-empty={isEmpty ? "" : undefined}>
           <ThreadHeader
             title={projection.thread.title}
+            projectId={projection.thread.projectId}
+            project={projects.find((project) => project.id === projection.thread.projectId)}
             generating={projection.thread.titleRegeneration !== undefined}
             titleError={projection.thread.titleError}
             titleActions={
