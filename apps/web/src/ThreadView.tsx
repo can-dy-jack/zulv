@@ -18,6 +18,7 @@ import { connection, shell } from "./runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Button } from "./ui/Button.tsx";
+import { FadeIn } from "./ui/Motion.tsx";
 import { SplitGroup, SplitHandle, SplitPanel } from "./ui/Resizable.tsx";
 
 // xterm 体积较大,点开终端时才加载
@@ -362,7 +363,9 @@ export function ThreadView({
             <Suspense
               fallback={<div className="terminal-loading">{t("thread.loadingTerminal")}</div>}
             >
-              <TerminalPanel threadId={threadId} onClose={() => setTerminalOpen(false)} />
+              <FadeIn fill from="right">
+                <TerminalPanel threadId={threadId} onClose={() => setTerminalOpen(false)} />
+              </FadeIn>
             </Suspense>
           </SplitPanel>
         </>
@@ -371,11 +374,13 @@ export function ThreadView({
         <>
           <SplitHandle orientation="horizontal" />
           <SplitPanel id="diff" defaultSize="45%" minSize="280px" maxSize="75%">
-            <DiffPanel
-              title={diffPanel.title}
-              load={diffPanel.load}
-              onClose={() => setDiffPanel(null)}
-            />
+            <FadeIn fill from="right">
+              <DiffPanel
+                title={diffPanel.title}
+                load={diffPanel.load}
+                onClose={() => setDiffPanel(null)}
+              />
+            </FadeIn>
           </SplitPanel>
         </>
       )}

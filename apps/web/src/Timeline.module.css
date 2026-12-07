@@ -55,7 +55,13 @@
   margin-top: var(--space-3);
 }
 
-.column > :first-child {
+/* 每行外面有一层进场动画的包裹(FadeIn),保持纵向 flex,行内元素的布局和直接放在 .column 里一样 */
+.row {
+  display: flex;
+  flex-direction: column;
+}
+
+.row:first-child > :first-child {
   margin-top: 0;
 }
 

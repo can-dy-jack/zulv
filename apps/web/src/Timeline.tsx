@@ -6,7 +6,6 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
-  Copy,
   FileDiff,
   FilePen,
   FileText,
@@ -34,6 +33,9 @@ import { itemText } from "./i18n/messages.ts";
 import { RichText } from "./RichText.tsx";
 import styles from "./Timeline.module.css";
 import { Button } from "./ui/Button.tsx";
+import { CopyIcon } from "./ui/CopyIcon.tsx";
+import { FadeIn } from "./ui/Motion.tsx";
+import { useCopied } from "./useCopied.ts";
 import { useFollowEnd } from "./useFollowEnd.ts";
 import { useThrottledValue } from "./useThrottledValue.ts";
 
@@ -50,7 +52,7 @@ const toolIcons: Record<string, LucideIcon> = {
 
 function CopyButton({ text }: { readonly text: string }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopied();
   return (
     <Button
       variant="ghost"
@@ -59,17 +61,9 @@ function CopyButton({ text }: { readonly text: string }) {
       className={styles.copy}
       aria-label={t("common.copy")}
       title={copied ? t("common.copied") : t("common.copy")}
-      onClick={() => {
-        void navigator.clipboard?.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      }}
+      onClick={() => copy(text)}
     >
-      {copied ? (
-        <Check size={14} strokeWidth={1.75} aria-hidden />
-      ) : (
-        <Copy size={14} strokeWidth={1.75} aria-hidden />
-      )}
+      <CopyIcon copied={copied} size={14} />
     </Button>
   );
 }
@@ -333,23 +327,27 @@ export function Timeline({ items, runs, checkpoints, working, onOpenDiff }: Time
     HTMLDivElement
   >();
   const rows = useMemo(() => buildRows(items, runs, checkpoints), [items, runs, checkpoints]);
+  // 首次渲染时已有的行(打开线程时的历史)不播进场动画,之后新增的才播
+  const [initialKeys] = useState(() => new Set(rows.map((row) => row.key)));
   const open = useCallback((runId: string) => onOpenDiff(runId), [onOpenDiff]);
 
   return (
     <div className={styles.root}>
       <div className={styles.scroll} ref={scrollRef}>
         <div className={styles.column} ref={contentRef}>
-          {rows.map((row) =>
-            row.kind === "item" ? (
-              <ItemRow key={row.key} item={row.item} />
-            ) : row.kind === "tools" ? (
-              <ToolGroup key={row.key} items={row.items} />
-            ) : row.kind === "checkpoint" ? (
-              <CheckpointRow key={row.key} checkpoint={row.checkpoint} onOpen={open} />
-            ) : (
-              <Notice key={row.key} text={t("timeline.stopped")} />
-            ),
-          )}
+          {rows.map((row) => (
+            <FadeIn key={row.key} className={styles.row} animate={!initialKeys.has(row.key)}>
+              {row.kind === "item" ? (
+                <ItemRow item={row.item} />
+              ) : row.kind === "tools" ? (
+                <ToolGroup items={row.items} />
+              ) : row.kind === "checkpoint" ? (
+                <CheckpointRow checkpoint={row.checkpoint} onOpen={open} />
+              ) : (
+                <Notice text={t("timeline.stopped")} />
+              )}
+            </FadeIn>
+          ))}
           {working !== null && <WorkingRows working={working} />}
         </div>
       </div>

@@ -1,0 +1,18 @@
+.fill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 新旧图标叠在同一格里交叉淡入淡出,按钮尺寸不抖 */
+.swap {
+  display: inline-grid;
+  place-items: center;
+}
+
+.swapItem {
+  display: inline-flex;
+  grid-area: 1 / 1;
+}

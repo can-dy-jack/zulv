@@ -1,10 +1,12 @@
-import { Check, Copy, WrapText } from "lucide-react";
+import { WrapText } from "lucide-react";
 import { useContext, useState, type ReactNode } from "react";
 import styles from "./CodeBlock.module.css";
 import { useTranslation } from "./i18n/index.ts";
 import { isClosedCodeFence } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
 import { Button } from "./ui/Button.tsx";
+import { CopyIcon } from "./ui/CopyIcon.tsx";
+import { useCopied } from "./useCopied.ts";
 
 interface HastNode {
   readonly type?: string;
@@ -39,7 +41,7 @@ export function CodeBlock({
   readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const [copied, copy] = useCopied();
   const [wrap, setWrap] = useState(false);
   const block = useContext(MarkdownBlockContext);
   const language = languageOf(node);
@@ -83,17 +85,9 @@ export function CodeBlock({
             aria-label={t("common.copy")}
             disabled={writing}
             title={copied ? t("common.copied") : t("common.copy")}
-            onClick={() => {
-              void navigator.clipboard?.writeText(code);
-              setCopied(true);
-              setTimeout(() => setCopied(false), 1500);
-            }}
+            onClick={() => copy(code)}
           >
-            {copied ? (
-              <Check size={13} strokeWidth={1.75} aria-hidden />
-            ) : (
-              <Copy size={13} strokeWidth={1.75} aria-hidden />
-            )}
+            <CopyIcon copied={copied} size={13} />
           </Button>
         </span>
       </div>

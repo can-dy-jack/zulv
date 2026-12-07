@@ -7,6 +7,7 @@ import { router } from "./router.tsx";
 import "./theme/index.ts";
 import "./theme/base.css";
 import "./styles.css";
+import { MotionProvider } from "./ui/Motion.tsx";
 
 const container = document.getElementById("zulv");
 if (container === null) {
@@ -15,6 +16,8 @@ if (container === null) {
 
 createRoot(container).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <MotionProvider>
+      <RouterProvider router={router} />
+    </MotionProvider>
   </StrictMode>,
 );

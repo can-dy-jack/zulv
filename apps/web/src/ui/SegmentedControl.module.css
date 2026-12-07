@@ -7,6 +7,7 @@
 }
 
 .item {
+  position: relative;
   flex: 1;
   padding: 2px 8px;
   border: none;
@@ -22,7 +23,18 @@
 }
 
 .item[data-state="on"] {
-  background: var(--bg-raised);
   color: var(--text-1);
+}
+
+/* 选中态的底色是一块会滑动的滑块,垫在文字下面 */
+.thumb {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--bg-raised);
   box-shadow: 0 0 0 1px var(--border);
+}
+
+.label {
+  position: relative;
 }

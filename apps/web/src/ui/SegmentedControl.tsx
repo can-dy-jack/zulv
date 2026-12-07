@@ -1,4 +1,6 @@
 import { ToggleGroup } from "radix-ui";
+import { useId } from "react";
+import { SlidingThumb } from "./Motion.tsx";
 import styles from "./SegmentedControl.module.css";
 
 interface SegmentedControlProps<T extends string> {
@@ -14,6 +16,7 @@ export function SegmentedControl<T extends string>({
   onChange,
   label,
 }: SegmentedControlProps<T>) {
+  const thumbId = useId();
   return (
     <ToggleGroup.Root
       type="single"
@@ -25,7 +28,8 @@ export function SegmentedControl<T extends string>({
     >
       {options.map((option) => (
         <ToggleGroup.Item key={option.value} value={option.value} className={styles.item}>
-          {option.label}
+          {option.value === value && <SlidingThumb layoutId={thumbId} className={styles.thumb} />}
+          <span className={styles.label}>{option.label}</span>
         </ToggleGroup.Item>
       ))}
     </ToggleGroup.Root>
