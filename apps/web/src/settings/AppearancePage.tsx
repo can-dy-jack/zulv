@@ -1,7 +1,9 @@
 import { useTranslation } from "../i18n/index.ts";
+import { markdownPrefsController, useMarkdownPrefs } from "../markdownPrefs.ts";
 import { Select } from "../ui/Select.tsx";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { Switch } from "../ui/Switch.tsx";
 import {
   ACCENT_PRESETS,
   fontController,
@@ -82,7 +84,30 @@ export function AppearancePage() {
         </SettingsRow>
       </SettingsSection>
       <FontsSection />
+      <MarkdownSection />
     </>
+  );
+}
+
+/** Markdown 渲染偏好(目前只有代码块行号开关)。 */
+function MarkdownSection() {
+  const { t } = useTranslation();
+  const prefs = useMarkdownPrefs();
+  return (
+    <SettingsSection title={t("appearance.markdownSection")}>
+      <SettingsRow
+        title={t("appearance.lineNumbers")}
+        description={t("appearance.lineNumbersDescription")}
+        control={
+          <Switch
+            checked={prefs.lineNumbers}
+            onCheckedChange={(checked) => markdownPrefsController.setLineNumbers(checked)}
+            aria-label={t("appearance.lineNumbers")}
+            title={t("appearance.lineNumbers")}
+          />
+        }
+      />
+    </SettingsSection>
   );
 }
 

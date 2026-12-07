@@ -65,10 +65,12 @@ describe("Markdown", () => {
     expect(render("```ts\nconst x = 1;\n```")).toContain('aria-label="Download"');
   });
 
-  it("shows line numbers in a gutter next to the code", () => {
+  it("shows line numbers in a gutter by default (全局偏好,设置 → 外观可关)", () => {
     const html = render("```ts\nline1\nline2\n```");
     expect(html).toContain("data-gutter");
     expect(html).toContain("<span>1</span><span>2</span>");
+    // 测试环境没有 window,走默认偏好:开启
+    expect(html).toContain('data-lines="true"');
     // 短代码块不折叠
     expect(html).not.toContain("data-collapsed");
     expect(html.match(/<button/g)).toHaveLength(3);

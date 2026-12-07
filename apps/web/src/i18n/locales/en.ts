@@ -360,6 +360,10 @@ export const en = {
     accentDescription:
       "Color of buttons, selections, focused inputs and more. Follows the selected theme by default.",
     fontSection: "Fonts",
+    markdownSection: "Markdown",
+    lineNumbers: "Code block line numbers",
+    lineNumbersDescription:
+      "Show line numbers in the gutter of code blocks in conversations. On by default.",
     sansFont: "Interface font",
     sansFontDescription:
       "Used for text across the app. Separate several fonts with commas; the default stack is the fallback.",

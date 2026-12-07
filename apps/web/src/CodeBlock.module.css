@@ -146,12 +146,18 @@
   line-height: 1.5;
 }
 
+/* 关闭行号、或自动换行(折行会让行号错位)时隐藏行号列 */
+.block[data-lines="false"] .gutter,
 .block[data-wrap="true"] .gutter {
   display: none;
 }
 
+.block[data-lines="false"] .pre,
 .block[data-wrap="true"] .pre {
   padding-left: 12px;
+}
+
+.block[data-wrap="true"] .pre {
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }

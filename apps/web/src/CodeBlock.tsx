@@ -7,6 +7,7 @@ import {
   mergeLineRanges,
   type LineRange,
 } from "./codeMeta.ts";
+import { useMarkdownPrefs } from "./markdownPrefs.ts";
 import styles from "./CodeBlock.module.css";
 import { useTranslation } from "./i18n/index.ts";
 import { LanguageIcon } from "./LanguageIcon.tsx";
@@ -62,6 +63,8 @@ export function CodeBlock({
   const [copied, copy] = useCopied();
   const [wrap, setWrap] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  // 行号开关是全局偏好(设置 → 外观),默认开启
+  const lineNumbers = useMarkdownPrefs().lineNumbers;
   const block = useContext(MarkdownBlockContext);
   const language = languageOf(node);
   const rawCode = node === undefined ? "" : textOf(node);
@@ -127,6 +130,7 @@ export function CodeBlock({
       data-writing={writing || undefined}
       data-collapsed={collapsed || undefined}
       data-wrap={wrap || undefined}
+      data-lines={lineNumbers ? "true" : "false"}
     >
       <div className={styles.head}>
         <span className={styles.lights} aria-hidden>
