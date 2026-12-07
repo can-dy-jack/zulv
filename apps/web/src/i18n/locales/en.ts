@@ -236,6 +236,7 @@ export const en = {
     reopen: "Reopen",
     kill: "End terminal",
     killTitle: "End terminal (kills the process)",
+    close: "Hide panel (terminal keeps running)",
   },
   dev: {
     toggleDetails: "Toggle diagnostics details",

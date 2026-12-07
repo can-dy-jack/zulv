@@ -62,11 +62,25 @@
   flex-shrink: 0;
 }
 
+/* 终端面板还在加载(懒加载的 xterm)时的占位:居中一行弱化的提示 */
+.terminal-loading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
 .thread {
   flex: 1;
   display: flex;
   flex-direction: column;
+  /* 消息很长时不能把面板撑开,否则整块面板跟着滚、输入框被推走:高度交给里面的滚动区 */
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   background: var(--bg-panel);
 }
 

@@ -196,8 +196,7 @@ export function ThreadView({
     projection.turnItems.length === 0 &&
     projection.runs.length === 0 &&
     pending.length === 0 &&
-    state.unconfirmed.length === 0 &&
-    !showTerminal;
+    state.unconfirmed.length === 0;
 
   const respond = (request: RuntimeRequest, optionId: string) =>
     thread.send({
@@ -212,7 +211,11 @@ export function ThreadView({
     <SplitGroup
       id="thread"
       orientation="horizontal"
-      panelIds={diffPanel === null ? ["thread"] : ["thread", "diff"]}
+      panelIds={[
+        "thread",
+        ...(showTerminal ? ["terminal"] : []),
+        ...(diffPanel === null ? [] : ["diff"]),
+      ]}
       className="fill"
     >
       <SplitPanel id="thread" minSize="360px">
@@ -274,32 +277,13 @@ export function ThreadView({
               }
             />
           ) : (
-            <SplitGroup
-              id="thread-body"
-              orientation="vertical"
-              panelIds={showTerminal ? ["timeline", "terminal"] : ["timeline"]}
-              className="fill"
-            >
-              <SplitPanel id="timeline" minSize="120px">
-                <Timeline
-                  items={projection.turnItems}
-                  runs={projection.runs}
-                  checkpoints={projection.checkpoints}
-                  working={working}
-                  onOpenDiff={openDiff}
-                />
-              </SplitPanel>
-              {showTerminal && (
-                <>
-                  <SplitHandle orientation="vertical" />
-                  <SplitPanel id="terminal" defaultSize="260px" minSize="100px" maxSize="80%">
-                    <Suspense fallback={<div className="empty">{t("thread.loadingTerminal")}</div>}>
-                      <TerminalPanel threadId={threadId} />
-                    </Suspense>
-                  </SplitPanel>
-                </>
-              )}
-            </SplitGroup>
+            <Timeline
+              items={projection.turnItems}
+              runs={projection.runs}
+              checkpoints={projection.checkpoints}
+              working={working}
+              onOpenDiff={openDiff}
+            />
           )}
           <div className="dock">
             {pending.map((request) => (
@@ -371,6 +355,18 @@ export function ThreadView({
           {isEmpty && <div className={emptyStyles.spacer} />}
         </main>
       </SplitPanel>
+      {showTerminal && (
+        <>
+          <SplitHandle orientation="horizontal" />
+          <SplitPanel id="terminal" defaultSize="460px" minSize="280px" maxSize="70%" fixedPixels>
+            <Suspense
+              fallback={<div className="terminal-loading">{t("thread.loadingTerminal")}</div>}
+            >
+              <TerminalPanel threadId={threadId} onClose={() => setTerminalOpen(false)} />
+            </Suspense>
+          </SplitPanel>
+        </>
+      )}
       {diffPanel !== null && (
         <>
           <SplitHandle orientation="horizontal" />

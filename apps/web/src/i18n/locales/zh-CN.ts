@@ -236,6 +236,7 @@ export const zhCN = {
     reopen: "重新打开",
     kill: "结束终端",
     killTitle: "结束终端(杀掉进程)",
+    close: "收起面板(终端继续运行)",
   },
   dev: {
     toggleDetails: "查看诊断详情",

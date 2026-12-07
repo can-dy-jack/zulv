@@ -233,6 +233,7 @@ export const zhTW = {
     reopen: "重新開啟",
     kill: "結束終端機",
     killTitle: "結束終端機(終止程序)",
+    close: "收合面板(終端機繼續執行)",
   },
   dev: {
     toggleDetails: "檢視診斷詳情",
