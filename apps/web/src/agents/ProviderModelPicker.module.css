@@ -15,6 +15,13 @@
     color var(--duration-fast) var(--ease);
 }
 
+.triggerLevel {
+  flex-shrink: 0;
+  color: var(--text-3);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
 button[data-state="open"] .triggerChevron {
   color: var(--text-2);
   transform: rotate(180deg);
@@ -27,6 +34,17 @@ button[data-state="open"] .triggerChevron {
   height: min(346px, var(--radix-popover-content-available-height, 346px));
   overflow: hidden;
   border-radius: inherit;
+}
+
+.root[data-thinking] {
+  width: min(540px, calc(100vw - 16px));
+}
+
+/* 右边那一列的外壳:列本身(ThinkingColumn)带分隔线和底色,这里只让它占满高度 */
+.thinking {
+  display: flex;
+  flex: none;
+  min-height: 0;
 }
 
 .sidebar {

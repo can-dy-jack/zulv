@@ -22,6 +22,7 @@ import {
   useAgents,
 } from "../agents/agents.ts";
 import { agentProblem } from "../agents/agentChoice.ts";
+import { ModelBadges } from "../agents/ModelBadges.tsx";
 import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { formatDateTime } from "../i18n/format.ts";
@@ -164,6 +165,7 @@ function ModelRow({
         {model.name !== model.id && <code className={styles.modelId}>{model.id}</code>}
         {custom && <span className={styles.modelTag}>{t("agents.models.custom")}</span>}
       </span>
+      <ModelBadges model={model} />
       {move !== null && (
         <>
           <Button

@@ -79,6 +79,24 @@ CREATE TABLE IF NOT EXISTS agent_models (
   order_json TEXT NOT NULL DEFAULT '[]'
 );
 
+-- 模型能力的补全来源(models.dev)瘦身后的整份表,一个来源一行;离线时照用。
+CREATE TABLE IF NOT EXISTS model_catalog (
+  key TEXT PRIMARY KEY,
+  json TEXT NOT NULL,
+  fetched_at TEXT NOT NULL
+);
+
+-- 随消息发出的图片附件的元数据(本体在磁盘上);thread_id 在第一次随消息发出时才记下。
+CREATE TABLE IF NOT EXISTS attachments (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  thread_id TEXT
+);
+CREATE INDEX IF NOT EXISTS attachments_thread_idx ON attachments(thread_id);
+
 -- 内置和自定义 agent 共用的开关;没有行就是开着。
 CREATE TABLE IF NOT EXISTS agent_settings (
   agent_id TEXT PRIMARY KEY,
@@ -200,6 +218,9 @@ function migrateProviderSessions(db: Db): void {
 function migrateAgentModels(db: Db): void {
   const columns = db.prepare("PRAGMA table_info(agent_models)").all() as { name: string }[];
   const has = (name: string) => columns.some((column) => column.name === name);
+  // 用过之后学到的每个模型的能力(现在只有思考强度):{ [modelId]: { thinkingLevels } }
+  if (!has("learned_json"))
+    db.exec("ALTER TABLE agent_models ADD COLUMN learned_json TEXT NOT NULL DEFAULT '{}'");
   if (has("hidden_json")) {
     if (!has("order_json"))
       db.exec("ALTER TABLE agent_models ADD COLUMN order_json TEXT NOT NULL DEFAULT '[]'");

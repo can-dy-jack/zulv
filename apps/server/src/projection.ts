@@ -185,6 +185,7 @@ export function applyEvent(db: Db, event: DomainEvent): void {
     case "thread.settled":
     case "thread.unsettled":
     case "thread.modelChanged":
+    case "thread.thinkingLevelChanged":
     case "thread.titleChanged":
       upsertThread(db, event.payload, json);
       return;

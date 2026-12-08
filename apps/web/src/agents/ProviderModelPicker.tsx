@@ -1,12 +1,20 @@
 import type { AgentList } from "@zulv/contracts";
 import { Command } from "cmdk";
 import { Check, ChevronDown, Search, Settings2, Star } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { agentProblem, isPickable } from "./agentChoice.ts";
 import { refreshAgents, setModelFavorite } from "./agents.ts";
 import { useCommands } from "../commands/registry.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
+import { ModelBadges, describeModel } from "./ModelBadges.tsx";
+import {
+  effectiveThinkingLevel,
+  selectedModel,
+  selectableThinkingLevels,
+  thinkingLevelLabel,
+} from "./modelInfo.ts";
+import { ThinkingColumn } from "./ThinkingColumn.tsx";
 import styles from "./ProviderModelPicker.module.css";
 import {
   FAVORITES_TAB,
@@ -37,6 +45,15 @@ interface ProviderModelPickerProps {
   readonly disabled?: boolean;
   /** 列表底下的一行提示(例如"从下一条消息起生效")。 */
   readonly hint?: string | undefined;
+  /**
+   * 思考强度并进这个浮层(照 Dispatch):右边多一列,列出选中模型的档位;有档位时选完模型焦点移到那一列。
+   * 触发器上模型名后面带当前的档位。不传就没有这一列。浮层从不因为选择而自己关。
+   */
+  readonly thinking?: {
+    /** 线程里已经选的强度;null = 没选过(agent 的默认)。 */
+    readonly level: string | null;
+    readonly onChange: (level: string) => void;
+  };
 }
 
 /**
@@ -59,12 +76,17 @@ export function ProviderModelPicker({
   canFavorite,
   disabled = false,
   hint,
+  thinking,
 }: ProviderModelPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState(FAVORITES_TAB);
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState("");
+  // 刚点了某个模型、`value` 还没跟上(要等服务端回来)时,右边那列已经按新模型显示
+  const [picked, setPicked] = useState<PickerSelection | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const columnRef = useRef<HTMLDivElement>(null);
   const currentAgentId = value?.agentId ?? null;
   const currentAgent = agents?.agents.find((agent) => agent.id === currentAgentId);
   const currentModel =
@@ -77,11 +99,30 @@ export function ProviderModelPicker({
       : value.modelId === null
         ? t("model.default")
         : (currentModel?.name ?? value.modelId);
-  const triggerTitle = [currentAgent?.name, modelLabel].filter(Boolean).join(" · ");
+  const columnSelection = picked ?? value;
+  const columnModel = selectedModel(agents, columnSelection);
+  const columnAgent = agents?.agents.find((agent) => agent.id === columnSelection?.agentId);
+  const columnLabel =
+    columnSelection === null
+      ? ""
+      : columnSelection.modelId === null
+        ? t("model.default")
+        : (columnAgent?.models.find((model) => model.id === columnSelection.modelId)?.name ??
+          columnSelection.modelId);
+  const activeLevel = effectiveThinkingLevel(selectedModel(agents, value), thinking?.level ?? null);
+  const activeLevelEntry = selectableThinkingLevels(selectedModel(agents, value)).find(
+    (entry) => entry.id === activeLevel,
+  );
+  const levelSuffix =
+    thinking === undefined || activeLevelEntry === undefined
+      ? null
+      : thinkingLevelLabel(activeLevelEntry, t);
+  const triggerTitle = [currentAgent?.name, modelLabel, levelSuffix].filter(Boolean).join(" · ");
 
   const changeOpen = (next: boolean) => {
     if (next && (disabled || agents === null)) return;
     setOpen(next);
+    setPicked(null);
     if (!next || agents === null) return;
     setQuery("");
     setTab(initialTab(agents, currentAgentId));
@@ -127,9 +168,21 @@ export function ProviderModelPicker({
     }
   };
 
+  const focusLevels = () => {
+    const column = columnRef.current;
+    const level =
+      column?.querySelector<HTMLElement>(
+        '[data-thinking-level][aria-checked="true"]:not(:disabled)',
+      ) ?? column?.querySelector<HTMLElement>("[data-thinking-level]:not(:disabled)");
+    level?.focus({ preventScroll: true });
+    return level != null;
+  };
+
   const select = (row: PickerRow) => {
-    setOpen(false);
+    // 选完模型不关浮层(接着要调强度),和 Dispatch 一样只在 Esc、点外面或点触发器时才关
     if (row.key !== selectedKey) onChange({ agentId: row.agentId, modelId: row.modelId });
+    setPicked({ agentId: row.agentId, modelId: row.modelId });
+    window.requestAnimationFrame(focusLevels);
   };
 
   return (
@@ -147,11 +200,20 @@ export function ProviderModelPicker({
         >
           {currentAgent !== undefined && <ProviderIcon agent={currentAgent} />}
           <span className={styles.triggerLabel}>{modelLabel}</span>
+          {levelSuffix !== null && (
+            <span className={styles.triggerLevel} data-thinking-suffix>
+              {levelSuffix}
+            </span>
+          )}
           <ChevronDown size={13} strokeWidth={1.75} className={styles.triggerChevron} aria-hidden />
         </Button>
       }
     >
-      <div className={styles.root} data-model-picker-content>
+      <div
+        className={styles.root}
+        data-model-picker-content
+        data-thinking={thinking !== undefined || undefined}
+      >
         {!searching && sidebar.length > 0 && (
           <div className={styles.sidebar} role="toolbar" aria-orientation="vertical">
             <Tooltip
@@ -222,7 +284,19 @@ export function ProviderModelPicker({
               placeholder={t("model.search")}
               value={query}
               onValueChange={setQuery}
+              ref={inputRef}
               autoFocus
+              onKeyDown={(event) => {
+                // 光标在搜索文字末尾时 → 进右边的档位列(和 Dispatch 一样)
+                const input = event.currentTarget;
+                if (
+                  thinking !== undefined &&
+                  event.key === "ArrowRight" &&
+                  input.selectionStart === input.value.length &&
+                  focusLevels()
+                )
+                  event.preventDefault();
+              }}
             />
           </div>
           <Command.List className={styles.list}>
@@ -243,7 +317,13 @@ export function ProviderModelPicker({
                   className={styles.row}
                   disabled={reason !== null && !selected}
                   data-disabled-row={(reason !== null && !selected) || undefined}
-                  title={reason ?? row.description ?? row.modelId ?? undefined}
+                  title={
+                    reason ??
+                    ([row.description ?? row.modelId ?? "", ...describeModel(row.model, t)]
+                      .filter(Boolean)
+                      .join("\n") ||
+                      undefined)
+                  }
                   onSelect={() => select(row)}
                 >
                   <ProviderIcon agent={row.agent} />
@@ -257,6 +337,7 @@ export function ProviderModelPicker({
                   {row.name === null && (
                     <span className={styles.detail}>{t("model.defaultDetail")}</span>
                   )}
+                  <ModelBadges model={row.model} compact />
                   {canFavorite && row.modelId !== null && (
                     <Button
                       variant="ghost"
@@ -301,6 +382,18 @@ export function ProviderModelPicker({
             </button>
           )}
         </Command>
+        {thinking !== undefined && (
+          <div ref={columnRef} className={styles.thinking}>
+            <ThinkingColumn
+              model={columnModel}
+              modelLabel={columnLabel}
+              level={effectiveThinkingLevel(columnModel, thinking.level)}
+              disabled={disabled}
+              onPick={thinking.onChange}
+              onLeave={() => inputRef.current?.focus()}
+            />
+          </div>
+        )}
       </div>
     </Popover>
   );

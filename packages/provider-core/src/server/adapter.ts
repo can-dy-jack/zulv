@@ -45,7 +45,12 @@ export type AdapterEvent =
 
 export interface ProviderSession {
   /** 发出去就返回,不等回合结束;回合的结束走 onEvent 的 turn.terminal。 */
-  startTurn(input: { runId: string; text: string }): void;
+  startTurn(input: {
+    runId: string;
+    text: string;
+    /** 随这条消息发的图片(base64);只有 agent 收图片时才会带。 */
+    images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
+  }): void;
   interruptTurn(): void;
   respondToRequest(input: { nativeKey: string; optionId: string }): void;
   onEvent(listener: (event: AdapterEvent) => void): void;
@@ -54,6 +59,13 @@ export interface ProviderSession {
    * 调用方保证此时没有回合在跑。
    */
   setModel(model: string): Promise<void>;
+  /**
+   * 把会话换到另一档思考强度,对之后的回合生效;已经是它、或 agent 没有思考强度这个概念就什么都不做。
+   * 强度不在当前模型的可选列表里也不报错(保持原样)。调用方保证此时没有回合在跑。
+   */
+  setThinkingLevel(level: string): Promise<void>;
+  /** 会话眼下的模型和思考强度(含当前模型可选的强度列表);不知道就是 null。服务端据此记住"这个模型有哪几档强度"。 */
+  modelState(): SessionModelState;
   /** provider 自己的会话 id;存下来,服务端重启后用它接回原来的对话。 */
   readonly nativeSessionId: string;
   /** 这次是接回了此前的对话(true),还是开了新会话(false)。 */
@@ -70,11 +82,41 @@ export interface McpServerConfig {
   readonly headers: ReadonlyArray<{ readonly name: string; readonly value: string }>;
 }
 
+export type Modality = "text" | "image" | "audio" | "video" | "pdf";
+
+/** 一档思考强度;`id` 原样回传给 agent。 */
+export interface ThinkingLevelInfo {
+  readonly id: string;
+  readonly name?: string;
+  readonly description?: string;
+}
+
+/** 模型的能力;agent 不知道的字段就不写。 */
+export interface ModelCapabilitiesInfo {
+  readonly contextWindow?: number;
+  readonly maxOutput?: number;
+  readonly input?: ReadonlyArray<Modality>;
+  readonly output?: ReadonlyArray<Modality>;
+  readonly reasoning?: boolean;
+  readonly thinkingLevels?: ReadonlyArray<ThinkingLevelInfo>;
+  readonly defaultThinkingLevel?: string;
+}
+
 /** agent 声明的一个可选模型。`id` 原样回传给 agent,不解释。 */
 export interface ModelInfo {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
+  readonly capabilities?: ModelCapabilitiesInfo;
+}
+
+/** 会话眼下用的模型,以及它的思考强度(`thinking` 为 null = agent 没有这个概念或没说)。 */
+export interface SessionModelState {
+  readonly modelId: string | null;
+  readonly thinking: {
+    readonly current: string | null;
+    readonly available: ReadonlyArray<ThinkingLevelInfo>;
+  } | null;
 }
 
 /** agent 当前能选的模型,以及它自己的默认(当前)模型;不支持选模型就是空列表。 */
@@ -103,6 +145,8 @@ export interface InspectInput {
 export interface OpenSessionInput {
   /** 要用的模型 id(来自 `listModels`);不传就用 agent 自己的默认。agent 拒绝时 openSession 失败。 */
   readonly model?: string;
+  /** 要用的思考强度;当前模型不支持就忽略(不报错)。 */
+  readonly thinkingLevel?: string;
   /**
    * 要接给 agent 的 MCP 服务。是个函数:每次调用都会签发新的令牌,所以适配器只在
    * agent 声明支持、确实要传的时候才调用它,不白白签发用不上的凭据。

@@ -13,6 +13,9 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "run.agentMissing": (p) => `The provider "${p.agent ?? ""}" no longer exists.`,
   "run.agentDisabled": (p) =>
     `The provider "${p.agent ?? ""}" is turned off in settings. Turn it on, or switch this conversation to another provider.`,
+  "run.thinkingLevelFailed": (p) =>
+    `The provider did not accept the thinking level "${p.level ?? ""}"; continuing with its own setting: ${p.detail ?? ""}`,
+  "run.attachmentMissing": (p) => `The attached image is gone: ${p.name ?? ""}`,
   "session.resumed": () => "Resumed the previous provider session.",
   "session.fresh": () =>
     "Started a new provider session; it does not remember the earlier conversation.",

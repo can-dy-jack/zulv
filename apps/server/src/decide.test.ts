@@ -94,6 +94,31 @@ describe("decide", () => {
     expect(decide(null, set("m2"), { now, project, worktreeRoot })).toMatchObject({ ok: false });
   });
 
+  it("changes the thinking level, clears it with null, and is a no-op for the same one", () => {
+    const state = {
+      thread: { id: "t", projectId: "p", title: "x", cwd: "/work", createdAt: now, updatedAt: now },
+      runs: [],
+      turnItems: [],
+      runtimeRequests: [],
+      checkpoints: [],
+    };
+    const set = (thinkingLevel: string | null) =>
+      ({ type: "thread.setThinkingLevel", commandId: "c", threadId: "t", thinkingLevel }) as const;
+    const ctx = { now, project, worktreeRoot };
+    const changed = decide(state, set(" high "), ctx);
+    expect(changed.ok && changed.events).toMatchObject([
+      { type: "thread.thinkingLevelChanged", payload: { id: "t", thinkingLevel: "high" } },
+    ]);
+    const next = { ...state, thread: { ...state.thread, thinkingLevel: "high" } };
+    expect(decide(next, set("high"), ctx)).toMatchObject({ ok: true, events: [] });
+    const cleared = decide(next, set(null), ctx);
+    expect(cleared.ok && cleared.events[0]?.payload).not.toHaveProperty("thinkingLevel");
+    expect(decide(state, set(null), ctx)).toMatchObject({ ok: true, events: [] });
+    expect(decide(state, set(" "), ctx)).toMatchObject({ ok: false });
+    expect(decide(state, set("x".repeat(65)), ctx)).toMatchObject({ ok: false });
+    expect(decide(null, set("high"), ctx)).toMatchObject({ ok: false });
+  });
+
   it("changes the agent of a thread, drops its model, and refuses while a run is active", () => {
     const thread = {
       id: "t",

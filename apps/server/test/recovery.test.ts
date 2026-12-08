@@ -74,6 +74,8 @@ const stuckAdapter = (): ProviderAdapter => ({
       interruptTurn() {},
       respondToRequest() {},
       async setModel() {},
+      async setThinkingLevel() {},
+      modelState: () => ({ modelId: null, thinking: null }),
       async close() {},
     };
   },

@@ -1,0 +1,19 @@
+.badges {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 1;
+}
+
+/* models.dev 补的数据不是 agent 自己说的:淡一点 */
+.badges[data-estimated] {
+  opacity: 0.75;
+}
+
+.size {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

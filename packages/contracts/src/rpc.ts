@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import {
+  Attachment,
   Command,
   MessageParams,
   Project,
@@ -19,11 +20,45 @@ import {
 
 const Id = Schema.Number;
 
+/** 输入/输出的模态。 */
+export const Modality = Schema.Literals(["text", "image", "audio", "video", "pdf"]);
+export type Modality = typeof Modality.Type;
+
+/** 模型支持的一档思考强度;`id` 原样交给 agent,`name` 是 agent 给的显示名(没有就界面自己翻译 id)。 */
+export const ThinkingLevel = Schema.Struct({
+  id: Schema.String,
+  name: Schema.optionalKey(Schema.String),
+  description: Schema.optionalKey(Schema.String),
+});
+export type ThinkingLevel = typeof ThinkingLevel.Type;
+
+/** 模型的能力。字段全可选:不写 = 不知道(不是 0 / false)。 */
+export const ModelCapabilities = Schema.Struct({
+  /** 上下文窗口(tokens)。 */
+  contextWindow: Schema.optionalKey(Schema.Number),
+  /** 单次最大输出(tokens)。 */
+  maxOutput: Schema.optionalKey(Schema.Number),
+  input: Schema.optionalKey(Schema.Array(Modality)),
+  /** 含 image 即能生成图片。 */
+  output: Schema.optionalKey(Schema.Array(Modality)),
+  reasoning: Schema.optionalKey(Schema.Boolean),
+  /** 可选的思考强度;没有这个字段是不知道,只有 off 是不支持。 */
+  thinkingLevels: Schema.optionalKey(Schema.Array(ThinkingLevel)),
+  defaultThinkingLevel: Schema.optionalKey(Schema.String),
+});
+export type ModelCapabilities = typeof ModelCapabilities.Type;
+
 export const AgentModel = Schema.Struct({
   /** 原样回传给 agent;界面只当不透明字符串用。 */
   id: Schema.String,
   name: Schema.String,
   description: Schema.optionalKey(Schema.String),
+  /** 合并后的能力:agent 上报 > 用过之后学到的 > models.dev。 */
+  capabilities: Schema.optionalKey(ModelCapabilities),
+  /** `capabilities` 里有字段来自 models.dev 的估算,不是 agent 自己说的。 */
+  capabilitiesEstimated: Schema.optionalKey(Schema.Boolean),
+  /** 其中哪些字段是估算的(`capabilities` 的键);界面据此区分"agent 说没有"和"models.dev 说没有"。 */
+  estimatedFields: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type AgentModel = typeof AgentModel.Type;
 
@@ -288,6 +323,29 @@ export const ClientFrame = Schema.Union([
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
   Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),
   Schema.Struct({ id: Id, method: Schema.Literal("dispatchCommand"), params: Command }),
+  /**
+   * 分块上传一个附件(单帧最大 1MB,所以大图要切开):同一个 `uploadId` 的块按 `offset` 顺序发,
+   * `last` 为 true 那一块之后返回 Attachment,之前的块返回 null。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("uploadAttachment"),
+    params: Schema.Struct({
+      uploadId: Schema.String,
+      name: Schema.String,
+      mimeType: Schema.String,
+      offset: Schema.Number,
+      /** base64。 */
+      data: Schema.String,
+      last: Schema.Boolean,
+    }),
+  }),
+  /** 取回附件本体(data URL);文件没了是 null。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAttachment"),
+    params: Schema.Struct({ attachmentId: Schema.String }),
+  }),
   Schema.Struct({
     id: Id,
     method: Schema.Literal("subscribeShell"),
@@ -634,6 +692,8 @@ export const AgentInfo = Schema.Struct({
   models: Schema.Array(AgentModel),
   /** 收藏的模型 id(只含 `models` 里有的)。 */
   favoriteModels: Schema.Array(Schema.String),
+  /** agent 自己的默认模型(上次读取清单时它报告的当前模型,即使在选择器里被隐藏了);没读过或不知道就没有。 */
+  defaultModel: Schema.optionalKey(AgentModel),
 });
 export type AgentInfo = typeof AgentInfo.Type;
 
@@ -804,6 +864,8 @@ export interface RpcResults {
   readonly listDirectory: DirectoryListing;
   readonly getProjectIcon: { readonly dataUrl: string | null };
   readonly dispatchCommand: { readonly sequence: number };
+  readonly uploadAttachment: Attachment | null;
+  readonly getAttachment: { readonly dataUrl: string | null };
   readonly subscribeShell: Record<string, never>;
   readonly subscribeThread: Record<string, never>;
   readonly unsubscribe: Record<string, never>;

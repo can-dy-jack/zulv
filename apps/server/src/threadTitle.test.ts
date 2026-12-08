@@ -158,6 +158,12 @@ class StubSession implements ProviderSession {
   setModel() {
     return Promise.resolve();
   }
+  setThinkingLevel() {
+    return Promise.resolve();
+  }
+  modelState() {
+    return { modelId: null, thinking: null };
+  }
   onClosed(listener: () => void) {
     this.closedListener = listener;
   }

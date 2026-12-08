@@ -1,5 +1,7 @@
 import type { DomainEvent, MessageRef, Thread, ThreadWorktree } from "@zulv/contracts";
 import type { AgentResolver } from "./agents.ts";
+import type { AttachmentStore } from "./attachments.ts";
+import { learnThinkingLevels } from "./agentModels.ts";
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
 import { ref } from "./messages.ts";
@@ -39,6 +41,7 @@ export interface ExecutorDeps {
   readonly sessions: Sessions;
   readonly ingestor: Ingestor;
   readonly agents: AgentResolver;
+  readonly attachments: AttachmentStore;
   /** 没有就不起标题:请求直接结束,标题保持原样。 */
   readonly titles: TitleGenerator | undefined;
   readonly checkpoints?: CheckpointService | undefined;
@@ -66,6 +69,7 @@ export function createExecutors({
   sessions,
   ingestor,
   agents,
+  attachments,
   titles,
   checkpoints,
 }: ExecutorDeps): Executors {
@@ -126,6 +130,22 @@ export function createExecutors({
           return;
         }
       }
+      // 思考强度同理;agent 不接受只提示,回合照常(用它自己的设置)
+      let levelNotice: MessageRef | null = null;
+      if (thread.thinkingLevel !== undefined) {
+        try {
+          await ensured.session.setThinkingLevel(thread.thinkingLevel);
+        } catch (error) {
+          levelNotice = ref("run.thinkingLevelFailed", {
+            level: thread.thinkingLevel,
+            detail: message(error),
+          });
+        }
+      }
+      // 记住这个模型有哪几档强度(下次不用开会话也能选)
+      const state = ensured.session.modelState();
+      if (state.modelId !== null && state.thinking !== null)
+        learnThinkingLevels(db, ensured.agentId, state.modelId, state.thinking.available);
       if (getRun(db, runId)?.status !== "starting") return;
 
       try {
@@ -146,6 +166,7 @@ export function createExecutors({
           runId,
           ref("worktree.setupFailed", { detail: ready.setupFailed }),
         );
+      if (levelNotice !== null) ingestor.notice(thread.id, runId, levelNotice);
       const started = sink.writeIfRunActive(thread.id, runId, (current) =>
         current.status !== "starting"
           ? null
@@ -192,10 +213,25 @@ export function createExecutors({
                 : "session.handoff",
           ),
         );
+      const images: { mimeType: string; data: string }[] = [];
+      for (const attachment of userItem.attachments ?? []) {
+        const stored = attachments.read(attachment.id);
+        if (stored === null) {
+          ingestor.finishRun(
+            thread.id,
+            runId,
+            "failed",
+            ref("run.attachmentMissing", { name: attachment.name }),
+          );
+          return;
+        }
+        images.push({ mimeType: attachment.mimeType, data: stored.bytes.toString("base64") });
+      }
       try {
         ensured.session.startTurn({
           runId,
           text: handoff === null ? userItem.text : withHandoff(handoff, userItem.text),
+          ...(images.length === 0 ? {} : { images }),
         });
         markSessionSynced(db, thread.id, ensured.agentId, run.ordinal);
       } catch (error) {
@@ -251,6 +287,7 @@ export function createExecutors({
     }) => {
       await sessions.closeThread(threadId);
       terminals.close(threadId);
+      attachments.removeThread(threadId);
       const project = getProject(db, projectId);
       if (project === null || !project.isGit) return;
       await deleteThreadCheckpointRefs(project.rootPath, threadId);

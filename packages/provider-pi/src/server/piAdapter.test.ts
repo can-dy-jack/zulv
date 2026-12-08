@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { piModelCatalog, piToolKind, piToolTitle, splitPiModelId } from "./piAdapter.ts";
+import {
+  piModelCatalog,
+  piThinkingLevels,
+  piToolKind,
+  piToolTitle,
+  splitPiModelId,
+} from "./piAdapter.ts";
 
 describe("piToolTitle", () => {
   it("shows the first line of a bash command", () => {
@@ -59,5 +65,50 @@ describe("pi models", () => {
       ],
       currentId: "q/b",
     });
+  });
+
+  it("reads context, output, modalities and thinking levels from the model object", () => {
+    const catalog = piModelCatalog(
+      {
+        models: [
+          {
+            id: "flash",
+            provider: "deepseek",
+            name: "Flash",
+            reasoning: true,
+            input: ["text", "image", "bogus"],
+            contextWindow: 1_000_000,
+            maxTokens: 384_000,
+            thinkingLevelMap: { minimal: null, low: "low", medium: null, high: "high", max: "max" },
+          },
+          { id: "plain", provider: "x", name: "Plain", reasoning: false, contextWindow: 0 },
+        ],
+      },
+      null,
+    );
+    expect(catalog.models[0]?.capabilities).toEqual({
+      contextWindow: 1_000_000,
+      maxOutput: 384_000,
+      input: ["text", "image"],
+      reasoning: true,
+      thinkingLevels: [{ id: "off" }, { id: "low" }, { id: "high" }, { id: "max" }],
+    });
+    expect(catalog.models[1]?.capabilities).toEqual({
+      reasoning: false,
+      thinkingLevels: [{ id: "off" }],
+    });
+  });
+
+  it("only offers xhigh and max when the map allows them, and drops null levels", () => {
+    const ids = (model: unknown) => piThinkingLevels(model).map((level) => level.id);
+    expect(ids({ reasoning: true })).toEqual(["off", "minimal", "low", "medium", "high"]);
+    expect(ids({ reasoning: true, thinkingLevelMap: { off: null, xhigh: "xhigh" } })).toEqual([
+      "minimal",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+    ]);
+    expect(ids({ reasoning: false })).toEqual(["off"]);
   });
 });

@@ -92,6 +92,7 @@ export function createMcp(deps: McpDeps) {
     worktree: Schema.optionalKey(Schema.Boolean),
     agentId: Schema.optionalKey(Schema.String),
     modelId: Schema.optionalKey(Schema.String),
+    thinkingLevel: Schema.optionalKey(Schema.String),
   });
   const SetAgentArgs = Schema.Struct({
     threadId: Schema.String,
@@ -99,6 +100,10 @@ export function createMcp(deps: McpDeps) {
     modelId: Schema.optionalKey(Schema.String),
   });
   const SetModelArgs = Schema.Struct({ threadId: Schema.String, modelId: Schema.String });
+  const SetThinkingLevelArgs = Schema.Struct({
+    threadId: Schema.String,
+    thinkingLevel: Schema.NullOr(Schema.String),
+  });
   const SendArgs = Schema.Struct({ threadId: Schema.String, text: Schema.String });
 
   const tools: ReadonlyArray<Tool> = [
@@ -113,7 +118,7 @@ export function createMcp(deps: McpDeps) {
     {
       name: "list_agents",
       description:
-        "List the agents a thread can run on (id, name, kind, whether the command is installed, whether it is turned on in settings, capabilities, the models the user has enabled and favorited) and the server's default agent id. Agents that are turned off cannot be used.",
+        "List the agents a thread can run on (id, name, kind, whether the command is installed, whether it is turned on in settings, capabilities, the models the user has enabled and favorited, each with what is known about it: context window, max output, input/output modalities, and the thinking levels it offers; estimated=true means some of that came from models.dev rather than the agent) and the server's default agent id. Agents that are turned off cannot be used.",
       scope: "read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       run: () => agents.list(),
@@ -240,6 +245,11 @@ export function createMcp(deps: McpDeps) {
             description:
               "Model id as the agent reports it (list_agents shows the ones the user has enabled). Omit to use the agent's own default; switch later with set_thread_model.",
           },
+          thinkingLevel: {
+            type: "string",
+            description:
+              "Thinking level id from the model's thinkingLevels in list_agents. Omit to use the agent's own default; switch later with set_thread_thinking_level.",
+          },
         },
         required: ["projectId"],
         additionalProperties: false,
@@ -259,6 +269,7 @@ export function createMcp(deps: McpDeps) {
             ...(input.worktree === true ? { worktree: true } : {}),
             ...(input.agentId === undefined ? {} : { agentId: input.agentId }),
             ...(input.modelId === undefined ? {} : { modelId: input.modelId }),
+            ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
           }),
         );
         return { threadId };
@@ -312,6 +323,31 @@ export function createMcp(deps: McpDeps) {
           sink.dispatch({ type: "thread.setModel", commandId: randomUUID(), threadId, modelId }),
         );
         return { threadId, modelId: modelId.trim() };
+      },
+    },
+    {
+      name: "set_thread_thinking_level",
+      description:
+        "Switch the thinking (reasoning effort) level a thread uses, or pass null to go back to the agent's default. Takes effect from the thread's next run. Use a level id from the model's thinkingLevels in list_agents; if the model does not offer it the run continues with the agent's own setting.",
+      scope: "write",
+      inputSchema: {
+        type: "object",
+        properties: { threadId: { type: "string" }, thinkingLevel: { type: ["string", "null"] } },
+        required: ["threadId", "thinkingLevel"],
+        additionalProperties: false,
+      },
+      run: (args, principal) => {
+        const { threadId, thinkingLevel } = decode(SetThinkingLevelArgs, args);
+        requireThread(principal, threadId);
+        dispatchOrThrow(() =>
+          sink.dispatch({
+            type: "thread.setThinkingLevel",
+            commandId: randomUUID(),
+            threadId,
+            thinkingLevel,
+          }),
+        );
+        return { threadId, thinkingLevel: thinkingLevel?.trim() ?? null };
       },
     },
     {

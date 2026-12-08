@@ -11,6 +11,7 @@ import type {
   AgentInfo,
   AgentKind,
   AgentList,
+  AgentModelState,
   AgentSetup,
   AgentSource,
 } from "@zulv/contracts";
@@ -19,7 +20,14 @@ import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
 import { createAcpRegistry, type AcpRegistry, type RegistryAgent } from "./acpRegistry.ts";
 import { createAgentInstaller, type InstallSpec, type SetupHint } from "./agentInstall.ts";
-import { deleteAgentModels, getAgentModelState, pickerModels } from "./agentModels.ts";
+import {
+  deleteAgentModels,
+  getAgentModelState,
+  pickerModels,
+  imageInputOf,
+  type ModelEnrichment,
+} from "./agentModels.ts";
+import type { ModelCatalog } from "./modelCatalog.ts";
 import { nowIso, type Db } from "./db.ts";
 
 /** 内置 agent 的固定 id;其中 demo 不依赖任何外部命令。 */
@@ -45,6 +53,8 @@ export interface AgentDef {
   readonly enabledByDefault: boolean;
   /** 起标题这类小任务偏好的便宜模型:按顺序用正则匹配 agent 自己模型清单里的 id,命中第一个就用;都没有就用 agent 的默认模型。 */
   readonly titleModels?: ReadonlyArray<RegExp>;
+  /** 用 models.dev 补全模型能力时限定在这些 provider 里找(模型 id 本身不带 provider 的 agent);没有就在所有 provider 里找。 */
+  readonly catalogProviders?: ReadonlyArray<string>;
   /** zulv 能替用户装的(固定的 npm 包和版本,装到 zulv 自己的目录);没有就只能用户自己装。 */
   readonly install?: InstallSpec;
   /** 用户自己装时给界面显示的命令和文档。 */
@@ -86,6 +96,12 @@ export interface LaunchSpec {
 
 export interface AgentRegistry extends AgentResolver {
   list(): AgentList;
+  /** 某个 agent 的模型状态,能力已合并(agent 上报 > 学到的 > models.dev)。 */
+  modelState(agentId: string): AgentModelState;
+  /** 某个 agent 的某个模型收不收图片(见 `imageInputOf`)。 */
+  imageInput(agentId: string, modelId: string | null): "yes" | "no" | "unknown";
+  /** 需要时(缺失或过期)刷新 models.dev 的能力表;没配就什么都不做,失败不抛错。返回是否更新了。 */
+  refreshModelCatalog(options?: { readonly force?: boolean }): Promise<boolean>;
   /** 还没装(找不到命令)的返回 null。demo 返回内置 fake agent 的命令。 */
   launchSpec(agentId: string): LaunchSpec | null;
   /** 添加实例:内置预设(`agentId` 等于预设 id 就是启用默认槽,否则是额外实例)或本地命令。 */
@@ -144,6 +160,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     builtin: true,
     enabledByDefault: true,
     titleModels: [/^haiku$/, /haiku/i],
+    catalogProviders: ["anthropic"],
     install: {
       package: "@agentclientprotocol/claude-agent-acp",
       version: "0.113.0",
@@ -161,6 +178,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     builtin: true,
     enabledByDefault: true,
     titleModels: [/^gpt-6-luna$/, /luna/i, /mini/i],
+    catalogProviders: ["openai"],
     install: { package: "@agentclientprotocol/codex-acp", version: "2.13.0", bin: "codex-acp" },
     hint: { url: "https://github.com/agentclientprotocol/codex-acp" },
   },
@@ -191,6 +209,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     registryIds: ["grok-build"],
     builtin: true,
     enabledByDefault: false,
+    catalogProviders: ["xai"],
     // 不跑安装脚本也能用:它的启动脚本会直接去找对应平台的二进制子包
     install: { package: "@xai-official/grok", version: "1.0.105", bin: "grok" },
     hint: { url: "https://x.ai/cli" },
@@ -203,6 +222,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     registryIds: ["antigravity-acp"],
     builtin: true,
     enabledByDefault: false,
+    catalogProviders: ["google"],
     // Google 只发预编译包(没有 npm 包):固定版本和各平台的 sha256,下载后校验再解压
     install: {
       package: "antigravity-acp",
@@ -434,6 +454,8 @@ export interface AgentRegistryOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** ACP Registry 客户端;测试注入固定索引,默认读官方的。 */
   readonly acpRegistry?: AcpRegistry;
+  /** models.dev 的能力补全;不传就只用 agent 自己上报的和用过之后学到的。 */
+  readonly modelCatalog?: ModelCatalog;
 }
 
 /** 添加 Registry agent 时记下的快照:之后启动不依赖网络。 */
@@ -476,6 +498,7 @@ export function createAgentRegistry({
   toolsDir = join(tmpdir(), "zulv-tools"),
   env = process.env,
   acpRegistry = createAcpRegistry({ cachePath: join(toolsDir, "..", "acp-registry.json") }),
+  modelCatalog,
 }: AgentRegistryOptions): AgentRegistry {
   const prepared = new Map<string, RegistrySnapshot>();
   const adapters = new Map<string, { key: string; adapter: ProviderAdapter }>();
@@ -686,8 +709,17 @@ export function createAgentRegistry({
     return { ...base, status: last.status, ...(last.message ? { message: last.message } : {}) };
   }
 
+  const enrichmentOf = (agent: AgentDef): ModelEnrichment | undefined =>
+    modelCatalog === undefined
+      ? undefined
+      : { catalog: modelCatalog, providers: agent.catalogProviders };
+
   const infoOf = (agent: AgentDef): AgentInfo => {
-    const { models, favorites } = pickerModels(getAgentModelState(db, agent.id));
+    const state = getAgentModelState(db, agent.id, enrichmentOf(agent));
+    const { models, favorites } = pickerModels(state);
+    const defaultModel = state.fetched?.models.find(
+      (model) => model.id === state.fetched?.currentId,
+    );
     const setup = setupOf(agent);
     return {
       id: agent.id,
@@ -706,6 +738,7 @@ export function createAgentRegistry({
       capabilities: adapterFor(agent).capabilities,
       models,
       favoriteModels: favorites,
+      ...(defaultModel === undefined ? {} : { defaultModel }),
     };
   };
 
@@ -767,6 +800,17 @@ export function createAgentRegistry({
       const agent = all().find((candidate) => candidate.id === agentId);
       return agent === undefined ? null : { agent, adapter: adapterFor(agent) };
     },
+    modelState(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      return getAgentModelState(db, agentId, agent === undefined ? undefined : enrichmentOf(agent));
+    },
+    imageInput(agentId, modelId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      return agent === undefined
+        ? "unknown"
+        : imageInputOf(getAgentModelState(db, agentId, enrichmentOf(agent)), modelId);
+    },
+    refreshModelCatalog: (options) => modelCatalog?.refresh(options) ?? Promise.resolve(false),
     isEnabled,
     defaultId,
     launchSpec(agentId) {

@@ -294,6 +294,44 @@ describe("ws diagnostics (dev only)", () => {
   });
 });
 
+describe("ws attachments", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const part = (over: object) => ({
+    uploadId: "up1",
+    name: "a.png",
+    mimeType: "image/png",
+    offset: 0,
+    data: PNG.toString("base64"),
+    last: true,
+    ...over,
+  });
+
+  it("uploads in chunks, reads the image back, and reports bad uploads", async () => {
+    await setup();
+    const client = await connect();
+    expect(
+      await client.request(
+        "uploadAttachment",
+        part({ data: PNG.subarray(0, 5).toString("base64"), last: false }),
+      ),
+    ).toBeNull();
+    const saved = (await client.request(
+      "uploadAttachment",
+      part({ offset: 5, data: PNG.subarray(5).toString("base64") }),
+    )) as { id: string; size: number };
+    expect(saved.size).toBe(PNG.length);
+    expect(await client.request("getAttachment", { attachmentId: saved.id })).toEqual({
+      dataUrl: `data:image/png;base64,${PNG.toString("base64")}`,
+    });
+    expect(await client.request("getAttachment", { attachmentId: "nope" })).toEqual({
+      dataUrl: null,
+    });
+    await expect(
+      client.request("uploadAttachment", part({ uploadId: "up2", mimeType: "image/svg+xml" })),
+    ).rejects.toMatchObject({ code: "invalid" });
+  });
+});
+
 describe("ws agent models", () => {
   it("reads the list on demand, hides and adds models, and keeps favorites", async () => {
     await setup();

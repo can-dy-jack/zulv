@@ -1,7 +1,17 @@
-import type { Command, Run } from "@zulv/contracts";
-import { ArrowUp, CircleAlert, LoaderCircle, Square, TriangleAlert, X } from "lucide-react";
+import { MAX_ATTACHMENTS, type Attachment, type Command, type Run } from "@zulv/contracts";
+import {
+  ArrowUp,
+  CircleAlert,
+  ImagePlus,
+  LoaderCircle,
+  Square,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import {
   useLayoutEffect,
+  type ClipboardEvent,
+  type DragEvent,
   useRef,
   useState,
   type FormEvent,
@@ -11,6 +21,7 @@ import {
 } from "react";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
+import { ACCEPT_ATTR, pickImages, readPreview, uploadImage } from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
 import styles from "./Composer.module.css";
 import { Button } from "../ui/Button.tsx";
@@ -25,7 +36,9 @@ interface ComposerProps {
   readonly commandError: string | null;
   readonly disabled: boolean;
   readonly disabledReason?: string;
-  readonly onSend: (text: string) => void;
+  readonly onSend: (text: string, attachments: ReadonlyArray<Attachment>) => void;
+  /** 能不能附图片:不传就没有附件功能;`blocked` 是当前模型确定不收图片(`reason` 给用户看)。 */
+  readonly images?: { readonly blocked: boolean; readonly reason: string };
   readonly onStop: (run: Run) => void;
   readonly onRetry: (commandId: string) => void;
   /** 底栏左边的控件(agent 选择 / 标签),排在快捷键提示前面。 */
@@ -33,6 +46,14 @@ interface ComposerProps {
 }
 
 const MAX_HEIGHT = 220;
+
+interface ComposerImage {
+  readonly key: string;
+  readonly name: string;
+  readonly preview: string | null;
+  readonly status: "uploading" | "ready" | "failed";
+  readonly attachment?: Attachment;
+}
 
 export function Composer({
   activeRun,
@@ -46,12 +67,19 @@ export function Composer({
   onStop,
   onRetry,
   leading,
+  images: imageGate,
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
   const [draft, setDraft] = useState("");
   const textarea = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [images, setImages] = useState<ComposerImage[]>([]);
+  const [imageError, setImageError] = useState<string | null>(null);
   const empty = draft.trim() === "";
+  const imagesBlocked = imageGate?.blocked === true;
+  const imagesPending = images.some((image) => image.status !== "ready");
+  const sendBlocked = (imagesBlocked && images.length > 0) || imagesPending;
   // 运行中且输入为空时原位切为停止按钮;输入内容后切回排队发送
   const showStop = activeRun !== undefined && empty;
   const mac = isMacPlatform();
@@ -75,9 +103,66 @@ export function Composer({
   function submit(event?: FormEvent) {
     event?.preventDefault();
     const text = draft.trim();
-    if (text === "") return;
-    onSend(text);
+    if (text === "" || sendBlocked) return;
+    onSend(
+      text,
+      images.flatMap((image) => (image.attachment === undefined ? [] : [image.attachment])),
+    );
     setDraft("");
+    setImages([]);
+    setImageError(null);
+  }
+
+  function patchImage(key: string, patch: Partial<ComposerImage>) {
+    setImages((current) =>
+      current.map((image) => (image.key === key ? { ...image, ...patch } : image)),
+    );
+  }
+
+  function addFiles(files: ReadonlyArray<File>) {
+    if (imageGate === undefined || disabled) return;
+    if (imageGate.blocked) return setImageError(imageGate.reason);
+    const { accepted, rejected } = pickImages(files, MAX_ATTACHMENTS - images.length);
+    setImageError(
+      rejected === null
+        ? null
+        : rejected === "count"
+          ? t("attach.reject.count", { count: MAX_ATTACHMENTS })
+          : t(`attach.reject.${rejected}`),
+    );
+    for (const file of accepted) {
+      const key = crypto.randomUUID();
+      setImages((current) => [
+        ...current,
+        { key, name: file.name || "image", preview: null, status: "uploading" },
+      ]);
+      void readPreview(file).then(
+        (preview) => patchImage(key, { preview }),
+        () => {},
+      );
+      uploadImage(file).then(
+        (attachment) => patchImage(key, { status: "ready", attachment }),
+        () => patchImage(key, { status: "failed" }),
+      );
+    }
+  }
+
+  function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
+    const files = Array.from(event.clipboardData.files);
+    if (files.length === 0) return;
+    event.preventDefault();
+    addFiles(files);
+  }
+
+  function onDragOver(event: DragEvent<HTMLDivElement>) {
+    if (imageGate !== undefined && !disabled && event.dataTransfer.types.includes("Files"))
+      event.preventDefault();
+  }
+
+  function onDrop(event: DragEvent<HTMLDivElement>) {
+    if (imageGate === undefined || disabled) return;
+    event.preventDefault();
+    addFiles(Array.from(event.dataTransfer.files));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -91,6 +176,9 @@ export function Composer({
   function onBoxClick(event: MouseEvent<HTMLDivElement>) {
     if (disabled) return;
     const target = event.target;
+    // 弹层(模型选择等)是 portal:React 事件会冒泡到这里,但它不在输入框的 DOM 里,别抢它的焦点
+    // (抢了焦点 Radix 就当作点到了外面,把弹层关掉)
+    if (!(target instanceof Node) || !event.currentTarget.contains(target)) return;
     if (
       target instanceof Element &&
       target.closest(
@@ -119,7 +207,19 @@ export function Composer({
           <span className={styles.errorText}>{commandError}</span>
         </div>
       )}
-      <div className={styles.box} data-disabled={disabled} onClick={onBoxClick}>
+      {imageError !== null && (
+        <div className={styles.error} role="alert" data-attach-error>
+          <CircleAlert size={14} strokeWidth={1.75} className={styles.errorIcon} aria-hidden />
+          <span className={styles.errorText}>{imageError}</span>
+        </div>
+      )}
+      <div
+        className={styles.box}
+        data-disabled={disabled}
+        onClick={onBoxClick}
+        onDragOver={onDragOver}
+        onDrop={onDrop}
+      >
         {queuedRuns.length > 0 && (
           <ul className={styles.queue} data-composer-queue>
             {queuedRuns.map((run, index) => (
@@ -144,6 +244,44 @@ export function Composer({
             ))}
           </ul>
         )}
+        {images.length > 0 && (
+          <ul className={styles.images} data-composer-images>
+            {images.map((image) => (
+              <li key={image.key} className={styles.image} data-status={image.status}>
+                {image.preview !== null && (
+                  <img src={image.preview} alt={image.name} className={styles.imageThumb} />
+                )}
+                {image.status === "uploading" && (
+                  <LoaderCircle
+                    size={16}
+                    strokeWidth={2}
+                    className={`${styles.imageState} ${styles.spin}`}
+                    aria-label={t("attach.uploading")}
+                  />
+                )}
+                {image.status === "failed" && (
+                  <CircleAlert
+                    size={16}
+                    strokeWidth={2}
+                    className={styles.imageState}
+                    aria-label={t("attach.failed")}
+                  />
+                )}
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  icon
+                  className={styles.imageRemove}
+                  aria-label={t("attach.remove")}
+                  title={t("attach.remove")}
+                  onClick={() => setImages((current) => current.filter((x) => x.key !== image.key))}
+                >
+                  <X size={12} strokeWidth={2} aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
         <textarea
           ref={textarea}
           className={styles.input}
@@ -155,9 +293,43 @@ export function Composer({
           disabled={disabled}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
         <div className={styles.bar}>
-          <span className={styles.lead}>{leading}</span>
+          <span className={styles.lead}>
+            {imageGate !== undefined && (
+              <>
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={ACCEPT_ATTR}
+                  multiple
+                  hidden
+                  data-attach-input
+                  onChange={(event) => {
+                    addFiles(Array.from(event.target.files ?? []));
+                    event.target.value = "";
+                  }}
+                />
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon
+                  disabled={disabled || images.length >= MAX_ATTACHMENTS}
+                  aria-label={t("attach.add")}
+                  title={imagesBlocked ? imageGate.reason : t("attach.add")}
+                  data-attach-button
+                  data-blocked={imagesBlocked || undefined}
+                  onClick={() =>
+                    imagesBlocked ? setImageError(imageGate.reason) : fileInput.current?.click()
+                  }
+                >
+                  <ImagePlus size={15} strokeWidth={1.75} aria-hidden />
+                </Button>
+              </>
+            )}
+            {leading}
+          </span>
           <span className={styles.actions}>
             {!disabled && !showStop && (
               <kbd className={styles.sendHint} data-ready={!empty || undefined} aria-hidden>
@@ -169,7 +341,9 @@ export function Composer({
               variant="primary"
               icon
               round
-              disabled={showStop ? disabled || activeRun.stopRequested : disabled || empty}
+              disabled={
+                showStop ? disabled || activeRun.stopRequested : disabled || empty || sendBlocked
+              }
               aria-label={
                 showStop
                   ? activeRun.stopRequested

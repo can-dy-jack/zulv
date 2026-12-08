@@ -257,6 +257,25 @@ describe("connection + stores", () => {
     expect(thread.store.getState().commandError).toBeNull();
   });
 
+  it("does not show a command that is merely in flight as unconfirmed", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const connection = makeConnection(server!.port);
+    const thread = createThreadStore(connection, threadId);
+    cleanups.push(thread.start());
+    await waitForStore(thread.store, (s) => s.synced);
+
+    const sending = thread.send({
+      type: "thread.setThinkingLevel",
+      commandId: "c-level",
+      threadId,
+      thinkingLevel: "high",
+    });
+    expect(thread.store.getState().unconfirmed).toEqual([]);
+    await sending;
+    expect(thread.store.getState().unconfirmed).toEqual([]);
+  });
+
   it("records a rejection instead of keeping the command unconfirmed", async () => {
     await setup();
     const { threadId } = createThread(core);

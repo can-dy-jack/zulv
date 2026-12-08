@@ -1,4 +1,5 @@
 import type { Checkpoint, Run, TurnItem } from "@zulv/contracts";
+import { AttachmentThumbs } from "../composer/AttachmentThumbs.tsx";
 import {
   ArrowDown,
   ArrowRightLeft,
@@ -173,7 +174,12 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
       return (
         <div className={styles.user}>
           <CopyButton text={item.text} className={styles.userCopy} />
-          <div className={`${styles.userBubble} selectable`}>{item.text}</div>
+          <div className={`${styles.userBubble} selectable`}>
+            {item.attachments !== undefined && item.attachments.length > 0 && (
+              <AttachmentThumbs attachments={item.attachments} />
+            )}
+            {item.text}
+          </div>
         </div>
       );
     case "assistant_message":

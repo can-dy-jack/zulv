@@ -1,5 +1,5 @@
 import { ConnectionLost } from "@zulv/client-runtime/connection";
-import { isScratchProject, type Command } from "@zulv/contracts";
+import { isScratchProject, type Attachment, type Command } from "@zulv/contracts";
 import { useEffect, useRef, useState } from "react";
 import { pickInitialAgent, readLastAgent, writeLastAgent } from "../agents/agentChoice.ts";
 import { useAgents } from "../agents/agents.ts";
@@ -10,6 +10,7 @@ import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { NewThreadHero } from "./NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
+import { effectiveThinkingLevel, imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
 
@@ -57,6 +58,17 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
     models.some((model) => model.id === pickedModel.modelId)
       ? pickedModel.modelId
       : null;
+  // 思考强度同理:换了模型或 agent 就回到默认;挑的档模型不再提供也不发出去
+  const [pickedLevel, setPickedLevel] = useState<{
+    agentId: string;
+    modelId: string | null;
+    level: string;
+  } | null>(null);
+  const selection = agentId === null ? null : { agentId, modelId };
+  const thinkingLevel =
+    pickedLevel !== null && pickedLevel.agentId === agentId && pickedLevel.modelId === modelId
+      ? effectiveThinkingLevel(selectedModel(agents, selection), pickedLevel.level)
+      : null;
   const scratch = isScratchProject({ id: projectId });
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +97,7 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
     }
   }
 
-  function send(text: string) {
+  function send(text: string, attachments: ReadonlyArray<Attachment>) {
     const threadId = newId();
     void run(
       (attempt.current = {
@@ -99,6 +111,7 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           ...(worktree ? { worktree: true } : {}),
           ...(agentId === null ? {} : { agentId }),
           ...(modelId === null ? {} : { modelId }),
+          ...(thinkingLevel === null ? {} : { thinkingLevel }),
         },
         message: {
           type: "message.dispatch",
@@ -107,6 +120,7 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           runId: newId(),
           itemId: newId(),
           text,
+          ...(attachments.length === 0 ? {} : { attachments }),
         },
       }),
     );
@@ -146,7 +160,7 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
             leading={
               <ProviderModelPicker
                 agents={agents}
-                value={agentId === null ? null : { agentId, modelId }}
+                value={selection}
                 canManage={scopes.has("admin")}
                 canFavorite={canWrite}
                 onChange={(next) => {
@@ -154,8 +168,17 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
                   writeLastAgent(next.agentId);
                   setPickedModel(next);
                 }}
+                thinking={{
+                  level: thinkingLevel,
+                  onChange: (level) =>
+                    agentId !== null && setPickedLevel({ agentId, modelId, level }),
+                }}
               />
             }
+            images={{
+              blocked: imagesBlocked(selectedModel(agents, selection)),
+              reason: t("attach.blocked"),
+            }}
             onSend={send}
             onStop={noop}
             onRetry={() => attempt.current !== null && void run(attempt.current)}

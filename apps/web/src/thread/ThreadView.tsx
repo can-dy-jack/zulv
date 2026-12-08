@@ -22,6 +22,7 @@ import { useTranslation } from "../i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useStore } from "../state/hooks.ts";
 import { NewThreadHero } from "../new-thread/NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
+import { imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import type { PickerSelection } from "../agents/providerPicker.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
@@ -218,6 +219,9 @@ export function ThreadView({
   const agentOff = agent?.enabled === false;
   const currentAgentId = projection.thread.agentId ?? agents?.defaultAgentId ?? null;
   const currentModelId = projection.thread.modelId ?? null;
+  const currentLevel = projection.thread.thinkingLevel ?? null;
+  const pickerValue =
+    currentAgentId === null ? null : { agentId: currentAgentId, modelId: currentModelId };
   // 换 Provider 和换模型一样:有回合在跑也能换,从下一条消息起生效
   const pickerReason = ({ agentId, modelId }: PickerSelection): string | null =>
     agentId === currentAgentId && modelId === null && currentModelId !== null
@@ -359,20 +363,30 @@ export function ThreadView({
                 leading={
                   <ProviderModelPicker
                     agents={agents}
-                    value={
-                      currentAgentId === null
-                        ? null
-                        : { agentId: currentAgentId, modelId: currentModelId }
-                    }
+                    value={pickerValue}
                     canManage={scopes.has("admin")}
                     canFavorite={canWrite}
                     disabled={!canWrite}
                     disabledReason={pickerReason}
                     hint={activeRun === undefined ? undefined : t("model.nextMessage")}
                     onChange={pick}
+                    thinking={{
+                      level: currentLevel,
+                      onChange: (thinkingLevel) =>
+                        void thread.send({
+                          type: "thread.setThinkingLevel",
+                          commandId: newId(),
+                          threadId,
+                          thinkingLevel,
+                        }),
+                    }}
                   />
                 }
-                onSend={(text) =>
+                images={{
+                  blocked: imagesBlocked(selectedModel(agents, pickerValue)),
+                  reason: t("attach.blocked"),
+                }}
+                onSend={(text, attachments) =>
                   void thread.send({
                     type: "message.dispatch",
                     commandId: newId(),
@@ -380,6 +394,7 @@ export function ThreadView({
                     runId: newId(),
                     itemId: newId(),
                     text,
+                    ...(attachments.length === 0 ? {} : { attachments }),
                   })
                 }
                 onStop={(run) =>

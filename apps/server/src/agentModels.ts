@@ -1,11 +1,22 @@
-import type { AgentModel, AgentModelState } from "@zulv/contracts";
+import type {
+  AgentModel,
+  AgentModelState,
+  Modality,
+  ModelCapabilities,
+  ThinkingLevel,
+} from "@zulv/contracts";
 import type { ModelCatalog } from "@zulv/provider-core/server/adapter";
 import { nowIso, type Db } from "./db.ts";
+import { catalogCapabilities, type CatalogIndex } from "./modelCatalog.ts";
 
 const MAX_MODELS = 1024;
 const MAX_ID_LENGTH = 512;
 const MAX_NAME_LENGTH = 256;
 const MAX_DESCRIPTION_LENGTH = 1024;
+const MAX_THINKING_LEVELS = 16;
+const MAX_LEVEL_ID_LENGTH = 64;
+const MAX_LEVEL_TEXT_LENGTH = 256;
+const MODALITIES: ReadonlySet<string> = new Set(["text", "image", "audio", "video", "pdf"]);
 
 interface Row {
   fetched_json: string | null;
@@ -14,6 +25,165 @@ interface Row {
   custom_json: string;
   favorites_json: string;
   order_json: string;
+  learned_json: string;
+}
+
+/** 用过之后学到的每个模型的能力。 */
+type Learned = Record<string, { thinkingLevels?: ThinkingLevel[] }>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const positiveInt = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+
+const modalitiesOf = (value: unknown): Modality[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const list = [...new Set(value.filter((item): item is Modality => MODALITIES.has(String(item))))];
+  return list.length === 0 ? undefined : list;
+};
+
+function thinkingLevelsOf(value: unknown): ThinkingLevel[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const seen = new Set<string>();
+  const levels: ThinkingLevel[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry) || typeof entry["id"] !== "string") continue;
+    const id = entry["id"].trim();
+    if (id === "" || id.length > MAX_LEVEL_ID_LENGTH || seen.has(id)) continue;
+    seen.add(id);
+    const name =
+      typeof entry["name"] === "string" ? entry["name"].trim().slice(0, MAX_LEVEL_TEXT_LENGTH) : "";
+    const description =
+      typeof entry["description"] === "string"
+        ? entry["description"].trim().slice(0, MAX_LEVEL_TEXT_LENGTH)
+        : "";
+    levels.push({
+      id,
+      ...(name ? { name } : {}),
+      ...(description ? { description } : {}),
+    });
+    if (levels.length === MAX_THINKING_LEVELS) break;
+  }
+  return levels;
+}
+
+/** 清洗 agent 上报(或存下)的能力:数值取正整数,列表去重限长;什么都没有就是 undefined。 */
+export function sanitizeCapabilities(raw: unknown): ModelCapabilities | undefined {
+  if (!isRecord(raw)) return undefined;
+  const contextWindow = positiveInt(raw["contextWindow"]);
+  const maxOutput = positiveInt(raw["maxOutput"]);
+  const input = modalitiesOf(raw["input"]);
+  const output = modalitiesOf(raw["output"]);
+  const thinkingLevels = thinkingLevelsOf(raw["thinkingLevels"]);
+  const defaultLevel =
+    typeof raw["defaultThinkingLevel"] === "string"
+      ? raw["defaultThinkingLevel"].trim().slice(0, MAX_LEVEL_ID_LENGTH)
+      : "";
+  const result: ModelCapabilities = {
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+    ...(maxOutput === undefined ? {} : { maxOutput }),
+    ...(input === undefined ? {} : { input }),
+    ...(output === undefined ? {} : { output }),
+    ...(typeof raw["reasoning"] === "boolean" ? { reasoning: raw["reasoning"] } : {}),
+    ...(thinkingLevels === undefined ? {} : { thinkingLevels }),
+    ...(defaultLevel ? { defaultThinkingLevel: defaultLevel } : {}),
+  };
+  return Object.keys(result).length === 0 ? undefined : result;
+}
+
+const CAPABILITY_KEYS = [
+  "contextWindow",
+  "maxOutput",
+  "input",
+  "output",
+  "reasoning",
+  "thinkingLevels",
+  "defaultThinkingLevel",
+] as const satisfies ReadonlyArray<keyof ModelCapabilities>;
+
+/** 逐字段合并:agent 上报 > 用过之后学到的 > models.dev(思考强度例外,见下);有字段取自 models.dev 就标成估算。 */
+export function mergeCapabilities(
+  reported: ModelCapabilities | undefined,
+  learned: ModelCapabilities | undefined,
+  catalog: ModelCapabilities | undefined,
+): {
+  capabilities?: ModelCapabilities;
+  capabilitiesEstimated?: true;
+  estimatedFields?: string[];
+} {
+  const merged: Record<string, unknown> = {};
+  const estimated: string[] = [];
+  for (const key of CAPABILITY_KEYS) {
+    // 思考强度以最近在会话里读到的为准(读取模型清单时只看得到当时的当前模型)
+    const value =
+      key === "thinkingLevels"
+        ? (learned?.[key] ?? reported?.[key])
+        : (reported?.[key] ?? learned?.[key]);
+    if (value !== undefined) merged[key] = value;
+    else if (catalog?.[key] !== undefined) {
+      merged[key] = catalog[key];
+      estimated.push(key);
+    }
+  }
+  return Object.keys(merged).length === 0
+    ? {}
+    : {
+        capabilities: merged as ModelCapabilities,
+        ...(estimated.length > 0
+          ? { capabilitiesEstimated: true as const, estimatedFields: estimated }
+          : {}),
+      };
+}
+
+/**
+ * 某个模型收不收图片:"no" 只在 agent 自己上报了输入模态且不含图片时才给(models.dev 的估算不算,
+ * 免得它错了就把用户挡住);`modelId` 为 null 时看 agent 报告的默认模型。
+ */
+export function imageInputOf(
+  state: AgentModelState,
+  modelId: string | null,
+): "yes" | "no" | "unknown" {
+  const id = modelId ?? state.fetched?.currentId ?? null;
+  if (id === null) return "unknown";
+  const model = [...(state.fetched?.models ?? []), ...state.custom].find(
+    (entry) => entry.id === id,
+  );
+  const input = model?.capabilities?.input;
+  if (input === undefined) return "unknown";
+  if (input.includes("image")) return "yes";
+  return model?.estimatedFields?.includes("input") === true ? "unknown" : "no";
+}
+
+/** 补全能力用的外部信息:models.dev 的索引,和预设给的 provider 提示。 */
+export interface ModelEnrichment {
+  readonly catalog: CatalogIndex;
+  readonly providers?: ReadonlyArray<string> | undefined;
+}
+
+function enrichModel(
+  model: AgentModel,
+  learned: Learned,
+  enrichment?: ModelEnrichment,
+): AgentModel {
+  const {
+    capabilities: reported,
+    capabilitiesEstimated: _estimated,
+    estimatedFields: _fields,
+    ...rest
+  } = model;
+  const entry = enrichment?.catalog.lookup({
+    id: model.id,
+    name: model.name,
+    description: model.description,
+    providers: enrichment.providers,
+  });
+  const merged = mergeCapabilities(
+    reported,
+    learned[model.id],
+    entry === null || entry === undefined ? undefined : catalogCapabilities(entry),
+  );
+  return { ...rest, ...merged };
 }
 
 /** 去掉空 id、重复 id,裁掉过长的字段;`strict` 时遇到不合规的直接抛(用户提交的),否则悄悄丢掉。 */
@@ -30,7 +200,13 @@ export function normalizeModels(models: ReadonlyArray<AgentModel>, strict = fals
     seen.add(id);
     const name = model.name.trim().slice(0, MAX_NAME_LENGTH) || id;
     const description = model.description?.trim().slice(0, MAX_DESCRIPTION_LENGTH);
-    result.push({ id, name, ...(description ? { description } : {}) });
+    const capabilities = sanitizeCapabilities(model.capabilities);
+    result.push({
+      id,
+      name,
+      ...(description ? { description } : {}),
+      ...(capabilities === undefined ? {} : { capabilities }),
+    });
     if (result.length === MAX_MODELS) break;
   }
   return result;
@@ -50,28 +226,45 @@ const normalizeIds = (ids: ReadonlyArray<string>): string[] => {
 const row = (db: Db, agentId: string): Row | undefined =>
   db
     .prepare(
-      "SELECT fetched_json, fetched_at, hidden_json, custom_json, favorites_json, order_json FROM agent_models WHERE agent_id = ?",
+      "SELECT fetched_json, fetched_at, hidden_json, custom_json, favorites_json, order_json, learned_json FROM agent_models WHERE agent_id = ?",
     )
     .get(agentId) as Row | undefined;
 
-export function getAgentModelState(db: Db, agentId: string): AgentModelState {
+const parseLearned = (json: string): Learned => {
+  try {
+    const parsed = JSON.parse(json) as unknown;
+    return isRecord(parsed) ? (parsed as Learned) : {};
+  } catch {
+    return {};
+  }
+};
+
+/** 读某个 agent 的模型状态;带 `enrichment` 时每个模型的能力是合并后的(agent > 学到的 > models.dev)。 */
+export function getAgentModelState(
+  db: Db,
+  agentId: string,
+  enrichment?: ModelEnrichment,
+): AgentModelState {
   const found = row(db, agentId);
   if (found === undefined)
     return { fetched: null, hidden: [], custom: [], favorites: [], order: [] };
+  const learned = parseLearned(found.learned_json);
+  const enrich = (models: ReadonlyArray<AgentModel>): AgentModel[] =>
+    models.map((model) => enrichModel(model, learned, enrichment));
   const fetched =
     found.fetched_json === null || found.fetched_at === null
       ? null
-      : {
-          ...(JSON.parse(found.fetched_json) as Omit<
+      : (() => {
+          const stored = JSON.parse(found.fetched_json) as Omit<
             NonNullable<AgentModelState["fetched"]>,
             "fetchedAt"
-          >),
-          fetchedAt: found.fetched_at,
-        };
+          >;
+          return { ...stored, models: enrich(stored.models), fetchedAt: found.fetched_at };
+        })();
   return {
     fetched,
     hidden: JSON.parse(found.hidden_json) as string[],
-    custom: JSON.parse(found.custom_json) as AgentModel[],
+    custom: enrich(JSON.parse(found.custom_json) as AgentModel[]),
     favorites: JSON.parse(found.favorites_json) as string[],
     order: JSON.parse(found.order_json) as string[],
   };
@@ -158,6 +351,26 @@ export function setModelFavorite(
   ensureRow(db, agentId);
   db.prepare("UPDATE agent_models SET favorites_json = ? WHERE agent_id = ?").run(
     JSON.stringify(favorite ? [...current, id] : current),
+    agentId,
+  );
+}
+
+/** 记住某个模型有哪几档思考强度(会话里读到的);和已存的一样就不写。 */
+export function learnThinkingLevels(
+  db: Db,
+  agentId: string,
+  modelId: string,
+  levels: ReadonlyArray<ThinkingLevel>,
+): void {
+  const clean = thinkingLevelsOf(levels) ?? [];
+  const id = modelId.trim();
+  if (clean.length === 0 || id === "" || id.length > MAX_ID_LENGTH) return;
+  const learned = parseLearned(row(db, agentId)?.learned_json ?? "{}");
+  if (JSON.stringify(learned[id]?.thinkingLevels) === JSON.stringify(clean)) return;
+  if (!(id in learned) && Object.keys(learned).length >= MAX_MODELS) return;
+  ensureRow(db, agentId);
+  db.prepare("UPDATE agent_models SET learned_json = ? WHERE agent_id = ?").run(
+    JSON.stringify({ ...learned, [id]: { thinkingLevels: clean } }),
     agentId,
   );
 }

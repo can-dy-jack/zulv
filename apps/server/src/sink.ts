@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentResolver } from "./agents.ts";
+import type { AttachmentStore } from "./attachments.ts";
 import type { Bus } from "./bus.ts";
 import { decide } from "./decide.ts";
 import { nowIso, tx, type Db } from "./db.ts";
@@ -47,10 +48,31 @@ export interface RunWrite {
 export function createSink(
   db: Db,
   bus: Bus,
-  options: { worktreeRoot?: string; agents?: AgentResolver; autoTitle?: boolean } = {},
+  options: {
+    worktreeRoot?: string;
+    agents?: AgentResolver;
+    autoTitle?: boolean;
+    attachments?: AttachmentStore;
+    /** 某个 agent 的某个模型(null = agent 默认的)收不收图片;只有 agent 自己上报"不收"时才是 "no"。 */
+    imageInput?: (agentId: string, modelId: string | null) => "yes" | "no" | "unknown";
+  } = {},
 ) {
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
   const agents = options.agents;
+  const attachmentContext = (command: Command, state: ReturnType<typeof loadProjection>) => {
+    if (command.type !== "message.dispatch" || (command.attachments?.length ?? 0) === 0) return {};
+    if (options.attachments === undefined) return {};
+    const resolved = options.attachments.resolve(
+      (command.attachments ?? []).map((attachment) => attachment.id),
+      command.threadId,
+    );
+    if ("error" in resolved) return { attachmentError: resolved.error };
+    const agentId = state?.thread.agentId ?? agents?.defaultId();
+    const blocked =
+      agentId !== undefined &&
+      options.imageInput?.(agentId, state?.thread.modelId ?? null) === "no";
+    return { attachments: resolved.attachments, ...(blocked ? { imagesBlocked: true } : {}) };
+  };
   const persist = (
     commandId: string | null,
     threadId: string,
@@ -81,6 +103,7 @@ export function createSink(
         project,
         worktreeRoot,
         autoTitle: options.autoTitle === true,
+        ...attachmentContext(command, state),
         ...((command.type === "thread.create" || command.type === "thread.setAgent") &&
         agents !== undefined
           ? agentContext(agents, command.agentId)
@@ -107,6 +130,12 @@ export function createSink(
         });
         return { receipt, stored: [], effects: 0 };
       }
+      if (command.type === "message.dispatch")
+        for (const attachment of command.attachments ?? [])
+          db.prepare("UPDATE attachments SET thread_id = ? WHERE id = ? AND thread_id IS NULL").run(
+            command.threadId,
+            attachment.id,
+          );
       for (const type of decision.cancelEffectTypes ?? [])
         cancelUnsettled(db, command.threadId, type);
       const stored = persist(

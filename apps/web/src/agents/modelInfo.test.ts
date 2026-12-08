@@ -1,0 +1,123 @@
+import type { AgentInfo, AgentList, AgentModel } from "@zulv/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import {
+  effectiveThinkingLevel,
+  formatTokens,
+  imagesBlocked,
+  selectableThinkingLevels,
+  selectedModel,
+  supportsImageInput,
+  supportsImageOutput,
+  thinkingLevelLabel,
+  thinkingSupport,
+} from "./modelInfo.ts";
+
+const model = (capabilities?: AgentModel["capabilities"]): AgentModel => ({
+  id: "m",
+  name: "M",
+  ...(capabilities === undefined ? {} : { capabilities }),
+});
+
+describe("formatTokens", () => {
+  it("writes K and M, trimming trailing zeros", () => {
+    expect(formatTokens(200_000)).toBe("200K");
+    expect(formatTokens(128_000)).toBe("128K");
+    expect(formatTokens(1_000_000)).toBe("1M");
+    expect(formatTokens(1_048_576)).toBe("1M");
+    expect(formatTokens(1_500_000)).toBe("1.5M");
+    expect(formatTokens(262_144)).toBe("262K");
+    expect(formatTokens(512)).toBe("512");
+  });
+});
+
+describe("modalities", () => {
+  it("tells known from unknown", () => {
+    expect(supportsImageInput(undefined)).toBe("unknown");
+    expect(supportsImageInput(model())).toBe("unknown");
+    expect(supportsImageInput(model({ input: ["text"] }))).toBe("no");
+    expect(supportsImageInput(model({ input: ["text", "image"] }))).toBe("yes");
+    expect(supportsImageOutput(model({ output: ["text"] }))).toBe("no");
+    expect(supportsImageOutput(model({ output: ["text", "image"] }))).toBe("yes");
+    expect(supportsImageOutput(model())).toBe("unknown");
+  });
+});
+
+describe("imagesBlocked", () => {
+  it("blocks only when the agent itself said there is no image input", () => {
+    expect(imagesBlocked(model({ input: ["text"] }))).toBe(true);
+    expect(imagesBlocked({ ...model({ input: ["text"] }), estimatedFields: ["input"] })).toBe(
+      false,
+    );
+    expect(imagesBlocked({ ...model({ input: ["text"] }), estimatedFields: ["context"] })).toBe(
+      true,
+    );
+    expect(imagesBlocked(model({ input: ["text", "image"] }))).toBe(false);
+    expect(imagesBlocked(model())).toBe(false);
+    expect(imagesBlocked(undefined)).toBe(false);
+  });
+});
+
+describe("thinking levels", () => {
+  it("offers nothing when the model only has off, or when it is unknown", () => {
+    expect(thinkingSupport(model({ thinkingLevels: [{ id: "off" }] }))).toBe("none");
+    expect(thinkingSupport(model({ reasoning: false }))).toBe("none");
+    expect(thinkingSupport(model())).toBe("unknown");
+    expect(thinkingSupport(undefined)).toBe("unknown");
+    expect(selectableThinkingLevels(model({ thinkingLevels: [{ id: "off" }] }))).toEqual([]);
+    const some = model({ thinkingLevels: [{ id: "off" }, { id: "low" }] });
+    expect(thinkingSupport(some)).toBe("levels");
+    expect(selectableThinkingLevels(some).map((level) => level.id)).toEqual(["off", "low"]);
+  });
+
+  it("keeps a chosen level only while the model still offers it", () => {
+    const some = model({ thinkingLevels: [{ id: "low" }, { id: "high" }] });
+    expect(effectiveThinkingLevel(some, "high")).toBe("high");
+    expect(effectiveThinkingLevel(some, "max")).toBeNull();
+    expect(effectiveThinkingLevel(undefined, "high")).toBeNull();
+    expect(effectiveThinkingLevel(some, null)).toBeNull();
+  });
+
+  it("translates known levels and falls back to the agent's name, then the id", () => {
+    const t = (key: string) => `<${key}>`;
+    expect(thinkingLevelLabel({ id: "high" }, t)).toBe("<thinking.level.high>");
+    expect(thinkingLevelLabel({ id: "ultra", name: "Ultra" }, t)).toBe("Ultra");
+    expect(thinkingLevelLabel({ id: "ultra" }, t)).toBe("ultra");
+  });
+});
+
+describe("selectedModel", () => {
+  const agent = (overrides: Partial<AgentInfo>): AgentInfo => ({
+    id: "a",
+    name: "A",
+    kind: "acp",
+    command: [],
+    builtin: false,
+    source: "command",
+    listed: true,
+    envNames: [],
+    installed: true,
+    enabled: true,
+    status: "ready",
+    auth: "unknown",
+    version: null,
+    checkedAt: null,
+    capabilities: { approvals: true },
+    models: [model({ contextWindow: 1 })],
+    favoriteModels: [],
+    ...overrides,
+  });
+  const list = (a: AgentInfo): AgentList => ({ agents: [a], defaultAgentId: a.id });
+
+  it("uses the agent's reported default model when none is chosen", () => {
+    const d: AgentModel = { id: "d", name: "D", capabilities: { contextWindow: 2 } };
+    const agents = list(agent({ defaultModel: d }));
+    expect(selectedModel(agents, { agentId: "a", modelId: null })).toBe(d);
+    expect(selectedModel(agents, { agentId: "a", modelId: "m" })?.capabilities?.contextWindow).toBe(
+      1,
+    );
+    expect(selectedModel(agents, { agentId: "a", modelId: "d" })).toBe(d);
+    expect(selectedModel(agents, { agentId: "a", modelId: "x" })).toBeUndefined();
+    expect(selectedModel(agents, { agentId: "zz", modelId: null })).toBeUndefined();
+    expect(selectedModel(null, null)).toBeUndefined();
+  });
+});

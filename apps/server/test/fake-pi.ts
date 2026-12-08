@@ -12,7 +12,10 @@ import { StringDecoder } from "node:string_decoder";
 //   crash    流式到一半 process.exit(1)
 //   long     连续输出几千块
 // 模型:get_available_models 返回 fake/fast(默认)和 fake/smart,set_model 切换(不认识的报错);回复前缀带非默认的模型。
+// 图片:prompt 带 images 时,回复前缀里带图片数(`<img:2>`)。
 // `--no-models` 没有任何可用模型(没登录)。
+// `--rich`:模型带能力(fast 不思考、128K 上下文;smart 能思考、1M 上下文、能看图,强度 off/low/medium/high/xhigh),
+// 支持 get_available_thinking_levels / set_thinking_level;回复前缀带非 off 的强度(`<high>`)。
 // 会话:`--session-dir DIR --session-id ID` 对应 DIR/ID.count 文件,里面是已有的消息数(模拟 pi 的会话文件);
 // 数量大于 0 就是接回了旧会话,回复前缀变成 "echo[resumed]:"。
 
@@ -37,11 +40,37 @@ const sessionFile = join(argValue("--session-dir") ?? process.cwd(), `${sessionI
 let messageCount = existsSync(sessionFile) ? Number(readFileSync(sessionFile, "utf8")) : 0;
 const resumedSession = messageCount > 0;
 
-const MODELS = [
-  { id: "fast", name: "Fake Fast", provider: "fake" },
-  { id: "smart", name: "Fake Smart", provider: "fake" },
-];
+const rich = process.argv.includes("--rich");
+const MODELS = rich
+  ? [
+      {
+        id: "fast",
+        name: "Fake Fast",
+        provider: "fake",
+        reasoning: false,
+        input: ["text"],
+        contextWindow: 128_000,
+        maxTokens: 8192,
+      },
+      {
+        id: "smart",
+        name: "Fake Smart",
+        provider: "fake",
+        reasoning: true,
+        input: ["text", "image"],
+        contextWindow: 1_000_000,
+        maxTokens: 64_000,
+        thinkingLevelMap: { minimal: null, xhigh: "xhigh" },
+      },
+    ]
+  : [
+      { id: "fast", name: "Fake Fast", provider: "fake" },
+      { id: "smart", name: "Fake Smart", provider: "fake" },
+    ];
 let model = MODELS[0]!;
+let thinking = "off";
+const levelsOf = (current: Rec) =>
+  current["reasoning"] === true ? ["off", "low", "medium", "high", "xhigh"] : ["off"];
 
 let busy = false;
 let aborted = false;
@@ -51,7 +80,7 @@ const uiAnswers = new Map<string, (answer: Rec) => void>();
 const update = (assistantMessageEvent: Rec) =>
   send({ type: "message_update", assistantMessageEvent });
 
-async function runPrompt(message: string) {
+async function runPrompt(message: string, images = 0) {
   // 关键字只看用户这次说的话:交接上下文(context handoff)里的旧消息不再触发场景
   const lower = message.slice(message.lastIndexOf("User message:\n") + 1).toLowerCase();
   hangs = lower.includes("hang");
@@ -107,7 +136,8 @@ async function runPrompt(message: string) {
     index += 1;
   } else {
     update({ type: "text_start", contentIndex: index });
-    const tag = model === MODELS[0] ? "" : `[${model.provider}/${model.id}]`;
+    const imageTag = images > 0 ? `<img:${images}>` : "";
+    const tag = `${imageTag}${model === MODELS[0] ? "" : `[${model.provider}/${model.id}]`}${thinking === "off" ? "" : `<${thinking}>`}`;
     for (const [n, word] of `echo${resumedSession ? "[resumed]" : ""}${tag}: ${message}`
       .split(" ")
       .entries()) {
@@ -181,7 +211,7 @@ function handle(command: Rec) {
   switch (command["type"]) {
     case "get_state":
       return respond(id, "get_state", {
-        data: { model, sessionId, messageCount },
+        data: { model, sessionId, messageCount, thinkingLevel: thinking },
       });
     case "get_available_models":
       return respond(id, "get_available_models", {
@@ -200,7 +230,23 @@ function handle(command: Rec) {
           error: `Model not found: ${command["provider"]}/${command["modelId"]}`,
         });
       model = next;
+      if (!levelsOf(model).includes(thinking)) thinking = "off";
       return respond(id, "set_model", { data: next });
+    }
+    case "get_available_thinking_levels":
+      return respond(id, "get_available_thinking_levels", { data: { levels: levelsOf(model) } });
+    case "set_thinking_level": {
+      const level = String(command["level"]);
+      if (!levelsOf(model).includes(level))
+        return send({
+          id,
+          type: "response",
+          command: "set_thinking_level",
+          success: false,
+          error: `Unsupported thinking level: ${level}`,
+        });
+      thinking = level;
+      return respond(id, "set_thinking_level");
     }
     case "prompt":
       if (busy)
@@ -214,7 +260,7 @@ function handle(command: Rec) {
       busy = true;
       aborted = false;
       respond(id, "prompt", { data: { disposition: "started" } });
-      void runPrompt(String(command["message"]));
+      void runPrompt(String(command["message"]), (command["images"] ?? []).length);
       return;
     case "abort":
       if (!hangs) aborted = true;

@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type {
   AdapterEvent,
+  Modality,
+  ModelCapabilitiesInfo,
   ModelCatalog,
   ModelInfo,
   ProviderAdapter,
   ProviderInspection,
   ProviderSession,
+  SessionModelState,
+  ThinkingLevelInfo,
 } from "@zulv/provider-core/server/adapter";
 import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
 
@@ -59,6 +63,47 @@ const piModelRef = (value: unknown): string | null => {
   return provider === undefined || id === undefined ? null : piModelId(provider, id);
 };
 
+const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const MODALITIES: ReadonlySet<string> = new Set(["text", "image", "audio", "video", "pdf"]);
+
+/**
+ * 模型支持的思考强度,规则同 pi-ai 的 `getSupportedThinkingLevels`:不是 reasoning 模型只有 off;
+ * `thinkingLevelMap` 里为 null 的档不可选;xhigh / max 只有 map 明确给了字符串才可选。
+ */
+export function piThinkingLevels(model: unknown): ThinkingLevelInfo[] {
+  const entry = rec(model);
+  if (entry?.["reasoning"] !== true) return [{ id: "off" }];
+  const map = rec(entry["thinkingLevelMap"]);
+  return THINKING_LEVELS.filter((level) => {
+    const mapped = map?.[level];
+    if (mapped === null) return false;
+    return level === "xhigh" || level === "max" ? mapped !== undefined : true;
+  }).map((id) => ({ id }));
+}
+
+const positiveInt = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
+
+function piCapabilities(model: unknown): ModelCapabilitiesInfo {
+  const entry = rec(model);
+  const contextWindow = positiveInt(entry?.["contextWindow"]);
+  const maxOutput = positiveInt(entry?.["maxTokens"]);
+  const input = Array.isArray(entry?.["input"])
+    ? (entry["input"] as unknown[]).filter(
+        (item): item is Modality => typeof item === "string" && MODALITIES.has(item),
+      )
+    : undefined;
+  return {
+    ...(contextWindow === undefined ? {} : { contextWindow }),
+    ...(maxOutput === undefined ? {} : { maxOutput }),
+    ...(input === undefined || input.length === 0 ? {} : { input }),
+    ...(typeof entry?.["reasoning"] === "boolean" ? { reasoning: entry["reasoning"] } : {}),
+    ...(typeof entry?.["reasoning"] === "boolean"
+      ? { thinkingLevels: piThinkingLevels(model) }
+      : {}),
+  };
+}
+
 /** `get_available_models` 的响应转成模型列表;`get_state` 里的 model 是当前模型。 */
 export function piModelCatalog(available: unknown, state: unknown): ModelCatalog {
   const seen = new Set<string>();
@@ -70,7 +115,13 @@ export function piModelCatalog(available: unknown, state: unknown): ModelCatalog
     seen.add(id);
     const name = str(rec(entry)?.["name"])?.trim() || str(rec(entry)?.["id"]) || id;
     const provider = str(rec(entry)?.["provider"]);
-    models.push({ id, name, ...(provider === undefined ? {} : { description: provider }) });
+    const capabilities = piCapabilities(entry);
+    models.push({
+      id,
+      name,
+      ...(provider === undefined ? {} : { description: provider }),
+      ...(Object.keys(capabilities).length === 0 ? {} : { capabilities }),
+    });
     if (models.length === MAX_MODELS) break;
   }
   return { models, currentId: piModelRef(rec(state)?.["model"]) };
@@ -104,7 +155,7 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
   return {
     id: "pi",
     capabilities: { approvals: false },
-    async openSession({ threadId, cwd, resume, model, ephemeral }) {
+    async openSession({ threadId, cwd, resume, model, thinkingLevel, ephemeral }) {
       // `pi --session-id` 存在就接回,不存在就用这个 id 新建:所以 id 一直用同一个
       const sessionId = resume ?? `zulv-${threadId}`;
       const connection = new PiRpcConnection(options.spawn(cwd, sessionId, ephemeral === true));
@@ -116,12 +167,16 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
           await switchPiModel(connection, model);
           current = model;
         }
-        return new PiSession(
+        const session = new PiSession(
           connection,
           sessionId,
           typeof messages === "number" && messages > 0,
           current,
+          str(rec(state)?.["thinkingLevel"]) ?? null,
         );
+        await session.refreshThinking(model !== undefined);
+        if (thinkingLevel !== undefined) await session.setThinkingLevel(thinkingLevel);
+        return session;
       } catch (error) {
         connection.close();
         throw error;
@@ -208,15 +263,19 @@ class PiSession implements ProviderSession {
   readonly nativeSessionId: string;
   readonly resumed: boolean;
   private currentModel: string | null;
+  private thinkingCurrent: string | null;
+  private thinkingAvailable: ThinkingLevelInfo[] | null = null;
 
   constructor(
     connection: PiRpcConnection,
     sessionId: string,
     resumed: boolean,
     currentModel: string | null,
+    thinkingLevel: string | null,
   ) {
     this.connection = connection;
     this.currentModel = currentModel;
+    this.thinkingCurrent = thinkingLevel;
     this.nativeSessionId = sessionId;
     this.resumed = resumed;
     this.exited = new Promise((resolve) => {
@@ -238,16 +297,27 @@ class PiSession implements ProviderSession {
     else this.closedListeners.push(listener);
   }
 
-  startTurn(input: { runId: string; text: string }): void {
+  startTurn(input: {
+    runId: string;
+    text: string;
+    images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
+  }): void {
     this.runId = input.runId;
     this.segment = 0;
     this.stopRequested = false;
     this.blocks.clear();
     this.tools.clear();
     this.lastStop = { reason: undefined, error: undefined };
-    this.connection.request({ type: "prompt", message: input.text }).catch((error: unknown) => {
-      this.finishTurn("failed", error instanceof Error ? error.message : String(error));
-    });
+    const images = (input.images ?? []).map((image) => ({
+      type: "image",
+      data: image.data,
+      mimeType: image.mimeType,
+    }));
+    this.connection
+      .request({ type: "prompt", message: input.text, ...(images.length === 0 ? {} : { images }) })
+      .catch((error: unknown) => {
+        this.finishTurn("failed", error instanceof Error ? error.message : String(error));
+      });
   }
 
   interruptTurn(): void {
@@ -262,6 +332,40 @@ class PiSession implements ProviderSession {
     if (model === this.currentModel) return;
     await switchPiModel(this.connection, model);
     this.currentModel = model;
+    await this.refreshThinking(true);
+  }
+
+  /** 读当前模型可选的强度;换模型后 pi 会把当前强度夹到新模型支持的范围里,所以也重读一次当前值。拿不到就当不知道。 */
+  async refreshThinking(rereadCurrent: boolean): Promise<void> {
+    try {
+      const [levels, state] = await Promise.all([
+        this.connection.request({ type: "get_available_thinking_levels" }),
+        rereadCurrent ? this.connection.request({ type: "get_state" }) : null,
+      ]);
+      const list = rec(levels)?.["levels"];
+      if (Array.isArray(list))
+        this.thinkingAvailable = list.flatMap((id) => (typeof id === "string" ? [{ id }] : []));
+      if (state !== null) this.thinkingCurrent = str(rec(state)?.["thinkingLevel"]) ?? null;
+    } catch {
+      // 老版本的 pi 没有这个命令:强度保持未知
+    }
+  }
+
+  async setThinkingLevel(level: string): Promise<void> {
+    if (level === this.thinkingCurrent) return;
+    if (this.thinkingAvailable?.some((entry) => entry.id === level) !== true) return;
+    await this.connection.request({ type: "set_thinking_level", level });
+    this.thinkingCurrent = level;
+  }
+
+  modelState(): SessionModelState {
+    return {
+      modelId: this.currentModel,
+      thinking:
+        this.thinkingAvailable === null
+          ? null
+          : { current: this.thinkingCurrent, available: this.thinkingAvailable },
+    };
   }
 
   respondToRequest(): void {

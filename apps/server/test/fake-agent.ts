@@ -12,6 +12,9 @@ import { createInterface } from "node:readline";
 //   mcp-tools / mcp-threads / mcp-send  通过收到的 mcpServers 调用 ADE 的 MCP(列工具 / list_threads / send_message),把结果当作回复
 // 模型:session/new 的响应里带 category 为 model 的配置项(fake-fast 默认、fake-smart),回复前缀里带当前模型(非默认时);
 //   session/set_config_option 切换,收到不认识的值报错;--legacy-models 改用旧的 `models` 状态加 session/set_model;--no-models 什么都不声明。
+// 思考强度:--effort 时 session/new 的响应里多一个 category 为 thought_level 的配置项(id 为 effort,可选值随模型变:
+//   fake-fast 是 low/high,fake-smart 是 low/medium/high/max;默认 low),回复前缀里带当前强度(非 low 时 `{high}`)。
+// 图片:--images 时 initialize 声明 promptCapabilities.image,回复前缀里带收到的图片数(`<img:2>`);不带该参数就不声明。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
@@ -77,7 +80,21 @@ const MODELS = [
   { value: "fake-fast", name: "Fake Fast", description: "cheap" },
   { value: "fake-smart", name: "Fake Smart" },
 ];
+const effortFlag = process.argv.includes("--effort");
+const EFFORTS: Record<string, string[]> = {
+  "fake-fast": ["low", "high"],
+  "fake-smart": ["low", "medium", "high", "max"],
+};
 let model = MODELS[0]!.value;
+let effort = "low";
+const effortOption = () => ({
+  id: "effort",
+  name: "Effort",
+  category: "thought_level",
+  type: "select",
+  currentValue: effort,
+  options: (EFFORTS[model] ?? []).map((value) => ({ value, name: value.toUpperCase() })),
+});
 const modelSetup = () =>
   noModels
     ? {}
@@ -102,6 +119,7 @@ const modelSetup = () =>
               currentValue: model,
               options: MODELS,
             },
+            ...(effortFlag ? [effortOption()] : []),
           ],
         };
 const failLoad = process.argv.includes("--fail-load");
@@ -115,7 +133,7 @@ const thought = (sessionId: string, text: string) =>
 const finish = (id: number, stopReason: string) =>
   send({ jsonrpc: "2.0", id, result: { stopReason } });
 
-async function prompt(id: number, sessionId: string, text: string) {
+async function prompt(id: number, sessionId: string, text: string, images = 0) {
   cancelled = false;
   // 关键字只看用户这次说的话:交接上下文(context handoff)里的旧消息不再触发场景
   const lower = text.slice(text.lastIndexOf("User message:\n") + 1).toLowerCase();
@@ -147,8 +165,9 @@ async function prompt(id: number, sessionId: string, text: string) {
     return finish(id, "end_turn");
   }
 
-  const tag = model === MODELS[0]!.value ? "" : `[${model}]`;
-  const words = `echo${resumed ? "[resumed]" : ""}${tag}: ${text}`.split(" ");
+  const tag = `${model === MODELS[0]!.value ? "" : `[${model}]`}${effortFlag && effort !== "low" ? `{${effort}}` : ""}`;
+  const imageTag = images > 0 ? `<img:${images}>` : "";
+  const words = `echo${resumed ? "[resumed]" : ""}${tag}${imageTag}: ${text}`.split(" ");
   for (const [index, word] of words.entries()) {
     if (cancelled && !lower.includes("hang")) return finish(id, "cancelled");
     message(sessionId, `${word} `);
@@ -245,6 +264,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         agentCapabilities: {
           ...(process.env.FAKE_AUTH_LOGOUT !== undefined ? { auth: { logout: {} } } : {}),
           loadSession: !noLoad,
+          ...(process.argv.includes("--images") ? { promptCapabilities: { image: true } } : {}),
           mcpCapabilities: { http: mcpHttp },
           sessionCapabilities: { delete: {} },
         },
@@ -281,7 +301,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     request.method === "session/set_model"
   ) {
     const value = String(request.params?.value ?? request.params?.modelId);
-    if (noModels) {
+    if (request.params?.configId === "effort") {
+      if (!(EFFORTS[model] ?? []).includes(value))
+        send({
+          jsonrpc: "2.0",
+          id: request.id,
+          error: { code: -32602, message: `unknown effort ${value}` },
+        });
+      else {
+        effort = value;
+        send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
+      }
+    } else if (noModels) {
       send({ jsonrpc: "2.0", id: request.id, error: { code: -32601, message: "no models" } });
     } else if (!MODELS.some((candidate) => candidate.value === value)) {
       send({
@@ -291,6 +322,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       });
     } else {
       model = value;
+      if (!(EFFORTS[model] ?? []).includes(effort)) effort = "low";
       send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
     }
   } else if (request.method === "session/delete") {
@@ -300,6 +332,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       request.id as number,
       String(request.params?.sessionId),
       String(request.params?.prompt?.[0]?.text ?? ""),
+      (request.params?.prompt ?? []).filter((block: { type?: string }) => block.type === "image")
+        .length,
     );
   } else if (request.method === "session/cancel") {
     cancelled = true;

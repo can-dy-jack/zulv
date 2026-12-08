@@ -34,7 +34,7 @@ import {
 import { createProjectIcons, isUsableIconPath } from "./projectIcon.ts";
 import { getServerSettings, updateServerSettings } from "./settings.ts";
 import { CommandRejected } from "./sink.ts";
-import { getAgentModelState, setModelFavorite, updateAgentModels } from "./agentModels.ts";
+import { setModelFavorite, updateAgentModels } from "./agentModels.ts";
 import { createSubscriptions } from "./subscriptions.ts";
 import { worktreeInfo } from "./worktree.ts";
 import { listManagedWorktrees, removeManagedWorktree } from "./worktreeCleanup.ts";
@@ -105,6 +105,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listWorktrees: "read",
   removeWorktree: "write",
   dispatchCommand: "write",
+  uploadAttachment: "write",
+  getAttachment: "read",
   // 目录由服务端决定,不能借它指定任意路径,所以 write 就够(addProject 需要 admin)
   openScratchProject: "write",
   openTerminal: "terminal",
@@ -463,6 +465,24 @@ export async function startWsServer(options: WsServerOptions) {
           );
         case "dispatchCommand":
           return reply<"dispatchCommand">(frame.id, core.sink.dispatch(frame.params));
+        case "uploadAttachment":
+          try {
+            return reply<"uploadAttachment">(frame.id, core.attachments.upload(frame.params));
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Cannot save the attachment.",
+            );
+          }
+        case "getAttachment": {
+          const stored = core.attachments.read(frame.params.attachmentId);
+          return reply<"getAttachment">(frame.id, {
+            dataUrl:
+              stored === null
+                ? null
+                : `data:${stored.attachment.mimeType};base64,${stored.bytes.toString("base64")}`,
+          });
+        }
         case "subscribeShell": {
           if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
           subs.set(
@@ -608,10 +628,7 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"removeAgentInstall">(frame.id, core.agents.list());
         }
         case "getAgentModels":
-          return reply<"getAgentModels">(
-            frame.id,
-            getAgentModelState(core.db, frame.params.agentId),
-          );
+          return reply<"getAgentModels">(frame.id, core.agents.modelState(frame.params.agentId));
         case "fetchAgentModels": {
           try {
             return reply<"fetchAgentModels">(
@@ -650,7 +667,7 @@ export async function startWsServer(options: WsServerOptions) {
               error instanceof Error ? error.message : "Invalid model.",
             );
           }
-          return reply<"updateAgentModels">(frame.id, getAgentModelState(core.db, params.agentId));
+          return reply<"updateAgentModels">(frame.id, core.agents.modelState(params.agentId));
         }
         case "setAgentEnabled": {
           try {

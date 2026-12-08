@@ -10,6 +10,8 @@ import type {
   ProviderAdapter,
   ProviderInspection,
   ProviderSession,
+  SessionModelState,
+  ThinkingLevelInfo,
 } from "@zulv/provider-core/server/adapter";
 
 export interface AcpAdapterOptions {
@@ -53,6 +55,7 @@ interface InitializeResult {
   readonly authMethods?: ReadonlyArray<{ readonly name?: string }> | null;
   readonly agentCapabilities?: {
     readonly loadSession?: boolean;
+    readonly promptCapabilities?: { readonly image?: boolean };
     readonly mcpCapabilities?: { readonly http?: boolean };
     readonly sessionCapabilities?: {
       readonly resume?: unknown;
@@ -125,6 +128,33 @@ const modelOptionOf = (setup: SessionSetup | null | undefined) =>
       option.id !== "",
   );
 
+/** 思考强度:`category: "thought_level"` 的 select(claude 的 `effort`、codex 的 `reasoning_effort`)。 */
+const thoughtOptionOf = (setup: SessionSetup | null | undefined) =>
+  setup?.configOptions?.find(
+    (option) =>
+      option.category === "thought_level" &&
+      option.type === "select" &&
+      typeof option.id === "string" &&
+      option.id !== "",
+  );
+
+const thinkingLevelsOf = (option: ConfigOption): ThinkingLevelInfo[] => {
+  const seen = new Set<string>();
+  return flattenChoices(option).flatMap((choice) => {
+    if (choice.value === "" || seen.has(choice.value)) return [];
+    seen.add(choice.value);
+    const name = choice.name?.trim();
+    const description = choice.description?.trim();
+    return [
+      {
+        id: choice.value,
+        ...(name ? { name } : {}),
+        ...(description ? { description } : {}),
+      },
+    ];
+  });
+};
+
 const flattenChoices = (option: ConfigOption): SelectChoice[] =>
   (option.options ?? []).flatMap((entry) => ("value" in entry ? [entry] : (entry.options ?? [])));
 
@@ -147,7 +177,7 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
           modelInfo(m.modelId, m.name, m.description),
         );
   const seen = new Set<string>();
-  const models = candidates
+  const unique = candidates
     .filter((m) => m.id !== "" && !seen.has(m.id) && seen.add(m.id))
     .slice(0, MAX_MODELS);
   const current =
@@ -156,6 +186,15 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
         ? option.currentValue
         : null
       : (setup?.models?.currentModelId ?? null);
+  // 强度选项只属于当前模型(切了模型选项会变),所以只挂在当前模型上
+  const thought = thoughtOptionOf(setup);
+  const thinkingLevels = thought === undefined ? [] : thinkingLevelsOf(thought);
+  const models =
+    current === null || thinkingLevels.length === 0
+      ? unique
+      : unique.map((model) =>
+          model.id === current ? { ...model, capabilities: { thinkingLevels } } : model,
+        );
   return { models, currentId: current };
 }
 
@@ -168,10 +207,17 @@ async function switchModel(
   sessionId: string,
   configId: string | undefined,
   model: string,
-): Promise<void> {
-  if (configId !== undefined)
-    await connection.request("session/set_config_option", { sessionId, configId, value: model });
-  else await connection.request("session/set_model", { sessionId, modelId: model });
+): Promise<SessionSetup | null> {
+  if (configId === undefined) {
+    await connection.request("session/set_model", { sessionId, modelId: model });
+    return null;
+  }
+  // 响应是完整的新 configOptions(强度选项会随模型变)
+  return connection.request<SessionSetup | null>("session/set_config_option", {
+    sessionId,
+    configId,
+    value: model,
+  });
 }
 
 async function initialize(connection: AcpConnection): Promise<InitializeResult | null> {
@@ -235,18 +281,20 @@ async function withModel(
 ): Promise<AcpSession> {
   const configId = modelOptionOf(setup)?.id;
   let current = hasModelInfo(setup) ? acpModelCatalog(setup).currentId : null;
+  let latest = setup;
   if (model !== undefined && model !== current) {
-    await switchModel(connection, sessionId, configId, model);
+    const after = await switchModel(connection, sessionId, configId, model);
+    if (after?.configOptions) latest = after;
     current = model;
   }
-  return new AcpSession(connection, sessionId, resumed, configId, current, discard);
+  return new AcpSession(connection, sessionId, resumed, configId, current, latest, discard);
 }
 
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
     id: "acp",
     capabilities: { approvals: true },
-    async openSession({ cwd, resume, mcpServers, model, ephemeral, pickModel }) {
+    async openSession({ cwd, resume, mcpServers, model, thinkingLevel, ephemeral, pickModel }) {
       const connection = new AcpConnection(options.connect(cwd));
       try {
         const init = await initialize(connection);
@@ -265,22 +313,30 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           resume === undefined || ephemeral === true
             ? null
             : await tryResume(connection, init, resume, cwd, mcp);
+        let session: AcpSession;
         if (resume !== undefined && resumed !== null)
-          return await withModel(connection, resume, true, resumed.setup, model);
-        const created = await connection.request<SessionSetup & { sessionId: string }>(
-          "session/new",
-          { cwd, mcpServers: mcp },
-        );
-        return await withModel(
-          connection,
-          created.sessionId,
-          false,
-          created,
-          model ?? pickModel?.(acpModelCatalog(created)),
-          ephemeral === true
-            ? () => discardSession(connection, init, created.sessionId)
-            : undefined,
-        );
+          session = await withModel(connection, resume, true, resumed.setup, model);
+        else {
+          const created = await connection.request<SessionSetup & { sessionId: string }>(
+            "session/new",
+            { cwd, mcpServers: mcp },
+          );
+          session = await withModel(
+            connection,
+            created.sessionId,
+            false,
+            created,
+            model ?? pickModel?.(acpModelCatalog(created)),
+            ephemeral === true
+              ? () => discardSession(connection, init, created.sessionId)
+              : undefined,
+          );
+        }
+        // 强度只是尽力而为:agent 不接受就保持它的默认,回合开始前调用方会再试一次并提示
+        if (thinkingLevel !== undefined)
+          await session.setThinkingLevel(thinkingLevel).catch(() => {});
+        session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
+        return session;
       } catch (error) {
         connection.close();
         throw error;
@@ -370,9 +426,14 @@ class AcpSession implements ProviderSession {
 
   readonly nativeSessionId: string;
   readonly resumed: boolean;
-  private readonly modelConfigId: string | undefined;
+  private modelConfigId: string | undefined;
   private readonly discard: (() => Promise<void>) | undefined;
   private currentModel: string | null;
+  private thoughtConfigId: string | undefined;
+  private thoughtLevels: ThinkingLevelInfo[] = [];
+  private thoughtCurrent: string | null = null;
+  /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
+  acceptsImages = false;
 
   constructor(
     connection: AcpConnection,
@@ -380,12 +441,14 @@ class AcpSession implements ProviderSession {
     resumed: boolean,
     modelConfigId: string | undefined,
     currentModel: string | null,
+    setup: SessionSetup | null,
     discard?: () => Promise<void>,
   ) {
     this.connection = connection;
     this.discard = discard;
     this.modelConfigId = modelConfigId;
     this.currentModel = currentModel;
+    this.applyThought(setup);
     this.sessionId = sessionId;
     this.nativeSessionId = sessionId;
     this.resumed = resumed;
@@ -417,16 +480,31 @@ class AcpSession implements ProviderSession {
     else this.closedListeners.push(listener);
   }
 
-  startTurn(input: { runId: string; text: string }): void {
+  startTurn(input: {
+    runId: string;
+    text: string;
+    images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
+  }): void {
     this.runId = input.runId;
     this.segment = 0;
     this.lastChunk = null;
     this.stopRequested = false;
     this.tools.clear();
+    if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
+      return this.finishTurn("failed", "The provider does not accept images.");
     this.connection
       .request<{ stopReason?: string }>("session/prompt", {
         sessionId: this.sessionId,
-        prompt: [{ type: "text", text: input.text }],
+        prompt: [
+          { type: "text", text: input.text },
+          ...(this.acceptsImages
+            ? (input.images ?? []).map((image) => ({
+                type: "image",
+                data: image.data,
+                mimeType: image.mimeType,
+              }))
+            : []),
+        ],
       })
       .then(
         (result) => {
@@ -458,8 +536,49 @@ class AcpSession implements ProviderSession {
 
   async setModel(model: string): Promise<void> {
     if (model === this.currentModel) return;
-    await switchModel(this.connection, this.sessionId, this.modelConfigId, model);
+    const after = await switchModel(this.connection, this.sessionId, this.modelConfigId, model);
     this.currentModel = model;
+    if (after?.configOptions) {
+      this.modelConfigId = modelOptionOf(after)?.id ?? this.modelConfigId;
+      this.applyThought(after);
+    } else this.dropThought();
+  }
+
+  async setThinkingLevel(level: string): Promise<void> {
+    const configId = this.thoughtConfigId;
+    if (configId === undefined || level === this.thoughtCurrent) return;
+    if (!this.thoughtLevels.some((entry) => entry.id === level)) return;
+    const after = await this.connection.request<SessionSetup | null>("session/set_config_option", {
+      sessionId: this.sessionId,
+      configId,
+      value: level,
+    });
+    if (after?.configOptions) this.applyThought(after);
+    else this.thoughtCurrent = level;
+  }
+
+  modelState(): SessionModelState {
+    return {
+      modelId: this.currentModel,
+      thinking:
+        this.thoughtConfigId === undefined
+          ? null
+          : { current: this.thoughtCurrent, available: this.thoughtLevels },
+    };
+  }
+
+  private applyThought(setup: SessionSetup | null | undefined): void {
+    const option = thoughtOptionOf(setup);
+    if (option === undefined) return this.dropThought();
+    this.thoughtConfigId = option.id;
+    this.thoughtLevels = thinkingLevelsOf(option);
+    this.thoughtCurrent = typeof option.currentValue === "string" ? option.currentValue : null;
+  }
+
+  private dropThought(): void {
+    this.thoughtConfigId = undefined;
+    this.thoughtLevels = [];
+    this.thoughtCurrent = null;
   }
 
   respondToRequest(input: { nativeKey: string; optionId: string }): void {

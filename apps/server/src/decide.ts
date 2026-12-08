@@ -1,11 +1,13 @@
 import { join } from "node:path";
 import {
+  MAX_ATTACHMENTS,
   MAX_QUEUED_RUNS,
   MAX_THREAD_TITLE_CHARS,
   isActiveRunStatus,
   isScratchProject,
   isShellVisibleRun,
   threadActivityAt,
+  type Attachment,
   type Command,
   type DomainEvent,
   type EffectRequest,
@@ -37,6 +39,12 @@ export interface DecideContext {
   readonly agentId?: string | null | undefined;
   /** 那个 agent 在设置里被关掉了。 */
   readonly agentDisabled?: boolean | undefined;
+  /** `message.dispatch` 的附件,服务端核对过、用它自己记的元数据(不信命令里带的);没有附件或不支持附件就没有。 */
+  readonly attachments?: ReadonlyArray<Attachment> | undefined;
+  /** 附件核对没通过的原因(不存在、属于别的线程)。 */
+  readonly attachmentError?: string | undefined;
+  /** 线程当前的模型(agent 自己上报)确定不接受图片。 */
+  readonly imagesBlocked?: boolean | undefined;
   /** 线程的第一条消息之后自动起标题(服务端装了标题生成器才开;测试默认不开,免得碰外部命令)。 */
   readonly autoTitle?: boolean | undefined;
 }
@@ -57,6 +65,9 @@ export function scratchFolderFor(project: Project, threadId: string, now: string
 const MAX_MODEL_ID_LENGTH = 512;
 const validModelId = (modelId: string): boolean =>
   modelId !== "" && modelId.length <= MAX_MODEL_ID_LENGTH;
+const MAX_THINKING_LEVEL_LENGTH = 64;
+const validThinkingLevel = (level: string): boolean =>
+  level !== "" && level.length <= MAX_THINKING_LEVEL_LENGTH;
 
 /** 自动生成标题超过这么久还没结果,就当它丢了:允许再点一次"重新生成标题"。 */
 const TITLE_GENERATION_STALE_MS = 120_000;
@@ -79,7 +90,7 @@ export function promoteNextQueued(
     .filter((run) => run.status === "queued" && run.id !== finishingRunId)
     .sort((a, b) => a.ordinal - b.ordinal)[0];
   if (next === undefined) return null;
-  const { queuedText, ...started } = next;
+  const { queuedText, queuedAttachments, ...started } = next;
   const ordinal = Math.max(Math.max(0, ...state.turnItems.map((i) => i.ordinal)) + 1, ordinalFloor);
   return {
     events: [
@@ -95,6 +106,7 @@ export function promoteNextQueued(
           type: "user_message",
           status: "completed",
           text: queuedText ?? "",
+          ...(queuedAttachments === undefined ? {} : { attachments: queuedAttachments }),
           tool: null,
           updatedAt: now,
         },
@@ -163,6 +175,9 @@ export function decide(
       if (ctx.agentDisabled === true) return reject(AGENT_DISABLED);
       const modelId = command.modelId?.trim();
       if (modelId !== undefined && !validModelId(modelId)) return reject("Invalid model.");
+      const thinkingLevel = command.thinkingLevel?.trim();
+      if (thinkingLevel !== undefined && !validThinkingLevel(thinkingLevel))
+        return reject("Invalid thinking level.");
       const worktree =
         command.worktree === true
           ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId)
@@ -183,6 +198,7 @@ export function decide(
         ...(worktree === null ? {} : { worktree }),
         ...(ctx.agentId === undefined ? {} : { agentId: ctx.agentId }),
         ...(modelId === undefined ? {} : { modelId }),
+        ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
       };
       return {
         ok: true,
@@ -196,6 +212,13 @@ export function decide(
     case "message.dispatch": {
       if (state === null) return reject("Unknown thread.");
       if (command.text.trim() === "") return reject("Empty message.");
+      const attachments = ctx.attachments ?? [];
+      if (command.attachments !== undefined && command.attachments.length > 0) {
+        if (command.attachments.length > MAX_ATTACHMENTS) return reject("Too many attachments.");
+        if (ctx.attachmentError !== undefined) return reject(ctx.attachmentError);
+        if (ctx.attachments === undefined) return reject("Attachments are not supported.");
+        if (ctx.imagesBlocked === true) return reject("This model does not accept images.");
+      }
       if (
         state.runs.some((run) => run.id === command.runId || run.userItemId === command.itemId) ||
         state.turnItems.some((item) => item.id === command.itemId)
@@ -221,6 +244,7 @@ export function decide(
           completedAt: null,
           error: null,
           queuedText: command.text,
+          ...(attachments.length === 0 ? {} : { queuedAttachments: attachments }),
         };
         return {
           ok: true,
@@ -255,6 +279,7 @@ export function decide(
         type: "user_message" as const,
         status: "completed" as const,
         text: command.text,
+        ...(attachments.length === 0 ? {} : { attachments }),
         tool: null,
         updatedAt: ctx.now,
       };
@@ -392,7 +417,7 @@ export function decide(
       // 有回合在跑也行:在跑的回合继续用旧 agent,下一个回合开始前才换(ensure 发现会话的 agent 不对就重开)
       if (state.thread.agentId === agentId && modelId === undefined)
         return { ok: true, events: [], effects: [] };
-      const { modelId: _previous, ...thread } = state.thread;
+      const { modelId: _previous, thinkingLevel: _level, ...thread } = state.thread;
       return {
         ok: true,
         effects: [],
@@ -421,6 +446,27 @@ export function decide(
             threadId: state.thread.id,
             occurredAt: ctx.now,
             payload: { ...state.thread, modelId },
+          },
+        ],
+      };
+    }
+
+    case "thread.setThinkingLevel": {
+      if (state === null) return reject("Unknown thread.");
+      const level = command.thinkingLevel?.trim() ?? null;
+      if (level !== null && !validThinkingLevel(level)) return reject("Invalid thinking level.");
+      if ((state.thread.thinkingLevel ?? null) === level)
+        return { ok: true, events: [], effects: [] };
+      const { thinkingLevel: _previous, ...thread } = state.thread;
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.thinkingLevelChanged",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...thread, ...(level === null ? {} : { thinkingLevel: level }) },
           },
         ],
       };
@@ -458,7 +504,7 @@ export function decide(
       const run = state.runs.find((r) => r.id === command.runId);
       // 排队中:取消它,不会开始
       if (run?.status === "queued") {
-        const { queuedText: _text, ...rest } = run;
+        const { queuedText: _text, queuedAttachments: _attachments, ...rest } = run;
         return {
           ok: true,
           effects: [],

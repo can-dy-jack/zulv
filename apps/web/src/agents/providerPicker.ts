@@ -1,4 +1,4 @@
-import type { AgentInfo, AgentList } from "@zulv/contracts";
+import type { AgentInfo, AgentList, AgentModel } from "@zulv/contracts";
 import { isPickable } from "./agentChoice.ts";
 
 /** 选择器里的一项:某个 Provider 的某个模型;`modelId` 为 null 是 Provider 自己的默认模型。 */
@@ -13,6 +13,8 @@ export interface PickerRow extends PickerSelection {
   /** 模型名;默认模型为 null(由界面翻译)。 */
   readonly name: string | null;
   readonly description?: string;
+  /** 模型本身(带能力信息);默认模型是 agent 上次报告的默认,不知道就没有。 */
+  readonly model?: AgentModel;
   readonly favorite: boolean;
 }
 
@@ -39,6 +41,7 @@ const rowsOf = (agent: AgentInfo): PickerRow[] => {
       modelId: null,
       agent,
       name: null,
+      ...(agent.defaultModel === undefined ? {} : { model: agent.defaultModel }),
       favorite: false,
     },
     ...agent.models.map((model) => ({
@@ -48,6 +51,7 @@ const rowsOf = (agent: AgentInfo): PickerRow[] => {
       agent,
       name: model.name,
       ...(model.description === undefined ? {} : { description: model.description }),
+      model,
       favorite: favorites.has(model.id),
     })),
   ];

@@ -87,6 +87,7 @@ export function createSessions({
         threadId,
         cwd,
         ...(thread?.modelId === undefined ? {} : { model: thread.modelId }),
+        ...(thread?.thinkingLevel === undefined ? {} : { thinkingLevel: thread.thinkingLevel }),
         ...(stored === null ? {} : { resume: stored }),
         ...(projectId === undefined || mcp === undefined
           ? {}

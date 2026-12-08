@@ -74,11 +74,7 @@ export function createThreadStore(connection: Connection, threadId: string): Thr
   };
 
   async function send(command: Command): Promise<void> {
-    store.setState((state) => ({
-      ...state,
-      commandError: null,
-      unconfirmed: [...state.unconfirmed.filter((c) => c.commandId !== command.commandId), command],
-    }));
+    store.setState((state) => ({ ...state, commandError: null }));
     const settle = (commandError: string | null) =>
       store.setState((state) => ({
         ...state,
@@ -89,7 +85,18 @@ export function createThreadStore(connection: Connection, threadId: string): Thr
       await connection.request("dispatchCommand", command);
       settle(null);
     } catch (error) {
-      if (error instanceof ConnectionLost) return; // 保留在 unconfirmed,等用户重试
+      if (error instanceof ConnectionLost) {
+        // 只有连接断了、结果不知道的命令才进 unconfirmed(界面据此给出"未确认"提示);
+        // 正常在途的命令不算,否则每次发命令提示都会闪一下
+        store.setState((state) => ({
+          ...state,
+          unconfirmed: [
+            ...state.unconfirmed.filter((c) => c.commandId !== command.commandId),
+            command,
+          ],
+        }));
+        return; // 等用户重试
+      }
       settle(error instanceof Error ? error.message : String(error));
     }
   }

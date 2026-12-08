@@ -41,6 +41,7 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
     case "thread.settled":
     case "thread.unsettled":
     case "thread.modelChanged":
+    case "thread.thinkingLevelChanged":
     case "thread.agentChanged":
     case "thread.titleChanged":
       return { ...projection, thread: event.payload };
@@ -105,6 +106,7 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
     case "thread.settled":
     case "thread.unsettled":
     case "thread.modelChanged":
+    case "thread.thinkingLevelChanged":
     case "thread.agentChanged":
     case "thread.titleChanged": {
       const existing = shell.threads.find((t) => t.thread.id === event.threadId);

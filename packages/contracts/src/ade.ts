@@ -39,6 +39,8 @@ export const ServerMessageKey = Schema.Literals([
   "run.agentStartFailed",
   "run.agentMissing",
   "run.agentDisabled",
+  "run.thinkingLevelFailed",
+  "run.attachmentMissing",
   "session.resumed",
   "session.fresh",
   "session.handoff",
@@ -84,12 +86,33 @@ export const Thread = Schema.Struct({
   agentId: Schema.optionalKey(Id),
   /** 线程用的模型;id 来自 agent 自己的模型列表,原样交还给它。没有就是 agent 的默认。创建时选,之后可以用 thread.setModel 换(下一回合起生效)。 */
   modelId: Schema.optionalKey(Id),
+  /** 线程用的思考强度;id 来自模型的强度列表,原样交给 agent。没有就是 agent 的默认。可以用 thread.setThinkingLevel 换(下一回合起生效);模型不支持这一档时当作默认。 */
+  thinkingLevel: Schema.optionalKey(Id),
   /** 收纳(settled)的时刻;没有就是没收纳。收纳只改侧栏里的位置,新消息会自动取消。 */
   settledAt: Schema.optionalKey(Iso),
   /** 最近一次被取消收纳的时刻:算作一次活动,让线程重新计时,而不是从此免于自动收纳。 */
   unsettledAt: Schema.optionalKey(Iso),
 });
 export type Thread = typeof Thread.Type;
+
+/** 随消息发给 agent 的图片(本体存在服务端,经 uploadAttachment 上传、getAttachment 取回)。 */
+export const Attachment = Schema.Struct({
+  id: Id,
+  name: Schema.String,
+  mimeType: Schema.String,
+  size: Schema.Number,
+});
+export type Attachment = typeof Attachment.Type;
+
+/** 一条消息最多带几个附件、单个最大字节数、允许的类型。 */
+export const MAX_ATTACHMENTS = 4;
+export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+export const ATTACHMENT_MIME_TYPES: ReadonlyArray<string> = [
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+];
 
 export const RunStatus = Schema.Literals([
   "queued",
@@ -120,6 +143,8 @@ export const Run = Schema.Struct({
   error: Schema.NullOr(Schema.String),
   /** 排队中的消息正文;轮到它开始时才生成用户消息条目(这样时间线顺序才对),之后去掉。 */
   queuedText: Schema.optionalKey(Schema.String),
+  /** 排队中的消息带的附件;和 `queuedText` 一起在轮到它开始时转成用户消息条目。 */
+  queuedAttachments: Schema.optionalKey(Schema.Array(Attachment)),
 });
 export type Run = typeof Run.Type;
 
@@ -145,6 +170,8 @@ export const TurnItem = Schema.Struct({
   type: TurnItemType,
   status: TurnItemStatus,
   text: Schema.String,
+  /** 用户消息带的附件。 */
+  attachments: Schema.optionalKey(Schema.Array(Attachment)),
   /** 服务端生成的提示(notice / error)的翻译 key;没有就直接显示 `text`。 */
   message: Schema.optionalKey(MessageRef),
   tool: Schema.NullOr(Schema.Struct({ kind: Schema.String, nativeId: Schema.String })),
@@ -199,6 +226,7 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.settled", Thread),
   eventOf("thread.unsettled", Thread),
   eventOf("thread.modelChanged", Thread),
+  eventOf("thread.thinkingLevelChanged", Thread),
   eventOf("thread.agentChanged", Thread),
   /** 标题变了:用户改名、自动生成开始/结束/失败。 */
   eventOf("thread.titleChanged", Thread),
@@ -276,6 +304,8 @@ export const Command = Schema.Union([
     agentId: Schema.optionalKey(Id),
     /** 用哪个模型(见 listAgentModels);不传就用 agent 自己的默认。 */
     modelId: Schema.optionalKey(Id),
+    /** 用哪档思考强度;不传就用 agent 的默认。 */
+    thinkingLevel: Schema.optionalKey(Id),
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
@@ -284,6 +314,8 @@ export const Command = Schema.Union([
     runId: Id,
     itemId: Id,
     text: Schema.String,
+    /** 附件(先用 uploadAttachment 上传);当前模型已知不支持图片时被拒绝。 */
+    attachments: Schema.optionalKey(Schema.Array(Attachment)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.delete"),
@@ -327,6 +359,13 @@ export const Command = Schema.Union([
     commandId: Id,
     threadId: Id,
     modelId: Id,
+  }),
+  /** 换线程用的思考强度:下一个回合开始前才切过去;`null` 回到 agent 的默认。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.setThinkingLevel"),
+    commandId: Id,
+    threadId: Id,
+    thinkingLevel: Schema.NullOr(Id),
   }),
   Schema.Struct({
     type: Schema.Literal("run.interrupt"),

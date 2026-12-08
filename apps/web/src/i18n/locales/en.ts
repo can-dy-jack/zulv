@@ -458,6 +458,9 @@ export const en = {
       agentMissing: 'The provider "{{agent}}" for this conversation has been removed.',
       agentDisabled:
         'The provider "{{agent}}" for this conversation is turned off in settings. Turn it on, or switch this conversation to another provider.',
+      attachmentMissing: "The attached image is gone: {{name}}",
+      thinkingLevelFailed:
+        'The provider did not accept the thinking level "{{level}}"; continuing with its own setting: {{detail}}',
     },
     session: {
       resumed: "Resumed the previous provider session.",
@@ -547,6 +550,47 @@ export const en = {
     unfavorite: "Remove from favorites",
     nextMessage: "Takes effect from the next message",
     noBackToDefault: "Once the conversation has started, pick a specific model",
+  },
+  attach: {
+    add: "Add images",
+    remove: "Remove image",
+    uploading: "Uploading…",
+    failed: "Upload failed; remove it and try again",
+    blocked: "The current model does not accept images",
+    waiting: "The images are still uploading",
+    reject: {
+      type: "Only PNG, JPEG, GIF and WebP images can be attached",
+      size: "An image cannot be empty or larger than 5 MB",
+      count: "At most {{count}} images per message",
+    },
+  },
+  thinking: {
+    pick: "Thinking level",
+    default: "Default",
+    defaultDetail: "The provider's own default level",
+    none: "This model has no thinking levels to choose from",
+    unknown:
+      "The thinking levels of this model are not known yet (they are remembered once it has been used)",
+    level: {
+      off: "Off",
+      minimal: "Minimal",
+      low: "Low",
+      medium: "Medium",
+      high: "High",
+      xhigh: "Extra high",
+      max: "Max",
+      default: "Default",
+    },
+  },
+  modelInfo: {
+    context: "Context {{value}}",
+    maxOutput: "Max output {{value}}",
+    imageInput: "Accepts images",
+    noImageInput: "No image input",
+    imageOutput: "Can generate images",
+    thinkingLevels: "Thinking levels: {{levels}}",
+    noThinking: "No thinking levels",
+    estimated: "Partly from models.dev; may be inexact",
   },
   agents: {
     addSection: "Add provider",

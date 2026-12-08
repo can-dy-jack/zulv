@@ -1,0 +1,87 @@
+import type { AgentInfo, AgentList, AgentModel, ThinkingLevel } from "@zulv/contracts";
+
+/** 上下文、输出这类 token 数:`200K`、`1M`(和语言无关,各语言都这么写)。 */
+export function formatTokens(value: number): string {
+  const trim = (n: number): string => String(n >= 100 ? Math.round(n) : Math.round(n * 10) / 10);
+  if (value >= 1_000_000) return `${trim(value / 1_000_000)}M`;
+  if (value >= 1000) return `${trim(value / 1000)}K`;
+  return String(value);
+}
+
+/** 三态:知道有、知道没有、不知道。 */
+export type Tri = "yes" | "no" | "unknown";
+
+export function supportsImageInput(model: AgentModel | undefined): Tri {
+  const input = model?.capabilities?.input;
+  return input === undefined ? "unknown" : input.includes("image") ? "yes" : "no";
+}
+
+/**
+ * 确定不收图片:只有 agent 自己上报了输入模态且不含图片才算(models.dev 的估算不算,免得它错了就把用户挡住);
+ * 和服务端 `imageInputOf` 的规则一致。
+ */
+export const imagesBlocked = (model: AgentModel | undefined): boolean =>
+  supportsImageInput(model) === "no" && model?.estimatedFields?.includes("input") !== true;
+
+export function supportsImageOutput(model: AgentModel | undefined): Tri {
+  const output = model?.capabilities?.output;
+  return output === undefined ? "unknown" : output.includes("image") ? "yes" : "no";
+}
+
+/** 能选的思考强度:只有"关"(或不知道)就没得选,返回空列表。 */
+export function selectableThinkingLevels(model: AgentModel | undefined): ThinkingLevel[] {
+  const levels = model?.capabilities?.thinkingLevels ?? [];
+  return levels.length === 1 && levels[0]?.id === "off" ? [] : [...levels];
+}
+
+/** 思考强度的支持情况:有可选的档、确定没有,或不知道。 */
+export function thinkingSupport(model: AgentModel | undefined): "levels" | "none" | "unknown" {
+  const levels = model?.capabilities?.thinkingLevels;
+  if (levels === undefined) return model?.capabilities?.reasoning === false ? "none" : "unknown";
+  return selectableThinkingLevels(model).length > 0 ? "levels" : "none";
+}
+
+const LEVEL_KEYS = {
+  off: "thinking.level.off",
+  minimal: "thinking.level.minimal",
+  low: "thinking.level.low",
+  medium: "thinking.level.medium",
+  high: "thinking.level.high",
+  xhigh: "thinking.level.xhigh",
+  max: "thinking.level.max",
+  default: "thinking.level.default",
+} as const;
+
+/** 认识的档位有翻译;不认识的用 agent 给的名字,再不行用 id。 */
+export function thinkingLevelLabel(
+  level: ThinkingLevel,
+  t: (key: (typeof LEVEL_KEYS)[keyof typeof LEVEL_KEYS]) => string,
+): string {
+  const key = (LEVEL_KEYS as Record<string, (typeof LEVEL_KEYS)[keyof typeof LEVEL_KEYS]>)[
+    level.id
+  ];
+  return key === undefined ? (level.name ?? level.id) : t(key);
+}
+
+/** 选择器里选中的那个模型;选的是 agent 默认(`modelId` 为 null)时用它报告的默认模型。 */
+export function selectedModel(
+  agents: AgentList | null,
+  selection: { readonly agentId: string; readonly modelId: string | null } | null,
+): AgentModel | undefined {
+  if (agents === null || selection === null) return undefined;
+  const agent: AgentInfo | undefined = agents.agents.find((a) => a.id === selection.agentId);
+  if (agent === undefined) return undefined;
+  return selection.modelId === null
+    ? agent.defaultModel
+    : (agent.models.find((model) => model.id === selection.modelId) ??
+        (agent.defaultModel?.id === selection.modelId ? agent.defaultModel : undefined));
+}
+
+/** 这条线程选的强度在当前模型里还能用就留着,否则当作没选(别把一个模型不认的档发出去)。 */
+export function effectiveThinkingLevel(
+  model: AgentModel | undefined,
+  level: string | null,
+): string | null {
+  if (level === null) return null;
+  return selectableThinkingLevels(model).some((entry) => entry.id === level) ? level : null;
+}

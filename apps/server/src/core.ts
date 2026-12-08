@@ -1,8 +1,9 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentModelState } from "@zulv/contracts";
+import { createAttachmentStore } from "./attachments.ts";
 import { createAgentAuth } from "./agentAuth.ts";
-import { getAgentModelState, saveFetchedModels } from "./agentModels.ts";
+import { saveFetchedModels } from "./agentModels.ts";
 import { startAgentHealth, type AgentHealthOptions } from "./agentHealth.ts";
 import { startAutoSettle } from "./autoSettle.ts";
 import { createBus } from "./bus.ts";
@@ -36,6 +37,8 @@ export interface CoreOptions {
   readonly worktreeRoot?: string;
   /** "无项目"线程的工作目录根(scratch 项目的根目录)。 */
   readonly scratchRoot?: string;
+  /** 附件(图片)本体的存放目录。 */
+  readonly attachmentsRoot?: string;
   readonly terminals?: TerminalsOptions;
   /** 事件表保留的序号窗口;更早的事件被裁剪(投影才是事实来源)。 */
   readonly keepEvents?: number;
@@ -60,9 +63,16 @@ export function startCore(options: CoreOptions) {
   const agents = options.agents(db);
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
   const scratchRoot = options.scratchRoot ?? join(tmpdir(), "zulv-scratch");
+  const attachments = createAttachmentStore({
+    db,
+    root: options.attachmentsRoot ?? join(tmpdir(), "zulv-attachments"),
+  });
+  attachments.sweepOrphans();
   const sink = createSink(db, bus, {
     worktreeRoot,
     agents,
+    attachments,
+    imageInput: (agentId, modelId) => agents.imageInput(agentId, modelId),
     autoTitle: options.titleGenerator !== undefined,
   });
   const terminals = createTerminals(options.terminals);
@@ -102,6 +112,7 @@ export function startCore(options: CoreOptions) {
     sessions,
     ingestor,
     agents,
+    attachments,
     titles: options.titleGenerator?.(agents),
     checkpoints: options.checkpoints ?? checkpoints,
   });
@@ -166,9 +177,11 @@ export function startCore(options: CoreOptions) {
     if (fetching === undefined) {
       fetching = resolved.adapter
         .listModels({ cwd: tmpdir() })
-        .then((catalog) => {
+        .then(async (catalog) => {
           saveFetchedModels(db, agentId, catalog);
-          return getAgentModelState(db, agentId);
+          // 顺带补全 models.dev 的能力表(缺失或过期才拉,拉不到不影响读取模型)
+          await agents.refreshModelCatalog();
+          return agents.modelState(agentId);
         })
         .finally(() => modelFetches.delete(agentId));
       modelFetches.set(agentId, fetching);
@@ -181,6 +194,7 @@ export function startCore(options: CoreOptions) {
     db,
     bus,
     sink,
+    attachments,
     scratchRoot,
     worktreeRoot,
     agents,
