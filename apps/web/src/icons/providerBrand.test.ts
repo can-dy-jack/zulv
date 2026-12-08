@@ -22,12 +22,16 @@ describe("provider brand", () => {
     expect(brandKeyOf(agent("u2", "My codex", ["/opt/bin/codex-acp"]))).toBe("codex");
     expect(brandKeyOf(agent("u3", "Qwen Code", ["qwen", "--acp"]))).toBe("qwen");
     expect(brandKeyOf(agent("u4", "cursor", ["cursor-agent", "acp"]))).toBe("cursor");
+    expect(brandKeyOf(agent("command-code", "Command Code"))).toBe("commandcode");
+    expect(brandKeyOf(agent("u8", "My Agent", ["cmd", "acp"]))).toBe("commandcode");
+    expect(brandKeyOf(agent("u9", "x", ["npx", "-y", "command-code", "acp"]))).toBe("commandcode");
   });
 
   it("matches whole words only, and ignores option arguments and directories", () => {
     expect(brandKeyOf(agent("u5", "Example", ["/usr/local/sample-agent"]))).toBeNull();
     expect(brandKeyOf(agent("u6", "tool", ["tool", "--session-dir", "/tmp/pi"]))).toBeNull();
     expect(brandKeyOf(agent("u7", "tool", ["/Users/pi/bin/tool"]))).toBeNull();
+    expect(brandKeyOf(agent("u10", "My Command", ["/usr/local/bin/my-code"]))).toBeNull();
     expect(brandKeyOf(agent("demo", "Demo"))).toBeNull();
   });
 

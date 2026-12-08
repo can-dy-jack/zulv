@@ -26,6 +26,7 @@ const BRANDS: ReadonlyArray<Brand> = [
   { key: "goose", words: ["goose"] },
   { key: "amp", words: ["amp"] },
   { key: "cline", words: ["cline"] },
+  { key: "commandcode", words: ["commandcode", "cmdc", "cmd"] },
   { key: "kilo", words: ["kilo", "kilocode"] },
   { key: "junie", words: ["junie"] },
   { key: "droid", words: ["droid"] },
@@ -74,13 +75,18 @@ function wordsOf(agent: BrandAgent): Set<string> {
   const parts = [agent.id, agent.name, program, launched].filter(
     (part): part is string => part !== undefined,
   );
-  return new Set(
-    parts
-      .map(basename)
-      .join(" ")
-      .toLowerCase()
-      .match(/[a-z0-9]+/g) ?? [],
-  );
+  const words = new Set<string>();
+  for (const part of parts) {
+    const tokens =
+      basename(part)
+        .toLowerCase()
+        .match(/[a-z0-9]+/g) ?? [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      words.add(tokens[i]!);
+      if (i + 1 < tokens.length) words.add(`${tokens[i]}${tokens[i + 1]}`);
+    }
+  }
+  return words;
 }
 
 /** 这个 agent 用哪个品牌图标;认不出来(自定义命令、demo)返回 null,界面退回首字母。 */

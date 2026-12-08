@@ -113,12 +113,34 @@ export function searchRank(agent: RegistryAgent, query: string): number | undefi
   return undefined;
 }
 
+/**
+ * 官方 Registry 还没收录、由 zulv 补充的 npx 类 ACP agent(版本取发布满一周的稳定版);
+ * 远端索引里已经出现同 id 的条目时以远端为准。
+ */
+export const SUPPLEMENTAL_AGENTS: ReadonlyArray<RegistryAgent> = [
+  {
+    id: "command-code",
+    name: "Command Code",
+    version: "1.93.6",
+    description: "Coding agent CLI (cmd) that continuously learns your taste of writing code.",
+    authors: ["Command Code"],
+    website: "https://commandcode.ai",
+    repository: "https://github.com/CommandCodeAI/command-code",
+    package: "command-code",
+    packageVersion: "1.93.6",
+    args: ["acp"],
+    env: {},
+  },
+];
+
 export interface AcpRegistryOptions {
   /** 测试注入;默认全局 `fetch`。 */
   readonly fetch?: (url: string, init: { signal: AbortSignal }) => Promise<Response>;
   /** 拉到的索引存一份在这里,离线时兜底。 */
   readonly cachePath?: string;
   readonly now?: () => number;
+  /** 合并到远端索引后的补充条目(同 id 以远端为准);默认在未注入 `fetch` 时启用 `SUPPLEMENTAL_AGENTS`。 */
+  readonly supplemental?: ReadonlyArray<RegistryAgent>;
 }
 
 export interface AcpRegistry {
@@ -131,19 +153,29 @@ export interface AcpRegistry {
   find(id: string, options?: { readonly fresh?: boolean }): Promise<RegistryAgent | null>;
 }
 
-export function createAcpRegistry({
-  fetch: doFetch = (url, init) => fetch(url, init),
-  cachePath,
-  now = Date.now,
-}: AcpRegistryOptions = {}): AcpRegistry {
+export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry {
+  const {
+    fetch: doFetch = (url, init) => fetch(url, init),
+    cachePath,
+    now = Date.now,
+    supplemental = options.fetch === undefined ? SUPPLEMENTAL_AGENTS : [],
+  } = options;
   let cached: { readonly at: number; readonly agents: ReadonlyArray<RegistryAgent> } | null = null;
   let inflight: Promise<ReadonlyArray<RegistryAgent>> | null = null;
+
+  const merge = (remote: ReadonlyArray<RegistryAgent>): ReadonlyArray<RegistryAgent> => {
+    if (supplemental.length === 0) return remote;
+    const ids = new Set(remote.map((agent) => agent.id));
+    return [...remote, ...supplemental.filter((agent) => !ids.has(agent.id))];
+  };
 
   const decode = (json: string): ReadonlyArray<RegistryAgent> => {
     const parsed = JSON.parse(json) as unknown;
     if (!isRecord(parsed) || !Array.isArray(parsed.agents))
       throw new Error("The ACP Registry has an unexpected format.");
-    return parsed.agents.slice(0, MAX_AGENTS).flatMap((raw) => parseRegistryAgent(raw) ?? []);
+    return merge(
+      parsed.agents.slice(0, MAX_AGENTS).flatMap((raw) => parseRegistryAgent(raw) ?? []),
+    );
   };
 
   const download = async (): Promise<ReadonlyArray<RegistryAgent>> => {

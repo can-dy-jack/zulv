@@ -1,7 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { createAcpRegistry, parseRegistryAgent, searchRank } from "./acpRegistry.ts";
+import {
+  SUPPLEMENTAL_AGENTS,
+  createAcpRegistry,
+  parseRegistryAgent,
+  searchRank,
+} from "./acpRegistry.ts";
 import { tempDir } from "../test/helpers.ts";
 
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -136,6 +141,27 @@ describe("registry client", () => {
       cachePath,
     });
     expect((await offline.search("")).map((agent) => agent.id)).toEqual(["alpha", "beta"]);
+  });
+
+  it("merges supplemental agents unless the remote index already lists them", async () => {
+    const merged = createAcpRegistry({
+      fetch: respond(body),
+      supplemental: SUPPLEMENTAL_AGENTS,
+    });
+    expect((await merged.search("command")).map((agent) => agent.id)).toEqual(["command-code"]);
+    expect((await merged.search("cmd")).map((agent) => agent.id)).toEqual(["command-code"]);
+    expect(await merged.find("command-code")).toMatchObject({
+      package: "command-code",
+      args: ["acp"],
+    });
+
+    const overridden = createAcpRegistry({
+      fetch: respond(index(entry("command-code", { version: "9.9.9" }))),
+      supplemental: SUPPLEMENTAL_AGENTS,
+    });
+    const all = await overridden.search("command-code");
+    expect(all).toHaveLength(1);
+    expect(all[0]?.version).toBe("9.9.9");
   });
 
   it("fails without a usable copy, and on bad responses", async () => {
