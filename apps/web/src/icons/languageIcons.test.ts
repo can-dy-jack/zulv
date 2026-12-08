@@ -31,15 +31,28 @@ describe("languageIcon", () => {
     expect(languageIconKey("py")).toBe("python");
     expect(languageIconKey("dockerfile")).toBe("docker");
     expect(languageIconKey("c++")).toBe("cplusplus");
+    // 泛 SQL 用中性的 database glyph,具体数据库各有各的官方图标
+    expect(languageIconKey("sql")).toBe("database");
+    expect(languageIconKey("sqlite")).toBe("sqlite");
+    expect(languageIconKey("diff")).toBe("diff");
+    expect(languageIconKey("patch")).toBe("diff");
+    expect(languageIconKey("mermaid")).toBe("mermaid");
+    expect(languageIconKey("pwsh")).toBe("powershell");
   });
 
   it("only looks at the first word of the fence language", () => {
     expect(languageIconKey("sh title=run.sh")).toBe("gnubash");
   });
 
-  it("has no icon for unknown or missing languages", () => {
-    for (const value of [null, undefined, "", "   ", "klingon", "output"])
-      expect(languageIcon(value)).toBe(null);
+  it("has no icon for unknown languages", () => {
+    for (const value of ["klingon", "output"]) expect(languageIcon(value)).toBe(null);
+  });
+
+  // 没写语言的围栏算纯文本:显示"纯文本"的同时也画 text 图标(plaintext / txt / text 同样认)
+  it("treats a missing language as plain text", () => {
+    for (const value of [null, undefined, "", "   "]) expect(languageIconKey(value)).toBe("text");
+    expect(languageIconKey("plaintext")).toBe("text");
+    expect(languageIconKey("txt")).toBe("text");
   });
 
   it("keeps every alias unique, so the first match cannot shadow a later one", () => {
@@ -66,9 +79,10 @@ describe("languageIcon", () => {
     expect(keys).toEqual([...fileKeys].sort());
   });
 
-  // 图标一律用官方的彩色 SVG,只有本来就没有颜色的黑标才标 mono(当遮罩、跟主题文字色画)。
-  // 换图标时这条会拦住"该着色却标了 mono""纯黑标忘了标 mono(深色主题里会看不见)"两种情况。
-  it("marks exactly the colorless official icons as mono", () => {
+  // 图标一律用官方的彩色 SVG,只有本来就没有颜色的(rust / markdown 的纯黑标、diff / database 的 lucide 线稿)
+  // 才标 mono(当遮罩、跟主题文字色画)。换图标时这条会拦住"该着色却标了 mono""无色图标忘了标 mono
+  //(深色主题里会看不见)"两种情况。lucide 线稿只有 stroke 没有 fill,declaresColor 同样认不出,行为一致。
+  it("marks exactly the colorless icons as mono", () => {
     const mono = LANGUAGE_ICONS.filter((language) => language.mono).map((language) => language.key);
     const colorless = LANGUAGE_ICONS.filter((language) => !declaresColor(svgOf(language.key))).map(
       (language) => language.key,

@@ -352,9 +352,11 @@ describe("Markdown", () => {
     expect(render("```py\nprint(1)\n```")).toContain('data-language="python"');
   });
 
-  it("shows no icon for a language it does not know", () => {
+  it("shows no icon for a language it does not know, but plain text gets one", () => {
     expect(render("```nonsense-lang\nfoo bar\n```")).not.toContain("data-language=");
-    expect(render("```\nconst x = 1;\n```")).not.toContain("data-language=");
+    // 没写语言算纯文本:有 text 图标,语言名还是翻译过的"文本"
+    expect(render("```\nconst x = 1;\n```")).toContain('data-language="text"');
+    expect(render("```\nconst x = 1;\n```")).toContain(">text</span>");
   });
 
   it("leaves unknown or unlabeled code blocks unhighlighted without failing", () => {

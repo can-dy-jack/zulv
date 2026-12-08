@@ -1,6 +1,7 @@
 /**
  * 代码块语言 → 图标 key(对应 `assets/languages/<key>.svg`,图标是 Devicon 的官方彩色 SVG)。
- * 认不出的语言返回 null:`CodeBlock` 只显示语言名,不画图标(不做"猜一门语言"的兜底)。
+ * 认不出的语言返回 null:`CodeBlock` 只显示语言名,不画图标(不做"猜一门语言"的兜底);
+ * 没写语言的围栏算纯文本,给 `text` 图标(`CodeBlock` 的语言名同样显示"纯文本")。
  */
 export interface Language {
   /** 就是 assets/languages 里的文件名。 */
@@ -8,11 +9,14 @@ export interface Language {
   /** highlight.js 的 `language-*` 名字加常见别名,不分大小写。 */
   readonly names: ReadonlyArray<string>;
   /**
-   * 官方图标本身没有颜色(纯黑标,如 rust、markdown):当遮罩用主题文字色画,
-   * 其余都用官方彩色图标原样显示(`LanguageIcon.module.css`)。
+   * 图标本身没有颜色(纯黑标如 rust、markdown,或 lucide 线稿如 diff、database、text):
+   * 当遮罩用主题文字色画,其余都用官方彩色图标原样显示(`LanguageIcon.module.css`)。
    */
   readonly mono?: true;
 }
+
+// 没写语言的围栏按纯文本给这条(languageIcon 直接引用它,别处只读 LANGUAGE_ICONS)
+const PLAIN_TEXT: Language = { key: "text", names: ["plaintext", "txt"], mono: true };
 
 export const LANGUAGE_ICONS: ReadonlyArray<Language> = [
   { key: "typescript", names: ["ts", "typescript", "mts", "cts"] },
@@ -31,6 +35,7 @@ export const LANGUAGE_ICONS: ReadonlyArray<Language> = [
   { key: "php", names: ["php"] },
   { key: "gnubash", names: ["sh", "bash", "shell", "console", "shellsession"] },
   { key: "zsh", names: ["zsh"] },
+  { key: "powershell", names: ["powershell", "pwsh", "ps1"] },
   { key: "json", names: ["json", "jsonc", "json5"] },
   { key: "yaml", names: ["yaml", "yml"] },
   { key: "toml", names: ["toml"] },
@@ -39,8 +44,12 @@ export const LANGUAGE_ICONS: ReadonlyArray<Language> = [
   { key: "css", names: ["css"] },
   { key: "sass", names: ["sass", "scss"] },
   { key: "markdown", names: ["md", "mdx", "markdown"], mono: true },
+  { key: "mermaid", names: ["mermaid"] },
+  { key: "diff", names: ["diff", "patch"], mono: true },
+  PLAIN_TEXT,
   { key: "docker", names: ["docker", "dockerfile"] },
-  { key: "sqlite", names: ["sql", "sqlite"] },
+  { key: "database", names: ["sql", "plsql", "tsql"], mono: true },
+  { key: "sqlite", names: ["sqlite"] },
   { key: "postgresql", names: ["postgres", "postgresql", "psql"] },
   { key: "mysql", names: ["mysql"] },
   { key: "graphql", names: ["graphql", "gql"] },
@@ -68,12 +77,12 @@ const BY_NAME: ReadonlyMap<string, Language> = new Map(
   ),
 );
 
-/** 围栏上写的语言 → 图标;认不出返回 null(只显示语言名)。 */
+/** 围栏上写的语言 → 图标;没写语言(纯文本)给 text 图标,认不出返回 null(只显示语言名)。 */
 export function languageIcon(language: string | null | undefined): Language | null {
-  if (language === null || language === undefined) return null;
+  if (language === null || language === undefined) return PLAIN_TEXT;
   // `language-ts title="x"` 这种后面还带信息的,只取第一段
   const [name] = language.trim().toLowerCase().split(/\s+/);
-  if (name === undefined || name === "") return null;
+  if (name === undefined || name === "") return PLAIN_TEXT;
   return BY_NAME.get(name) ?? null;
 }
 
