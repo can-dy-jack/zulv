@@ -18,19 +18,28 @@ interface TooltipProps {
   readonly children: ReactNode;
   readonly side?: "top" | "right" | "bottom" | "left";
   readonly align?: "start" | "center" | "end";
+  readonly sideOffset?: number;
+  readonly delayDuration?: number;
 }
 
 /** 悬停提示。内容带 no-drag:它可能盖在标题栏拖拽区上。 */
-export function Tooltip({ trigger, children, side = "bottom", align = "center" }: TooltipProps) {
+export function Tooltip({
+  trigger,
+  children,
+  side = "bottom",
+  align = "center",
+  sideOffset = 4,
+  delayDuration,
+}: TooltipProps) {
   return (
-    <TooltipPrimitive.Root>
+    <TooltipPrimitive.Root {...(delayDuration === undefined ? {} : { delayDuration })}>
       <TooltipPrimitive.Trigger asChild>{trigger}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           className={`${styles.content} no-drag`}
           side={side}
           align={align}
-          sideOffset={4}
+          sideOffset={sideOffset}
           collisionPadding={8}
         >
           {children}

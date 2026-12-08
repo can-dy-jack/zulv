@@ -22,7 +22,9 @@ export function NewThreadHero({ projectId, project, worktree }: NewThreadHeroPro
   const label = project === undefined ? "" : projectLabel(project, t("sidebar.noProject"));
   return (
     <div className={styles.root}>
-      <MessageSquare className={styles.icon} size={28} strokeWidth={1.5} aria-hidden />
+      <span className={styles.iconBadge} aria-hidden>
+        <MessageSquare className={styles.icon} size={20} strokeWidth={1.6} aria-hidden />
+      </span>
       <h1 className={styles.title}>
         {scratch || project === undefined
           ? t("thread.newTitleNoProject")

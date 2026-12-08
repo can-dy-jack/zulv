@@ -128,39 +128,41 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
         onToggleTerminal={noop}
         onOpenBranchDiff={noop}
       />
-      <NewThreadHero
-        projectId={projectId}
-        project={project}
-        worktree={worktree ? { branch: null } : undefined}
-      />
-      <div className="dock">
-        <Composer
-          activeRun={undefined}
-          queuedRuns={[]}
-          onCancelQueued={noop}
-          unconfirmed={unconfirmed}
-          commandError={error}
-          disabled={!canWrite}
-          disabledReason={t("thread.readOnly")}
-          leading={
-            <ProviderModelPicker
-              agents={agents}
-              value={agentId === null ? null : { agentId, modelId }}
-              canManage={scopes.has("admin")}
-              canFavorite={canWrite}
-              onChange={(next) => {
-                setPickedAgent(next.agentId);
-                writeLastAgent(next.agentId);
-                setPickedModel(next);
-              }}
-            />
-          }
-          onSend={send}
-          onStop={noop}
-          onRetry={() => attempt.current !== null && void run(attempt.current)}
+      <div className="thread-body">
+        <NewThreadHero
+          projectId={projectId}
+          project={project}
+          worktree={worktree ? { branch: null } : undefined}
         />
+        <div className="dock">
+          <Composer
+            activeRun={undefined}
+            queuedRuns={[]}
+            onCancelQueued={noop}
+            unconfirmed={unconfirmed}
+            commandError={error}
+            disabled={!canWrite}
+            disabledReason={t("thread.readOnly")}
+            leading={
+              <ProviderModelPicker
+                agents={agents}
+                value={agentId === null ? null : { agentId, modelId }}
+                canManage={scopes.has("admin")}
+                canFavorite={canWrite}
+                onChange={(next) => {
+                  setPickedAgent(next.agentId);
+                  writeLastAgent(next.agentId);
+                  setPickedModel(next);
+                }}
+              />
+            }
+            onSend={send}
+            onStop={noop}
+            onRetry={() => attempt.current !== null && void run(attempt.current)}
+          />
+        </div>
+        <div className={emptyStyles.spacer} />
       </div>
-      <div className={emptyStyles.spacer} />
     </main>
   );
 }

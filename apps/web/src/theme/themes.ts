@@ -49,7 +49,8 @@ export const zulvDark: ThemeDefinition = {
     "shadow-popover":
       "0 18px 44px -14px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.05)",
     "shadow-control": "0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16)",
-    "shadow-composer": "0 14px 32px -18px rgba(0, 0, 0, 0.75)",
+    "shadow-composer":
+      "0 2px 8px -2px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.04)",
     "syntax-comment": "#6a6a74",
     "syntax-keyword": "#c3a6ff",
     "syntax-string": "#8ad7a4",
@@ -135,7 +136,7 @@ export const zulvLight: ThemeDefinition = {
     "shadow-popover":
       "0 16px 40px -14px rgba(20, 20, 30, 0.28), 0 0 0 1px rgba(0, 0, 0, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.7)",
     "shadow-control": "0 1px 2px rgba(20, 40, 90, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22)",
-    "shadow-composer": "0 12px 28px -18px rgba(20, 20, 30, 0.35)",
+    "shadow-composer": "0 1px 3px rgba(20, 20, 30, 0.05), 0 4px 12px -4px rgba(20, 20, 30, 0.09)",
     "syntax-comment": "#81818c",
     "syntax-keyword": "#7c3aed",
     "syntax-string": "#15803d",

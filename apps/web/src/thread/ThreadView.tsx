@@ -1,6 +1,15 @@
 import { createThreadStore } from "@zulv/client-runtime/threadStore";
 import { isActiveRunStatus, type RuntimeRequest, type Run, type TurnDiff } from "@zulv/contracts";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { Archive, ArchiveRestore } from "lucide-react";
 import { useCommands } from "../commands/registry.ts";
 import { agentOfThread, useAgents } from "../agents/agents.ts";
@@ -154,7 +163,45 @@ export function ThreadView({
     if (gone) onGone();
   }, [gone, onGone]);
 
+  const threadBodyRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const { projection } = state;
+  const pending =
+    projection === null
+      ? []
+      : projection.runtimeRequests.filter((request) => request.status === "pending");
+  // 还没有任何消息:显示居中的欢迎区,输入框紧跟其后(Composer 的位置不变,发出第一条消息后不会重挂载)
+  const isEmpty =
+    projection !== null &&
+    projection.turnItems.length === 0 &&
+    projection.runs.length === 0 &&
+    pending.length === 0 &&
+    state.unconfirmed.length === 0;
+  const hasFloatingDock = projection !== null && !isEmpty;
+
+  // 输入区浮在时间线底部:把它的实时高度同步到 CSS 变量,供时间线底部留白和"回到底部"按钮避让
+  useLayoutEffect(() => {
+    const body = threadBodyRef.current;
+    const dock = dockRef.current;
+    if (!hasFloatingDock || body === null || dock === null) {
+      body?.style.removeProperty("--dock-height");
+      return;
+    }
+    const sync = () => {
+      body.style.setProperty(
+        "--dock-height",
+        `${Math.ceil(dock.getBoundingClientRect().height)}px`,
+      );
+    };
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(dock, { box: "border-box" });
+    return () => {
+      observer.disconnect();
+      body.style.removeProperty("--dock-height");
+    };
+  }, [hasFloatingDock]);
+
   if (projection === null)
     return (
       <main className="thread">
@@ -191,13 +238,6 @@ export function ThreadView({
   const deleteThread = (discardWorktree: boolean) =>
     void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
   const showTerminal = terminalOpen && scopes.has("terminal");
-  const pending = projection.runtimeRequests.filter((request) => request.status === "pending");
-  // 还没有任何消息:显示居中的欢迎区,输入框紧跟其后(Composer 的位置不变,发出第一条消息后不会重挂载)
-  const isEmpty =
-    projection.turnItems.length === 0 &&
-    projection.runs.length === 0 &&
-    pending.length === 0 &&
-    state.unconfirmed.length === 0;
 
   const respond = (request: RuntimeRequest, optionId: string) =>
     thread.send({
@@ -269,93 +309,92 @@ export function ThreadView({
               />
             )}
           </ThreadHeader>
-          {isEmpty ? (
-            <NewThreadHero
-              projectId={projection.thread.projectId}
-              project={projects.find((project) => project.id === projection.thread.projectId)}
-              worktree={
-                projection.thread.worktree === undefined
-                  ? undefined
-                  : { branch: projection.thread.worktree.branch }
-              }
-            />
-          ) : (
-            <Timeline
-              items={projection.turnItems}
-              runs={projection.runs}
-              checkpoints={projection.checkpoints}
-              working={working}
-              onOpenDiff={openDiff}
-            />
-          )}
-          <div className="dock">
-            {pending.map((request) => (
-              <ApprovalCard
-                key={request.id}
-                request={request}
-                onRespond={respond}
-                disabled={!canWrite}
+          <div className="thread-body" ref={threadBodyRef}>
+            {isEmpty ? (
+              <NewThreadHero
+                projectId={projection.thread.projectId}
+                project={projects.find((project) => project.id === projection.thread.projectId)}
+                worktree={
+                  projection.thread.worktree === undefined
+                    ? undefined
+                    : { branch: projection.thread.worktree.branch }
+                }
               />
-            ))}
-            <Composer
-              activeRun={activeRun}
-              queuedRuns={queuedRuns}
-              onCancelQueued={(run) =>
-                void thread.send({
-                  type: "run.interrupt",
-                  commandId: newId(),
-                  threadId,
-                  runId: run.id,
-                })
-              }
-              unconfirmed={state.unconfirmed}
-              commandError={state.commandError}
-              disabled={!canWrite || agentMissing || agentOff}
-              disabledReason={
-                !canWrite
-                  ? t("thread.readOnly")
-                  : agentMissing
-                    ? t("agent.removed")
-                    : t("agent.disabledInThread")
-              }
-              leading={
-                <ProviderModelPicker
-                  agents={agents}
-                  value={
-                    currentAgentId === null
-                      ? null
-                      : { agentId: currentAgentId, modelId: currentModelId }
-                  }
-                  canManage={scopes.has("admin")}
-                  canFavorite={canWrite}
-                  disabled={!canWrite}
-                  disabledReason={pickerReason}
-                  hint={activeRun === undefined ? undefined : t("model.nextMessage")}
-                  onChange={pick}
-                />
-              }
-              onSend={(text) =>
-                void thread.send({
-                  type: "message.dispatch",
-                  commandId: newId(),
-                  threadId,
-                  runId: newId(),
-                  itemId: newId(),
-                  text,
-                })
-              }
-              onStop={(run) =>
-                void thread.send({
-                  type: "run.interrupt",
-                  commandId: newId(),
-                  threadId,
-                  runId: run.id,
-                })
-              }
-              onRetry={(commandId) => void thread.retry(commandId)}
-            />
+            ) : (
+              <Timeline
+                items={projection.turnItems}
+                runs={projection.runs}
+                checkpoints={projection.checkpoints}
+                working={working}
+                onOpenDiff={openDiff}
+              />
+            )}
+            <div className="dock" ref={dockRef}>
+              {pending.map((request) => (
+                <FadeIn key={request.id} from="up">
+                  <ApprovalCard request={request} onRespond={respond} disabled={!canWrite} />
+                </FadeIn>
+              ))}
+              <Composer
+                activeRun={activeRun}
+                queuedRuns={queuedRuns}
+                onCancelQueued={(run) =>
+                  void thread.send({
+                    type: "run.interrupt",
+                    commandId: newId(),
+                    threadId,
+                    runId: run.id,
+                  })
+                }
+                unconfirmed={state.unconfirmed}
+                commandError={state.commandError}
+                disabled={!canWrite || agentMissing || agentOff}
+                disabledReason={
+                  !canWrite
+                    ? t("thread.readOnly")
+                    : agentMissing
+                      ? t("agent.removed")
+                      : t("agent.disabledInThread")
+                }
+                leading={
+                  <ProviderModelPicker
+                    agents={agents}
+                    value={
+                      currentAgentId === null
+                        ? null
+                        : { agentId: currentAgentId, modelId: currentModelId }
+                    }
+                    canManage={scopes.has("admin")}
+                    canFavorite={canWrite}
+                    disabled={!canWrite}
+                    disabledReason={pickerReason}
+                    hint={activeRun === undefined ? undefined : t("model.nextMessage")}
+                    onChange={pick}
+                  />
+                }
+                onSend={(text) =>
+                  void thread.send({
+                    type: "message.dispatch",
+                    commandId: newId(),
+                    threadId,
+                    runId: newId(),
+                    itemId: newId(),
+                    text,
+                  })
+                }
+                onStop={(run) =>
+                  void thread.send({
+                    type: "run.interrupt",
+                    commandId: newId(),
+                    threadId,
+                    runId: run.id,
+                  })
+                }
+                onRetry={(commandId) => void thread.retry(commandId)}
+              />
+            </div>
+            {isEmpty && <div className={emptyStyles.spacer} />}
           </div>
-          {isEmpty && <div className={emptyStyles.spacer} />}
         </main>
       </SplitPanel>
       {showTerminal && (

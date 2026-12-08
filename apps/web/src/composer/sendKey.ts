@@ -55,3 +55,10 @@ export function isSendKeyEvent(
   if (event.metaKey || event.ctrlKey) return mac ? event.metaKey : event.ctrlKey;
   return mode === "enter" || (mode === "mod-enter-multiline" && !/[\r\n]/.test(draft));
 }
+
+/** 当前草稿下触发发送的快捷键展示文本(用于输入框角标和发送按钮提示)。 */
+export function sendKeyLabel(mode: SendKey, mac: boolean, draft: string): string {
+  const needsMod = mode === "mod-enter" || (mode === "mod-enter-multiline" && /[\r\n]/.test(draft));
+  if (!needsMod) return "↵";
+  return mac ? "⌘↵" : "Ctrl+↵";
+}

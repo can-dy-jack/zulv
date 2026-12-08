@@ -22,7 +22,7 @@
   gap: var(--space-3);
   max-width: 760px;
   margin: 0 auto;
-  padding: var(--space-5) var(--space-4) var(--space-5);
+  padding: var(--space-5) var(--space-4) calc(var(--dock-height, 112px) + 32px);
   font-size: 13px;
   line-height: 20px;
 }
@@ -51,7 +51,9 @@
 /* 用户消息:右对齐的气泡,新一轮从这里开始,上面多留点空 */
 .user {
   display: flex;
+  align-items: flex-end;
   justify-content: flex-end;
+  gap: var(--space-1);
   margin-top: var(--space-3);
 }
 
@@ -67,11 +69,23 @@
 
 .userBubble {
   max-width: 80%;
-  padding: 8px var(--space-3);
+  padding: 9px 14px;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
   background: var(--bg-message);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.userCopy {
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.user:hover .userCopy,
+.user:focus-within .userCopy {
+  opacity: 1;
 }
 
 /* 助手消息:不加气泡,直接铺在内容列里 */
@@ -141,9 +155,22 @@
 }
 
 .workingFor {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   min-height: 24px;
   color: var(--text-3);
   font-variant-numeric: tabular-nums;
+}
+
+.workingDot {
+  width: 6px;
+  height: 6px;
+  margin-inline: 4px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.6s ease-in-out infinite;
 }
 
 @keyframes blink {
@@ -176,6 +203,7 @@
 @media (prefers-reduced-motion: reduce) {
   .streaming .plain::after,
   .dots i,
+  .workingDot,
   .spin {
     animation: none;
   }
@@ -190,11 +218,19 @@
 
 .copy {
   opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
 }
 
 .assistant:hover .copy,
-.copy:focus-visible {
+.assistant:focus-within .copy {
   opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .copy,
+  .userCopy {
+    opacity: 1;
+  }
 }
 
 /* 思考:可折叠,弱化显示,内容缩进并带一条竖线 */
@@ -207,8 +243,14 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  margin-left: -4px;
+  padding: 3px 8px 3px 4px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   list-style: none;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
 .reasoningSummary::-webkit-details-marker {
@@ -216,7 +258,8 @@
 }
 
 .reasoningSummary:hover {
-  color: var(--text-2);
+  background: var(--bg-hover);
+  color: var(--text-1);
 }
 
 .reasoning[data-status="running"] .reasoningSummary {
@@ -233,8 +276,8 @@
 }
 
 .reasoningBody {
-  margin: var(--space-1) 0 0 7px;
-  padding-left: var(--space-3);
+  margin: var(--space-1) 0 0 8px;
+  padding: 2px 0 2px var(--space-3);
   border-left: 2px solid var(--border);
   font-size: var(--font-size-sm);
   line-height: 18px;
@@ -245,11 +288,12 @@
   overscroll-behavior: contain;
 }
 
-/* 工具调用:连续的合成一组轻量的行,没有外框 */
+/* 工具调用:连续的合成一组轻量的行,没有外框;负边距让悬停底色外扩、图标与正文左对齐 */
 .tools {
   display: flex;
   flex-direction: column;
   gap: 1px;
+  margin-inline: -6px;
   /* 连续调用很多时,卡片最多这么高,内部滚动 */
   max-height: 188px;
   overflow-y: auto;
@@ -261,7 +305,14 @@
   align-items: center;
   gap: var(--space-2);
   min-height: 24px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.tool:hover {
+  background: var(--bg-hover);
 }
 
 .toolIcon {
@@ -342,10 +393,20 @@
   color: var(--danger);
 }
 
-.toBottom {
+/* 居中悬浮在输入框上方:独立包裹层做居中定位,不与按钮按下的 scale 动画冲突 */
+.toBottomWrap {
   position: absolute;
-  right: var(--space-4);
-  bottom: var(--space-3);
+  right: 0;
+  bottom: calc(var(--dock-height, 112px) + var(--space-2));
+  left: 0;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.toBottom {
+  pointer-events: auto;
   box-shadow: var(--shadow-popover);
 }
 

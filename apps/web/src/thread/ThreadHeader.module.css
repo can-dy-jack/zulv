@@ -53,10 +53,13 @@
   user-select: none;
 }
 
+/* 标题会跟着按钮(sm 12px)走,按钮的 line-height 是 1:再配合 overflow: hidden 省略号,
+   行盒只有 1em 高,g/p/y 这些字的下缘会被裁掉。这里显式给回正常行高(24px 的按钮装得下)。 */
 .name {
   min-width: 0;
   overflow: hidden;
   font-weight: 500;
+  line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -70,6 +73,11 @@
 
 .titleButton svg {
   color: var(--text-3);
+  transition: color var(--duration-fast) var(--ease);
+}
+
+.titleButton:hover svg {
+  color: var(--text-2);
 }
 
 .name[data-generating] {
@@ -115,9 +123,9 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   max-width: 220px;
-  padding: 0 6px;
+  padding: 2px 7px;
   overflow: hidden;
   border: none;
   border-radius: var(--radius-sm);
@@ -125,12 +133,17 @@
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
+  line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
 .branch:hover {
+  background: color-mix(in srgb, var(--bg-active), var(--text-1) 6%);
   color: var(--text-1);
 }
 

@@ -1,8 +1,23 @@
+/* 在 Button(sm,12px)里,按钮的 line-height 是 1:配合 overflow: hidden 会把 g/p/y 的下缘裁掉,
+   这里显式给回正常行高(24px 的按钮装得下) */
 .triggerLabel {
-  max-width: 180px;
+  max-width: 220px;
   overflow: hidden;
+  line-height: 1.5;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.triggerChevron {
+  color: var(--text-3);
+  transition:
+    transform var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+button[data-state="open"] .triggerChevron {
+  color: var(--text-2);
+  transform: rotate(180deg);
 }
 
 /* 固定高度:切换标签时浮层不跟着变高变矮(Dispatch 也是这样) */
@@ -27,6 +42,17 @@
   scrollbar-width: none;
 }
 
+/* 外层 span 接 Tooltip 事件:disabled 按钮本身不触发 pointerenter,外包一层才能悬停看不可用原因 */
+.tabWrap {
+  display: flex;
+  flex: none;
+  width: 100%;
+}
+
+.tabWrap[data-disabled] {
+  cursor: not-allowed;
+}
+
 .tab {
   position: relative;
   display: flex;
@@ -41,6 +67,9 @@
   background: transparent;
   color: var(--text-3);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
 .tab:hover:not(:disabled) {
@@ -67,7 +96,7 @@
 }
 
 .tab:disabled {
-  cursor: default;
+  pointer-events: none;
   opacity: 0.45;
 }
 
@@ -97,6 +126,14 @@
   padding: 0 var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-3);
+  transition:
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.inputRow:focus-within {
+  border-bottom-color: var(--accent);
+  color: var(--text-2);
 }
 
 .input {
@@ -110,7 +147,9 @@
   box-shadow: none;
 }
 
+.input:focus,
 .input:focus-visible {
+  outline: none;
   border: none;
   box-shadow: none;
 }
@@ -138,6 +177,7 @@
   border-radius: var(--radius-md);
   color: var(--text-1);
   cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease);
 }
 
 .row[data-selected="true"] {
@@ -187,6 +227,7 @@
 
 .star {
   opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
 }
 
 .row:hover .star,

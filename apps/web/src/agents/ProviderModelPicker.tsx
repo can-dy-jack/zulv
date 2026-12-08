@@ -21,6 +21,7 @@ import {
 import { openSettings } from "../settings/openSettings.ts";
 import { Button } from "../ui/Button.tsx";
 import { Popover } from "../ui/Popover.tsx";
+import { Tooltip } from "../ui/Tooltip.tsx";
 
 interface ProviderModelPickerProps {
   readonly agents: AgentList | null;
@@ -138,7 +139,7 @@ export function ProviderModelPicker({
       trigger={
         <Button
           variant="ghost"
-          size="xs"
+          size="sm"
           disabled={disabled || agents === null}
           aria-label={t("model.pick")}
           title={triggerTitle === "" ? t("model.pick") : `${triggerTitle} · ${t("model.pick")}`}
@@ -146,23 +147,33 @@ export function ProviderModelPicker({
         >
           {currentAgent !== undefined && <ProviderIcon agent={currentAgent} />}
           <span className={styles.triggerLabel}>{modelLabel}</span>
-          <ChevronDown size={12} strokeWidth={1.75} aria-hidden />
+          <ChevronDown size={13} strokeWidth={1.75} className={styles.triggerChevron} aria-hidden />
         </Button>
       }
     >
       <div className={styles.root} data-model-picker-content>
         {!searching && sidebar.length > 0 && (
           <div className={styles.sidebar} role="toolbar" aria-orientation="vertical">
-            <button
-              type="button"
-              className={styles.tab}
-              aria-pressed={tab === FAVORITES_TAB}
-              aria-label={t("model.favorites")}
-              title={t("model.favorites")}
-              onClick={() => setTab(FAVORITES_TAB)}
+            <Tooltip
+              side="left"
+              sideOffset={8}
+              delayDuration={150}
+              trigger={
+                <span className={styles.tabWrap}>
+                  <button
+                    type="button"
+                    className={styles.tab}
+                    aria-pressed={tab === FAVORITES_TAB}
+                    aria-label={t("model.favorites")}
+                    onClick={() => setTab(FAVORITES_TAB)}
+                  >
+                    <Star size={16} strokeWidth={1.75} fill="currentColor" aria-hidden />
+                  </button>
+                </span>
+              }
             >
-              <Star size={16} strokeWidth={1.75} fill="currentColor" aria-hidden />
-            </button>
+              {t("model.favorites")}
+            </Tooltip>
             <div className={styles.divider} aria-hidden />
             {sidebar.map((agent) => {
               const usable = isPickable(agent) || agent.id === currentAgentId;
@@ -170,19 +181,29 @@ export function ProviderModelPicker({
               const tooltip =
                 problem === null ? agent.name : t(PROBLEM_TOOLTIP[problem], { name: agent.name });
               return (
-                <button
+                <Tooltip
                   key={agent.id}
-                  type="button"
-                  className={styles.tab}
-                  aria-pressed={tab === agent.id}
-                  aria-label={tooltip}
-                  title={tooltip}
-                  disabled={!usable}
-                  data-provider-tab={agent.id}
-                  onClick={() => setTab(agent.id)}
+                  side="left"
+                  sideOffset={8}
+                  delayDuration={150}
+                  trigger={
+                    <span className={styles.tabWrap} data-disabled={!usable || undefined}>
+                      <button
+                        type="button"
+                        className={styles.tab}
+                        aria-pressed={tab === agent.id}
+                        aria-label={tooltip}
+                        disabled={!usable}
+                        data-provider-tab={agent.id}
+                        onClick={() => setTab(agent.id)}
+                      >
+                        <ProviderIcon agent={agent} size="md" />
+                      </button>
+                    </span>
+                  }
                 >
-                  <ProviderIcon agent={agent} size="md" />
-                </button>
+                  {tooltip}
+                </Tooltip>
               );
             })}
           </div>

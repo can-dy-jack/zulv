@@ -50,7 +50,13 @@ const toolIcons: Record<string, LucideIcon> = {
   fetch: Globe,
 };
 
-function CopyButton({ text }: { readonly text: string }) {
+function CopyButton({
+  text,
+  className,
+}: {
+  readonly text: string;
+  readonly className?: string | undefined;
+}) {
   const { t } = useTranslation();
   const [copied, copy] = useCopied();
   return (
@@ -58,7 +64,7 @@ function CopyButton({ text }: { readonly text: string }) {
       variant="ghost"
       size="sm"
       icon
-      className={styles.copy}
+      className={className}
       aria-label={t("common.copy")}
       title={copied ? t("common.copied") : t("common.copy")}
       onClick={() => copy(text)}
@@ -130,7 +136,7 @@ function AssistantMessage({ item }: { readonly item: TurnItem }) {
       )}
       {!streaming && (
         <div className={styles.actions}>
-          <CopyButton text={item.text} />
+          <CopyButton text={item.text} className={styles.copy} />
         </div>
       )}
     </div>
@@ -165,8 +171,9 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
   switch (item.type) {
     case "user_message":
       return (
-        <div className={`${styles.user} selectable`}>
-          <div className={styles.userBubble}>{item.text}</div>
+        <div className={styles.user}>
+          <CopyButton text={item.text} className={styles.userCopy} />
+          <div className={`${styles.userBubble} selectable`}>{item.text}</div>
         </div>
       );
     case "assistant_message":
@@ -181,7 +188,11 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
         >
           <summary className={styles.reasoningSummary}>
             <ChevronRight size={14} strokeWidth={1.75} className={styles.chevron} aria-hidden />
-            {item.status === "running" ? t("timeline.thinking") : t("timeline.thought")}
+            {item.status === "running" ? (
+              <span className={styles.shine}>{t("timeline.thinking")}</span>
+            ) : (
+              t("timeline.thought")
+            )}
           </summary>
           <ReasoningBody item={item} />
         </details>
@@ -230,6 +241,7 @@ function WorkingRows({ working }: { readonly working: WorkingState }) {
         </div>
       )}
       <div className={styles.workingFor}>
+        <span className={styles.workingDot} aria-hidden />
         <WorkingTimer since={working.startedAt} />
       </div>
     </div>
@@ -352,16 +364,20 @@ export function Timeline({ items, runs, checkpoints, working, onOpenDiff }: Time
         </div>
       </div>
       {away && (
-        <Button
-          icon
-          round
-          className={styles.toBottom}
-          aria-label={t("timeline.scrollToBottom")}
-          title={t("timeline.scrollToBottom")}
-          onClick={scrollToEnd}
-        >
-          <ArrowDown size={16} strokeWidth={1.75} aria-hidden />
-        </Button>
+        <div className={styles.toBottomWrap}>
+          <FadeIn from="up">
+            <Button
+              icon
+              round
+              className={styles.toBottom}
+              aria-label={t("timeline.scrollToBottom")}
+              title={t("timeline.scrollToBottom")}
+              onClick={scrollToEnd}
+            >
+              <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
+            </Button>
+          </FadeIn>
+        </div>
       )}
     </div>
   );

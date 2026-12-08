@@ -125,7 +125,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     };
 
     const observer = new ResizeObserver(snap);
-    observer.observe(content);
+    observer.observe(content, { box: "border-box" });
     observer.observe(root);
     snap();
     root.addEventListener("scroll", onScroll, { passive: true });

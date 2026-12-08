@@ -18,7 +18,9 @@ export function HomeEmpty() {
     <main className="thread">
       <div className="toolbar-spacer" />
       <div className={`${styles.root} ${styles.home}`}>
-        <MessageSquare className={styles.icon} size={28} strokeWidth={1.5} aria-hidden />
+        <span className={styles.iconBadge} aria-hidden>
+          <MessageSquare className={styles.icon} size={20} strokeWidth={1.6} aria-hidden />
+        </span>
         <h1 className={styles.title}>{t("thread.empty")}</h1>
         <p className={styles.hint}>{t("thread.emptyHint")}</p>
         {canWrite && (

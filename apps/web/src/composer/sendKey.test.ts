@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { isSendKeyEvent } from "./sendKey.ts";
+import { isSendKeyEvent, sendKeyLabel } from "./sendKey.ts";
 
 const key = (init: Partial<Parameters<typeof isSendKeyEvent>[0]> = {}) => ({
   key: "Enter",
@@ -36,5 +36,16 @@ describe("isSendKeyEvent", () => {
   it("输入法组字中和其他按键不发送", () => {
     expect(isSendKeyEvent(key({ isComposing: true }), "enter", true, "a")).toBe(false);
     expect(isSendKeyEvent(key({ key: "a" }), "enter", true, "a")).toBe(false);
+  });
+});
+
+describe("sendKeyLabel", () => {
+  it("按发送模式、平台和是否多行给出快捷键展示", () => {
+    expect(sendKeyLabel("enter", true, "a\nb")).toBe("↵");
+    expect(sendKeyLabel("mod-enter-multiline", true, "one line")).toBe("↵");
+    expect(sendKeyLabel("mod-enter-multiline", true, "a\nb")).toBe("⌘↵");
+    expect(sendKeyLabel("mod-enter-multiline", false, "a\nb")).toBe("Ctrl+↵");
+    expect(sendKeyLabel("mod-enter", true, "one line")).toBe("⌘↵");
+    expect(sendKeyLabel("mod-enter", false, "one line")).toBe("Ctrl+↵");
   });
 });

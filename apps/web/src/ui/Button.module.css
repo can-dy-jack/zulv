@@ -11,6 +11,8 @@
   border-radius: var(--radius-md);
   font-size: var(--font-size-base);
   font-weight: 500;
+  /* 只为了单行文字垂直居中;按钮里做省略号的子元素(overflow: hidden)要自己写回 line-height,
+     行盒只有 1em 高时 g/p/y 的下缘会被裁掉 */
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
