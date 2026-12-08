@@ -13,7 +13,13 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 30px;
+  --head-h: 30px;
+  /* 顶栏文字(.langName / .file)的行高:只兜住字形本身(11px 字的内容盒约 13px),
+     选区高亮贴着字;余下高度由各自行内的 padding 补满,命中区域还是整条顶栏。
+     不要图省事把这里的 line-height 拉到 30px:行高超过内容盒时半行距在 1x 屏会被
+     取整,文字就和 flex 精确居中的图标差半像素(图标和文字对不齐)。 */
+  --head-text-lh: calc(var(--font-size-xs) + 2px);
+  height: var(--head-h);
   padding: 0 6px 0 var(--space-3);
   border-bottom: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--text-1) 2%, transparent);
@@ -94,9 +100,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: var(--head-text-lh);
+  padding-block: calc((var(--head-h) - var(--head-text-lh)) / 2);
 }
 
-/* info 串里的文件名:夹在语言名和操作按钮之间,太长时截断 */
+/* info 串里的文件名:夹在语言名和操作按钮之间,太长时截断;行高和命中区域同 .langName */
 .file {
   min-width: 0;
   max-width: 45%;
@@ -106,6 +114,8 @@
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
+  line-height: var(--head-text-lh);
+  padding-block: calc((var(--head-h) - var(--head-text-lh)) / 2);
 }
 
 .actions {
