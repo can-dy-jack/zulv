@@ -44,6 +44,8 @@ const stuckAdapter = (): ProviderAdapter => ({
       resumed: false,
       onEvent: (l) => (listener = l),
       onClosed: () => {},
+      setContextWindow: async () => {},
+      compaction: () => ({ native: false, instructions: false, automatic: false }),
       startTurn({ runId }) {
         listener({
           type: "item.delta",

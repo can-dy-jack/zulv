@@ -1,0 +1,104 @@
+/* 和 notice 一样是一条横贯的分隔线,文字在中间 */
+.root {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.line::-webkit-details-marker {
+  display: none;
+}
+
+.line::before,
+.line::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+details > .line {
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  transition: color var(--duration-fast) var(--ease);
+}
+
+details > .line:hover {
+  color: var(--text-1);
+}
+
+.root[data-status="failed"] {
+  color: var(--danger);
+}
+
+.details {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.chevron {
+  flex-shrink: 0;
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.root[open] .chevron {
+  transform: rotate(90deg);
+}
+
+.summary {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  max-height: 320px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.summaryTitle {
+  margin-bottom: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.shine {
+  color: var(--text-2);
+}
+
+/* 和时间线的"Thinking"同一道扫光,分步播放 */
+@media (prefers-reduced-motion: no-preference) {
+  .shine {
+    background-image:
+      linear-gradient(to right, transparent, var(--text-1), transparent),
+      linear-gradient(var(--text-2), var(--text-2));
+    background-repeat: no-repeat;
+    background-size:
+      4.5rem 100%,
+      100% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: compaction-shine 2.4s steps(20) infinite;
+  }
+}
+
+@keyframes compaction-shine {
+  from {
+    background-position:
+      -4.5rem 0,
+      0 0;
+  }
+  to {
+    background-position:
+      calc(100% + 4.5rem) 0,
+      0 0;
+  }
+}

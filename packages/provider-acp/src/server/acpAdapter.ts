@@ -5,6 +5,7 @@ import {
 } from "@zulv/provider-acp/server/connection";
 import type {
   AdapterEvent,
+  CompactionSupport,
   ModelCatalog,
   ModelInfo,
   ProviderAdapter,
@@ -39,6 +40,19 @@ interface SessionUpdate {
   readonly title?: string | null;
   readonly kind?: string | null;
   readonly status?: string | null;
+  /** usage_update */
+  readonly used?: number;
+  readonly size?: number;
+  readonly cost?: { readonly amount?: number; readonly currency?: string } | null;
+  /** available_commands_update */
+  readonly availableCommands?: ReadonlyArray<{
+    readonly name?: string;
+    readonly input?: unknown;
+  }> | null;
+  /** compaction_update / compaction_summary_chunk */
+  readonly compactionId?: string;
+  readonly summary?: ReadonlyArray<{ readonly type?: string; readonly text?: string }> | null;
+  readonly error?: string | null;
 }
 
 interface PermissionParams {
@@ -102,6 +116,16 @@ interface SessionSetup {
 
 const MAX_MODELS = 512;
 const LIST_MODELS_TIMEOUT_MS = 20_000;
+/** 压缩的命令(claude-agent-acp、codex-acp 都在 `available_commands_update` 里公布它)。 */
+const COMPACT_COMMAND = "compact";
+
+const finiteNumber = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+
+const textOf = (blocks: ReadonlyArray<{ readonly type?: string; readonly text?: string }>) =>
+  blocks
+    .map((block) => (block.type === "text" && typeof block.text === "string" ? block.text : ""))
+    .join("");
 const INSPECT_TIMEOUT_MS = 15_000;
 
 /** 没登录:ACP 规定用 -32000(auth_required)回答;连接层把错误拼成 `code: message`,也认文字里明说要认证的。 */
@@ -283,6 +307,8 @@ async function initialize(connection: AcpConnection): Promise<InitializeResult |
     clientCapabilities: {
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
+      // 声明了才会收到 compaction_update(否则 agent 只用一段普通文字说"压缩完了")
+      session: { compaction: {} },
     },
   });
 }
@@ -335,6 +361,7 @@ async function withModel(
   setup: SessionSetup | null,
   model: string | undefined,
   discard?: () => Promise<void>,
+  early: SessionUpdate[] = [],
 ): Promise<AcpSession> {
   const configId = modelOptionOf(setup)?.id;
   let current = hasModelInfo(setup) ? acpModelCatalog(setup).currentId : null;
@@ -344,15 +371,30 @@ async function withModel(
     if (after?.configOptions) latest = after;
     current = model;
   }
-  return new AcpSession(connection, sessionId, resumed, configId, current, latest, discard);
+  return new AcpSession(connection, sessionId, resumed, configId, current, latest, discard, early);
 }
 
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
     id: "acp",
     capabilities: { approvals: true },
-    async openSession({ cwd, resume, mcpServers, model, thinkingLevel, ephemeral, pickModel }) {
+    async openSession({
+      cwd,
+      resume,
+      mcpServers,
+      model,
+      thinkingLevel,
+      contextWindow,
+      ephemeral,
+      pickModel,
+    }) {
       const connection = new AcpConnection(options.connect(cwd));
+      // 会话对象建好之前到的通知(命令列表、用量)先存着,建好后交给它
+      const early: SessionUpdate[] = [];
+      connection.onNotification((message) => {
+        const update = (message.params as { update?: SessionUpdate } | undefined)?.update;
+        if (message.method === "session/update" && update !== undefined) early.push(update);
+      });
       try {
         const init = await initialize(connection);
         // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)。一次性会话不接 MCP
@@ -372,7 +414,15 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
             : await tryResume(connection, init, resume, cwd, mcp);
         let session: AcpSession;
         if (resume !== undefined && resumed !== null)
-          session = await withModel(connection, resume, true, resumed.setup, model);
+          session = await withModel(
+            connection,
+            resume,
+            true,
+            resumed.setup,
+            model,
+            undefined,
+            early,
+          );
         else {
           const created = await connection.request<SessionSetup & { sessionId: string }>(
             "session/new",
@@ -387,11 +437,14 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
             ephemeral === true
               ? () => discardSession(connection, init, created.sessionId)
               : undefined,
+            early,
           );
         }
         // 强度只是尽力而为:agent 不接受就保持它的默认,回合开始前调用方会再试一次并提示
         if (thinkingLevel !== undefined)
           await session.setThinkingLevel(thinkingLevel).catch(() => {});
+        if (contextWindow !== undefined)
+          await session.setContextWindow(contextWindow).catch(() => {});
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
         return session;
       } catch (error) {
@@ -491,6 +544,16 @@ class AcpSession implements ProviderSession {
   private thoughtCurrent: string | null = null;
   private contextWindows: number[] = [];
   private contextCurrent: number | null = null;
+  private contextConfigId: string | undefined;
+  private contextChoices: Array<{ value: string; tokens: number }> = [];
+  /** agent 公布的命令里有没有 /compact、它收不收参数;null = 还没公布过。 */
+  private compactCommand: { readonly input: boolean } | null = null;
+  private commandsKnown = false;
+  private commandsListeners: Array<() => void> = [];
+  private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
+  /** 当前回合里每次压缩(compactionId)已经拼出来的摘要。 */
+  private readonly compactions = new Map<string, { summary: string; status: string }>();
+  private compactRun = false;
   /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
   acceptsImages = false;
 
@@ -502,6 +565,7 @@ class AcpSession implements ProviderSession {
     currentModel: string | null,
     setup: SessionSetup | null,
     discard?: () => Promise<void>,
+    early: ReadonlyArray<SessionUpdate> = [],
   ) {
     this.connection = connection;
     this.discard = discard;
@@ -518,6 +582,7 @@ class AcpSession implements ProviderSession {
         resolve();
       });
     });
+    for (const update of early) this.handleUpdate(update);
     connection.onNotification((message) => {
       if (message.method !== "session/update") return;
       const update = (message.params as { update?: SessionUpdate } | undefined)?.update;
@@ -532,6 +597,8 @@ class AcpSession implements ProviderSession {
 
   onEvent(listener: (event: AdapterEvent) => void): void {
     this.eventListener = listener;
+    // 接回会话时 agent 可能在会话建好前就报了用量
+    if (this.lastUsage !== null) listener(this.lastUsage);
   }
 
   onClosed(listener: () => void): void {
@@ -549,6 +616,8 @@ class AcpSession implements ProviderSession {
     this.lastChunk = null;
     this.stopRequested = false;
     this.tools.clear();
+    this.compactions.clear();
+    this.compactRun = false;
     if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
       return this.finishTurn("failed", "The provider does not accept images.");
     this.connection
@@ -580,6 +649,35 @@ class AcpSession implements ProviderSession {
         (error: unknown) =>
           this.finishTurn("failed", error instanceof Error ? error.message : String(error)),
       );
+  }
+
+  compaction(): CompactionSupport {
+    const native = this.compactCommand !== null;
+    // 实现了 /compact 的 agent(Claude Code、Codex)快满时都会自己压缩
+    return { native, instructions: this.compactCommand?.input === true, automatic: native };
+  }
+
+  whenReady(ms: number): Promise<void> {
+    if (this.commandsKnown) return Promise.resolve();
+    return new Promise((resolve) => {
+      const timer = setTimeout(done, ms);
+      timer.unref?.();
+      function done() {
+        clearTimeout(timer);
+        resolve();
+      }
+      this.commandsListeners.push(done);
+    });
+  }
+
+  /** 发 `/compact`(agent 收参数时带上保留说明);进展走 compaction_update,结束和普通回合一样。 */
+  compact(input: { runId: string; instructions?: string }): void {
+    const instructions = this.compactCommand?.input === true ? input.instructions?.trim() : "";
+    this.startTurn({
+      runId: input.runId,
+      text: instructions ? `/${COMPACT_COMMAND} ${instructions}` : `/${COMPACT_COMMAND}`,
+    });
+    this.compactRun = true;
   }
 
   interruptTurn(): void {
@@ -616,6 +714,20 @@ class AcpSession implements ProviderSession {
     else this.thoughtCurrent = level;
   }
 
+  async setContextWindow(tokens: number): Promise<void> {
+    const configId = this.contextConfigId;
+    if (configId === undefined || tokens === this.contextCurrent) return;
+    const choice = this.contextChoices.find((entry) => entry.tokens === tokens);
+    if (choice === undefined) return;
+    const after = await this.connection.request<SessionSetup | null>("session/set_config_option", {
+      sessionId: this.sessionId,
+      configId,
+      value: choice.value,
+    });
+    if (after?.configOptions) this.applyThought(after);
+    else this.contextCurrent = tokens;
+  }
+
   modelState(): SessionModelState {
     return {
       modelId: this.currentModel,
@@ -634,6 +746,14 @@ class AcpSession implements ProviderSession {
     const context = contextOptionOf(setup);
     this.contextWindows = context === undefined ? [] : contextWindowsOf(context);
     this.contextCurrent = context === undefined ? null : contextCurrentOf(context);
+    this.contextConfigId = context?.id;
+    this.contextChoices =
+      context === undefined
+        ? []
+        : flattenChoices(context).flatMap((choice) => {
+            const tokens = parseTokenCount(choice.value) ?? parseTokenCount(choice.name);
+            return tokens === null ? [] : [{ value: choice.value, tokens }];
+          });
     const option = thoughtOptionOf(setup);
     if (option === undefined) return this.dropThought(false);
     this.thoughtConfigId = option.id;
@@ -645,6 +765,8 @@ class AcpSession implements ProviderSession {
     if (dropContext) {
       this.contextWindows = [];
       this.contextCurrent = null;
+      this.contextConfigId = undefined;
+      this.contextChoices = [];
     }
     this.thoughtConfigId = undefined;
     this.thoughtLevels = [];
@@ -701,9 +823,78 @@ class AcpSession implements ProviderSession {
   }
 
   private handleUpdate(update: SessionUpdate): void {
+    // 会话级的状态:不管有没有回合都要记
+    switch (update.sessionUpdate) {
+      case "usage_update": {
+        const used = finiteNumber(update.used);
+        if (used === undefined) return;
+        const size = finiteNumber(update.size);
+        const amount = finiteNumber(update.cost?.amount);
+        const currency = update.cost?.currency;
+        this.lastUsage = {
+          type: "context.updated",
+          used,
+          size: size === undefined || size === 0 ? null : size,
+          ...(amount !== undefined && typeof currency === "string" && currency !== ""
+            ? { cost: { amount, currency } }
+            : {}),
+        };
+        this.emit(this.lastUsage);
+        return;
+      }
+      case "available_commands_update": {
+        const command = (update.availableCommands ?? []).find(
+          (entry) => entry.name === COMPACT_COMMAND,
+        );
+        this.compactCommand =
+          command === undefined
+            ? null
+            : { input: command.input !== undefined && command.input !== null };
+        this.commandsKnown = true;
+        for (const listener of this.commandsListeners.splice(0)) listener();
+        return;
+      }
+    }
     const runId = this.runId;
     if (runId === null) return;
     switch (update.sessionUpdate) {
+      case "compaction_update":
+      case "compaction_summary_chunk": {
+        const id = update.compactionId;
+        if (typeof id !== "string" || id === "") return;
+        const known = this.compactions.get(id) ?? { summary: "", status: "in_progress" };
+        if (update.sessionUpdate === "compaction_summary_chunk") {
+          const chunk = update.content;
+          if (chunk?.type === "text" && typeof chunk.text === "string") known.summary += chunk.text;
+        } else {
+          if (typeof update.status === "string") known.status = update.status;
+          // patch 语义:没给不动,null 或 [] 清空,给了就整份替换
+          if (update.summary === null) known.summary = "";
+          else if (update.summary !== undefined) known.summary = textOf(update.summary);
+        }
+        this.compactions.set(id, known);
+        this.lastChunk = "t";
+        const status =
+          known.status === "completed"
+            ? "completed"
+            : known.status === "failed"
+              ? "failed"
+              : known.status === "cancelled"
+                ? "cancelled"
+                : "running";
+        this.emit({
+          type: "compaction.updated",
+          runId,
+          nativeKey: `c:${id}`,
+          status,
+          trigger: this.compactRun ? "manual" : "auto",
+          ...(known.summary === "" ? {} : { summary: known.summary }),
+          ...(typeof update.error === "string" && update.error !== ""
+            ? { error: update.error }
+            : {}),
+        });
+        return;
+      }
       case "agent_message_chunk":
       case "agent_thought_chunk": {
         // agent 回传的图片:单独一条,前后的文字各自成段

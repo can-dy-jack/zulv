@@ -25,6 +25,9 @@ import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
 import { imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import type { PickerSelection } from "../agents/providerPicker.ts";
 import { connection, shell } from "../state/runtime.ts";
+import { ContextMeter } from "../composer/ContextMeter.tsx";
+import { parseCompactCommand } from "../composer/compactCommand.ts";
+import { compactState, latestCompaction } from "../composer/contextUsage.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline } from "./Timeline.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -58,6 +61,20 @@ export function ThreadView({
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [threadId]);
+  // 兜底自动压缩的阈值是服务端设置,只有 admin 读得到;读不到就在用量浮层里含糊地说
+  const canAdmin = scopes.has("admin");
+  const [autoCompactPercent, setAutoCompactPercent] = useState<number | null>(null);
+  useEffect(() => {
+    if (!canAdmin) return;
+    let live = true;
+    connection.request("getServerSettings").then(
+      (settings) => live && setAutoCompactPercent(settings.autoCompactPercent),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [canAdmin]);
   const openDiff = useCallback(
     (runId: string) =>
       setDiffPanel({ title: t("diff.title"), load: () => thread.getTurnDiff(runId) }),
@@ -96,6 +113,16 @@ export function ThreadView({
   const generatingTitle = state.projection?.thread.titleRegeneration !== undefined;
   const canRegenerateTitle =
     canWrite && (state.projection?.runs.length ?? 0) > 0 && !generatingTitle;
+  const compaction = compactState(state.projection?.runs ?? []);
+  const compact = (instructions = "") =>
+    void thread.send({
+      type: "thread.compact",
+      commandId: newId(),
+      threadId,
+      runId: newId(),
+      itemId: newId(),
+      ...(instructions === "" ? {} : { instructions }),
+    });
   const regenerateTitle = () =>
     void thread.send({ type: "thread.regenerateTitle", commandId: newId(), threadId });
   const renameThread = (title: string) => {
@@ -143,6 +170,13 @@ export function ThreadView({
       group: t("groups.thread"),
       enabled: state.projection?.thread.worktree !== undefined,
       run: openBranchDiff,
+    },
+    {
+      id: "compact-context",
+      title: t("commands.compactContext"),
+      group: t("groups.thread"),
+      enabled: canWrite && (compaction === "ready" || compaction === "queue"),
+      run: () => compact(),
     },
     {
       id: "stop-run",
@@ -220,6 +254,7 @@ export function ThreadView({
   const currentAgentId = projection.thread.agentId ?? agents?.defaultAgentId ?? null;
   const currentModelId = projection.thread.modelId ?? null;
   const currentLevel = projection.thread.thinkingLevel ?? null;
+  const currentContextWindow = projection.thread.contextWindow ?? null;
   const pickerValue =
     currentAgentId === null ? null : { agentId: currentAgentId, modelId: currentModelId };
   // 换 Provider 和换模型一样:有回合在跑也能换,从下一条消息起生效
@@ -380,13 +415,43 @@ export function ThreadView({
                           thinkingLevel,
                         }),
                     }}
+                    context={{
+                      value: currentContextWindow,
+                      onChange: (contextWindow) =>
+                        void thread.send({
+                          type: "thread.setContextWindow",
+                          commandId: newId(),
+                          threadId,
+                          contextWindow,
+                        }),
+                    }}
                   />
+                }
+                trailing={
+                  (compaction !== "empty" || projection.thread.context !== undefined) && (
+                    <ContextMeter
+                      context={projection.thread.context}
+                      windowSize={
+                        currentContextWindow ??
+                        selectedModel(agents, pickerValue)?.capabilities?.contextWindow ??
+                        null
+                      }
+                      state={compaction}
+                      canWrite={canWrite && !agentMissing && !agentOff}
+                      lastCompaction={latestCompaction(projection.turnItems)}
+                      autoCompactPercent={autoCompactPercent}
+                      onCompact={compact}
+                    />
+                  )
                 }
                 images={{
                   blocked: imagesBlocked(selectedModel(agents, pickerValue)),
                   reason: t("attach.blocked"),
                 }}
-                onSend={(text, attachments) =>
+                onSend={(text, attachments) => {
+                  // `/compact [说明]` 是压缩命令,不当作消息
+                  const instructions = attachments.length === 0 ? parseCompactCommand(text) : null;
+                  if (instructions !== null && compaction !== "empty") return compact(instructions);
                   void thread.send({
                     type: "message.dispatch",
                     commandId: newId(),
@@ -395,8 +460,8 @@ export function ThreadView({
                     itemId: newId(),
                     text,
                     ...(attachments.length === 0 ? {} : { attachments }),
-                  })
-                }
+                  });
+                }}
                 onStop={(run) =>
                   void thread.send({
                     type: "run.interrupt",

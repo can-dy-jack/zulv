@@ -100,3 +100,12 @@
     border-left: none;
   }
 }
+
+/* 上下文大小:排在强度下面,只占自己的高度 */
+.subHeader {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.contextList {
+  flex: none;
+}

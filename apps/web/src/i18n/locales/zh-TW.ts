@@ -77,6 +77,7 @@ export const zhTW = {
     regenerateTitle: "重新產生目前對話的標題",
     newWorktreeThreadIn: "新 worktree 對話({{project}})",
     stopRun: "停止目前的執行",
+    compactContext: "壓縮目前對話的上下文",
     addProject: "新增專案…",
     theme: {
       system: "外觀:跟隨系統",
@@ -219,6 +220,7 @@ export const zhTW = {
     send: "傳送",
     queueSend: "排隊傳送",
     queueSendTitle: "排隊傳送(目前這輪結束後自動開始)",
+    queuedCompaction: "壓縮上下文",
   },
   approval: {
     title: "需要你確認",
@@ -450,12 +452,14 @@ export const zhTW = {
       agentDisabled:
         "對話使用的供應商「{{agent}}」已在設定中關閉。開啟它,或將這個對話換到其他供應商。",
       attachmentMissing: "附帶的圖片已經不存在:{{name}}",
+      contextWindowFailed: "供應商不接受上下文大小 {{size}},繼續使用它自己的設定:{{detail}}",
       thinkingLevelFailed: "供應商不接受思考強度「{{level}}」,繼續使用它自己的設定:{{detail}}",
     },
     session: {
       resumed: "已恢復先前的供應商工作階段。",
       fresh: "已開啟新的供應商工作階段,它不記得先前的對話。",
       handoff: "已開啟新的供應商工作階段,並將先前的對話作為上下文交給它。",
+      compacted: "已用壓縮後的摘要與之後的對話開啟新的供應商工作階段。",
       handoffDelta: "已接回先前的供應商工作階段,並將它錯過的回合作為上下文交給它。",
     },
     project: {
@@ -491,6 +495,10 @@ export const zhTW = {
       "即時:邊產生邊顯示。按段落:只在一段、一個清單項目或一個程式碼區塊寫完時才顯示,畫面更穩、傳輸更少;停頓超過一會兒會把已有的全部顯示出來。",
     streamingRealtime: "即時",
     streamingParagraph: "按段落",
+    autoCompact: "自動壓縮上下文",
+    autoCompactHint:
+      "上下文用量達到這個比例時,對不會自行壓縮的供應商自動壓縮一次(目前回合結束後進行):先讓它寫一份摘要,再用摘要開新工作階段。Claude Code、Codex、pi 會自行壓縮,不受影響。",
+    percent: "{{value}}%",
   },
   worktrees: {
     projects: "按專案的設定",
@@ -567,6 +575,41 @@ export const zhTW = {
       max: "最高",
       default: "預設",
     },
+  },
+  compaction: {
+    running: "正在壓縮上下文…",
+    done: "上下文已壓縮",
+    failed: "壓縮上下文失敗",
+    auto: "自動",
+    newSession: "已開啟新工作階段",
+    summary: "保留下來的摘要",
+  },
+  context: {
+    label: "上下文",
+    unknown: "供應商還沒有回報上下文用量",
+    usedOnly: "已用 {{used}} tokens(不知道上下文視窗多大)",
+    usage: "已用 {{used}} / {{size}} tokens({{percent}}%)",
+    left: "剩 {{percent}}%",
+    estimated: "估算值:供應商沒有回報用量,依對話文字估算,實際會更多。",
+    cost: "本工作階段費用 {{cost}}",
+    autoNative: "快滿時供應商會自行壓縮。",
+    autoFallback: "用量達到 {{percent}}% 時會自動壓縮。",
+    autoFallbackUnknown: "用量達到設定的比例時會自動壓縮。",
+    autoOff: "自動壓縮已關閉(設定 → 對話)。",
+    lastCompaction: "上次壓縮:{{time}}",
+    instructions: "保留說明",
+    instructionsPlaceholder: "保留說明(選填),例如:保留改過的檔案清單",
+    compact: "壓縮上下文",
+    compactHint: "讓供應商把先前的對話壓縮成摘要。",
+    fallbackHint: "這個供應商無法自行壓縮:會讓它寫一份摘要,再用摘要開新工作階段。",
+    compactQueue: "目前回合結束後進行。",
+    compactPending: "已經在壓縮或排隊中。",
+    compactNothing: "還沒有可以壓縮的對話。",
+  },
+  contextWindow: {
+    pick: "上下文大小",
+    default: "預設",
+    defaultDetail: "供應商自己的預設大小",
   },
   modelInfo: {
     contextOptions: "上下文可選 {{value}}",

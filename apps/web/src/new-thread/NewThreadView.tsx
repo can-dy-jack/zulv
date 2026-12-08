@@ -10,7 +10,12 @@ import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { NewThreadHero } from "./NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
-import { effectiveThinkingLevel, imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
+import {
+  effectiveContextWindow,
+  effectiveThinkingLevel,
+  imagesBlocked,
+  selectedModel,
+} from "../agents/modelInfo.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
 
@@ -69,6 +74,16 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
     pickedLevel !== null && pickedLevel.agentId === agentId && pickedLevel.modelId === modelId
       ? effectiveThinkingLevel(selectedModel(agents, selection), pickedLevel.level)
       : null;
+  // 上下文大小也一样跟着 (agent, 模型)
+  const [pickedContext, setPickedContext] = useState<{
+    agentId: string;
+    modelId: string | null;
+    size: number | null;
+  } | null>(null);
+  const contextWindow =
+    pickedContext !== null && pickedContext.agentId === agentId && pickedContext.modelId === modelId
+      ? effectiveContextWindow(selectedModel(agents, selection), pickedContext.size)
+      : null;
   const scratch = isScratchProject({ id: projectId });
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
   const [error, setError] = useState<string | null>(null);
@@ -112,6 +127,7 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           ...(agentId === null ? {} : { agentId }),
           ...(modelId === null ? {} : { modelId }),
           ...(thinkingLevel === null ? {} : { thinkingLevel }),
+          ...(contextWindow === null ? {} : { contextWindow }),
         },
         message: {
           type: "message.dispatch",
@@ -172,6 +188,11 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
                   level: thinkingLevel,
                   onChange: (level) =>
                     agentId !== null && setPickedLevel({ agentId, modelId, level }),
+                }}
+                context={{
+                  value: contextWindow,
+                  onChange: (size) =>
+                    agentId !== null && setPickedContext({ agentId, modelId, size }),
                 }}
               />
             }

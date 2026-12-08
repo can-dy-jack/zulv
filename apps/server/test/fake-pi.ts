@@ -18,6 +18,8 @@ import { StringDecoder } from "node:string_decoder";
 // 支持 get_available_thinking_levels / set_thinking_level;回复前缀带非 off 的强度(`<high>`)。
 // 会话:`--session-dir DIR --session-id ID` 对应 DIR/ID.count 文件,里面是已有的消息数(模拟 pi 的会话文件);
 // 数量大于 0 就是接回了旧会话,回复前缀变成 "echo[resumed]:"。
+// 上下文:get_session_stats 的 contextUsage.tokens 随对话字数涨,窗口取当前模型的 contextWindow(没有就 200k);
+// compact 发 compaction_start/end(reason manual,带摘要和前后 token 数),之后 tokens 为 null(刚压缩完)。
 
 // `--version` 打印版本就退出(给版本检查用)。
 if (process.argv.includes("--version")) {
@@ -72,6 +74,8 @@ let thinking = "off";
 const levelsOf = (current: Rec) =>
   current["reasoning"] === true ? ["off", "low", "medium", "high", "xhigh"] : ["off"];
 
+let contextTokens = 0;
+let justCompacted = false;
 let busy = false;
 let aborted = false;
 let hangs = false;
@@ -81,6 +85,8 @@ const update = (assistantMessageEvent: Rec) =>
   send({ type: "message_update", assistantMessageEvent });
 
 async function runPrompt(message: string, images = 0) {
+  contextTokens += 1000 + Math.ceil(message.length / 4);
+  justCompacted = false;
   // 关键字只看用户这次说的话:交接上下文(context handoff)里的旧消息不再触发场景
   const lower = message.slice(message.lastIndexOf("User message:\n") + 1).toLowerCase();
   hangs = lower.includes("hang");
@@ -211,7 +217,13 @@ function handle(command: Rec) {
   switch (command["type"]) {
     case "get_state":
       return respond(id, "get_state", {
-        data: { model, sessionId, messageCount, thinkingLevel: thinking },
+        data: {
+          model,
+          sessionId,
+          messageCount,
+          thinkingLevel: thinking,
+          autoCompactionEnabled: true,
+        },
       });
     case "get_available_models":
       return respond(id, "get_available_models", {
@@ -262,6 +274,42 @@ function handle(command: Rec) {
       respond(id, "prompt", { data: { disposition: "started" } });
       void runPrompt(String(command["message"]), (command["images"] ?? []).length);
       return;
+    case "get_session_stats":
+      return respond(id, "get_session_stats", {
+        data: {
+          sessionId,
+          tokens: { input: contextTokens, output: 0, total: contextTokens },
+          cost: contextTokens / 1_000_000,
+          contextUsage: {
+            tokens: justCompacted ? null : contextTokens,
+            contextWindow: Number((model as Rec)["contextWindow"] ?? 200_000),
+            percent: null,
+          },
+        },
+      });
+    case "compact": {
+      const instructions = command["customInstructions"];
+      const result = {
+        summary: `pi summary${typeof instructions === "string" ? ` (${instructions})` : ""}`,
+        firstKeptEntryId: "e1",
+        tokensBefore: contextTokens,
+        estimatedTokensAfter: 300,
+      };
+      send({ type: "compaction_start", reason: "manual" });
+      setTimeout(() => {
+        send({
+          type: "compaction_end",
+          reason: "manual",
+          result,
+          aborted: false,
+          willRetry: false,
+        });
+        contextTokens = 300;
+        justCompacted = true;
+        respond(id, "compact", { data: result });
+      }, 10);
+      return;
+    }
     case "abort":
       if (!hangs) aborted = true;
       return respond(id, "abort");

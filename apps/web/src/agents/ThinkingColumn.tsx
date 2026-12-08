@@ -3,7 +3,13 @@ import { Check } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
-import { selectableThinkingLevels, thinkingLevelLabel, thinkingSupport } from "./modelInfo.ts";
+import {
+  formatTokens,
+  selectableContextWindows,
+  selectableThinkingLevels,
+  thinkingLevelLabel,
+  thinkingSupport,
+} from "./modelInfo.ts";
 import styles from "./ThinkingColumn.module.css";
 
 interface ThinkingColumnProps {
@@ -17,6 +23,11 @@ interface ThinkingColumnProps {
   readonly disabled: boolean;
   /** 在列里按 ← 回到模型列表。 */
   readonly onLeave: () => void;
+  /** 上下文大小(模型能选两档以上才显示);`value` 为 null = agent 的默认。不传就没有这一组。 */
+  readonly context?: {
+    readonly value: number | null;
+    readonly onPick: (size: number | null) => void;
+  };
 }
 
 /** ↑↓ 在档位间移动,← 回到模型列表。 */
@@ -50,6 +61,7 @@ export function ThinkingColumn({
   onPick,
   disabled,
   onLeave,
+  context,
 }: ThinkingColumnProps) {
   const { t } = useTranslation();
   const support = thinkingSupport(model);
@@ -96,7 +108,59 @@ export function ThinkingColumn({
           ))}
         </div>
       )}
+      {context !== undefined && <ContextGroup model={model} disabled={disabled} {...context} />}
     </div>
+  );
+}
+
+/** 上下文大小(例如 Claude 的 200K / 1M):和强度一样只属于选中的模型,选一档就生效。 */
+function ContextGroup({
+  model,
+  value,
+  onPick,
+  disabled,
+}: {
+  readonly model: AgentModel | undefined;
+  readonly value: number | null;
+  readonly onPick: (size: number | null) => void;
+  readonly disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const sizes = selectableContextWindows(model);
+  if (sizes.length === 0) return null;
+  const current = value !== null && sizes.includes(value) ? value : null;
+  return (
+    <>
+      <div className={`${styles.header} ${styles.subHeader}`}>
+        <span className={styles.heading}>{t("contextWindow.pick")}</span>
+      </div>
+      <div
+        role="radiogroup"
+        aria-label={t("contextWindow.pick")}
+        className={`${styles.list} ${styles.contextList}`}
+        data-context-windows
+      >
+        <Row
+          label={t("contextWindow.default")}
+          hint={t("contextWindow.defaultDetail")}
+          selected={current === null}
+          tabStop={current === null}
+          disabled={disabled}
+          onPick={() => current !== null && onPick(null)}
+        />
+        {sizes.map((size) => (
+          <Row
+            key={size}
+            label={formatTokens(size)}
+            hint={undefined}
+            selected={size === current}
+            tabStop={size === current}
+            disabled={disabled}
+            onPick={() => size !== current && onPick(size)}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 

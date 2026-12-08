@@ -77,6 +77,7 @@ export const en = {
     regenerateTitle: "Regenerate this conversation’s title",
     newWorktreeThreadIn: "New worktree conversation ({{project}})",
     stopRun: "Stop the current run",
+    compactContext: "Compact the conversation's context",
     addProject: "Add project…",
     theme: {
       system: "Appearance: Follow system",
@@ -222,6 +223,7 @@ export const en = {
     send: "Send",
     queueSend: "Queue message",
     queueSendTitle: "Queue message (starts automatically when the current turn ends)",
+    queuedCompaction: "Compact context",
   },
   approval: {
     title: "Your confirmation is needed",
@@ -459,6 +461,8 @@ export const en = {
       agentDisabled:
         'The provider "{{agent}}" for this conversation is turned off in settings. Turn it on, or switch this conversation to another provider.',
       attachmentMissing: "The attached image is gone: {{name}}",
+      contextWindowFailed:
+        "The provider did not accept the context size {{size}}; continuing with its own setting: {{detail}}",
       thinkingLevelFailed:
         'The provider did not accept the thinking level "{{level}}"; continuing with its own setting: {{detail}}',
     },
@@ -466,6 +470,8 @@ export const en = {
       resumed: "Resumed the previous provider session.",
       fresh: "Started a new provider session; it does not remember the earlier conversation.",
       handoff: "Started a new provider session and handed it the earlier conversation as context.",
+      compacted:
+        "Started a new provider session from the compacted summary and the turns after it.",
       handoffDelta:
         "Resumed the previous provider session and handed it the turns it missed as context.",
     },
@@ -502,6 +508,10 @@ export const en = {
       "Real time: text appears as it is generated. By paragraph: a paragraph, list item or code block appears once it is complete, which keeps the view steadier and sends less; if the agent pauses, everything written so far is shown.",
     streamingRealtime: "Real time",
     streamingParagraph: "By paragraph",
+    autoCompact: "Compact context automatically",
+    autoCompactHint:
+      "When context usage reaches this share, providers that cannot compact on their own are compacted once (after the current turn): zulv asks for a summary and continues in a fresh session from it. Claude Code, Codex and pi compact themselves and are not affected.",
+    percent: "{{value}}%",
   },
   worktrees: {
     projects: "Per-project settings",
@@ -581,6 +591,43 @@ export const en = {
       max: "Max",
       default: "Default",
     },
+  },
+  compaction: {
+    running: "Compacting context…",
+    done: "Context compacted",
+    failed: "Could not compact the context",
+    auto: "automatic",
+    newSession: "new session",
+    summary: "Summary that was kept",
+  },
+  context: {
+    label: "Context",
+    unknown: "The provider has not reported context usage yet",
+    usedOnly: "{{used}} tokens used (context window size unknown)",
+    usage: "{{used}} / {{size}} tokens used ({{percent}}%)",
+    left: "{{percent}}% left",
+    estimated:
+      "Estimated: the provider does not report usage, so this is counted from the conversation text; the real number is higher.",
+    cost: "Session cost {{cost}}",
+    autoNative: "The provider compacts on its own when it gets full.",
+    autoFallback: "Compacts automatically at {{percent}}% usage.",
+    autoFallbackUnknown: "Compacts automatically at the configured usage.",
+    autoOff: "Automatic compaction is off (Settings → Conversations).",
+    lastCompaction: "Last compacted: {{time}}",
+    instructions: "What to keep",
+    instructionsPlaceholder: "What to keep (optional), e.g. the list of changed files",
+    compact: "Compact context",
+    compactHint: "Ask the provider to condense the conversation so far into a summary.",
+    fallbackHint:
+      "This provider cannot compact on its own: it writes a summary, and a fresh session continues from it.",
+    compactQueue: "Runs after the current turn.",
+    compactPending: "A compaction is already running or queued.",
+    compactNothing: "There is nothing to compact yet.",
+  },
+  contextWindow: {
+    pick: "Context size",
+    default: "Default",
+    defaultDetail: "The provider's own default size",
   },
   modelInfo: {
     contextOptions: "Context: choose {{value}}",

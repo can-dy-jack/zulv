@@ -1,18 +1,30 @@
-import type { DomainEvent, MessageRef, ResponseStreaming, TurnItem } from "@zulv/contracts";
+import { randomUUID } from "node:crypto";
+import {
+  isCompactRun,
+  type ContextUsage,
+  type DomainEvent,
+  type MessageRef,
+  type ResponseStreaming,
+  type Thread,
+  type TurnItem,
+} from "@zulv/contracts";
 import type { AttachmentStore } from "../attachments.ts";
 import { nowIso, type Db } from "../db.ts";
 import { messageText } from "../messages.ts";
-import { promoteNextQueued } from "../decide.ts";
+import { autoCompactionAfter, promoteNextQueued, startCompaction } from "../decide.ts";
 import {
+  getRun,
   getThread,
+  getTurnItem,
   listRunItems,
+  listThreadItems,
   listRunRequests,
   loadProjection,
   maxTurnItemOrdinal,
 } from "../projection.ts";
 import { getProject } from "../projects.ts";
 import type { Sink } from "../sink.ts";
-import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
+import type { AdapterEvent, CompactionSupport } from "@zulv/provider-core/server/adapter";
 import { splitBufferedText } from "./paragraphs.ts";
 
 export interface IngestorOptions {
@@ -28,7 +40,22 @@ export interface IngestorOptions {
   readonly paragraphMs?: number;
   readonly idleFlushMs?: number;
   readonly retryMs?: number;
+  /** 兜底自动压缩的阈值(百分比,0 = 关),每次回合结束时读一次;不传就是关。 */
+  readonly autoCompactPercent?: () => number;
+  /** agent 没报上下文窗口时,按模型能力补一个(估算用量时也用它);不知道是 null。 */
+  readonly contextWindowOf?: (agentId: string, modelId: string | null) => number | null;
+  /** 上下文用量两次写库的最小间隔。 */
+  readonly contextMs?: number;
 }
+
+/** 回合开始时,会话的情况。 */
+export interface RunSession {
+  readonly agentId: string;
+  readonly support: CompactionSupport;
+}
+
+/** 估算用量:每个 token 大约几个字符(偏保守,看不到的系统提示、工具输出会让真实值更大)。 */
+const CHARS_PER_TOKEN = 4;
 
 type TerminalStatus = "completed" | "interrupted" | "failed";
 
@@ -43,6 +70,50 @@ interface RunState {
   /** 最近一次收到文本的时间。 */
   lastTextAt: number;
   timer: ReturnType<typeof setTimeout> | null;
+  session: RunSession | null;
+  /** 压缩 run:它自己的 compaction 条目在 items 里的键是 `COMPACT_KEY`。 */
+  compact: { readonly mode: "native" | "fallback" } | null;
+}
+
+const COMPACT_KEY = "compact";
+
+interface ContextState {
+  pending: ContextUsage | null;
+  lastWrittenAt: number;
+  timer: ReturnType<typeof setTimeout> | null;
+  /** 这个 agent 在这个线程里报过用量(不用估算)。 */
+  reportedBy: string | null;
+}
+
+const sameUsage = (a: ContextUsage | undefined, b: ContextUsage): boolean =>
+  a !== undefined &&
+  a.used === b.used &&
+  a.size === b.size &&
+  a.cost?.amount === b.cost?.amount &&
+  a.cost?.currency === b.cost?.currency &&
+  a.estimated === b.estimated &&
+  a.agentId === b.agentId &&
+  a.nativeCompaction === b.nativeCompaction &&
+  a.autoCompacts === b.autoCompacts;
+
+const withContext = (thread: Thread, context: ContextUsage | null): Thread => {
+  const { context: _previous, ...rest } = thread;
+  return context === null ? rest : { ...rest, context };
+};
+
+/** 估算用的文字:最近一次压缩(含它的摘要)之后的对话。 */
+function estimateTokens(items: ReadonlyArray<TurnItem>): number {
+  let start = 0;
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!;
+    if (item.type === "compaction" && item.status === "completed") {
+      start = index;
+      break;
+    }
+  }
+  let chars = 0;
+  for (const item of items.slice(start)) if (item.type !== "notice") chars += item.text.length;
+  return Math.ceil(chars / CHARS_PER_TOKEN);
 }
 
 const isText = (item: TurnItem) => item.type === "assistant_message" || item.type === "reasoning";
@@ -60,8 +131,12 @@ export function createIngestor({
   paragraphMs = 400,
   idleFlushMs = 800,
   retryMs = 100,
+  autoCompactPercent = () => 0,
+  contextWindowOf = () => null,
+  contextMs = 3000,
 }: IngestorOptions) {
   const runs = new Map<string, RunState>();
+  const contexts = new Map<string, ContextState>();
 
   function ensureState(threadId: string, runId: string): RunState {
     let state = runs.get(runId);
@@ -75,6 +150,8 @@ export function createIngestor({
         delivered: new Map(),
         lastTextAt: 0,
         timer: null,
+        session: null,
+        compact: null,
       };
       runs.set(runId, state);
     }
@@ -105,6 +182,7 @@ export function createIngestor({
     fields: Pick<TurnItem, "type" | "status" | "text" | "tool"> & {
       message?: MessageRef;
       attachments?: NonNullable<TurnItem["attachments"]>;
+      compaction?: NonNullable<TurnItem["compaction"]>;
     },
   ): void {
     const existing = state.items.get(key);
@@ -200,16 +278,39 @@ export function createIngestor({
     const state = ensureState(threadId, runId);
     if (state.timer !== null) clearTimeout(state.timer);
     state.timer = null;
+    // 用量先落库:自动压缩要看最新的
+    flushContext(threadId);
     sink.writeIfRunActive(threadId, runId, (run) => {
       const at = nowIso();
+      const compacting = isCompactRun(run);
+      // 压缩 run 重启后内存里没有它的状态:从库里把它的条目补回来
+      if (compacting && !state.items.has(COMPACT_KEY)) {
+        const own = getTurnItem(db, run.userItemId);
+        if (own !== null) state.items.set(COMPACT_KEY, own);
+      }
       // 服务端重启后内存里没有条目:把库里还在 running 的补进来一并收尾
       for (const item of listRunItems(db, runId)) {
         if (item.status === "running" && ![...state.items.values()].some((i) => i.id === item.id))
           touch(state, item.id, item);
       }
+      // 兜底压缩:成功的标准是 agent 写出了摘要
+      const own = state.items.get(COMPACT_KEY);
+      const fallbackDone =
+        compacting &&
+        state.compact?.mode === "fallback" &&
+        status === "completed" &&
+        own !== undefined &&
+        own.text.trim() !== "";
       for (const [key, item] of state.items) {
         if (item.status !== "running") continue;
-        const settled = isText(item) || status === "completed" ? "completed" : ("failed" as const);
+        const settled =
+          key === COMPACT_KEY
+            ? status === "completed" && (state.compact?.mode !== "fallback" || fallbackDone)
+              ? "completed"
+              : "failed"
+            : isText(item) || status === "completed"
+              ? "completed"
+              : ("failed" as const);
         touch(state, key, { ...item, status: settled });
       }
       if (options.errorItemText !== undefined)
@@ -230,23 +331,49 @@ export function createIngestor({
             payload: { ...request, status: "cancelled" },
           });
       }
+      let projection = loadProjection(db, threadId);
+      const thread = projection?.thread ?? getThread(db, threadId);
+      // 用量:兜底压缩完会话要重开(清掉);没报过用量的 agent 按对话文字估一个
+      let context: ContextUsage | null | undefined;
+      if (fallbackDone) context = null;
+      else if (thread !== null && !compacting && status === "completed")
+        context = estimate(thread, state, [...state.items.values()]);
+      if (thread !== null && context !== undefined) {
+        const next = withContext(thread, context);
+        events.push({ type: "thread.contextChanged", threadId, occurredAt: at, payload: next });
+        if (projection !== null) projection = { ...projection, thread: next };
+      }
       events.push({
         type: "run.updated",
         threadId,
         occurredAt: at,
         payload: { ...run, status, completedAt: at, error: options.error },
       });
-      // 队列里的下一条在同一个事务里接着开始
-      const projection = loadProjection(db, threadId);
+      // 达到阈值:先自动压缩(排队的消息等它结束);否则队列里的下一条在同一个事务里接着开始
+      const auto =
+        projection !== null && autoCompactionAfter(projection, run, status, autoCompactPercent());
       const next =
-        projection === null ? null : promoteNextQueued(projection, runId, at, state.nextOrdinal);
+        projection === null
+          ? null
+          : auto
+            ? startCompaction(projection, {
+                runId: randomUUID(),
+                itemId: randomUUID(),
+                trigger: "auto",
+                now: at,
+                ordinalFloor: state.nextOrdinal,
+              })
+            : promoteNextQueued(projection, runId, at, state.nextOrdinal);
       events.push(...(next?.events ?? []));
-      const thread = getThread(db, threadId);
       const project = thread === null ? null : getProject(db, thread.projectId);
+      const agentId = state.session?.agentId;
       return {
         events,
         effects: [
           ...(project?.isGit === true ? [{ type: "checkpoint.capture" as const, runId }] : []),
+          ...(fallbackDone && agentId !== undefined
+            ? [{ type: "provider-session.reset" as const, agentId }]
+            : []),
           ...(next?.effects ?? []),
         ],
       };
@@ -254,17 +381,155 @@ export function createIngestor({
     drop(state);
   }
 
+  /**
+   * 回合结束时的估算用量:只给这个线程里没报过用量的 agent(已有 agent 上报的数就不动)。
+   * 数据库里的条目加上内存里还没写进去的。
+   */
+  function estimate(
+    thread: Thread,
+    state: RunState,
+    pending: ReadonlyArray<TurnItem>,
+  ): ContextUsage | undefined {
+    const session = state.session;
+    if (session === null) return undefined;
+    if (contexts.get(thread.id)?.reportedBy === session.agentId) return undefined;
+    if (thread.context !== undefined && thread.context.estimated !== true) return undefined;
+    // 不知道窗口多大,估出来的数也没法用(既算不出百分比,也触发不了自动压缩)
+    const size = thread.contextWindow ?? contextWindowOf(session.agentId, thread.modelId ?? null);
+    if (size === null) return undefined;
+    const pendingIds = new Set(pending.map((item) => item.id));
+    const items = [
+      ...listThreadItems(db, thread.id).filter((item) => !pendingIds.has(item.id)),
+      ...pending,
+    ].sort((a, b) => a.ordinal - b.ordinal);
+    return {
+      used: estimateTokens(items),
+      size,
+      estimated: true,
+      agentId: session.agentId,
+      nativeCompaction: session.support.native,
+      autoCompacts: session.support.automatic,
+      updatedAt: nowIso(),
+    };
+  }
+
+  function contextState(threadId: string): ContextState {
+    let entry = contexts.get(threadId);
+    if (entry === undefined) {
+      entry = { pending: null, lastWrittenAt: 0, timer: null, reportedBy: null };
+      contexts.set(threadId, entry);
+    }
+    return entry;
+  }
+
+  /** 把还没写的用量写进去(线程换了 agent 之后,旧会话报的就不要了)。 */
+  function flushContext(threadId: string): void {
+    const entry = contexts.get(threadId);
+    if (entry === undefined) return;
+    if (entry.timer !== null) clearTimeout(entry.timer);
+    entry.timer = null;
+    const usage = entry.pending;
+    entry.pending = null;
+    if (usage === null) return;
+    entry.lastWrittenAt = Date.now();
+    sink.writeIfThread(threadId, (thread) =>
+      (thread.agentId !== undefined && thread.agentId !== usage.agentId) ||
+      sameUsage(thread.context, usage)
+        ? null
+        : {
+            events: [
+              {
+                type: "thread.contextChanged",
+                threadId,
+                occurredAt: usage.updatedAt,
+                payload: withContext(thread, usage),
+              },
+            ],
+          },
+    );
+  }
+
   return {
-    /** 回合开始前登记,之后该 run 的 provider 事件才会被接收;过期事件一律丢弃。 */
-    beginRun(threadId: string, runId: string): void {
-      ensureState(threadId, runId);
+    /**
+     * 回合开始前登记,之后该 run 的 provider 事件才会被接收;过期事件一律丢弃。
+     * `session` 是这个回合用的会话(压缩 run 据此决定原生还是兜底、估算用量)。
+     */
+    beginRun(threadId: string, runId: string, session?: RunSession): void {
+      const state = ensureState(threadId, runId);
+      if (session === undefined) return;
+      state.session = session;
+      const run = getRun(db, runId);
+      if (run === null || !isCompactRun(run)) return;
+      const mode = session.support.native ? "native" : "fallback";
+      state.compact = { mode };
+      const own = getTurnItem(db, run.userItemId);
+      if (own === null) return;
+      state.items.set(COMPACT_KEY, own);
+      if (own.compaction?.mode !== mode)
+        upsert(state, COMPACT_KEY, {
+          type: "compaction",
+          status: own.status,
+          text: own.text,
+          tool: null,
+          compaction: { trigger: run.compactTrigger ?? "manual", ...own.compaction, mode },
+        });
+      flush(state);
+    },
+
+    /** 会话报来的上下文用量(不属于回合):至少隔 `contextMs` 写一次,回合结束前一定写。 */
+    context(
+      threadId: string,
+      agentId: string,
+      usage: {
+        readonly used: number;
+        readonly size: number | null;
+        readonly cost?: ContextUsage["cost"];
+      },
+      support: CompactionSupport,
+    ): void {
+      const entry = contextState(threadId);
+      entry.reportedBy = agentId;
+      const thread = getThread(db, threadId);
+      if (thread === null) return;
+      entry.pending = {
+        used: Math.round(usage.used),
+        size:
+          usage.size ?? thread.contextWindow ?? contextWindowOf(agentId, thread.modelId ?? null),
+        ...(usage.cost === undefined ? {} : { cost: usage.cost }),
+        agentId,
+        nativeCompaction: support.native,
+        autoCompacts: support.automatic,
+        updatedAt: nowIso(),
+      };
+      const wait = entry.lastWrittenAt + contextMs - Date.now();
+      if (wait <= 0) return flushContext(threadId);
+      if (entry.timer === null) entry.timer = setTimeout(() => flushContext(threadId), wait);
+    },
+
+    /** 会话重开了(兜底压缩、换了 agent):之前谁报过用量不再作数。 */
+    forgetContext(threadId: string): void {
+      const entry = contexts.get(threadId);
+      if (entry?.timer != null) clearTimeout(entry.timer);
+      contexts.delete(threadId);
     },
 
     handle(threadId: string, event: AdapterEvent): void {
+      // 用量不属于回合,走 `context()`(由会话层转过来)
+      if (event.type === "context.updated") return;
       const state = runs.get(event.runId);
       if (state === undefined || state.threadId !== threadId) return;
       switch (event.type) {
         case "item.delta": {
+          // 兜底压缩:agent 写的就是摘要,放进压缩条目,不当作一条回复
+          if (state.compact?.mode === "fallback" && event.itemType === "assistant_message") {
+            const own = state.items.get(COMPACT_KEY);
+            if (own !== undefined) {
+              state.lastTextAt = Date.now();
+              touch(state, COMPACT_KEY, { ...own, text: own.text + event.text });
+              scheduleFlush(state);
+              return;
+            }
+          }
           settleText(state, event.nativeKey);
           state.lastTextAt = Date.now();
           const existing = state.items.get(event.nativeKey);
@@ -302,6 +567,39 @@ export function createIngestor({
           upsert(state, event.nativeKey, event.item);
           flush(state);
           return;
+        case "compaction.updated": {
+          settleText(state, event.nativeKey);
+          // 压缩 run 里的压缩就是它自己那一条;普通回合里的是 agent 自己发起的
+          const key = state.compact !== null ? COMPACT_KEY : event.nativeKey;
+          const existing = state.items.get(key);
+          upsert(state, key, {
+            type: "compaction",
+            status:
+              event.status === "running"
+                ? "running"
+                : event.status === "completed"
+                  ? "completed"
+                  : "failed",
+            text: event.summary ?? existing?.text ?? "",
+            tool: null,
+            compaction: {
+              trigger: existing?.compaction?.trigger ?? event.trigger,
+              mode: "native",
+              ...(event.tokensBefore === undefined
+                ? existing?.compaction?.tokensBefore === undefined
+                  ? {}
+                  : { tokensBefore: existing.compaction.tokensBefore }
+                : { tokensBefore: event.tokensBefore }),
+              ...(event.tokensAfter === undefined
+                ? existing?.compaction?.tokensAfter === undefined
+                  ? {}
+                  : { tokensAfter: existing.compaction.tokensAfter }
+                : { tokensAfter: event.tokensAfter }),
+            },
+          });
+          flush(state);
+          return;
+        }
         case "request.opened":
           flush(state, true);
           sink.writeIfRunActive(threadId, event.runId, (run) => {
@@ -374,6 +672,8 @@ export function createIngestor({
 
     dispose(): void {
       for (const state of [...runs.values()]) drop(state);
+      for (const entry of contexts.values()) if (entry.timer !== null) clearTimeout(entry.timer);
+      contexts.clear();
     },
   };
 }

@@ -80,6 +80,7 @@ export const zhCN = {
     regenerateTitle: "重新生成当前对话的标题",
     newWorktreeThreadIn: "新 worktree 对话({{project}})",
     stopRun: "停止当前运行",
+    compactContext: "压缩当前对话的上下文",
     addProject: "添加项目…",
     theme: {
       system: "外观:跟随系统",
@@ -222,6 +223,7 @@ export const zhCN = {
     send: "发送",
     queueSend: "排队发送",
     queueSendTitle: "排队发送(当前这轮结束后自动开始)",
+    queuedCompaction: "压缩上下文",
   },
   approval: {
     title: "需要你确认",
@@ -453,12 +455,14 @@ export const zhCN = {
       agentDisabled:
         '对话用的提供商"{{agent}}" 已在设置里关闭。打开它,或者把这个对话换到别的提供商。',
       attachmentMissing: "附带的图片已经不存在:{{name}}",
+      contextWindowFailed: "提供商不接受上下文大小 {{size}},继续使用它自己的设置:{{detail}}",
       thinkingLevelFailed: '提供商不接受思考强度"{{level}}",继续使用它自己的设置:{{detail}}',
     },
     session: {
       resumed: "已恢复此前的提供商会话。",
       fresh: "已开启新的提供商会话,它不记得此前的对话。",
       handoff: "已开启新的提供商会话,并把此前的对话作为上下文交给它。",
+      compacted: "已用压缩后的摘要和之后的对话开启新的提供商会话。",
       handoffDelta: "已接回此前的提供商会话,并把它错过的回合作为上下文交给它。",
     },
     project: {
@@ -494,6 +498,10 @@ export const zhCN = {
       "实时:边生成边显示。按段落:只在一段、一个列表项或一个代码块写完时才显示,画面更稳、传输更少;停顿超过一会儿会把已有的全部显示出来。",
     streamingRealtime: "实时",
     streamingParagraph: "按段落",
+    autoCompact: "自动压缩上下文",
+    autoCompactHint:
+      "上下文用量达到这个比例时,对不会自己压缩的提供商自动压缩一次(当前回合结束后进行):先让它写一份摘要,再用摘要开新会话。Claude Code、Codex、pi 会自己压缩,不受影响。",
+    percent: "{{value}}%",
   },
   worktrees: {
     projects: "按项目的设置",
@@ -570,6 +578,41 @@ export const zhCN = {
       max: "最高",
       default: "默认",
     },
+  },
+  compaction: {
+    running: "正在压缩上下文…",
+    done: "上下文已压缩",
+    failed: "压缩上下文失败",
+    auto: "自动",
+    newSession: "已开启新会话",
+    summary: "保留下来的摘要",
+  },
+  context: {
+    label: "上下文",
+    unknown: "提供商还没有报告上下文用量",
+    usedOnly: "已用 {{used}} tokens(不知道上下文窗口多大)",
+    usage: "已用 {{used}} / {{size}} tokens({{percent}}%)",
+    left: "剩 {{percent}}%",
+    estimated: "估算值:提供商没有报告用量,按对话文字估的,实际会更多。",
+    cost: "本会话费用 {{cost}}",
+    autoNative: "快满时提供商会自己压缩。",
+    autoFallback: "用量达到 {{percent}}% 时会自动压缩。",
+    autoFallbackUnknown: "用量达到设定的比例时会自动压缩。",
+    autoOff: "自动压缩已关闭(设置 → 对话)。",
+    lastCompaction: "上次压缩:{{time}}",
+    instructions: "保留说明",
+    instructionsPlaceholder: "保留说明(可选),例如:保留改过的文件列表",
+    compact: "压缩上下文",
+    compactHint: "让提供商把此前的对话压缩成摘要。",
+    fallbackHint: "这个提供商不能自己压缩:会让它写一份摘要,再用摘要开新会话。",
+    compactQueue: "当前回合结束后进行。",
+    compactPending: "已经在压缩或排队中。",
+    compactNothing: "还没有可以压缩的对话。",
+  },
+  contextWindow: {
+    pick: "上下文大小",
+    default: "默认",
+    defaultDetail: "提供商自己的默认大小",
   },
   modelInfo: {
     contextOptions: "上下文可选 {{value}}",

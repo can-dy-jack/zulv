@@ -140,9 +140,24 @@ export const ResponseStreaming = Schema.Literals(["realtime", "paragraph"]);
 export type ResponseStreaming = typeof ResponseStreaming.Type;
 export const DEFAULT_RESPONSE_STREAMING: ResponseStreaming = "realtime"; // realtime ｜ paragraph
 
+/**
+ * 上下文用量达到这个百分比时,对不会自己压缩的 Provider 由 zulv 自动压缩(回合结束后立刻进行);0 = 关闭。
+ * 会自己压缩的 Provider(Claude Code、Codex、pi)不受影响。
+ */
+export const AutoCompactPercent = Schema.Number.pipe(
+  Schema.check(
+    Schema.isInt(),
+    Schema.makeFilter((n: number) => n === 0 || (n >= 50 && n <= 95), {
+      expected: "0, or an integer between 50 and 95",
+    }),
+  ),
+);
+export const DEFAULT_AUTO_COMPACT_PERCENT = 85;
+
 export const ServerSettings = Schema.Struct({
   autoSettleDays: AutoSettleDays,
   responseStreaming: ResponseStreaming,
+  autoCompactPercent: AutoCompactPercent,
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -320,6 +335,7 @@ export const ClientFrame = Schema.Union([
     params: Schema.Struct({
       autoSettleDays: Schema.optionalKey(AutoSettleDays),
       responseStreaming: Schema.optionalKey(ResponseStreaming),
+      autoCompactPercent: Schema.optionalKey(AutoCompactPercent),
     }),
   }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */

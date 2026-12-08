@@ -8,7 +8,12 @@ import { fileURLToPath } from "node:url";
 import { createBus } from "../src/bus.ts";
 import type { AgentRegistry } from "../src/agents.ts";
 import type { Core } from "../src/core.ts";
-import { getAgentModelState, imageInputOf, pickerModels } from "../src/agentModels.ts";
+import {
+  contextWindowOf,
+  getAgentModelState,
+  imageInputOf,
+  pickerModels,
+} from "../src/agentModels.ts";
 import { openDatabase, type Db } from "../src/db.ts";
 import { loadProjection } from "../src/projection.ts";
 import { addProject } from "../src/projects.ts";
@@ -102,6 +107,8 @@ export const singleAgent =
       list: () => ({ agents: [info()], defaultAgentId: id }),
       modelState: (agentId) => getAgentModelState(db, agentId),
       imageInput: (agentId, modelId) => imageInputOf(getAgentModelState(db, agentId), modelId),
+      contextWindow: (agentId, modelId) =>
+        contextWindowOf(getAgentModelState(db, agentId), modelId),
       refreshModelCatalog: async () => false,
       refresh: async () => ({ info: info(), deferred: false }),
       setEnabled: () => {

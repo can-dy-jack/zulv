@@ -100,18 +100,28 @@ describe("sweepAutoSettle", () => {
 describe("server settings", () => {
   it("defaults to 7 days and keeps what was saved", () => {
     const { db } = createCore();
-    expect(getServerSettings(db)).toEqual({ autoSettleDays: 7, responseStreaming: "paragraph" });
+    expect(getServerSettings(db)).toEqual({
+      autoSettleDays: 7,
+      responseStreaming: "realtime",
+      autoCompactPercent: 85,
+    });
     expect(updateServerSettings(db, { autoSettleDays: 30 })).toEqual({
       autoSettleDays: 30,
-      responseStreaming: "paragraph",
+      responseStreaming: "realtime",
+      autoCompactPercent: 85,
     });
     expect(updateServerSettings(db, {})).toEqual({
       autoSettleDays: 30,
-      responseStreaming: "paragraph",
-    });
-    expect(updateServerSettings(db, { responseStreaming: "realtime" })).toEqual({
-      autoSettleDays: 30,
       responseStreaming: "realtime",
+      autoCompactPercent: 85,
+    });
+    expect(updateServerSettings(db, { responseStreaming: "paragraph" })).toEqual({
+      autoSettleDays: 30,
+      responseStreaming: "paragraph",
+      autoCompactPercent: 85,
+    });
+    expect(updateServerSettings(db, { autoCompactPercent: 0 })).toMatchObject({
+      autoCompactPercent: 0,
     });
   });
 });

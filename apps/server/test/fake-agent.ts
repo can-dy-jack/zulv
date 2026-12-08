@@ -25,6 +25,11 @@ import { createInterface } from "node:readline";
 //   要用户同意打开链接,拒绝则报错;FAKE_AUTH_FAIL 直接报错);FAKE_AUTH_LOGOUT 声明并支持 logout。
 //   --login-terminal 不说 ACP:打印提示,读一行(fail 退出 1),写文件后退出 0,模拟终端登录命令。
 // 接回旧会话(session/load)后,回复前缀变成 "echo[resumed]:"。
+// 上下文:每个会话建好后发 available_commands_update(--compact 时列出 compact,带参数);
+//   --usage 时每次回复后、接回会话后发 usage_update(used 随对话字数涨,size 取上下文大小,默认 200k)。
+//   --compact 时收到 "/compact [说明]":客户端声明了 session.compaction 就发 compaction_update(带摘要),否则说一句
+//   "Compacting completed.";之后 used 降到很小。
+//   收到 zulv 的兜底压缩要求("Context compaction:" 开头)时只回一段摘要,不触发任何场景。
 
 const authFile = process.env.FAKE_AUTH_FILE;
 
@@ -84,12 +89,18 @@ const MODELS = [
 ];
 const effortFlag = process.argv.includes("--effort");
 const contextFlag = process.argv.includes("--context");
+const usageFlag = process.argv.includes("--usage");
+const compactFlag = process.argv.includes("--compact");
+let contextSize = "200k";
+let contextUsed = 0;
+let clientCompaction = false;
+const contextTokens = () => (contextSize === "1m" ? 1_000_000 : 200_000);
 const contextOption = () => ({
   id: "context_size",
   name: "Context Size",
   category: "model_config",
   type: "select",
-  currentValue: "200k",
+  currentValue: contextSize,
   options: [
     { value: "200k", name: "200K" },
     { value: "1m", name: "1M" },
@@ -148,11 +159,59 @@ const message = (sessionId: string, text: string) =>
   update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 const thought = (sessionId: string, text: string) =>
   update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
-const finish = (id: number, stopReason: string) =>
+const finish = (id: number, stopReason: string) => {
+  if (usageFlag) reportUsage(currentSession);
   send({ jsonrpc: "2.0", id, result: { stopReason } });
+};
+let currentSession = "s1";
+const reportUsage = (sessionId: string) =>
+  update(sessionId, {
+    sessionUpdate: "usage_update",
+    used: contextUsed,
+    size: contextTokens(),
+    cost: { amount: contextUsed / 1_000_000, currency: "USD" },
+  });
+const announceCommands = (sessionId: string) =>
+  update(sessionId, {
+    sessionUpdate: "available_commands_update",
+    availableCommands: compactFlag
+      ? [{ name: "compact", description: "Compact", input: { hint: "instructions" } }]
+      : [],
+  });
 
 async function prompt(id: number, sessionId: string, text: string, images = 0) {
   cancelled = false;
+  currentSession = sessionId;
+  contextUsed += 1000 + Math.ceil(text.length / 4);
+  if (compactFlag && /^\/compact(\s|$)/.test(text)) {
+    const instructions = text.slice("/compact".length).trim();
+    const summary = `Fake summary${instructions === "" ? "" : ` (${instructions})`}`;
+    if (clientCompaction) {
+      update(sessionId, {
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "in_progress",
+      });
+      await sleep(5);
+      update(sessionId, {
+        sessionUpdate: "compaction_summary_chunk",
+        compactionId: "c1",
+        content: { type: "text", text: summary },
+      });
+      update(sessionId, {
+        sessionUpdate: "compaction_update",
+        compactionId: "c1",
+        status: "completed",
+      });
+    } else message(sessionId, "Compacting completed.");
+    contextUsed = 500;
+    return finish(id, "end_turn");
+  }
+  if (text.includes("Context compaction:")) {
+    message(sessionId, "## Summary\nThe user asked for things; ");
+    message(sessionId, "they were done.");
+    return finish(id, "end_turn");
+  }
   // 关键字只看用户这次说的话:交接上下文(context handoff)里的旧消息不再触发场景
   const lower = text.slice(text.lastIndexOf("User message:\n") + 1).toLowerCase();
 
@@ -277,6 +336,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line) as RpcMessage;
   if (request.method === "initialize") {
     if (noInit) return;
+    clientCompaction = request.params?.clientCapabilities?.session?.compaction != null;
     send({
       jsonrpc: "2.0",
       id: request.id,
@@ -307,6 +367,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       // 真实 agent 会先把历史当作通知回放;客户端必须忽略它们
       message(String(request.params?.sessionId), "OLD HISTORY ");
       send({ jsonrpc: "2.0", id: request.id, result: null });
+      announceCommands(String(request.params?.sessionId));
+      if (usageFlag) reportUsage(String(request.params?.sessionId));
     }
   } else if (request.method === "authenticate") {
     void authenticate(request.id as number);
@@ -323,12 +385,24 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     cwd = String(request.params?.cwd ?? cwd);
     mcpServers = request.params?.mcpServers ?? [];
     send({ jsonrpc: "2.0", id: request.id, result: { sessionId: "s1", ...modelSetup() } });
+    announceCommands("s1");
   } else if (
     request.method === "session/set_config_option" ||
     request.method === "session/set_model"
   ) {
     const value = String(request.params?.value ?? request.params?.modelId);
-    if (request.params?.configId === "effort") {
+    if (request.params?.configId === "context_size") {
+      if (value !== "200k" && value !== "1m")
+        send({
+          jsonrpc: "2.0",
+          id: request.id,
+          error: { code: -32602, message: `unknown context size ${value}` },
+        });
+      else {
+        contextSize = value;
+        send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
+      }
+    } else if (request.params?.configId === "effort") {
       if (!(EFFORTS[model] ?? []).includes(value))
         send({
           jsonrpc: "2.0",

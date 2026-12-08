@@ -163,6 +163,8 @@ describe("MCP endpoint: protocol and access", () => {
       "set_thread_agent",
       "set_thread_model",
       "set_thread_thinking_level",
+      "set_thread_context_window",
+      "compact_thread",
       "send_message",
     ]);
     expect(await names(sessionToken(["read"]))).toEqual([

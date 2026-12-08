@@ -1,0 +1,151 @@
+.trigger {
+  padding: 0 6px;
+}
+
+.ring {
+  display: block;
+}
+
+.track,
+.progress {
+  fill: none;
+  stroke-width: 2;
+}
+
+.track {
+  stroke: var(--border-strong);
+}
+
+.track[data-unknown] {
+  stroke-dasharray: 2 2.7;
+}
+
+.progress {
+  stroke: var(--text-2);
+  stroke-linecap: round;
+  transition: stroke-dasharray var(--duration-base) var(--ease);
+}
+
+.progress[data-level="warn"],
+.fill[data-level="warn"],
+.left[data-level="warn"],
+.percent[data-level="warn"] {
+  stroke: var(--warning);
+  color: var(--warning);
+}
+
+.progress[data-level="danger"],
+.fill[data-level="danger"],
+.left[data-level="danger"],
+.percent[data-level="danger"] {
+  stroke: var(--danger);
+  color: var(--danger);
+}
+
+.left {
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 380px) {
+  .left {
+    display: none;
+  }
+}
+
+.popover {
+  width: 300px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-size-sm);
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.title {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.percent {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.bar {
+  height: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+  overflow: hidden;
+}
+
+.fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-2);
+  transition: width var(--duration-base) var(--ease);
+}
+
+.fill[data-level="warn"] {
+  background: var(--warning);
+}
+
+.fill[data-level="danger"] {
+  background: var(--danger);
+}
+
+.line {
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.compact {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.instructions {
+  width: 100%;
+  min-height: 44px;
+  max-height: 120px;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  resize: vertical;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.instructions:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}

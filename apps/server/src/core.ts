@@ -8,7 +8,7 @@ import { startAgentHealth, type AgentHealthOptions } from "./agentHealth.ts";
 import { startAutoSettle } from "./autoSettle.ts";
 import { createBus } from "./bus.ts";
 import { createCheckpointService } from "./checkpoint.ts";
-import { getResponseStreaming } from "./settings.ts";
+import { getAutoCompactPercent, getResponseStreaming } from "./settings.ts";
 import { openDatabase, type Db } from "./db.ts";
 import { createExecutors, createFailureHandler, type CheckpointService } from "./executors.ts";
 import { pruneEvents } from "./eventLog.ts";
@@ -81,6 +81,8 @@ export function startCore(options: CoreOptions) {
     sink,
     attachments,
     streaming: () => getResponseStreaming(db),
+    autoCompactPercent: () => getAutoCompactPercent(db),
+    contextWindowOf: (agentId, modelId) => agents.contextWindow(agentId, modelId),
     ...(options.flushMs === undefined ? {} : { flushMs: options.flushMs }),
   });
   const checkpoints = createCheckpointService({

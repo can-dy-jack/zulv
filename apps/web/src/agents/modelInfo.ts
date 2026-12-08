@@ -14,6 +14,15 @@ export const selectableContextWindows = (model: AgentModel | undefined): number[
   return sizes.length >= 2 ? [...sizes] : [];
 };
 
+/** 这条线程选的上下文大小在当前模型里还能选就留着,否则当作没选(和思考强度同一规则)。 */
+export function effectiveContextWindow(
+  model: AgentModel | undefined,
+  size: number | null,
+): number | null {
+  if (size === null) return null;
+  return selectableContextWindows(model).includes(size) ? size : null;
+}
+
 /** 标签上的上下文大小:可选时写范围(`200K–1M`),否则是那一个数;不知道是 null。 */
 export function contextSizeLabel(model: AgentModel | undefined): string | null {
   const sizes = selectableContextWindows(model);

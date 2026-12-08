@@ -45,11 +45,44 @@ export type AdapterEvent =
       }>;
     }
   | {
+      /**
+       * 上下文用量(ACP 的 `usage_update`、pi 的 `get_session_stats`)。不属于某个回合:
+       * 接回会话之后、回合之间也可能来。
+       */
+      readonly type: "context.updated";
+      readonly used: number;
+      readonly size: number | null;
+      readonly cost?: { readonly amount: number; readonly currency: string };
+    }
+  | {
+      /** 一次上下文压缩的进展;同一个 `nativeKey` 是同一次压缩。`summary` 给了就是完整的最新摘要。 */
+      readonly type: "compaction.updated";
+      readonly runId: string;
+      readonly nativeKey: string;
+      readonly status: "running" | "completed" | "failed" | "cancelled";
+      /** agent 自己按阈值/溢出压缩的是 auto;响应 `compact()` 的是 manual。 */
+      readonly trigger: "manual" | "auto";
+      readonly summary?: string;
+      readonly tokensBefore?: number;
+      readonly tokensAfter?: number;
+      readonly error?: string;
+    }
+  | {
       readonly type: "turn.terminal";
       readonly runId: string;
       readonly status: "completed" | "interrupted" | "failed";
       readonly error: string | null;
     };
+
+/** 会话的压缩能力。 */
+export interface CompactionSupport {
+  /** agent 自己能压缩(`compact()` 可用);否则由上层兜底。 */
+  readonly native: boolean;
+  /** 原生压缩时能带保留说明。 */
+  readonly instructions: boolean;
+  /** 快满时 agent 会自己压缩。 */
+  readonly automatic: boolean;
+}
 
 export interface ProviderSession {
   /** 发出去就返回,不等回合结束;回合的结束走 onEvent 的 turn.terminal。 */
@@ -72,6 +105,17 @@ export interface ProviderSession {
    * 强度不在当前模型的可选列表里也不报错(保持原样)。调用方保证此时没有回合在跑。
    */
   setThinkingLevel(level: string): Promise<void>;
+  /** 把会话换到另一档上下文大小(tokens);当前模型没有这一档、或 agent 不能选就什么都不做。调用方保证此时没有回合在跑。 */
+  setContextWindow(tokens: number): Promise<void>;
+  /** 会话眼下的压缩能力(ACP 会在 agent 公布命令之后变化)。 */
+  compaction(): CompactionSupport;
+  /**
+   * 让 agent 自己压缩上下文(只有 `compaction().native` 时可用)。和 `startTurn` 一样发出去就返回,
+   * 以 `turn.terminal` 结束;期间的进展走 `compaction.updated`。
+   */
+  compact?(input: { runId: string; instructions?: string }): void;
+  /** 新开的会话:等 agent 把能力(命令列表)说完,最多等 `ms` 毫秒。 */
+  whenReady?(ms: number): Promise<void>;
   /** 会话眼下的模型和思考强度(含当前模型可选的强度列表);不知道就是 null。服务端据此记住"这个模型有哪几档强度"。 */
   modelState(): SessionModelState;
   /** provider 自己的会话 id;存下来,服务端重启后用它接回原来的对话。 */
@@ -163,6 +207,8 @@ export interface OpenSessionInput {
   readonly model?: string;
   /** 要用的思考强度;当前模型不支持就忽略(不报错)。 */
   readonly thinkingLevel?: string;
+  /** 要用的上下文大小(tokens);当前模型不能选就忽略(不报错)。 */
+  readonly contextWindow?: number;
   /**
    * 要接给 agent 的 MCP 服务。是个函数:每次调用都会签发新的令牌,所以适配器只在
    * agent 声明支持、确实要传的时候才调用它,不白白签发用不上的凭据。

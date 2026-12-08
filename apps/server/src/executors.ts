@@ -1,4 +1,5 @@
 import {
+  isCompactRun,
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
   type DomainEvent,
@@ -14,7 +15,12 @@ import { nowIso } from "./db.ts";
 import { ref } from "./messages.ts";
 import type { OutboxRow } from "./outbox.ts";
 import type { Ingestor } from "./provider/ingestor.ts";
-import { renderHandoff, withHandoff } from "./provider/handoff.ts";
+import {
+  compactPrompt,
+  latestCompactionIndex,
+  renderHandoff,
+  withHandoff,
+} from "./provider/handoff.ts";
 import { AgentDisabledError, AgentMissingError, type Sessions } from "./provider/sessions.ts";
 import {
   getRun,
@@ -58,6 +64,16 @@ export interface ExecutorDeps {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
+/** 新开的 ACP 会话等 agent 公布命令(判断能不能原生压缩)最多等多久。 */
+const COMMANDS_WAIT_MS = 2000;
+
+const formatTokens = (value: number): string =>
+  value >= 1_000_000
+    ? `${Math.round(value / 100_000) / 10}M`
+    : value >= 1000
+      ? `${Math.round(value / 1000)}K`
+      : String(value);
+
 /** 序号大于 `afterRunOrdinal` 的 run 的条目(0 = 全部)。 */
 function missedItems(db: Db, threadId: string, afterRunOrdinal: number) {
   const items = listThreadItems(db, threadId);
@@ -90,6 +106,7 @@ export function createExecutors({
       if (run === null || run.status !== "starting") return;
       const thread = getThread(db, run.threadId);
       const userItem = getTurnItem(db, run.userItemId);
+      const compacting = isCompactRun(run);
       if (thread === null || userItem === null) {
         ingestor.finishRun(run.threadId, runId, "failed", ref("run.threadMissing"));
         return;
@@ -141,15 +158,30 @@ export function createExecutors({
         }
       }
       // 思考强度同理;agent 不接受只提示,回合照常(用它自己的设置)
-      let levelNotice: MessageRef | null = null;
+      const settingNotices: MessageRef[] = [];
       if (thread.thinkingLevel !== undefined) {
         try {
           await ensured.session.setThinkingLevel(thread.thinkingLevel);
         } catch (error) {
-          levelNotice = ref("run.thinkingLevelFailed", {
-            level: thread.thinkingLevel,
-            detail: message(error),
-          });
+          settingNotices.push(
+            ref("run.thinkingLevelFailed", {
+              level: thread.thinkingLevel,
+              detail: message(error),
+            }),
+          );
+        }
+      }
+      // 上下文大小同理
+      if (thread.contextWindow !== undefined) {
+        try {
+          await ensured.session.setContextWindow(thread.contextWindow);
+        } catch (error) {
+          settingNotices.push(
+            ref("run.contextWindowFailed", {
+              size: formatTokens(thread.contextWindow),
+              detail: message(error),
+            }),
+          );
         }
       }
       // 记住这个模型有哪几档强度(下次不用开会话也能选)
@@ -173,7 +205,17 @@ export function createExecutors({
         console.warn("baseline checkpoint failed", error);
       }
 
-      ingestor.beginRun(thread.id, runId);
+      // 压缩要知道 agent 能不能自己压:新开的 ACP 会话等它把命令列表报上来
+      if (compacting && ensured.created) await ensured.session.whenReady?.(COMMANDS_WAIT_MS);
+      const support = ensured.session.compaction();
+      // 会话接不回(agent 不记得此前的对话)时原生压缩没有意义:走兜底,把交接和总结要求一起发
+      const fresh = ensured.created && !ensured.resumed && run.ordinal > 1;
+      const nativeCompact =
+        compacting && support.native && !fresh && ensured.session.compact !== undefined;
+      ingestor.beginRun(thread.id, runId, {
+        agentId: ensured.agentId,
+        support: compacting ? { ...support, native: nativeCompact } : support,
+      });
       // worktree 的创建后脚本失败:提示一下,但 run 照常(worktree 已建好,重发也不会重跑脚本)
       if (ready.setupFailed !== undefined)
         ingestor.notice(
@@ -181,7 +223,7 @@ export function createExecutors({
           runId,
           ref("worktree.setupFailed", { detail: ready.setupFailed }),
         );
-      if (levelNotice !== null) ingestor.notice(thread.id, runId, levelNotice);
+      for (const notice of settingNotices) ingestor.notice(thread.id, runId, notice);
       const started = sink.writeIfRunActive(thread.id, runId, (current) =>
         current.status !== "starting"
           ? null
@@ -250,7 +292,9 @@ export function createExecutors({
                 : "session.handoffDelta"
               : handoff === null
                 ? "session.fresh"
-                : "session.handoff",
+                : latestCompactionIndex(handoffItems ?? [], runId) >= 0
+                  ? "session.compacted"
+                  : "session.handoff",
           ),
         );
       const images: { mimeType: string; data: string }[] = handoff === null ? [] : historyImages;
@@ -268,11 +312,20 @@ export function createExecutors({
         images.push({ mimeType: attachment.mimeType, data: stored.bytes.toString("base64") });
       }
       try {
-        ensured.session.startTurn({
-          runId,
-          text: handoff === null ? userItem.text : withHandoff(handoff, userItem.text),
-          ...(images.length === 0 ? {} : { images }),
-        });
+        if (nativeCompact) {
+          const instructions = run.compactInstructions;
+          ensured.session.compact!({
+            runId,
+            ...(instructions === undefined ? {} : { instructions }),
+          });
+        } else {
+          const text = compacting ? compactPrompt(run.compactInstructions) : userItem.text;
+          ensured.session.startTurn({
+            runId,
+            text: handoff === null ? text : withHandoff(handoff, text),
+            ...(images.length === 0 ? {} : { images }),
+          });
+        }
         markSessionSynced(db, thread.id, ensured.agentId, run.ordinal);
       } catch (error) {
         ingestor.finishRun(thread.id, runId, "failed", message(error));
@@ -333,6 +386,11 @@ export function createExecutors({
       await deleteThreadCheckpointRefs(project.rootPath, threadId);
       if (worktree !== undefined && discardWorktree)
         await removeWorktree(project.rootPath, threadId, worktree, worktreeRoot);
+    },
+
+    // 兜底压缩之后丢掉旧会话:下一回合开新会话,摘要随交接带过去
+    "provider-session.reset": async ({ agentId }: { agentId: string }, row) => {
+      await sessions.reset(row.thread_id, agentId);
     },
 
     "checkpoint.capture": async ({ runId }: { runId: string }) => {

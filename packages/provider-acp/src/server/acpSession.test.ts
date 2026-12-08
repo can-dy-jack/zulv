@@ -1,0 +1,168 @@
+import { PassThrough } from "node:stream";
+import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
+import { describe, expect, it } from "vite-plus/test";
+import { createAcpAdapter } from "./acpAdapter.ts";
+
+type Message = { id?: number; method?: string; params?: any; result?: any };
+
+/** 内存里的脚本化 ACP agent:`on` 按方法名回应请求(返回 undefined 就不回),`notify` 发 session/update。 */
+function scriptedAgent(
+  on: (message: Message, agent: { notify: (update: unknown) => void }) => unknown,
+) {
+  const toAgent = new PassThrough();
+  const fromAgent = new PassThrough();
+  const sent: Message[] = [];
+  const agent = {
+    notify: (update: unknown) =>
+      fromAgent.write(
+        `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update } })}\n`,
+      ),
+  };
+  let buffer = "";
+  toAgent.on("data", (chunk: Buffer) => {
+    buffer += chunk.toString();
+    let newline;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const message = JSON.parse(buffer.slice(0, newline)) as Message;
+      buffer = buffer.slice(newline + 1);
+      sent.push(message);
+      if (message.method === undefined || message.id === undefined) continue;
+      const result = on(message, agent);
+      // undefined = 先不回(例如 prompt 一直在跑)
+      if (result !== undefined)
+        fromAgent.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}\n`);
+    }
+  });
+  const adapter = createAcpAdapter({
+    connect: () => ({ input: fromAgent, output: toAgent, close: () => fromAgent.end() }),
+  });
+  return { adapter, sent, agent };
+}
+
+const contextOption = (current: string) => ({
+  id: "context_size",
+  name: "Context",
+  category: "model_config",
+  type: "select",
+  currentValue: current,
+  options: [
+    { value: "200k", name: "200K" },
+    { value: "1m", name: "1M" },
+  ],
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+describe("AcpSession context management", () => {
+  it("reports usage, learns /compact from the command list and compacts with it", async () => {
+    const { adapter, sent, agent } = scriptedAgent((message, a) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          // 会话建好之前就公布命令和用量
+          a.notify({
+            sessionUpdate: "available_commands_update",
+            availableCommands: [{ name: "compact", input: { hint: "instructions" } }],
+          });
+          a.notify({ sessionUpdate: "usage_update", used: 1200, size: 200_000 });
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    await session.whenReady?.(500);
+    expect(events).toContainEqual({ type: "context.updated", used: 1200, size: 200_000 });
+    expect(session.compaction()).toEqual({ native: true, instructions: true, automatic: true });
+    const init = sent.find((m) => m.method === "initialize");
+    expect(init?.params.clientCapabilities.session).toEqual({ compaction: {} });
+
+    session.compact?.({ runId: "r1", instructions: "keep the file list" });
+    await flush();
+    const prompt = sent.find((m) => m.method === "session/prompt");
+    expect(prompt?.params.prompt[0].text).toBe("/compact keep the file list");
+
+    agent.notify({ sessionUpdate: "compaction_update", compactionId: "c1", status: "in_progress" });
+    agent.notify({
+      sessionUpdate: "compaction_summary_chunk",
+      compactionId: "c1",
+      content: { type: "text", text: "## Kept" },
+    });
+    agent.notify({
+      sessionUpdate: "compaction_update",
+      compactionId: "c1",
+      status: "completed",
+    });
+    agent.notify({
+      sessionUpdate: "usage_update",
+      used: 300,
+      size: 200_000,
+      cost: { amount: 0.5, currency: "USD" },
+    });
+    await flush();
+    const compactions = events.filter((event) => event.type === "compaction.updated");
+    expect(compactions.map((event) => [event.status, event.summary, event.trigger])).toEqual([
+      ["running", undefined, "manual"],
+      ["running", "## Kept", "manual"],
+      ["completed", "## Kept", "manual"],
+    ]);
+    expect(events.at(-1)).toEqual({
+      type: "context.updated",
+      used: 300,
+      size: 200_000,
+      cost: { amount: 0.5, currency: "USD" },
+    });
+    await session.close();
+  });
+
+  it("is not native when the agent publishes no /compact", async () => {
+    const { adapter } = scriptedAgent((message, a) => {
+      if (message.method === "session/new") {
+        a.notify({
+          sessionUpdate: "available_commands_update",
+          availableCommands: [{ name: "x" }],
+        });
+        return { sessionId: "s1" };
+      }
+      return message.method === "initialize" ? { protocolVersion: 1 } : null;
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    await session.whenReady?.(500);
+    expect(session.compaction().native).toBe(false);
+    await session.close();
+  });
+
+  it("switches the context size through its config option", async () => {
+    const { adapter, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1", configOptions: [contextOption("200k")] };
+        case "session/set_config_option":
+          return { configOptions: [contextOption(message.params.value)] };
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({
+      threadId: "t",
+      cwd: "/tmp",
+      contextWindow: 1_000_000,
+    });
+    expect(
+      sent.filter((m) => m.method === "session/set_config_option").map((m) => m.params),
+    ).toEqual([{ sessionId: "s1", configId: "context_size", value: "1m" }]);
+    expect(session.modelState().context?.current).toBe(1_000_000);
+    // 已经是它、或没有这一档:什么都不做
+    await session.setContextWindow(1_000_000);
+    await session.setContextWindow(64_000);
+    expect(sent.filter((m) => m.method === "session/set_config_option")).toHaveLength(1);
+    await session.close();
+  });
+});

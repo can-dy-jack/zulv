@@ -1,6 +1,7 @@
 import type { Db } from "../db.ts";
 import { getThread } from "../projection.ts";
 import {
+  deleteProviderSession,
   getProviderSession,
   getSyncedRunOrdinal,
   markSessionSynced,
@@ -88,6 +89,7 @@ export function createSessions({
         cwd,
         ...(thread?.modelId === undefined ? {} : { model: thread.modelId }),
         ...(thread?.thinkingLevel === undefined ? {} : { thinkingLevel: thread.thinkingLevel }),
+        ...(thread?.contextWindow === undefined ? {} : { contextWindow: thread.contextWindow }),
         ...(stored === null ? {} : { resume: stored }),
         ...(projectId === undefined || mcp === undefined
           ? {}
@@ -102,6 +104,8 @@ export function createSessions({
     if (legacy && stored !== null && session.nativeSessionId === stored)
       markSessionSynced(db, threadId, agentId, getSyncedRunOrdinal(db, threadId, adapter.id));
     session.onEvent((event) => {
+      if (event.type === "context.updated")
+        return ingestor.context(threadId, agentId, event, session.compaction());
       if (event.type === "turn.terminal") clearWatchdog(threadId);
       ingestor.handle(threadId, event);
     });
@@ -171,6 +175,18 @@ export function createSessions({
     },
 
     closeThread,
+
+    /**
+     * 兜底压缩之后:关掉会话、丢掉会话记录(含旧命名空间下的),下一回合开新会话,摘要随交接带过去。
+     * 幂等:重放时再删一次也一样。
+     */
+    async reset(threadId: string, agentId: string): Promise<void> {
+      await closeThread(threadId);
+      deleteProviderSession(db, threadId, agentId);
+      const adapterId = agents.get(agentId)?.adapter.id;
+      if (adapterId !== undefined) deleteProviderSession(db, threadId, adapterId);
+      ingestor.forgetContext(threadId);
+    },
 
     async closeAll(): Promise<void> {
       for (const threadId of [...watchdogs.keys()]) clearWatchdog(threadId);

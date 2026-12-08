@@ -666,18 +666,26 @@ describe("ws rpc", () => {
     const client = await connect();
     expect(await client.request("getServerSettings")).toEqual({
       autoSettleDays: 7,
-      responseStreaming: "paragraph",
+      responseStreaming: "realtime",
+      autoCompactPercent: 85,
     });
     expect(await client.request("updateServerSettings", { autoSettleDays: 14 })).toEqual({
       autoSettleDays: 14,
-      responseStreaming: "paragraph",
+      responseStreaming: "realtime",
+      autoCompactPercent: 85,
     });
-    expect(await client.request("updateServerSettings", { responseStreaming: "realtime" })).toEqual(
-      { autoSettleDays: 14, responseStreaming: "realtime" },
-    );
+    expect(
+      await client.request("updateServerSettings", { responseStreaming: "paragraph" }),
+    ).toEqual({ autoSettleDays: 14, responseStreaming: "paragraph", autoCompactPercent: 85 });
+    expect(await client.request("updateServerSettings", { autoCompactPercent: 90 })).toEqual({
+      autoSettleDays: 14,
+      responseStreaming: "paragraph",
+      autoCompactPercent: 90,
+    });
     expect(await client.request("getServerSettings")).toEqual({
       autoSettleDays: 14,
-      responseStreaming: "realtime",
+      responseStreaming: "paragraph",
+      autoCompactPercent: 90,
     });
   });
 

@@ -47,3 +47,11 @@ export function markSessionSynced(
      WHERE thread_id = ? AND provider = ?`,
   ).run(runOrdinal, threadId, provider);
 }
+
+/** 丢掉线程在某个命名空间下的会话记录(下次开新会话,不再接回)。 */
+export function deleteProviderSession(db: Db, threadId: string, provider: string): void {
+  db.prepare("DELETE FROM provider_sessions WHERE thread_id = ? AND provider = ?").run(
+    threadId,
+    provider,
+  );
+}

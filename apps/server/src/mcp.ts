@@ -93,6 +93,15 @@ export function createMcp(deps: McpDeps) {
     agentId: Schema.optionalKey(Schema.String),
     modelId: Schema.optionalKey(Schema.String),
     thinkingLevel: Schema.optionalKey(Schema.String),
+    contextWindow: Schema.optionalKey(Schema.Number),
+  });
+  const SetContextWindowArgs = Schema.Struct({
+    threadId: Schema.String,
+    contextWindow: Schema.NullOr(Schema.Number),
+  });
+  const CompactArgs = Schema.Struct({
+    threadId: Schema.String,
+    instructions: Schema.optionalKey(Schema.String),
   });
   const SetAgentArgs = Schema.Struct({
     threadId: Schema.String,
@@ -180,12 +189,24 @@ export function createMcp(deps: McpDeps) {
             title: projection.thread.title,
             cwd: projection.thread.cwd,
             branch: projection.thread.worktree?.branch ?? null,
+            contextWindow: projection.thread.contextWindow ?? null,
+            // 当前会话的上下文用量(agent 上报,或 estimated 为 true 时是估算);不知道是 null
+            context:
+              projection.thread.context === undefined
+                ? null
+                : {
+                    used: projection.thread.context.used,
+                    size: projection.thread.context.size,
+                    estimated: projection.thread.context.estimated === true,
+                    cost: projection.thread.context.cost ?? null,
+                  },
           },
           runs: projection.runs.map((r) => ({
             id: r.id,
             ordinal: r.ordinal,
             status: r.status,
             error: r.error,
+            ...(r.kind === undefined ? {} : { kind: r.kind }),
             ...(r.queuedText === undefined ? {} : { queuedText: clip(r.queuedText, 500) }),
           })),
           pendingRequests: projection.runtimeRequests
@@ -250,6 +271,11 @@ export function createMcp(deps: McpDeps) {
             description:
               "Thinking level id from the model's thinkingLevels in list_agents. Omit to use the agent's own default; switch later with set_thread_thinking_level.",
           },
+          contextWindow: {
+            type: "number",
+            description:
+              "Context size in tokens, one of the model's contextWindows in list_agents. Omit to use the agent's own default; switch later with set_thread_context_window.",
+          },
         },
         required: ["projectId"],
         additionalProperties: false,
@@ -270,6 +296,7 @@ export function createMcp(deps: McpDeps) {
             ...(input.agentId === undefined ? {} : { agentId: input.agentId }),
             ...(input.modelId === undefined ? {} : { modelId: input.modelId }),
             ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
+            ...(input.contextWindow === undefined ? {} : { contextWindow: input.contextWindow }),
           }),
         );
         return { threadId };
@@ -348,6 +375,66 @@ export function createMcp(deps: McpDeps) {
           }),
         );
         return { threadId, thinkingLevel: thinkingLevel?.trim() ?? null };
+      },
+    },
+    {
+      name: "set_thread_context_window",
+      description:
+        "Switch the context size (in tokens) a thread uses, or pass null to go back to the agent's default. Takes effect from the thread's next run. Use one of the model's contextWindows in list_agents; if the model does not offer it the run continues with the agent's own setting.",
+      scope: "write",
+      inputSchema: {
+        type: "object",
+        properties: { threadId: { type: "string" }, contextWindow: { type: ["number", "null"] } },
+        required: ["threadId", "contextWindow"],
+        additionalProperties: false,
+      },
+      run: (args, principal) => {
+        const { threadId, contextWindow } = decode(SetContextWindowArgs, args);
+        requireThread(principal, threadId);
+        dispatchOrThrow(() =>
+          sink.dispatch({
+            type: "thread.setContextWindow",
+            commandId: randomUUID(),
+            threadId,
+            contextWindow,
+          }),
+        );
+        return { threadId, contextWindow };
+      },
+    },
+    {
+      name: "compact_thread",
+      description:
+        "Compact a thread's context: the agent summarizes the conversation so far (with its own compaction when it has one; otherwise zulv asks it for a summary and continues in a fresh session from that summary). Queued like a message when the thread is busy. get_thread shows the current context usage.",
+      scope: "write",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string" },
+          instructions: {
+            type: "string",
+            description: "What the summary must keep (optional).",
+          },
+        },
+        required: ["threadId"],
+        additionalProperties: false,
+      },
+      run: (args, principal) => {
+        const { threadId, instructions } = decode(CompactArgs, args);
+        requireThread(principal, threadId);
+        const runId = randomUUID();
+        dispatchOrThrow(() =>
+          sink.dispatch({
+            type: "thread.compact",
+            commandId: randomUUID(),
+            threadId,
+            runId,
+            itemId: randomUUID(),
+            ...(instructions === undefined ? {} : { instructions }),
+          }),
+        );
+        const status = loadProjection(db, threadId)?.runs.find((r) => r.id === runId)?.status;
+        return { runId, queued: status === "queued" };
       },
     },
     {

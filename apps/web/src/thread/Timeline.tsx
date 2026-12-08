@@ -33,6 +33,7 @@ import { useTranslation } from "../i18n/index.ts";
 import { itemText } from "../i18n/messages.ts";
 import { RichText } from "../markdown/RichText.tsx";
 import styles from "./Timeline.module.css";
+import { CompactionRow } from "./CompactionRow.tsx";
 import { Button } from "../ui/Button.tsx";
 import { CopyIcon } from "../ui/CopyIcon.tsx";
 import { FadeIn } from "../ui/Motion.tsx";
@@ -218,6 +219,8 @@ const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
       );
     case "notice":
       return <Notice text={itemText(item)} />;
+    case "compaction":
+      return <CompactionRow item={item} />;
   }
 });
 

@@ -170,6 +170,16 @@ export function imageInputOf(
   return model?.estimatedFields?.includes("input") === true ? "unknown" : "no";
 }
 
+/** 某个模型的上下文窗口(选"默认模型"时用 agent 上次报告的当前模型);不知道是 null。 */
+export function contextWindowOf(state: AgentModelState, modelId: string | null): number | null {
+  const id = modelId ?? state.fetched?.currentId ?? null;
+  if (id === null) return null;
+  const model = [...(state.fetched?.models ?? []), ...state.custom].find(
+    (entry) => entry.id === id,
+  );
+  return model?.capabilities?.contextWindow ?? null;
+}
+
 /** 补全能力用的外部信息:models.dev 的索引,和预设给的 provider 提示。 */
 export interface ModelEnrichment {
   readonly catalog: CatalogIndex;

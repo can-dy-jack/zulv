@@ -1,4 +1,10 @@
-import { MAX_ATTACHMENTS, type Attachment, type Command, type Run } from "@zulv/contracts";
+import {
+  isCompactRun,
+  MAX_ATTACHMENTS,
+  type Attachment,
+  type Command,
+  type Run,
+} from "@zulv/contracts";
 import {
   ArrowUp,
   CircleAlert,
@@ -44,6 +50,8 @@ interface ComposerProps {
   readonly onRetry: (commandId: string) => void;
   /** 底栏左边的控件(agent 选择 / 标签),排在快捷键提示前面。 */
   readonly leading?: ReactNode;
+  /** 底栏右边、发送提示前面的控件(上下文用量)。 */
+  readonly trailing?: ReactNode;
 }
 
 const MAX_HEIGHT = 220;
@@ -68,6 +76,7 @@ export function Composer({
   onStop,
   onRetry,
   leading,
+  trailing,
   images: imageGate,
 }: ComposerProps) {
   const { t } = useTranslation();
@@ -231,9 +240,20 @@ export function Composer({
                 {run.queuedAttachments !== undefined && run.queuedAttachments.length > 0 && (
                   <AttachmentThumbs attachments={run.queuedAttachments} size="mini" />
                 )}
-                <span className={`${styles.queuedText} selectable`} title={run.queuedText}>
-                  {run.queuedText}
-                </span>
+                {isCompactRun(run) ? (
+                  <span
+                    className={`${styles.queuedText} selectable`}
+                    title={run.compactInstructions}
+                    data-queued-compaction
+                  >
+                    {t("composer.queuedCompaction")}
+                    {run.compactInstructions === undefined ? "" : `: ${run.compactInstructions}`}
+                  </span>
+                ) : (
+                  <span className={`${styles.queuedText} selectable`} title={run.queuedText}>
+                    {run.queuedText}
+                  </span>
+                )}
                 <Button
                   variant="ghost"
                   size="xs"
@@ -335,6 +355,7 @@ export function Composer({
             {leading}
           </span>
           <span className={styles.actions}>
+            {trailing}
             {!disabled && !showStop && (
               <kbd className={styles.sendHint} data-ready={!empty || undefined} aria-hidden>
                 {sendHint}

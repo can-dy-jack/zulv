@@ -24,6 +24,7 @@ import {
   deleteAgentModels,
   getAgentModelState,
   pickerModels,
+  contextWindowOf,
   imageInputOf,
   type ModelEnrichment,
 } from "./agentModels.ts";
@@ -100,6 +101,8 @@ export interface AgentRegistry extends AgentResolver {
   modelState(agentId: string): AgentModelState;
   /** 某个 agent 的某个模型收不收图片(见 `imageInputOf`)。 */
   imageInput(agentId: string, modelId: string | null): "yes" | "no" | "unknown";
+  /** 某个 agent 的某个模型的上下文窗口(见 `contextWindowOf`);不知道是 null。 */
+  contextWindow(agentId: string, modelId: string | null): number | null;
   /** 需要时(缺失或过期)刷新 models.dev 的能力表;没配就什么都不做,失败不抛错。返回是否更新了。 */
   refreshModelCatalog(options?: { readonly force?: boolean }): Promise<boolean>;
   /** 还没装(找不到命令)的返回 null。demo 返回内置 fake agent 的命令。 */
@@ -809,6 +812,12 @@ export function createAgentRegistry({
       return agent === undefined
         ? "unknown"
         : imageInputOf(getAgentModelState(db, agentId, enrichmentOf(agent)), modelId);
+    },
+    contextWindow(agentId, modelId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      return agent === undefined
+        ? null
+        : contextWindowOf(getAgentModelState(db, agentId, enrichmentOf(agent)), modelId);
     },
     refreshModelCatalog: (options) => modelCatalog?.refresh(options) ?? Promise.resolve(false),
     isEnabled,

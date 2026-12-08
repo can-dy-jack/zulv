@@ -8,11 +8,27 @@ const ROLE: Partial<Record<TurnItem["type"], string>> = {
   assistant_message: "Assistant",
 };
 
+/** 最近一次已完成、有摘要的压缩(不算 `runId` 这个回合的);之前的对话由它的摘要代替。 */
+export function latestCompactionIndex(items: ReadonlyArray<TurnItem>, runId?: string): number {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const item = items[index]!;
+    if (
+      item.type === "compaction" &&
+      item.status === "completed" &&
+      item.runId !== runId &&
+      item.text.trim() !== ""
+    )
+      return index;
+  }
+  return -1;
+}
+
 /**
  * 新开的会话不记得此前的对话(换了 Provider,或旧会话接不回来)时,把此前的对话整理成一段上下文
  * (context handoff,和 Dispatch 一样随这个回合的消息一起发)。只带用户和 agent 说的话,
  * 不带工具调用和系统提示;`runId` 是当前回合,它自己的条目不算。没有可交接的就返回 null。
  * `kind`:`full` 是整段重放(会话接不回);`delta` 是接回了原会话,`items` 只含它错过的回合。
+ * 压缩过的对话:最近一次压缩的摘要代替它之前的部分,之后的照常。
  */
 export function renderHandoff(
   items: ReadonlyArray<TurnItem>,
@@ -21,7 +37,9 @@ export function renderHandoff(
   kind: "full" | "delta" = "full",
   imagesAttached = 0,
 ): string | null {
-  const messages = items.flatMap((item) => {
+  const boundary = latestCompactionIndex(items, runId);
+  const summary = boundary < 0 ? null : items[boundary]!.text.trim();
+  const messages = items.slice(boundary + 1).flatMap((item) => {
     const role = ROLE[item.type];
     // 带图片的消息在文字后面注明图片的名字(图片本身随这条消息附上,或这个 agent 收不了)
     const text = [
@@ -32,9 +50,14 @@ export function renderHandoff(
       .join(" ");
     return role === undefined || item.runId === runId || text === "" ? [] : [`${role}: ${text}`];
   });
-  if (messages.length === 0) return null;
+  if (messages.length === 0 && summary === null) return null;
   const kept: string[] = [];
-  let used = 0;
+  // 摘要总是带上(太长就截断),剩下的预算给它之后的对话
+  const head =
+    summary === null
+      ? null
+      : `Summary of the earlier conversation:\n${summary.length > budget / 2 ? `${summary.slice(0, budget / 2)}…` : summary}`;
+  let used = head?.length ?? 0;
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!;
     if (used + message.length > budget && kept.length > 0) break;
@@ -55,7 +78,26 @@ export function renderHandoff(
       : []),
     ...(omitted > 0 ? [`(${omitted} earlier messages omitted.)`] : []),
     "",
-    kept.join("\n\n"),
+    [...(head === null ? [] : [head]), ...kept].join("\n\n"),
+  ].join("\n");
+}
+
+/**
+ * 兜底压缩:让 agent 在自己的会话里写一份接着干活用的摘要。回复整个当作摘要存下,
+ * 之后会话重开,摘要随交接带给新会话。
+ */
+export function compactPrompt(instructions: string | undefined): string {
+  return [
+    "Context compaction: this conversation is getting long and will continue in a fresh session that only sees your summary.",
+    "Write that summary now. Do not call tools and do not continue the task. Include:",
+    "- the user's goal and any requirements or preferences they stated;",
+    "- what has been done so far, and the decisions made (with reasons);",
+    "- files that were read or changed, and anything important about them;",
+    "- open problems, errors, and the next steps.",
+    "Be specific (names, paths, commands) and concise. Reply with the summary only, in Markdown.",
+    ...(instructions?.trim()
+      ? ["", `Also follow these instructions from the user: ${instructions.trim()}`]
+      : []),
   ].join("\n");
 }
 

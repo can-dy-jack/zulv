@@ -40,11 +40,13 @@ export const ServerMessageKey = Schema.Literals([
   "run.agentMissing",
   "run.agentDisabled",
   "run.thinkingLevelFailed",
+  "run.contextWindowFailed",
   "run.attachmentMissing",
   "session.resumed",
   "session.fresh",
   "session.handoff",
   "session.handoffDelta",
+  "session.compacted",
   "project.missing",
   "project.iconInvalid",
   "directory.notFound",
@@ -68,6 +70,28 @@ export type MessageRef = typeof MessageRef.Type;
 export const TitleRegeneration = Schema.Struct({ requestId: Id, startedAt: Iso });
 export type TitleRegeneration = typeof TitleRegeneration.Type;
 
+/**
+ * 线程当前会话的上下文用量(agent 上报的,或服务端估算的)。属于某个 agent 的某个会话:
+ * 换了 agent、兜底压缩重开会话时清掉。
+ */
+export const ContextUsage = Schema.Struct({
+  /** 上下文里现在有多少 token。 */
+  used: Schema.Number,
+  /** 上下文窗口大小;不知道是 null。 */
+  size: Schema.NullOr(Schema.Number),
+  /** 会话累计费用(agent 上报才有)。 */
+  cost: Schema.optionalKey(Schema.Struct({ amount: Schema.Number, currency: Schema.String })),
+  /** 不是 agent 上报的,是服务端按对话文字估的(偏低)。 */
+  estimated: Schema.optionalKey(Schema.Boolean),
+  agentId: Id,
+  /** agent 自己能压缩(pi 的 compact、ACP 的 /compact);否则由 zulv 兜底(先总结再重开会话)。 */
+  nativeCompaction: Schema.Boolean,
+  /** agent 快满时会自己压缩;为 false 时 zulv 按 `autoCompactPercent` 兜底自动压缩。 */
+  autoCompacts: Schema.Boolean,
+  updatedAt: Iso,
+});
+export type ContextUsage = typeof ContextUsage.Type;
+
 export const Thread = Schema.Struct({
   id: Id,
   projectId: Id,
@@ -88,6 +112,10 @@ export const Thread = Schema.Struct({
   modelId: Schema.optionalKey(Id),
   /** 线程用的思考强度;id 来自模型的强度列表,原样交给 agent。没有就是 agent 的默认。可以用 thread.setThinkingLevel 换(下一回合起生效);模型不支持这一档时当作默认。 */
   thinkingLevel: Schema.optionalKey(Id),
+  /** 线程选的上下文大小(tokens,来自模型的 `contextWindows`);没有就是 agent 的默认。可以用 thread.setContextWindow 换(下一回合起生效)。 */
+  contextWindow: Schema.optionalKey(Schema.Number),
+  /** 当前会话的上下文用量;不知道就没有。 */
+  context: Schema.optionalKey(ContextUsage),
   /** 收纳(settled)的时刻;没有就是没收纳。收纳只改侧栏里的位置,新消息会自动取消。 */
   settledAt: Schema.optionalKey(Iso),
   /** 最近一次被取消收纳的时刻:算作一次活动,让线程重新计时,而不是从此免于自动收纳。 */
@@ -145,8 +173,16 @@ export const Run = Schema.Struct({
   queuedText: Schema.optionalKey(Schema.String),
   /** 排队中的消息带的附件;和 `queuedText` 一起在轮到它开始时转成用户消息条目。 */
   queuedAttachments: Schema.optionalKey(Schema.Array(Attachment)),
+  /** 压缩上下文的 run(不是一条消息):`userItemId` 指向它的 compaction 条目。 */
+  kind: Schema.optionalKey(Schema.Literal("compact")),
+  /** 压缩是谁发起的:用户(手动)还是 zulv 按阈值自动发起。 */
+  compactTrigger: Schema.optionalKey(Schema.Literals(["manual", "auto"])),
+  /** 压缩时要保留的内容(用户给的说明)。 */
+  compactInstructions: Schema.optionalKey(Schema.String),
 });
 export type Run = typeof Run.Type;
+
+export const isCompactRun = (run: Pick<Run, "kind">): boolean => run.kind === "compact";
 
 export const TurnItemType = Schema.Literals([
   "user_message",
@@ -156,11 +192,22 @@ export const TurnItemType = Schema.Literals([
   "error",
   /** 系统说明(例如"已恢复此前的 agent 会话"),不是 agent 说的。 */
   "notice",
+  /** 一次上下文压缩;`text` 是摘要(可能为空)。 */
+  "compaction",
 ]);
 export type TurnItemType = typeof TurnItemType.Type;
 
 export const TurnItemStatus = Schema.Literals(["running", "completed", "failed"]);
 export type TurnItemStatus = typeof TurnItemStatus.Type;
+
+/** 压缩条目的细节。`native`:agent 自己压缩;`fallback`:zulv 让 agent 写摘要再重开会话。 */
+export const CompactionInfo = Schema.Struct({
+  trigger: Schema.Literals(["manual", "auto"]),
+  mode: Schema.Literals(["native", "fallback"]),
+  tokensBefore: Schema.optionalKey(Schema.Number),
+  tokensAfter: Schema.optionalKey(Schema.Number),
+});
+export type CompactionInfo = typeof CompactionInfo.Type;
 
 export const TurnItem = Schema.Struct({
   id: Id,
@@ -174,6 +221,8 @@ export const TurnItem = Schema.Struct({
   attachments: Schema.optionalKey(Schema.Array(Attachment)),
   /** 服务端生成的提示(notice / error)的翻译 key;没有就直接显示 `text`。 */
   message: Schema.optionalKey(MessageRef),
+  /** compaction 条目的细节。 */
+  compaction: Schema.optionalKey(CompactionInfo),
   tool: Schema.NullOr(Schema.Struct({ kind: Schema.String, nativeId: Schema.String })),
   updatedAt: Iso,
 });
@@ -228,6 +277,9 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.modelChanged", Thread),
   eventOf("thread.thinkingLevelChanged", Thread),
   eventOf("thread.agentChanged", Thread),
+  eventOf("thread.contextWindowChanged", Thread),
+  /** 上下文用量变了(agent 上报、估算、压缩后清掉)。不推给侧栏。 */
+  eventOf("thread.contextChanged", Thread),
   /** 标题变了:用户改名、自动生成开始/结束/失败。 */
   eventOf("thread.titleChanged", Thread),
   eventOf("run.created", Run),
@@ -306,6 +358,8 @@ export const Command = Schema.Union([
     modelId: Schema.optionalKey(Id),
     /** 用哪档思考强度;不传就用 agent 的默认。 */
     thinkingLevel: Schema.optionalKey(Id),
+    /** 用多大的上下文(tokens);不传就用 agent 的默认。 */
+    contextWindow: Schema.optionalKey(Schema.Number),
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
@@ -367,6 +421,26 @@ export const Command = Schema.Union([
     threadId: Id,
     thinkingLevel: Schema.NullOr(Id),
   }),
+  /** 换线程用的上下文大小:下一个回合开始前才切过去;`null` 回到 agent 的默认。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.setContextWindow"),
+    commandId: Id,
+    threadId: Id,
+    contextWindow: Schema.NullOr(Schema.Number),
+  }),
+  /**
+   * 压缩上下文:和消息一样排队,轮到它时 agent 能自己压缩就让它压(pi 的 compact、ACP 的 /compact),
+   * 否则让 agent 写一份摘要、再重开会话,把摘要和之后的对话交接过去。线程里还没有完成的回合时被拒绝。
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.compact"),
+    commandId: Id,
+    threadId: Id,
+    runId: Id,
+    itemId: Id,
+    /** 压缩时要保留的内容(agent 支持才会交给它)。 */
+    instructions: Schema.optionalKey(Schema.String),
+  }),
   Schema.Struct({
     type: Schema.Literal("run.interrupt"),
     commandId: Id,
@@ -399,6 +473,8 @@ export const EffectRequest = Schema.Union([
     requestId: Id,
     mode: Schema.Literals(["initial", "regenerate"]),
   }),
+  /** 兜底压缩完成后丢掉 agent 的旧会话(关进程、删会话记录),下一回合开新会话并交接摘要。幂等。 */
+  Schema.Struct({ type: Schema.Literal("provider-session.reset"), agentId: Id }),
   /** 线程删除后的善后:关掉 agent 会话、删检查点的隐藏 ref、按需删除 worktree 和分支。幂等,可重放。 */
   Schema.Struct({
     type: Schema.Literal("thread.cleanup"),
@@ -413,6 +489,8 @@ export type EffectType = EffectRequest["type"];
 
 /** 标题最长多少个字符(手动改名按它截断,界面输入框也用它)。 */
 export const MAX_THREAD_TITLE_CHARS = 200;
+/** 压缩时的保留说明最长多少个字符。 */
+export const MAX_COMPACT_INSTRUCTIONS_CHARS = 2000;
 /** 线程里最多同时排队的消息数。 */
 export const MAX_QUEUED_RUNS = 20;
 /** 侧栏显示的"最近一次 run":排队中和排队时被取消的不算。 */

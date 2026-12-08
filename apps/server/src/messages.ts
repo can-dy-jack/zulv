@@ -15,6 +15,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The provider "${p.agent ?? ""}" is turned off in settings. Turn it on, or switch this conversation to another provider.`,
   "run.thinkingLevelFailed": (p) =>
     `The provider did not accept the thinking level "${p.level ?? ""}"; continuing with its own setting: ${p.detail ?? ""}`,
+  "run.contextWindowFailed": (p) =>
+    `The provider did not accept the context size ${p.size ?? ""}; continuing with its own setting: ${p.detail ?? ""}`,
   "run.attachmentMissing": (p) => `The attached image is gone: ${p.name ?? ""}`,
   "session.resumed": () => "Resumed the previous provider session.",
   "session.fresh": () =>
@@ -23,6 +25,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "Started a new provider session and handed it the earlier conversation as context.",
   "session.handoffDelta": () =>
     "Resumed the previous provider session and handed it the turns it missed as context.",
+  "session.compacted": () =>
+    "Started a new provider session from the compacted summary and the turns after it.",
   "project.missing": () => "The project no longer exists.",
   "project.iconInvalid": (p) =>
     `Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): ${p.path ?? ""}`,

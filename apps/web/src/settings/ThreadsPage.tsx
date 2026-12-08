@@ -18,6 +18,7 @@ import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
 const PRESET_DAYS = [0, 1, 3, 7, 14, 30, 90];
 const RESPONSE_STREAMINGS: ReadonlyArray<ResponseStreaming> = ["realtime", "paragraph"];
+const PRESET_COMPACT_PERCENTS = [0, 70, 80, 85, 90, 95];
 
 /** 对话:输入框的发送键(本机偏好,人人可改),以及自动收纳的天数、回复的推送方式(这两项只有 admin 看得到)。 */
 export function ThreadsPage() {
@@ -120,6 +121,27 @@ function AutoSettleSection() {
                 label: streamingLabels[value],
               }))}
               onChange={(value) => void save({ responseStreaming: value as ResponseStreaming })}
+            />
+          )
+        }
+      />
+      <SettingsRow
+        title={t("threadSettings.autoCompact")}
+        description={t("threadSettings.autoCompactHint")}
+        control={
+          settings !== null && (
+            <Select
+              label={t("threadSettings.autoCompact")}
+              value={String(settings.autoCompactPercent)}
+              options={(PRESET_COMPACT_PERCENTS.includes(settings.autoCompactPercent)
+                ? PRESET_COMPACT_PERCENTS
+                : [...PRESET_COMPACT_PERCENTS, settings.autoCompactPercent].sort((a, b) => a - b)
+              ).map((value) => ({
+                value: String(value),
+                label:
+                  value === 0 ? t("threadSettings.off") : t("threadSettings.percent", { value }),
+              }))}
+              onChange={(value) => void save({ autoCompactPercent: Number(value) })}
             />
           )
         }

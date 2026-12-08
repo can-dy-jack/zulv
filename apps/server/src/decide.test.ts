@@ -1,7 +1,7 @@
 import type { Run, ThreadProjection } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { SCRATCH_PROJECT_ID } from "@zulv/contracts";
-import { decide, promoteNextQueued } from "./decide.ts";
+import { autoCompactionAfter, decide, promoteNextQueued } from "./decide.ts";
 
 const worktreeRoot = "/wt";
 const now = "2026-01-01T00:00:00.000Z";
@@ -754,5 +754,150 @@ describe("decide", () => {
         events: [{ payload: { titleRegeneration: { requestId: "c2" } } }],
       });
     });
+  });
+});
+
+describe("context management", () => {
+  const compact = {
+    type: "thread.compact",
+    commandId: "c",
+    threadId: "t",
+    runId: "rc",
+    itemId: "ic",
+  } as const;
+  const done = run({ status: "completed", completedAt: now });
+
+  it("refuses to compact before anything happened, or twice", () => {
+    expect(decide(state(), compact, { now, project, worktreeRoot })).toEqual({
+      ok: false,
+      error: "There is nothing to compact yet.",
+    });
+    const queued = run({ id: "rq", ordinal: 2, status: "queued", kind: "compact" });
+    expect(decide(state([done, queued]), compact, { now, project, worktreeRoot })).toEqual({
+      ok: false,
+      error: "A compaction is already queued.",
+    });
+  });
+
+  it("starts a compaction right away when idle, with a running compaction item", () => {
+    const decision = decide(
+      state([done]),
+      { ...compact, instructions: " keep the file list " },
+      { now, project, worktreeRoot },
+    );
+    expect(decision.ok && decision.events.map((event) => event.payload)).toMatchObject([
+      { id: "rc", status: "starting", kind: "compact", compactInstructions: "keep the file list" },
+      {
+        id: "ic",
+        runId: "rc",
+        type: "compaction",
+        status: "running",
+        compaction: { trigger: "manual", mode: "fallback" },
+      },
+    ]);
+    expect(decision.ok && decision.effects).toEqual([{ type: "provider-turn.start", runId: "rc" }]);
+  });
+
+  it("queues a compaction behind a running turn and turns it into a compaction item when promoted", () => {
+    const busy = state([done, run({ id: "r2", ordinal: 2 })]);
+    const decision = decide(busy, compact, { now, project, worktreeRoot });
+    expect(decision.ok && decision.events.map((event) => event.type)).toEqual(["run.created"]);
+    expect(decision.ok && decision.effects).toEqual([]);
+    const queued = decision.ok ? (decision.events[0]!.payload as Run) : null;
+    const next = promoteNextQueued(
+      state([done, run({ id: "r2", ordinal: 2 }), queued!]),
+      "r2",
+      now,
+    );
+    expect(next?.events[0]?.payload).toMatchObject({ id: "ic", type: "compaction" });
+  });
+
+  it("marks the compaction item failed when a starting compaction is interrupted", () => {
+    const started = decide(state([done]), compact, { now, project, worktreeRoot });
+    const [created, item] = started.ok ? started.events : [];
+    const projection = {
+      ...state([done, created!.payload as Run]),
+      turnItems: [item!.payload as any],
+    };
+    const stop = decide(
+      projection,
+      { type: "run.interrupt", commandId: "s", threadId: "t", runId: "rc" },
+      { now, project, worktreeRoot },
+    );
+    expect(
+      stop.ok && stop.events.map((event) => [event.type, (event.payload as any).status]),
+    ).toEqual([
+      ["turn-item.updated", "failed"],
+      ["run.updated", "interrupted"],
+    ]);
+  });
+
+  it("sets and clears the context size, and drops it with the usage when the agent changes", () => {
+    const set = decide(
+      state(),
+      { type: "thread.setContextWindow", commandId: "c", threadId: "t", contextWindow: 1_000_000 },
+      { now, project, worktreeRoot },
+    );
+    expect(set.ok && set.events[0]).toMatchObject({
+      type: "thread.contextWindowChanged",
+      payload: { contextWindow: 1_000_000 },
+    });
+    expect(
+      decide(
+        state(),
+        { type: "thread.setContextWindow", commandId: "c", threadId: "t", contextWindow: 12.5 },
+        { now, project, worktreeRoot },
+      ).ok,
+    ).toBe(false);
+    const withContext = {
+      ...state(),
+      thread: {
+        ...state().thread,
+        agentId: "a",
+        contextWindow: 1_000_000,
+        context: {
+          used: 1,
+          size: 2,
+          agentId: "a",
+          nativeCompaction: false,
+          autoCompacts: false,
+          updatedAt: now,
+        },
+      },
+    };
+    const switched = decide(
+      withContext,
+      { type: "thread.setAgent", commandId: "c", threadId: "t", agentId: "b" },
+      { now, project, worktreeRoot, agentId: "b" },
+    );
+    const payload = switched.ok ? (switched.events[0]!.payload as any) : null;
+    expect(payload.contextWindow).toBeUndefined();
+    expect(payload.context).toBeUndefined();
+  });
+
+  it("asks for an automatic compaction only past the threshold, for agents that do not compact themselves", () => {
+    const usage = (used: number, autoCompacts = false) => ({
+      ...state([done]),
+      thread: {
+        ...state().thread,
+        context: {
+          used,
+          size: 100_000,
+          agentId: "a",
+          nativeCompaction: false,
+          autoCompacts,
+          updatedAt: now,
+        },
+      },
+    });
+    expect(autoCompactionAfter(usage(90_000), done, "completed", 85)).toBe(true);
+    expect(autoCompactionAfter(usage(80_000), done, "completed", 85)).toBe(false);
+    expect(autoCompactionAfter(usage(90_000, true), done, "completed", 85)).toBe(false);
+    expect(autoCompactionAfter(usage(90_000), done, "failed", 85)).toBe(false);
+    expect(autoCompactionAfter(usage(90_000), done, "completed", 0)).toBe(false);
+    expect(autoCompactionAfter(usage(90_000), { ...done, kind: "compact" }, "completed", 85)).toBe(
+      false,
+    );
+    expect(autoCompactionAfter(state([done]), done, "completed", 85)).toBe(false);
   });
 });

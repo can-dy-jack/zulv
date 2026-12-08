@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import {
   MAX_ATTACHMENTS,
+  MAX_COMPACT_INSTRUCTIONS_CHARS,
   MAX_QUEUED_RUNS,
   MAX_THREAD_TITLE_CHARS,
   isActiveRunStatus,
@@ -16,6 +17,8 @@ import {
   type Run,
   type Thread,
   type ThreadProjection,
+  type TurnItem,
+  isCompactRun,
 } from "@zulv/contracts";
 import { clipGraphemes, seedTitle } from "./threadTitle.ts";
 
@@ -65,6 +68,9 @@ export function scratchFolderFor(project: Project, threadId: string, now: string
 const MAX_MODEL_ID_LENGTH = 512;
 const validModelId = (modelId: string): boolean =>
   modelId !== "" && modelId.length <= MAX_MODEL_ID_LENGTH;
+const MAX_CONTEXT_WINDOW = 100_000_000;
+const validContextWindow = (tokens: number): boolean =>
+  Number.isInteger(tokens) && tokens >= 1000 && tokens <= MAX_CONTEXT_WINDOW;
 const MAX_THINKING_LEVEL_LENGTH = 64;
 const validThinkingLevel = (level: string): boolean =>
   level !== "" && level.length <= MAX_THINKING_LEVEL_LENGTH;
@@ -98,18 +104,20 @@ export function promoteNextQueued(
         type: "turn-item.updated",
         threadId: next.threadId,
         occurredAt: now,
-        payload: {
-          id: next.userItemId,
-          threadId: next.threadId,
-          runId: next.id,
-          ordinal,
-          type: "user_message",
-          status: "completed",
-          text: queuedText ?? "",
-          ...(queuedAttachments === undefined ? {} : { attachments: queuedAttachments }),
-          tool: null,
-          updatedAt: now,
-        },
+        payload: isCompactRun(next)
+          ? compactionItem(next, ordinal, now)
+          : {
+              id: next.userItemId,
+              threadId: next.threadId,
+              runId: next.id,
+              ordinal,
+              type: "user_message",
+              status: "completed",
+              text: queuedText ?? "",
+              ...(queuedAttachments === undefined ? {} : { attachments: queuedAttachments }),
+              tool: null,
+              updatedAt: now,
+            },
       },
       {
         type: "run.updated",
@@ -119,6 +127,101 @@ export function promoteNextQueued(
       },
     ],
     effects: [{ type: "provider-turn.start", runId: next.id }],
+  };
+}
+
+/**
+ * 压缩 run 的条目(轮到它开始时生成):还在进行,`mode` 先按兜底记,agent 能自己压缩时由 ingestor 改成 native。
+ * 文字留空,摘要之后写进来。
+ */
+export function compactionItem(run: Run, ordinal: number, now: string): TurnItem {
+  return {
+    id: run.userItemId,
+    threadId: run.threadId,
+    runId: run.id,
+    ordinal,
+    type: "compaction",
+    status: "running",
+    text: "",
+    compaction: { trigger: run.compactTrigger ?? "manual", mode: "fallback" },
+    tool: null,
+    updatedAt: now,
+  };
+}
+
+/** 线程里有可以压缩的内容:至少有一个已完成、不是压缩的回合。 */
+export const hasCompactableHistory = (state: ThreadProjection): boolean =>
+  state.runs.some((run) => run.status === "completed" && !isCompactRun(run));
+
+/** 已经有排队中或进行中的压缩。 */
+export const compactionPending = (state: ThreadProjection, exceptRunId?: string): boolean =>
+  state.runs.some(
+    (run) =>
+      run.id !== exceptRunId &&
+      isCompactRun(run) &&
+      (run.status === "queued" || isActiveRunStatus(run.status)),
+  );
+
+/**
+ * 回合结束时要不要由 zulv 自动压缩(只对不会自己压缩的 agent):这个回合正常完成、不是压缩、
+ * 用量已知且达到阈值、没有别的压缩在排队。纯函数,ingestor 在结束 run 的同一个事务里调用。
+ */
+export function autoCompactionAfter(
+  state: ThreadProjection,
+  finishing: Pick<Run, "id" | "kind">,
+  status: string,
+  percent: number,
+): boolean {
+  const context = state.thread.context;
+  if (percent <= 0 || status !== "completed" || isCompactRun(finishing)) return false;
+  if (context === undefined || context.autoCompacts || context.size === null || context.size <= 0)
+    return false;
+  if ((context.used / context.size) * 100 < percent) return false;
+  return !compactionPending(state, finishing.id);
+}
+
+/** 新建一个立刻开始的压缩 run(及其条目);ids 由调用方给。 */
+export function startCompaction(
+  state: ThreadProjection,
+  input: {
+    readonly runId: string;
+    readonly itemId: string;
+    readonly trigger: "manual" | "auto";
+    readonly now: string;
+    readonly ordinalFloor?: number;
+    readonly instructions?: string | undefined;
+  },
+): { events: DomainEvent[]; effects: EffectRequest[]; run: Run } {
+  const run: Run = {
+    id: input.runId,
+    threadId: state.thread.id,
+    ordinal: state.runs.length + 1,
+    status: "starting",
+    userItemId: input.itemId,
+    stopRequested: false,
+    startedAt: null,
+    completedAt: null,
+    error: null,
+    kind: "compact",
+    compactTrigger: input.trigger,
+    ...(input.instructions ? { compactInstructions: input.instructions } : {}),
+  };
+  const ordinal = Math.max(
+    Math.max(0, ...state.turnItems.map((i) => i.ordinal)) + 1,
+    input.ordinalFloor ?? 1,
+  );
+  return {
+    run,
+    events: [
+      { type: "run.created", threadId: run.threadId, occurredAt: input.now, payload: run },
+      {
+        type: "turn-item.updated",
+        threadId: run.threadId,
+        occurredAt: input.now,
+        payload: compactionItem(run, ordinal, input.now),
+      },
+    ],
+    effects: [{ type: "provider-turn.start", runId: run.id }],
   };
 }
 
@@ -178,6 +281,8 @@ export function decide(
       const thinkingLevel = command.thinkingLevel?.trim();
       if (thinkingLevel !== undefined && !validThinkingLevel(thinkingLevel))
         return reject("Invalid thinking level.");
+      if (command.contextWindow !== undefined && !validContextWindow(command.contextWindow))
+        return reject("Invalid context size.");
       const worktree =
         command.worktree === true
           ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId)
@@ -199,6 +304,7 @@ export function decide(
         ...(ctx.agentId === undefined ? {} : { agentId: ctx.agentId }),
         ...(modelId === undefined ? {} : { modelId }),
         ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+        ...(command.contextWindow === undefined ? {} : { contextWindow: command.contextWindow }),
       };
       return {
         ok: true,
@@ -417,7 +523,14 @@ export function decide(
       // 有回合在跑也行:在跑的回合继续用旧 agent,下一个回合开始前才换(ensure 发现会话的 agent 不对就重开)
       if (state.thread.agentId === agentId && modelId === undefined)
         return { ok: true, events: [], effects: [] };
-      const { modelId: _previous, thinkingLevel: _level, ...thread } = state.thread;
+      // 强度、上下文大小属于具体的 agent;用量属于旧会话
+      const {
+        modelId: _previous,
+        thinkingLevel: _level,
+        contextWindow: _window,
+        context: _context,
+        ...thread
+      } = state.thread;
       return {
         ok: true,
         effects: [],
@@ -472,6 +585,84 @@ export function decide(
       };
     }
 
+    case "thread.setContextWindow": {
+      if (state === null) return reject("Unknown thread.");
+      const size = command.contextWindow;
+      if (size !== null && !validContextWindow(size)) return reject("Invalid context size.");
+      if ((state.thread.contextWindow ?? null) === size)
+        return { ok: true, events: [], effects: [] };
+      const { contextWindow: _previous, ...thread } = state.thread;
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.contextWindowChanged",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...thread, ...(size === null ? {} : { contextWindow: size }) },
+          },
+        ],
+      };
+    }
+
+    case "thread.compact": {
+      if (state === null) return reject("Unknown thread.");
+      if (!hasCompactableHistory(state)) return reject("There is nothing to compact yet.");
+      if (compactionPending(state)) return reject("A compaction is already queued.");
+      const instructions = command.instructions?.trim() ?? "";
+      if (instructions.length > MAX_COMPACT_INSTRUCTIONS_CHARS)
+        return reject("The instructions are too long.");
+      if (
+        state.runs.some((run) => run.id === command.runId || run.userItemId === command.itemId) ||
+        state.turnItems.some((item) => item.id === command.itemId)
+      )
+        return reject("Run or item id already exists.");
+      const unsettle = unsettleEvents(state, ctx.now);
+      const busy = state.runs.some(
+        (run) => isActiveRunStatus(run.status) || run.status === "queued",
+      );
+      if (busy) {
+        if (state.runs.filter((run) => run.status === "queued").length >= MAX_QUEUED_RUNS)
+          return reject("The queue is full.");
+        const queued: Run = {
+          id: command.runId,
+          threadId: state.thread.id,
+          ordinal: state.runs.length + 1,
+          status: "queued",
+          userItemId: command.itemId,
+          stopRequested: false,
+          startedAt: null,
+          completedAt: null,
+          error: null,
+          kind: "compact",
+          compactTrigger: "manual",
+          ...(instructions === "" ? {} : { compactInstructions: instructions }),
+        };
+        return {
+          ok: true,
+          events: [
+            ...unsettle,
+            {
+              type: "run.created",
+              threadId: queued.threadId,
+              occurredAt: ctx.now,
+              payload: queued,
+            },
+          ],
+          effects: [],
+        };
+      }
+      const started = startCompaction(state, {
+        runId: command.runId,
+        itemId: command.itemId,
+        trigger: "manual",
+        now: ctx.now,
+        instructions,
+      });
+      return { ok: true, events: [...unsettle, ...started.events], effects: started.effects };
+    }
+
     case "thread.delete": {
       if (state === null) return reject("Unknown thread.");
       if (state.runs.some((run) => isActiveRunStatus(run.status) || run.status === "queued"))
@@ -517,11 +708,25 @@ export function decide(
       // 还没送到 provider:直接结束,并取消那条副作用;队列里的下一条接着开始
       if (run.status === "starting") {
         const next = promoteNextQueued(state, run.id, ctx.now);
+        // 还没开始的压缩:它的条目也一并收尾
+        const item = isCompactRun(run)
+          ? state.turnItems.find((entry) => entry.id === run.userItemId)
+          : undefined;
         return {
           ok: true,
           effects: next?.effects ?? [],
           cancelEffectTypes: ["provider-turn.start"],
           events: [
+            ...(item === undefined || item.status !== "running"
+              ? []
+              : [
+                  {
+                    type: "turn-item.updated" as const,
+                    threadId: item.threadId,
+                    occurredAt: ctx.now,
+                    payload: { ...item, status: "failed" as const, updatedAt: ctx.now },
+                  },
+                ]),
             runUpdated({ ...run, status: "interrupted", completedAt: ctx.now }, ctx.now),
             ...(next?.events ?? []),
           ],

@@ -1,6 +1,6 @@
 import type { TurnItem } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { renderHandoff, withHandoff } from "./handoff.ts";
+import { compactPrompt, renderHandoff, withHandoff } from "./handoff.ts";
 
 const item = (runId: string, type: TurnItem["type"], text: string, ordinal: number): TurnItem => ({
   id: `${runId}-${ordinal}`,
@@ -55,5 +55,33 @@ describe("context handoff", () => {
     expect(context).toContain("message 3");
     expect(context).toContain("message 4");
     expect(context).not.toContain("message 2");
+  });
+
+  it("starts from the latest compaction summary instead of the turns before it", () => {
+    const context = renderHandoff(
+      [
+        item("r1", "user_message", "old question", 1),
+        item("r1", "assistant_message", "old answer", 2),
+        item("r2", "compaction", "", 3),
+        item("r3", "compaction", "## Goal\nShip it", 4),
+        item("r4", "user_message", "newer question", 5),
+        item("r5", "user_message", "current", 6),
+      ],
+      "r5",
+    );
+    expect(context).toContain("Summary of the earlier conversation:\n## Goal\nShip it");
+    expect(context).toContain("User: newer question");
+    expect(context).not.toContain("old question");
+    expect(context).not.toContain("current");
+    // 只有摘要、之后还没有对话也照样交接
+    expect(renderHandoff([item("r3", "compaction", "S", 1)], "r4")).toContain("S");
+  });
+
+  it("asks for a summary only, with the user's instructions when given", () => {
+    expect(compactPrompt(undefined)).toMatch(/^Context compaction/);
+    expect(compactPrompt(undefined)).not.toContain("instructions from the user");
+    expect(compactPrompt(" keep the API list ")).toContain(
+      "Also follow these instructions from the user: keep the API list",
+    );
   });
 });

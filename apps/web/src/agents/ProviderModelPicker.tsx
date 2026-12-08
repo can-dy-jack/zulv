@@ -9,7 +9,9 @@ import { useTranslation } from "../i18n/index.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { ModelBadges, describeModel } from "./ModelBadges.tsx";
 import {
+  effectiveContextWindow,
   effectiveThinkingLevel,
+  formatTokens,
   selectedModel,
   selectableThinkingLevels,
   thinkingLevelLabel,
@@ -54,6 +56,12 @@ interface ProviderModelPickerProps {
     readonly level: string | null;
     readonly onChange: (level: string) => void;
   };
+  /** 上下文大小(放在强度那一列下面,模型能选两档以上才出现);要和 `thinking` 一起用。 */
+  readonly context?: {
+    /** 线程里已经选的大小;null = agent 的默认。 */
+    readonly value: number | null;
+    readonly onChange: (size: number | null) => void;
+  };
 }
 
 /**
@@ -77,6 +85,7 @@ export function ProviderModelPicker({
   disabled = false,
   hint,
   thinking,
+  context,
 }: ProviderModelPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -117,7 +126,14 @@ export function ProviderModelPicker({
     thinking === undefined || activeLevelEntry === undefined
       ? null
       : thinkingLevelLabel(activeLevelEntry, t);
-  const triggerTitle = [currentAgent?.name, modelLabel, levelSuffix].filter(Boolean).join(" · ");
+  const activeContext = effectiveContextWindow(
+    selectedModel(agents, value),
+    context?.value ?? null,
+  );
+  const contextSuffix = activeContext === null ? null : formatTokens(activeContext);
+  const triggerTitle = [currentAgent?.name, modelLabel, levelSuffix, contextSuffix]
+    .filter(Boolean)
+    .join(" · ");
 
   const changeOpen = (next: boolean) => {
     if (next && (disabled || agents === null)) return;
@@ -203,6 +219,11 @@ export function ProviderModelPicker({
           {levelSuffix !== null && (
             <span className={styles.triggerLevel} data-thinking-suffix>
               {levelSuffix}
+            </span>
+          )}
+          {contextSuffix !== null && (
+            <span className={styles.triggerLevel} data-context-suffix>
+              {contextSuffix}
             </span>
           )}
           <ChevronDown size={13} strokeWidth={1.75} className={styles.triggerChevron} aria-hidden />
@@ -391,6 +412,14 @@ export function ProviderModelPicker({
               disabled={disabled}
               onPick={thinking.onChange}
               onLeave={() => inputRef.current?.focus()}
+              {...(context === undefined
+                ? {}
+                : {
+                    context: {
+                      value: effectiveContextWindow(columnModel, context.value),
+                      onPick: context.onChange,
+                    },
+                  })}
             />
           </div>
         )}

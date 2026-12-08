@@ -1,16 +1,17 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
+import { AutoCompactPercent } from "./rpc.ts";
 import {
   threadActivityAt,
   Command,
+  Run,
+  Thread,
+  TurnItem,
   DomainEvent,
   EffectRequest,
   ThreadStreamItem,
   type Checkpoint,
-  type Run,
   type RuntimeRequest,
-  type Thread,
-  type TurnItem,
 } from "./ade.ts";
 
 const roundTrip = <S extends Schema.Constraint>(schema: S, value: S["Type"]) => {
@@ -246,5 +247,63 @@ describe("ThreadStreamItem", () => {
     };
     expect(roundTrip(ThreadStreamItem, snapshot)).toEqual(snapshot);
     expect(roundTrip(ThreadStreamItem, event)).toEqual(event);
+  });
+});
+
+describe("context management", () => {
+  it("round-trips a compaction run, its item and the context usage on a thread", () => {
+    const thread: Thread = {
+      id: "t",
+      projectId: "p",
+      title: "x",
+      cwd: "/w",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      contextWindow: 1_000_000,
+      context: {
+        used: 53_000,
+        size: 200_000,
+        cost: { amount: 0.1, currency: "USD" },
+        agentId: "claude",
+        nativeCompaction: true,
+        autoCompacts: true,
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    };
+    expect(roundTrip(Thread, thread)).toEqual(thread);
+    const run: Run = {
+      id: "r",
+      threadId: "t",
+      ordinal: 2,
+      status: "queued",
+      userItemId: "i",
+      stopRequested: false,
+      startedAt: null,
+      completedAt: null,
+      error: null,
+      kind: "compact",
+      compactTrigger: "manual",
+      compactInstructions: "keep the plan",
+    };
+    expect(roundTrip(Run, run)).toEqual(run);
+    const item: TurnItem = {
+      id: "i",
+      threadId: "t",
+      runId: "r",
+      ordinal: 3,
+      type: "compaction",
+      status: "completed",
+      text: "summary",
+      compaction: { trigger: "auto", mode: "native", tokensBefore: 150_000, tokensAfter: 32_000 },
+      tool: null,
+      updatedAt: "2026-01-01T00:00:00.000Z",
+    };
+    expect(roundTrip(TurnItem, item)).toEqual(item);
+  });
+
+  it("accepts 0 or 50–95 as the auto-compaction threshold", () => {
+    const decode = Schema.decodeUnknownOption(AutoCompactPercent);
+    expect([0, 50, 85, 95].map((n) => decode(n)._tag)).toEqual(["Some", "Some", "Some", "Some"]);
+    expect([30, 96, 85.5, -1].map((n) => decode(n)._tag)).toEqual(["None", "None", "None", "None"]);
   });
 });

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type {
   AdapterEvent,
+  CompactionSupport,
   Modality,
   ModelCapabilitiesInfo,
   ModelCatalog,
@@ -45,6 +46,8 @@ const clip = (text: string) =>
 const MAX_MODELS = 512;
 const LIST_MODELS_TIMEOUT_MS = 20_000;
 const INSPECT_TIMEOUT_MS = 15_000;
+/** 压缩要让模型写一份摘要,可能要好几分钟。 */
+const COMPACT_TIMEOUT_MS = 10 * 60_000;
 
 /** pi 的模型要 provider 加 id 才唯一;对外统一成 `provider/id`(id 里可以再有斜杠,只按第一个斜杠拆)。 */
 export const piModelId = (provider: string, id: string): string => `${provider}/${id}`;
@@ -173,9 +176,12 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
           typeof messages === "number" && messages > 0,
           current,
           str(rec(state)?.["thinkingLevel"]) ?? null,
+          rec(state)?.["autoCompactionEnabled"] !== false,
         );
         await session.refreshThinking(model !== undefined);
         if (thinkingLevel !== undefined) await session.setThinkingLevel(thinkingLevel);
+        // 接回的会话:先读一次用量
+        if (session.resumed) void session.refreshStats();
         return session;
       } catch (error) {
         connection.close();
@@ -265,6 +271,11 @@ class PiSession implements ProviderSession {
   private currentModel: string | null;
   private thinkingCurrent: string | null;
   private thinkingAvailable: ThinkingLevelInfo[] | null = null;
+  private readonly autoCompaction: boolean;
+  /** 本回合第几次压缩(nativeKey 用);`compacting` 是正在进行的那次。 */
+  private compactions = 0;
+  private compacting: { key: string; trigger: "manual" | "auto" } | null = null;
+  private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
 
   constructor(
     connection: PiRpcConnection,
@@ -272,8 +283,10 @@ class PiSession implements ProviderSession {
     resumed: boolean,
     currentModel: string | null,
     thinkingLevel: string | null,
+    autoCompaction = true,
   ) {
     this.connection = connection;
+    this.autoCompaction = autoCompaction;
     this.currentModel = currentModel;
     this.thinkingCurrent = thinkingLevel;
     this.nativeSessionId = sessionId;
@@ -290,6 +303,7 @@ class PiSession implements ProviderSession {
 
   onEvent(listener: (event: AdapterEvent) => void): void {
     this.eventListener = listener;
+    if (this.lastUsage !== null) listener(this.lastUsage);
   }
 
   onClosed(listener: () => void): void {
@@ -302,12 +316,7 @@ class PiSession implements ProviderSession {
     text: string;
     images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
   }): void {
-    this.runId = input.runId;
-    this.segment = 0;
-    this.stopRequested = false;
-    this.blocks.clear();
-    this.tools.clear();
-    this.lastStop = { reason: undefined, error: undefined };
+    this.beginTurn(input.runId);
     const images = (input.images ?? []).map((image) => ({
       type: "image",
       data: image.data,
@@ -318,6 +327,70 @@ class PiSession implements ProviderSession {
       .catch((error: unknown) => {
         this.finishTurn("failed", error instanceof Error ? error.message : String(error));
       });
+  }
+
+  private beginTurn(runId: string): void {
+    this.runId = runId;
+    this.segment = 0;
+    this.stopRequested = false;
+    this.blocks.clear();
+    this.tools.clear();
+    this.compactions = 0;
+    this.compacting = null;
+    this.lastStop = { reason: undefined, error: undefined };
+  }
+
+  compaction(): CompactionSupport {
+    return { native: true, instructions: true, automatic: this.autoCompaction };
+  }
+
+  /** pi 的 `compact` RPC:进展走 compaction_start/end 事件,响应回来就是压缩完了。 */
+  compact(input: { runId: string; instructions?: string }): void {
+    this.beginTurn(input.runId);
+    const customInstructions = input.instructions?.trim();
+    this.connection
+      .request(
+        { type: "compact", ...(customInstructions ? { customInstructions } : {}) },
+        COMPACT_TIMEOUT_MS,
+      )
+      .then(
+        (result) => {
+          // 老版本的 pi 可能不发事件:用响应补一条
+          if (this.runId === input.runId && this.compactions === 0) {
+            this.compactions = 1;
+            this.emitCompaction("c:1", "manual", "completed", rec(result));
+          }
+          this.finishTurn("completed", null);
+          void this.refreshStats(num(rec(result)?.["estimatedTokensAfter"]));
+        },
+        (error: unknown) =>
+          this.finishTurn("failed", error instanceof Error ? error.message : String(error)),
+      );
+  }
+
+  /** 读当前上下文用量(`get_session_stats`);压缩刚完成时 tokens 是 null,用 `fallback`(pi 的估算)。 */
+  async refreshStats(fallback?: number): Promise<void> {
+    try {
+      const stats = rec(await this.connection.request({ type: "get_session_stats" }));
+      const usage = rec(stats?.["contextUsage"]);
+      const used = num(usage?.["tokens"]) ?? fallback;
+      if (used === undefined) return;
+      const size = num(usage?.["contextWindow"]);
+      const cost = num(stats?.["cost"]);
+      this.lastUsage = {
+        type: "context.updated",
+        used,
+        size: size === undefined || size <= 0 ? null : size,
+        ...(cost === undefined ? {} : { cost: { amount: cost, currency: "USD" } }),
+      };
+      this.emit(this.lastUsage);
+    } catch {
+      // 老版本没有这个命令,或进程已退出:用量保持未知
+    }
+  }
+
+  async setContextWindow(): Promise<void> {
+    // pi 不能选上下文大小
   }
 
   interruptTurn(): void {
@@ -423,7 +496,28 @@ class PiSession implements ProviderSession {
         return this.handleTool(record, record["isError"] === true ? "failed" : "completed");
       case "agent_settled":
         // 自动重试/压缩会让 agent_end 之后还有新一轮;agent_settled 才是回合真正结束
-        return this.settle(record["aborted"] === true);
+        this.settle(record["aborted"] === true);
+        void this.refreshStats();
+        return;
+      case "compaction_start": {
+        if (this.runId === null) return;
+        this.compactions += 1;
+        const trigger = record["reason"] === "manual" ? "manual" : "auto";
+        this.compacting = { key: `c:${this.compactions}`, trigger };
+        this.emitCompaction(this.compacting.key, trigger, "running", undefined);
+        return;
+      }
+      case "compaction_end": {
+        if (this.runId === null) return;
+        const trigger = record["reason"] === "manual" ? "manual" : "auto";
+        const key = this.compacting?.key ?? `c:${++this.compactions}`;
+        this.compacting = null;
+        const result = rec(record["result"]);
+        const status =
+          result !== undefined ? "completed" : record["aborted"] === true ? "cancelled" : "failed";
+        this.emitCompaction(key, trigger, status, result, str(record["errorMessage"]));
+        return;
+      }
       case "extension_ui_request": {
         const method = str(record["method"]);
         const id = str(record["id"]);
@@ -434,6 +528,31 @@ class PiSession implements ProviderSession {
       default:
         return;
     }
+  }
+
+  private emitCompaction(
+    nativeKey: string,
+    trigger: "manual" | "auto",
+    status: "running" | "completed" | "failed" | "cancelled",
+    result: PiRecord | undefined,
+    error?: string,
+  ): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    const summary = str(result?.["summary"])?.trim();
+    const tokensBefore = num(result?.["tokensBefore"]);
+    const tokensAfter = num(result?.["estimatedTokensAfter"]);
+    this.emit({
+      type: "compaction.updated",
+      runId,
+      nativeKey,
+      status,
+      trigger,
+      ...(summary ? { summary } : {}),
+      ...(tokensBefore === undefined ? {} : { tokensBefore }),
+      ...(tokensAfter === undefined ? {} : { tokensAfter }),
+      ...(error === undefined ? {} : { error }),
+    });
   }
 
   private settle(aborted: boolean): void {
