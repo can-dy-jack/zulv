@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { codeDownloadName, codeFenceLines, codeFenceTitle, mergeLineRanges } from "./codeMeta.ts";
+import { codeFenceLines, codeFenceTitle, mergeLineRanges } from "./codeMeta.ts";
 
 describe("codeFenceTitle", () => {
   it.each([
@@ -73,23 +73,5 @@ describe("mergeLineRanges", () => {
 
   it("returns an empty list for no ranges", () => {
     expect(mergeLineRanges([])).toEqual([]);
-  });
-});
-
-describe("codeDownloadName", () => {
-  it("keeps only the base name of the title", () => {
-    expect(codeDownloadName("src/main.ts", "ts")).toBe("main.ts");
-    expect(codeDownloadName("..\\win\\evil.exe", "exe")).toBe("evil.exe");
-  });
-
-  it("strips characters a file name cannot contain", () => {
-    expect(codeDownloadName('a<b>:"|?*.ts', "ts")).toBe("ab.ts");
-  });
-
-  it("falls back to a snippet name based on the language", () => {
-    expect(codeDownloadName(null, "ts")).toBe("snippet.ts");
-    expect(codeDownloadName(null, "C++")).toBe("snippet.C++");
-    expect(codeDownloadName(null, null)).toBe("snippet.txt");
-    expect(codeDownloadName("  ", "ts")).toBe("snippet.ts");
   });
 });

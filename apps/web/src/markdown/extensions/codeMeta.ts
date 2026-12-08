@@ -62,15 +62,3 @@ export function mergeLineRanges(ranges: readonly LineRange[]): LineRange[] {
   }
   return merged;
 }
-
-/** 下载用的文件名:title 只留 basename 并去掉路径分隔和非法字符;没有 title 时按语言给一个扩展名。 */
-export function codeDownloadName(title: string | null, language: string | null): string {
-  const base = title
-    ?.split(/[\\/]/)
-    .pop()
-    ?.replace(/[<>:"|?*\p{Cc}]/gu, "")
-    .trim();
-  if (base) return base;
-  const ext = language !== null && /^[a-z0-9#+-]+$/i.test(language) ? language : "txt";
-  return `snippet.${ext}`;
-}

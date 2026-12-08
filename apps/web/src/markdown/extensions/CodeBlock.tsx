@@ -1,12 +1,6 @@
-import { ChevronDown, ChevronUp, Download, WrapText } from "lucide-react";
+import { ChevronDown, ChevronUp, WrapText } from "lucide-react";
 import { lazy, Suspense, useContext, useState, type ReactNode } from "react";
-import {
-  codeDownloadName,
-  codeFenceLines,
-  codeFenceTitle,
-  mergeLineRanges,
-  type LineRange,
-} from "./codeMeta.ts";
+import { codeFenceLines, codeFenceTitle, mergeLineRanges, type LineRange } from "./codeMeta.ts";
 import { useMarkdownPrefs } from "../markdownPrefs.ts";
 import styles from "./CodeBlock.module.css";
 import { useTranslation } from "../../i18n/index.ts";
@@ -119,14 +113,6 @@ export function CodeBlock({
       : undefined;
   // info 串里的文件名(```ts title="src/main.ts" / ```ts [src/main.ts])
   const title = fenceSource === null ? null : codeFenceTitle(fenceSource);
-  const download = () => {
-    const url = URL.createObjectURL(new Blob([code], { type: "text/plain;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = codeDownloadName(title, language);
-    link.click();
-    URL.revokeObjectURL(url);
-  };
   // 折叠时只渲染看得见的行号,长文件不会把 DOM 撑爆
   const gutterLines = collapsed ? Math.min(lineCount, COLLAPSED_MAX_LINES) : lineCount;
   const renderPlain = (leading?: ReactNode, notice?: ReactNode) => (
@@ -183,17 +169,6 @@ export function CodeBlock({
               )}
             </Button>
           )}
-          <Button
-            variant="ghost"
-            size="xs"
-            icon
-            aria-label={t("markdown.download")}
-            title={t("markdown.download")}
-            disabled={writing}
-            onClick={download}
-          >
-            <Download size={13} strokeWidth={1.75} aria-hidden />
-          </Button>
           <Button
             variant="ghost"
             size="xs"

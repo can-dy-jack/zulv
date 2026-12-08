@@ -1,5 +1,5 @@
-import { Code, Download, Workflow } from "lucide-react";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Code, FileDown, ImageDown, Workflow } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "../../i18n/index.ts";
 import codeStyles from "./CodeBlock.module.css";
 import { mermaidConfig } from "./mermaidTheme.ts";
@@ -64,13 +64,83 @@ function remember(key: string, outcome: Outcome) {
   if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
 }
 
-function downloadSvg(svg: string) {
-  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }));
+function saveBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "diagram.svg";
+  link.download = filename;
   link.click();
   URL.revokeObjectURL(url);
+}
+
+function downloadSvg(svg: string) {
+  saveBlob(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), "diagram.svg");
+}
+
+// "100%" 不是具体尺寸,px 才算数
+function parsePx(value: string | null): number | null {
+  if (value === null || value.endsWith("%")) return null;
+  const n = Number.parseFloat(value);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// 画布尺寸取 SVG 声明的原始尺寸(mermaid 根上 width 常是 "100%",以 viewBox 为准)
+function svgIntrinsicSize(svg: string): { width: number; height: number } | null {
+  const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+  const root = doc.documentElement;
+  if (root.nodeName !== "svg" || root.getElementsByTagName("parsererror").length > 0) return null;
+  const [, , vw, vh] =
+    root
+      .getAttribute("viewBox")
+      ?.trim()
+      .split(/[\s,]+/)
+      .map(Number) ?? [];
+  if (
+    vw !== undefined &&
+    vh !== undefined &&
+    Number.isFinite(vw) &&
+    Number.isFinite(vh) &&
+    vw > 0 &&
+    vh > 0
+  ) {
+    return { width: vw, height: vh };
+  }
+  const width = parsePx(root.getAttribute("width"));
+  const height = parsePx(root.getAttribute("height"));
+  return width !== null && height !== null ? { width, height } : null;
+}
+
+// PNG 是光栅化的固定 2x;SVG 才是无损的,要无损下 SVG
+const PNG_SCALE = 2;
+
+// <img> 里的 SVG 加载不了网页字体(Inter Variable),文字回退到字体栈后面的系统字体;
+// SVG 没有外链资源,画布不会因此被污染。
+async function svgToPng(svg: string): Promise<Blob> {
+  // CSP 的 img-src 不放行 blob:,图片要用 data: URL 加载
+  const url = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("mermaid png: image load failed"));
+    img.src = url;
+  });
+  const declared = svgIntrinsicSize(svg);
+  const width = declared?.width || image.naturalWidth;
+  const height = declared?.height || image.naturalHeight;
+  if (!(width > 0) || !(height > 0)) throw new Error("mermaid png: unknown size");
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width * PNG_SCALE);
+  canvas.height = Math.round(height * PNG_SCALE);
+  const ctx = canvas.getContext("2d");
+  if (ctx === null) throw new Error("mermaid png: no 2d context");
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (blob === null) throw new Error("mermaid png: toBlob failed");
+  return blob;
+}
+
+async function downloadPng(svg: string) {
+  saveBlob(await svgToPng(svg), "diagram.png");
 }
 
 /**
@@ -88,6 +158,17 @@ export function MermaidBlock({
 }) {
   const { t } = useTranslation();
   const [copied, copy] = useCopied();
+  // PNG 光栅化失败(极少见)时给 1.5 秒的失败提示,不许无声失败
+  const [pngFailed, setPngFailed] = useState(false);
+  const pngTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(pngTimer.current), []);
+  const downloadDiagramPng = (svg: string) => {
+    void downloadPng(svg).catch(() => {
+      setPngFailed(true);
+      clearTimeout(pngTimer.current);
+      pngTimer.current = setTimeout(() => setPngFailed(false), 1500);
+    });
+  };
   const theme = useTheme().resolved;
   const fonts = useFonts();
   const [view, setView] = useState<"diagram" | "source">("diagram");
@@ -170,11 +251,21 @@ export function MermaidBlock({
             variant="ghost"
             size="xs"
             icon
+            aria-label={pngFailed ? t("markdown.downloadFailed") : t("markdown.downloadPng")}
+            title={pngFailed ? t("markdown.downloadFailed") : t("markdown.downloadPng")}
+            onClick={() => downloadDiagramPng(svg)}
+          >
+            <ImageDown size={13} strokeWidth={1.75} aria-hidden />
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
             aria-label={t("markdown.downloadSvg")}
             title={t("markdown.downloadSvg")}
             onClick={() => downloadSvg(svg)}
           >
-            <Download size={13} strokeWidth={1.75} aria-hidden />
+            <FileDown size={13} strokeWidth={1.75} aria-hidden />
           </Button>
           <Button
             variant="ghost"

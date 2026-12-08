@@ -281,11 +281,11 @@ describe("Markdown", () => {
     expect(html).toContain("hljs-keyword");
   });
 
-  it("wraps fenced code in a block with a header (language, wrap, download, copy)", () => {
+  it("wraps fenced code in a block with a header (language, wrap, copy)", () => {
     const html = render("```ts\nconst x = 1;\n```");
     expect(html).toContain(">ts</span>");
     expect(html).toContain("<pre");
-    expect(html.match(/<button/g)).toHaveLength(3);
+    expect(html.match(/<button/g)).toHaveLength(2);
   });
 
   it("shows the file name from the fence info string in the header", () => {
@@ -299,8 +299,8 @@ describe("Markdown", () => {
     expect(render("```ts {1,3-4}\nconst x = 1;\n```")).not.toContain("data-file");
   });
 
-  it("marks the download button with a translated label", () => {
-    expect(render("```ts\nconst x = 1;\n```")).toContain('aria-label="Download"');
+  it("does not offer a download button on plain code blocks", () => {
+    expect(render("```ts\nconst x = 1;\n```")).not.toContain('aria-label="Download');
   });
 
   it("shows line numbers in a gutter by default (全局偏好,设置 → 外观可关)", () => {
@@ -311,7 +311,7 @@ describe("Markdown", () => {
     expect(html).toContain('data-lines="true"');
     // 短代码块不折叠
     expect(html).not.toContain("data-collapsed");
-    expect(html.match(/<button/g)).toHaveLength(3);
+    expect(html.match(/<button/g)).toHaveLength(2);
   });
 
   it("collapses long code blocks and only renders the visible line numbers", () => {
@@ -320,7 +320,7 @@ describe("Markdown", () => {
     const html = render(long);
     expect(html).toContain("data-collapsed");
     // 折叠按钮(展开)出现
-    expect(html.match(/<button/g)).toHaveLength(4);
+    expect(html.match(/<button/g)).toHaveLength(3);
     expect(html).toContain('aria-label="Expand"');
     // 行号只渲染前 20 行
     expect(html).toContain("<span>20</span>");
