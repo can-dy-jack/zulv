@@ -583,6 +583,7 @@ export const en = {
     },
   },
   modelInfo: {
+    contextOptions: "Context: choose {{value}}",
     context: "Context {{value}}",
     maxOutput: "Max output {{value}}",
     imageInput: "Accepts images",

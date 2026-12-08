@@ -42,6 +42,8 @@ export const ModelCapabilities = Schema.Struct({
   /** 含 image 即能生成图片。 */
   output: Schema.optionalKey(Schema.Array(Modality)),
   reasoning: Schema.optionalKey(Schema.Boolean),
+  /** agent 让用户选的上下文大小(例如 200K / 1M),升序;只有一个或没有这个字段就是不可选。 */
+  contextWindows: Schema.optionalKey(Schema.Array(Schema.Number)),
   /** 可选的思考强度;没有这个字段是不知道,只有 off 是不支持。 */
   thinkingLevels: Schema.optionalKey(Schema.Array(ThinkingLevel)),
   defaultThinkingLevel: Schema.optionalKey(Schema.String),

@@ -121,21 +121,25 @@ function AssistantMessage({ item }: { readonly item: TurnItem }) {
   const { t } = useTranslation();
   const streaming = item.status === "running";
   const text = useThrottledValue(item.text, STREAM_THROTTLE_MS, streaming);
+  const images = item.attachments ?? [];
   return (
     <div
       className={`${styles.assistant} ${streaming ? styles.streaming : ""} selectable`}
       data-status={item.status}
     >
+      {images.length > 0 && <AttachmentThumbs attachments={images} size="large" />}
       {text === "" ? (
-        <span className={styles.dots} aria-label={t("timeline.typing")}>
-          <i />
-          <i />
-          <i />
-        </span>
+        images.length > 0 ? null : (
+          <span className={styles.dots} aria-label={t("timeline.typing")}>
+            <i />
+            <i />
+            <i />
+          </span>
+        )
       ) : (
         <RichText text={text} streaming={streaming} streamingId={item.id} />
       )}
-      {!streaming && (
+      {!streaming && item.text !== "" && (
         <div className={styles.actions}>
           <CopyButton text={item.text} className={styles.copy} />
         </div>

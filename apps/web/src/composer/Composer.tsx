@@ -21,6 +21,7 @@ import {
 } from "react";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
+import { AttachmentThumbs } from "./AttachmentThumbs.tsx";
 import { ACCEPT_ATTR, pickImages, readPreview, uploadImage } from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
 import styles from "./Composer.module.css";
@@ -227,6 +228,9 @@ export function Composer({
                 <span className={styles.queuedLabel}>
                   {t("composer.queued", { index: index + 1 })}
                 </span>
+                {run.queuedAttachments !== undefined && run.queuedAttachments.length > 0 && (
+                  <AttachmentThumbs attachments={run.queuedAttachments} size="mini" />
+                )}
                 <span className={`${styles.queuedText} selectable`} title={run.queuedText}>
                   {run.queuedText}
                 </span>

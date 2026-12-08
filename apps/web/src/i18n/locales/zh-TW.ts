@@ -569,6 +569,7 @@ export const zhTW = {
     },
   },
   modelInfo: {
+    contextOptions: "上下文可選 {{value}}",
     context: "上下文 {{value}}",
     maxOutput: "最大輸出 {{value}}",
     imageInput: "支援圖片輸入",

@@ -162,6 +162,34 @@ describe("model capabilities from the agent", () => {
   });
 });
 
+describe("context sizes the agent lets the user choose", () => {
+  it("reads them for the current model, learns them, and shows a range instead of a guessed size", async () => {
+    const core = start({ catalog: true });
+    const project = addProject(core.db, tempDir());
+    const agentId = savedAgent(core, "acp", `${process.execPath} ${FAKE_AGENT} --context`);
+
+    const { fetched } = await core.fetchAgentModels(agentId);
+    expect(fetched?.models.find((model) => model.id === "fake-fast")?.capabilities).toMatchObject({
+      contextWindows: [200_000, 1_000_000],
+      contextWindow: 200_000,
+    });
+
+    // fake-smart 在 models.dev 里有 400K,但 agent 让人选 200K / 1M:用过之后学到的才是准的
+    const before = core.agents
+      .modelState(agentId)
+      .fetched?.models.find((m) => m.id === "fake-smart");
+    expect(before?.capabilities?.contextWindow).toBe(400_000);
+    const threadId = create(core, project.id, agentId, "fake-smart");
+    await lastText(core, threadId);
+    const after = core.agents
+      .modelState(agentId)
+      .fetched?.models.find((m) => m.id === "fake-smart");
+    expect(after?.capabilities).toMatchObject({ contextWindows: [200_000, 1_000_000] });
+    expect(after?.capabilities).not.toHaveProperty("contextWindow");
+    expect(after?.estimatedFields).not.toContain("contextWindow");
+  });
+});
+
 describe("thinking level per thread", () => {
   it("applies the level the thread was created with, and switches it for the next run", async () => {
     const core = start();

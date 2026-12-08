@@ -14,6 +14,8 @@ import { createInterface } from "node:readline";
 //   session/set_config_option 切换,收到不认识的值报错;--legacy-models 改用旧的 `models` 状态加 session/set_model;--no-models 什么都不声明。
 // 思考强度:--effort 时 session/new 的响应里多一个 category 为 thought_level 的配置项(id 为 effort,可选值随模型变:
 //   fake-fast 是 low/high,fake-smart 是 low/medium/high/max;默认 low),回复前缀里带当前强度(非 low 时 `{high}`)。
+// 上下文大小:--context 时 session/new 的响应里多一个 category 为 model_config 的 select(id 为 context_size,200k / 1m,默认 200k)。
+// 回传图片:提示词里有 draw 时,回复文字中间夹一张 PNG(image 块),前后的文字各自成段。
 // 图片:--images 时 initialize 声明 promptCapabilities.image,回复前缀里带收到的图片数(`<img:2>`);不带该参数就不声明。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
@@ -81,6 +83,21 @@ const MODELS = [
   { value: "fake-smart", name: "Fake Smart" },
 ];
 const effortFlag = process.argv.includes("--effort");
+const contextFlag = process.argv.includes("--context");
+const contextOption = () => ({
+  id: "context_size",
+  name: "Context Size",
+  category: "model_config",
+  type: "select",
+  currentValue: "200k",
+  options: [
+    { value: "200k", name: "200K" },
+    { value: "1m", name: "1M" },
+  ],
+});
+const PNG_BASE64 = Buffer.from([
+  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4,
+]).toString("base64");
 const EFFORTS: Record<string, string[]> = {
   "fake-fast": ["low", "high"],
   "fake-smart": ["low", "medium", "high", "max"],
@@ -120,6 +137,7 @@ const modelSetup = () =>
               options: MODELS,
             },
             ...(effortFlag ? [effortOption()] : []),
+            ...(contextFlag ? [contextOption()] : []),
           ],
         };
 const failLoad = process.argv.includes("--fail-load");
@@ -166,6 +184,15 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
   }
 
   const tag = `${model === MODELS[0]!.value ? "" : `[${model}]`}${effortFlag && effort !== "low" ? `{${effort}}` : ""}`;
+  if (lower.includes("draw")) {
+    message(sessionId, "here ");
+    update(sessionId, {
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "image", data: PNG_BASE64, mimeType: "image/png" },
+    });
+    message(sessionId, "done");
+    return finish(id, "end_turn");
+  }
   const imageTag = images > 0 ? `<img:${images}>` : "";
   const words = `echo${resumed ? "[resumed]" : ""}${tag}${imageTag}: ${text}`.split(" ");
   for (const [index, word] of words.entries()) {

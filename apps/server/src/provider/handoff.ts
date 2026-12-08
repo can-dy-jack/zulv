@@ -19,10 +19,17 @@ export function renderHandoff(
   runId: string,
   budget = HANDOFF_BUDGET,
   kind: "full" | "delta" = "full",
+  imagesAttached = 0,
 ): string | null {
   const messages = items.flatMap((item) => {
     const role = ROLE[item.type];
-    const text = item.text.trim();
+    // 带图片的消息在文字后面注明图片的名字(图片本身随这条消息附上,或这个 agent 收不了)
+    const text = [
+      item.text.trim(),
+      ...(item.attachments ?? []).map((attachment) => `[image: ${attachment.name}]`),
+    ]
+      .filter(Boolean)
+      .join(" ");
     return role === undefined || item.runId === runId || text === "" ? [] : [`${role}: ${text}`];
   });
   if (messages.length === 0) return null;
@@ -41,6 +48,11 @@ export function renderHandoff(
       : "Context handoff: earlier turns of this conversation ran in another session (a different provider, or a session that could not be resumed). This is the conversation so far; continue from it.";
   return [
     intro,
+    ...(imagesAttached > 0
+      ? [
+          `(The ${imagesAttached} most recent image${imagesAttached === 1 ? "" : "s"} from this conversation ${imagesAttached === 1 ? "is" : "are"} attached to this message, oldest first.)`,
+        ]
+      : []),
     ...(omitted > 0 ? [`(${omitted} earlier messages omitted.)`] : []),
     "",
     kept.join("\n\n"),

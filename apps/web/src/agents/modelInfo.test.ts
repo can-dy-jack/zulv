@@ -1,6 +1,7 @@
 import type { AgentInfo, AgentList, AgentModel } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  contextSizeLabel,
   effectiveThinkingLevel,
   formatTokens,
   imagesBlocked,
@@ -39,6 +40,20 @@ describe("modalities", () => {
     expect(supportsImageOutput(model({ output: ["text"] }))).toBe("no");
     expect(supportsImageOutput(model({ output: ["text", "image"] }))).toBe("yes");
     expect(supportsImageOutput(model())).toBe("unknown");
+  });
+});
+
+describe("contextSizeLabel", () => {
+  it("shows a range when the agent lets the user choose, else the single size", () => {
+    expect(
+      contextSizeLabel(model({ contextWindows: [200_000, 1_000_000], contextWindow: 200_000 })),
+    ).toBe("200K–1M");
+    expect(contextSizeLabel(model({ contextWindow: 128_000 }))).toBe("128K");
+    expect(contextSizeLabel(model({ contextWindows: [200_000], contextWindow: 200_000 }))).toBe(
+      "200K",
+    );
+    expect(contextSizeLabel(model())).toBeNull();
+    expect(contextSizeLabel(undefined)).toBeNull();
   });
 });
 

@@ -12,6 +12,8 @@ const MAX_PENDING_UPLOADS = 16;
 const PENDING_TTL_MS = 10 * 60 * 1000;
 const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
 const MAX_NAME_LENGTH = 120;
+/** agent 回传的图片上限(比用户上传的宽松:生成的图常常更大)。 */
+const MAX_GENERATED_BYTES = 20 * 1024 * 1024;
 const UPLOAD_ID = /^[\w-]{1,64}$/;
 
 /** 按文件头判断是不是声明的图片类型(不信客户端说的 mimeType)。 */
@@ -102,7 +104,39 @@ export function createAttachmentStore({
         .all(threadId) as unknown as Row[]
     ).map(toAttachment);
 
+  const store = (
+    name: string,
+    mimeType: string,
+    body: Buffer,
+    threadId: string | null,
+  ): Attachment => {
+    const id = randomUUID();
+    mkdirSync(root, { recursive: true });
+    writeFileSync(pathOf(id), body);
+    db.prepare(
+      "INSERT INTO attachments (id, name, mime_type, size, created_at, thread_id) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(id, name, mimeType, body.length, nowIso(), threadId);
+    return { id, name, mimeType, size: body.length };
+  };
+
   return {
+    /**
+     * agent 回传的图片(base64):按文件头认类型(不信它声明的),直接记在线程名下。
+     * 不是认得的图片、空的或太大就返回 null。
+     */
+    saveGenerated(threadId: string, data: string): Attachment | null {
+      const body = Buffer.from(data, "base64");
+      if (body.length === 0 || body.length > MAX_GENERATED_BYTES) return null;
+      const mimeType = sniffImageType(body);
+      if (mimeType === null) return null;
+      return store(
+        `image.${mimeType.slice("image/".length).replace("jpeg", "jpg")}`,
+        mimeType,
+        body,
+        threadId,
+      );
+    },
+
     /** 收一块;最后一块到了返回 Attachment,否则 null。块不连续、类型或大小不对都抛错并丢掉这次上传。 */
     upload(chunk: UploadChunk): Attachment | null {
       dropExpired();
@@ -135,14 +169,9 @@ export function createAttachmentStore({
         if (body.length === 0) throw new Error("The image is empty.");
         if (sniffImageType(body) !== upload.mimeType)
           throw new Error("The file is not the image type it claims to be.");
-        const id = randomUUID();
-        mkdirSync(root, { recursive: true });
-        writeFileSync(pathOf(id), body);
-        db.prepare(
-          "INSERT INTO attachments (id, name, mime_type, size, created_at) VALUES (?, ?, ?, ?, ?)",
-        ).run(id, upload.name, upload.mimeType, body.length, nowIso());
+        const saved = store(upload.name, upload.mimeType, body, null);
         pending.delete(chunk.uploadId);
-        return { id, name: upload.name, mimeType: upload.mimeType, size: body.length };
+        return saved;
       } catch (error) {
         pending.delete(chunk.uploadId);
         throw error;

@@ -1,4 +1,5 @@
 import type { DomainEvent, MessageRef, ResponseStreaming, TurnItem } from "@zulv/contracts";
+import type { AttachmentStore } from "../attachments.ts";
 import { nowIso, type Db } from "../db.ts";
 import { messageText } from "../messages.ts";
 import { promoteNextQueued } from "../decide.ts";
@@ -17,6 +18,8 @@ import { splitBufferedText } from "./paragraphs.ts";
 export interface IngestorOptions {
   readonly db: Db;
   readonly sink: Sink;
+  /** agent 回传的图片存在这里;不传就丢掉图片块。 */
+  readonly attachments?: AttachmentStore;
   /** 文本增量合并后写库的间隔。 */
   readonly flushMs?: number;
   /** 回复文本的推送方式,每次要推文本时读一次(设置里随时可改);不传就是 realtime。 */
@@ -51,6 +54,7 @@ const isText = (item: TurnItem) => item.type === "assistant_message" || item.typ
 export function createIngestor({
   db,
   sink,
+  attachments,
   flushMs = 50,
   streaming = () => "realtime",
   paragraphMs = 400,
@@ -98,7 +102,10 @@ export function createIngestor({
   function upsert(
     state: RunState,
     key: string,
-    fields: Pick<TurnItem, "type" | "status" | "text" | "tool"> & { message?: MessageRef },
+    fields: Pick<TurnItem, "type" | "status" | "text" | "tool"> & {
+      message?: MessageRef;
+      attachments?: NonNullable<TurnItem["attachments"]>;
+    },
   ): void {
     const existing = state.items.get(key);
     touch(
@@ -268,6 +275,25 @@ export function createIngestor({
             tool: null,
           });
           scheduleFlush(state);
+          return;
+        }
+        case "item.image": {
+          // agent 回传的图片:存成附件,在时间线里是一条没有文字、带图片的助手消息
+          settleText(state, event.nativeKey);
+          const saved = attachments?.saveGenerated(threadId, event.data) ?? null;
+          if (saved === null) {
+            console.warn(`dropped an image the agent returned (${event.mimeType})`);
+            return;
+          }
+          state.lastTextAt = Date.now();
+          upsert(state, event.nativeKey, {
+            type: "assistant_message",
+            status: "completed",
+            text: "",
+            attachments: [saved],
+            tool: null,
+          });
+          flush(state);
           return;
         }
         case "item.updated":

@@ -19,6 +19,14 @@ export type AdapterEvent =
       };
     }
   | {
+      /** agent 回传的一张图片(base64);服务端存成附件,时间线里显示在这条消息里。 */
+      readonly type: "item.image";
+      readonly runId: string;
+      readonly nativeKey: string;
+      readonly mimeType: string;
+      readonly data: string;
+    }
+  | {
       readonly type: "item.delta";
       readonly runId: string;
       readonly nativeKey: string;
@@ -70,6 +78,8 @@ export interface ProviderSession {
   readonly nativeSessionId: string;
   /** 这次是接回了此前的对话(true),还是开了新会话(false)。 */
   readonly resumed: boolean;
+  /** 这个会话收不收图片:false = agent 没声明(带图的回合会失败);没有这个字段就当作收。 */
+  readonly acceptsImages?: boolean;
   /** 底层进程退出(含主动 close)时调用一次。 */
   onClosed(listener: () => void): void;
   close(): Promise<void>;
@@ -98,6 +108,8 @@ export interface ModelCapabilitiesInfo {
   readonly input?: ReadonlyArray<Modality>;
   readonly output?: ReadonlyArray<Modality>;
   readonly reasoning?: boolean;
+  /** agent 让用户选的上下文大小(升序)。 */
+  readonly contextWindows?: ReadonlyArray<number>;
   readonly thinkingLevels?: ReadonlyArray<ThinkingLevelInfo>;
   readonly defaultThinkingLevel?: string;
 }
@@ -110,9 +122,13 @@ export interface ModelInfo {
   readonly capabilities?: ModelCapabilitiesInfo;
 }
 
-/** 会话眼下用的模型,以及它的思考强度(`thinking` 为 null = agent 没有这个概念或没说)。 */
+/** 会话眼下用的模型,以及它的思考强度(`thinking` 为 null = agent 没有这个概念或没说)和可选的上下文大小。 */
 export interface SessionModelState {
   readonly modelId: string | null;
+  readonly context?: {
+    readonly current: number | null;
+    readonly available: ReadonlyArray<number>;
+  } | null;
   readonly thinking: {
     readonly current: string | null;
     readonly available: ReadonlyArray<ThinkingLevelInfo>;

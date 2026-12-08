@@ -29,7 +29,7 @@ interface Row {
 }
 
 /** 用过之后学到的每个模型的能力。 */
-type Learned = Record<string, { thinkingLevels?: ThinkingLevel[] }>;
+type Learned = Record<string, { thinkingLevels?: ThinkingLevel[]; contextWindows?: number[] }>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -68,6 +68,16 @@ function thinkingLevelsOf(value: unknown): ThinkingLevel[] | undefined {
   return levels;
 }
 
+const MAX_CONTEXT_WINDOWS = 8;
+
+const contextWindowsOf = (value: unknown): number[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const sizes = [...new Set(value.flatMap((entry) => positiveInt(entry) ?? []))]
+    .sort((a, b) => a - b)
+    .slice(0, MAX_CONTEXT_WINDOWS);
+  return sizes.length === 0 ? undefined : sizes;
+};
+
 /** 清洗 agent 上报(或存下)的能力:数值取正整数,列表去重限长;什么都没有就是 undefined。 */
 export function sanitizeCapabilities(raw: unknown): ModelCapabilities | undefined {
   if (!isRecord(raw)) return undefined;
@@ -76,6 +86,7 @@ export function sanitizeCapabilities(raw: unknown): ModelCapabilities | undefine
   const input = modalitiesOf(raw["input"]);
   const output = modalitiesOf(raw["output"]);
   const thinkingLevels = thinkingLevelsOf(raw["thinkingLevels"]);
+  const contextWindows = contextWindowsOf(raw["contextWindows"]);
   const defaultLevel =
     typeof raw["defaultThinkingLevel"] === "string"
       ? raw["defaultThinkingLevel"].trim().slice(0, MAX_LEVEL_ID_LENGTH)
@@ -86,6 +97,7 @@ export function sanitizeCapabilities(raw: unknown): ModelCapabilities | undefine
     ...(input === undefined ? {} : { input }),
     ...(output === undefined ? {} : { output }),
     ...(typeof raw["reasoning"] === "boolean" ? { reasoning: raw["reasoning"] } : {}),
+    ...(contextWindows === undefined ? {} : { contextWindows }),
     ...(thinkingLevels === undefined ? {} : { thinkingLevels }),
     ...(defaultLevel ? { defaultThinkingLevel: defaultLevel } : {}),
   };
@@ -93,6 +105,7 @@ export function sanitizeCapabilities(raw: unknown): ModelCapabilities | undefine
 }
 
 const CAPABILITY_KEYS = [
+  "contextWindows",
   "contextWindow",
   "maxOutput",
   "input",
@@ -115,12 +128,14 @@ export function mergeCapabilities(
   const merged: Record<string, unknown> = {};
   const estimated: string[] = [];
   for (const key of CAPABILITY_KEYS) {
-    // 思考强度以最近在会话里读到的为准(读取模型清单时只看得到当时的当前模型)
+    // 思考强度和可选的上下文大小以最近在会话里读到的为准(读取模型清单时只看得到当时的当前模型)
     const value =
-      key === "thinkingLevels"
+      key === "thinkingLevels" || key === "contextWindows"
         ? (learned?.[key] ?? reported?.[key])
         : (reported?.[key] ?? learned?.[key]);
     if (value !== undefined) merged[key] = value;
+    // agent 让用户选上下文大小时,models.dev 给的单个数不准(它不知道选了哪档),不用
+    else if (key === "contextWindow" && merged["contextWindows"] !== undefined) continue;
     else if (catalog?.[key] !== undefined) {
       merged[key] = catalog[key];
       estimated.push(key);
@@ -355,22 +370,32 @@ export function setModelFavorite(
   );
 }
 
-/** 记住某个模型有哪几档思考强度(会话里读到的);和已存的一样就不写。 */
-export function learnThinkingLevels(
+/** 记住某个模型有哪几档思考强度、可选哪几种上下文大小(会话里读到的);和已存的一样就不写。 */
+export function learnModelCapabilities(
   db: Db,
   agentId: string,
   modelId: string,
-  levels: ReadonlyArray<ThinkingLevel>,
+  patch: {
+    readonly thinkingLevels?: ReadonlyArray<ThinkingLevel>;
+    readonly contextWindows?: ReadonlyArray<number>;
+  },
 ): void {
-  const clean = thinkingLevelsOf(levels) ?? [];
+  const levels = thinkingLevelsOf(patch.thinkingLevels);
+  const windows = contextWindowsOf(patch.contextWindows);
   const id = modelId.trim();
-  if (clean.length === 0 || id === "" || id.length > MAX_ID_LENGTH) return;
+  if (id === "" || id.length > MAX_ID_LENGTH) return;
   const learned = parseLearned(row(db, agentId)?.learned_json ?? "{}");
-  if (JSON.stringify(learned[id]?.thinkingLevels) === JSON.stringify(clean)) return;
+  const before = learned[id] ?? {};
+  const next = {
+    ...before,
+    ...(levels === undefined || levels.length === 0 ? {} : { thinkingLevels: levels }),
+    ...(windows === undefined ? {} : { contextWindows: windows }),
+  };
+  if (JSON.stringify(before) === JSON.stringify(next)) return;
   if (!(id in learned) && Object.keys(learned).length >= MAX_MODELS) return;
   ensureRow(db, agentId);
   db.prepare("UPDATE agent_models SET learned_json = ? WHERE agent_id = ?").run(
-    JSON.stringify({ ...learned, [id]: { thinkingLevels: clean } }),
+    JSON.stringify({ ...learned, [id]: next }),
     agentId,
   );
 }

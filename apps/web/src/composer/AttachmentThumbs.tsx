@@ -4,7 +4,15 @@ import { useEffect, useState } from "react";
 import { attachmentDataUrl } from "./attachments.ts";
 import styles from "./AttachmentThumbs.module.css";
 
-function Thumb({ attachment }: { readonly attachment: Attachment }) {
+export type ThumbSize = "mini" | "normal" | "large";
+
+function Thumb({
+  attachment,
+  size,
+}: {
+  readonly attachment: Attachment;
+  readonly size: ThumbSize;
+}) {
   const [url, setUrl] = useState<string | null | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -14,7 +22,12 @@ function Thumb({ attachment }: { readonly attachment: Attachment }) {
     };
   }, [attachment.id]);
   return (
-    <span className={styles.thumb} title={attachment.name} data-attachment={attachment.id}>
+    <span
+      className={styles.thumb}
+      data-size={size}
+      title={attachment.name}
+      data-attachment={attachment.id}
+    >
       {url === null ? (
         <ImageOff size={16} strokeWidth={1.75} className={styles.missing} aria-hidden />
       ) : url === undefined ? null : (
@@ -24,16 +37,18 @@ function Thumb({ attachment }: { readonly attachment: Attachment }) {
   );
 }
 
-/** 用户消息里随附的图片缩略图。 */
+/** 消息里的图片缩略图:`normal` 用户消息里随附的,`large` agent 回传的,`mini` 排队区里的。 */
 export function AttachmentThumbs({
   attachments,
+  size = "normal",
 }: {
   readonly attachments: ReadonlyArray<Attachment>;
+  readonly size?: ThumbSize;
 }) {
   return (
-    <span className={styles.row}>
+    <span className={styles.row} data-size={size}>
       {attachments.map((attachment) => (
-        <Thumb key={attachment.id} attachment={attachment} />
+        <Thumb key={attachment.id} attachment={attachment} size={size} />
       ))}
     </span>
   );

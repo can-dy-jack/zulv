@@ -8,6 +8,20 @@ export function formatTokens(value: number): string {
   return String(value);
 }
 
+/** agent 让用户选上下文大小(两种以上)时的各档,升序;否则是空列表。 */
+export const selectableContextWindows = (model: AgentModel | undefined): number[] => {
+  const sizes = model?.capabilities?.contextWindows ?? [];
+  return sizes.length >= 2 ? [...sizes] : [];
+};
+
+/** 标签上的上下文大小:可选时写范围(`200K–1M`),否则是那一个数;不知道是 null。 */
+export function contextSizeLabel(model: AgentModel | undefined): string | null {
+  const sizes = selectableContextWindows(model);
+  if (sizes.length >= 2) return `${formatTokens(sizes[0]!)}–${formatTokens(sizes.at(-1)!)}`;
+  const size = model?.capabilities?.contextWindow;
+  return size === undefined ? null : formatTokens(size);
+}
+
 /** 三态:知道有、知道没有、不知道。 */
 export type Tri = "yes" | "no" | "unknown";
 

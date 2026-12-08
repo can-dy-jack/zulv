@@ -26,3 +26,33 @@
 .missing {
   color: var(--text-3);
 }
+
+/* agent 回传的图:大一些,保持比例 */
+.thumb[data-size="large"] {
+  width: auto;
+  max-width: min(100%, 420px);
+  height: auto;
+  max-height: 420px;
+}
+
+.thumb[data-size="large"] .image {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+}
+
+/* 排队区里一行文字的高度 */
+.row[data-size="mini"] {
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  margin-bottom: 0;
+}
+
+.thumb[data-size="mini"] {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+}

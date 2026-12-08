@@ -1,7 +1,14 @@
-import type { DomainEvent, MessageRef, Thread, ThreadWorktree } from "@zulv/contracts";
+import {
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
+  type DomainEvent,
+  type MessageRef,
+  type Thread,
+  type ThreadWorktree,
+} from "@zulv/contracts";
 import type { AgentResolver } from "./agents.ts";
 import type { AttachmentStore } from "./attachments.ts";
-import { learnThinkingLevels } from "./agentModels.ts";
+import { learnModelCapabilities } from "./agentModels.ts";
 import type { Db } from "./db.ts";
 import { nowIso } from "./db.ts";
 import { ref } from "./messages.ts";
@@ -42,6 +49,8 @@ export interface ExecutorDeps {
   readonly ingestor: Ingestor;
   readonly agents: AgentResolver;
   readonly attachments: AttachmentStore;
+  /** 某个 agent 的某个模型收不收图片(`imageInputOf`)。 */
+  readonly imageInput: (agentId: string, modelId: string | null) => "yes" | "no" | "unknown";
   /** 没有就不起标题:请求直接结束,标题保持原样。 */
   readonly titles: TitleGenerator | undefined;
   readonly checkpoints?: CheckpointService | undefined;
@@ -70,6 +79,7 @@ export function createExecutors({
   ingestor,
   agents,
   attachments,
+  imageInput,
   titles,
   checkpoints,
 }: ExecutorDeps): Executors {
@@ -144,8 +154,13 @@ export function createExecutors({
       }
       // 记住这个模型有哪几档强度(下次不用开会话也能选)
       const state = ensured.session.modelState();
-      if (state.modelId !== null && state.thinking !== null)
-        learnThinkingLevels(db, ensured.agentId, state.modelId, state.thinking.available);
+      if (state.modelId !== null)
+        learnModelCapabilities(db, ensured.agentId, state.modelId, {
+          ...(state.thinking === null ? {} : { thinkingLevels: state.thinking.available }),
+          ...(state.context === undefined || state.context === null
+            ? {}
+            : { contextWindows: state.context.available }),
+        });
       if (getRun(db, runId)?.status !== "starting") return;
 
       try {
@@ -190,15 +205,40 @@ export function createExecutors({
           ? getSyncedRunOrdinal(db, thread.id, ensured.agentId)
           : 0;
       const delta = ensured.resumed && cursor > 0;
-      const handoff =
+      const handoffItems =
         ensured.created && run.ordinal > 1 && (!ensured.resumed || delta)
-          ? renderHandoff(
-              missedItems(db, thread.id, delta ? cursor : 0),
+          ? missedItems(db, thread.id, delta ? cursor : 0)
+          : null;
+      // 交接时历史里的图片也一并带上(最近的几张):agent 收图片、模型没被确认不收才带,否则只在文字里注明名字
+      const historyImages: { mimeType: string; data: string }[] = [];
+      if (
+        handoffItems !== null &&
+        ensured.session.acceptsImages !== false &&
+        imageInput(ensured.agentId, thread.modelId ?? null) !== "no"
+      ) {
+        const recent = handoffItems
+          .filter((item) => item.runId !== runId)
+          .flatMap((item) => item.attachments ?? [])
+          .slice(-MAX_ATTACHMENTS);
+        for (const attachment of recent) {
+          const stored = attachments.read(attachment.id);
+          if (stored !== null && stored.bytes.length <= MAX_ATTACHMENT_BYTES)
+            historyImages.push({
+              mimeType: attachment.mimeType,
+              data: stored.bytes.toString("base64"),
+            });
+        }
+      }
+      const handoff =
+        handoffItems === null
+          ? null
+          : renderHandoff(
+              handoffItems,
               runId,
               undefined,
               delta ? "delta" : "full",
-            )
-          : null;
+              historyImages.length,
+            );
       if (ensured.created && run.ordinal > 1)
         ingestor.notice(
           thread.id,
@@ -213,7 +253,7 @@ export function createExecutors({
                 : "session.handoff",
           ),
         );
-      const images: { mimeType: string; data: string }[] = [];
+      const images: { mimeType: string; data: string }[] = handoff === null ? [] : historyImages;
       for (const attachment of userItem.attachments ?? []) {
         const stored = attachments.read(attachment.id);
         if (stored === null) {

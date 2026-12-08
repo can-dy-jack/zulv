@@ -1,7 +1,7 @@
 import type { Run, ThreadProjection } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { SCRATCH_PROJECT_ID } from "@zulv/contracts";
-import { decide } from "./decide.ts";
+import { decide, promoteNextQueued } from "./decide.ts";
 
 const worktreeRoot = "/wt";
 const now = "2026-01-01T00:00:00.000Z";
@@ -365,6 +365,31 @@ describe("decide", () => {
       ok: true,
       effects: [{ type: "provider-turn.start", runId: "r2" }],
     });
+  });
+
+  it("carries the attachments of a queued message until it starts, then onto its user item", () => {
+    const shot = { id: "a1", name: "shot.png", mimeType: "image/png", size: 4 };
+    const withShot = { ...message, attachments: [shot] };
+    const ctx = { now, project, worktreeRoot, attachments: [shot] };
+    const queued = decide(state([run({ status: "running" })]), withShot, ctx);
+    expect(queued.ok && queued.events[0]).toMatchObject({
+      payload: { status: "queued", queuedAttachments: [shot] },
+    });
+    const queuedRun = (queued.ok && queued.events[0]!.payload) as Run;
+    const cancelled = decide(
+      state([run({ status: "completed" }), queuedRun]),
+      { type: "run.interrupt", commandId: "c2", threadId: "t", runId: "r2" },
+      { now, project, worktreeRoot },
+    );
+    expect(cancelled.ok && "queuedAttachments" in (cancelled.events[0]!.payload as object)).toBe(
+      false,
+    );
+    const next = promoteNextQueued(state([run({ status: "running" }), queuedRun]), "r1", now);
+    expect(next?.events[0]).toMatchObject({
+      type: "turn-item.updated",
+      payload: { type: "user_message", text: "hi", attachments: [shot] },
+    });
+    expect(next?.events[1]?.payload).not.toHaveProperty("queuedAttachments");
   });
 
   it("queues a message while a run is active, without a user item or an effect", () => {

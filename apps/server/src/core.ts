@@ -79,6 +79,7 @@ export function startCore(options: CoreOptions) {
   const ingestor = createIngestor({
     db,
     sink,
+    attachments,
     streaming: () => getResponseStreaming(db),
     ...(options.flushMs === undefined ? {} : { flushMs: options.flushMs }),
   });
@@ -113,6 +114,7 @@ export function startCore(options: CoreOptions) {
     ingestor,
     agents,
     attachments,
+    imageInput: (agentId, modelId) => agents.imageInput(agentId, modelId),
     titles: options.titleGenerator?.(agents),
     checkpoints: options.checkpoints ?? checkpoints,
   });

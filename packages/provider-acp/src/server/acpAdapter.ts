@@ -29,7 +29,12 @@ interface ToolState {
 
 interface SessionUpdate {
   readonly sessionUpdate?: string;
-  readonly content?: { readonly type?: string; readonly text?: string };
+  readonly content?: {
+    readonly type?: string;
+    readonly text?: string;
+    readonly data?: string;
+    readonly mimeType?: string;
+  };
   readonly toolCallId?: string;
   readonly title?: string | null;
   readonly kind?: string | null;
@@ -73,6 +78,7 @@ interface SelectChoice {
 
 interface ConfigOption {
   readonly id?: string;
+  readonly name?: string;
   readonly category?: string | null;
   readonly type?: string;
   readonly currentValue?: unknown;
@@ -155,6 +161,51 @@ const thinkingLevelsOf = (option: ConfigOption): ThinkingLevelInfo[] => {
   });
 };
 
+/** "200k"、"1M"、"200000" 这样的上下文大小写法 → token 数;认不出来就是 null。 */
+export function parseTokenCount(text: string | undefined): number | null {
+  const match = /^(\d+(?:\.\d+)?)\s*([km]?)(?:\s*tokens?)?$/i.exec(text?.trim() ?? "");
+  if (match === null) return null;
+  const unit = (match[2] ?? "").toLowerCase();
+  const value = Number(match[1]) * (unit === "m" ? 1_000_000 : unit === "k" ? 1000 : 1);
+  return unit === "" && value < 1000 ? null : Math.round(value);
+}
+
+/**
+ * 上下文大小:`category: "model_config"`、名字或 id 里带 context、而且每个取值都是个 token 数的 select
+ * (例如 claude 的 200K / 1M)。和思考强度一样只属于当前模型。
+ */
+const contextOptionOf = (setup: SessionSetup | null | undefined) =>
+  setup?.configOptions?.find((option) => {
+    if (option.category !== "model_config" || option.type !== "select") return false;
+    if (typeof option.id !== "string" || !/context/i.test(`${option.id} ${option.name ?? ""}`))
+      return false;
+    const choices = flattenChoices(option);
+    return (
+      choices.length > 0 &&
+      choices.every(
+        (choice) => (parseTokenCount(choice.value) ?? parseTokenCount(choice.name)) !== null,
+      )
+    );
+  });
+
+const contextWindowsOf = (option: ConfigOption): number[] =>
+  [
+    ...new Set(
+      flattenChoices(option).flatMap((choice) => {
+        const tokens = parseTokenCount(choice.value) ?? parseTokenCount(choice.name);
+        return tokens === null ? [] : [tokens];
+      }),
+    ),
+  ].sort((a, b) => a - b);
+
+const contextCurrentOf = (option: ConfigOption): number | null => {
+  const current = typeof option.currentValue === "string" ? option.currentValue : undefined;
+  const choice = flattenChoices(option).find((entry) => entry.value === current);
+  return choice === undefined
+    ? parseTokenCount(current)
+    : (parseTokenCount(choice.value) ?? parseTokenCount(choice.name));
+};
+
 const flattenChoices = (option: ConfigOption): SelectChoice[] =>
   (option.options ?? []).flatMap((entry) => ("value" in entry ? [entry] : (entry.options ?? [])));
 
@@ -186,15 +237,21 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
         ? option.currentValue
         : null
       : (setup?.models?.currentModelId ?? null);
-  // 强度选项只属于当前模型(切了模型选项会变),所以只挂在当前模型上
+  // 强度和上下文大小的选项只属于当前模型(切了模型选项会变),所以只挂在当前模型上
   const thought = thoughtOptionOf(setup);
   const thinkingLevels = thought === undefined ? [] : thinkingLevelsOf(thought);
+  const contextOption = contextOptionOf(setup);
+  const contextWindows = contextOption === undefined ? [] : contextWindowsOf(contextOption);
+  const contextWindow = contextOption === undefined ? null : contextCurrentOf(contextOption);
+  const capabilities = {
+    ...(thinkingLevels.length === 0 ? {} : { thinkingLevels }),
+    ...(contextWindows.length === 0 ? {} : { contextWindows }),
+    ...(contextWindow === null ? {} : { contextWindow }),
+  };
   const models =
-    current === null || thinkingLevels.length === 0
+    current === null || Object.keys(capabilities).length === 0
       ? unique
-      : unique.map((model) =>
-          model.id === current ? { ...model, capabilities: { thinkingLevels } } : model,
-        );
+      : unique.map((model) => (model.id === current ? { ...model, capabilities } : model));
   return { models, currentId: current };
 }
 
@@ -416,7 +473,7 @@ class AcpSession implements ProviderSession {
 
   private runId: string | null = null;
   private segment = 0;
-  private lastChunk: "a" | "r" | "t" | null = null;
+  private lastChunk: "a" | "r" | "t" | "i" | null = null;
   private readonly tools = new Map<string, ToolState>();
   private readonly permissions = new Map<string, (result: unknown) => void>();
   private stopRequested = false;
@@ -432,6 +489,8 @@ class AcpSession implements ProviderSession {
   private thoughtConfigId: string | undefined;
   private thoughtLevels: ThinkingLevelInfo[] = [];
   private thoughtCurrent: string | null = null;
+  private contextWindows: number[] = [];
+  private contextCurrent: number | null = null;
   /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
   acceptsImages = false;
 
@@ -560,6 +619,10 @@ class AcpSession implements ProviderSession {
   modelState(): SessionModelState {
     return {
       modelId: this.currentModel,
+      context:
+        this.contextWindows.length === 0
+          ? null
+          : { current: this.contextCurrent, available: this.contextWindows },
       thinking:
         this.thoughtConfigId === undefined
           ? null
@@ -568,14 +631,21 @@ class AcpSession implements ProviderSession {
   }
 
   private applyThought(setup: SessionSetup | null | undefined): void {
+    const context = contextOptionOf(setup);
+    this.contextWindows = context === undefined ? [] : contextWindowsOf(context);
+    this.contextCurrent = context === undefined ? null : contextCurrentOf(context);
     const option = thoughtOptionOf(setup);
-    if (option === undefined) return this.dropThought();
+    if (option === undefined) return this.dropThought(false);
     this.thoughtConfigId = option.id;
     this.thoughtLevels = thinkingLevelsOf(option);
     this.thoughtCurrent = typeof option.currentValue === "string" ? option.currentValue : null;
   }
 
-  private dropThought(): void {
+  private dropThought(dropContext = true): void {
+    if (dropContext) {
+      this.contextWindows = [];
+      this.contextCurrent = null;
+    }
     this.thoughtConfigId = undefined;
     this.thoughtLevels = [];
     this.thoughtCurrent = null;
@@ -636,6 +706,24 @@ class AcpSession implements ProviderSession {
     switch (update.sessionUpdate) {
       case "agent_message_chunk":
       case "agent_thought_chunk": {
+        // agent 回传的图片:单独一条,前后的文字各自成段
+        if (
+          update.sessionUpdate === "agent_message_chunk" &&
+          update.content?.type === "image" &&
+          typeof update.content.data === "string" &&
+          typeof update.content.mimeType === "string"
+        ) {
+          this.segment += 1;
+          this.lastChunk = "i";
+          this.emit({
+            type: "item.image",
+            runId,
+            nativeKey: `i:${this.segment}`,
+            mimeType: update.content.mimeType,
+            data: update.content.data,
+          });
+          return;
+        }
         if (update.content?.type !== "text" || typeof update.content.text !== "string") return;
         const kind = update.sessionUpdate === "agent_message_chunk" ? "a" : "r";
         if (this.lastChunk !== kind) this.segment += 1;

@@ -2,7 +2,9 @@ import type { AgentModel } from "@zulv/contracts";
 import { Brain, ImageIcon, ImagePlus } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
 import {
+  contextSizeLabel,
   formatTokens,
+  selectableContextWindows,
   selectableThinkingLevels,
   supportsImageInput,
   supportsImageOutput,
@@ -17,10 +19,13 @@ export function describeModel(model: AgentModel | undefined, t: Translate): stri
   const caps = model?.capabilities;
   if (model === undefined || caps === undefined) return [];
   const levels = selectableThinkingLevels(model);
+  const contextOptions = selectableContextWindows(model);
   const lines = [
-    ...(caps.contextWindow === undefined
-      ? []
-      : [t("modelInfo.context", { value: formatTokens(caps.contextWindow) })]),
+    ...(contextOptions.length > 0
+      ? [t("modelInfo.contextOptions", { value: contextOptions.map(formatTokens).join(" / ") })]
+      : caps.contextWindow === undefined
+        ? []
+        : [t("modelInfo.context", { value: formatTokens(caps.contextWindow) })]),
     ...(caps.maxOutput === undefined
       ? []
       : [t("modelInfo.maxOutput", { value: formatTokens(caps.maxOutput) })]),
@@ -60,12 +65,13 @@ export function ModelBadges({ model, compact = false }: ModelBadgesProps) {
   if (model === undefined || caps === undefined) return null;
   const lines = describeModel(model, t);
   if (lines.length === 0) return null;
+  const context = contextSizeLabel(model);
   const size =
-    caps.contextWindow === undefined
+    context === null
       ? null
       : compact || caps.maxOutput === undefined
-        ? formatTokens(caps.contextWindow)
-        : `${formatTokens(caps.contextWindow)} / ${formatTokens(caps.maxOutput)}`;
+        ? context
+        : `${context} / ${formatTokens(caps.maxOutput)}`;
   return (
     <span
       className={styles.badges}

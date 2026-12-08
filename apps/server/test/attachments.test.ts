@@ -252,6 +252,77 @@ describe("sending images", () => {
     ).not.toThrow();
   });
 
+  it("stores an image the agent sends back as a message of its own, between the text around it", async () => {
+    const core = start();
+    const agentId = core.agents.save({
+      name: "draw",
+      kind: "acp",
+      command: `${process.execPath} ${FAKE_AGENT}`,
+    }).id;
+    const threadId = create(core, agentId);
+    const command = messageCommand(threadId, "please draw");
+    core.sink.dispatch(command);
+    const projection = await waitForProjection(core, threadId, ended);
+    const replies = projection.turnItems.filter((item) => item.type === "assistant_message");
+    expect(replies.map((item) => item.text.trim())).toEqual(["here", "", "done"]);
+    const image = replies[1]!;
+    expect(image.attachments).toHaveLength(1);
+    expect(image.attachments![0]).toMatchObject({ mimeType: "image/png", name: "image.png" });
+    expect(core.attachments.read(image.attachments![0]!.id)?.bytes.length).toBeGreaterThan(0);
+    expect(core.attachments.ofThread(threadId)).toHaveLength(1);
+  });
+
+  it("hands the images of earlier turns to the next provider along with the conversation", async () => {
+    const core = start();
+    const first = core.agents.save({
+      name: "one",
+      kind: "acp",
+      command: `${process.execPath} ${FAKE_AGENT} --images`,
+    }).id;
+    const second = core.agents.save({
+      name: "two",
+      kind: "acp",
+      command: `${process.execPath} ${FAKE_AGENT} --images`,
+    }).id;
+    const threadId = create(core, first);
+    const shot = upload(core);
+    expect((await send(core, threadId, [shot])).status).toBe("completed");
+
+    core.sink.dispatch({
+      type: "thread.setAgent",
+      commandId: id("cmd"),
+      threadId,
+      agentId: second,
+    });
+    const next = await send(core, threadId, []);
+    expect(next.status).toBe("completed");
+    // 新会话收到交接的文字,再加上历史里的那一张图
+    expect(next.text).toContain("<img:1>");
+    expect(next.text).toContain("[image: shot.png]");
+  });
+
+  it("only names the earlier images when the new provider cannot take images", async () => {
+    const core = start();
+    const first = core.agents.save({
+      name: "one",
+      kind: "acp",
+      command: `${process.execPath} ${FAKE_AGENT} --images`,
+    }).id;
+    const plain = core.agents.save({
+      name: "plain",
+      kind: "acp",
+      command: `${process.execPath} ${FAKE_AGENT}`,
+    }).id;
+    const threadId = create(core, first);
+    await send(core, threadId, [upload(core)]);
+    core.sink.dispatch({ type: "thread.setAgent", commandId: id("cmd"), threadId, agentId: plain });
+    const next = await send(core, threadId, []);
+    expect(next.status).toBe("completed");
+    // 收不了图片:没带图(回复前缀里没有 <img:N>),只在交接文字里注明图片的名字
+    expect(next.text).toMatch(/^echo: /);
+    expect(next.text).toContain("[image: shot.png]");
+  });
+
   it("deletes a thread's attachments with the thread", async () => {
     const core = start();
     const threadId = create(core, "demo");

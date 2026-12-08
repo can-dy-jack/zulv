@@ -572,6 +572,7 @@ export const zhCN = {
     },
   },
   modelInfo: {
+    contextOptions: "上下文可选 {{value}}",
     context: "上下文 {{value}}",
     maxOutput: "最大输出 {{value}}",
     imageInput: "支持图片输入",
