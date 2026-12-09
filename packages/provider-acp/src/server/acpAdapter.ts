@@ -14,6 +14,7 @@ import type {
   SessionModelState,
   ThinkingLevelInfo,
 } from "@zulv/provider-core/server/adapter";
+import { acpToolDetail } from "./acpToolDetail.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -26,6 +27,10 @@ interface ToolState {
   title: string;
   kind: string;
   status: ToolStatus;
+  /** 最近一次给出的 rawInput / content / rawOutput(ACP 的更新只替换给出的字段)。 */
+  rawInput?: unknown;
+  content?: unknown;
+  rawOutput?: unknown;
 }
 
 interface SessionUpdate {
@@ -37,6 +42,9 @@ interface SessionUpdate {
     readonly mimeType?: string;
   };
   readonly toolCallId?: string;
+  /** tool_call / tool_call_update */
+  readonly rawInput?: unknown;
+  readonly rawOutput?: unknown;
   readonly title?: string | null;
   readonly kind?: string | null;
   readonly status?: string | null;
@@ -934,12 +942,18 @@ class AcpSession implements ProviderSession {
         if (id === undefined) return;
         this.lastChunk = "t";
         const known = this.tools.get(id);
+        // 工具调用的 content 是数组(文字块、diff),和消息块的 content 不同
+        const content: unknown = (update as { readonly content?: unknown }).content;
         const next: ToolState = {
           title: update.title ?? known?.title ?? "Tool call",
           kind: update.kind ?? known?.kind ?? "other",
           status: toolStatus(update.status) ?? known?.status ?? "running",
+          rawInput: update.rawInput ?? known?.rawInput,
+          content: Array.isArray(content) ? content : known?.content,
+          rawOutput: update.rawOutput ?? known?.rawOutput,
         };
         this.tools.set(id, next);
+        const detail = acpToolDetail(next);
         this.emit({
           type: "item.updated",
           runId,
@@ -949,6 +963,7 @@ class AcpSession implements ProviderSession {
             status: next.status,
             text: next.title,
             tool: { kind: next.kind, nativeId: id },
+            ...(detail === undefined ? {} : { detail }),
           },
         });
         return;

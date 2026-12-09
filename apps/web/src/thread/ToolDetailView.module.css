@@ -1,0 +1,159 @@
+/* 展开的工具调用:缩进到标题下方,左侧细线和图标中线对齐(和思考全文一样) */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.status,
+.error {
+  font-size: var(--font-size-sm);
+  line-height: 20px;
+}
+
+.status {
+  color: var(--text-3);
+}
+
+.error {
+  color: var(--danger);
+}
+
+/* 输出:等宽、保留空白、不换行(横向滚动),最多这么高、内部滚动 */
+.output {
+  max-height: 280px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+  white-space: pre;
+  overflow: auto;
+  overscroll-behavior: contain;
+  cursor: auto;
+  user-select: text;
+}
+
+/* 输入(命令行 / 参数):和输出同一种外观,但文字亮一级、长命令换行 */
+.input {
+  max-height: 160px;
+  color: var(--text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+}
+
+.diff {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.diffHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-raised);
+  font-size: var(--font-size-sm);
+  line-height: 20px;
+}
+
+.diff > .note {
+  margin: 0;
+  padding: 4px 10px;
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dir {
+  color: var(--text-3);
+}
+
+.add {
+  flex: none;
+  color: var(--success);
+  font-variant-numeric: tabular-nums;
+}
+
+.del {
+  flex: none;
+  color: var(--danger);
+  font-variant-numeric: tabular-nums;
+}
+
+.diffLines {
+  max-height: 320px;
+  padding: 4px 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+  cursor: auto;
+  user-select: text;
+}
+
+.line {
+  display: flex;
+  min-width: max-content;
+}
+
+.sign {
+  flex: none;
+  width: 22px;
+  color: var(--text-3);
+  text-align: center;
+  user-select: none;
+}
+
+.lineText {
+  flex: 1;
+  padding-right: 10px;
+  white-space: pre;
+}
+
+.line[data-kind="add"] {
+  background: var(--success-subtle);
+}
+
+.line[data-kind="add"] :is(.sign, .lineText) {
+  color: var(--success);
+}
+
+.line[data-kind="del"] {
+  background: var(--danger-subtle);
+}
+
+.line[data-kind="del"] :is(.sign, .lineText) {
+  color: var(--danger);
+}
+
+/* hunk 之间省掉的行 */
+.hunk {
+  color: var(--text-3);
+  text-align: center;
+  user-select: none;
+}
+
+.hunk:first-child {
+  display: none;
+}

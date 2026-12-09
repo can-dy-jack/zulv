@@ -22,7 +22,7 @@ import { listDirectory } from "./directories.ts";
 import { RpcError } from "./errors.ts";
 import { ref } from "./messages.ts";
 import { isAllowedOrigin } from "./origin.ts";
-import { getThread, listActiveRuns } from "./projection.ts";
+import { getThread, getToolDetail, listActiveRuns } from "./projection.ts";
 import {
   addProject,
   ensureScratchProject,
@@ -100,6 +100,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   subscribeShell: "read",
   subscribeThread: "read",
   getTurnDiff: "read",
+  getToolDetail: "read",
   getWorktreeDiff: "read",
   getWorktreeStatus: "read",
   listWorktrees: "read",
@@ -817,6 +818,11 @@ export async function startWsServer(options: WsServerOptions) {
             );
           }
         }
+        case "getToolDetail":
+          return reply<"getToolDetail">(
+            frame.id,
+            getToolDetail(core.db, frame.params.threadId, frame.params.itemId),
+          );
         case "getTurnDiff": {
           try {
             return reply<"getTurnDiff">(frame.id, await core.checkpoints.getTurnDiff(frame.params));

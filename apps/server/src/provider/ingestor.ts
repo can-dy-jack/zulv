@@ -6,6 +6,7 @@ import {
   type MessageRef,
   type ResponseStreaming,
   type Thread,
+  type ToolDetail,
   type TurnItem,
 } from "@zulv/contracts";
 import type { AttachmentStore } from "../attachments.ts";
@@ -21,11 +22,13 @@ import {
   listRunRequests,
   loadProjection,
   maxTurnItemOrdinal,
+  putToolDetail,
 } from "../projection.ts";
 import { getProject } from "../projects.ts";
 import type { Sink } from "../sink.ts";
 import type { AdapterEvent, CompactionSupport } from "@zulv/provider-core/server/adapter";
 import { splitBufferedText } from "./paragraphs.ts";
+import { normalizeToolDetail, toolDetailSummary } from "./toolDetail.ts";
 
 export interface IngestorOptions {
   readonly db: Db;
@@ -73,6 +76,8 @@ interface RunState {
   session: RunSession | null;
   /** 压缩 run:它自己的 compaction 条目在 items 里的键是 `COMPACT_KEY`。 */
   compact: { readonly mode: "native" | "fallback" } | null;
+  /** 还没写进库的工具调用详情(按条目 id),和条目事件在同一个事务里落库。 */
+  readonly details: Map<string, ToolDetail>;
 }
 
 const COMPACT_KEY = "compact";
@@ -152,6 +157,7 @@ export function createIngestor({
         timer: null,
         session: null,
         compact: null,
+        details: new Map(),
       };
       runs.set(runId, state);
     }
@@ -247,6 +253,12 @@ export function createIngestor({
     return events;
   }
 
+  function writeDetails(state: RunState): void {
+    for (const [itemId, detail] of state.details)
+      putToolDetail(db, { itemId, threadId: state.threadId, detail });
+    state.details.clear();
+  }
+
   /** `force`:不压文本,全部推出去(要弹出审批卡片之类,前面的文字必须先到)。 */
   function flush(state: RunState, force = false): void {
     if (state.timer !== null) clearTimeout(state.timer);
@@ -256,7 +268,10 @@ export function createIngestor({
     const events = takeDirtyEvents(state, !force && !idle);
     if (
       events.length > 0 &&
-      !sink.writeIfRunActive(state.threadId, state.runId, () => ({ events }))
+      !sink.writeIfRunActive(state.threadId, state.runId, () => {
+        writeDetails(state);
+        return { events };
+      })
     ) {
       drop(state);
       return;
@@ -281,6 +296,7 @@ export function createIngestor({
     // 用量先落库:自动压缩要看最新的
     flushContext(threadId);
     sink.writeIfRunActive(threadId, runId, (run) => {
+      writeDetails(state);
       const at = nowIso();
       const compacting = isCompactRun(run);
       // 压缩 run 重启后内存里没有它的状态:从库里把它的条目补回来
@@ -561,12 +577,27 @@ export function createIngestor({
           flush(state);
           return;
         }
-        case "item.updated":
+        case "item.updated": {
           settleText(state, event.nativeKey);
-          if (event.item.type !== "tool_call") state.lastTextAt = Date.now();
-          upsert(state, event.nativeKey, event.item);
+          const { detail: raw, ...item } = event.item;
+          if (item.type !== "tool_call") state.lastTextAt = Date.now();
+          // 详情单独存,条目里只带"有详情"和 diff 行数;这次没给详情就沿用之前的
+          const detail = item.tool === null ? null : normalizeToolDetail(raw);
+          const summary =
+            detail === null
+              ? state.items.get(event.nativeKey)?.tool?.detail
+              : toolDetailSummary(detail);
+          upsert(state, event.nativeKey, {
+            ...item,
+            tool:
+              item.tool === null || summary === undefined
+                ? item.tool
+                : { ...item.tool, detail: summary },
+          });
+          if (detail !== null) state.details.set(state.items.get(event.nativeKey)!.id, detail);
           flush(state);
           return;
+        }
         case "compaction.updated": {
           settleText(state, event.nativeKey);
           // 压缩 run 里的压缩就是它自己那一条;普通回合里的是 agent 自己发起的

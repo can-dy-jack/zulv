@@ -3,6 +3,7 @@ import {
   Run,
   RuntimeRequest,
   Thread,
+  ToolDetail,
   TurnItem,
   type DomainEvent,
   type ShellSnapshot,
@@ -17,6 +18,7 @@ const decodeRun = Schema.decodeUnknownSync(Run);
 const decodeItem = Schema.decodeUnknownSync(TurnItem);
 const decodeRequest = Schema.decodeUnknownSync(RuntimeRequest);
 const decodeCheckpoint = Schema.decodeUnknownSync(Checkpoint);
+const decodeToolDetail = Schema.decodeUnknownSync(ToolDetail);
 
 interface PayloadRow {
   payload_json: string;
@@ -126,6 +128,23 @@ export function getTurnItem(db: Db, itemId: string): TurnItem | null {
   return row === undefined ? null : decodeItem(JSON.parse(row.payload_json));
 }
 
+export function putToolDetail(
+  db: Db,
+  input: { readonly itemId: string; readonly threadId: string; readonly detail: ToolDetail },
+): void {
+  db.prepare(
+    `INSERT INTO tool_details (turn_item_id, thread_id, payload_json) VALUES (?, ?, ?)
+     ON CONFLICT(turn_item_id) DO UPDATE SET payload_json = excluded.payload_json`,
+  ).run(input.itemId, input.threadId, JSON.stringify(input.detail));
+}
+
+export function getToolDetail(db: Db, threadId: string, itemId: string): ToolDetail | null {
+  const row = db
+    .prepare("SELECT payload_json FROM tool_details WHERE turn_item_id = ? AND thread_id = ?")
+    .get(itemId, threadId) as PayloadRow | undefined;
+  return row === undefined ? null : decodeToolDetail(JSON.parse(row.payload_json));
+}
+
 export function maxTurnItemOrdinal(db: Db, threadId: string): number {
   const row = db
     .prepare("SELECT MAX(ordinal) AS n FROM projection_turn_items WHERE thread_id = ?")
@@ -176,6 +195,7 @@ export function applyEvent(db: Db, event: DomainEvent): void {
         "projection_runs",
         "projection_threads",
         "provider_sessions",
+        "tool_details",
       ])
         db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(event.payload.id);
       return;

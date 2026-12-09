@@ -223,10 +223,49 @@ export const TurnItem = Schema.Struct({
   message: Schema.optionalKey(MessageRef),
   /** compaction 条目的细节。 */
   compaction: Schema.optionalKey(CompactionInfo),
-  tool: Schema.NullOr(Schema.Struct({ kind: Schema.String, nativeId: Schema.String })),
+  tool: Schema.NullOr(
+    Schema.Struct({
+      kind: Schema.String,
+      nativeId: Schema.String,
+      /** 有详情(命令、输出、diff)可看:正文不随条目推送,展开时用 `getToolDetail` 取。diff 带行数统计。 */
+      detail: Schema.optionalKey(
+        Schema.Struct({
+          additions: Schema.optionalKey(Schema.Number),
+          deletions: Schema.optionalKey(Schema.Number),
+        }),
+      ),
+    }),
+  ),
   updatedAt: Iso,
 });
 export type TurnItem = typeof TurnItem.Type;
+
+/** 工具调用详情里的一块:一段输出文字,或一个文件的 diff(unified 格式的 hunk,不带文件头)。 */
+export const ToolDetailBlock = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("text"),
+    text: Schema.String,
+    /** 太长时只留开头和结尾,中间省掉了。 */
+    truncated: Schema.optionalKey(Schema.Boolean),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("diff"),
+    path: Schema.String,
+    patch: Schema.String,
+    additions: Schema.Number,
+    deletions: Schema.Number,
+    /** 内容太大,没有算 diff(patch 为空)或 patch 被截断了。 */
+    truncated: Schema.optionalKey(Schema.Boolean),
+  }),
+]);
+export type ToolDetailBlock = typeof ToolDetailBlock.Type;
+
+/** 工具调用的详情:输入(命令行,或参数的 JSON)和输出。存在服务端单独的表里,按需取。 */
+export const ToolDetail = Schema.Struct({
+  input: Schema.optionalKey(Schema.String),
+  blocks: Schema.Array(ToolDetailBlock),
+});
+export type ToolDetail = typeof ToolDetail.Type;
 
 export const RuntimeRequestOption = Schema.Struct({
   optionId: Schema.String,

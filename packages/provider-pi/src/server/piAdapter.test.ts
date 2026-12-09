@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   piModelCatalog,
   piThinkingLevels,
+  piToolDetail,
   piToolKind,
   piToolTitle,
   splitPiModelId,
@@ -110,5 +111,42 @@ describe("pi models", () => {
       "xhigh",
     ]);
     expect(ids({ reasoning: false })).toEqual(["off"]);
+  });
+});
+
+describe("piToolDetail", () => {
+  const output = (text: string) => ({ content: [{ type: "text", text }] });
+
+  it("bash:命令加输出", () => {
+    expect(piToolDetail("bash", { command: "ls" }, output("a.txt"))).toEqual({
+      input: "ls",
+      outputs: [{ type: "text", text: "a.txt" }],
+    });
+  });
+
+  it("edit / write:按参数算 diff,不再重复给参数 JSON", () => {
+    expect(
+      piToolDetail("edit", { path: "/a.ts", oldText: "x", newText: "y" }, output("ok")),
+    ).toEqual({
+      outputs: [
+        { type: "diff", path: "/a.ts", oldText: "x", newText: "y" },
+        { type: "text", text: "ok" },
+      ],
+    });
+    expect(
+      piToolDetail("edit", { path: "/a.ts", edits: [{ oldText: "1", newText: "2" }] }, undefined)
+        ?.outputs,
+    ).toEqual([{ type: "diff", path: "/a.ts", oldText: "1", newText: "2" }]);
+    expect(piToolDetail("write", { path: "/b.ts", content: "hi" }, undefined)?.outputs).toEqual([
+      { type: "diff", path: "/b.ts", oldText: null, newText: "hi" },
+    ]);
+  });
+
+  it("其他工具给参数 JSON;什么都没有时是 undefined", () => {
+    expect(piToolDetail("read", { path: "/a.ts" }, undefined)).toEqual({
+      input: '{\n  "path": "/a.ts"\n}',
+      outputs: [],
+    });
+    expect(piToolDetail("ls", {}, undefined)).toBeUndefined();
   });
 });

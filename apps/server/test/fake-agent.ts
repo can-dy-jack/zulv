@@ -9,6 +9,7 @@ import { createInterface } from "node:readline";
 //   hang   收到 session/cancel 也不结束
 //   crash  流式到一半 process.exit(1)
 //   long   连续输出几千块
+//   showcase  演示时间线:思考、几次工具调用(读文件/搜索/跑命令/改文件)、中间一句话,再流式输出一段带标题/列表/代码/表格的 Markdown
 //   mcp-tools / mcp-threads / mcp-send  通过收到的 mcpServers 调用 ADE 的 MCP(列工具 / list_threads / send_message),把结果当作回复
 // 模型:session/new 的响应里带 category 为 model 的配置项(fake-fast 默认、fake-smart),回复前缀里带当前模型(非默认时);
 //   session/set_config_option 切换,收到不认识的值报错;--legacy-models 改用旧的 `models` 状态加 session/set_model;--no-models 什么都不声明。
@@ -220,6 +221,148 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
       thought(sessionId, part);
       await sleep(5);
     }
+  }
+  if (lower.includes("showcase")) {
+    const stream = async (send: (part: string) => void, body: string, ms = 25) => {
+      for (const part of body.match(/\S+\s*/g) ?? []) {
+        if (cancelled) return;
+        send(part);
+        await sleep(ms);
+      }
+    };
+    // 工具调用带上 rawInput 和 content(命令输出、文件内容、diff),演示可以展开的详情
+    const tool = async (
+      toolCallId: string,
+      title: string,
+      kind: string,
+      ms: number,
+      extra: { rawInput?: unknown; content?: unknown[]; progress?: unknown[] } = {},
+    ) => {
+      update(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title,
+        kind,
+        status: "in_progress",
+        ...(extra.rawInput === undefined ? {} : { rawInput: extra.rawInput }),
+      });
+      if (extra.progress !== undefined) {
+        await sleep(ms / 2);
+        update(sessionId, {
+          sessionUpdate: "tool_call_update",
+          toolCallId,
+          content: extra.progress,
+        });
+        await sleep(ms / 2);
+      } else await sleep(ms);
+      update(sessionId, {
+        sessionUpdate: "tool_call_update",
+        toolCallId,
+        status: "completed",
+        ...(extra.content === undefined ? {} : { content: extra.content }),
+      });
+    };
+    const text = (value: string) => ({ type: "content", content: { type: "text", text: value } });
+    const testLog = [
+      " RUN  v5.1.1 /work/apps/web",
+      "",
+      " ✓ src/thread/timelineRows.test.ts (19 tests) 6ms",
+      " ✓ src/thread/useFollowEnd.test.ts (8 tests) 3ms",
+    ];
+    const before = [
+      "export function add(a, b) {",
+      "  return a + b;",
+      "}",
+      "",
+      "export const answer = 42;",
+    ].join("\n");
+    await stream(
+      (part) => thought(sessionId, part),
+      "**Exploring the project**\n\nThe user wants a tour. Let me look at the layout first, then the tests. ",
+    );
+    await tool("sc1", "Read package.json", "read", 400, {
+      rawInput: { file_path: "package.json" },
+      content: [text('{\n  "name": "demo",\n  "private": true,\n  "type": "module"\n}')],
+    });
+    await tool("sc2", "Read src/thread/Timeline.tsx", "read", 300, {
+      rawInput: { file_path: "src/thread/Timeline.tsx" },
+      content: [text(before)],
+    });
+    await tool("sc3", "Search `buildTimelineRows`", "search", 500, {
+      rawInput: { pattern: "buildTimelineRows", path: "src" },
+      content: [text("src/thread/Timeline.tsx:48\nsrc/thread/timelineRows.ts:87")],
+    });
+    await stream(
+      (part) => message(sessionId, part),
+      "Found the timeline. Running the tests before changing anything.",
+    );
+    await stream(
+      (part) => thought(sessionId, part),
+      "**Planning the change**\n\nTests should pass first; then a small edit. ",
+    );
+    await tool("sc4", "Run `vp test run src/thread`", "execute", 1600, {
+      rawInput: { command: ["/bin/zsh", "-lc", "vp test run src/thread"] },
+      progress: [text(testLog.slice(0, 3).join("\n"))],
+      content: [
+        text(
+          [
+            "```console",
+            ...testLog,
+            "",
+            " Test Files  2 passed (2)",
+            "      Tests  27 passed (27)",
+            "```",
+          ].join("\n"),
+        ),
+      ],
+    });
+    await tool("sc5", "Edit src/thread/Timeline.tsx", "edit", 400, {
+      rawInput: { file_path: "src/thread/Timeline.tsx" },
+      content: [
+        {
+          type: "diff",
+          path: "src/thread/Timeline.tsx",
+          oldText: before,
+          newText: before
+            .replace(
+              "export function add(a, b) {",
+              "export function add(a: number, b: number): number {",
+            )
+            .replace(
+              "export const answer = 42;",
+              'export const answer = 42;\nexport const question = "?";',
+            ),
+        },
+      ],
+    });
+    await stream(
+      (part) => message(sessionId, part),
+      [
+        "## Done",
+        "",
+        "I looked around and made **one small edit**. Summary:",
+        "",
+        "- Read `package.json` and the timeline component",
+        "- Ran the tests (all green)",
+        "- Edited `Timeline.tsx`",
+        "",
+        "```ts",
+        "export function add(a: number, b: number): number {",
+        "  return a + b;",
+        "}",
+        "```",
+        "",
+        "| Step | Result |",
+        "| ---- | ------ |",
+        "| Tests | passed |",
+        "| Edit | applied |",
+        "",
+        "> [!TIP]",
+        "> Expand **Worked for** above to see every step.",
+      ].join("\n"),
+      15,
+    );
+    return finish(id, cancelled ? "cancelled" : "end_turn");
   }
   if (lower.includes("long")) {
     for (let index = 0; index < 3000; index += 1) {

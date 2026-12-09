@@ -11,6 +11,7 @@ import type {
   ProviderSession,
   SessionModelState,
   ThinkingLevelInfo,
+  ToolDetailInput,
 } from "@zulv/provider-core/server/adapter";
 import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
 
@@ -147,6 +148,53 @@ export function piToolTitle(toolName: string, args: unknown): string {
   return path === undefined ? toolName : clip(`${toolName} ${path}`);
 }
 
+/** pi 工具结果(`result` / `partialResult`)里的文字块。 */
+function piResultTexts(result: unknown): string[] {
+  const content = rec(result)?.["content"];
+  return (Array.isArray(content) ? content : []).flatMap((block) => {
+    const text = str(rec(block)?.["text"]);
+    return rec(block)?.["type"] === "text" && text !== undefined ? [text] : [];
+  });
+}
+
+/**
+ * pi 工具调用的详情:bash 的命令;edit / write 按参数算出 diff(edit 的 oldText/newText 只是片段,
+ * 新版的 `edits` 是多段);其余工具给参数的 JSON。输出是结果里的文字。
+ */
+export function piToolDetail(
+  toolName: string,
+  args: unknown,
+  result: unknown,
+): ToolDetailInput | undefined {
+  const input = rec(args);
+  const path = str(input?.["path"]) ?? str(input?.["file_path"]) ?? "";
+  const diffs: Array<ToolDetailInput["outputs"][number]> = [];
+  if (toolName === "edit") {
+    const edits = Array.isArray(input?.["edits"]) ? input["edits"] : [input];
+    for (const edit of edits) {
+      const oldText = str(rec(edit)?.["oldText"]);
+      const newText = str(rec(edit)?.["newText"]);
+      if (oldText !== undefined && newText !== undefined)
+        diffs.push({ type: "diff", path, oldText, newText });
+    }
+  } else if (toolName === "write") {
+    const content = str(input?.["content"]);
+    if (content !== undefined) diffs.push({ type: "diff", path, oldText: null, newText: content });
+  }
+  const command =
+    toolName === "bash"
+      ? str(input?.["command"])
+      : diffs.length > 0 || input === undefined || Object.keys(input).length === 0
+        ? undefined
+        : JSON.stringify(input, null, 2);
+  const outputs = [
+    ...diffs,
+    ...piResultTexts(result).map((text) => ({ type: "text" as const, text })),
+  ];
+  if (command === undefined && outputs.length === 0) return undefined;
+  return { ...(command === undefined ? {} : { input: command }), outputs };
+}
+
 /** 弹出对话框、等用户回答的扩展 UI 请求;没有人回答 pi 的回合就会一直挂着。 */
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
@@ -260,7 +308,10 @@ class PiSession implements ProviderSession {
   private stopRequested = false;
   /** 当前 assistant 消息里 contentIndex → 本回合内唯一的 nativeKey。 */
   private blocks = new Map<number, string>();
-  private readonly tools = new Map<string, { title: string; kind: string }>();
+  private readonly tools = new Map<
+    string,
+    { title: string; kind: string; name: string; args: unknown; result: unknown }
+  >();
   private lastStop: { reason: string | undefined; error: string | undefined } = {
     reason: undefined,
     error: undefined,
@@ -491,6 +542,7 @@ class PiSession implements ProviderSession {
         return;
       }
       case "tool_execution_start":
+      case "tool_execution_update":
         return this.handleTool(record, "running");
       case "tool_execution_end":
         return this.handleTool(record, record["isError"] === true ? "failed" : "completed");
@@ -613,9 +665,19 @@ class PiSession implements ProviderSession {
     let tool = this.tools.get(id);
     if (tool === undefined) {
       const name = str(record["toolName"]) ?? "tool";
-      tool = { title: piToolTitle(name, record["args"]), kind: piToolKind(name) };
+      tool = {
+        title: piToolTitle(name, record["args"]),
+        kind: piToolKind(name),
+        name,
+        args: record["args"],
+        result: undefined,
+      };
       this.tools.set(id, tool);
     }
+    // 进行中的是 partialResult(到目前为止的输出),结束时是 result
+    const result = record["result"] ?? record["partialResult"];
+    if (result !== undefined) tool.result = result;
+    const detail = piToolDetail(tool.name, tool.args, tool.result);
     this.emit({
       type: "item.updated",
       runId,
@@ -625,6 +687,7 @@ class PiSession implements ProviderSession {
         status,
         text: tool.title,
         tool: { kind: tool.kind, nativeId: id },
+        ...(detail === undefined ? {} : { detail }),
       },
     });
   }

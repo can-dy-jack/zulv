@@ -1,0 +1,252 @@
+import type { Run, TurnItem } from "@zulv/contracts";
+import { describe, expect, it } from "vite-plus/test";
+import {
+  buildTimelineRows,
+  formatDuration,
+  summarizeWork,
+  thoughtPreview,
+  type TimelineRow,
+} from "./timelineRows.ts";
+
+const now = "2026-01-01T00:00:00.000Z";
+let ordinal = 0;
+const run = (overrides: Partial<Run> = {}): Run => ({
+  id: "r1",
+  threadId: "t",
+  ordinal: 1,
+  status: "completed",
+  userItemId: "u1",
+  stopRequested: false,
+  startedAt: "2026-01-01T00:00:00.000Z",
+  completedAt: "2026-01-01T00:01:03.000Z",
+  error: null,
+  ...overrides,
+});
+const item = (id: string, type: TurnItem["type"], overrides: Partial<TurnItem> = {}): TurnItem => ({
+  id,
+  threadId: "t",
+  runId: "r1",
+  ordinal: (ordinal += 1),
+  type,
+  status: "completed",
+  text: id,
+  tool: null,
+  updatedAt: now,
+  ...overrides,
+});
+const tool = (id: string, kind: string, overrides: Partial<TurnItem> = {}) =>
+  item(id, "tool_call", { tool: { kind, nativeId: id }, ...overrides });
+
+const rows = (
+  items: TurnItem[],
+  runs: Run[],
+  options: { expandedRuns?: string[]; expandedGroups?: string[] } = {},
+) =>
+  buildTimelineRows({
+    items,
+    runs,
+    checkpoints: [],
+    expandedRuns: new Set(options.expandedRuns),
+    expandedGroups: new Set(options.expandedGroups),
+  });
+const shape = (list: TimelineRow[]) =>
+  list.map((row) =>
+    row.kind === "work"
+      ? `work(${row.entries.map((entry) => entry.id).join(",")}${row.live ? ",live" : ""}${row.active ? ",active" : ""})`
+      : row.kind === "assistant"
+        ? `assistant(${row.item.id}${row.meta ? ",meta" : ""})`
+        : row.kind === "user" || row.kind === "item"
+          ? `${row.kind}(${row.item.id})`
+          : row.kind,
+  );
+
+const turn = () => [
+  item("u1", "user_message"),
+  item("think", "reasoning"),
+  tool("read", "read"),
+  item("mid", "assistant_message"),
+  tool("run", "execute"),
+  item("final", "assistant_message"),
+];
+
+describe("buildTimelineRows", () => {
+  it("正常结束的回合:用户消息下面一行收起,只留最后一条回复(带复制和时间)", () => {
+    const list = rows(turn(), [run()]);
+    expect(shape(list)).toEqual(["user(u1)", "fold", "assistant(final,meta)"]);
+    expect(list[1]).toMatchObject({ kind: "fold", durationMs: 63_000, expanded: false });
+  });
+
+  it("展开收起的回合:按原样列出,连续的思考和工具合成一组", () => {
+    expect(shape(rows(turn(), [run()], { expandedRuns: ["r1"] }))).toEqual([
+      "user(u1)",
+      "fold",
+      "work(think,read)",
+      "assistant(mid)",
+      "work(run)",
+      "assistant(final,meta)",
+    ]);
+  });
+
+  it("失败、被停止的回合不收起;被停止的末尾加提示", () => {
+    expect(shape(rows(turn(), [run({ status: "failed" })]))).toEqual([
+      "user(u1)",
+      "work(think,read)",
+      "assistant(mid)",
+      "work(run)",
+      "assistant(final,meta)",
+    ]);
+    expect(shape(rows(turn(), [run({ status: "interrupted" })])).at(-1)).toBe("run-note");
+  });
+
+  it("回合里有错误条目时不收起", () => {
+    const items = [...turn(), item("err", "error")];
+    expect(shape(rows(items, [run()]))).not.toContain("fold");
+  });
+
+  it("没有中间过程时不需要收起行", () => {
+    const items = [item("u1", "user_message"), item("final", "assistant_message")];
+    expect(shape(rows(items, [run()]))).toEqual(["user(u1)", "assistant(final,meta)"]);
+  });
+
+  it("回复之后失败的工具调用不收起", () => {
+    const items = [...turn(), tool("late", "execute", { status: "failed" })];
+    expect(shape(rows(items, [run()]))).toEqual([
+      "user(u1)",
+      "fold",
+      "assistant(final,meta)",
+      "work(late)",
+    ]);
+  });
+
+  it("进行中:用户消息下面是'工作中',末尾那组只显示最新一项并带扫光", () => {
+    const items = [
+      item("u1", "user_message"),
+      tool("a", "read"),
+      item("mid", "assistant_message"),
+      tool("b", "read"),
+      tool("c", "execute", { status: "running" }),
+    ];
+    expect(shape(rows(items, [run({ status: "running", completedAt: null })]))).toEqual([
+      "user(u1)",
+      "working",
+      "work(a)",
+      "assistant(mid)",
+      "work(b,c,live,active)",
+    ]);
+  });
+
+  it("进行中且末尾没有动静时加'思考中';还没内容的回复不占位", () => {
+    const running = [run({ status: "running", completedAt: null })];
+    expect(shape(rows([item("u1", "user_message")], running))).toEqual([
+      "user(u1)",
+      "working",
+      "thinking",
+    ]);
+    const empty = item("reply", "assistant_message", { status: "running", text: "" });
+    expect(shape(rows([item("u1", "user_message"), empty], running))).toEqual([
+      "user(u1)",
+      "working",
+      "thinking",
+    ]);
+  });
+
+  it("正在流式输出的回复:不加'思考中',也不带复制", () => {
+    const streaming = item("reply", "assistant_message", { status: "running", text: "hi" });
+    expect(
+      shape(rows([item("u1", "user_message"), streaming], [run({ status: "running" })])),
+    ).toEqual(["user(u1)", "working", "assistant(reply)"]);
+  });
+
+  it("末尾那组最新一项失败了:不带扫光,后面接'思考中'", () => {
+    const items = [item("u1", "user_message"), tool("a", "execute", { status: "failed" })];
+    expect(shape(rows(items, [run({ status: "running" })]))).toEqual([
+      "user(u1)",
+      "working",
+      "work(a,live)",
+      "thinking",
+    ]);
+  });
+
+  it("等审批时:没有扫光也没有'思考中'", () => {
+    const items = [item("u1", "user_message"), tool("a", "edit", { status: "running" })];
+    expect(shape(rows(items, [run({ status: "waiting" })]))).toEqual([
+      "user(u1)",
+      "working",
+      "work(a,live)",
+    ]);
+  });
+
+  it("压缩回合只显示压缩条目", () => {
+    const compaction = item("c1", "compaction", { status: "running" });
+    expect(
+      shape(rows([compaction], [run({ status: "running", kind: "compact", userItemId: "c1" })])),
+    ).toEqual(["item(c1)"]);
+  });
+
+  it("组的展开状态按组里第一项的 id 记", () => {
+    const items = [item("u1", "user_message"), tool("a", "read"), tool("b", "read")];
+    const list = rows(items, [run({ status: "failed" })], { expandedGroups: ["a"] });
+    expect(list[1]).toMatchObject({ kind: "work", groupId: "a", expanded: true });
+  });
+});
+
+describe("summarizeWork", () => {
+  it("写操作优先,最多两类,其余合成'另外 N 个'", () => {
+    const summary = summarizeWork([
+      tool("r1", "read"),
+      tool("s1", "search"),
+      tool("x1", "execute"),
+      tool("r2", "read"),
+      tool("o1", "other"),
+    ]);
+    expect(summary.clauses).toEqual([
+      { action: "read", count: 2 },
+      { action: "command", count: 1 },
+    ]);
+    expect(summary.others).toBe(2);
+  });
+
+  it("改文件按标题去重计数", () => {
+    const summary = summarizeWork([
+      tool("e1", "edit", { text: "Edit a.ts" }),
+      tool("e2", "edit", { text: "Edit a.ts" }),
+      tool("e3", "delete", { text: "Delete b.ts" }),
+    ]);
+    expect(summary.clauses).toEqual([{ action: "edit", count: 2 }]);
+    expect(summary.others).toBe(0);
+  });
+
+  it("只有思考时数思考段数,思考不算进工具摘要", () => {
+    expect(summarizeWork([item("t1", "reasoning"), item("t2", "reasoning")])).toEqual({
+      clauses: [],
+      others: 0,
+      thoughts: 2,
+    });
+    expect(summarizeWork([item("t1", "reasoning"), tool("r", "read")]).clauses).toEqual([
+      { action: "read", count: 1 },
+    ]);
+  });
+});
+
+describe("thoughtPreview", () => {
+  it("取第一句并去掉 Markdown", () => {
+    expect(thoughtPreview("Let me **check** the `config`. Then more.")).toBe(
+      "Let me check the config.",
+    );
+    expect(thoughtPreview("先看看配置文件。然后再说")).toBe("先看看配置文件。");
+  });
+
+  it("有小标题时取最后一个", () => {
+    expect(thoughtPreview("**Reading files**\n\nstuff\n\n**Planning edits**\n\nmore")).toBe(
+      "Planning edits",
+    );
+  });
+});
+
+describe("formatDuration", () => {
+  it("formats seconds, minutes and hours", () => {
+    expect(formatDuration(45_400)).toBe("45s");
+    expect(formatDuration(187_000)).toBe("3m 07s");
+    expect(formatDuration(3_900_000)).toBe("1h 05m");
+  });
+});

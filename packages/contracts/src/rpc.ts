@@ -7,6 +7,7 @@ import {
   ServerMessageKey,
   ShellStreamItem,
   ThreadStreamItem,
+  type ToolDetail,
 } from "./ade.ts";
 
 // /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
@@ -612,6 +613,12 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("getTurnDiff"),
     params: Schema.Struct({ threadId: Schema.String, runId: Schema.String }),
   }),
+  /** 一次工具调用的详情(命令、输出、diff);没有详情时 result 为 null。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getToolDetail"),
+    params: Schema.Struct({ threadId: Schema.String, itemId: Schema.String }),
+  }),
   /** 整分支 diff:worktree 从项目 HEAD 切出以来的全部改动。线程没有 worktree 时 result 为 null。 */
   Schema.Struct({
     id: Id,
@@ -888,6 +895,7 @@ export interface RpcResults {
   readonly subscribeThread: Record<string, never>;
   readonly unsubscribe: Record<string, never>;
   readonly getTurnDiff: TurnDiff;
+  readonly getToolDetail: ToolDetail | null;
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeDiff: TurnDiff | null;
   /** 线程没有 worktree 时为 null。 */

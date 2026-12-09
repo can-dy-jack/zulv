@@ -31,6 +31,18 @@ export function releasesFollow(
   }
 }
 
+/**
+ * 是否在底部。高度必须是上一次绘制时的(seenHeight),不能读实时的 scrollHeight:
+ * 读它会强制布局,把已提交但还没绘制的流式新内容算进来,用户明明在画面底部也会被判成"离底"。
+ */
+export function isAtEnd(metrics: {
+  readonly seenHeight: number;
+  readonly scrollTop: number;
+  readonly clientHeight: number;
+}): boolean {
+  return metrics.seenHeight - metrics.scrollTop - metrics.clientHeight <= END_PX;
+}
+
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
@@ -68,7 +80,11 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     const root = scrollRef.current;
     const content = contentRef.current;
     if (root === null || content === null) return;
-    const atEnd = () => root.scrollHeight - root.scrollTop - root.clientHeight <= END_PX;
+    // 最近一次绘制时的内容高度,由 ResizeObserver 回调更新;滚动事件先于布局触发,
+    // 此时 scrollTop 对应的是它,而不是流式新提交、还没画出来的实时高度。
+    let seenHeight = root.scrollHeight;
+    const atEnd = () =>
+      isAtEnd({ seenHeight, scrollTop: root.scrollTop, clientHeight: root.clientHeight });
     const overflows = () => root.scrollHeight > root.clientHeight;
     const navigate = (navigation: Navigation) => {
       if (
@@ -79,10 +95,16 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     };
     const snap = () => {
       if (following.current && !touching.current) root.scrollTop = root.scrollHeight;
+      seenHeight = root.scrollHeight;
+    };
+    // 回到底部恢复跟随,并立刻补上滚动期间已经长出来的内容
+    const resume = () => {
+      follow();
+      snap();
     };
     const onScroll = () => {
       if (following.current) return;
-      if (atEnd()) follow();
+      if (atEnd()) resume();
       else setAway(true);
     };
     const onWheel = (event: WheelEvent) => {
@@ -92,7 +114,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     const onTouchStart = () => (touching.current = true);
     const onTouchEnd = () => {
       touching.current = false;
-      if (!following.current && atEnd()) follow();
+      if (!following.current && atEnd()) resume();
     };
     const onTouchMove = () => navigate({ source: "touch" });
     const onPointerDown = (event: PointerEvent) => {
@@ -102,7 +124,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     };
     // 拖滚动条或点了滚动条却没动:松手时在底部就恢复跟随
     const onPointerUp = () => {
-      if (!following.current && atEnd()) follow();
+      if (!following.current && atEnd()) resume();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const direction = UP_KEYS.has(event.key) ? "up" : DOWN_KEYS.has(event.key) ? "down" : null;
@@ -159,5 +181,18 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     root.scrollTo({ top: root.scrollHeight, behavior: reduced ? "instant" : "smooth" });
   }, [follow]);
 
-  return { scrollRef, contentRef, away, scrollToEnd };
+  // 用户展开了什么(收起的回合、工作组):内容在点击处下方长出来,这时不能再贴底,
+  // 否则被点的那一行会被顶出画面。放开跟随后,展开的内容超出底部就显示"滚动到底部",没超出就接着跟随。
+  const release = useCallback(() => {
+    const root = scrollRef.current;
+    following.current = false;
+    if (root === null) return;
+    requestAnimationFrame(() => {
+      if (following.current) return;
+      if (root.scrollHeight - root.scrollTop - root.clientHeight > END_PX) setAway(true);
+      else follow();
+    });
+  }, [follow]);
+
+  return { scrollRef, contentRef, away, scrollToEnd, release };
 }

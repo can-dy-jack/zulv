@@ -4,14 +4,13 @@ import {
   ArrowDown,
   ArrowRightLeft,
   Brain,
-  Check,
   ChevronRight,
   CircleAlert,
   FileDiff,
   FilePen,
   FileText,
   Globe,
-  LoaderCircle,
+  Layers,
   Search,
   Terminal,
   Trash2,
@@ -20,16 +19,16 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import {
+  createContext,
   memo,
-  useCallback,
+  useContext,
   useEffect,
-  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
-  type UIEvent,
+  type ReactNode,
 } from "react";
 import { useTranslation } from "../i18n/index.ts";
+import { formatDateTime, formatTime } from "../i18n/format.ts";
 import { itemText } from "../i18n/messages.ts";
 import { RichText } from "../markdown/RichText.tsx";
 import styles from "./Timeline.module.css";
@@ -38,8 +37,19 @@ import { Button } from "../ui/Button.tsx";
 import { CopyIcon } from "../ui/CopyIcon.tsx";
 import { FadeIn } from "../ui/Motion.tsx";
 import { useCopied } from "../ui/useCopied.ts";
+import { useFollowBottom } from "./useFollowBottom.ts";
 import { useFollowEnd } from "./useFollowEnd.ts";
 import { useThrottledValue } from "./useThrottledValue.ts";
+import { useTallEnoughToFold } from "./useTallEnoughToFold.ts";
+import { ToolDetailView } from "./ToolDetailView.tsx";
+import {
+  buildTimelineRows,
+  formatDuration,
+  summarizeWork,
+  thoughtPreview,
+  toolAction,
+  type TimelineRow,
+} from "./timelineRows.ts";
 
 const toolIcons: Record<string, LucideIcon> = {
   read: FileText,
@@ -52,100 +62,204 @@ const toolIcons: Record<string, LucideIcon> = {
   fetch: Globe,
 };
 
-function CopyButton({
-  text,
-  className,
-}: {
-  readonly text: string;
-  readonly className?: string | undefined;
-}) {
+const entryIcon = (item: TurnItem): LucideIcon =>
+  item.type === "reasoning" ? Brain : (toolIcons[item.tool?.kind ?? ""] ?? Wrench);
+
+// 流式文本最多每 STREAM_THROTTLE_MS 渲染一次 Markdown(和服务端合并输出的间隔一致);结束时立刻补齐
+const STREAM_THROTTLE_MS = 50;
+
+interface TimelineActions {
+  readonly toggleRun: (runId: string) => void;
+  readonly toggleGroup: (groupId: string) => void;
+  /** 用户展开了什么:内容在下方长出来,别再贴底(见 useFollowEnd 的 release)。 */
+  readonly onExpand: () => void;
+  readonly openDiff: (runId: string) => void;
+}
+
+const ActionsContext = createContext<TimelineActions>({
+  toggleRun: () => {},
+  toggleGroup: () => {},
+  onExpand: () => {},
+  openDiff: () => {},
+});
+
+function CopyButton({ text }: { readonly text: string }) {
   const { t } = useTranslation();
   const [copied, copy] = useCopied();
   return (
     <Button
       variant="ghost"
-      size="sm"
+      size="xs"
       icon
-      className={className}
       aria-label={t("common.copy")}
       title={copied ? t("common.copied") : t("common.copy")}
       onClick={() => copy(text)}
     >
-      <CopyIcon copied={copied} size={14} />
+      <CopyIcon copied={copied} size={13} />
     </Button>
   );
 }
 
-const ToolRow = memo(function ToolRow({ item }: { readonly item: TurnItem }) {
-  const { t } = useTranslation();
-  const statusLabel = t(`status.tool.${item.status}`);
-  const Icon = toolIcons[item.tool?.kind ?? ""] ?? Wrench;
+/** 消息下方的一行:时间 + 操作,悬停(或触屏)时显示。 */
+function MessageMeta({
+  at,
+  text,
+  align,
+}: {
+  readonly at: string;
+  readonly text: string;
+  readonly align: "start" | "end";
+}) {
   return (
-    <div className={styles.tool} data-status={item.status}>
-      <Icon size={14} strokeWidth={1.75} className={styles.toolIcon} aria-hidden />
-      <span className={styles.toolTitle} title={item.text}>
-        {item.text}
-      </span>
-      <span className={styles.toolStatus} title={statusLabel}>
-        {item.status === "running" ? (
-          <LoaderCircle size={14} strokeWidth={1.75} className={styles.spin} aria-hidden />
-        ) : item.status === "failed" ? (
-          <X size={14} strokeWidth={2} aria-hidden />
-        ) : (
-          <Check size={14} strokeWidth={2} aria-hidden />
+    <div className={styles.meta} data-align={align}>
+      {align === "end" && (
+        <time className={styles.metaTime} dateTime={at} title={formatDateTime(at)}>
+          {formatTime(at)}
+        </time>
+      )}
+      {text !== "" && <CopyButton text={text} />}
+      {align === "start" && (
+        <time className={styles.metaTime} dateTime={at} title={formatDateTime(at)}>
+          {formatTime(at)}
+        </time>
+      )}
+    </div>
+  );
+}
+
+// 用户消息:右对齐的气泡;很长的先收起(带渐隐),下面一行时间和复制
+const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
+  const { t } = useTranslation();
+  const { onExpand } = useContext(ActionsContext);
+  const { ref, tallEnough } = useTallEnoughToFold<HTMLDivElement>();
+  const [expanded, setExpanded] = useState(false);
+  const folded = tallEnough && !expanded;
+  return (
+    <div className={styles.user}>
+      <div className={`${styles.userBubble} selectable`}>
+        {item.attachments !== undefined && item.attachments.length > 0 && (
+          <AttachmentThumbs attachments={item.attachments} />
         )}
-        <span className={styles.srOnly}>{statusLabel}</span>
-      </span>
+        {item.text !== "" && (
+          <div className={folded ? styles.userFolded : undefined}>
+            <div ref={ref} className={styles.userText}>
+              {item.text}
+            </div>
+          </div>
+        )}
+        {tallEnough && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className={styles.userToggle}
+            aria-expanded={expanded}
+            onClick={() => {
+              if (!expanded) onExpand();
+              setExpanded(!expanded);
+            }}
+          >
+            {expanded ? t("timeline.showLess") : t("timeline.showMore")}
+          </Button>
+        )}
+      </div>
+      <MessageMeta at={item.updatedAt} text={item.text} align="end" />
     </div>
   );
 });
 
-// 内容变多时跟着滚到底(进行中的思考、新增的工具调用);用户往上翻了就不动。
-function useFollowBottom<T extends HTMLElement>(active: boolean, dependency: unknown) {
-  const ref = useRef<T>(null);
-  const following = useRef(true);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (active && element !== null && following.current) element.scrollTop = element.scrollHeight;
-  }, [active, dependency]);
-  const onScroll = useCallback((event: UIEvent<T>) => {
-    const el = event.currentTarget;
-    following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-  }, []);
-  return { ref, onScroll };
-}
-
-// 流式文本最多每 STREAM_THROTTLE_MS 渲染一次 Markdown;结束时立刻补齐
-const STREAM_THROTTLE_MS = 120;
-
-function AssistantMessage({ item }: { readonly item: TurnItem }) {
-  const { t } = useTranslation();
+// 助手消息:不加气泡,直接铺在内容列里;回合最后一条回复、回合结束后下面带复制和时间
+const AssistantRow = memo(function AssistantRow({
+  item,
+  meta,
+}: {
+  readonly item: TurnItem;
+  readonly meta: boolean;
+}) {
   const streaming = item.status === "running";
   const text = useThrottledValue(item.text, STREAM_THROTTLE_MS, streaming);
   const images = item.attachments ?? [];
   return (
-    <div
-      className={`${styles.assistant} ${streaming ? styles.streaming : ""} selectable`}
-      data-status={item.status}
-    >
+    <div className={`${styles.assistant} selectable`} data-status={item.status}>
       {images.length > 0 && <AttachmentThumbs attachments={images} size="large" />}
-      {text === "" ? (
-        images.length > 0 ? null : (
-          <span className={styles.dots} aria-label={t("timeline.typing")}>
-            <i />
-            <i />
-            <i />
-          </span>
-        )
-      ) : (
-        <RichText text={text} streaming={streaming} streamingId={item.id} />
-      )}
-      {!streaming && item.text !== "" && (
-        <div className={styles.actions}>
-          <CopyButton text={item.text} className={styles.copy} />
-        </div>
-      )}
+      {text !== "" && <RichText text={text} streaming={streaming} streamingId={item.id} />}
+      {meta && <MessageMeta at={item.updatedAt} text={item.text} align="start" />}
     </div>
+  );
+});
+
+/**
+ * 工作记录里的一行(照 Dispatch 的 WorkLogLine):24px 高,左边 16px 图标(占 24px 宽,和下方缩进的
+ * 详情对齐),标题单行截断,右边放状态/展开箭头。能展开的是整行按钮。
+ */
+function WorkLine({
+  icon,
+  label,
+  trailing,
+  onToggle,
+  expanded,
+  failed = false,
+  shine = false,
+  wrap = false,
+  tooltip,
+}: {
+  readonly icon: ReactNode;
+  readonly label: ReactNode;
+  readonly trailing?: ReactNode;
+  readonly onToggle?: (() => void) | undefined;
+  readonly expanded?: boolean;
+  readonly failed?: boolean;
+  readonly shine?: boolean;
+  readonly wrap?: boolean;
+  readonly tooltip?: string | undefined;
+}) {
+  const content = (
+    <>
+      <span className={styles.workIcon} aria-hidden>
+        {icon}
+      </span>
+      <span
+        className={`${styles.workLabel} ${shine ? styles.shine : ""}`}
+        data-wrap={wrap ? "" : undefined}
+        title={tooltip}
+      >
+        {label}
+      </span>
+      {trailing}
+    </>
+  );
+  return onToggle === undefined ? (
+    <div className={styles.workLine} data-failed={failed ? "" : undefined}>
+      {content}
+    </div>
+  ) : (
+    <button
+      type="button"
+      className={styles.workLine}
+      data-failed={failed ? "" : undefined}
+      aria-expanded={expanded}
+      onClick={onToggle}
+    >
+      {content}
+    </button>
+  );
+}
+
+const Chevron = ({ expanded }: { readonly expanded: boolean }) => (
+  <ChevronRight
+    size={13}
+    strokeWidth={1.75}
+    className={styles.chevron}
+    data-expanded={expanded ? "" : undefined}
+    aria-hidden
+  />
+);
+
+function FailedMark() {
+  const { t } = useTranslation();
+  return (
+    <span className={styles.failedMark} role="img" aria-label={t("timeline.toolFailed")}>
+      <X size={13} strokeWidth={2} aria-hidden />
+    </span>
   );
 }
 
@@ -154,80 +268,239 @@ function ReasoningBody({ item }: { readonly item: TurnItem }) {
   const text = useThrottledValue(item.text, STREAM_THROTTLE_MS, running);
   const { ref, onScroll } = useFollowBottom<HTMLDivElement>(running, text);
   return (
-    <div ref={ref} onScroll={onScroll} className={`${styles.reasoningBody} selectable`}>
+    <div ref={ref} onScroll={onScroll} className={`${styles.workDetails} selectable`}>
       <RichText text={text} streaming={running} streamingId={item.id} />
     </div>
   );
 }
 
-function ToolGroup({ items }: { readonly items: ReadonlyArray<TurnItem> }) {
-  const { ref, onScroll } = useFollowBottom<HTMLDivElement>(true, items.length);
+/** 改了多少行:+3 −1。 */
+function DiffStat({
+  additions,
+  deletions,
+}: {
+  readonly additions: number;
+  readonly deletions: number;
+}) {
   return (
-    <div ref={ref} onScroll={onScroll} className={styles.tools}>
-      {items.map((item) => (
-        <ToolRow key={item.id} item={item} />
+    <span className={styles.diffStat}>
+      <span className={styles.add}>+{additions}</span>
+      <span className={styles.del}>−{deletions}</span>
+    </span>
+  );
+}
+
+/** 一次工具调用;有详情(命令、输出、diff)的点开看,详情展开时才去取。 */
+const ToolEntry = memo(function ToolEntry({
+  item,
+  shine = item.status === "running",
+}: {
+  readonly item: TurnItem;
+  readonly shine?: boolean;
+}) {
+  const { onExpand } = useContext(ActionsContext);
+  const [expanded, setExpanded] = useState(false);
+  const Icon = entryIcon(item);
+  const failed = item.status === "failed";
+  const detail = item.tool?.detail;
+  return (
+    <div>
+      <WorkLine
+        icon={<Icon size={15} strokeWidth={1.75} />}
+        label={item.text}
+        tooltip={item.text}
+        failed={failed}
+        shine={shine}
+        expanded={expanded}
+        onToggle={
+          detail === undefined
+            ? undefined
+            : () => {
+                if (!expanded) onExpand();
+                setExpanded(!expanded);
+              }
+        }
+        trailing={
+          <>
+            {detail?.additions !== undefined && (
+              <DiffStat additions={detail.additions} deletions={detail.deletions ?? 0} />
+            )}
+            {failed && <FailedMark />}
+            {detail !== undefined && <Chevron expanded={expanded} />}
+          </>
+        }
+      />
+      {expanded && (
+        <div className={styles.toolDetails}>
+          <ToolDetailView item={item} />
+        </div>
+      )}
+    </div>
+  );
+});
+
+/** 一段思考:一行预览(第一句或最后一个小标题),点开看全文。 */
+const ReasoningEntry = memo(function ReasoningEntry({ item }: { readonly item: TurnItem }) {
+  const { t } = useTranslation();
+  const { onExpand } = useContext(ActionsContext);
+  const [expanded, setExpanded] = useState(false);
+  const running = item.status === "running";
+  const preview = thoughtPreview(item.text);
+  const status = running ? t("timeline.thinking") : t("timeline.thought");
+  const hasText = item.text.trim() !== "";
+  return (
+    <div>
+      <WorkLine
+        icon={<Brain size={15} strokeWidth={1.75} />}
+        label={expanded || preview === "" ? status : preview}
+        shine={running && (expanded || preview === "")}
+        expanded={expanded}
+        onToggle={
+          hasText
+            ? () => {
+                if (!expanded) onExpand();
+                setExpanded(!expanded);
+              }
+            : undefined
+        }
+        trailing={hasText ? <Chevron expanded={expanded} /> : null}
+      />
+      {expanded && <ReasoningBody item={item} />}
+    </div>
+  );
+});
+
+function WorkEntry({ item }: { readonly item: TurnItem }) {
+  return item.type === "reasoning" ? <ReasoningEntry item={item} /> : <ToolEntry item={item} />;
+}
+
+/** 展开的工作组:逐项列出,最多这么高、内部滚动;进行中时跟着新增项滚到底。 */
+function WorkList({
+  entries,
+  live,
+}: {
+  readonly entries: ReadonlyArray<TurnItem>;
+  readonly live: boolean;
+}) {
+  const { ref, onScroll } = useFollowBottom<HTMLDivElement>(live, entries.length);
+  return (
+    <div ref={ref} onScroll={onScroll} className={styles.workList}>
+      {entries.map((entry) => (
+        <WorkEntry key={entry.id} item={entry} />
       ))}
     </div>
   );
 }
 
-// 每种 type 一个行组件,全部 memo:reducer 只替换变化的那一项,流式输出时只有那一行重渲染。
-const ItemRow = memo(function ItemRow({ item }: { readonly item: TurnItem }) {
-  const { t } = useTranslation();
-  switch (item.type) {
-    case "user_message":
-      return (
-        <div className={styles.user}>
-          <CopyButton text={item.text} className={styles.userCopy} />
-          <div className={`${styles.userBubble} selectable`}>
-            {item.attachments !== undefined && item.attachments.length > 0 && (
-              <AttachmentThumbs attachments={item.attachments} />
-            )}
-            {item.text}
-          </div>
-        </div>
-      );
-    case "assistant_message":
-      return <AssistantMessage item={item} />;
-    case "reasoning":
-      // 与助手消息一致:流式中纯文本,完成后 Markdown。
-      return (
-        <details
-          className={styles.reasoning}
-          data-status={item.status}
-          open={item.status === "running"}
-        >
-          <summary className={styles.reasoningSummary}>
-            <ChevronRight size={14} strokeWidth={1.75} className={styles.chevron} aria-hidden />
-            {item.status === "running" ? (
-              <span className={styles.shine}>{t("timeline.thinking")}</span>
-            ) : (
-              t("timeline.thought")
-            )}
-          </summary>
-          <ReasoningBody item={item} />
-        </details>
-      );
-    case "tool_call":
-      return <ToolGroup items={[item]} />;
-    case "error":
-      return (
-        <div className={`${styles.error} selectable`}>
-          <CircleAlert size={15} strokeWidth={1.75} aria-hidden />
-          <span>{itemText(item)}</span>
-        </div>
-      );
-    case "notice":
-      return <Notice text={itemText(item)} />;
-    case "compaction":
-      return <CompactionRow item={item} />;
-  }
-});
+function useWorkSummary(entries: ReadonlyArray<TurnItem>): string {
+  const { t, i18n } = useTranslation();
+  const summary = summarizeWork(entries);
+  if (summary.clauses.length === 0)
+    return summary.thoughts > 1
+      ? t("timeline.thoughtTimes", { count: summary.thoughts })
+      : t("timeline.thought");
+  const labels = summary.clauses.map(({ action, count }) =>
+    t(`timeline.tool.${action}`, { count }),
+  );
+  if (summary.others > 0) labels.push(t("timeline.tool.others", { count: summary.others }));
+  const sentence = labels.map((label, index) =>
+    index === 0 ? label : label.charAt(0).toLowerCase() + label.slice(1),
+  );
+  return new Intl.ListFormat(i18n.language, {
+    type: "conjunction",
+    style: t("timeline.listStyle") === "narrow" ? "narrow" : "long",
+  }).format(sentence);
+}
 
-function formatElapsed(ms: number): string {
-  const total = Math.max(0, Math.floor(ms / 1000));
-  const minutes = Math.floor(total / 60);
-  return minutes === 0 ? `${total}s` : `${minutes}m ${String(total % 60).padStart(2, "0")}s`;
+/** 不在末尾的工作组:一项就直接显示它,多项显示一句摘要,点开逐项列出。 */
+function WorkGroupSummary({ row }: { readonly row: Extract<TimelineRow, { kind: "work" }> }) {
+  const { toggleGroup, onExpand } = useContext(ActionsContext);
+  const summary = useWorkSummary(row.entries);
+  const only = row.entries.length === 1 ? row.entries[0]! : undefined;
+  if (only !== undefined) return <WorkEntry item={only} />;
+  const tools = row.entries.filter((entry) => entry.type === "tool_call");
+  const actions = new Set(tools.map(toolAction));
+  const Icon = tools.length === 0 ? Brain : actions.size === 1 ? entryIcon(tools[0]!) : Layers;
+  const failed = tools.at(-1)?.status === "failed";
+  return (
+    <div>
+      <WorkLine
+        icon={<Icon size={15} strokeWidth={1.75} />}
+        label={summary}
+        failed={failed}
+        expanded={row.expanded}
+        onToggle={() => {
+          if (!row.expanded) onExpand();
+          toggleGroup(row.groupId);
+        }}
+        trailing={
+          <>
+            {failed && <FailedMark />}
+            <Chevron expanded={row.expanded} />
+          </>
+        }
+      />
+      {row.expanded && <WorkList entries={row.entries} live={false} />}
+    </div>
+  );
+}
+
+/**
+ * 进行中回合末尾的工作组(照 Dispatch 的 LiveWorkEntryTimelineRow):只显示正在做的那一项,带扫光;
+ * 组里有思考时上面多一行"在想什么"的预览。点开逐项列出。
+ */
+function LiveWork({ row }: { readonly row: Extract<TimelineRow, { kind: "work" }> }) {
+  const { t } = useTranslation();
+  const { toggleGroup, onExpand } = useContext(ActionsContext);
+  const latest = row.entries.findLast((entry) => entry.status === "running") ?? row.entries.at(-1)!;
+  const thought = row.entries.findLast(
+    (entry) => entry.type === "reasoning" && entry.text.trim() !== "",
+  );
+  const thoughtLine = thought === undefined || row.expanded ? "" : thoughtPreview(thought.text);
+  const Icon = entryIcon(latest);
+  const failed = latest.status === "failed";
+  const label =
+    latest.type === "reasoning"
+      ? latest.status === "running"
+        ? t("timeline.thinking")
+        : t("timeline.thought")
+      : latest.text;
+  const toggle = () => {
+    if (!row.expanded) onExpand();
+    toggleGroup(row.groupId);
+  };
+  // 只有一次工具调用:直接是这一行,点开就是它的详情
+  if (row.entries.length === 1 && latest.type === "tool_call")
+    return <ToolEntry item={latest} shine={row.active} />;
+  return (
+    <div>
+      {thoughtLine !== "" && (
+        <WorkLine
+          icon={<Brain size={15} strokeWidth={1.75} />}
+          label={thoughtLine}
+          wrap
+          expanded={row.expanded}
+          onToggle={toggle}
+        />
+      )}
+      <WorkLine
+        icon={<Icon size={15} strokeWidth={1.75} />}
+        label={label}
+        tooltip={latest.type === "tool_call" ? latest.text : undefined}
+        shine={row.active}
+        failed={failed}
+        expanded={row.expanded}
+        onToggle={toggle}
+        trailing={
+          <>
+            {failed && <FailedMark />}
+            {row.entries.length > 1 && <Chevron expanded={row.expanded} />}
+          </>
+        }
+      />
+      {row.expanded && <WorkList entries={row.entries} live />}
+    </div>
+  );
 }
 
 // 秒表只在这个小组件里 tick,不会带着整条时间线重渲染。
@@ -239,25 +512,57 @@ function WorkingTimer({ since }: { readonly since: string | null }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  return <>{t("timeline.workingFor", { time: formatElapsed(now - start) })}</>;
+  return <>{t("timeline.workingFor", { time: formatDuration(now - start) })}</>;
 }
 
-// 照 Dispatch:回合进行中,时间线末尾一直有"Working for 12s";还没有任何实时内容(思考、回复、工具)时,上面再加一行带扫光的"Thinking"。
-function WorkingRows({ working }: { readonly working: WorkingState }) {
+/** 回合的标题行:进行中是"已工作 12s",结束后是同一位置的"工作了 1m 03s ›",下面一条细线。 */
+function WorkingHeader({ startedAt }: { readonly startedAt: string | null }) {
+  return (
+    <div className={styles.turnHeader} role="status">
+      <span className={styles.turnLabel}>
+        <WorkingTimer since={startedAt} />
+      </span>
+    </div>
+  );
+}
+
+function FoldHeader({ row }: { readonly row: Extract<TimelineRow, { kind: "fold" }> }) {
+  const { t } = useTranslation();
+  const { toggleRun, onExpand } = useContext(ActionsContext);
+  return (
+    <div className={styles.turnHeader}>
+      <button
+        type="button"
+        className={styles.foldButton}
+        aria-expanded={row.expanded}
+        onClick={() => {
+          if (!row.expanded) onExpand();
+          toggleRun(row.runId);
+        }}
+      >
+        {row.durationMs === null
+          ? t("timeline.worked")
+          : t("timeline.workedFor", { time: formatDuration(row.durationMs) })}
+        <Chevron expanded={row.expanded} />
+      </button>
+      {row.startedAt !== null && (
+        <time
+          className={styles.turnTime}
+          dateTime={row.startedAt}
+          title={formatDateTime(row.startedAt)}
+        >
+          {formatTime(row.startedAt)}
+        </time>
+      )}
+    </div>
+  );
+}
+
+// 照 Dispatch:末尾什么都没在动(还没开始输出、两步之间)时的"思考中",带扫光
+function ThinkingRow() {
   const { t } = useTranslation();
   return (
-    <div className={styles.workingRows} role="status">
-      {working.idle && (
-        <div className={styles.thinkingRow}>
-          <Brain size={14} strokeWidth={1.75} className={styles.thinkingIcon} aria-hidden />
-          <span className={styles.shine}>{t("timeline.thinking")}</span>
-        </div>
-      )}
-      <div className={styles.workingFor}>
-        <span className={styles.workingDot} aria-hidden />
-        <WorkingTimer since={working.startedAt} />
-      </div>
-    </div>
+    <WorkLine icon={<Brain size={15} strokeWidth={1.75} />} label={t("timeline.thinking")} shine />
   );
 }
 
@@ -267,16 +572,15 @@ function Notice({ text }: { readonly text: string }) {
 
 const CheckpointRow = memo(function CheckpointRow({
   checkpoint,
-  onOpen,
 }: {
   readonly checkpoint: Checkpoint;
-  readonly onOpen: (runId: string) => void;
 }) {
   const { t } = useTranslation();
+  const { openDiff } = useContext(ActionsContext);
   const additions = checkpoint.files.reduce((sum, file) => sum + file.additions, 0);
   const deletions = checkpoint.files.reduce((sum, file) => sum + file.deletions, 0);
   return (
-    <Button size="sm" className={styles.checkpoint} onClick={() => onOpen(checkpoint.runId)}>
+    <Button size="sm" className={styles.checkpoint} onClick={() => openDiff(checkpoint.runId)}>
       <FileDiff size={14} strokeWidth={1.75} aria-hidden />
       {checkpoint.files.length === 0 ? (
         t("timeline.noChanges")
@@ -292,106 +596,131 @@ const CheckpointRow = memo(function CheckpointRow({
   );
 });
 
-type Row =
-  | { readonly kind: "item"; readonly key: string; readonly item: TurnItem }
-  | { readonly kind: "tools"; readonly key: string; readonly items: ReadonlyArray<TurnItem> }
-  | { readonly kind: "checkpoint"; readonly key: string; readonly checkpoint: Checkpoint }
-  | { readonly kind: "run-note"; readonly key: string };
+const PlainItem = memo(function PlainItem({ item }: { readonly item: TurnItem }) {
+  switch (item.type) {
+    case "error":
+      return (
+        <div className={`${styles.error} selectable`}>
+          <CircleAlert size={15} strokeWidth={1.75} aria-hidden />
+          <span>{itemText(item)}</span>
+        </div>
+      );
+    case "compaction":
+      return <CompactionRow item={item} />;
+    default:
+      return <Notice text={itemText(item)} />;
+  }
+});
 
-function buildRows(
-  items: ReadonlyArray<TurnItem>,
-  runs: ReadonlyArray<Run>,
-  checkpoints: ReadonlyArray<Checkpoint>,
-): Row[] {
-  const rows: Row[] = [];
-  const closeRun = (runId: string) => {
-    const run = runs.find((candidate) => candidate.id === runId);
-    if (run?.status === "interrupted") rows.push({ kind: "run-note", key: `note:${runId}` });
-    const checkpoint = checkpoints.find((candidate) => candidate.runId === runId);
-    if (checkpoint !== undefined)
-      rows.push({ kind: "checkpoint", key: `checkpoint:${runId}`, checkpoint });
-  };
-  let tools: TurnItem[] = [];
-  const flushTools = () => {
-    if (tools.length > 0) rows.push({ kind: "tools", key: `tools:${tools[0]!.id}`, items: tools });
-    tools = [];
-  };
-  items.forEach((item, index) => {
-    // 连续的工具调用合成一张卡片
-    if (item.type === "tool_call") tools.push(item);
-    else {
-      flushTools();
-      rows.push({ kind: "item", key: item.id, item });
-    }
-    const next = items[index + 1];
-    if (next === undefined || next.runId !== item.runId || next.type !== "tool_call") flushTools();
-    if (next === undefined || next.runId !== item.runId) closeRun(item.runId);
-  });
-  return rows;
+function RowContent({ row }: { readonly row: TimelineRow }) {
+  const { t } = useTranslation();
+  switch (row.kind) {
+    case "user":
+      return <UserRow item={row.item} />;
+    case "assistant":
+      return <AssistantRow item={row.item} meta={row.meta} />;
+    case "working":
+      return <WorkingHeader startedAt={row.startedAt} />;
+    case "fold":
+      return <FoldHeader row={row} />;
+    case "work":
+      return row.live ? <LiveWork row={row} /> : <WorkGroupSummary row={row} />;
+    case "thinking":
+      return <ThinkingRow />;
+    case "item":
+      return <PlainItem item={row.item} />;
+    case "checkpoint":
+      return <CheckpointRow checkpoint={row.checkpoint} />;
+    case "run-note":
+      return <Notice text={t("timeline.stopped")} />;
+  }
 }
 
-export interface WorkingState {
-  readonly startedAt: string | null;
-  /** 末尾没有任何正在进行的条目:agent 还在想,界面上没有别的动静。 */
-  readonly idle: boolean;
-}
+const isWorkLog = (row: TimelineRow | undefined) =>
+  row?.kind === "work" || row?.kind === "thinking";
+
+const toggled = (set: ReadonlySet<string>, id: string) => {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+};
 
 interface TimelineProps {
   readonly items: ReadonlyArray<TurnItem>;
   readonly runs: ReadonlyArray<Run>;
   readonly checkpoints: ReadonlyArray<Checkpoint>;
-  /** 有回合在跑(不含等审批)时给出开始时间和是否空闲;否则 null。 */
-  readonly working: WorkingState | null;
   readonly onOpenDiff: (runId: string) => void;
 }
 
-export function Timeline({ items, runs, checkpoints, working, onOpenDiff }: TimelineProps) {
+export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps) {
   const { t } = useTranslation();
-  const { scrollRef, contentRef, away, scrollToEnd } = useFollowEnd<
+  const { scrollRef, contentRef, away, scrollToEnd, release } = useFollowEnd<
     HTMLDivElement,
     HTMLDivElement
   >();
-  const rows = useMemo(() => buildRows(items, runs, checkpoints), [items, runs, checkpoints]);
-  // 首次渲染时已有的行(打开线程时的历史)不播进场动画,之后新增的才播
+  const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(() => new Set());
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
+  const rows = useMemo(
+    () => buildTimelineRows({ items, runs, checkpoints, expandedRuns, expandedGroups }),
+    [items, runs, checkpoints, expandedRuns, expandedGroups],
+  );
+  // 首次渲染时已有的行(打开线程时的历史)不播进场动画,之后新增的才播;展开收起的回合时冒出来的行也不播
   const [initialKeys] = useState(() => new Set(rows.map((row) => row.key)));
-  const open = useCallback((runId: string) => onOpenDiff(runId), [onOpenDiff]);
+  // 发了新消息(时间线上多了一条用户消息):不管之前翻到哪、展开了什么,都回到底部接着跟随
+  const lastUserId = items.findLast((item) => item.type === "user_message")?.id;
+  useEffect(() => {
+    if (lastUserId !== undefined && !initialKeys.has(lastUserId)) scrollToEnd();
+  }, [lastUserId, initialKeys, scrollToEnd]);
+  const actions = useMemo<TimelineActions>(
+    () => ({
+      toggleRun: (runId) => {
+        for (const item of items)
+          if (item.runId === runId) initialKeys.add(item.id).add(`group:${item.id}`);
+        setExpandedRuns((current) => toggled(current, runId));
+      },
+      toggleGroup: (groupId) => setExpandedGroups((current) => toggled(current, groupId)),
+      onExpand: release,
+      openDiff: onOpenDiff,
+    }),
+    [items, initialKeys, release, onOpenDiff],
+  );
 
   return (
-    <div className={styles.root}>
-      <div className={styles.scroll} ref={scrollRef}>
-        <div className={styles.column} ref={contentRef}>
-          {rows.map((row) => (
-            <FadeIn key={row.key} className={styles.row} animate={!initialKeys.has(row.key)}>
-              {row.kind === "item" ? (
-                <ItemRow item={row.item} />
-              ) : row.kind === "tools" ? (
-                <ToolGroup items={row.items} />
-              ) : row.kind === "checkpoint" ? (
-                <CheckpointRow checkpoint={row.checkpoint} onOpen={open} />
-              ) : (
-                <Notice text={t("timeline.stopped")} />
-              )}
+    <ActionsContext.Provider value={actions}>
+      <div className={styles.root}>
+        <div className={styles.scroll} ref={scrollRef}>
+          <div className={styles.column} ref={contentRef}>
+            {rows.map((row, index) => (
+              <FadeIn key={row.key} className={styles.row} animate={!initialKeys.has(row.key)}>
+                <div
+                  data-kind={row.kind}
+                  data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
+                  data-continues={isWorkLog(row) && isWorkLog(rows[index + 1]) ? "" : undefined}
+                  className={styles.rowBody}
+                >
+                  <RowContent row={row} />
+                </div>
+              </FadeIn>
+            ))}
+          </div>
+        </div>
+        {away && (
+          <div className={styles.toBottomWrap}>
+            <FadeIn from="up">
+              <Button
+                icon
+                round
+                className={styles.toBottom}
+                aria-label={t("timeline.scrollToBottom")}
+                title={t("timeline.scrollToBottom")}
+                onClick={scrollToEnd}
+              >
+                <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
+              </Button>
             </FadeIn>
-          ))}
-          {working !== null && <WorkingRows working={working} />}
-        </div>
+          </div>
+        )}
       </div>
-      {away && (
-        <div className={styles.toBottomWrap}>
-          <FadeIn from="up">
-            <Button
-              icon
-              round
-              className={styles.toBottom}
-              aria-label={t("timeline.scrollToBottom")}
-              title={t("timeline.scrollToBottom")}
-              onClick={scrollToEnd}
-            >
-              <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
-            </Button>
-          </FadeIn>
-        </div>
-      )}
-    </div>
+    </ActionsContext.Provider>
   );
 }

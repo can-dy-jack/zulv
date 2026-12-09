@@ -151,6 +151,11 @@ CREATE TABLE IF NOT EXISTS projection_runtime_requests (
 CREATE TABLE IF NOT EXISTS projection_checkpoints (
   run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, payload_json TEXT NOT NULL
 );
+-- 工具调用的详情(命令、输出、diff):可能很大,不进事件日志、不随条目推送,界面展开时按需取
+CREATE TABLE IF NOT EXISTS tool_details (
+  turn_item_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, payload_json TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tool_details_thread_idx ON tool_details(thread_id);
 `;
 
 export function openDatabase(path: string): Db {

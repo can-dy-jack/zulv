@@ -6,6 +6,25 @@ export interface ProviderCapabilities {
   readonly approvals: boolean;
 }
 
+/**
+ * 工具调用的原始详情,适配器每次给出当前的全部(不是增量)。服务端负责截断、算 diff、单独存储,
+ * 所以这里原样给就行。
+ */
+export interface ToolDetailInput {
+  /** 命令行,或参数的 JSON。 */
+  readonly input?: string;
+  readonly outputs: ReadonlyArray<
+    | { readonly type: "text"; readonly text: string }
+    | {
+        readonly type: "diff";
+        readonly path: string;
+        /** null:新文件。 */
+        readonly oldText: string | null;
+        readonly newText: string;
+      }
+  >;
+}
+
 export type AdapterEvent =
   | {
       readonly type: "item.updated";
@@ -16,6 +35,8 @@ export type AdapterEvent =
         readonly status: "running" | "completed" | "failed";
         readonly text: string;
         readonly tool: { readonly kind: string; readonly nativeId: string } | null;
+        /** 只有工具调用有;没有任何输入输出时不给。 */
+        readonly detail?: ToolDetailInput;
       };
     }
   | {

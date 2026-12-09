@@ -1,8 +1,21 @@
 import { describe, expect, it } from "vite-plus/test";
-import { releasesFollow } from "./useFollowEnd.ts";
+import { isAtEnd, releasesFollow } from "./useFollowEnd.ts";
 
 const atEnd = { overflows: true, atEnd: true };
 const away = { overflows: true, atEnd: false };
+
+describe("isAtEnd", () => {
+  it("按上次绘制的高度判断:已提交但没画出来的新内容不算离底", () => {
+    // 画面在底部(1000 - 400 - 600 = 0);实时 scrollHeight 已长到 1058,但调用方传的是 seenHeight
+    expect(isAtEnd({ seenHeight: 1000, scrollTop: 400, clientHeight: 600 })).toBe(true);
+    expect(isAtEnd({ seenHeight: 1058, scrollTop: 400, clientHeight: 600 })).toBe(false);
+  });
+
+  it("容许 4px 以内的小数误差", () => {
+    expect(isAtEnd({ seenHeight: 1000, scrollTop: 396, clientHeight: 600 })).toBe(true);
+    expect(isAtEnd({ seenHeight: 1000, scrollTop: 395, clientHeight: 600 })).toBe(false);
+  });
+});
 
 describe("releasesFollow", () => {
   it("向上的滚轮/按键放开跟随,但内容没溢出时不算", () => {

@@ -15,335 +15,322 @@
   mask-image: linear-gradient(to bottom, transparent, #000 14px);
 }
 
-/* 内容列:定宽居中,长行不会随窗口拉得没法读 */
+/* 内容列:定宽居中,长行不会随窗口拉得没法读。行距照 Dispatch 的 leading-relaxed */
 .column {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
   max-width: 760px;
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) calc(var(--dock-height, 112px) + 32px);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: var(--font-size-base);
+  line-height: 22px;
 }
 
 .column :global(.markdown) h1 {
-  font-size: 1.3em;
+  font-size: 1.25rem;
 }
 
 .column :global(.markdown) h2 {
-  font-size: 1.18em;
+  font-size: 1.125rem;
 }
 
 .column :global(.markdown) h3 {
-  font-size: 1.07em;
+  font-size: 1rem;
 }
 
-.srOnly {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+.column :global(.markdown) :is(h4, h5, h6) {
+  font-size: var(--font-size-base);
 }
 
-/* 用户消息:右对齐的气泡,新一轮从这里开始,上面多留点空 */
-.user {
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-end;
-  gap: var(--space-1);
-  margin-top: var(--space-3);
-}
-
-/* 每行外面有一层进场动画的包裹(FadeIn),保持纵向 flex,行内元素的布局和直接放在 .column 里一样 */
+/* 每行外面有一层进场动画的包裹(FadeIn);行与行的间距由各行自己的下内边距决定(照 Dispatch),
+   不用统一的 gap:连续的工作记录紧挨着,一轮结束后留出更大的空 */
 .row {
   display: flex;
   flex-direction: column;
 }
 
-.row:first-child > :first-child {
-  margin-top: 0;
+.rowBody {
+  padding-bottom: var(--space-2);
+}
+
+/* 带复制/时间那一行的回复:那一行本身已经占了 28px,不用再多留 */
+.rowBody[data-kind="user"],
+.rowBody[data-kind="checkpoint"] {
+  padding-bottom: var(--space-4);
+}
+
+.rowBody[data-kind="working"],
+.rowBody[data-kind="fold"] {
+  padding-bottom: 6px;
+}
+
+.rowBody[data-continues] {
+  padding-bottom: 0;
+}
+
+/* 新一轮从用户消息开始,上面多留点空 */
+.row:not(:first-child) > .rowBody[data-kind="user"] {
+  padding-top: var(--space-2);
+}
+
+/* 消息下方的一行:时间 + 复制,悬停时出现(照 Dispatch,占位不盖住正文) */
+.meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 24px;
+  margin-top: var(--space-1);
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+.meta[data-align="start"] {
+  margin-left: -4px;
+}
+
+.meta[data-align="end"] {
+  justify-content: flex-end;
+  margin-right: -2px;
+}
+
+.rowBody:hover .meta,
+.meta:focus-within {
+  opacity: 1;
+}
+
+.metaTime {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 用户消息:右对齐的气泡 */
+.user {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .userBubble {
   max-width: 80%;
-  padding: 9px 14px;
+  min-width: 0;
+  padding: 10px 14px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
   background: var(--bg-message);
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-.userCopy {
-  flex-shrink: 0;
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease);
+.userText {
+  white-space: pre-wrap;
 }
 
-.user:hover .userCopy,
-.user:focus-within .userCopy {
-  opacity: 1;
+/* 很长的消息先收起:和 useTallEnoughToFold 的 FOLDED_HEIGHT_PX 一致,底部渐隐 */
+.userFolded {
+  max-height: 176px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+}
+
+.userToggle {
+  margin: 6px 0 -4px -8px;
 }
 
 /* 助手消息:不加气泡,直接铺在内容列里 */
 .assistant {
   position: relative;
-  line-height: 20px;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.plain {
-  white-space: pre-wrap;
-}
-
-.streaming .plain::after {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 14px;
-  margin-left: 2px;
-  vertical-align: -2px;
-  border-radius: 1px;
-  background: var(--accent);
-  animation: blink 1s steps(2, start) infinite;
-}
-
-.dots {
-  display: inline-flex;
-  gap: 4px;
-  padding: 7px 0;
-}
-
-.dots i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--text-3);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.dots i:nth-child(2) {
-  animation-delay: 0.15s;
-}
-
-.dots i:nth-child(3) {
-  animation-delay: 0.3s;
-}
-
-/* 等待回复(照 Dispatch):"Thinking" 带扫光,下面一行弱化的 "Working for 12s" */
-.workingRows {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  font-size: var(--font-size-sm);
-}
-
-.thinkingRow {
+/* 工作记录的一行(照 Dispatch 的 WorkLogLine):图标占 24px 宽,标题单行截断,
+   箭头/失败标记紧跟在标题后面;能展开的是整行按钮,悬停时文字变亮 */
+.workLine {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
+  width: 100%;
   min-height: 24px;
+  padding: 0 2px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
   color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  user-select: none;
 }
 
-.thinkingIcon {
-  flex-shrink: 0;
-  color: var(--text-3);
-}
-
-.workingFor {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 24px;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.workingDot {
-  width: 6px;
-  height: 6px;
-  margin-inline: 4px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  animation: pulse 1.6s ease-in-out infinite;
-}
-
-@keyframes blink {
-  to {
-    visibility: hidden;
-  }
-}
-
-@keyframes pulse {
-  0%,
-  80%,
-  100% {
-    opacity: 0.3;
-  }
-  40% {
-    opacity: 1;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.spin {
-  animation: spin 1s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .streaming .plain::after,
-  .dots i,
-  .workingDot,
-  .spin {
-    animation: none;
-  }
-}
-
-/* 整条消息的复制:放在消息正文下方(占位,不盖住正文和代码块),悬停时显示 */
-.actions {
-  display: flex;
-  height: 24px;
-  margin: 2px 0 -4px -4px;
-}
-
-.copy {
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease);
-}
-
-.assistant:hover .copy,
-.assistant:focus-within .copy {
-  opacity: 1;
-}
-
-@media (pointer: coarse) {
-  .copy,
-  .userCopy {
-    opacity: 1;
-  }
-}
-
-/* 思考:可折叠,弱化显示,内容缩进并带一条竖线 */
-.reasoning {
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
-}
-
-.reasoningSummary {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: -4px;
-  padding: 3px 8px 3px 4px;
-  border-radius: var(--radius-md);
+button.workLine {
   cursor: pointer;
-  list-style: none;
-  transition:
-    background-color var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease);
+  transition: color var(--duration-fast) var(--ease);
 }
 
-.reasoningSummary::-webkit-details-marker {
-  display: none;
-}
-
-.reasoningSummary:hover {
-  background: var(--bg-hover);
+button.workLine:hover {
   color: var(--text-1);
 }
 
-.reasoning[data-status="running"] .reasoningSummary {
-  color: var(--text-2);
+button.workLine:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.chevron {
-  flex-shrink: 0;
-  transition: transform var(--duration-fast) var(--ease);
-}
-
-.reasoning[open] .chevron {
-  transform: rotate(90deg);
-}
-
-.reasoningBody {
-  margin: var(--space-1) 0 0 8px;
-  padding: 2px 0 2px var(--space-3);
-  border-left: 2px solid var(--border);
-  font-size: var(--font-size-sm);
-  line-height: 18px;
-  overflow-wrap: anywhere;
-  /* 内容再长也只占这么高,内部滚动,方便收起 */
-  max-height: 240px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-/* 工具调用:连续的合成一组轻量的行,没有外框;负边距让悬停底色外扩、图标与正文左对齐 */
-.tools {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  margin-inline: -6px;
-  /* 连续调用很多时,卡片最多这么高,内部滚动 */
-  max-height: 188px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.tool {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  min-height: 24px;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-xs);
-  transition: background-color var(--duration-fast) var(--ease);
-}
-
-.tool:hover {
-  background: var(--bg-hover);
-}
-
-.toolIcon {
-  flex-shrink: 0;
+.workIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 20px;
   color: var(--text-3);
 }
 
-.toolTitle {
-  flex: 1;
+.workLine[data-failed] .workIcon,
+.failedMark {
+  color: var(--danger);
+}
+
+.workLabel {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  color: var(--text-2);
-  font-family: var(--font-mono);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.toolStatus {
+/* 进行中时"在想什么"的预览:最多三行 */
+.workLabel[data-wrap] {
+  display: -webkit-box;
+  padding: 2px 0;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-3);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.chevron[data-expanded] {
+  transform: rotate(90deg);
+}
+
+.failedMark {
   display: grid;
-  flex-shrink: 0;
+  flex: none;
   place-items: center;
-  color: var(--success);
 }
 
-.tool[data-status="running"] .toolStatus {
-  color: var(--accent);
+/* 展开的工作组:左侧一条细线和图标中线对齐;很多项时最多这么高,内部滚动 */
+.workList {
+  display: flex;
+  flex-direction: column;
+  max-height: min(18rem, 50dvh);
+  margin: 2px 0 var(--space-1) 13px;
+  padding-left: var(--space-1);
+  border-left: 1px solid var(--border-subtle);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.tool[data-status="failed"] .toolStatus,
-.tool[data-status="failed"] .toolIcon {
-  color: var(--danger);
+/* 组里有展开的项(详情、思考全文)时不再限高:它们自己内部限高滚动,外面再裁一层就看不全了(照 Dispatch 按展开内容加高) */
+.workList:has([aria-expanded="true"]) {
+  max-height: none;
+}
+
+/* 一段思考的全文:缩进到标题下方,内部滚动 */
+.workDetails {
+  max-height: 320px;
+  margin: 2px 0 var(--space-2) 13px;
+  padding: 2px 0 2px var(--space-3);
+  border-left: 1px solid var(--border-subtle);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  cursor: auto;
+  user-select: text;
+}
+
+/* 工具调用的详情:和思考全文一样缩进、带左侧细线 */
+.toolDetails {
+  margin: 2px 0 var(--space-2) 13px;
+  padding: 2px 0 2px var(--space-3);
+  border-left: 1px solid var(--border-subtle);
+}
+
+.diffStat {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 回合的标题行:"已工作 12s" / "工作了 1m 03s ›",下面一条细线把它和本轮内容分开 */
+.turnHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 24px;
+  padding: 2px 2px var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-3);
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.turnLabel {
+  white-space: nowrap;
+}
+
+.foldButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: -4px;
+  padding: 0 4px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease);
+}
+
+.foldButton:hover {
+  color: var(--text-1);
+}
+
+.foldButton:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.turnTime {
+  margin-left: auto;
+  font-size: var(--font-size-xs);
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+.turnHeader:hover .turnTime {
+  opacity: 1;
+}
+
+@media (pointer: coarse) {
+  .meta,
+  .turnTime {
+    opacity: 1;
+  }
 }
 
 .error {
@@ -355,12 +342,14 @@
   border-radius: var(--radius-lg);
   background: var(--danger-subtle);
   color: var(--danger);
+  font-size: 13px;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
 .error svg {
   flex-shrink: 0;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 /* 系统说明、"已停止":居中,两侧一条细线 */
@@ -370,6 +359,7 @@
   gap: var(--space-3);
   color: var(--text-3);
   font-size: var(--font-size-xs);
+  line-height: 20px;
 }
 
 .notice::before,
@@ -410,21 +400,8 @@
   box-shadow: var(--shadow-popover);
 }
 
-/* 新出现的流式消息淡入一次(只动 opacity);已有内容重新挂载时不触发 */
-@media (prefers-reduced-motion: no-preference) {
-  .streaming,
-  .tool[data-status="running"] {
-    transition: opacity 400ms ease-out;
-  }
-
-  @starting-style {
-    .streaming,
-    .tool[data-status="running"] {
-      opacity: 0;
-    }
-  }
-
-  /* "Thinking" 文案:与运行中的工具同一道扫光 */
+/* 进行中的事("思考中"、正在跑的工具):文字上扫过一道高光,分步播放,每秒只重绘约 8 帧(照 Dispatch 的 live-tool-shine) */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .shine {
     background-image:
       linear-gradient(to right, transparent, var(--text-1), transparent),
@@ -436,26 +413,11 @@
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    animation: tool-shine 2.4s steps(20) infinite;
-  }
-
-  /* 运行中的工具:标题上扫过一道高光,分步播放,每秒只重绘约 8 帧 */
-  .tool[data-status="running"] .toolTitle {
-    background-image:
-      linear-gradient(to right, transparent, var(--text-1), transparent),
-      linear-gradient(var(--text-2), var(--text-2));
-    background-repeat: no-repeat;
-    background-size:
-      4.5rem 100%,
-      100% 100%;
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    animation: tool-shine 2.4s steps(20) infinite;
+    animation: shine 2.2s steps(20) infinite;
   }
 }
 
-@keyframes tool-shine {
+@keyframes shine {
   from {
     background-position:
       -4.5rem 0,
