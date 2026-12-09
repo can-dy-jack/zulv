@@ -1,5 +1,5 @@
 import { SUPPORTED_LOCALES } from "@zulv/shared/i18n";
-import { Outlet, useNavigate, useParams, useSearch } from "@tanstack/react-router";
+import { Outlet, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./commands/shortcuts.ts";
@@ -9,6 +9,7 @@ import { useAuthError, useConnectionStatus, useScopes, useStore } from "./state/
 import { NewThreadDialog } from "./new-thread/NewThreadDialog.tsx";
 import { shell } from "./state/runtime.ts";
 import { OPEN_SETTINGS_EVENT, type SettingsPageId } from "./settings/openSettings.ts";
+import { UsageDialog } from "./usage/UsageDialog.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./sidebar/Sidebar.tsx";
 import { projectLabel, resolveScope, useProjectScope } from "./sidebar/sidebarThreads.ts";
@@ -77,6 +78,8 @@ export function App() {
   const syncCollapsedFromSize = (size: { readonly asPercentage: number }) => {
     if (!animatingRef.current) setSidebarCollapsed(size.asPercentage === 0);
   };
+  const [usageOpen, setUsageOpen] = useState(false);
+  const fullscreen = useRouterState({ select: (s) => s.location.pathname === "/tokens" });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
   useEffect(() => {
@@ -223,44 +226,50 @@ export function App() {
         </div>
       )}
       <div className="app">
-        <SplitGroup id="shell" orientation="horizontal">
-          <SplitPanel
-            id="sidebar"
-            panelRef={sidebarRef}
-            defaultSize="260px"
-            minSize={`${sidebarMinWidth()}px`}
-            maxSize="480px"
-            collapsible
-            fixedPixels
-            onSize={syncCollapsedFromSize}
-          >
-            <Sidebar
-              state={state}
-              selectedThreadId={selectedThreadId}
-              collapsed={sidebarCollapsed}
-              scope={scope}
-              onScopeChange={setScopeProjectId}
-              onSelect={(threadId) => void selectThread(threadId)}
-              onNewThread={() => setNewThreadOpen(true)}
-              onAddProject={async (path) => {
-                const project = await shell.addProject(path);
-                // 添加完直接开一个该项目的空线程;没有写权限就只添加项目
-                if (canWrite) void startNewThread(project.id, false);
-              }}
-              onOpenSettings={() => setSettingsOpen(true)}
-              onOpenPalette={() => setPaletteOpen(true)}
-            />
-          </SplitPanel>
-          <SplitHandle orientation="horizontal" />
-          <SplitPanel id="main" minSize="360px">
-            <Outlet />
-          </SplitPanel>
-        </SplitGroup>
+        {fullscreen ? (
+          <Outlet />
+        ) : (
+          <SplitGroup id="shell" orientation="horizontal">
+            <SplitPanel
+              id="sidebar"
+              panelRef={sidebarRef}
+              defaultSize="260px"
+              minSize={`${sidebarMinWidth()}px`}
+              maxSize="480px"
+              collapsible
+              fixedPixels
+              onSize={syncCollapsedFromSize}
+            >
+              <Sidebar
+                state={state}
+                selectedThreadId={selectedThreadId}
+                collapsed={sidebarCollapsed}
+                scope={scope}
+                onScopeChange={setScopeProjectId}
+                onSelect={(threadId) => void selectThread(threadId)}
+                onNewThread={() => setNewThreadOpen(true)}
+                onAddProject={async (path) => {
+                  const project = await shell.addProject(path);
+                  // 添加完直接开一个该项目的空线程;没有写权限就只添加项目
+                  if (canWrite) void startNewThread(project.id, false);
+                }}
+                onOpenSettings={() => setSettingsOpen(true)}
+                onOpenUsage={() => setUsageOpen(true)}
+                onOpenPalette={() => setPaletteOpen(true)}
+              />
+            </SplitPanel>
+            <SplitHandle orientation="horizontal" />
+            <SplitPanel id="main" minSize="360px">
+              <Outlet />
+            </SplitPanel>
+          </SplitGroup>
+        )}
       </div>
       {/* 必须排在各个拖拽区之后:Electron 按文档顺序叠加拖拽/非拖拽区域,后出现的 no-drag 才能挖掉下面的拖拽区 */}
-      {status === "open" && (
+      {status === "open" && !fullscreen && (
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
+      <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={(open) => {

@@ -4,6 +4,34 @@
  * `server.*` 与 contracts 的 ServerMessageKey 一一对应(`run.restarted` → `server.run.restarted`)。
  */
 export const zhCN = {
+  usagePage: {
+    title: "用量",
+    subtitle: "各 agent 的余额与额度",
+    balances: "Agent 余额",
+    balancesHint: "各个 agent 的余额和额度信息会显示在这里。",
+    pending: "尚未接入",
+  },
+  tokensPage: {
+    back: "返回",
+    navLabel: "Token 导航",
+    nav: {
+      overview: "概览",
+      byAgent: "按 agent",
+      byModel: "按模型",
+      byProject: "按项目",
+    },
+    title: "Token",
+    subtitle: "Token 用量与费用统计",
+    total: "总 Token",
+    input: "输入",
+    output: "输出",
+    cost: "费用",
+    trend: "用量趋势",
+    trendHint: "图表会显示在这里。",
+    breakdown: "按 agent / 模型",
+    breakdownHint: "详细统计会显示在这里。",
+    pending: "尚未接入",
+  },
   common: {
     close: "关闭",
     copy: "复制",
@@ -158,6 +186,8 @@ export const zhCN = {
     showAllProjects: "显示全部项目",
     noProjects: "先添加一个本地目录作为项目",
     settings: "设置",
+    usage: "用量",
+    tokens: "Token",
     commandPalette: "命令面板",
     settled: "已收纳",
     settle: "收纳",

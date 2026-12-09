@@ -1,6 +1,34 @@
 import type { LocaleResource } from "./zh-CN.ts";
 
 export const zhTW = {
+  usagePage: {
+    title: "用量",
+    subtitle: "各 agent 的餘額與額度",
+    balances: "Agent 餘額",
+    balancesHint: "各個 agent 的餘額和額度資訊會顯示在這裡。",
+    pending: "尚未接入",
+  },
+  tokensPage: {
+    back: "返回",
+    navLabel: "Token 導覽",
+    nav: {
+      overview: "概覽",
+      byAgent: "依 agent",
+      byModel: "依模型",
+      byProject: "依專案",
+    },
+    title: "Token",
+    subtitle: "Token 用量與費用統計",
+    total: "總 Token",
+    input: "輸入",
+    output: "輸出",
+    cost: "費用",
+    trend: "用量趨勢",
+    trendHint: "圖表會顯示在這裡。",
+    breakdown: "依 agent / 模型",
+    breakdownHint: "詳細統計會顯示在這裡。",
+    pending: "尚未接入",
+  },
   common: {
     close: "關閉",
     copy: "複製",
@@ -155,6 +183,8 @@ export const zhTW = {
     showAllProjects: "顯示所有專案",
     noProjects: "請先新增一個本機目錄作為專案",
     settings: "設定",
+    usage: "用量",
+    tokens: "Token",
     commandPalette: "命令面板",
     settled: "已收納",
     settle: "收納",

@@ -1,6 +1,34 @@
 import type { LocaleResource } from "./zh-CN.ts";
 
 export const en = {
+  usagePage: {
+    title: "Agent usage",
+    subtitle: "Balances and quotas per agent",
+    balances: "Agent balances",
+    balancesHint: "Balance and quota details for each agent will appear here.",
+    pending: "Not connected yet",
+  },
+  tokensPage: {
+    back: "Back",
+    navLabel: "Token navigation",
+    nav: {
+      overview: "Overview",
+      byAgent: "By agent",
+      byModel: "By model",
+      byProject: "By project",
+    },
+    title: "Token usage",
+    subtitle: "Token usage and cost statistics",
+    total: "Total tokens",
+    input: "Input",
+    output: "Output",
+    cost: "Cost",
+    trend: "Usage trend",
+    trendHint: "Charts will appear here.",
+    breakdown: "By agent / model",
+    breakdownHint: "Detailed statistics will appear here.",
+    pending: "Not connected yet",
+  },
   common: {
     close: "Close",
     copy: "Copy",
@@ -158,6 +186,8 @@ export const en = {
     showAllProjects: "Show all projects",
     noProjects: "Add a local directory as a project to get started",
     settings: "Settings",
+    usage: "Usage",
+    tokens: "Tokens",
     commandPalette: "Command palette",
     settled: "Settled",
     settle: "Settle",

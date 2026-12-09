@@ -8,6 +8,8 @@ import {
   GitBranch,
   Search,
   Settings,
+  Gauge,
+  Coins,
   ShieldQuestion,
   SquarePen,
   Undo2,
@@ -15,6 +17,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AddProjectDialog } from "./AddProjectDialog.tsx";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { useScopes } from "../state/hooks.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -230,6 +233,7 @@ interface SidebarProps {
   readonly onNewThread: () => void;
   readonly onAddProject: (path: string) => Promise<void>;
   readonly onOpenSettings: () => void;
+  readonly onOpenUsage: () => void;
   readonly onOpenPalette: () => void;
 }
 
@@ -243,10 +247,13 @@ export function Sidebar({
   onNewThread,
   onAddProject,
   onOpenSettings,
+  onOpenUsage,
   onOpenPalette,
 }: SidebarProps) {
   const { t } = useTranslation();
   const mac = isMacPlatform();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const scopes = useScopes();
   const [dialog, setDialog] = useState<"add-project" | null>(null);
   const [query, setQuery] = useState("");
@@ -473,6 +480,39 @@ export function Sidebar({
           }
         >
           {t("sidebar.settings")}
+        </Tooltip>
+        <Tooltip
+          side="top"
+          trigger={
+            <Button
+              variant="ghost"
+              size="lg"
+              icon
+              aria-label={t("sidebar.usage")}
+              onClick={onOpenUsage}
+            >
+              <Gauge {...CONTROL_ICON} />
+            </Button>
+          }
+        >
+          {t("sidebar.usage")}
+        </Tooltip>
+        <Tooltip
+          side="top"
+          trigger={
+            <Button
+              variant="ghost"
+              size="lg"
+              icon
+              aria-label={t("sidebar.tokens")}
+              aria-current={pathname === "/tokens" ? "page" : undefined}
+              onClick={() => void navigate({ to: "/tokens" })}
+            >
+              <Coins {...CONTROL_ICON} />
+            </Button>
+          }
+        >
+          {t("sidebar.tokens")}
         </Tooltip>
         <Tooltip
           side="top"

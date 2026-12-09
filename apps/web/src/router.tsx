@@ -9,6 +9,7 @@ import { useCallback } from "react";
 import { App } from "./App.tsx";
 import { HomeEmpty } from "./new-thread/HomeEmpty.tsx";
 import { NewThreadView } from "./new-thread/NewThreadView.tsx";
+import { TokensPage } from "./usage/TokensPage.tsx";
 import { ThreadView } from "./thread/ThreadView.tsx";
 
 function ThreadRoute() {
@@ -72,8 +73,14 @@ const newThreadRoute = createRoute({
   component: NewThreadRoute,
 });
 
+const tokensRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/tokens",
+  component: TokensPage,
+});
+
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, threadRoute, newThreadRoute]),
+  routeTree: rootRoute.addChildren([indexRoute, threadRoute, newThreadRoute, tokensRoute]),
 });
 
 declare module "@tanstack/react-router" {
