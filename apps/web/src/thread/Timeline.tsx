@@ -34,6 +34,7 @@ import { itemText } from "../i18n/messages.ts";
 import { RichText } from "../markdown/RichText.tsx";
 import styles from "./Timeline.module.css";
 import { CompactionRow } from "./CompactionRow.tsx";
+import { HandoffRow, ModelSwitchRow } from "./HandoffRow.tsx";
 import { Button } from "../ui/Button.tsx";
 import { CopyIcon } from "../ui/CopyIcon.tsx";
 import { FadeIn } from "../ui/Motion.tsx";
@@ -631,6 +632,10 @@ function RowContent({ row }: { readonly row: TimelineRow }) {
       return <ThinkingRow />;
     case "item":
       return <PlainItem item={row.item} />;
+    case "handoff":
+      return <HandoffRow item={row.item} from={row.from} to={row.to} />;
+    case "model-switch":
+      return <ModelSwitchRow from={row.from} to={row.to} />;
     case "checkpoint":
       return <CheckpointRow checkpoint={row.checkpoint} />;
     case "run-note":

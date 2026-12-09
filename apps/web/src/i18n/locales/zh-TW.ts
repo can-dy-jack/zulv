@@ -206,6 +206,7 @@ export const zhTW = {
     workingFor: "已工作 {{time}}",
     workedFor: "工作了 {{time}}",
     worked: "工作過程",
+    handoff: "上下文交接",
     toolFailed: "工具呼叫失敗",
     listStyle: "narrow",
     tool: {

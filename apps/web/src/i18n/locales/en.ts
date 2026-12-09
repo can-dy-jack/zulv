@@ -209,6 +209,7 @@ export const en = {
     workingFor: "Working for {{time}}",
     workedFor: "Worked for {{time}}",
     worked: "Worked",
+    handoff: "Context handoff",
     toolFailed: "Tool call failed",
     listStyle: "long",
     tool: {

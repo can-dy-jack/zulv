@@ -200,6 +200,9 @@ export const Run = Schema.Struct({
   compactTrigger: Schema.optionalKey(Schema.Literals(["manual", "auto"])),
   /** 压缩时要保留的内容(用户给的说明)。 */
   compactInstructions: Schema.optionalKey(Schema.String),
+  /** 这个 run 开始时实际用的 agent 和模型(没有 `modelId` 就是 agent 的默认模型);旧 run 没有。界面据此画出换模型、换 Provider 的分隔线。 */
+  agentId: Schema.optionalKey(Id),
+  modelId: Schema.optionalKey(Id),
 });
 export type Run = typeof Run.Type;
 

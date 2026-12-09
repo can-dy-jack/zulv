@@ -229,6 +229,75 @@ describe("summarizeWork", () => {
   });
 });
 
+describe("换模型、换 Provider 的分隔线", () => {
+  const second = (overrides: Partial<Run> = {}) =>
+    run({ id: "r2", ordinal: 2, userItemId: "u2", ...overrides });
+  const handoffNotice = (key: "session.handoff" | "session.handoffDelta") =>
+    item("note", "notice", { runId: "r2", message: { key } });
+  const secondTurn = (notice: TurnItem | null) => [
+    item("u1", "user_message"),
+    item("a1", "assistant_message"),
+    item("u2", "user_message", { runId: "r2" }),
+    ...(notice === null ? [] : [notice]),
+    item("a2", "assistant_message", { runId: "r2" }),
+  ];
+
+  it("同一个 Provider 换了模型:用户消息上面多一行旧模型 → 新模型", () => {
+    const list = rows(secondTurn(null), [
+      run({ agentId: "pi", modelId: "a" }),
+      second({ agentId: "pi", modelId: "b" }),
+    ]);
+    expect(list.find((row) => row.kind === "model-switch")).toMatchObject({
+      from: { agentId: "pi", modelId: "a" },
+      to: { agentId: "pi", modelId: "b" },
+    });
+    expect(shape(list).indexOf("model-switch")).toBe(shape(list).indexOf("user(u2)") - 1);
+  });
+
+  it("模型没变、旧的 run 没记录、换了 Provider:都不画模型分隔线", () => {
+    const kinds = (runs: Run[]) => rows(secondTurn(null), runs).map((row) => row.kind);
+    expect(kinds([run({ agentId: "pi" }), second({ agentId: "pi" })])).not.toContain(
+      "model-switch",
+    );
+    expect(kinds([run(), second({ agentId: "pi", modelId: "b" })])).not.toContain("model-switch");
+    expect(
+      kinds([run({ agentId: "pi", modelId: "a" }), second({ agentId: "claude", modelId: "b" })]),
+    ).not.toContain("model-switch");
+  });
+
+  it("换了 Provider 的交接提示画成带图标的交接行", () => {
+    const list = rows(secondTurn(handoffNotice("session.handoff")), [
+      run({ agentId: "pi", modelId: "a" }),
+      second({ agentId: "claude" }),
+    ]);
+    expect(list.find((row) => row.kind === "handoff")).toMatchObject({
+      from: { agentId: "pi", modelId: "a" },
+      to: { agentId: "claude", modelId: null },
+    });
+    // 交接行既是提示又是分隔线:在新一轮的用户消息上面,原来的位置不再重复
+    expect(shape(list)).toEqual([
+      "user(u1)",
+      "assistant(a1,meta)",
+      "handoff",
+      "user(u2)",
+      "assistant(a2,meta)",
+    ]);
+    expect(
+      rows(secondTurn(handoffNotice("session.handoffDelta")), [
+        run({ agentId: "pi" }),
+        second({ agentId: "claude" }),
+      ]).map((row) => row.kind),
+    ).toContain("handoff");
+  });
+
+  it("没换 Provider(会话丢了)或认不出来源时,交接提示仍是一行文字", () => {
+    const kinds = (runs: Run[]) =>
+      rows(secondTurn(handoffNotice("session.handoff")), runs).map((row) => row.kind);
+    expect(kinds([run({ agentId: "pi" }), second({ agentId: "pi" })])).toContain("item");
+    expect(kinds([run(), second({ agentId: "claude" })])).toContain("item");
+  });
+});
+
 describe("thoughtPreview", () => {
   it("取第一句并去掉 Markdown", () => {
     expect(thoughtPreview("Let me **check** the `config`. Then more.")).toBe(

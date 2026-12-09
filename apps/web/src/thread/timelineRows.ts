@@ -45,8 +45,27 @@ export type TimelineRow =
     }
   | { readonly kind: "thinking"; readonly key: string }
   | { readonly kind: "item"; readonly key: string; readonly item: TurnItem }
+  | {
+      readonly kind: "handoff";
+      readonly key: string;
+      readonly item: TurnItem;
+      readonly from: RunEndpoint;
+      readonly to: RunEndpoint;
+    }
+  | {
+      readonly kind: "model-switch";
+      readonly key: string;
+      readonly from: RunEndpoint;
+      readonly to: RunEndpoint;
+    }
   | { readonly kind: "checkpoint"; readonly key: string; readonly checkpoint: Checkpoint }
   | { readonly kind: "run-note"; readonly key: string };
+
+/** 一个 run 用的 agent 和模型;`modelId` 为 null 是 agent 的默认模型。 */
+export interface RunEndpoint {
+  readonly agentId: string;
+  readonly modelId: string | null;
+}
 
 export interface TimelineRowsInput {
   readonly items: ReadonlyArray<TurnItem>;
@@ -92,6 +111,28 @@ const durationOf = (run: Run | undefined): number | null => {
   const ms = Date.parse(run.completedAt) - Date.parse(run.startedAt);
   return Number.isFinite(ms) ? Math.max(0, ms) : null;
 };
+
+const endpointOf = (run: Run): RunEndpoint | null =>
+  run.agentId === undefined ? null : { agentId: run.agentId, modelId: run.modelId ?? null };
+
+/** 这个 run 之前最近一个已经开始、记过 agent 的 run 用的 agent 和模型。 */
+const previousEndpoint = (runs: ReadonlyArray<Run>, run: Run): RunEndpoint | null => {
+  let previous: Run | undefined;
+  for (const candidate of runs)
+    if (
+      candidate.ordinal < run.ordinal &&
+      candidate.startedAt !== null &&
+      candidate.agentId !== undefined &&
+      (previous === undefined || candidate.ordinal > previous.ordinal)
+    )
+      previous = candidate;
+  return previous === undefined ? null : endpointOf(previous);
+};
+
+/** 带着此前对话换了 agent 的提示(新会话交接、接回原会话补发错过的回合)。 */
+const isHandoffNotice = (item: TurnItem): boolean =>
+  item.type === "notice" &&
+  (item.message?.key === "session.handoff" || item.message?.key === "session.handoffDelta");
 
 /** 回合里最后一条有内容的回复;收起时只留它。 */
 function terminalReply(items: ReadonlyArray<TurnItem>): TurnItem | undefined {
@@ -176,6 +217,17 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
       group = [];
     };
 
+    // 换了 Provider 的交接提示:提到这个 run 的用户消息上面(用户消息不在这一段里就留在原处)
+    const handoff = ((): Extract<TimelineRow, { kind: "handoff" }> | null => {
+      const to = run === undefined ? null : endpointOf(run);
+      const from = to === null ? null : previousEndpoint(runs, run!);
+      const item = segment.items.find(isHandoffNotice);
+      if (item === undefined || to === null || from === null || from.agentId === to.agentId)
+        return null;
+      if (segment.items[anchorIndex]?.type !== "user_message") return null;
+      return { kind: "handoff", key: item.id, item, from, to };
+    })();
+
     if (anchorIndex === -1) {
       const row = header();
       if (row !== null) segmentRows.push(row);
@@ -186,9 +238,28 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
         else {
           flushGroup();
           switch (item.type) {
-            case "user_message":
+            case "user_message": {
+              // 换了 Provider:交接行当提示又当分隔线,放在这条用户消息上面
+              if (item.id === run?.userItemId && handoff !== null) segmentRows.push(handoff);
+              // 同一个 Provider 里换了模型:用户消息上面一条"旧模型 → 新模型"
+              const to = run === undefined || compact ? null : endpointOf(run);
+              const from = to === null ? null : previousEndpoint(runs, run!);
+              if (
+                item.id === run?.userItemId &&
+                to !== null &&
+                from !== null &&
+                from.agentId === to.agentId &&
+                from.modelId !== to.modelId
+              )
+                segmentRows.push({
+                  kind: "model-switch",
+                  key: `switch:${segment.runId}`,
+                  from,
+                  to,
+                });
               segmentRows.push({ kind: "user", key: item.id, item });
               break;
+            }
             case "assistant_message":
               // 进行中、还没有内容的回复不占位:末尾的"思考中"代替它
               if (
@@ -206,7 +277,8 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
                 });
               break;
             default:
-              segmentRows.push({ kind: "item", key: item.id, item });
+              if (item.id !== handoff?.item.id)
+                segmentRows.push({ kind: "item", key: item.id, item });
           }
         }
       }
