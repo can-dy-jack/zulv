@@ -19,6 +19,7 @@
     "@zulv/provider-core": "workspace:*",
     "@zulv/provider-pi": "workspace:*",
     "@zulv/shared": "workspace:*",
+    "@zulv/usage": "workspace:*",
     "effect": "catalog:",
     "ws": "^8.23.1"
   },
