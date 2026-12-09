@@ -1,5 +1,10 @@
 import { ConnectionLost } from "@zulv/client-runtime/connection";
-import { isScratchProject, type Attachment, type Command } from "@zulv/contracts";
+import {
+  DEFAULT_RUNTIME_MODE,
+  isScratchProject,
+  type Attachment,
+  type Command,
+} from "@zulv/contracts";
 import { useEffect, useRef, useState } from "react";
 import { useAgents } from "../agents/agents.ts";
 import { Composer } from "../composer/Composer.tsx";
@@ -9,11 +14,13 @@ import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { NewThreadHero } from "./NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
+import { RuntimeModePicker } from "../agents/RuntimeModePicker.tsx";
 import {
   readRemembered,
   rememberContext,
   rememberLevel,
   rememberPick,
+  rememberRuntimeMode,
   resolveRemembered,
   writeRemembered,
   type RememberedSelection,
@@ -62,6 +69,9 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
   const modelId = resolved?.modelId ?? null;
   const thinkingLevel = resolved?.thinkingLevel ?? null;
   const contextWindow = resolved?.contextWindow ?? null;
+  const runtimeMode = resolved?.runtimeMode ?? DEFAULT_RUNTIME_MODE;
+  const approvals =
+    agents?.agents.find((agent) => agent.id === agentId)?.capabilities.approvals !== false;
   const selection = resolved === null ? null : { agentId: resolved.agentId, modelId };
   const scratch = isScratchProject({ id: projectId });
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
@@ -107,6 +117,8 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           ...(modelId === null ? {} : { modelId }),
           ...(thinkingLevel === null ? {} : { thinkingLevel }),
           ...(contextWindow === null ? {} : { contextWindow }),
+          // 不会请求权限的 Provider(pi)没有模式可言:不带,线程当作默认
+          ...(approvals ? { runtimeMode } : {}),
         },
         message: {
           type: "message.dispatch",
@@ -153,23 +165,31 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
             disabled={!canWrite}
             disabledReason={t("thread.readOnly")}
             leading={
-              <ProviderModelPicker
-                agents={agents}
-                value={selection}
-                canManage={scopes.has("admin")}
-                canFavorite={canWrite}
-                onChange={(next) => remember(rememberPick(remembered, next))}
-                thinking={{
-                  level: thinkingLevel,
-                  onChange: (level) =>
-                    selection !== null && remember(rememberLevel(remembered, selection, level)),
-                }}
-                context={{
-                  value: contextWindow,
-                  onChange: (size) =>
-                    selection !== null && remember(rememberContext(remembered, selection, size)),
-                }}
-              />
+              <>
+                <ProviderModelPicker
+                  agents={agents}
+                  value={selection}
+                  canManage={scopes.has("admin")}
+                  canFavorite={canWrite}
+                  onChange={(next) => remember(rememberPick(remembered, next))}
+                  thinking={{
+                    level: thinkingLevel,
+                    onChange: (level) =>
+                      selection !== null && remember(rememberLevel(remembered, selection, level)),
+                  }}
+                  context={{
+                    value: contextWindow,
+                    onChange: (size) =>
+                      selection !== null && remember(rememberContext(remembered, selection, size)),
+                  }}
+                />
+                <RuntimeModePicker
+                  value={runtimeMode}
+                  unavailable={!approvals}
+                  disabled={!canWrite}
+                  onChange={(mode) => remember(rememberRuntimeMode(remembered, mode))}
+                />
+              </>
             }
             images={{
               blocked: imagesBlocked(selectedModel(agents, selection)),

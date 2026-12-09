@@ -250,6 +250,23 @@ export const zhTW = {
     queueSendTitle: "排隊傳送(目前這輪結束後自動開始)",
     queuedCompaction: "壓縮上下文",
   },
+  permission: {
+    pick: "權限模式",
+    noApprovals: "這個供應商不會請求權限:工具呼叫由它直接執行,zulv 攔不住,所以沒有權限模式可選。",
+    direct: "直接執行",
+    approvalRequired: {
+      label: "受監督",
+      description: "執行命令、改檔案前先問我",
+    },
+    autoAcceptEdits: {
+      label: "自動接受編輯",
+      description: "自動核准對話目錄裡的檔案變更,其餘照常詢問",
+    },
+    fullAccess: {
+      label: "完全存取",
+      description: "供應商要權限一律核准,不再詢問",
+    },
+  },
   approval: {
     title: "需要你確認",
   },
@@ -482,6 +499,8 @@ export const zhTW = {
       attachmentMissing: "附帶的圖片已經不存在:{{name}}",
       contextWindowFailed: "供應商不接受上下文大小 {{size}},繼續使用它自己的設定:{{detail}}",
       thinkingLevelFailed: "供應商不接受思考強度「{{level}}」,繼續使用它自己的設定:{{detail}}",
+      runtimeModeFailed:
+        "供應商不接受權限模式「{{mode}}」,它自己的設定保持不變,但權限請求仍按這個模式處理:{{detail}}",
     },
     session: {
       resumed: "已恢復先前的供應商工作階段。",

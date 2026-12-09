@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import {
+  DEFAULT_RUNTIME_MODE,
   MAX_ATTACHMENTS,
   MAX_COMPACT_INSTRUCTIONS_CHARS,
   MAX_QUEUED_RUNS,
@@ -305,6 +306,8 @@ export function decide(
         ...(modelId === undefined ? {} : { modelId }),
         ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
         ...(command.contextWindow === undefined ? {} : { contextWindow: command.contextWindow }),
+        // 新线程总是带着明确的权限模式(旧线程没有,不去动 agent 自己的模式)
+        runtimeMode: command.runtimeMode ?? DEFAULT_RUNTIME_MODE,
       };
       return {
         ok: true,
@@ -580,6 +583,25 @@ export function decide(
             threadId: state.thread.id,
             occurredAt: ctx.now,
             payload: { ...thread, ...(level === null ? {} : { thinkingLevel: level }) },
+          },
+        ],
+      };
+    }
+
+    case "thread.setRuntimeMode": {
+      if (state === null) return reject("Unknown thread.");
+      if (state.thread.runtimeMode === command.runtimeMode)
+        return { ok: true, events: [], effects: [] };
+      return {
+        ok: true,
+        // 立刻应用到活着的会话:权限请求马上按新模式处理,不等下一个回合
+        effects: [{ type: "provider-session.runtime-mode", threadId: state.thread.id }],
+        events: [
+          {
+            type: "thread.runtimeModeChanged",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...state.thread, runtimeMode: command.runtimeMode },
           },
         ],
       };

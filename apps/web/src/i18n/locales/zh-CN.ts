@@ -254,6 +254,23 @@ export const zhCN = {
     queueSendTitle: "排队发送(当前这轮结束后自动开始)",
     queuedCompaction: "压缩上下文",
   },
+  permission: {
+    pick: "权限模式",
+    noApprovals: "这个提供商不会请求权限:工具调用由它直接执行,zulv 拦不住,所以没有权限模式可选。",
+    direct: "直接执行",
+    approvalRequired: {
+      label: "受监督",
+      description: "执行命令、改文件前先问我",
+    },
+    autoAcceptEdits: {
+      label: "自动接受编辑",
+      description: "自动批准对话目录里的文件改动,其余照常问",
+    },
+    fullAccess: {
+      label: "完全访问",
+      description: "提供商要权限一律批准,不再询问",
+    },
+  },
   approval: {
     title: "需要你确认",
   },
@@ -486,6 +503,8 @@ export const zhCN = {
       attachmentMissing: "附带的图片已经不存在:{{name}}",
       contextWindowFailed: "提供商不接受上下文大小 {{size}},继续使用它自己的设置:{{detail}}",
       thinkingLevelFailed: '提供商不接受思考强度"{{level}}",继续使用它自己的设置:{{detail}}',
+      runtimeModeFailed:
+        '提供商不接受权限模式"{{mode}}",它自己的设置保持不变,但权限请求仍按这个模式处理:{{detail}}',
     },
     session: {
       resumed: "已恢复此前的提供商会话。",

@@ -1,0 +1,108 @@
+import { mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vite-plus/test";
+import {
+  autoPermissionOption,
+  isWithin,
+  nativeModeId,
+  permissionPaths,
+  type PermissionRequestInfo,
+} from "./acpPermission.ts";
+
+const options = [
+  { optionId: "always", kind: "allow_always" },
+  { optionId: "once", kind: "allow_once" },
+  { optionId: "no", kind: "reject_once" },
+];
+const request = (patch: Partial<PermissionRequestInfo>): PermissionRequestInfo => ({
+  kind: "edit",
+  paths: ["a.txt"],
+  options,
+  ...patch,
+});
+
+describe("nativeModeId", () => {
+  it("只认含义明确的模式 id", () => {
+    expect(nativeModeId("approval-required", ["default", "acceptEdits", "plan"])).toBe("default");
+    expect(nativeModeId("auto-accept-edits", ["default", "acceptEdits"])).toBe("acceptEdits");
+    expect(nativeModeId("full-access", ["default", "bypassPermissions"])).toBe("bypassPermissions");
+    expect(nativeModeId("full-access", ["read-only", "auto", "full-access"])).toBe("full-access");
+    expect(nativeModeId("approval-required", ["read-only", "auto", "full-access"])).toBeUndefined();
+    expect(nativeModeId("auto-accept-edits", ["auto"])).toBeUndefined();
+  });
+});
+
+describe("autoPermissionOption", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "zulv-perm-"));
+
+  it("approval-required 一律问", () => {
+    expect(autoPermissionOption("approval-required", request({}), cwd)).toBeNull();
+  });
+
+  it("full-access 批准一切,优先一次性的", () => {
+    expect(autoPermissionOption("full-access", request({ kind: "execute", paths: [] }), cwd)).toBe(
+      "once",
+    );
+    expect(
+      autoPermissionOption(
+        "full-access",
+        request({ options: [{ optionId: "always", kind: "allow_always" }] }),
+        cwd,
+      ),
+    ).toBe("always");
+  });
+
+  it("没有批准选项就问", () => {
+    expect(
+      autoPermissionOption(
+        "full-access",
+        request({ options: [{ optionId: "no", kind: "reject_once" }] }),
+        cwd,
+      ),
+    ).toBeNull();
+  });
+
+  it("auto-accept-edits 只批准线程目录里的文件改动", () => {
+    expect(autoPermissionOption("auto-accept-edits", request({}), cwd)).toBe("once");
+    expect(
+      autoPermissionOption("auto-accept-edits", request({ paths: [join(cwd, "src/b.ts")] }), cwd),
+    ).toBe("once");
+    expect(autoPermissionOption("auto-accept-edits", request({ paths: ["../x"] }), cwd)).toBeNull();
+    expect(
+      autoPermissionOption("auto-accept-edits", request({ paths: ["/etc/hosts"] }), cwd),
+    ).toBeNull();
+    // 其余的照常问:命令、路径不明、一个在外面就整体问
+    expect(autoPermissionOption("auto-accept-edits", request({ kind: "execute" }), cwd)).toBeNull();
+    expect(autoPermissionOption("auto-accept-edits", request({ paths: [] }), cwd)).toBeNull();
+    expect(autoPermissionOption("auto-accept-edits", request({ kind: undefined }), cwd)).toBeNull();
+    expect(
+      autoPermissionOption("auto-accept-edits", request({ paths: ["a.txt", "/tmp/other"] }), cwd),
+    ).toBeNull();
+  });
+});
+
+describe("isWithin", () => {
+  it("符号链接指到目录外不算在里面", () => {
+    const root = mkdtempSync(join(tmpdir(), "zulv-perm-"));
+    const outside = mkdtempSync(join(tmpdir(), "zulv-out-"));
+    mkdirSync(join(root, "real"));
+    symlinkSync(outside, join(root, "link"));
+    expect(isWithin(root, "real/new.txt")).toBe(true);
+    expect(isWithin(root, "link/new.txt")).toBe(false);
+    expect(isWithin(root, "../escape")).toBe(false);
+  });
+});
+
+describe("permissionPaths", () => {
+  it("收集 locations、diff 和常见参数里的路径(去重)", () => {
+    expect(
+      permissionPaths({
+        locations: [{ path: "/w/a.ts" }, { line: 3 }],
+        content: [{ type: "diff", path: "/w/a.ts" }, { type: "content" }],
+        rawInput: { file_path: "/w/b.ts", command: "x" },
+      }),
+    ).toEqual(["/w/a.ts", "/w/b.ts"]);
+    expect(permissionPaths({})).toEqual([]);
+  });
+});

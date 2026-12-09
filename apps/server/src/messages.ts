@@ -17,6 +17,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The provider did not accept the thinking level "${p.level ?? ""}"; continuing with its own setting: ${p.detail ?? ""}`,
   "run.contextWindowFailed": (p) =>
     `The provider did not accept the context size ${p.size ?? ""}; continuing with its own setting: ${p.detail ?? ""}`,
+  "run.runtimeModeFailed": (p) =>
+    `The provider did not accept the permission mode "${p.mode ?? ""}"; its own setting stays in effect, but zulv still answers permission requests by the mode: ${p.detail ?? ""}`,
   "run.attachmentMissing": (p) => `The attached image is gone: ${p.name ?? ""}`,
   "session.resumed": () => "Resumed the previous provider session.",
   "session.fresh": () =>

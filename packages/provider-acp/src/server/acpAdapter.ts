@@ -11,9 +11,16 @@ import type {
   ProviderAdapter,
   ProviderInspection,
   ProviderSession,
+  RuntimeMode,
   SessionModelState,
   ThinkingLevelInfo,
 } from "@zulv/provider-core/server/adapter";
+import {
+  autoPermissionOption,
+  nativeModeId,
+  permissionPaths,
+  type PermissionOption,
+} from "./acpPermission.ts";
 import { acpToolDetail } from "./acpToolDetail.ts";
 
 export interface AcpAdapterOptions {
@@ -64,7 +71,14 @@ interface SessionUpdate {
 }
 
 interface PermissionParams {
-  readonly toolCall?: { readonly toolCallId?: string; readonly title?: string | null };
+  readonly toolCall?: {
+    readonly toolCallId?: string;
+    readonly title?: string | null;
+    readonly kind?: string | null;
+    readonly locations?: unknown;
+    readonly content?: unknown;
+    readonly rawInput?: unknown;
+  };
   readonly options?: ReadonlyArray<{ optionId: string; name: string; kind: string }>;
 }
 
@@ -109,9 +123,14 @@ interface ConfigOption {
   >;
 }
 
-/** `session/new`、`session/load`、`session/resume` 的响应里和选模型有关的部分。 */
+/** `session/new`、`session/load`、`session/resume` 的响应里和选模型、模式有关的部分。 */
 interface SessionSetup {
   readonly configOptions?: ReadonlyArray<ConfigOption> | null;
+  /** 旧协议的 session mode。 */
+  readonly modes?: {
+    readonly currentModeId?: string;
+    readonly availableModes?: ReadonlyArray<{ readonly id?: string; readonly name?: string }>;
+  } | null;
   readonly models?: {
     readonly currentModelId?: string;
     readonly availableModels?: ReadonlyArray<{
@@ -161,6 +180,16 @@ const modelOptionOf = (setup: SessionSetup | null | undefined) =>
   setup?.configOptions?.find(
     (option) =>
       option.category === "model" &&
+      option.type === "select" &&
+      typeof option.id === "string" &&
+      option.id !== "",
+  );
+
+/** 会话模式:`category: "mode"` 的 select 配置项(新协议);旧协议用 `modes` 状态加 `session/set_mode`。 */
+const modeOptionOf = (setup: SessionSetup | null | undefined) =>
+  setup?.configOptions?.find(
+    (option) =>
+      option.category === "mode" &&
       option.type === "select" &&
       typeof option.id === "string" &&
       option.id !== "",
@@ -393,6 +422,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       model,
       thinkingLevel,
       contextWindow,
+      runtimeMode,
       ephemeral,
       pickModel,
     }) {
@@ -454,6 +484,9 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         if (contextWindow !== undefined)
           await session.setContextWindow(contextWindow).catch(() => {});
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
+        session.cwd = cwd;
+        // 权限模式:请求按它处理立刻生效;原生模式切不过去也不影响开会话(回合开始前调用方会再试一次并提示)
+        if (runtimeMode !== undefined) await session.setRuntimeMode(runtimeMode).catch(() => {});
         return session;
       } catch (error) {
         connection.close();
@@ -564,6 +597,15 @@ class AcpSession implements ProviderSession {
   private compactRun = false;
   /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
   acceptsImages = false;
+  /** 线程的工作目录:自动批准文件改动时判断路径在不在里面。 */
+  cwd = "";
+  /** 线程的权限模式;null = 不干预(权限请求都问用户)。 */
+  private runtimeMode: RuntimeMode | null = null;
+  private modeConfigId: string | undefined;
+  private modeIds: string[] = [];
+  private modeCurrent: string | null = null;
+  /** 会话开始时 agent 自己所处的模式:我们切走之后,没有对应原生模式的权限模式靠它回到 agent 的出厂状态。 */
+  private modeBase: string | null = null;
 
   constructor(
     connection: AcpConnection,
@@ -580,6 +622,8 @@ class AcpSession implements ProviderSession {
     this.modelConfigId = modelConfigId;
     this.currentModel = currentModel;
     this.applyThought(setup);
+    this.applyModes(setup);
+    this.modeBase = this.modeCurrent;
     this.sessionId = sessionId;
     this.nativeSessionId = sessionId;
     this.resumed = resumed;
@@ -734,6 +778,45 @@ class AcpSession implements ProviderSession {
     });
     if (after?.configOptions) this.applyThought(after);
     else this.contextCurrent = tokens;
+  }
+
+  async setRuntimeMode(mode: RuntimeMode): Promise<void> {
+    // 权限请求的处理先生效,再去切原生模式(原生模式切失败也不该让后面的请求没人管)
+    this.runtimeMode = mode;
+    // 没有对应的原生模式就回到 agent 开会话时的模式(比如从 full-access 回到受监督)
+    const target = nativeModeId(mode, this.modeIds) ?? this.modeBase;
+    if (target === null || target === this.modeCurrent || !this.modeIds.includes(target)) return;
+    if (this.modeConfigId === undefined)
+      await this.connection.request("session/set_mode", {
+        sessionId: this.sessionId,
+        modeId: target,
+      });
+    else {
+      const after = await this.connection.request<SessionSetup | null>(
+        "session/set_config_option",
+        { sessionId: this.sessionId, configId: this.modeConfigId, value: target },
+      );
+      if (after?.configOptions) this.applyModes(after);
+    }
+    this.modeCurrent = target;
+  }
+
+  /** 记下 agent 声明的会话模式;两种写法都认,新协议(配置项)优先。 */
+  private applyModes(setup: SessionSetup | null | undefined): void {
+    const option = modeOptionOf(setup);
+    if (option !== undefined) {
+      this.modeConfigId = option.id;
+      this.modeIds = flattenChoices(option).map((choice) => choice.value);
+      this.modeCurrent = typeof option.currentValue === "string" ? option.currentValue : null;
+      return;
+    }
+    const modes = setup?.modes;
+    if (modes?.availableModes === undefined || modes.availableModes === null) return;
+    this.modeConfigId = undefined;
+    this.modeIds = modes.availableModes.flatMap((mode) =>
+      typeof mode.id === "string" ? [mode.id] : [],
+    );
+    this.modeCurrent = modes.currentModeId ?? null;
   }
 
   modelState(): SessionModelState {
@@ -980,9 +1063,29 @@ class AcpSession implements ProviderSession {
   ): void {
     const runId = this.runId;
     if (runId === null) return reply({ outcome: { outcome: "cancelled" } });
+    const toolId = params.toolCall?.toolCallId;
+    const options: ReadonlyArray<PermissionOption> = params.options ?? [];
+    // 按线程的权限模式自动处理:批准的直接答复,工具调用照常显示在时间线里;其余才弹审批卡片
+    if (this.runtimeMode !== null) {
+      const tracked = toolId === undefined ? undefined : this.tools.get(toolId);
+      const call = params.toolCall;
+      const auto = autoPermissionOption(
+        this.runtimeMode,
+        {
+          kind: call?.kind ?? tracked?.kind ?? undefined,
+          paths: permissionPaths({
+            locations: call?.locations,
+            content: call?.content ?? tracked?.content,
+            rawInput: call?.rawInput ?? tracked?.rawInput,
+          }),
+          options,
+        },
+        this.cwd,
+      );
+      if (auto !== null) return reply({ outcome: { outcome: "selected", optionId: auto } });
+    }
     const nativeKey = `p:${rpcId}`;
     this.permissions.set(nativeKey, reply);
-    const toolId = params.toolCall?.toolCallId;
     this.emit({
       type: "request.opened",
       runId,

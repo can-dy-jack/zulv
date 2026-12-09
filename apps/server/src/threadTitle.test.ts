@@ -158,6 +158,10 @@ class StubSession implements ProviderSession {
   setModel() {
     return Promise.resolve();
   }
+  setRuntimeMode() {
+    return Promise.resolve();
+  }
+
   setContextWindow() {
     return Promise.resolve();
   }

@@ -8,6 +8,7 @@ import {
   rememberContext,
   rememberLevel,
   rememberPick,
+  rememberRuntimeMode,
   resolveRemembered,
   writeRemembered,
 } from "./lastSelection.ts";
@@ -61,6 +62,7 @@ describe("resolveRemembered", () => {
       modelId: null,
       thinkingLevel: null,
       contextWindow: null,
+      runtimeMode: "approval-required",
     });
   });
 
@@ -73,7 +75,11 @@ describe("resolveRemembered", () => {
       modelId: "smart",
       thinkingLevel: "high",
       contextWindow: 1_000_000,
+      runtimeMode: "approval-required",
     });
+    expect(
+      resolveRemembered(list, rememberRuntimeMode(remembered, "full-access")).runtimeMode,
+    ).toBe("full-access");
   });
 
   it("每个 Provider 各记各的模型:换走再换回来还是上次用的", () => {
@@ -170,8 +176,10 @@ describe("storage", () => {
         models: { pi: "smart", bad: 1, none: null },
         levels: { a: "high", b: 2 },
         contexts: { a: 200_000, b: "x" },
+        runtimeMode: "yolo",
       }),
     ).toEqual({
+      runtimeMode: null,
       agentId: null,
       models: { pi: "smart", none: null },
       levels: { a: "high" },

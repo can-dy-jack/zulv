@@ -7,7 +7,7 @@ import { refreshAgents, setModelFavorite } from "./agents.ts";
 import { useCommands } from "../commands/registry.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
-import { ModelBadges, describeModel } from "./ModelBadges.tsx";
+import { ModelBadges, describeModel, modelTranslate } from "./ModelBadges.tsx";
 import {
   effectiveContextWindow,
   effectiveThinkingLevel,
@@ -340,7 +340,10 @@ export function ProviderModelPicker({
                   data-disabled-row={(reason !== null && !selected) || undefined}
                   title={
                     reason ??
-                    ([row.description ?? row.modelId ?? "", ...describeModel(row.model, t)]
+                    ([
+                      row.description ?? row.modelId ?? "",
+                      ...describeModel(row.model, modelTranslate(t)),
+                    ]
                       .filter(Boolean)
                       .join("\n") ||
                       undefined)

@@ -184,6 +184,16 @@ export function createExecutors({
           );
         }
       }
+      // 权限模式:请求的处理已经按它生效,这里把原生模式也切过去;agent 不接受只提示,回合照常
+      if (thread.runtimeMode !== undefined) {
+        try {
+          await ensured.session.setRuntimeMode(thread.runtimeMode);
+        } catch (error) {
+          settingNotices.push(
+            ref("run.runtimeModeFailed", { mode: thread.runtimeMode, detail: message(error) }),
+          );
+        }
+      }
       // 记住这个模型有哪几档强度(下次不用开会话也能选)
       const state = ensured.session.modelState();
       if (state.modelId !== null)
@@ -386,6 +396,16 @@ export function createExecutors({
       await deleteThreadCheckpointRefs(project.rootPath, threadId);
       if (worktree !== undefined && discardWorktree)
         await removeWorktree(project.rootPath, threadId, worktree, worktreeRoot);
+    },
+
+    // 权限模式改了:立刻应用到活着的会话(没有会话就算了,下一回合开始时会应用)。失败不报:回合开始时会再试并提示
+    "provider-session.runtime-mode": async (_payload: Record<string, never>, row) => {
+      const thread = getThread(db, row.thread_id);
+      if (thread?.runtimeMode === undefined) return;
+      await sessions
+        .get(thread.id)
+        ?.setRuntimeMode(thread.runtimeMode)
+        .catch(() => {});
     },
 
     // 兜底压缩之后丢掉旧会话:下一回合开新会话,摘要随交接带过去

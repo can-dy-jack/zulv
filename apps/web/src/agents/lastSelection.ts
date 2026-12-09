@@ -1,4 +1,9 @@
-import type { AgentList } from "@zulv/contracts";
+import {
+  DEFAULT_RUNTIME_MODE,
+  RUNTIME_MODES,
+  type AgentList,
+  type RuntimeMode,
+} from "@zulv/contracts";
 import { pickInitialAgent } from "./agentChoice.ts";
 import { effectiveContextWindow, effectiveThinkingLevel, selectedModel } from "./modelInfo.ts";
 import type { PickerSelection } from "./providerPicker.ts";
@@ -16,6 +21,8 @@ export interface RememberedSelection {
   readonly levels: Readonly<Record<string, string>>;
   /** `selectionKey` → 上下文大小(token 数)。 */
   readonly contexts: Readonly<Record<string, number>>;
+  /** 上次选的权限模式(和 Provider 无关)。 */
+  readonly runtimeMode: RuntimeMode | null;
 }
 
 export const EMPTY_SELECTION: RememberedSelection = {
@@ -23,6 +30,7 @@ export const EMPTY_SELECTION: RememberedSelection = {
   models: {},
   levels: {},
   contexts: {},
+  runtimeMode: null,
 };
 
 export const SELECTION_KEY = "zulv.agent.selection";
@@ -59,7 +67,15 @@ export function parseRemembered(value: unknown): RememberedSelection {
       value["contexts"],
       (entry): entry is number => typeof entry === "number" && Number.isFinite(entry),
     ),
+    runtimeMode: RUNTIME_MODES.find((mode) => mode === value["runtimeMode"]) ?? null,
   };
+}
+
+export function rememberRuntimeMode(
+  remembered: RememberedSelection,
+  runtimeMode: RuntimeMode,
+): RememberedSelection {
+  return { ...remembered, runtimeMode };
 }
 
 /** 选了 Provider / 模型。强度和上下文大小留着:换回来时还是上次的。 */
@@ -96,6 +112,7 @@ export interface ResolvedSelection {
   readonly modelId: string | null;
   readonly thinkingLevel: string | null;
   readonly contextWindow: number | null;
+  readonly runtimeMode: RuntimeMode;
 }
 
 /**
@@ -126,6 +143,7 @@ export function resolveRemembered(
       model,
       remembered.contexts[selectionKey(selection)] ?? null,
     ),
+    runtimeMode: remembered.runtimeMode ?? DEFAULT_RUNTIME_MODE,
   };
 }
 

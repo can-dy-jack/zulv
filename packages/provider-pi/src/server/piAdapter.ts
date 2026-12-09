@@ -444,6 +444,10 @@ class PiSession implements ProviderSession {
     // pi 不能选上下文大小
   }
 
+  async setRuntimeMode(): Promise<void> {
+    // pi 的 RPC 模式没有权限请求:工具由 pi 直接执行,没有什么可按模式处理的(能力里声明了 approvals: false)
+  }
+
   interruptTurn(): void {
     if (this.runId === null) return;
     this.stopRequested = true;

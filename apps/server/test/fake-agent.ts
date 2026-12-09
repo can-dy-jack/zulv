@@ -18,6 +18,8 @@ import { createInterface } from "node:readline";
 // 上下文大小:--context 时 session/new 的响应里多一个 category 为 model_config 的 select(id 为 context_size,200k / 1m,默认 200k)。
 // 回传图片:提示词里有 draw 时,回复文字中间夹一张 PNG(image 块),前后的文字各自成段。
 // 图片:--images 时 initialize 声明 promptCapabilities.image,回复前缀里带收到的图片数(`<img:2>`);不带该参数就不声明。
+// 权限模式:--modes 时 session/new 的响应里带 `modes`(default 默认、acceptEdits、bypassPermissions),session/set_mode 切换,
+//   收到不认识的模式报错;回复前缀里带当前模式(非 default 时 `<mode:x>`)。write 场景的权限请求带 locations(写的文件路径)。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
@@ -88,6 +90,18 @@ const MODELS = [
   { value: "fake-fast", name: "Fake Fast", description: "cheap" },
   { value: "fake-smart", name: "Fake Smart" },
 ];
+const modesFlag = process.argv.includes("--modes");
+const MODE_IDS = ["default", "acceptEdits", "bypassPermissions"];
+let mode = "default";
+const modeSetup = () =>
+  modesFlag
+    ? {
+        modes: {
+          currentModeId: mode,
+          availableModes: MODE_IDS.map((id) => ({ id, name: id })),
+        },
+      }
+    : {};
 const effortFlag = process.argv.includes("--effort");
 const contextFlag = process.argv.includes("--context");
 const usageFlag = process.argv.includes("--usage");
@@ -385,7 +399,7 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
     return finish(id, "end_turn");
   }
 
-  const tag = `${model === MODELS[0]!.value ? "" : `[${model}]`}${effortFlag && effort !== "low" ? `{${effort}}` : ""}`;
+  const tag = `${model === MODELS[0]!.value ? "" : `[${model}]`}${effortFlag && effort !== "low" ? `{${effort}}` : ""}${modesFlag && mode !== "default" ? `<mode:${mode}>` : ""}`;
   if (lower.includes("draw")) {
     message(sessionId, "here ");
     update(sessionId, {
@@ -429,7 +443,7 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
         method: "session/request_permission",
         params: {
           sessionId,
-          toolCall: { toolCallId: "tc1" },
+          toolCall: { toolCallId: "tc1", locations: [{ path: join(cwd, "a.txt") }] },
           options: [
             { optionId: "allow", name: "Allow", kind: "allow_once" },
             { optionId: "reject", name: "Reject", kind: "reject_once" },
@@ -527,8 +541,24 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   } else if (request.method === "session/new") {
     cwd = String(request.params?.cwd ?? cwd);
     mcpServers = request.params?.mcpServers ?? [];
-    send({ jsonrpc: "2.0", id: request.id, result: { sessionId: "s1", ...modelSetup() } });
+    send({
+      jsonrpc: "2.0",
+      id: request.id,
+      result: { sessionId: "s1", ...modelSetup(), ...modeSetup() },
+    });
     announceCommands("s1");
+  } else if (request.method === "session/set_mode") {
+    const modeId = String(request.params?.modeId);
+    if (!modesFlag || !MODE_IDS.includes(modeId))
+      send({
+        jsonrpc: "2.0",
+        id: request.id,
+        error: { code: -32602, message: `unknown mode ${modeId}` },
+      });
+    else {
+      mode = modeId;
+      send({ jsonrpc: "2.0", id: request.id, result: {} });
+    }
   } else if (
     request.method === "session/set_config_option" ||
     request.method === "session/set_model"

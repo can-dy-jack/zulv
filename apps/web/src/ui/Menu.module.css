@@ -54,3 +54,22 @@
 .item:focus-visible {
   outline: none;
 }
+
+.text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.description {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 16px;
+}
+
+.check {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-2);
+}

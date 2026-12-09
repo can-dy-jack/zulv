@@ -1,6 +1,7 @@
 import type { AgentModel } from "@zulv/contracts";
 import { Brain, ImageIcon, ImagePlus } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
+import type { zhCN } from "../i18n/locales/zh-CN.ts";
 import {
   contextSizeLabel,
   formatTokens,
@@ -12,7 +13,14 @@ import {
 } from "./modelInfo.ts";
 import styles from "./ModelBadges.module.css";
 
-type Translate = ReturnType<typeof useTranslation>["t"];
+// 不直接用 i18next 的 `t` 类型:翻译 key 多到一定程度,带参数的调用会让类型实例化过深(TS2589)。
+// 这里只列出用到的 key,调用处用 `modelTranslate(t)` 换成这个窄类型。
+type ModelInfoKey = `modelInfo.${Extract<keyof (typeof zhCN)["modelInfo"], string>}`;
+type Translate = ((key: ModelInfoKey, options?: Record<string, string>) => string) &
+  Parameters<typeof thinkingLevelLabel>[1];
+
+export const modelTranslate = (t: ReturnType<typeof useTranslation>["t"]): Translate =>
+  t as unknown as Translate;
 
 /** 一个模型已知的信息,逐行写出来(给悬停提示用);什么都不知道返回空数组。 */
 export function describeModel(model: AgentModel | undefined, t: Translate): string[] {
@@ -63,7 +71,7 @@ export function ModelBadges({ model, compact = false }: ModelBadgesProps) {
   const { t } = useTranslation();
   const caps = model?.capabilities;
   if (model === undefined || caps === undefined) return null;
-  const lines = describeModel(model, t);
+  const lines = describeModel(model, modelTranslate(t));
   if (lines.length === 0) return null;
   const context = contextSizeLabel(model);
   const size =

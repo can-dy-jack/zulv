@@ -45,6 +45,7 @@ const stuckAdapter = (): ProviderAdapter => ({
       onEvent: (l) => (listener = l),
       onClosed: () => {},
       setContextWindow: async () => {},
+      setRuntimeMode: async () => {},
       compaction: () => ({ native: false, instructions: false, automatic: false }),
       startTurn({ runId }) {
         listener({

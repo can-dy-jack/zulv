@@ -1,0 +1,37 @@
+.label {
+  white-space: nowrap;
+}
+
+.chevron {
+  color: var(--text-3);
+}
+
+.icon {
+  flex: none;
+  color: var(--text-3);
+}
+
+/* 完全访问是唯一会让 agent 不经确认动手的模式:图标用警示色 */
+.icon[data-mode="full-access"] {
+  color: var(--warning);
+}
+
+/* 不会请求权限的 Provider:一个不能点的状态标签,和按钮同高同字号,颜色弱化 */
+.direct {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--radius-md);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  cursor: default;
+  user-select: none;
+}
+
+.direct:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}

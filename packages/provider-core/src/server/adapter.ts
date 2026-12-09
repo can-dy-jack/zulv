@@ -1,6 +1,9 @@
 // 适配器边界:上层(编排、摄取、界面)只认这个接口,不认具体协议,更不按 provider 名字分支。
 
 /** provider 真正支持的能力。只声明真的支持的,上层按能力降级。 */
+/** 线程的权限模式(和 contracts 的 `RuntimeMode` 同一组取值)。 */
+export type RuntimeMode = "approval-required" | "auto-accept-edits" | "full-access";
+
 export interface ProviderCapabilities {
   /** 会向用户请求权限(`request.opened`)。为 false 时工具调用由 provider 直接执行,界面不能承诺"可拒绝"。 */
   readonly approvals: boolean;
@@ -126,6 +129,11 @@ export interface ProviderSession {
    * 强度不在当前模型的可选列表里也不报错(保持原样)。调用方保证此时没有回合在跑。
    */
   setThinkingLevel(level: string): Promise<void>;
+  /**
+   * 应用线程的权限模式:权限请求立刻按它处理(有回合在跑也行);agent 有对应的原生模式就同时切过去。
+   * 原生模式 agent 不接受就 reject,但对请求的处理已经生效。没有权限请求的 provider 什么都不做。
+   */
+  setRuntimeMode(mode: RuntimeMode): Promise<void>;
   /** 把会话换到另一档上下文大小(tokens);当前模型没有这一档、或 agent 不能选就什么都不做。调用方保证此时没有回合在跑。 */
   setContextWindow(tokens: number): Promise<void>;
   /** 会话眼下的压缩能力(ACP 会在 agent 公布命令之后变化)。 */
@@ -230,6 +238,8 @@ export interface OpenSessionInput {
   readonly thinkingLevel?: string;
   /** 要用的上下文大小(tokens);当前模型不能选就忽略(不报错)。 */
   readonly contextWindow?: number;
+  /** 线程的权限模式;不传就是不干预(agent 自己的模式,权限请求都问用户)。 */
+  readonly runtimeMode?: RuntimeMode;
   /**
    * 要接给 agent 的 MCP 服务。是个函数:每次调用都会签发新的令牌,所以适配器只在
    * agent 声明支持、确实要传的时候才调用它,不白白签发用不上的凭据。

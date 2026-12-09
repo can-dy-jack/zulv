@@ -1,0 +1,122 @@
+import { existsSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import type { RuntimeMode } from "@zulv/provider-core/server/adapter";
+
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * 权限模式 → agent 自己的 session mode(只认几个约定俗成、含义明确的 id;认不出就不碰,权限请求仍由客户端策略处理)。
+ * approval-required 对应 Claude 的 `default`;auto-accept-edits 对应 `acceptEdits`;
+ * full-access 对应 `bypassPermissions` / `full-access` / `yolo`。
+ */
+const NATIVE_MODES: Record<RuntimeMode, ReadonlyArray<string>> = {
+  "approval-required": ["default"],
+  "auto-accept-edits": ["acceptEdits"],
+  "full-access": ["bypassPermissions", "full-access", "yolo"],
+};
+
+/** agent 提供的模式里对应这个权限模式的那个;没有就是 undefined。 */
+export function nativeModeId(
+  mode: RuntimeMode,
+  available: ReadonlyArray<string>,
+): string | undefined {
+  return NATIVE_MODES[mode].find((id) => available.includes(id));
+}
+
+export interface PermissionOption {
+  readonly optionId: string;
+  readonly kind: string;
+}
+
+export interface PermissionRequestInfo {
+  /** ACP 的工具类型(edit / delete / move / execute / …)。 */
+  readonly kind: string | undefined;
+  /** 这次调用要改动的路径;不知道就是空。 */
+  readonly paths: ReadonlyArray<string>;
+  readonly options: ReadonlyArray<PermissionOption>;
+}
+
+const MUTATIONS = new Set(["edit", "delete", "move"]);
+
+/** 一次性批准优先;只有"总是批准"可选时也用它(agent 没给别的)。 */
+function allowOption(options: ReadonlyArray<PermissionOption>): PermissionOption | undefined {
+  return (
+    options.find((option) => option.kind === "allow_once") ??
+    options.find((option) => option.kind === "allow_always")
+  );
+}
+
+/** 先取最近的、存在的上级目录的真实路径,再接上不存在的尾巴:新建文件和符号链接指向目录外都能判断。 */
+function canonical(path: string): string {
+  let head = path;
+  let tail = "";
+  while (!existsSync(head)) {
+    const parent = dirname(head);
+    if (parent === head) return path;
+    tail = tail === "" ? head.slice(parent.length + 1) : join(head.slice(parent.length + 1), tail);
+    head = parent;
+  }
+  try {
+    const real = realpathSync(head);
+    return tail === "" ? real : join(real, tail);
+  } catch {
+    return path;
+  }
+}
+
+/** 路径在线程的目录里(相对路径按 `cwd` 算;符号链接指到目录外不算)。 */
+export function isWithin(cwd: string, path: string): boolean {
+  const target = canonical(resolve(cwd, path));
+  const relation = relative(canonical(resolve(cwd)), target);
+  return relation === "" || (!relation.startsWith("..") && !isAbsolute(relation));
+}
+
+/**
+ * 客户端对权限请求的处理:返回要自动选的 optionId,或 null(问用户)。
+ * - approval-required:一律问。
+ * - auto-accept-edits:改文件(edit / delete / move)且所有改动的路径都在线程目录里才批准;路径不明也问。
+ * - full-access:有批准选项就批准。
+ */
+export function autoPermissionOption(
+  mode: RuntimeMode,
+  request: PermissionRequestInfo,
+  cwd: string,
+): string | null {
+  const allow = allowOption(request.options);
+  if (allow === undefined) return null;
+  switch (mode) {
+    case "approval-required":
+      return null;
+    case "full-access":
+      return allow.optionId;
+    case "auto-accept-edits":
+      return request.kind !== undefined &&
+        MUTATIONS.has(request.kind) &&
+        request.paths.length > 0 &&
+        request.paths.every((path) => isWithin(cwd, path))
+        ? allow.optionId
+        : null;
+  }
+}
+
+/** 工具调用涉及的路径:`locations`、diff 内容、常见的参数字段。 */
+export function permissionPaths(toolCall: {
+  readonly locations?: unknown;
+  readonly content?: unknown;
+  readonly rawInput?: unknown;
+}): string[] {
+  const paths = new Set<string>();
+  for (const location of Array.isArray(toolCall.locations) ? toolCall.locations : [])
+    if (isRecord(location) && typeof location["path"] === "string") paths.add(location["path"]);
+  for (const entry of Array.isArray(toolCall.content) ? toolCall.content : [])
+    if (isRecord(entry) && entry["type"] === "diff" && typeof entry["path"] === "string")
+      paths.add(entry["path"]);
+  if (isRecord(toolCall.rawInput))
+    for (const key of ["file_path", "filePath", "path"]) {
+      const value = toolCall.rawInput[key];
+      if (typeof value === "string") paths.add(value);
+    }
+  return [...paths];
+}

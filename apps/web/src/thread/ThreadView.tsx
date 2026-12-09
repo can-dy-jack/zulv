@@ -1,5 +1,12 @@
 import { createThreadStore } from "@zulv/client-runtime/threadStore";
-import { isActiveRunStatus, type RuntimeRequest, type Run, type TurnDiff } from "@zulv/contracts";
+import {
+  DEFAULT_RUNTIME_MODE,
+  isActiveRunStatus,
+  type RuntimeMode,
+  type RuntimeRequest,
+  type Run,
+  type TurnDiff,
+} from "@zulv/contracts";
 import {
   lazy,
   Suspense,
@@ -22,10 +29,12 @@ import { useTranslation } from "../i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useStore } from "../state/hooks.ts";
 import { NewThreadHero } from "../new-thread/NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
+import { RuntimeModePicker } from "../agents/RuntimeModePicker.tsx";
 import {
   rememberContext,
   rememberLevel,
   rememberPick,
+  rememberRuntimeMode,
   updateRemembered,
 } from "../agents/lastSelection.ts";
 import { imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
@@ -254,6 +263,13 @@ export function ThreadView({
   const currentModelId = projection.thread.modelId ?? null;
   const currentLevel = projection.thread.thinkingLevel ?? null;
   const currentContextWindow = projection.thread.contextWindow ?? null;
+  const currentRuntimeMode = projection.thread.runtimeMode ?? DEFAULT_RUNTIME_MODE;
+  const approvals =
+    agents?.agents.find((agent) => agent.id === currentAgentId)?.capabilities.approvals !== false;
+  const pickRuntimeMode = (runtimeMode: RuntimeMode) => {
+    updateRemembered((remembered) => rememberRuntimeMode(remembered, runtimeMode));
+    void thread.send({ type: "thread.setRuntimeMode", commandId: newId(), threadId, runtimeMode });
+  };
   const pickerValue =
     currentAgentId === null ? null : { agentId: currentAgentId, modelId: currentModelId };
   // 换 Provider 和换模型一样:有回合在跑也能换,从下一条消息起生效
@@ -396,46 +412,54 @@ export function ThreadView({
                       : t("agent.disabledInThread")
                 }
                 leading={
-                  <ProviderModelPicker
-                    agents={agents}
-                    value={pickerValue}
-                    canManage={scopes.has("admin")}
-                    canFavorite={canWrite}
-                    disabled={!canWrite}
-                    disabledReason={pickerReason}
-                    hint={activeRun === undefined ? undefined : t("model.nextMessage")}
-                    onChange={pick}
-                    thinking={{
-                      level: currentLevel,
-                      onChange: (thinkingLevel) => {
-                        if (pickerValue !== null)
-                          updateRemembered((remembered) =>
-                            rememberLevel(remembered, pickerValue, thinkingLevel),
-                          );
-                        void thread.send({
-                          type: "thread.setThinkingLevel",
-                          commandId: newId(),
-                          threadId,
-                          thinkingLevel,
-                        });
-                      },
-                    }}
-                    context={{
-                      value: currentContextWindow,
-                      onChange: (contextWindow) => {
-                        if (pickerValue !== null)
-                          updateRemembered((remembered) =>
-                            rememberContext(remembered, pickerValue, contextWindow),
-                          );
-                        void thread.send({
-                          type: "thread.setContextWindow",
-                          commandId: newId(),
-                          threadId,
-                          contextWindow,
-                        });
-                      },
-                    }}
-                  />
+                  <>
+                    <ProviderModelPicker
+                      agents={agents}
+                      value={pickerValue}
+                      canManage={scopes.has("admin")}
+                      canFavorite={canWrite}
+                      disabled={!canWrite}
+                      disabledReason={pickerReason}
+                      hint={activeRun === undefined ? undefined : t("model.nextMessage")}
+                      onChange={pick}
+                      thinking={{
+                        level: currentLevel,
+                        onChange: (thinkingLevel) => {
+                          if (pickerValue !== null)
+                            updateRemembered((remembered) =>
+                              rememberLevel(remembered, pickerValue, thinkingLevel),
+                            );
+                          void thread.send({
+                            type: "thread.setThinkingLevel",
+                            commandId: newId(),
+                            threadId,
+                            thinkingLevel,
+                          });
+                        },
+                      }}
+                      context={{
+                        value: currentContextWindow,
+                        onChange: (contextWindow) => {
+                          if (pickerValue !== null)
+                            updateRemembered((remembered) =>
+                              rememberContext(remembered, pickerValue, contextWindow),
+                            );
+                          void thread.send({
+                            type: "thread.setContextWindow",
+                            commandId: newId(),
+                            threadId,
+                            contextWindow,
+                          });
+                        },
+                      }}
+                    />
+                    <RuntimeModePicker
+                      value={currentRuntimeMode}
+                      unavailable={!approvals}
+                      disabled={!canWrite}
+                      onChange={pickRuntimeMode}
+                    />
+                  </>
                 }
                 trailing={
                   (compaction !== "empty" || projection.thread.context !== undefined) && (

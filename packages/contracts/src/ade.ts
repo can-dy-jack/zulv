@@ -26,6 +26,24 @@ export const SCRATCH_PROJECT_ID = "scratch";
 export const isScratchProject = (project: Pick<Project, "id">): boolean =>
   project.id === SCRATCH_PROJECT_ID;
 
+/**
+ * 线程的权限模式:agent 要执行命令、改文件时怎么处理。
+ * - approval-required:受监督,agent 每次要权限都问用户。
+ * - auto-accept-edits:自动批准线程目录里的文件改动,其余照常问。
+ * - full-access:agent 要权限一律批准,不问。
+ * 能原生切换的 agent(声明了 session mode)会切到对应的原生模式;不管有没有,agent 发来的权限请求
+ * 都由 zulv 按这个模式处理(客户端策略,不是 agent 的沙箱)。没有权限请求的 agent(pi)不受影响。
+ */
+export const RuntimeMode = Schema.Literals([
+  "approval-required",
+  "auto-accept-edits",
+  "full-access",
+]);
+export type RuntimeMode = typeof RuntimeMode.Type;
+export const DEFAULT_RUNTIME_MODE: RuntimeMode = "approval-required";
+/** 从宽松到严格不重要,界面按这个顺序列出:先受监督,最后完全访问。 */
+export const RUNTIME_MODES: ReadonlyArray<RuntimeMode> = RuntimeMode.literals;
+
 /** 线程独占的 git worktree:cwd 指向它,线程之间对同一个仓库的改动互不干扰。 */
 export const ThreadWorktree = Schema.Struct({ path: Schema.String, branch: Schema.String });
 export type ThreadWorktree = typeof ThreadWorktree.Type;
@@ -41,6 +59,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.agentDisabled",
   "run.thinkingLevelFailed",
   "run.contextWindowFailed",
+  "run.runtimeModeFailed",
   "run.attachmentMissing",
   "session.resumed",
   "session.fresh",
@@ -112,6 +131,8 @@ export const Thread = Schema.Struct({
   modelId: Schema.optionalKey(Id),
   /** 线程用的思考强度;id 来自模型的强度列表,原样交给 agent。没有就是 agent 的默认。可以用 thread.setThinkingLevel 换(下一回合起生效);模型不支持这一档时当作默认。 */
   thinkingLevel: Schema.optionalKey(Id),
+  /** 线程的权限模式;旧线程没有,当作 approval-required(并且不去动 agent 自己的模式)。可以用 thread.setRuntimeMode 换,立刻对之后的权限请求生效。 */
+  runtimeMode: Schema.optionalKey(RuntimeMode),
   /** 线程选的上下文大小(tokens,来自模型的 `contextWindows`);没有就是 agent 的默认。可以用 thread.setContextWindow 换(下一回合起生效)。 */
   contextWindow: Schema.optionalKey(Schema.Number),
   /** 当前会话的上下文用量;不知道就没有。 */
@@ -315,6 +336,7 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.unsettled", Thread),
   eventOf("thread.modelChanged", Thread),
   eventOf("thread.thinkingLevelChanged", Thread),
+  eventOf("thread.runtimeModeChanged", Thread),
   eventOf("thread.agentChanged", Thread),
   eventOf("thread.contextWindowChanged", Thread),
   /** 上下文用量变了(agent 上报、估算、压缩后清掉)。不推给侧栏。 */
@@ -399,6 +421,8 @@ export const Command = Schema.Union([
     thinkingLevel: Schema.optionalKey(Id),
     /** 用多大的上下文(tokens);不传就用 agent 的默认。 */
     contextWindow: Schema.optionalKey(Schema.Number),
+    /** 权限模式;不传就是 approval-required。 */
+    runtimeMode: Schema.optionalKey(RuntimeMode),
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
@@ -460,6 +484,13 @@ export const Command = Schema.Union([
     threadId: Id,
     thinkingLevel: Schema.NullOr(Id),
   }),
+  /** 换线程的权限模式:立刻对之后的权限请求生效(有回合在跑也行;已经在等的请求不受影响)。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.setRuntimeMode"),
+    commandId: Id,
+    threadId: Id,
+    runtimeMode: RuntimeMode,
+  }),
   /** 换线程用的上下文大小:下一个回合开始前才切过去;`null` 回到 agent 的默认。 */
   Schema.Struct({
     type: Schema.Literal("thread.setContextWindow"),
@@ -512,6 +543,8 @@ export const EffectRequest = Schema.Union([
     requestId: Id,
     mode: Schema.Literals(["initial", "regenerate"]),
   }),
+  /** 把线程的权限模式应用到活着的会话(原生模式要发给 agent)。没有会话就什么都不做:下一回合开始时会再应用一次。 */
+  Schema.Struct({ type: Schema.Literal("provider-session.runtime-mode"), threadId: Id }),
   /** 兜底压缩完成后丢掉 agent 的旧会话(关进程、删会话记录),下一回合开新会话并交接摘要。幂等。 */
   Schema.Struct({ type: Schema.Literal("provider-session.reset"), agentId: Id }),
   /** 线程删除后的善后:关掉 agent 会话、删检查点的隐藏 ref、按需删除 worktree 和分支。幂等,可重放。 */

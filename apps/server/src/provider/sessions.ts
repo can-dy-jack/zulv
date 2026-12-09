@@ -90,6 +90,7 @@ export function createSessions({
         ...(thread?.modelId === undefined ? {} : { model: thread.modelId }),
         ...(thread?.thinkingLevel === undefined ? {} : { thinkingLevel: thread.thinkingLevel }),
         ...(thread?.contextWindow === undefined ? {} : { contextWindow: thread.contextWindow }),
+        ...(thread?.runtimeMode === undefined ? {} : { runtimeMode: thread.runtimeMode }),
         ...(stored === null ? {} : { resume: stored }),
         ...(projectId === undefined || mcp === undefined
           ? {}

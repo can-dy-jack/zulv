@@ -253,6 +253,24 @@ export const en = {
     queueSendTitle: "Queue message (starts automatically when the current turn ends)",
     queuedCompaction: "Compact context",
   },
+  permission: {
+    pick: "Permission mode",
+    noApprovals:
+      "This provider never asks for permission: it runs tools directly and zulv can't intercept them, so there is no permission mode to choose.",
+    direct: "Runs directly",
+    approvalRequired: {
+      label: "Supervised",
+      description: "Ask before running commands or changing files",
+    },
+    autoAcceptEdits: {
+      label: "Auto-accept edits",
+      description: "Approve file changes in the conversation's folder, ask about the rest",
+    },
+    fullAccess: {
+      label: "Full access",
+      description: "Approve every permission request without asking",
+    },
+  },
   approval: {
     title: "Your confirmation is needed",
   },
@@ -493,6 +511,8 @@ export const en = {
         "The provider did not accept the context size {{size}}; continuing with its own setting: {{detail}}",
       thinkingLevelFailed:
         'The provider did not accept the thinking level "{{level}}"; continuing with its own setting: {{detail}}',
+      runtimeModeFailed:
+        'The provider did not accept the permission mode "{{mode}}"; its own setting stays in effect, but permission requests are still answered by this mode: {{detail}}',
     },
     session: {
       resumed: "Resumed the previous provider session.",
