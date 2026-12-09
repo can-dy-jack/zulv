@@ -240,6 +240,14 @@ export const en = {
     fileCount_other: "{{count}} files",
     stopped: "Stopped",
     scrollToBottom: "Scroll to bottom",
+    outline: {
+      label: "Conversation outline",
+      jump: "Jump to message {{index}}",
+      images_one: "{{count}} image",
+      images_other: "{{count}} images",
+      empty: "(No content)",
+      working: "Working…",
+    },
   },
   composer: {
     unconfirmed: "Unconfirmed action (connection dropped, outcome unknown)",

@@ -241,6 +241,14 @@ export const zhCN = {
     fileCount_other: "{{count}} 个文件",
     stopped: "已停止",
     scrollToBottom: "滚动到底部",
+    outline: {
+      label: "对话目录",
+      jump: "跳到第 {{index}} 条消息",
+      images_one: "{{count}} 张图片",
+      images_other: "{{count}} 张图片",
+      empty: "（无内容）",
+      working: "正在处理…",
+    },
   },
   composer: {
     unconfirmed: "未确认的操作（连接中断，结果未知）",

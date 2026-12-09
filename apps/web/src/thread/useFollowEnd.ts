@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 // 离底部不超过这个距离就算"在底部"(小数 scrollTop 的误差)
 const END_PX = 4;
+// 跳转时目标离视口顶部留的空(滚动区顶部有 14px 渐隐)
+const JUMP_MARGIN_PX = 16;
 const UP_KEYS = new Set(["PageUp", "Home", "ArrowUp"]);
 const DOWN_KEYS = new Set(["PageDown", "End", "ArrowDown"]);
 
@@ -70,11 +72,14 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
   const touching = useRef(false);
   // scrollToEnd 发起平滑滚动期间记录目标高度与截止时刻,避免紧随其后的 ResizeObserver 用瞬移打断动画
   const smoothScroll = useRef<{ height: number; until: number } | null>(null);
+  // jumpTo 发起的平滑滚动:从底部出发的头几帧还算"在底部",不能因此恢复跟随把它打断
+  const jump = useRef<{ top: number; until: number } | null>(null);
   // 放开跟随且离开了底部:显示"滚动到底部"
   const [away, setAway] = useState(false);
 
   const follow = useCallback(() => {
     following.current = true;
+    jump.current = null;
     setAway(false);
   }, []);
 
@@ -124,6 +129,12 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
         if (smoothScroll.current !== null && atEnd()) smoothScroll.current = null;
         return;
       }
+      const target = jump.current;
+      if (target !== null) {
+        if (performance.now() < target.until && Math.abs(root.scrollTop - target.top) > 1)
+          return setAway(true);
+        jump.current = null;
+      }
       if (atEnd()) resume();
       else setAway(true);
     };
@@ -137,13 +148,18 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
       if (!following.current && atEnd()) resume();
     };
     const onTouchMove = () => navigate({ source: "touch" });
+    // 是否正按着滚动条:只有拖滚动条的松手才去判断恢复跟随(别处松手时可能正有程序滚动在路上,比如目录跳转)
+    let onScrollbar = false;
     const onPointerDown = (event: PointerEvent) => {
       const scrollbar = Math.max(16, root.offsetWidth - root.clientWidth);
-      if (event.target === root && root.getBoundingClientRect().right - event.clientX <= scrollbar)
-        navigate({ source: "scrollbar" });
+      onScrollbar =
+        event.target === root && root.getBoundingClientRect().right - event.clientX <= scrollbar;
+      if (onScrollbar) navigate({ source: "scrollbar" });
     };
     // 拖滚动条或点了滚动条却没动:松手时在底部就恢复跟随
     const onPointerUp = () => {
+      if (!onScrollbar) return;
+      onScrollbar = false;
       if (!following.current && atEnd()) resume();
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -222,5 +238,37 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     });
   }, [follow]);
 
-  return { scrollRef, contentRef, away, scrollToEnd, release };
+  // 跳到某个元素(对话目录):放开跟随再滚,之后由 onScroll 决定显示"滚动到底部"还是恢复跟随。
+  // 不用 scrollIntoView:它会连带滚动 overflow: hidden 的祖先(.thread、.thread-body)。
+  const jumpTo = useCallback(
+    (element: HTMLElement, behavior: "smooth" | "instant") => {
+      const root = scrollRef.current;
+      if (root === null) return;
+      const top =
+        element.getBoundingClientRect().top -
+        root.getBoundingClientRect().top +
+        root.scrollTop -
+        JUMP_MARGIN_PX;
+      // 目标已经落在最后一屏:等于回到底部,接着跟随(否则可能根本不触发滚动,跟随就一直放开着)
+      if (top >= root.scrollHeight - root.clientHeight - END_PX) {
+        if (behavior === "smooth") scrollToEnd();
+        else {
+          follow();
+          smoothScroll.current = null;
+          root.scrollTop = root.scrollHeight;
+        }
+        return;
+      }
+      following.current = false;
+      smoothScroll.current = null;
+      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const smooth = behavior === "smooth" && !reduced;
+      const target = Math.max(0, Math.round(top));
+      jump.current = smooth ? { top: target, until: performance.now() + 1000 } : null;
+      root.scrollTo({ top: target, behavior: smooth ? "smooth" : "instant" });
+    },
+    [follow, scrollToEnd],
+  );
+
+  return { scrollRef, contentRef, away, scrollToEnd, release, jumpTo };
 }

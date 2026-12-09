@@ -387,6 +387,17 @@ export function summarizeWork(entries: ReadonlyArray<TurnItem>): WorkSummary {
 
 const THOUGHT_PREVIEW_MAX = 240;
 
+/** 去掉行内 Markdown 标记(链接、图片、标题/列表符号、代码、强调),空白合并成一行。 */
+export function stripMarkdown(markdown: string): string {
+  return markdown
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, "")
+    .replace(/`+|\*\*|~~/g, "")
+    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /**
  * 思考内容的一行预览(照 Dispatch 的 liveThoughtLine):有 `**小标题**` 行就取最后一个(Codex 的思考摘要
  * 一段一个小标题,最后一个才是"正在想的");否则取第一句。去掉 Markdown 标记。
@@ -394,13 +405,7 @@ const THOUGHT_PREVIEW_MAX = 240;
 export function thoughtPreview(markdown: string): string {
   const headings = [...markdown.matchAll(/^\s*\*\*([^*\r\n]+)\*\*[ \t]*$/gm)];
   const heading = headings.at(-1)?.[1];
-  const text = (heading ?? markdown.slice(0, THOUGHT_PREVIEW_MAX * 4))
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, "")
-    .replace(/`+|\*\*|~~/g, "")
-    .replace(/(^|[^\w*])[*_]([^*_\n]+)[*_](?![\w*])/g, "$1$2")
-    .replace(/\s+/g, " ")
-    .trim();
+  const text = stripMarkdown(heading ?? markdown.slice(0, THOUGHT_PREVIEW_MAX * 4));
   if (heading !== undefined) return text.slice(0, THOUGHT_PREVIEW_MAX);
   // 中文句子以全角标点结尾,后面不跟空格
   const end = /[.?!]["'”’)]?(?=\s)|[。！？]["'”’）」』]?/.exec(text);

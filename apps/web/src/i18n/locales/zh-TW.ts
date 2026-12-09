@@ -237,6 +237,14 @@ export const zhTW = {
     fileCount_other: "{{count}} 個檔案",
     stopped: "已停止",
     scrollToBottom: "捲動到底部",
+    outline: {
+      label: "對話目錄",
+      jump: "跳到第 {{index}} 則訊息",
+      images_one: "{{count}} 張圖片",
+      images_other: "{{count}} 張圖片",
+      empty: "（無內容）",
+      working: "正在處理…",
+    },
   },
   composer: {
     unconfirmed: "未確認的操作（連線中斷，結果未知）",

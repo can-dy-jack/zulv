@@ -1,5 +1,7 @@
+/* 容器查询的容器:对话目录按时间线宽度决定显隐 */
 .root {
   position: relative;
+  container-type: inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -131,6 +133,24 @@
   border-radius: var(--radius-xl);
   background: var(--bg-message);
   overflow-wrap: anywhere;
+}
+
+/* 从对话目录跳过来:气泡底色闪一下 */
+.userBubble[data-flash] {
+  animation: bubble-flash 1.4s var(--ease-out-strong);
+}
+
+@keyframes bubble-flash {
+  0%,
+  35% {
+    background-color: color-mix(in srgb, var(--text-1) 14%, var(--bg-message));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .userBubble[data-flash] {
+    animation: none;
+  }
 }
 
 .userText {

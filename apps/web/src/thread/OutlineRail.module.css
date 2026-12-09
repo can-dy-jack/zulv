@@ -1,0 +1,188 @@
+/* 对话目录(照 Codex):时间线左侧留白里的一列短横线,垂直居中在输入区上方那一段 */
+.rail {
+  position: absolute;
+  top: calc((100% - var(--dock-height, 112px)) / 2);
+  left: var(--space-3);
+  z-index: 3;
+  transform: translateY(-50%);
+}
+
+/* 内容列 760px 居中、带 16px 内边距:窄到正文左边放不下目录(12px + 36px + 余量)时藏起来 */
+@container (width < 840px) {
+  .rail {
+    display: none;
+  }
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  /* 输入区上方那一段(视口减去顶栏和输入区)的七成 */
+  max-height: min(40rem, calc((100dvh - 41px - var(--dock-height, 112px)) * 0.7));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: none;
+}
+
+.list::-webkit-scrollbar {
+  display: none;
+}
+
+.list[data-overflow] {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 2.5rem,
+    #000 calc(100% - 2.5rem),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent,
+    #000 2.5rem,
+    #000 calc(100% - 2.5rem),
+    transparent
+  );
+}
+
+.row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: 36px;
+  height: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.row:focus-visible {
+  outline: none;
+}
+
+.marker {
+  width: 12px;
+  height: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--text-1);
+  opacity: 0.4;
+  transition:
+    width var(--duration-fast) var(--ease),
+    opacity var(--duration-fast) var(--ease);
+}
+
+.row[aria-current] .marker {
+  opacity: 0.6;
+}
+
+/* 被指向的那条最长、最亮,上下三条逐级变短(悬停、拖动、键盘焦点都算) */
+.row[data-distance="0"] .marker {
+  width: 30px;
+  opacity: 1;
+}
+
+.row[data-distance="1"] .marker {
+  width: 24px;
+}
+
+.row[data-distance="2"] .marker {
+  width: 19px;
+}
+
+.row[data-distance="3"] .marker {
+  width: 15px;
+}
+
+.row:focus-visible .marker {
+  background: var(--accent);
+}
+
+.list[data-scrubbing] .row {
+  cursor: grabbing;
+}
+
+/* 预览卡:跟着被指向那行的中线,毛玻璃浮层,不接指针 */
+.preview {
+  composes: surface from "../ui/Popover.module.css";
+  position: absolute;
+  left: calc(100% + var(--space-1));
+  width: min(20rem, calc(100cqw - 64px));
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-lg);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transform: translateY(-50%);
+  animation: preview-in var(--duration-fast) var(--ease-out-strong);
+}
+
+.previewTitle {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewReply {
+  display: -webkit-box;
+  margin-top: var(--space-1);
+  overflow: hidden;
+  color: var(--text-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.previewWorking {
+  margin-top: var(--space-1);
+  color: var(--text-3);
+}
+
+.previewChanges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: var(--space-2);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 底部一行:左边第几条/共几条,右边这条消息的时间 */
+.previewFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.add {
+  color: var(--success);
+}
+
+.del {
+  color: var(--danger);
+}
+
+@keyframes preview-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .marker {
+    transition: none;
+  }
+
+  .preview {
+    animation: none;
+  }
+}

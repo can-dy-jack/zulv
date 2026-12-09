@@ -21,6 +21,7 @@ import {
 import {
   createContext,
   memo,
+  useCallback,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -44,6 +45,8 @@ import { useFollowEnd } from "./useFollowEnd.ts";
 import { useThrottledValue } from "./useThrottledValue.ts";
 import { useTallEnoughToFold } from "./useTallEnoughToFold.ts";
 import { ToolDetailView } from "./ToolDetailView.tsx";
+import { OutlineRail } from "./OutlineRail.tsx";
+import { buildOutline, OUTLINE_MIN_ENTRIES } from "./outline.ts";
 import {
   buildTimelineRows,
   formatDuration,
@@ -139,7 +142,7 @@ const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
   const folded = tallEnough && !expanded;
   return (
     <div className={styles.user}>
-      <div className={`${styles.userBubble} selectable`}>
+      <div className={`${styles.userBubble} selectable`} data-user-bubble>
         {item.attachments !== undefined && item.attachments.length > 0 && (
           <AttachmentThumbs attachments={item.attachments} />
         )}
@@ -661,7 +664,7 @@ interface TimelineProps {
 
 export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps) {
   const { t } = useTranslation();
-  const { scrollRef, contentRef, away, scrollToEnd, release } = useFollowEnd<
+  const { scrollRef, contentRef, away, scrollToEnd, release, jumpTo } = useFollowEnd<
     HTMLDivElement,
     HTMLDivElement
   >();
@@ -672,6 +675,29 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
     [items, runs, checkpoints, expandedRuns, expandedGroups],
   );
   const turns = useMemo(() => partitionTimelineTurns(rows), [rows]);
+  const outline = useMemo(
+    () => buildOutline({ items, runs, checkpoints }),
+    [items, runs, checkpoints],
+  );
+  // 目录跳转:滚到那一轮的顶部,用户气泡闪一下(重新触发动画要先去掉属性、强制回流)
+  const jump = useCallback(
+    (id: string, behavior: "smooth" | "instant") => {
+      const turn = scrollRef.current?.querySelector<HTMLElement>(
+        `[data-outline-id="${CSS.escape(id)}"]`,
+      );
+      if (turn == null) return;
+      jumpTo(turn, behavior);
+      const bubble = turn.querySelector<HTMLElement>("[data-user-bubble]");
+      if (bubble === null) return;
+      bubble.removeAttribute("data-flash");
+      void bubble.offsetWidth;
+      bubble.setAttribute("data-flash", "");
+      bubble.addEventListener("animationend", () => bubble.removeAttribute("data-flash"), {
+        once: true,
+      });
+    },
+    [scrollRef, jumpTo],
+  );
   // 首次渲染时已有的行(打开线程时的历史)不播进场动画,之后新增的才播;展开收起的回合时冒出来的行也不播
   const [initialKeys] = useState(() => new Set(rows.map((row) => row.key)));
   // 把视口高度同步到 CSS 变量,供末轮容器计算一整屏的最小高度
@@ -724,6 +750,11 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
               <div
                 key={turn.key}
                 className={styles.turn}
+                data-outline-id={
+                  turn.startsWithUser && turn.rows[0]!.kind === "user"
+                    ? turn.rows[0]!.item.id
+                    : undefined
+                }
                 data-anchored={
                   turnIndex === turns.length - 1 && anchoredTurns.has(turn.key) ? "" : undefined
                 }
@@ -746,6 +777,9 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
             ))}
           </div>
         </div>
+        {outline.length >= OUTLINE_MIN_ENTRIES && (
+          <OutlineRail entries={outline} scrollRef={scrollRef} onJump={jump} />
+        )}
         {away && (
           <div className={styles.toBottomWrap}>
             <FadeIn from="up">
