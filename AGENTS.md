@@ -86,6 +86,7 @@ release. Add a tool name to select part of the graph. For example, run
 
 - 支持 `zh-CN` / `zh-TW` / `en`,默认跟随系统语言(`packages/shared/src/i18n.ts` 的 `resolveLocale`,按系统偏好顺序取第一个支持的,都不支持回退 `en`)。用户可在 设置 → 语言 里固定;偏好由 `src/i18n/controller.ts` 的 `localeController` 管,存 `zulv.locale`,`system` 模式跟随 `languagechange`。
 - Web 用 i18next + react-i18next:组件里 `const { t } = useTranslation()`,文案只写进 `src/i18n/locales/*.ts`。`zh-CN.ts` 是源语言,`en.ts` / `zh-TW.ts` 用 `satisfies LocaleResource`,新增 key 必须三份都补(类型检查和 `locales.test.ts` 会拦);复数写 `_one`/`_other`,每种语言都写全。`t()` 的 key 有类型检查,key 在运行时才拼出来的(服务端 key、主题错误)走 `i18n/messages.ts`。
+- 中文(zh-CN / zh-TW)文案用全角标点(，：；？！（）),只有紧挨着英文/代码/占位符的才保留半角(如 `open:`、`{{x}}` 内部)。桌面端 `apps/desktop/src/i18n.ts` 同理。
 - 模块级常量不要存展示文案:存 id/key,渲染时翻译。`SHORTCUTS` 只登记键位,显示名读 `shortcuts.<id>`;`useCommands` 的 `title`/`group` 在渲染时用 `t()` 生成。
 - 不要拿界面文案当选择器或判断条件(例如 `aria-label`);需要查元素就加 `data-*`。
 - 日期、时间一律走 `i18n/format.ts`(`Intl.DateTimeFormat` + 当前语言),不要直接 `toLocaleString()`。

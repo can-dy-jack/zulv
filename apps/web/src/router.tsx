@@ -27,6 +27,11 @@ function NewThreadRoute() {
       void navigate({ to: "/threads/$threadId", params: { threadId }, replace: true }),
     [navigate],
   );
+  const onProjectChange = useCallback(
+    (projectId: string, worktree: boolean) =>
+      void navigate({ to: "/new", search: { project: projectId, worktree }, replace: true }),
+    [navigate],
+  );
   return (
     <NewThreadView
       key={`${project}:${worktree}`}
@@ -34,6 +39,7 @@ function NewThreadRoute() {
       worktree={worktree}
       onGone={onGone}
       onCreated={onCreated}
+      onProjectChange={onProjectChange}
     />
   );
 }

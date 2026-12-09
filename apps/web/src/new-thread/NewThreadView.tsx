@@ -2,6 +2,7 @@ import { ConnectionLost } from "@zulv/client-runtime/connection";
 import {
   DEFAULT_RUNTIME_MODE,
   isScratchProject,
+  SCRATCH_PROJECT_ID,
   type Attachment,
   type Command,
 } from "@zulv/contracts";
@@ -36,6 +37,8 @@ interface NewThreadViewProps {
   readonly onGone: () => void;
   /** 第一条消息发出、线程已经建好。 */
   readonly onCreated: (threadId: string) => void;
+  /** 在欢迎区里换了项目:和新建对话框的 ↵ 一样,用该项目的默认工作区模式。 */
+  readonly onProjectChange: (projectId: string, worktree: boolean) => void;
 }
 
 interface Attempt {
@@ -50,7 +53,13 @@ const noop = () => {};
  * 还没有保存的新线程:只存在于页面里,发出第一条消息时才在服务端创建线程(再接着发消息)。
  * 没发消息就离开,不会留下任何线程、worktree 或目录。
  */
-export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThreadViewProps) {
+export function NewThreadView({
+  projectId,
+  worktree,
+  onGone,
+  onCreated,
+  onProjectChange,
+}: NewThreadViewProps) {
   const { t } = useTranslation();
   const state = useStore(shell.store);
   const connectionStatus = useConnectionStatus();
@@ -154,6 +163,13 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
           projectId={projectId}
           project={project}
           worktree={worktree ? { branch: null } : undefined}
+          switcher={{
+            projects: state.shell.projects,
+            onChange: (next) =>
+              next === null
+                ? onProjectChange(SCRATCH_PROJECT_ID, false)
+                : onProjectChange(next.id, next.isGit && next.defaultThreadMode === "worktree"),
+          }}
         />
         <div className="dock">
           <Composer

@@ -70,17 +70,17 @@ export interface MenuMessages {
 
 const zhCN: Messages = {
   startFailedTitle: "zulv 无法启动",
-  serverEntryMissing: (path) => `找不到服务端入口:${path}`,
-  webNotBuilt: (path) => `还没有构建网页:${path}\n请先运行 vp run --filter @zulv/web build`,
+  serverEntryMissing: (path) => `找不到服务端入口：${path}`,
+  webNotBuilt: (path) => `还没有构建网页：${path}\n请先运行 vp run --filter @zulv/web build`,
   serverExitedTitle: "zulv 服务端已退出",
-  serverExitedBody: (reason) => `服务端意外退出了(${reason}),应用将关闭。`,
+  serverExitedBody: (reason) => `服务端意外退出了（${reason}），应用将关闭。`,
   exitReason: (signal, code) => signal ?? `退出码 ${code}`,
-  invalidPort: (raw) => `ZULV_DESKTOP_PORT 不是有效的端口:${raw}`,
+  invalidPort: (raw) => `ZULV_DESKTOP_PORT 不是有效的端口：${raw}`,
   portInUse: (port) =>
-    `端口 ${port} 被占用了(可能是另一个 zulv,或别的程序)。\n关掉占用它的程序,或设置环境变量 ZULV_DESKTOP_PORT 换一个端口后再启动。`,
+    `端口 ${port} 被占用了（可能是另一个 zulv，或别的程序）。\n关掉占用它的程序，或设置环境变量 ZULV_DESKTOP_PORT 换一个端口后再启动。`,
   serverNotReady: (seconds) => `服务端 ${seconds} 秒内没有就绪。`,
-  spawnFailed: (message) => `无法启动服务端:${message}`,
-  exitedBeforeReady: (reason) => `服务端在就绪前退出了(${reason})。`,
+  spawnFailed: (message) => `无法启动服务端：${message}`,
+  exitedBeforeReady: (reason) => `服务端在就绪前退出了（${reason}）。`,
   menu: {
     about: (app) => `关于 ${app}`,
     settings: "设置…",
@@ -130,17 +130,17 @@ const zhCN: Messages = {
 
 const zhTW: Messages = {
   startFailedTitle: "zulv 無法啟動",
-  serverEntryMissing: (path) => `找不到服務端入口:${path}`,
-  webNotBuilt: (path) => `尚未建置網頁:${path}\n請先執行 vp run --filter @zulv/web build`,
+  serverEntryMissing: (path) => `找不到服務端入口：${path}`,
+  webNotBuilt: (path) => `尚未建置網頁：${path}\n請先執行 vp run --filter @zulv/web build`,
   serverExitedTitle: "zulv 服務端已結束",
-  serverExitedBody: (reason) => `服務端意外結束了(${reason}),應用程式將關閉。`,
+  serverExitedBody: (reason) => `服務端意外結束了（${reason}），應用程式將關閉。`,
   exitReason: (signal, code) => signal ?? `結束碼 ${code}`,
-  invalidPort: (raw) => `ZULV_DESKTOP_PORT 不是有效的連接埠:${raw}`,
+  invalidPort: (raw) => `ZULV_DESKTOP_PORT 不是有效的連接埠：${raw}`,
   portInUse: (port) =>
-    `連接埠 ${port} 已被佔用(可能是另一個 zulv,或其他程式)。\n請關閉佔用它的程式,或設定環境變數 ZULV_DESKTOP_PORT 換一個連接埠後再啟動。`,
+    `連接埠 ${port} 已被佔用（可能是另一個 zulv，或其他程式）。\n請關閉佔用它的程式，或設定環境變數 ZULV_DESKTOP_PORT 換一個連接埠後再啟動。`,
   serverNotReady: (seconds) => `服務端在 ${seconds} 秒內沒有就緒。`,
-  spawnFailed: (message) => `無法啟動服務端:${message}`,
-  exitedBeforeReady: (reason) => `服務端在就緒前結束了(${reason})。`,
+  spawnFailed: (message) => `無法啟動服務端：${message}`,
+  exitedBeforeReady: (reason) => `服務端在就緒前結束了（${reason}）。`,
   menu: {
     about: (app) => `關於 ${app}`,
     settings: "設定…",

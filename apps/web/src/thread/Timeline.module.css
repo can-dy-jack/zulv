@@ -404,11 +404,11 @@ button.workLine:focus-visible {
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .shine {
     background-image:
-      linear-gradient(to right, transparent, var(--text-1), transparent),
-      linear-gradient(var(--text-2), var(--text-2));
+      linear-gradient(to right, transparent, var(--text-1) 35%, var(--text-1) 65%, transparent),
+      linear-gradient(var(--text-3), var(--text-3));
     background-repeat: no-repeat;
     background-size:
-      4.5rem 100%,
+      6rem 100%,
       100% 100%;
     -webkit-background-clip: text;
     background-clip: text;
@@ -420,12 +420,12 @@ button.workLine:focus-visible {
 @keyframes shine {
   from {
     background-position:
-      -4.5rem 0,
+      -6rem 0,
       0 0;
   }
   to {
     background-position:
-      calc(100% + 4.5rem) 0,
+      calc(100% + 6rem) 0,
       0 0;
   }
 }
