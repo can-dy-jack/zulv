@@ -77,6 +77,12 @@ export type AdapterEvent =
       readonly used: number;
       readonly size: number | null;
       readonly cost?: { readonly amount: number; readonly currency: string };
+      /** token 构成(不含缓存的输入、缓存读、缓存写);agent 没上报就不带。 */
+      readonly cache?: {
+        readonly input: number;
+        readonly read: number;
+        readonly write?: number;
+      };
     }
   | {
       /** 一次上下文压缩的进展;同一个 `nativeKey` 是同一次压缩。`summary` 给了就是完整的最新摘要。 */

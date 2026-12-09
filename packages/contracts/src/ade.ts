@@ -100,6 +100,18 @@ export const ContextUsage = Schema.Struct({
   size: Schema.NullOr(Schema.Number),
   /** 会话累计费用(agent 上报才有)。 */
   cost: Schema.optionalKey(Schema.Struct({ amount: Schema.Number, currency: Schema.String })),
+  /**
+   * agent 最近一次上报的 token 构成,用来算缓存命中率(`read / (input + read + write)`)。
+   * `input` 是不含缓存部分的输入;口径是 agent 自己的(pi 是整个会话累计,ACP 是最近一个回合)。
+   * 没上报就没有这个字段,界面不显示命中率。
+   */
+  cache: Schema.optionalKey(
+    Schema.Struct({
+      input: Schema.Number,
+      read: Schema.Number,
+      write: Schema.optionalKey(Schema.Number),
+    }),
+  ),
   /** 不是 agent 上报的,是服务端按对话文字估的(偏低)。 */
   estimated: Schema.optionalKey(Schema.Boolean),
   agentId: Id,

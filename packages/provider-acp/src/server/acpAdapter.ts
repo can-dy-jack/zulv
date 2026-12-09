@@ -146,6 +146,19 @@ const LIST_MODELS_TIMEOUT_MS = 20_000;
 /** 压缩的命令(claude-agent-acp、codex-acp 都在 `available_commands_update` 里公布它)。 */
 const COMPACT_COMMAND = "compact";
 
+type CacheUsage = NonNullable<Extract<AdapterEvent, { type: "context.updated" }>["cache"]>;
+/** `inputTokens` 按 Anthropic 口径不含缓存部分(Claude Code 就是这样报的);缺 `inputTokens` 或 `cachedReadTokens` 返回 undefined。 */
+export function parseCacheUsage(usage: unknown): CacheUsage | undefined {
+  if (typeof usage !== "object" || usage === null) return undefined;
+  const record = usage as Record<string, unknown>;
+  const input = count(record["inputTokens"]);
+  const read = count(record["cachedReadTokens"]);
+  if (input === undefined || read === undefined) return undefined;
+  const write = count(record["cachedWriteTokens"]);
+  return { input, read, ...(write === undefined ? {} : { write }) };
+}
+const count = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 const finiteNumber = (value: unknown): number | undefined =>
   typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
 
@@ -592,6 +605,8 @@ class AcpSession implements ProviderSession {
   private commandsKnown = false;
   private commandsListeners: Array<() => void> = [];
   private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
+  /** 最近一次 `session/prompt` 返回的 token 构成;后面的 `usage_update` 沿用它,免得命中率在回合中间消失。 */
+  private lastCache: CacheUsage | undefined;
   /** 当前回合里每次压缩(compactionId)已经拼出来的摘要。 */
   private readonly compactions = new Map<string, { summary: string; status: string }>();
   private compactRun = false;
@@ -673,7 +688,7 @@ class AcpSession implements ProviderSession {
     if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
       return this.finishTurn("failed", "The provider does not accept images.");
     this.connection
-      .request<{ stopReason?: string }>("session/prompt", {
+      .request<{ stopReason?: string; usage?: unknown }>("session/prompt", {
         sessionId: this.sessionId,
         prompt: [
           { type: "text", text: input.text },
@@ -688,6 +703,7 @@ class AcpSession implements ProviderSession {
       })
       .then(
         (result) => {
+          this.recordCache(result.usage);
           switch (result.stopReason) {
             case "cancelled":
               return this.finishTurn("interrupted", null);
@@ -703,6 +719,18 @@ class AcpSession implements ProviderSession {
       );
   }
 
+  /**
+   * 回合结束时 agent 带回的 `usage`(ACP 的 End-Turn Token Usage,还是草案):有不含缓存的输入数和缓存读数才记,
+   * 少了哪个都算不出命中率,就当没上报。已经有用量时立刻补发一次,界面不用等下一次 `usage_update`。
+   */
+  private recordCache(usage: unknown): void {
+    const cache = parseCacheUsage(usage);
+    if (cache === undefined) return;
+    this.lastCache = cache;
+    if (this.lastUsage === null) return;
+    this.lastUsage = { ...this.lastUsage, cache };
+    this.emit(this.lastUsage);
+  }
   compaction(): CompactionSupport {
     const native = this.compactCommand !== null;
     // 实现了 /compact 的 agent(Claude Code、Codex)快满时都会自己压缩
@@ -929,6 +957,7 @@ class AcpSession implements ProviderSession {
           ...(amount !== undefined && typeof currency === "string" && currency !== ""
             ? { cost: { amount, currency } }
             : {}),
+          ...(this.lastCache === undefined ? {} : { cache: this.lastCache }),
         };
         this.emit(this.lastUsage);
         return;

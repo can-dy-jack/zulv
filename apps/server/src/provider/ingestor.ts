@@ -96,6 +96,9 @@ const sameUsage = (a: ContextUsage | undefined, b: ContextUsage): boolean =>
   a.size === b.size &&
   a.cost?.amount === b.cost?.amount &&
   a.cost?.currency === b.cost?.currency &&
+  a.cache?.input === b.cache?.input &&
+  a.cache?.read === b.cache?.read &&
+  a.cache?.write === b.cache?.write &&
   a.estimated === b.estimated &&
   a.agentId === b.agentId &&
   a.nativeCompaction === b.nativeCompaction &&
@@ -500,6 +503,7 @@ export function createIngestor({
         readonly used: number;
         readonly size: number | null;
         readonly cost?: ContextUsage["cost"];
+        readonly cache?: ContextUsage["cache"];
       },
       support: CompactionSupport,
     ): void {
@@ -512,6 +516,7 @@ export function createIngestor({
         size:
           usage.size ?? thread.contextWindow ?? contextWindowOf(agentId, thread.modelId ?? null),
         ...(usage.cost === undefined ? {} : { cost: usage.cost }),
+        ...(usage.cache === undefined ? {} : { cache: usage.cache }),
         agentId,
         nativeCompaction: support.native,
         autoCompacts: support.automatic,

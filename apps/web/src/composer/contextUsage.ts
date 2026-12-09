@@ -13,6 +13,20 @@ export function contextPercent(context: Pick<ContextUsage, "used" | "size"> | un
   return Math.min(100, Math.max(0, Math.round((context.used / context.size) * 100)));
 }
 
+/**
+ * 缓存命中率:缓存读 /(不含缓存的输入 + 缓存读 + 缓存写)。
+ * agent 没上报 token 构成、数不合法或总数为 0 时返回 null(界面不显示,不画 0%)。
+ */
+export function cacheHitRate(context: Pick<ContextUsage, "cache"> | undefined) {
+  const cache = context?.cache;
+  if (cache === undefined) return null;
+  const write = cache.write ?? 0;
+  const parts = [cache.input, cache.read, write];
+  if (parts.some((value) => !Number.isFinite(value) || value < 0)) return null;
+  const total = cache.input + cache.read + write;
+  if (total <= 0) return null;
+  return { percent: Math.round((cache.read / total) * 100), read: cache.read, total };
+}
 export const contextLevel = (percent: number | null): ContextLevel =>
   percent === null
     ? "ok"

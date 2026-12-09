@@ -674,6 +674,7 @@ export const zhTW = {
     left: "剩 {{percent}}%",
     estimated: "估算值：供應商沒有回報用量，依對話文字估算，實際會更多。",
     cost: "本工作階段費用 {{cost}}",
+    cacheHit: "快取命中率 {{percent}}%（{{read}} / {{total}} 輸入 token）",
     autoNative: "快滿時供應商會自行壓縮。",
     autoFallback: "用量達到 {{percent}}% 時會自動壓縮。",
     autoFallbackUnknown: "用量達到設定的比例時會自動壓縮。",

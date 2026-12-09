@@ -678,6 +678,7 @@ export const zhCN = {
     left: "剩 {{percent}}%",
     estimated: "估算值：提供商没有报告用量，按对话文字估的，实际会更多。",
     cost: "本会话费用 {{cost}}",
+    cacheHit: "缓存命中率 {{percent}}%（{{read}} / {{total}} 输入 token）",
     autoNative: "快满时提供商会自己压缩。",
     autoFallback: "用量达到 {{percent}}% 时会自动压缩。",
     autoFallbackUnknown: "用量达到设定的比例时会自动压缩。",

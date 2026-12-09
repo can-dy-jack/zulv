@@ -5,7 +5,13 @@ import { useDateTimeFormat } from "../i18n/format.ts";
 import { i18n, useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Popover } from "../ui/Popover.tsx";
-import { contextLevel, contextPercent, WARN_PERCENT, type compactState } from "./contextUsage.ts";
+import {
+  cacheHitRate,
+  contextLevel,
+  contextPercent,
+  WARN_PERCENT,
+  type compactState,
+} from "./contextUsage.ts";
 import styles from "./ContextMeter.module.css";
 
 interface ContextMeterProps {
@@ -53,6 +59,7 @@ export function ContextMeter({
       : size === null
         ? t("context.usedOnly", { used })
         : t("context.usage", { used, size: formatTokens(size), percent: percent ?? 0 });
+  const hit = cacheHitRate(context);
   const auto =
     context?.autoCompacts === true
       ? t("context.autoNative")
@@ -126,6 +133,15 @@ export function ContextMeter({
                 currency: context.cost.currency,
                 maximumFractionDigits: 4,
               }).format(context.cost.amount),
+            })}
+          </div>
+        )}
+        {hit !== null && (
+          <div className={styles.note} data-cache-hit>
+            {t("context.cacheHit", {
+              percent: hit.percent,
+              read: formatTokens(hit.read),
+              total: formatTokens(hit.total),
             })}
           </div>
         )}

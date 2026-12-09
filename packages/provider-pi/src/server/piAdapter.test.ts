@@ -6,6 +6,7 @@ import {
   piToolKind,
   piToolTitle,
   splitPiModelId,
+  piCacheUsage,
 } from "./piAdapter.ts";
 
 describe("piToolTitle", () => {
@@ -148,5 +149,24 @@ describe("piToolDetail", () => {
       outputs: [],
     });
     expect(piToolDetail("ls", {}, undefined)).toBeUndefined();
+  });
+});
+
+describe("piCacheUsage", () => {
+  it("reads the token breakdown from get_session_stats", () => {
+    expect(
+      piCacheUsage({ input: 50_000, output: 10_000, cacheRead: 40_000, cacheWrite: 5_000 }),
+    ).toEqual({
+      input: 50_000,
+      read: 40_000,
+      write: 5_000,
+    });
+    expect(piCacheUsage({ input: 1, cacheRead: 2 })).toEqual({ input: 1, read: 2 });
+  });
+  it("is undefined when input or cacheRead is missing", () => {
+    expect(piCacheUsage(undefined)).toBeUndefined();
+    expect(piCacheUsage({ input: 1 })).toBeUndefined();
+    expect(piCacheUsage({ cacheRead: 1 })).toBeUndefined();
+    expect(piCacheUsage({ input: "1", cacheRead: 1 })).toBeUndefined();
   });
 });

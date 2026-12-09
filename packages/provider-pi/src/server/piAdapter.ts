@@ -27,6 +27,16 @@ export interface PiAdapterOptions {
 
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const num = (value: unknown): number | undefined => (typeof value === "number" ? value : undefined);
+/** pi 的 `tokens`(整个会话累计,`input` 不含缓存);缺 `input` 或 `cacheRead` 就算不出命中率。 */
+export function piCacheUsage(tokens: PiRecord | undefined) {
+  const input = tokens?.["input"];
+  const read = tokens?.["cacheRead"];
+  const write = tokens?.["cacheWrite"];
+  const ok = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0;
+  if (!ok(input) || !ok(read)) return undefined;
+  return { input, read, ...(ok(write) ? { write } : {}) };
+}
 const rec = (value: unknown): PiRecord | undefined =>
   typeof value === "object" && value !== null ? (value as PiRecord) : undefined;
 
@@ -428,11 +438,13 @@ class PiSession implements ProviderSession {
       if (used === undefined) return;
       const size = num(usage?.["contextWindow"]);
       const cost = num(stats?.["cost"]);
+      const cache = piCacheUsage(rec(stats?.["tokens"]));
       this.lastUsage = {
         type: "context.updated",
         used,
         size: size === undefined || size <= 0 ? null : size,
         ...(cost === undefined ? {} : { cost: { amount: cost, currency: "USD" } }),
+        ...(cache === undefined ? {} : { cache }),
       };
       this.emit(this.lastUsage);
     } catch {

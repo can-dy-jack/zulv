@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { acpModelCatalog, parseTokenCount } from "./acpAdapter.ts";
+import { acpModelCatalog, parseCacheUsage, parseTokenCount } from "./acpAdapter.ts";
 
 describe("parseTokenCount", () => {
   it("reads the usual ways of writing a context size", () => {
@@ -90,5 +90,31 @@ describe("acpModelCatalog", () => {
       ],
     });
     expect(catalog.models.every((entry) => entry.capabilities === undefined)).toBe(true);
+  });
+});
+
+describe("parseCacheUsage", () => {
+  it("reads input and cache counts from the prompt usage", () => {
+    expect(
+      parseCacheUsage({
+        totalTokens: 53_000,
+        inputTokens: 35_000,
+        outputTokens: 12_000,
+        cachedReadTokens: 5_000,
+        cachedWriteTokens: 1_000,
+      }),
+    ).toEqual({ input: 35_000, read: 5_000, write: 1_000 });
+    expect(parseCacheUsage({ inputTokens: 10, cachedReadTokens: 0 })).toEqual({
+      input: 10,
+      read: 0,
+    });
+  });
+  it("is undefined when the agent does not report enough to compute a rate", () => {
+    expect(parseCacheUsage(undefined)).toBeUndefined();
+    expect(parseCacheUsage(null)).toBeUndefined();
+    expect(parseCacheUsage({ inputTokens: 10 })).toBeUndefined();
+    expect(parseCacheUsage({ cachedReadTokens: 10 })).toBeUndefined();
+    expect(parseCacheUsage({ inputTokens: 10, cachedReadTokens: null })).toBeUndefined();
+    expect(parseCacheUsage({ inputTokens: -1, cachedReadTokens: 5 })).toBeUndefined();
   });
 });

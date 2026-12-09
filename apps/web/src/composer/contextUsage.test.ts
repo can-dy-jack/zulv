@@ -1,7 +1,7 @@
 import type { Run } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { parseCompactCommand } from "./compactCommand.ts";
-import { compactState, contextLevel, contextPercent } from "./contextUsage.ts";
+import { cacheHitRate, compactState, contextLevel, contextPercent } from "./contextUsage.ts";
 
 const run = (overrides: Partial<Run>): Run => ({
   id: "r",
@@ -50,5 +50,25 @@ describe("/compact", () => {
     );
     expect(parseCompactCommand("/compacted")).toBeNull();
     expect(parseCompactCommand("please /compact")).toBeNull();
+  });
+});
+
+describe("cache hit rate", () => {
+  it("is read over input + read + write", () => {
+    expect(cacheHitRate({ cache: { input: 1_000, read: 8_000, write: 1_000 } })).toEqual({
+      percent: 80,
+      read: 8_000,
+      total: 10_000,
+    });
+    // 没报缓存写就按 0 算
+    expect(cacheHitRate({ cache: { input: 2_000, read: 6_000 } })?.percent).toBe(75);
+    expect(cacheHitRate({ cache: { input: 500, read: 0 } })?.percent).toBe(0);
+  });
+  it("is null unless the agent reported numbers that add up", () => {
+    expect(cacheHitRate(undefined)).toBeNull();
+    expect(cacheHitRate({})).toBeNull();
+    expect(cacheHitRate({ cache: { input: 0, read: 0 } })).toBeNull();
+    expect(cacheHitRate({ cache: { input: -1, read: 5 } })).toBeNull();
+    expect(cacheHitRate({ cache: { input: Number.NaN, read: 5 } })).toBeNull();
   });
 });

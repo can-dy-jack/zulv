@@ -692,6 +692,7 @@ export const en = {
     estimated:
       "Estimated: the provider does not report usage, so this is counted from the conversation text; the real number is higher.",
     cost: "Session cost {{cost}}",
+    cacheHit: "Cache hit rate {{percent}}% ({{read}} of {{total}} input tokens)",
     autoNative: "The provider compacts on its own when it gets full.",
     autoFallback: "Compacts automatically at {{percent}}% usage.",
     autoFallbackUnknown: "Compacts automatically at the configured usage.",
