@@ -41,12 +41,15 @@ function Thumb({
 export function AttachmentThumbs({
   attachments,
   size = "normal",
+  align = "start",
 }: {
   readonly attachments: ReadonlyArray<Attachment>;
   readonly size?: ThumbSize;
+  /** 换行时每行靠哪边排;用户消息只有图片时靠右。 */
+  readonly align?: "start" | "end";
 }) {
   return (
-    <span className={styles.row} data-size={size}>
+    <span className={styles.row} data-size={size} data-align={align}>
       {attachments.map((attachment) => (
         <Thumb key={attachment.id} attachment={attachment} size={size} />
       ))}

@@ -4,6 +4,13 @@
   gap: var(--space-2);
   margin-bottom: var(--space-2);
 }
+.row[data-align="end"] {
+  justify-content: flex-end;
+}
+/* 后面没有别的内容(消息只有图片)时不留底部空隙 */
+.row:last-child {
+  margin-bottom: 0;
+}
 
 .thumb {
   display: flex;
@@ -13,7 +20,8 @@
   height: 96px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
+  /* 套在别的圆角容器里时,外面用 --thumb-radius 换成同心的小一档圆角 */
+  border-radius: var(--thumb-radius, var(--radius-lg));
   background: var(--bg-hover);
 }
 

@@ -126,13 +126,100 @@
 }
 
 .userBubble {
+  /* 气泡尾巴:气泡右边多出一条 --tail-w 的空槽(靠负的右外边距伸进内容列的留白),
+     底色画在 ::before 上,整个形状(圆角矩形 + 右下角的尾巴)用同一张遮罩,
+     所以半透明底色只画一次,不会在尾巴和气泡的接缝处叠深。右下角是直角,尾巴从它延伸出去。 */
+  --tail-w: 8px;
+  --tail-h: 12px;
+  --r: var(--radius-lg);
+  --pad-x: 12px;
+  --bubble-mask:
+    radial-gradient(circle at 100% 100%, #000 calc(var(--r) - 0.5px), transparent var(--r)) left 0
+      top 0 / var(--r) var(--r) no-repeat,
+    radial-gradient(circle at 0 100%, #000 calc(var(--r) - 0.5px), transparent var(--r)) right
+      var(--tail-w) top 0 / var(--r) var(--r) no-repeat,
+    radial-gradient(circle at 100% 0, #000 calc(var(--r) - 0.5px), transparent var(--r)) left 0
+      bottom 0 / var(--r) var(--r) no-repeat,
+    linear-gradient(#000, #000) left var(--r) top 0 / calc(100% - var(--tail-w) - 2 * var(--r)) 100%
+      no-repeat,
+    linear-gradient(#000, #000) left 0 top var(--r) / var(--r) calc(100% - 2 * var(--r)) no-repeat,
+    linear-gradient(#000, #000) right var(--tail-w) bottom 0 / var(--r) calc(100% - var(--r))
+      no-repeat,
+    radial-gradient(ellipse var(--tail-w) var(--tail-h) at 100% 0, transparent 96%, #000 100%) right
+      0 bottom 0 / var(--tail-w) var(--tail-h) no-repeat;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
   max-width: 80%;
   min-width: 0;
-  padding: 10px 14px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-xl);
-  background: var(--bg-message);
+  margin-right: calc(-1 * var(--tail-w));
+  padding: 7px calc(var(--pad-x) + var(--tail-w)) 7px var(--pad-x);
   overflow-wrap: anywhere;
+}
+
+.userBubble::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg-message);
+  -webkit-mask: var(--bubble-mask);
+  mask: var(--bubble-mask);
+  pointer-events: none;
+}
+
+/* 带图片:四周留匀一点,图片圆角比气泡小一档(同心),文字缩进到和纯文字气泡的左右内边距一致 */
+.userBubble[data-media] {
+  --thumb-radius: var(--radius-md);
+  --pad-x: 6px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+.userBubble[data-media] .userText {
+  padding: 6px 6px 2px;
+}
+
+/* 只有图片:没有气泡和尾巴,图片直接靠右,时间在图片下面 */
+.userBubble[data-bare] {
+  --thumb-radius: var(--radius-lg);
+  margin-right: 0;
+  padding: 0;
+}
+
+.userBubble[data-bare]::before {
+  display: none;
+}
+
+/* 从对话目录跳过来:气泡底色闪一下 */
+.userBubble[data-flash]::before {
+  animation: bubble-flash 1.4s var(--ease-out-strong);
+}
+
+@keyframes bubble-flash {
+  0%,
+  35% {
+    background-color: color-mix(in srgb, var(--text-1) 14%, var(--bg-message));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .userBubble[data-flash]::before {
+    animation: none;
+  }
+}
+
+.userText {
+  padding: 6px 6px 2px;
+}
+
+/* 只有图片:没有气泡,图片直接靠右 */
+.userBubble[data-bare] {
+  --thumb-radius: var(--radius-lg);
+  padding: 0;
+  border: none;
+  background: none;
 }
 
 /* 从对话目录跳过来:气泡底色闪一下 */
@@ -161,12 +248,81 @@
 .userFolded {
   max-height: 176px;
   overflow: hidden;
-  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 56px),
+    rgba(0, 0, 0, 0.5) calc(100% - 26px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    #000 calc(100% - 56px),
+    rgba(0, 0, 0, 0.5) calc(100% - 26px),
+    transparent
+  );
+}
+
+/* 时间:气泡右下角,小字、弱化,一直显示。文字末尾有个同宽的占位(.timeSpacer),
+   最后一行放得下就和文字同行,放不下才换到下一行 */
+.userTime {
+  position: absolute;
+  right: calc(12px + var(--tail-w));
+  bottom: 10px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.userBubble[data-media] .userTime {
+  bottom: 11px;
+}
+
+.timeSpacer {
+  display: inline-block;
+  margin-left: 10px;
+  /* 只占宽度,不撑高这一行:行高归零,并且不按基线对齐(否则这一行会被撑高约 8px) */
+  line-height: 0;
+  vertical-align: top;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.timeSpacer::after {
+  content: attr(data-time);
+  visibility: hidden;
+}
+
+/* 长消息和只有图片的消息:时间不叠在文字上,排在正常流里靠右 */
+.userTime[data-inline],
+.userBubble[data-bare] .userTime {
+  position: static;
+}
+
+.userBubble[data-bare] .userTime {
+  align-self: flex-end;
+  margin-top: 2px;
+}
+
+/* 长消息的底部一行:左边展开/收起,右边时间 */
+.userFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 2px 0 -3px -6px;
+}
+
+.userBubble[data-media] .userFooter {
+  padding: 0 6px;
+  margin-bottom: 0;
 }
 
 .userToggle {
-  margin: 6px 0 -4px -8px;
+  flex: none;
 }
 
 /* 助手消息:不加气泡,直接铺在内容列里 */

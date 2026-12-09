@@ -111,21 +111,24 @@ function MessageMeta({
   at,
   text,
   align,
+  time = true,
 }: {
   readonly at: string;
   readonly text: string;
   readonly align: "start" | "end";
+  /** false = 不显示时间(用户消息的时间在气泡里)。 */
+  readonly time?: boolean;
 }) {
   const { formatDateTime, formatTime } = useDateTimeFormat();
   return (
     <div className={styles.meta} data-align={align}>
-      {align === "end" && (
+      {time && align === "end" && (
         <time className={styles.metaTime} dateTime={at} title={formatDateTime(at)}>
           {formatTime(at)}
         </time>
       )}
       {text !== "" && <CopyButton text={text} />}
-      {align === "start" && (
+      {time && align === "start" && (
         <time className={styles.metaTime} dateTime={at} title={formatDateTime(at)}>
           {formatTime(at)}
         </time>
@@ -134,42 +137,74 @@ function MessageMeta({
   );
 }
 
-// 用户消息:右对齐的气泡;很长的先收起(带渐隐),下面一行时间和复制
+// 用户消息:右对齐、带尾巴的气泡,时间在气泡右下角;很长的先收起(带渐隐),下面一行是复制
 const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
   const { t } = useTranslation();
   const { onExpand } = useContext(ActionsContext);
+  const { formatDateTime, formatTime } = useDateTimeFormat();
   const { ref, tallEnough } = useTallEnoughToFold<HTMLDivElement>();
   const [expanded, setExpanded] = useState(false);
   const folded = tallEnough && !expanded;
+  const hasMedia = item.attachments !== undefined && item.attachments.length > 0;
+  // 只有图片:不画气泡,图片直接靠右
+  const bare = hasMedia && item.text === "";
+  const time = (
+    <time
+      className={styles.userTime}
+      data-inline={tallEnough || undefined}
+      dateTime={item.updatedAt}
+      title={formatDateTime(item.updatedAt)}
+    >
+      {formatTime(item.updatedAt)}
+    </time>
+  );
+  const toggle = (
+    <Button
+      variant="ghost"
+      size="xs"
+      className={styles.userToggle}
+      aria-expanded={expanded}
+      onClick={() => {
+        if (!expanded) onExpand();
+        setExpanded(!expanded);
+      }}
+    >
+      {expanded ? t("timeline.showLess") : t("timeline.showMore")}
+    </Button>
+  );
   return (
     <div className={styles.user}>
-      <div className={`${styles.userBubble} selectable`} data-user-bubble>
-        {item.attachments !== undefined && item.attachments.length > 0 && (
-          <AttachmentThumbs attachments={item.attachments} />
+      <div
+        className={`${styles.userBubble} selectable`}
+        data-user-bubble
+        data-media={hasMedia || undefined}
+        data-bare={bare || undefined}
+      >
+        {hasMedia && (
+          <AttachmentThumbs attachments={item.attachments ?? []} align={bare ? "end" : "start"} />
         )}
         {item.text !== "" && (
           <div className={folded ? styles.userFolded : undefined}>
             <div ref={ref} className={styles.userText}>
               {item.text}
+              <span
+                className={styles.timeSpacer}
+                data-time={formatTime(item.updatedAt)}
+                aria-hidden
+              />
             </div>
           </div>
         )}
-        {tallEnough && (
-          <Button
-            variant="ghost"
-            size="xs"
-            className={styles.userToggle}
-            aria-expanded={expanded}
-            onClick={() => {
-              if (!expanded) onExpand();
-              setExpanded(!expanded);
-            }}
-          >
-            {expanded ? t("timeline.showLess") : t("timeline.showMore")}
-          </Button>
+        {tallEnough ? (
+          <div className={styles.userFooter}>
+            {toggle}
+            {time}
+          </div>
+        ) : (
+          time
         )}
       </div>
-      <MessageMeta at={item.updatedAt} text={item.text} align="end" />
+      <MessageMeta at={item.updatedAt} text={item.text} align="end" time={false} />
     </div>
   );
 });
