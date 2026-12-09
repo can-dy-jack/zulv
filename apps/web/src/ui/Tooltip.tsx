@@ -20,6 +20,7 @@ interface TooltipProps {
   readonly align?: "start" | "center" | "end";
   readonly sideOffset?: number;
   readonly delayDuration?: number;
+  readonly disabled?: boolean;
 }
 
 /** 悬停提示。内容带 no-drag:它可能盖在标题栏拖拽区上。 */
@@ -30,9 +31,13 @@ export function Tooltip({
   align = "center",
   sideOffset = 4,
   delayDuration,
+  disabled = false,
 }: TooltipProps) {
   return (
-    <TooltipPrimitive.Root {...(delayDuration === undefined ? {} : { delayDuration })}>
+    <TooltipPrimitive.Root
+      {...(disabled ? { open: false } : {})}
+      {...(delayDuration === undefined ? {} : { delayDuration })}
+    >
       <TooltipPrimitive.Trigger asChild>{trigger}</TooltipPrimitive.Trigger>
       <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content

@@ -1,3 +1,5 @@
+/* 侧栏字号与图标两级制:主文字 14px(--font-size-base) / 20px,辅助文字 12px(--font-size-sm) / 16px;
+   主控件图标 15px,行内与小按钮图标 13px。所有悬停统一用 --bg-hover,选中统一用 --bg-active。 */
 .root {
   display: flex;
   flex: 1;
@@ -21,11 +23,11 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   padding: 0 var(--space-2) var(--space-2);
 }
 
-/* 默认和侧栏同色,悬停时变成内容区的底色,聚焦时用强调色描边 */
+/* 静止时用极淡内底和细边标出输入区,悬停与按钮同调(--bg-hover),聚焦用面板底色和强调色描边 */
 .search {
   display: flex;
   flex: 1;
@@ -33,23 +35,30 @@
   gap: 6px;
   min-width: 0;
   height: 28px;
-  padding: 0 var(--space-2);
-  border: 1px solid transparent;
+  padding: 0 4px 0 var(--space-2);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--text-1) 3%, transparent);
   color: var(--text-3);
   cursor: text;
   transition:
     background-color var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease);
+    border-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
-.search:hover {
-  background: var(--bg-panel);
+.search:hover:not(:focus-within) {
+  border-color: var(--border);
+  background: var(--bg-hover);
+  color: var(--text-2);
 }
 
 .search:focus-within {
   border-color: var(--accent);
   background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--accent-subtle);
+  color: var(--text-2);
 }
 
 .searchIcon {
@@ -67,11 +76,15 @@
   background: transparent;
   box-shadow: none;
   color: var(--text-1);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-base);
 }
 
-/* 正在按项目筛选 */
-.filterButton[data-active="true"] {
+/* 正在按项目筛选(底色由 Button 的 aria-pressed 提供,图标着色放在内层避开按钮优先级) */
+.filterIcon {
+  display: inline-flex;
+}
+
+.filterIcon[data-active] {
   color: var(--accent);
 }
 
@@ -80,13 +93,17 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-height: 0;
-  padding: 0 var(--space-2) var(--space-2);
+  padding: 2px var(--space-2) 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 8px);
-  mask-image: linear-gradient(to bottom, transparent, #000 8px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, black 6px);
+  mask-image: linear-gradient(to bottom, transparent, black 6px);
+}
+
+.list:not(:has(.settled)) {
+  padding-bottom: var(--space-2);
 }
 
 .row {
@@ -95,28 +112,36 @@
   flex-direction: column;
 }
 
-/* 悬停或键盘聚焦时,收纳按钮盖住右上角的相对时间 */
+.row:has(+ .settled) {
+  margin-bottom: var(--space-1);
+}
+
+/* 悬停或键盘聚焦时,收纳按钮盖住右上角的相对时间(20px 按钮与 20px 标题行垂直居中对齐) */
 .rowAction {
   position: absolute;
-  top: 4px;
-  right: var(--space-1);
+  top: 6px;
+  right: 6px;
   opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease);
 }
 
 .row:hover .rowAction,
 .row:focus-within .rowAction {
   opacity: 1;
+  pointer-events: auto;
 }
 
-.row:hover .time,
-.row:focus-within .time {
+/* 只有存在收纳按钮时才让开相对时间;运行中或只读连接没有按钮,时间保持可见 */
+.row:has(.rowAction):hover .time,
+.row:has(.rowAction):focus-within .time {
   visibility: hidden;
 }
 
-/* 已收纳的行:一行,字色退一级 */
+/* 已收纳的行:一行,左边距与上方标题文字对齐(跳过圆点),字色退一级 */
 .row[data-slim="true"] .thread {
-  padding-block: 4px;
-  padding-left: calc(var(--space-2) * 2 + 8px);
+  padding-block: 5px;
+  padding-left: calc(var(--space-2) + 6px + var(--space-2));
   color: var(--text-3);
 }
 
@@ -126,7 +151,7 @@
 }
 
 .row[data-slim="true"] .rowAction {
-  top: 1px;
+  top: 5px;
 }
 
 /* 已收纳区在列表里:对话不多时用 auto 外边距贴在底部(设置栏上方),多了就跟在最后一条对话后面,
@@ -140,29 +165,39 @@
   display: flex;
   flex-direction: column;
   gap: 1px;
+  padding: var(--space-1) 0 var(--space-2);
 }
 
 /* 吸底的标题要不透明:侧栏底色是半透明的,垫一层画布色,否则下面滚过的行会透出来 */
 .sectionHeader {
   position: sticky;
-  bottom: calc(-1 * var(--space-2));
+  bottom: 0;
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 6px;
   margin: auto calc(-1 * var(--space-2)) 0;
-  padding: 6px calc(var(--space-2) * 2);
+  padding: 7px var(--space-3);
   border: none;
   border-top: 1px solid var(--border-subtle);
   border-radius: 0;
   background: linear-gradient(var(--bg-sidebar), var(--bg-sidebar)), var(--bg-app);
   color: var(--text-3);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  line-height: 16px;
   text-align: left;
 }
 
-.sectionHeader:hover {
+.sectionHeader:hover:not(:disabled) {
+  background:
+    linear-gradient(var(--bg-hover), var(--bg-hover)),
+    linear-gradient(var(--bg-sidebar), var(--bg-sidebar)), var(--bg-app);
   color: var(--text-1);
+}
+
+.sectionHeader:disabled {
+  cursor: default;
 }
 
 .chevron {
@@ -175,6 +210,9 @@
 }
 
 .count {
+  margin-left: auto;
+  color: var(--text-3);
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
@@ -190,6 +228,8 @@
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-2);
+  font-size: var(--font-size-base);
+  line-height: var(--leading-base);
   text-align: left;
 }
 
@@ -210,15 +250,12 @@
   color: var(--text-1);
 }
 
-/* 浅色下侧栏本身已接近白,行往"更亮"走(照 Dispatch):hover 是画布色,选中是纯白加一圈细边;深色沿用上面的半透明叠色 */
-:global(html[data-color-scheme="light"]) .thread:hover:not(:disabled) {
-  background: var(--bg-panel);
+.thread[data-active="true"] .threadTitle {
+  font-weight: 500;
 }
 
-:global(html[data-color-scheme="light"]) .thread[data-active="true"],
-:global(html[data-color-scheme="light"]) .thread[data-active="true"]:hover:not(:disabled) {
-  background: var(--bg-raised);
-  box-shadow: 0 0 0 1px var(--border-subtle);
+.thread[data-active="true"] .meta {
+  color: var(--text-2);
 }
 
 .titleRow {
@@ -243,23 +280,31 @@
 .time {
   flex-shrink: 0;
   color: var(--text-3);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 
-/* 缩进到和标题对齐(跳过圆点) */
+/* 缩进到和标题对齐(跳过 6px 圆点 + 8px 间距) */
 .meta {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
   min-width: 0;
-  padding-left: calc(8px + var(--space-2));
+  padding-left: calc(6px + var(--space-2));
   color: var(--text-3);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  line-height: 16px;
+}
+
+.metaSep {
+  flex-shrink: 0;
+  opacity: 0.6;
 }
 
 .status {
   flex-shrink: 0;
+  font-weight: 500;
 }
 
 .status[data-status="starting"],
@@ -276,18 +321,23 @@
 }
 
 .branch {
-  display: flex;
+  display: inline-flex;
   flex-shrink: 1;
   align-items: center;
   gap: 3px;
   min-width: 0;
-  padding: 0 5px;
   overflow: hidden;
-  border-radius: var(--radius-sm);
-  background: var(--bg-active);
-  color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+}
+
+.branch > svg {
+  flex-shrink: 0;
+}
+
+.branch > span {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -308,15 +358,17 @@
   padding: var(--space-5) var(--space-2);
   color: var(--text-3);
   font-size: var(--font-size-sm);
+  line-height: 18px;
   text-align: center;
 }
 
+/* 状态圆点:平时的线程保持柔和克制,把视觉重心留给正在运行、等待确认和失败 */
 .dot {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   flex-shrink: 0;
   border-radius: 50%;
-  background: var(--text-disabled);
+  background: var(--border-strong);
 }
 
 .dot[data-status="starting"],
@@ -328,7 +380,7 @@
 
 @keyframes signal {
   50% {
-    opacity: 0.5;
+    opacity: 0.35;
   }
 }
 
@@ -345,7 +397,7 @@
 }
 
 .dot[data-status="completed"] {
-  background: var(--success);
+  background: color-mix(in srgb, var(--success) 68%, transparent);
 }
 
 .dot[data-status="failed"] {
@@ -353,13 +405,15 @@
 }
 
 .dot[data-status="interrupted"] {
-  background: var(--text-3);
+  background: var(--border-strong);
 }
 
 .footer {
   display: flex;
+  align-items: center;
   gap: var(--space-1);
   padding: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
 }
 
 .footerEnd {
@@ -367,9 +421,8 @@
 }
 
 .kbd {
-  padding: 0 5px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
+  color: var(--text-3);
   font-family: var(--font-sans);
-  font-size: var(--font-size-xs);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
 }

@@ -30,6 +30,11 @@ import {
   useSettledOpen,
 } from "./sidebarThreads.ts";
 import { Button } from "../ui/Button.tsx";
+import { Tooltip } from "../ui/Tooltip.tsx";
+
+/** 28px 按钮和搜索框里的主图标统一 15px;行内与小按钮里的辅助图标统一 13px。 */
+const CONTROL_ICON = { size: 15, strokeWidth: 1.75, "aria-hidden": true } as const;
+const INLINE_ICON = { size: 13, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /** 第二行里值得点名的运行状态;已完成/已中断/没跑过靠圆点和时间就够了。 */
 const SHOWN_STATUSES: ReadonlySet<string> = new Set(["starting", "running", "waiting", "failed"]);
@@ -100,11 +105,16 @@ function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: T
                 {t(`status.run.${status as RunStatus}`)}
               </span>
             )}
+            {showStatus && project !== "" && (
+              <span className={styles.metaSep} aria-hidden>
+                ·
+              </span>
+            )}
             {project !== "" && <span className={styles.projectTag}>{project}</span>}
             {thread.worktree !== undefined && (
               <span className={styles.branch} title={thread.worktree.path}>
-                <GitBranch size={11} strokeWidth={1.75} aria-hidden />
-                {thread.worktree.branch}
+                <GitBranch {...INLINE_ICON} />
+                <span>{thread.worktree.branch}</span>
               </span>
             )}
           </span>
@@ -120,11 +130,7 @@ function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: T
           title={toggleLabel}
           onClick={toggle}
         >
-          {settled ? (
-            <ArchiveRestore size={13} strokeWidth={1.75} aria-hidden />
-          ) : (
-            <Archive size={13} strokeWidth={1.75} aria-hidden />
-          )}
+          {settled ? <ArchiveRestore {...INLINE_ICON} /> : <Archive {...INLINE_ICON} />}
         </Button>
       )}
     </div>
@@ -158,6 +164,7 @@ export function Sidebar({
   onOpenPalette,
 }: SidebarProps) {
   const { t } = useTranslation();
+  const mac = isMacPlatform();
   const scopes = useScopes();
   const [dialog, setDialog] = useState<"add-project" | null>(null);
   const [query, setQuery] = useState("");
@@ -193,9 +200,18 @@ export function Sidebar({
   const first = active[0] ?? settled[0];
   const list = useRef<HTMLDivElement>(null);
   const rows = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-thread-row]") ?? [])];
-  // 搜索框里按 ↓ 进列表;列表里 ↑↓ 在线程之间移动,到顶再 ↑ 回搜索框
+  // 搜索框里按 ↓ 进列表;列表里 ↑↓ 在线程之间移动,到顶再 ↑ 回搜索框;搜索中按 Esc 清空并回搜索框
   const search = useRef<HTMLInputElement>(null);
+  const clearSearch = () => {
+    setQuery("");
+    search.current?.focus();
+  };
   const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && query !== "" && !event.defaultPrevented) {
+      event.preventDefault();
+      clearSearch();
+      return;
+    }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
     const all = rows();
     const index = all.findIndex((row) => row === document.activeElement);
@@ -229,7 +245,7 @@ export function Sidebar({
       return (
         <div className={styles.empty}>
           {t("sidebar.noThreadsInProject", { project: projectLabel(scope, noProject) })}
-          <Button size="xs" onClick={() => onScopeChange(null)}>
+          <Button size="sm" onClick={() => onScopeChange(null)}>
             {t("sidebar.showAllProjects")}
           </Button>
         </div>
@@ -239,7 +255,7 @@ export function Sidebar({
         <div className={styles.empty}>
           {t("sidebar.noProjects")}
           {canAdmin && (
-            <Button size="xs" onClick={openAddProject}>
+            <Button size="sm" onClick={openAddProject}>
               {t("sidebar.addProject")}
             </Button>
           )}
@@ -248,12 +264,15 @@ export function Sidebar({
     return <div className={styles.empty}>{t("sidebar.noThreads")}</div>;
   })();
 
+  const newThreadLabel = t("sidebar.newThread");
+  const paletteShortcut = formatShortcut(SHORTCUTS.palette.keys, mac);
+
   return (
     <aside className={styles.root} inert={collapsed}>
       <div className={styles.toolbar} />
       <div className={styles.header}>
         <label className={styles.search}>
-          <Search size={14} strokeWidth={1.75} className={styles.searchIcon} aria-hidden />
+          <Search {...CONTROL_ICON} className={styles.searchIcon} />
           <input
             ref={search}
             className={styles.searchInput}
@@ -272,9 +291,9 @@ export function Sidebar({
               icon
               aria-label={t("sidebar.clearSearch")}
               title={t("sidebar.clearSearch")}
-              onClick={() => setQuery("")}
+              onClick={clearSearch}
             >
-              <X size={12} strokeWidth={1.75} aria-hidden />
+              <X {...INLINE_ICON} />
             </Button>
           )}
         </label>
@@ -284,16 +303,17 @@ export function Sidebar({
           onScopeChange={onScopeChange}
           onAddProject={canAdmin ? openAddProject : undefined}
         />
-        {scopes.has("write") && (
-          <Button
-            variant="ghost"
-            icon
-            aria-label={t("sidebar.newThread")}
-            title={`${t("sidebar.newThread")} (${formatShortcut(SHORTCUTS["new-thread"].keys, isMacPlatform())})`}
-            onClick={onNewThread}
+        {canWrite && (
+          <Tooltip
+            align="end"
+            trigger={
+              <Button variant="ghost" icon aria-label={newThreadLabel} onClick={onNewThread}>
+                <SquarePen {...CONTROL_ICON} />
+              </Button>
+            }
           >
-            <SquarePen size={15} strokeWidth={1.75} aria-hidden />
-          </Button>
+            {`${newThreadLabel} (${formatShortcut(SHORTCUTS["new-thread"].keys, mac)})`}
+          </Tooltip>
         )}
       </div>
       <div className={styles.list} ref={list} onKeyDown={onListKeyDown}>
@@ -316,52 +336,58 @@ export function Sidebar({
               type="button"
               className={styles.sectionHeader}
               aria-expanded={settledExpanded}
-              onClick={() => !searching && setSettledOpen(!settledOpen)}
+              disabled={searching}
+              onClick={() => setSettledOpen(!settledOpen)}
             >
               <ChevronRight
-                size={12}
-                strokeWidth={2}
+                {...INLINE_ICON}
                 className={styles.chevron}
                 data-open={settledExpanded}
-                aria-hidden
               />
               <span>{t("sidebar.settled")}</span>
               <span className={styles.count}>{settled.length}</span>
             </button>
-            <div className={styles.settledList}>
-              {shownSettled.map((item) => (
-                <ThreadRow
-                  key={item.thread.id}
-                  item={item}
-                  selected={item.thread.id === selectedThreadId}
-                  slim
-                  project=""
-                  now={now}
-                  canWrite={canWrite}
-                  onSelect={onSelect}
-                />
-              ))}
-            </div>
+            {shownSettled.length > 0 && (
+              <div className={styles.settledList}>
+                {shownSettled.map((item) => (
+                  <ThreadRow
+                    key={item.thread.id}
+                    item={item}
+                    selected={item.thread.id === selectedThreadId}
+                    slim
+                    project=""
+                    now={now}
+                    canWrite={canWrite}
+                    onSelect={onSelect}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         )}
       </div>
       <footer className={styles.footer}>
         <Button variant="ghost" onClick={onOpenSettings}>
-          <Settings size={14} strokeWidth={1.75} aria-hidden />
+          <Settings {...CONTROL_ICON} />
           {t("sidebar.settings")}
         </Button>
-        <Button
-          variant="ghost"
-          className={styles.footerEnd}
-          aria-label={t("sidebar.commandPalette")}
-          title={t("sidebar.commandPalette")}
-          onClick={onOpenPalette}
+        <Tooltip
+          side="top"
+          align="end"
+          trigger={
+            <Button
+              variant="ghost"
+              className={styles.footerEnd}
+              aria-label={t("sidebar.commandPalette")}
+              onClick={onOpenPalette}
+            >
+              <Search {...CONTROL_ICON} />
+              <kbd className={styles.kbd}>{paletteShortcut}</kbd>
+            </Button>
+          }
         >
-          <Search size={14} strokeWidth={1.75} aria-hidden />
-          <kbd className={styles.kbd}>
-            {formatShortcut(SHORTCUTS.palette.keys, isMacPlatform())}
-          </kbd>
-        </Button>
+          {`${t("sidebar.commandPalette")} (${paletteShortcut})`}
+        </Tooltip>
       </footer>
       <AddProjectDialog
         open={dialog === "add-project"}

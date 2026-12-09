@@ -19,10 +19,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0 var(--space-2);
-  color: var(--text-2);
+  color: var(--text-1);
   font-size: var(--font-size-base);
   font-weight: 600;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.01em;
 }
 
 .nav {

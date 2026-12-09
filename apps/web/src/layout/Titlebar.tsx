@@ -1,13 +1,17 @@
 import { ArrowLeft, ArrowRight, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { formatShortcut, isMacPlatform, SHORTCUTS } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { useHistoryNav } from "./historyNav.ts";
 import styles from "./Titlebar.module.css";
 import { Button } from "../ui/Button.tsx";
+import { Tooltip } from "../ui/Tooltip.tsx";
 
 interface TitlebarProps {
   readonly sidebarCollapsed: boolean;
   readonly onToggleSidebar: () => void;
 }
+
+const ICON = { size: 15, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /**
  * 红绿灯右侧的一排控件:收起/展开侧栏、应用名、前进后退。
@@ -16,47 +20,68 @@ interface TitlebarProps {
  */
 export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
   const { t } = useTranslation();
+  const mac = isMacPlatform();
   const { canGoBack, canGoForward, back, forward } = useHistoryNav();
   const SidebarIcon = sidebarCollapsed ? PanelLeftOpen : PanelLeftClose;
   const sidebarLabel = sidebarCollapsed
     ? t("titlebar.expandSidebar")
     : t("titlebar.collapseSidebar");
+  const backLabel = t("titlebar.back");
+  const forwardLabel = t("titlebar.forward");
   return (
     <div className={styles.root}>
-      <Button
-        variant="ghost"
-        icon
-        className={styles.button}
-        aria-label={sidebarLabel}
-        title={sidebarLabel}
-        onClick={onToggleSidebar}
+      <Tooltip
+        align="start"
+        trigger={
+          <Button
+            variant="ghost"
+            icon
+            className={styles.button}
+            aria-label={sidebarLabel}
+            onClick={onToggleSidebar}
+          >
+            <SidebarIcon {...ICON} />
+          </Button>
+        }
       >
-        <SidebarIcon size={16} strokeWidth={1.75} aria-hidden />
-      </Button>
+        {`${sidebarLabel} (${formatShortcut(SHORTCUTS["toggle-sidebar"].keys, mac)})`}
+      </Tooltip>
       <span className={styles.name}>Zulv</span>
       <div className={styles.nav}>
-        <Button
-          variant="ghost"
-          icon
-          className={styles.button}
-          aria-label={t("titlebar.back")}
-          title={t("titlebar.back")}
+        <Tooltip
           disabled={!canGoBack}
-          onClick={back}
+          trigger={
+            <Button
+              variant="ghost"
+              icon
+              className={styles.button}
+              aria-label={backLabel}
+              disabled={!canGoBack}
+              onClick={back}
+            >
+              <ArrowLeft {...ICON} />
+            </Button>
+          }
         >
-          <ArrowLeft size={16} strokeWidth={1.75} aria-hidden />
-        </Button>
-        <Button
-          variant="ghost"
-          icon
-          className={styles.button}
-          aria-label={t("titlebar.forward")}
-          title={t("titlebar.forward")}
+          {`${backLabel} (${formatShortcut(SHORTCUTS["go-back"].keys, mac)})`}
+        </Tooltip>
+        <Tooltip
           disabled={!canGoForward}
-          onClick={forward}
+          trigger={
+            <Button
+              variant="ghost"
+              icon
+              className={styles.button}
+              aria-label={forwardLabel}
+              disabled={!canGoForward}
+              onClick={forward}
+            >
+              <ArrowRight {...ICON} />
+            </Button>
+          }
         >
-          <ArrowRight size={16} strokeWidth={1.75} aria-hidden />
-        </Button>
+          {`${forwardLabel} (${formatShortcut(SHORTCUTS["go-forward"].keys, mac)})`}
+        </Tooltip>
       </div>
     </div>
   );

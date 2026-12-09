@@ -97,7 +97,7 @@ export const zulvLight: ThemeDefinition = {
   colorScheme: "light",
   tokens: {
     "bg-app": "#ececef",
-    "bg-sidebar": "rgba(255, 255, 255, 0.72)",
+    "bg-sidebar": "rgba(255, 255, 255, 0.45)",
     "bg-panel": "#ffffff",
     "bg-raised": "#ffffff",
     "bg-overlay": "#ffffff",
