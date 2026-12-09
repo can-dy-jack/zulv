@@ -58,6 +58,33 @@ export interface TimelineRowsInput {
   readonly expandedGroups: ReadonlySet<string>;
 }
 
+export interface TimelineTurn {
+  readonly key: string;
+  /** 这一段是否由用户消息开启(前置系统条目没有用户消息时为 false)。 */
+  readonly startsWithUser: boolean;
+  readonly rows: ReadonlyArray<TimelineRow>;
+}
+
+/**
+ * 按用户消息把时间线切成一轮一轮:每条 `user` 行开启新的一轮,直到下一条 `user` 行之前。
+ * 前面的轮次保持稳定的父节点 key 不重挂载,最后一轮可以单独设一整屏的最小高度把新提问锚定在顶部。
+ */
+export function partitionTimelineTurns(
+  rows: ReadonlyArray<TimelineRow>,
+): ReadonlyArray<TimelineTurn> {
+  const turns: Array<{ key: string; startsWithUser: boolean; rows: TimelineRow[] }> = [];
+  for (const row of rows) {
+    if (row.kind === "user" || turns.length === 0)
+      turns.push({
+        key: row.kind === "user" ? `turn:${row.key}` : "turn:leading",
+        startsWithUser: row.kind === "user",
+        rows: [row],
+      });
+    else turns[turns.length - 1]!.rows.push(row);
+  }
+  return turns;
+}
+
 const isWork = (item: TurnItem) => item.type === "tool_call" || item.type === "reasoning";
 
 const durationOf = (run: Run | undefined): number | null => {

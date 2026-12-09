@@ -68,6 +68,8 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
   const contentRef = useRef<C>(null);
   const following = useRef(true);
   const touching = useRef(false);
+  // scrollToEnd 发起平滑滚动期间记录目标高度与截止时刻,避免紧随其后的 ResizeObserver 用瞬移打断动画
+  const smoothScroll = useRef<{ height: number; until: number } | null>(null);
   // 放开跟随且离开了底部:显示"滚动到底部"
   const [away, setAway] = useState(false);
 
@@ -85,25 +87,43 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     let seenHeight = root.scrollHeight;
     const atEnd = () =>
       isAtEnd({ seenHeight, scrollTop: root.scrollTop, clientHeight: root.clientHeight });
+    const isSmoothing = () =>
+      smoothScroll.current !== null && performance.now() < smoothScroll.current.until;
     const overflows = () => root.scrollHeight > root.clientHeight;
     const navigate = (navigation: Navigation) => {
       if (
         following.current &&
-        releasesFollow(navigation, { overflows: overflows(), atEnd: atEnd() })
-      )
+        releasesFollow(navigation, { overflows: overflows(), atEnd: atEnd() || isSmoothing() })
+      ) {
         following.current = false;
+        smoothScroll.current = null;
+      }
     };
     const snap = () => {
-      if (following.current && !touching.current) root.scrollTop = root.scrollHeight;
+      if (following.current && !touching.current) {
+        if (isSmoothing()) {
+          if (root.scrollHeight !== smoothScroll.current!.height) {
+            smoothScroll.current!.height = root.scrollHeight;
+            root.scrollTo({ top: root.scrollHeight, behavior: "smooth" });
+          }
+        } else {
+          smoothScroll.current = null;
+          root.scrollTop = root.scrollHeight;
+        }
+      }
       seenHeight = root.scrollHeight;
     };
     // 回到底部恢复跟随,并立刻补上滚动期间已经长出来的内容
     const resume = () => {
+      smoothScroll.current = null;
       follow();
       snap();
     };
     const onScroll = () => {
-      if (following.current) return;
+      if (following.current) {
+        if (smoothScroll.current !== null && atEnd()) smoothScroll.current = null;
+        return;
+      }
       if (atEnd()) resume();
       else setAway(true);
     };
@@ -178,7 +198,14 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     follow();
     if (root === null) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    root.scrollTo({ top: root.scrollHeight, behavior: reduced ? "instant" : "smooth" });
+    if (reduced) {
+      smoothScroll.current = null;
+      root.scrollTop = root.scrollHeight;
+    } else {
+      const height = root.scrollHeight;
+      smoothScroll.current = { height, until: performance.now() + 500 };
+      root.scrollTo({ top: height, behavior: "smooth" });
+    }
   }, [follow]);
 
   // 用户展开了什么(收起的回合、工作组):内容在点击处下方长出来,这时不能再贴底,
@@ -186,6 +213,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
   const release = useCallback(() => {
     const root = scrollRef.current;
     following.current = false;
+    smoothScroll.current = null;
     if (root === null) return;
     requestAnimationFrame(() => {
       if (following.current) return;

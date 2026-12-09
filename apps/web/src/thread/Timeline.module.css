@@ -68,8 +68,19 @@
   padding-bottom: 0;
 }
 
+/* 按用户消息分段:前面的轮次保持稳定的父节点不重挂;新一轮发出时末轮撑起一整屏高度(扣掉底部输入区留白和
+   顶部 16px 余量,加上下面 8px padding-top 刚好停在距视口顶部 24px 处,与首轮位置完全一致)。 */
+.turn {
+  display: flex;
+  flex-direction: column;
+}
+
+.turn[data-anchored] {
+  min-height: max(0px, calc(var(--timeline-height, 0px) - var(--dock-height, 112px) - 48px));
+}
+
 /* 新一轮从用户消息开始,上面多留点空 */
-.row:not(:first-child) > .rowBody[data-kind="user"] {
+.turn:not(:first-child) > .row:first-child > .rowBody[data-kind="user"] {
   padding-top: var(--space-2);
 }
 

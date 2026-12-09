@@ -1,4 +1,4 @@
-import type { Checkpoint, Run, TurnItem } from "@zulv/contracts";
+import { isActiveRunStatus, type Checkpoint, type Run, type TurnItem } from "@zulv/contracts";
 import { AttachmentThumbs } from "../composer/AttachmentThumbs.tsx";
 import {
   ArrowDown,
@@ -23,6 +23,7 @@ import {
   memo,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -45,6 +46,7 @@ import { ToolDetailView } from "./ToolDetailView.tsx";
 import {
   buildTimelineRows,
   formatDuration,
+  partitionTimelineTurns,
   summarizeWork,
   thoughtPreview,
   toolAction,
@@ -664,8 +666,31 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
     () => buildTimelineRows({ items, runs, checkpoints, expandedRuns, expandedGroups }),
     [items, runs, checkpoints, expandedRuns, expandedGroups],
   );
+  const turns = useMemo(() => partitionTimelineTurns(rows), [rows]);
   // 首次渲染时已有的行(打开线程时的历史)不播进场动画,之后新增的才播;展开收起的回合时冒出来的行也不播
   const [initialKeys] = useState(() => new Set(rows.map((row) => row.key)));
+  // 把视口高度同步到 CSS 变量,供末轮容器计算一整屏的最小高度
+  useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el === null) return;
+    const sync = () => el.style.setProperty("--timeline-height", `${el.clientHeight}px`);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [scrollRef]);
+  // 新轮次置顶(策略 B):多轮对话里新发出的轮次(或切进来时正在跑的末轮)撑满一屏,让提问停在顶部、
+  // 第一屏内流式输出不抖动,超出第一屏后再由 useFollowEnd 无缝接管贴底跟随;已结束的历史短对话不留白,
+  // 跑完的当次轮次锁在集合里避免完成瞬间高度回缩跳动。
+  const [anchoredTurns] = useState(() => new Set<string>());
+  const lastTurn = turns.at(-1);
+  if (lastTurn !== undefined && turns.length > 1 && lastTurn.startsWithUser) {
+    const userRow = lastTurn.rows[0]!;
+    const active =
+      userRow.kind === "user" &&
+      runs.some((run) => run.id === userRow.item.runId && isActiveRunStatus(run.status));
+    if (!initialKeys.has(userRow.key) || active) anchoredTurns.add(lastTurn.key);
+  }
   // 发了新消息(时间线上多了一条用户消息):不管之前翻到哪、展开了什么,都回到底部接着跟随
   const lastUserId = items.findLast((item) => item.type === "user_message")?.id;
   useEffect(() => {
@@ -690,17 +715,29 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
       <div className={styles.root}>
         <div className={styles.scroll} ref={scrollRef}>
           <div className={styles.column} ref={contentRef}>
-            {rows.map((row, index) => (
-              <FadeIn key={row.key} className={styles.row} animate={!initialKeys.has(row.key)}>
-                <div
-                  data-kind={row.kind}
-                  data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
-                  data-continues={isWorkLog(row) && isWorkLog(rows[index + 1]) ? "" : undefined}
-                  className={styles.rowBody}
-                >
-                  <RowContent row={row} />
-                </div>
-              </FadeIn>
+            {turns.map((turn, turnIndex) => (
+              <div
+                key={turn.key}
+                className={styles.turn}
+                data-anchored={
+                  turnIndex === turns.length - 1 && anchoredTurns.has(turn.key) ? "" : undefined
+                }
+              >
+                {turn.rows.map((row, index) => (
+                  <FadeIn key={row.key} className={styles.row} animate={!initialKeys.has(row.key)}>
+                    <div
+                      data-kind={row.kind}
+                      data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
+                      data-continues={
+                        isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined
+                      }
+                      className={styles.rowBody}
+                    >
+                      <RowContent row={row} />
+                    </div>
+                  </FadeIn>
+                ))}
+              </div>
             ))}
           </div>
         </div>

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   buildTimelineRows,
   formatDuration,
+  partitionTimelineTurns,
   summarizeWork,
   thoughtPreview,
   type TimelineRow,
@@ -49,7 +50,7 @@ const rows = (
     expandedRuns: new Set(options.expandedRuns),
     expandedGroups: new Set(options.expandedGroups),
   });
-const shape = (list: TimelineRow[]) =>
+const shape = (list: ReadonlyArray<TimelineRow>) =>
   list.map((row) =>
     row.kind === "work"
       ? `work(${row.entries.map((entry) => entry.id).join(",")}${row.live ? ",live" : ""}${row.active ? ",active" : ""})`
@@ -248,5 +249,34 @@ describe("formatDuration", () => {
     expect(formatDuration(45_400)).toBe("45s");
     expect(formatDuration(187_000)).toBe("3m 07s");
     expect(formatDuration(3_900_000)).toBe("1h 05m");
+  });
+});
+
+describe("partitionTimelineTurns", () => {
+  it("按用户消息切分轮次,保留前置系统条目并固定每轮 key", () => {
+    expect(partitionTimelineTurns([])).toEqual([]);
+    const built = rows(
+      [
+        item("sys", "notice"),
+        item("u1", "user_message"),
+        item("a1", "assistant_message", { text: "first" }),
+        item("u2", "user_message", { runId: "r2" }),
+      ],
+      [
+        run(),
+        run({ id: "r2", ordinal: 2, status: "running", userItemId: "u2", completedAt: null }),
+      ],
+    );
+    expect(
+      partitionTimelineTurns(built).map((turn) => ({
+        key: turn.key,
+        startsWithUser: turn.startsWithUser,
+        rows: shape(turn.rows),
+      })),
+    ).toEqual([
+      { key: "turn:leading", startsWithUser: false, rows: ["item(sys)"] },
+      { key: "turn:u1", startsWithUser: true, rows: ["user(u1)", "assistant(a1,meta)"] },
+      { key: "turn:u2", startsWithUser: true, rows: ["user(u2)", "working", "thinking"] },
+    ]);
   });
 });
