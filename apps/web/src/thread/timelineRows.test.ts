@@ -290,11 +290,54 @@ describe("换模型、换 Provider 的分隔线", () => {
     ).toContain("handoff");
   });
 
-  it("没换 Provider(会话丢了)或认不出来源时,交接提示仍是一行文字", () => {
-    const kinds = (runs: Run[]) =>
-      rows(secondTurn(handoffNotice("session.handoff")), runs).map((row) => row.kind);
-    expect(kinds([run({ agentId: "pi" }), second({ agentId: "pi" })])).toContain("item");
-    expect(kinds([run(), second({ agentId: "claude" })])).toContain("item");
+  it("没换 Provider(会话丢了)或认不出来源时,交接提示仍是一行文字,且提在用户消息上面", () => {
+    const sameProvider = rows(secondTurn(handoffNotice("session.handoff")), [
+      run({ agentId: "pi" }),
+      second({ agentId: "pi" }),
+    ]);
+    expect(shape(sameProvider)).toEqual([
+      "user(u1)",
+      "assistant(a1,meta)",
+      "item(note)",
+      "user(u2)",
+      "assistant(a2,meta)",
+    ]);
+    const unknownSource = rows(secondTurn(handoffNotice("session.handoff")), [
+      run(),
+      second({ agentId: "claude" }),
+    ]);
+    expect(shape(unknownSource)).toEqual([
+      "user(u1)",
+      "assistant(a1,meta)",
+      "item(note)",
+      "user(u2)",
+      "assistant(a2,meta)",
+    ]);
+  });
+
+  it("恢复会话等其他系统提示同样提在新一轮用户消息上面,不落在'已工作/工作了'下面", () => {
+    const resumed = item("resumed", "notice", {
+      runId: "r2",
+      message: { key: "session.resumed" },
+    });
+    const list = rows(
+      [
+        item("u1", "user_message"),
+        item("a1", "assistant_message"),
+        item("u2", "user_message", { runId: "r2" }),
+        resumed,
+        tool("read", "read", { runId: "r2", status: "running" }),
+      ],
+      [run({ agentId: "pi" }), second({ agentId: "pi", status: "running", completedAt: null })],
+    );
+    expect(shape(list)).toEqual([
+      "user(u1)",
+      "assistant(a1,meta)",
+      "item(resumed)",
+      "user(u2)",
+      "working",
+      "work(read,live,active)",
+    ]);
   });
 });
 

@@ -217,16 +217,25 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
       group = [];
     };
 
+    const anchoredToUser = segment.items[anchorIndex]?.type === "user_message";
+
     // 换了 Provider 的交接提示:提到这个 run 的用户消息上面(用户消息不在这一段里就留在原处)
     const handoff = ((): Extract<TimelineRow, { kind: "handoff" }> | null => {
+      if (!anchoredToUser) return null;
       const to = run === undefined ? null : endpointOf(run);
       const from = to === null ? null : previousEndpoint(runs, run!);
       const item = segment.items.find(isHandoffNotice);
       if (item === undefined || to === null || from === null || from.agentId === to.agentId)
         return null;
-      if (segment.items[anchorIndex]?.type !== "user_message") return null;
       return { kind: "handoff", key: item.id, item, from, to };
     })();
+
+    // 回合开始前的系统提示(恢复会话、开启新会话、未换 Provider 时的交接、设置回退、worktree 脚本失败等):
+    // 它们在用户消息入库后才写入,ordinal 排在用户消息之后;统一提到用户消息上面,不落在"已工作 xxx"下面
+    const hoistedNotices = anchoredToUser
+      ? segment.items.filter((item) => item.type === "notice" && item.id !== handoff?.item.id)
+      : [];
+    const hoistedNoticeIds = new Set(hoistedNotices.map((item) => item.id));
 
     if (anchorIndex === -1) {
       const row = header();
@@ -239,24 +248,27 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
           flushGroup();
           switch (item.type) {
             case "user_message": {
-              // 换了 Provider:交接行当提示又当分隔线,放在这条用户消息上面
-              if (item.id === run?.userItemId && handoff !== null) segmentRows.push(handoff);
-              // 同一个 Provider 里换了模型:用户消息上面一条"旧模型 → 新模型"
-              const to = run === undefined || compact ? null : endpointOf(run);
-              const from = to === null ? null : previousEndpoint(runs, run!);
-              if (
-                item.id === run?.userItemId &&
-                to !== null &&
-                from !== null &&
-                from.agentId === to.agentId &&
-                from.modelId !== to.modelId
-              )
-                segmentRows.push({
-                  kind: "model-switch",
-                  key: `switch:${segment.runId}`,
-                  from,
-                  to,
-                });
+              if (item.id === run?.userItemId) {
+                // 换了 Provider:交接行当提示又当分隔线,放在这条用户消息上面
+                if (handoff !== null) segmentRows.push(handoff);
+                // 同一个 Provider 里换了模型:用户消息上面一条"旧模型 → 新模型"
+                const to = run === undefined || compact ? null : endpointOf(run);
+                const from = to === null ? null : previousEndpoint(runs, run!);
+                if (
+                  to !== null &&
+                  from !== null &&
+                  from.agentId === to.agentId &&
+                  from.modelId !== to.modelId
+                )
+                  segmentRows.push({
+                    kind: "model-switch",
+                    key: `switch:${segment.runId}`,
+                    from,
+                    to,
+                  });
+                for (const notice of hoistedNotices)
+                  segmentRows.push({ kind: "item", key: notice.id, item: notice });
+              }
               segmentRows.push({ kind: "user", key: item.id, item });
               break;
             }
@@ -277,7 +289,7 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
                 });
               break;
             default:
-              if (item.id !== handoff?.item.id)
+              if (item.id !== handoff?.item.id && !hoistedNoticeIds.has(item.id))
                 segmentRows.push({ kind: "item", key: item.id, item });
           }
         }

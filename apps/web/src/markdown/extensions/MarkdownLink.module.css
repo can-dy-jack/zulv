@@ -10,3 +10,48 @@
 .dim {
   color: var(--text-2);
 }
+
+/* 图标与首字符(或协议前缀)绑定不换行,防止图标孤立留在行尾 */
+.leading {
+  white-space: nowrap;
+}
+
+.wordBreak {
+  overflow-wrap: anywhere;
+}
+
+/* inline-block 且不设 user-select: none,避免三击选中整段文字时在链接处中断 */
+.favicon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 0.25em;
+  border-radius: 3px;
+  vertical-align: -0.15em;
+}
+
+/* 加载完成前不占排版宽度,避免 Google 不可达或超时期间出现空白占位或裂图框 */
+.faviconPending {
+  display: inline-block;
+  width: 1px;
+  height: 1px;
+  margin-inline-end: -1px;
+  opacity: 0;
+  pointer-events: none;
+  vertical-align: -0.15em;
+}
+
+.brandIcon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-inline-end: 0.25em;
+  vertical-align: -0.15em;
+}
+
+/* 链接里只有图片(如徽章)时不显示前置 favicon */
+.link:has(> img) .favicon,
+.link:has(> img) .faviconPending,
+.link:has(> img) .brandIcon {
+  display: none;
+}

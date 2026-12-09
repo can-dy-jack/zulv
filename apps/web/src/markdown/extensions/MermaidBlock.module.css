@@ -1,8 +1,21 @@
+/* 图表模式不套代码块外壳(无背景、无边框、无顶栏),只在右上角保留操作按钮 */
+.diagram {
+  position: relative;
+  margin: 0 0 0.65em;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
 /* 图表区:整图不超过内容列宽,居中;太宽的图(mermaid 自己按容器缩放后仍然很宽)横向滚动 */
 .stage {
   display: flex;
   justify-content: center;
-  padding: 14px 12px;
+  padding: 4px 0 8px;
   overflow-x: auto;
 }
 

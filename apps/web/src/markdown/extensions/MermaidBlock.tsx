@@ -226,58 +226,48 @@ export function MermaidBlock({
     return renderSource(toggle, notice);
   }
   return (
-    <div className={codeStyles.block}>
-      <div className={codeStyles.head}>
-        <span className={codeStyles.lights} aria-hidden>
-          <i />
-          <i />
-          <i />
-        </span>
-        <span className={codeStyles.lang}>
-          <span className={codeStyles.langName}>mermaid</span>
-        </span>
-        <span className={codeStyles.actions}>
-          <Button
-            variant="ghost"
-            size="xs"
-            icon
-            aria-label={t("markdown.viewSource")}
-            title={t("markdown.viewSource")}
-            onClick={() => setView("source")}
-          >
-            <Code size={13} strokeWidth={1.75} aria-hidden />
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            icon
-            aria-label={pngFailed ? t("markdown.downloadFailed") : t("markdown.downloadPng")}
-            title={pngFailed ? t("markdown.downloadFailed") : t("markdown.downloadPng")}
-            onClick={() => downloadDiagramPng(svg)}
-          >
-            <ImageDown size={13} strokeWidth={1.75} aria-hidden />
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            icon
-            aria-label={t("markdown.downloadSvg")}
-            title={t("markdown.downloadSvg")}
-            onClick={() => downloadSvg(svg)}
-          >
-            <FileDown size={13} strokeWidth={1.75} aria-hidden />
-          </Button>
-          <Button
-            variant="ghost"
-            size="xs"
-            icon
-            aria-label={t("common.copy")}
-            title={copied ? t("common.copied") : t("common.copy")}
-            onClick={() => copy(code)}
-          >
-            <CopyIcon copied={copied} size={13} />
-          </Button>
-        </span>
+    <div className={styles.diagram}>
+      <div className={styles.actions}>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("markdown.viewSource")}
+          title={t("markdown.viewSource")}
+          onClick={() => setView("source")}
+        >
+          <Code size={13} strokeWidth={1.75} aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={pngFailed ? t("markdown.downloadFailed") : t("markdown.downloadPng")}
+          title={pngFailed ? t("markdown.downloadFailed") : t("markdown.downloadPng")}
+          onClick={() => downloadDiagramPng(svg)}
+        >
+          <ImageDown size={13} strokeWidth={1.75} aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("markdown.downloadSvg")}
+          title={t("markdown.downloadSvg")}
+          onClick={() => downloadSvg(svg)}
+        >
+          <FileDown size={13} strokeWidth={1.75} aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("common.copy")}
+          title={copied ? t("common.copied") : t("common.copy")}
+          onClick={() => copy(code)}
+        >
+          <CopyIcon copied={copied} size={13} />
+        </Button>
       </div>
       <div
         className={styles.stage}
