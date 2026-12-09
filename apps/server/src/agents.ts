@@ -18,6 +18,7 @@ import type {
 import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
+import type { QuotaProbeTarget } from "@zulv/usage/server";
 import { createAcpRegistry, type AcpRegistry, type RegistryAgent } from "./acpRegistry.ts";
 import { createAgentInstaller, type InstallSpec, type SetupHint } from "./agentInstall.ts";
 import {
@@ -97,6 +98,8 @@ export interface LaunchSpec {
 
 export interface AgentRegistry extends AgentResolver {
   list(): AgentList;
+  /** 可用于查询余量/额度的已启用 agent 目标。 */
+  quotaTargets(agentId?: string): ReadonlyArray<QuotaProbeTarget>;
   /** 某个 agent 的模型状态,能力已合并(agent 上报 > 学到的 > models.dev)。 */
   modelState(agentId: string): AgentModelState;
   /** 某个 agent 的某个模型收不收图片(见 `imageInputOf`)。 */
@@ -830,6 +833,30 @@ export function createAgentRegistry({
       return { kind: agent.kind, command, args, env: launchEnv(agent), key: keyOf(agent) };
     },
     list: () => ({ agents: all().map(infoOf), defaultAgentId: defaultId() }),
+    quotaTargets(agentId) {
+      const targets: Array<QuotaProbeTarget> = [];
+      for (const agent of all()) {
+        if (agentId !== undefined && agent.id !== agentId) continue;
+        if (!listedOf(agent) || !isEnabled(agent.id)) continue;
+        const provider = agent.base ?? agent.id;
+        let command: ReadonlyArray<string>;
+        if (availableOf(agent)) {
+          command = launchCommand(agent);
+        } else if (provider === "codex" && findExecutable("codex", env)) {
+          command = ["codex"];
+        } else {
+          continue;
+        }
+        const extraEnv = launchEnv(agent);
+        targets.push({
+          agentId: agent.id,
+          provider,
+          command,
+          ...(Object.keys(extraEnv).length === 0 ? {} : { env: extraEnv }),
+        });
+      }
+      return targets;
+    },
     refresh(agentId, { deep = false, deferFailure = false } = {}) {
       const agent = all().find((candidate) => candidate.id === agentId);
       if (agent === undefined) return Promise.reject(new Error("Unknown agent."));

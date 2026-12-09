@@ -83,6 +83,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listAgents: "read",
   // 会 spawn agent 进程
   checkAgents: "admin",
+  getAgentQuotas: "read",
   // 下载并运行 npm
   installAgent: "admin",
   cancelAgentInstall: "admin",
@@ -595,6 +596,8 @@ export async function startWsServer(options: WsServerOptions) {
           );
           return reply<"checkAgents">(frame.id, core.agents.list());
         }
+        case "getAgentQuotas":
+          return reply<"getAgentQuotas">(frame.id, await core.quotas.list(frame.params));
         case "installAgent": {
           try {
             await core.agents.install(frame.params.agentId);

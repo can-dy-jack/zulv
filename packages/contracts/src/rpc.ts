@@ -190,6 +190,48 @@ export const TerminalInfo = Schema.Struct({
 });
 export type TerminalInfo = typeof TerminalInfo.Type;
 
+export const AgentQuotaStatus = Schema.Literals(["ok", "unsupported", "unauthenticated", "error"]);
+export type AgentQuotaStatus = typeof AgentQuotaStatus.Type;
+
+export const AgentQuotaAccountType = Schema.Literals(["subscription", "apiKey", "unknown"]);
+export type AgentQuotaAccountType = typeof AgentQuotaAccountType.Type;
+
+export const QuotaWindow = Schema.Struct({
+  usedPercent: Schema.Number,
+  windowDurationMins: Schema.NullOr(Schema.Number),
+  resetsAt: Schema.NullOr(Schema.Number),
+  label: Schema.optionalKey(Schema.NullOr(Schema.String)),
+});
+export type QuotaWindow = typeof QuotaWindow.Type;
+
+export const QuotaCredits = Schema.Struct({
+  hasCredits: Schema.Boolean,
+  unlimited: Schema.Boolean,
+  balance: Schema.NullOr(Schema.String),
+});
+export type QuotaCredits = typeof QuotaCredits.Type;
+
+export const AgentQuotaSnapshot = Schema.Struct({
+  agentId: Schema.String,
+  provider: Schema.String,
+  status: AgentQuotaStatus,
+  accountType: AgentQuotaAccountType,
+  planType: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  email: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  primary: Schema.optionalKey(Schema.NullOr(QuotaWindow)),
+  secondary: Schema.optionalKey(Schema.NullOr(QuotaWindow)),
+  credits: Schema.optionalKey(Schema.NullOr(QuotaCredits)),
+  ordinaryUsageAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  checkedAt: Schema.Number,
+  message: Schema.optionalKey(Schema.String),
+});
+export type AgentQuotaSnapshot = typeof AgentQuotaSnapshot.Type;
+
+export const AgentQuotaList = Schema.Struct({
+  quotas: Schema.Array(AgentQuotaSnapshot),
+});
+export type AgentQuotaList = typeof AgentQuotaList.Type;
+
 /** Provider 在应用内登录的方式(ACP 的 authMethods):agent 自己完成、在终端里跑它的登录命令、或填环境变量。 */
 export const AgentAuthMethod = Schema.Struct({
   id: Schema.String,
@@ -481,6 +523,14 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("checkAgents"),
     params: Schema.Struct({ agentId: Schema.optionalKey(Schema.String) }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAgentQuotas"),
+    params: Schema.Struct({
+      agentId: Schema.optionalKey(Schema.String),
+      refresh: Schema.optionalKey(Schema.Boolean),
+    }),
   }),
   /**
    * 把 Provider 装到 zulv 自己的目录里(固定的包和版本,不装到全局;需要服务端有 npm 和 Node)。会下载并运行 npm,所以是 admin。
@@ -914,6 +964,7 @@ export interface RpcResults {
   readonly probeAgent: ProbeResult;
   readonly listAgents: AgentList;
   readonly checkAgents: AgentList;
+  readonly getAgentQuotas: AgentQuotaList;
   readonly installAgent: AgentList;
   readonly cancelAgentInstall: AgentList;
   readonly removeAgentInstall: AgentList;

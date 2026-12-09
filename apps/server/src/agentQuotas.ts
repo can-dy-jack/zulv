@@ -1,0 +1,77 @@
+import type { AgentQuotaList, AgentQuotaSnapshot } from "@zulv/contracts";
+import {
+  codexQuotaProbe,
+  createQuotaRegistry,
+  type QuotaProbe,
+  type QuotaProbeTarget,
+} from "@zulv/usage/server";
+import type { AgentRegistry } from "./agents.ts";
+
+const DEFAULT_TTL_MS = 60_000;
+
+export interface AgentQuotasOptions {
+  readonly agents: AgentRegistry;
+  readonly probes?: ReadonlyArray<QuotaProbe> | undefined;
+  readonly ttlMs?: number | undefined;
+}
+
+export interface AgentQuotas {
+  list(options?: {
+    readonly agentId?: string | undefined;
+    readonly refresh?: boolean | undefined;
+  }): Promise<AgentQuotaList>;
+}
+
+function targetKey(target: QuotaProbeTarget): string {
+  const envEntries =
+    target.env === undefined
+      ? []
+      : Object.entries(target.env).sort(([a], [b]) => a.localeCompare(b));
+  return `${target.agentId}\0${target.provider}\0${target.command.join("\0")}\0${JSON.stringify(envEntries)}`;
+}
+
+export function createAgentQuotas({
+  agents,
+  probes = [codexQuotaProbe],
+  ttlMs = DEFAULT_TTL_MS,
+}: AgentQuotasOptions): AgentQuotas {
+  const registry = createQuotaRegistry(probes);
+  const cache = new Map<string, AgentQuotaSnapshot>();
+  const inflight = new Map<string, Promise<AgentQuotaSnapshot>>();
+
+  const probeTarget = (target: QuotaProbeTarget, refresh: boolean): Promise<AgentQuotaSnapshot> => {
+    const key = targetKey(target);
+    const cached = cache.get(key);
+    if (!refresh && cached !== undefined && Date.now() - cached.checkedAt < ttlMs) {
+      return Promise.resolve(cached);
+    }
+    const existing = inflight.get(key);
+    if (existing !== undefined) return existing;
+
+    const task = registry
+      .probe(target)
+      .then((snapshot) => {
+        cache.set(key, snapshot);
+        return snapshot;
+      })
+      .finally(() => {
+        inflight.delete(key);
+      });
+    inflight.set(key, task);
+    return task;
+  };
+
+  return {
+    async list(options) {
+      const requestedId = options?.agentId;
+      const refresh = options?.refresh === true;
+      const allTargets = agents.quotaTargets(requestedId);
+      const targets =
+        requestedId === undefined
+          ? allTargets.filter((target) => registry.supports(target))
+          : allTargets;
+      const quotas = await Promise.all(targets.map((target) => probeTarget(target, refresh)));
+      return { quotas };
+    },
+  };
+}

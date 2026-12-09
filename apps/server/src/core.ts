@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { AgentModelState } from "@zulv/contracts";
 import { createAttachmentStore } from "./attachments.ts";
 import { createAgentAuth } from "./agentAuth.ts";
+import { createAgentQuotas } from "./agentQuotas.ts";
 import { saveFetchedModels } from "./agentModels.ts";
 import { startAgentHealth, type AgentHealthOptions } from "./agentHealth.ts";
 import { startAutoSettle } from "./autoSettle.ts";
@@ -167,6 +168,7 @@ export function startCore(options: CoreOptions) {
   }
 
   const agentAuth = createAgentAuth({ agents });
+  const quotas = createAgentQuotas({ agents });
 
   const modelFetches = new Map<string, Promise<AgentModelState>>();
 
@@ -203,6 +205,7 @@ export function startCore(options: CoreOptions) {
     worktreeRoot,
     agents,
     agentAuth,
+    quotas,
     probeAgent,
     fetchAgentModels,
     mcp,

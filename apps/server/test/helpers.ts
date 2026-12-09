@@ -105,6 +105,7 @@ export const singleAgent =
       isEnabled: () => true,
       defaultId: () => id,
       list: () => ({ agents: [info()], defaultAgentId: id }),
+      quotaTargets: () => [],
       modelState: (agentId) => getAgentModelState(db, agentId),
       imageInput: (agentId, modelId) => imageInputOf(getAgentModelState(db, agentId), modelId),
       contextWindow: (agentId, modelId) =>

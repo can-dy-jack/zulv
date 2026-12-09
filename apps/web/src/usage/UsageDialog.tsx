@@ -1,5 +1,11 @@
-import { X } from "lucide-react";
+import type { AgentQuotaSnapshot, QuotaWindow } from "@zulv/contracts";
+import { AlertCircle, Gauge, RefreshCw, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAgents } from "../agents/agents.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
+import { ProviderIcon } from "../icons/ProviderIcon.tsx";
+import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import styles from "./UsageDialog.module.css";
@@ -9,23 +15,235 @@ interface UsageDialogProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
-/** 各 agent 的余额/额度。数据获取和展示方式后续再做,目前只有布局。 */
+function barLevel(usedPercent: number): "normal" | "warn" | "high" {
+  if (usedPercent >= 95) return "high";
+  if (usedPercent >= 80) return "warn";
+  return "normal";
+}
+
+function WindowMeter({ window }: { readonly window: QuotaWindow }) {
+  const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
+  const used = Math.min(100, Math.max(0, Math.round(window.usedPercent)));
+  const remaining = Math.max(0, 100 - used);
+
+  let label: string;
+  const mins = window.windowDurationMins;
+  if (mins === null || mins <= 0) {
+    label = t("usagePage.windowDefault");
+  } else if (mins >= 1440 && mins % 1440 === 0) {
+    label = t("usagePage.windowDays", { days: mins / 1440 });
+  } else if (mins >= 60 && mins % 60 === 0) {
+    label = t("usagePage.windowHours", { hours: mins / 60 });
+  } else {
+    label = t("usagePage.windowMins", { mins });
+  }
+
+  return (
+    <div className={styles.windowRow}>
+      <div className={styles.windowHead}>
+        <span className={styles.windowLabel}>{label}</span>
+        <span className={styles.windowMetrics}>
+          <span className={styles.windowRemaining}>
+            {t("usagePage.remainingPercent", { percent: remaining })}
+          </span>
+          <span>({t("usagePage.usedPercent", { percent: used })})</span>
+        </span>
+      </div>
+      <div className={styles.barTrack} aria-hidden>
+        <div className={styles.barFill} data-level={barLevel(used)} style={{ width: `${used}%` }} />
+      </div>
+      {window.resetsAt !== null && (
+        <span className={styles.windowReset}>
+          {t("usagePage.resetsAt", { time: formatDateTime(window.resetsAt * 1000) })}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function QuotaCard({ quota }: { readonly quota: AgentQuotaSnapshot }) {
+  const { t } = useTranslation();
+  const { formatTime } = useDateTimeFormat();
+  const agentList = useAgents();
+  const agent = agentList?.agents.find((item) => item.id === quota.agentId);
+  const displayName = agent?.name ?? quota.agentId;
+  const iconAgent = agent ?? { id: quota.agentId, name: displayName, command: [quota.provider] };
+
+  let badgeText: string | null = null;
+  let badgeTone: "neutral" | "warning" | "danger" = "neutral";
+  if (quota.status === "unauthenticated") {
+    badgeText = t("usagePage.unauthenticated");
+    badgeTone = "warning";
+  } else if (quota.status === "error") {
+    badgeText = t("usagePage.errorStatus");
+    badgeTone = "danger";
+  } else if (quota.status === "unsupported") {
+    badgeText = t("usagePage.unsupported");
+  } else if (quota.accountType === "apiKey") {
+    badgeText = t("usagePage.apiKeyMode");
+  } else if (quota.planType) {
+    badgeText = quota.planType;
+  }
+
+  const windows = [quota.primary, quota.secondary].filter(
+    (item): item is QuotaWindow => item !== undefined && item !== null,
+  );
+
+  return (
+    <article className={styles.card}>
+      <div className={styles.cardHead}>
+        <div className={styles.agentIdentity}>
+          <ProviderIcon agent={iconAgent} size="lg" />
+          <div className={styles.agentMeta}>
+            <span className={styles.agentName}>{displayName}</span>
+            {quota.email && <span className={styles.agentSub}>{quota.email}</span>}
+          </div>
+        </div>
+        {badgeText !== null && (
+          <span className={styles.badge} data-tone={badgeTone}>
+            {badgeText}
+          </span>
+        )}
+      </div>
+
+      {quota.status === "ok" && quota.accountType === "apiKey" && (
+        <p className={styles.note}>{t("usagePage.apiKeyHint")}</p>
+      )}
+
+      {quota.status === "unauthenticated" && (
+        <p className={styles.note}>{t("usagePage.unauthenticatedHint")}</p>
+      )}
+
+      {quota.status === "error" && (
+        <p className={styles.note} data-tone="danger">
+          {quota.message ?? t("usagePage.loadError")}
+        </p>
+      )}
+
+      {quota.status === "ok" && windows.length > 0 && (
+        <div className={styles.windows}>
+          {windows.map((win, index) => (
+            <WindowMeter key={`${win.windowDurationMins ?? index}`} window={win} />
+          ))}
+        </div>
+      )}
+
+      {quota.status === "ok" && quota.credits?.hasCredits && (
+        <div className={styles.creditsRow}>
+          <span className={styles.creditsLabel}>{t("usagePage.credits")}</span>
+          <span className={styles.creditsValue}>
+            {quota.credits.unlimited
+              ? t("usagePage.creditsUnlimited")
+              : (quota.credits.balance ?? "—")}
+          </span>
+        </div>
+      )}
+
+      <div className={styles.cardFoot}>
+        {t("usagePage.updatedAt", { time: formatTime(quota.checkedAt) })}
+      </div>
+    </article>
+  );
+}
+
+/** 各 agent 的余额/额度弹窗。 */
 export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
   const { t } = useTranslation();
+  const [quotas, setQuotas] = useState<ReadonlyArray<AgentQuotaSnapshot> | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestSeq = useRef(0);
+
+  const loadQuotas = useCallback(
+    async (refresh: boolean) => {
+      const seq = ++requestSeq.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const result = await connection.request("getAgentQuotas", { refresh });
+        if (seq !== requestSeq.current) return;
+        setQuotas(result.quotas);
+      } catch (err) {
+        if (seq !== requestSeq.current) return;
+        setError(err instanceof Error ? err.message : t("usagePage.loadError"));
+      } finally {
+        if (seq === requestSeq.current) setLoading(false);
+      }
+    },
+    [t],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    void loadQuotas(false);
+  }, [open, loadQuotas]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={t("usagePage.title")} variant="settings">
       <div className={styles.root}>
         <header className={styles.header}>
           <h2 className={styles.title}>{t("usagePage.title")}</h2>
-          <DialogClose>
-            <Button variant="ghost" icon aria-label={t("common.close")}>
-              <X size={16} strokeWidth={1.75} aria-hidden />
+          <div className={styles.headerActions}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={loading}
+              aria-label={t("usagePage.refresh")}
+              onClick={() => void loadQuotas(true)}
+            >
+              <RefreshCw
+                size={14}
+                strokeWidth={1.75}
+                className={loading ? styles.spinning : undefined}
+                aria-hidden
+              />
+              {loading ? t("usagePage.refreshing") : t("usagePage.refresh")}
             </Button>
-          </DialogClose>
+            <DialogClose>
+              <Button variant="ghost" icon aria-label={t("common.close")}>
+                <X size={16} strokeWidth={1.75} aria-hidden />
+              </Button>
+            </DialogClose>
+          </div>
         </header>
         <div className={styles.body}>
-          <p className={styles.subtitle}>{t("usagePage.subtitle")}</p>
-          <div className={styles.placeholder}>{t("usagePage.balancesHint")}</div>
+          {error !== null && quotas !== null && (
+            <p className={styles.note} data-tone="danger">
+              {error}
+            </p>
+          )}
+          {error !== null && quotas === null && (
+            <div className={styles.emptyState}>
+              <span className={styles.emptyIcon} data-tone="danger" aria-hidden>
+                <AlertCircle size={20} strokeWidth={1.6} aria-hidden />
+              </span>
+              <p className={styles.emptyText}>{error}</p>
+            </div>
+          )}
+          {error === null && quotas === null && loading && (
+            <div className={styles.emptyState}>
+              <span className={styles.emptyIcon} aria-hidden>
+                <RefreshCw size={20} strokeWidth={1.6} className={styles.spinning} aria-hidden />
+              </span>
+              <p className={styles.emptyText}>{t("common.loading")}</p>
+            </div>
+          )}
+          {quotas !== null && quotas.length === 0 && (
+            <div className={styles.emptyState}>
+              <span className={styles.emptyIcon} aria-hidden>
+                <Gauge size={20} strokeWidth={1.6} aria-hidden />
+              </span>
+              <p className={styles.emptyText}>{t("usagePage.empty")}</p>
+            </div>
+          )}
+          {quotas !== null && quotas.length > 0 && (
+            <div className={styles.list}>
+              {quotas.map((quota) => (
+                <QuotaCard key={quota.agentId} quota={quota} />
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </Dialog>

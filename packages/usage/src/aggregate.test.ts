@@ -84,7 +84,17 @@ describe("aggregateTokenUsage", () => {
 
 describe("createQuotaRegistry", () => {
   it("matches codex targets and falls back to unsupported for unknown providers", async () => {
-    const registry = createQuotaRegistry([codexQuotaProbe]);
+    const stubCodexProbe = {
+      ...codexQuotaProbe,
+      probe: async (target: { readonly agentId: string; readonly provider: string }) => ({
+        agentId: target.agentId,
+        provider: target.provider,
+        status: "ok" as const,
+        accountType: "subscription" as const,
+        checkedAt: 123,
+      }),
+    };
+    const registry = createQuotaRegistry([stubCodexProbe]);
 
     const codexTarget = {
       agentId: "codex",
@@ -108,8 +118,7 @@ describe("createQuotaRegistry", () => {
 
     const codexSnapshot = await registry.probe(codexTarget);
     expect(codexSnapshot.agentId).toBe("codex");
-    expect(codexSnapshot.status).toBe("unsupported");
-    expect(codexSnapshot.message).toContain("not implemented");
+    expect(codexSnapshot.status).toBe("ok");
 
     const otherSnapshot = await registry.probe(otherTarget);
     expect(otherSnapshot.agentId).toBe("demo");
