@@ -1,7 +1,6 @@
 import { ConnectionLost } from "@zulv/client-runtime/connection";
 import { isScratchProject, type Attachment, type Command } from "@zulv/contracts";
 import { useEffect, useRef, useState } from "react";
-import { pickInitialAgent, readLastAgent, writeLastAgent } from "../agents/agentChoice.ts";
 import { useAgents } from "../agents/agents.ts";
 import { Composer } from "../composer/Composer.tsx";
 import emptyStyles from "./EmptyState.module.css";
@@ -11,11 +10,15 @@ import { errorText } from "../i18n/messages.ts";
 import { NewThreadHero } from "./NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
 import {
-  effectiveContextWindow,
-  effectiveThinkingLevel,
-  imagesBlocked,
-  selectedModel,
-} from "../agents/modelInfo.ts";
+  readRemembered,
+  rememberContext,
+  rememberLevel,
+  rememberPick,
+  resolveRemembered,
+  writeRemembered,
+  type RememberedSelection,
+} from "../agents/lastSelection.ts";
+import { imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
 
@@ -47,43 +50,19 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
   const scopes = useScopes();
   const canWrite = scopes.has("write");
   const agents = useAgents();
-  const [pickedAgent, setPickedAgent] = useState<string | null>(null);
-  const agentId =
-    pickedAgent ?? (agents === null ? null : pickInitialAgent(agents, readLastAgent()));
-  // 模型跟着 agent 走:换了 agent 就回到它的默认
-  const [pickedModel, setPickedModel] = useState<{
-    agentId: string;
-    modelId: string | null;
-  } | null>(null);
-  const models = agents?.agents.find((agent) => agent.id === agentId)?.models ?? [];
-  // 挑好的模型在设置里被去掉了就回到默认,别把一个已经不在列表里的 id 发出去
-  const modelId =
-    pickedModel !== null &&
-    pickedModel.agentId === agentId &&
-    models.some((model) => model.id === pickedModel.modelId)
-      ? pickedModel.modelId
-      : null;
-  // 思考强度同理:换了模型或 agent 就回到默认;挑的档模型不再提供也不发出去
-  const [pickedLevel, setPickedLevel] = useState<{
-    agentId: string;
-    modelId: string | null;
-    level: string;
-  } | null>(null);
-  const selection = agentId === null ? null : { agentId, modelId };
-  const thinkingLevel =
-    pickedLevel !== null && pickedLevel.agentId === agentId && pickedLevel.modelId === modelId
-      ? effectiveThinkingLevel(selectedModel(agents, selection), pickedLevel.level)
-      : null;
-  // 上下文大小也一样跟着 (agent, 模型)
-  const [pickedContext, setPickedContext] = useState<{
-    agentId: string;
-    modelId: string | null;
-    size: number | null;
-  } | null>(null);
-  const contextWindow =
-    pickedContext !== null && pickedContext.agentId === agentId && pickedContext.modelId === modelId
-      ? effectiveContextWindow(selectedModel(agents, selection), pickedContext.size)
-      : null;
+  // 默认用上次的选择:Provider、它上次用的模型、该模型上次的思考强度和上下文大小。
+  // 在选择器里改了就记下来;被去掉或不能用的会回到默认(见 resolveRemembered)
+  const [remembered, setRemembered] = useState(readRemembered);
+  const remember = (next: RememberedSelection) => {
+    setRemembered(next);
+    writeRemembered(next);
+  };
+  const resolved = agents === null ? null : resolveRemembered(agents, remembered);
+  const agentId = resolved?.agentId ?? null;
+  const modelId = resolved?.modelId ?? null;
+  const thinkingLevel = resolved?.thinkingLevel ?? null;
+  const contextWindow = resolved?.contextWindow ?? null;
+  const selection = resolved === null ? null : { agentId: resolved.agentId, modelId };
   const scratch = isScratchProject({ id: projectId });
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
   const [error, setError] = useState<string | null>(null);
@@ -179,20 +158,16 @@ export function NewThreadView({ projectId, worktree, onGone, onCreated }: NewThr
                 value={selection}
                 canManage={scopes.has("admin")}
                 canFavorite={canWrite}
-                onChange={(next) => {
-                  setPickedAgent(next.agentId);
-                  writeLastAgent(next.agentId);
-                  setPickedModel(next);
-                }}
+                onChange={(next) => remember(rememberPick(remembered, next))}
                 thinking={{
                   level: thinkingLevel,
                   onChange: (level) =>
-                    agentId !== null && setPickedLevel({ agentId, modelId, level }),
+                    selection !== null && remember(rememberLevel(remembered, selection, level)),
                 }}
                 context={{
                   value: contextWindow,
                   onChange: (size) =>
-                    agentId !== null && setPickedContext({ agentId, modelId, size }),
+                    selection !== null && remember(rememberContext(remembered, selection, size)),
                 }}
               />
             }

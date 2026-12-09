@@ -22,6 +22,12 @@ import { useTranslation } from "../i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useStore } from "../state/hooks.ts";
 import { NewThreadHero } from "../new-thread/NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
+import {
+  rememberContext,
+  rememberLevel,
+  rememberPick,
+  updateRemembered,
+} from "../agents/lastSelection.ts";
 import { imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import type { PickerSelection } from "../agents/providerPicker.ts";
 import { connection, shell } from "../state/runtime.ts";
@@ -256,6 +262,8 @@ export function ThreadView({
       ? t("model.noBackToDefault")
       : null;
   const pick = ({ agentId, modelId }: PickerSelection) => {
+    // 新对话默认沿用最近一次的选择,不管是在新对话页还是在这里改的
+    updateRemembered((remembered) => rememberPick(remembered, { agentId, modelId }));
     if (agentId !== currentAgentId)
       void thread.send({
         type: "thread.setAgent",
@@ -399,23 +407,33 @@ export function ThreadView({
                     onChange={pick}
                     thinking={{
                       level: currentLevel,
-                      onChange: (thinkingLevel) =>
+                      onChange: (thinkingLevel) => {
+                        if (pickerValue !== null)
+                          updateRemembered((remembered) =>
+                            rememberLevel(remembered, pickerValue, thinkingLevel),
+                          );
                         void thread.send({
                           type: "thread.setThinkingLevel",
                           commandId: newId(),
                           threadId,
                           thinkingLevel,
-                        }),
+                        });
+                      },
                     }}
                     context={{
                       value: currentContextWindow,
-                      onChange: (contextWindow) =>
+                      onChange: (contextWindow) => {
+                        if (pickerValue !== null)
+                          updateRemembered((remembered) =>
+                            rememberContext(remembered, pickerValue, contextWindow),
+                          );
                         void thread.send({
                           type: "thread.setContextWindow",
                           commandId: newId(),
                           threadId,
                           contextWindow,
-                        }),
+                        });
+                      },
                     }}
                   />
                 }
