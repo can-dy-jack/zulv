@@ -387,7 +387,7 @@ export const zhCN = {
     pages: {
       appearance: "外观",
       shortcuts: "快捷键",
-      language: "语言",
+      language: "语言与时间",
       devices: "设备与配对",
       agents: "提供商",
       projects: "项目",
@@ -458,6 +458,31 @@ export const zhCN = {
     description: "默认跟随系统语言；系统语言不在支持范围内时显示英文。",
     system: "跟随系统",
     systemCurrent: "跟随系统（当前：{{name}}）",
+    dateTime: {
+      section: "日期与时间",
+      timeZone: {
+        title: "时区",
+        description: "界面上的时间按这个时区显示。默认跟随系统。",
+        systemCurrent: "跟随系统（当前：{{name}}）",
+      },
+      dateStyle: {
+        title: "日期样式",
+        description: "默认按界面语言的习惯显示。",
+        auto: "跟随界面语言（{{example}}）",
+        long: "完整（{{example}}）",
+        iso: "年-月-日（{{example}}）",
+        ymd: "年/月/日（{{example}}）",
+        mdy: "月/日/年（{{example}}）",
+        dmy: "日/月/年（{{example}}）",
+      },
+      hourCycle: {
+        title: "时间制",
+        description: "默认按界面语言的习惯显示。",
+        auto: "跟随界面语言（{{example}}）",
+        h12: "12 小时制（{{example}}）",
+        h23: "24 小时制（{{example}}）",
+      },
+    },
   },
   devices: {
     pairSection: "配对新设备",

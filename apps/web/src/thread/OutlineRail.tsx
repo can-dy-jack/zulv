@@ -9,7 +9,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
-import { formatDateTime } from "../i18n/format.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import styles from "./OutlineRail.module.css";
 import type { OutlineEntry } from "./outline.ts";
@@ -85,6 +85,7 @@ function Preview({
   readonly total: number;
 }) {
   const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
   const title =
     entry.label !== ""
       ? entry.label

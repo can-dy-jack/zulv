@@ -3,6 +3,7 @@ import i18next from "i18next";
 import { initReactI18next, useTranslation } from "react-i18next";
 import { useSyncExternalStore } from "react";
 import { createLocaleController, type LocaleEnv, type LocaleState } from "./controller.ts";
+import { createDateTimeController, type DateTimePreferences } from "./dateTimeController.ts";
 import { en } from "./locales/en.ts";
 import { zhCN } from "./locales/zh-CN.ts";
 import { zhTW } from "./locales/zh-TW.ts";
@@ -60,6 +61,24 @@ export function useLocale(): LocaleState {
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
+// 时区和 12/24 小时制:同样没有 DOM 时不读存储。
+export const dateTimeController = createDateTimeController(
+  typeof window === "undefined" ? { getItem: () => null, setItem: () => {} } : localStorage,
+);
+
+const subscribeDateTime = (listener: () => void) => dateTimeController.store.subscribe(listener);
+const getDateTimeSnapshot = () => dateTimeController.store.getState();
+
+export function useDateTimePreferences(): DateTimePreferences {
+  return useSyncExternalStore(subscribeDateTime, getDateTimeSnapshot);
+}
+
 export { useTranslation };
 export const t = i18n.t.bind(i18n);
 export type { LocalePreference, LocaleState } from "./controller.ts";
+export type {
+  DateStylePreference,
+  DateTimePreferences,
+  HourCyclePreference,
+  TimeZonePreference,
+} from "./dateTimeController.ts";

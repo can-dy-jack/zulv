@@ -30,7 +30,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "../i18n/index.ts";
-import { formatDateTime, formatTime } from "../i18n/format.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { itemText } from "../i18n/messages.ts";
 import { RichText } from "../markdown/RichText.tsx";
 import styles from "./Timeline.module.css";
@@ -116,6 +116,7 @@ function MessageMeta({
   readonly text: string;
   readonly align: "start" | "end";
 }) {
+  const { formatDateTime, formatTime } = useDateTimeFormat();
   return (
     <div className={styles.meta} data-align={align}>
       {align === "end" && (
@@ -535,6 +536,7 @@ function WorkingHeader({ startedAt }: { readonly startedAt: string | null }) {
 function FoldHeader({ row }: { readonly row: Extract<TimelineRow, { kind: "fold" }> }) {
   const { t } = useTranslation();
   const { toggleRun, onExpand } = useContext(ActionsContext);
+  const { formatDateTime, formatTime } = useDateTimeFormat();
   return (
     <div className={styles.turnHeader}>
       <button

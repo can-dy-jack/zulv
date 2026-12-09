@@ -2,7 +2,7 @@ import type { AuthSessionInfo, Scope } from "@zulv/contracts";
 import { useCallback, useEffect, useState } from "react";
 import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
-import { formatDateTime, formatTime } from "../i18n/format.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
 import { connection } from "../state/runtime.ts";
 import { Select } from "../ui/Select.tsx";
@@ -19,6 +19,7 @@ const PRESETS: ReadonlyArray<{ id: "read" | "write" | "full"; scopes: ReadonlyAr
 /** 设备与配对(只有 admin 看得到):生成一次性配对链接,查看并撤销已配对的设备。 */
 export function DevicesPage() {
   const { t } = useTranslation();
+  const { formatDateTime, formatTime } = useDateTimeFormat();
   const info = useServerInfo();
   const [sessions, setSessions] = useState<ReadonlyArray<AuthSessionInfo>>([]);
   const [label, setLabel] = useState("");

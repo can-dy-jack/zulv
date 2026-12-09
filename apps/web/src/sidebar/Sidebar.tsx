@@ -13,7 +13,7 @@ import {
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AddProjectDialog } from "./AddProjectDialog.tsx";
 import { useScopes } from "../state/hooks.ts";
-import { formatDateTime, formatRelativeTime } from "../i18n/format.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import styles from "./Sidebar.module.css";
 import { useCommands } from "../commands/registry.ts";
@@ -54,6 +54,7 @@ interface ThreadRowProps {
 
 function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: ThreadRowProps) {
   const { t } = useTranslation();
+  const { formatDateTime, formatRelativeTime } = useDateTimeFormat();
   const { thread, latestRun } = item;
   const status = latestRun?.status ?? "none";
   const showStatus = !slim && SHOWN_STATUSES.has(status);

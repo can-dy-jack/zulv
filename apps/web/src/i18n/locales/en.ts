@@ -386,7 +386,7 @@ export const en = {
     pages: {
       appearance: "Appearance",
       shortcuts: "Shortcuts",
-      language: "Language",
+      language: "Language & time",
       devices: "Devices & pairing",
       agents: "Providers",
       projects: "Projects",
@@ -462,6 +462,32 @@ export const en = {
       "Follows the system language by default; English is used when the system language is not supported.",
     system: "Follow system",
     systemCurrent: "Follow system (currently: {{name}})",
+    dateTime: {
+      section: "Date and time",
+      timeZone: {
+        title: "Time zone",
+        description:
+          "Times in the interface are shown in this time zone. Follows the system by default.",
+        systemCurrent: "Follow system (currently: {{name}})",
+      },
+      dateStyle: {
+        title: "Date format",
+        description: "Follows the conventions of the interface language by default.",
+        auto: "Follow interface language ({{example}})",
+        long: "Long ({{example}})",
+        iso: "Year-month-day ({{example}})",
+        ymd: "Year/month/day ({{example}})",
+        mdy: "Month/day/year ({{example}})",
+        dmy: "Day/month/year ({{example}})",
+      },
+      hourCycle: {
+        title: "Time format",
+        description: "Follows the conventions of the interface language by default.",
+        auto: "Follow interface language ({{example}})",
+        h12: "12-hour ({{example}})",
+        h23: "24-hour ({{example}})",
+      },
+    },
   },
   devices: {
     pairSection: "Pair a new device",

@@ -383,7 +383,7 @@ export const zhTW = {
     pages: {
       appearance: "外觀",
       shortcuts: "快速鍵",
-      language: "語言",
+      language: "語言與時間",
       devices: "裝置與配對",
       agents: "供應商",
       projects: "專案",
@@ -454,6 +454,31 @@ export const zhTW = {
     description: "預設跟隨系統語言；系統語言不在支援範圍內時顯示英文。",
     system: "跟隨系統",
     systemCurrent: "跟隨系統（目前：{{name}}）",
+    dateTime: {
+      section: "日期與時間",
+      timeZone: {
+        title: "時區",
+        description: "介面上的時間依這個時區顯示。預設跟隨系統。",
+        systemCurrent: "跟隨系統（目前：{{name}}）",
+      },
+      dateStyle: {
+        title: "日期樣式",
+        description: "預設依介面語言的習慣顯示。",
+        auto: "跟隨介面語言（{{example}}）",
+        long: "完整（{{example}}）",
+        iso: "年-月-日（{{example}}）",
+        ymd: "年/月/日（{{example}}）",
+        mdy: "月/日/年（{{example}}）",
+        dmy: "日/月/年（{{example}}）",
+      },
+      hourCycle: {
+        title: "時間制",
+        description: "預設依介面語言的習慣顯示。",
+        auto: "跟隨介面語言（{{example}}）",
+        h12: "12 小時制（{{example}}）",
+        h23: "24 小時制（{{example}}）",
+      },
+    },
   },
   devices: {
     pairSection: "配對新裝置",

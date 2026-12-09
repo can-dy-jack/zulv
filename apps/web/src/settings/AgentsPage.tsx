@@ -25,7 +25,7 @@ import { agentProblem } from "../agents/agentChoice.ts";
 import { ModelBadges } from "../agents/ModelBadges.tsx";
 import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
-import { formatDateTime } from "../i18n/format.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -230,6 +230,7 @@ function ModelRow({
  */
 function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
   const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
   const [state, setState] = useState<AgentModelState | null>(null);
   const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -643,6 +644,7 @@ interface DetailProps {
 /** 右侧详情:状态、启动命令、测试启动、编辑/删除(自定义的),以及模型。 */
 function Detail({ agent, isDefault, onRemoved }: DetailProps) {
   const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
   const status = useStatus(agent);
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);

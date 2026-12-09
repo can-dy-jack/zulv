@@ -6,7 +6,7 @@ import type {
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { durationSince, pendingIsDue, shellSyncState, type ShellSyncState } from "./devPanel.ts";
 import { useAuthError, useConnectionStatus, useServerInfo } from "../state/hooks.ts";
-import { formatDateTime } from "../i18n/format.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { Popover } from "../ui/Popover.tsx";
@@ -62,6 +62,7 @@ function EffectDetails({
   readonly showSchedule: boolean;
 }) {
   const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
   if (effect === null) return <div className="dev-none">{t("dev.none")}</div>;
   const schedule = pendingIsDue(effect)
     ? t("dev.effectDue")
@@ -127,6 +128,7 @@ function DevDetails({
   readonly authError: string | null;
 }) {
   const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
   const { runs, outbox } = diagnostics;
   return (
     <div className="dev-details">
@@ -190,6 +192,7 @@ function DevDetails({
 /** 只在服务端开放诊断时出现(dev 模式,或 ZULV_DIAGNOSTICS=1):连接/同步、执行队列和 provider 异常的实时状态。 */
 export function DevPanel() {
   const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
   const info = useServerInfo();
   const status = useConnectionStatus();
   const authError = useAuthError();

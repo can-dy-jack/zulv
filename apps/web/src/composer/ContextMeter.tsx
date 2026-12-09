@@ -1,7 +1,7 @@
 import type { ContextUsage, TurnItem } from "@zulv/contracts";
 import { useState } from "react";
 import { formatTokens } from "../agents/modelInfo.ts";
-import { formatRelativeTime } from "../i18n/format.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { i18n, useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Popover } from "../ui/Popover.tsx";
@@ -38,6 +38,7 @@ export function ContextMeter({
   onCompact,
 }: ContextMeterProps) {
   const { t } = useTranslation();
+  const { formatRelativeTime } = useDateTimeFormat();
   const [open, setOpen] = useState(false);
   const [instructions, setInstructions] = useState("");
   const percent = contextPercent(context);

@@ -91,7 +91,7 @@ release. Add a tool name to select part of the graph. For example, run
 - 中文(zh-CN / zh-TW)文案用全角标点(，：；？！（）),只有紧挨着英文/代码/占位符的才保留半角(如 `open:`、`{{x}}` 内部)。桌面端 `apps/desktop/src/i18n.ts` 同理。
 - 模块级常量不要存展示文案:存 id/key,渲染时翻译。`SHORTCUTS` 只登记键位,显示名读 `shortcuts.<id>`;`useCommands` 的 `title`/`group` 在渲染时用 `t()` 生成。
 - 不要拿界面文案当选择器或判断条件(例如 `aria-label`);需要查元素就加 `data-*`。
-- 日期、时间一律走 `i18n/format.ts`(`Intl.DateTimeFormat` + 当前语言),不要直接 `toLocaleString()`。
+- 日期、时间一律走 `i18n/format.ts`(`Intl.DateTimeFormat`),不要直接 `toLocaleString()`。组件里用 `useDateTimeFormat()` 取 `formatDateTime`/`formatTime`/`formatRelativeTime`(语言、时区或时间制变了会重新渲染,所以要在用到的那个组件里调,不要从父组件传格式化结果);纯函数版是 `createDateTimeFormatters(locale, prefs)`。时区和 12/24 小时制是偏好(`i18n/dateTimeController.ts` 的 `dateTimeController`,存 `zulv.datetime`,设置 → 语言与时间):`timeZone` 默认 `system`(浏览器本地时区),`hourCycle` 默认 `auto`(按界面语言的习惯),`dateStyle` 默认 `auto`(语言自己的写法;另有 `long` 和固定的数字写法 `iso`/`ymd`/`mdy`/`dmy`,后者各语言一样、用拉丁数字,侧栏一个月以上的日期也用它)。12 小时制不用 `timeStyle`(zh-CN 会写成"下午03:04"),日期和时间分开格式化再用该语言自己的连接符拼起来。
 - 服务端只发 key,不发展示文案:写进时间线或 RPC 错误的提示用 `apps/server/src/messages.ts` 的 `ref(key, params)`,同时附英文兜底 `text`(给 MCP/agent 和旧客户端);新增 `ServerMessageKey`(contracts)要同时补 `messages.ts` 和三份 `server.*` 译文。历史数据里已存的中文不迁移。
 - 桌面主进程的对话框和应用菜单文案在 `apps/desktop/src/i18n.ts`(类型化字典)。启动时跟随系统语言(网页还没加载),网页加载后改用网页的 `<html lang>` 并重建菜单(`did-finish-load`、`did-navigate-in-page` 时读)。
 - `<html lang>` 随语言变化(繁体字体栈靠 `:lang(zh-TW)`),首帧由 `public/theme-boot.js` 读 `zulv.locale.boot` 先设好。
