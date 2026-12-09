@@ -10,7 +10,7 @@ import {
   SquarePen,
   X,
 } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AddProjectDialog } from "./AddProjectDialog.tsx";
 import { useScopes } from "../state/hooks.ts";
 import { formatDateTime, formatRelativeTime } from "../i18n/format.ts";
@@ -59,12 +59,20 @@ function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: T
     void (settled ? shell.unsettleThread(thread.id) : shell.settleThread(thread.id)).catch(
       () => {},
     );
+  // 从命令面板、前进后退等地方切到这条线程时,把它滚进可见范围(已经看得见就不动)
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (selected) button.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
   return (
     <div className={styles.row} data-slim={slim}>
       <button
+        ref={button}
         type="button"
         className={styles.thread}
+        data-thread-row
         data-active={selected}
+        aria-current={selected ? "page" : undefined}
         onClick={() => onSelect(thread.id)}
       >
         <span className={styles.titleRow}>
@@ -183,9 +191,29 @@ export function Sidebar({
     : settled.filter((item) => item.thread.id === selectedThreadId);
 
   const first = active[0] ?? settled[0];
+  const list = useRef<HTMLDivElement>(null);
+  const rows = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-thread-row]") ?? [])];
+  // 搜索框里按 ↓ 进列表;列表里 ↑↓ 在线程之间移动,到顶再 ↑ 回搜索框
+  const search = useRef<HTMLInputElement>(null);
+  const onListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const all = rows();
+    const index = all.findIndex((row) => row === document.activeElement);
+    if (index === -1) return;
+    event.preventDefault();
+    if (event.key === "ArrowDown") all[Math.min(index + 1, all.length - 1)]?.focus();
+    else if (index === 0) search.current?.focus();
+    else all[index - 1]?.focus();
+  };
   const onSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return;
-    if (event.key === "Escape" && query !== "") {
+    if (event.key === "ArrowDown") {
+      const [firstRow] = rows();
+      if (firstRow !== undefined) {
+        event.preventDefault();
+        firstRow.focus();
+      }
+    } else if (event.key === "Escape" && query !== "") {
       event.preventDefault();
       setQuery("");
     } else if (event.key === "Enter" && searching && first !== undefined) {
@@ -227,6 +255,7 @@ export function Sidebar({
         <label className={styles.search}>
           <Search size={14} strokeWidth={1.75} className={styles.searchIcon} aria-hidden />
           <input
+            ref={search}
             className={styles.searchInput}
             type="text"
             value={query}
@@ -267,7 +296,7 @@ export function Sidebar({
           </Button>
         )}
       </div>
-      <div className={styles.list}>
+      <div className={styles.list} ref={list} onKeyDown={onListKeyDown}>
         {active.map((item) => (
           <ThreadRow
             key={item.thread.id}
@@ -281,41 +310,41 @@ export function Sidebar({
           />
         ))}
         {empty}
-      </div>
-      {settled.length > 0 && (
-        <div className={styles.settled}>
-          <button
-            type="button"
-            className={styles.sectionHeader}
-            aria-expanded={settledExpanded}
-            onClick={() => !searching && setSettledOpen(!settledOpen)}
-          >
-            <ChevronRight
-              size={12}
-              strokeWidth={2}
-              className={styles.chevron}
-              data-open={settledExpanded}
-              aria-hidden
-            />
-            <span>{t("sidebar.settled")}</span>
-            <span className={styles.count}>{settled.length}</span>
-          </button>
-          <div className={styles.settledList}>
-            {shownSettled.map((item) => (
-              <ThreadRow
-                key={item.thread.id}
-                item={item}
-                selected={item.thread.id === selectedThreadId}
-                slim
-                project=""
-                now={now}
-                canWrite={canWrite}
-                onSelect={onSelect}
+        {settled.length > 0 && (
+          <div className={styles.settled}>
+            <button
+              type="button"
+              className={styles.sectionHeader}
+              aria-expanded={settledExpanded}
+              onClick={() => !searching && setSettledOpen(!settledOpen)}
+            >
+              <ChevronRight
+                size={12}
+                strokeWidth={2}
+                className={styles.chevron}
+                data-open={settledExpanded}
+                aria-hidden
               />
-            ))}
+              <span>{t("sidebar.settled")}</span>
+              <span className={styles.count}>{settled.length}</span>
+            </button>
+            <div className={styles.settledList}>
+              {shownSettled.map((item) => (
+                <ThreadRow
+                  key={item.thread.id}
+                  item={item}
+                  selected={item.thread.id === selectedThreadId}
+                  slim
+                  project=""
+                  now={now}
+                  canWrite={canWrite}
+                  onSelect={onSelect}
+                />
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
       <footer className={styles.footer}>
         <Button variant="ghost" onClick={onOpenSettings}>
           <Settings size={14} strokeWidth={1.75} aria-hidden />

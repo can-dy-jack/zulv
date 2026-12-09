@@ -4,6 +4,9 @@
   flex-direction: column;
   /* 面板被收起到 0 宽时内容不重排,只是被裁掉 */
   min-width: 200px;
+  /* 必须有:面板容器是 overflow: auto 的 flex 列,子项的 min-height 默认是 auto,会被内容撑开;
+     撑开后整条侧栏(连同顶部的工具行、搜索行)就跟着面板一起滚,只有 .list 一处该滚 */
+  min-height: 0;
   background: var(--bg-sidebar);
 }
 
@@ -72,6 +75,7 @@
   color: var(--accent);
 }
 
+/* 侧栏里唯一的滚动区:对话列表和底部的"已收纳"一起滚。顶部淡出,滚过搜索行时不会生硬地被切断 */
 .list {
   display: flex;
   flex: 1;
@@ -80,6 +84,9 @@
   min-height: 0;
   padding: 0 var(--space-2) var(--space-2);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 8px);
+  mask-image: linear-gradient(to bottom, transparent, #000 8px);
 }
 
 .row {
@@ -122,32 +129,33 @@
   top: 1px;
 }
 
-/* 已收纳区固定在侧栏底部(设置栏上方),不跟在最后一条对话后面;展开太长时自己滚动 */
+/* 已收纳区在列表里:对话不多时用 auto 外边距贴在底部(设置栏上方),多了就跟在最后一条对话后面,
+   标题吸在可见区底部,一直点得到。展开后的行和对话一起在同一个滚动区里滚,不再有第二根滚动条 */
 .settled {
-  display: flex;
-  flex-shrink: 0;
-  flex-direction: column;
-  gap: 1px;
-  padding: var(--space-1) var(--space-2);
-  border-top: 1px solid var(--border-subtle);
+  /* 不生成盒子:吸底的标题必须是滚动区的直接子元素,否则它只能待在自己父元素的范围里,父元素在可见区下面时就看不到 */
+  display: contents;
 }
 
 .settledList {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  max-height: 40vh;
-  overflow-y: auto;
 }
 
+/* 吸底的标题要不透明:侧栏底色是半透明的,垫一层画布色,否则下面滚过的行会透出来 */
 .sectionHeader {
+  position: sticky;
+  bottom: calc(-1 * var(--space-2));
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  padding: 4px var(--space-2);
+  margin: auto calc(-1 * var(--space-2)) 0;
+  padding: 6px calc(var(--space-2) * 2);
   border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: linear-gradient(var(--bg-sidebar), var(--bg-sidebar)), var(--bg-app);
   color: var(--text-3);
   font-size: var(--font-size-xs);
   text-align: left;
@@ -175,6 +183,8 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
+  /* scrollIntoView 时给底部吸附的"已收纳"标题和顶部淡出留出余地 */
+  scroll-margin-block: 12px 36px;
   padding: 6px var(--space-2);
   border: none;
   border-radius: var(--radius-md);
@@ -186,6 +196,12 @@
 .thread:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-1);
+}
+
+/* 键盘在列表里移动时的焦点:内缩的细环 */
+.thread:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 .thread[data-active="true"],
