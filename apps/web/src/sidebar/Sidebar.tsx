@@ -1,13 +1,16 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
-import type { Project, RunStatus, ShellThread } from "@zulv/contracts";
+import type { AgentInfo, AgentList, Project, ShellThread, Thread } from "@zulv/contracts";
 import {
-  Archive,
-  ArchiveRestore,
-  ChevronRight,
+  Check,
+  ChevronDown,
+  CircleAlert,
+  CircleDashed,
   GitBranch,
   Search,
   Settings,
+  ShieldQuestion,
   SquarePen,
+  Undo2,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
@@ -29,35 +32,70 @@ import {
   useMinuteClock,
   useSettledOpen,
 } from "./sidebarThreads.ts";
+import { agentOfThread, useAgents } from "../agents/agents.ts";
+import { ProjectIcon } from "../icons/ProjectIcon.tsx";
+import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 
-/** 28px 按钮和搜索框里的主图标统一 15px;行内与小按钮里的辅助图标统一 13px。 */
-const CONTROL_ICON = { size: 15, strokeWidth: 1.75, "aria-hidden": true } as const;
-const INLINE_ICON = { size: 13, strokeWidth: 1.75, "aria-hidden": true } as const;
+/** 照 Dispatch 的三级图标:控件(搜索框、顶栏与底栏按钮)16px,行内操作按钮 14px,标题行和折叠箭头这类辅助图标 12px。 */
+const CONTROL_ICON = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
+const ACTION_ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
+const INLINE_ICON = { size: 12, strokeWidth: 1.75, "aria-hidden": true } as const;
 
-/** 第二行里值得点名的运行状态;已完成/已中断/没跑过靠圆点和时间就够了。 */
-const SHOWN_STATUSES: ReadonlySet<string> = new Set(["starting", "running", "waiting", "failed"]);
+/** 顶行右侧值得点名的运行状态,占掉相对时间的位置;已完成、已中断、没跑过只显示时间。 */
+const STATUS_ICONS = {
+  starting: CircleDashed,
+  running: CircleDashed,
+  waiting: ShieldQuestion,
+  failed: CircleAlert,
+} as const;
+type ShownStatus = keyof typeof STATUS_ICONS;
+const isShownStatus = (status: string): status is ShownStatus => status in STATUS_ICONS;
 
 interface ThreadRowProps {
   readonly item: ShellThread;
   readonly selected: boolean;
-  /** 已收纳的行:只有标题和时间。 */
+  /** 已收纳的行:一行,只有项目图标、标题和时间。 */
   readonly slim: boolean;
-  /** 显示在第二行的项目名(按项目筛选时为空)。 */
-  readonly project: string;
+  readonly project: Project | undefined;
+  /** 显示在顶行的项目名。 */
+  readonly projectName: string;
+  /** 线程用过的 Provider,最早的在前、当前的在最后;还没拿到列表或已被删除的不在里面,为空就不显示图标。 */
+  readonly agents: ReadonlyArray<AgentInfo>;
   readonly now: number;
   /** 没有写权限就没有收纳按钮。 */
   readonly canWrite: boolean;
   readonly onSelect: (threadId: string) => void;
 }
 
-function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: ThreadRowProps) {
+/** 线程用过的 Provider:此前跑过回合的(最早的在前)加当前的;列表里已找不到的跳过。 */
+function agentsOfThread(list: AgentList | null, thread: Thread): AgentInfo[] {
+  if (list === null) return [];
+  const current = agentOfThread(list, thread.agentId);
+  const previous = (thread.previousAgentIds ?? []).flatMap((id) => {
+    const agent = list.agents.find((candidate) => candidate.id === id);
+    return agent === undefined || agent.id === current?.id ? [] : [agent];
+  });
+  return current === undefined ? previous : [...previous, current];
+}
+
+function ThreadRow({
+  item,
+  selected,
+  slim,
+  project,
+  projectName,
+  agents,
+  now,
+  canWrite,
+  onSelect,
+}: ThreadRowProps) {
   const { t } = useTranslation();
   const { formatDateTime, formatRelativeTime } = useDateTimeFormat();
   const { thread, latestRun } = item;
   const status = latestRun?.status ?? "none";
-  const showStatus = !slim && SHOWN_STATUSES.has(status);
+  const shownStatus = !slim && isShownStatus(status) ? status : null;
   const activityAt = sidebarActivityAt(item);
   const settled = thread.settledAt !== undefined;
   const toggleLabel = settled ? t("sidebar.unsettle") : t("sidebar.settle");
@@ -70,6 +108,53 @@ function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: T
   useEffect(() => {
     if (selected) button.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
+  const title = (
+    <span
+      className={styles.threadTitle}
+      data-generating={thread.titleRegeneration !== undefined || undefined}
+    >
+      {thread.title}
+    </span>
+  );
+  const StatusIcon = shownStatus === null ? null : STATUS_ICONS[shownStatus];
+  // 顶行右侧:有值得点名的状态就显示它,否则是相对时间;悬停时被收纳按钮盖住
+  const slot =
+    shownStatus !== null && StatusIcon !== null ? (
+      <span className={styles.status} data-status={shownStatus}>
+        <StatusIcon {...INLINE_ICON} className={styles.statusIcon} />
+        {t(`status.run.${shownStatus}`)}
+      </span>
+    ) : (
+      <time className={styles.time} dateTime={activityAt} title={formatDateTime(activityAt)}>
+        {formatRelativeTime(activityAt, now)}
+      </time>
+    );
+  // 照 Dispatch:Provider 图标放在卡片右下角(有分支行时在分支行末尾,否则在标题行末尾);
+  // 中途换过 Provider 的,此前用过的排在前面,小一号、灰、更淡,当前的在最后
+  const agentIcons =
+    agents.length === 0 ? null : (
+      <span className={styles.agentIcons}>
+        {agents.map((agent, index) => {
+          const current = index === agents.length - 1;
+          return (
+            <span
+              key={agent.id}
+              className={styles.agentIcon}
+              data-current={current || undefined}
+              title={agent.name}
+            >
+              <ProviderIcon agent={agent} size={current ? "sm" : "xs"} />
+            </span>
+          );
+        })}
+      </span>
+    );
+  const projectIcon =
+    project === undefined ? null : (
+      <span className={styles.projectIcon}>
+        <ProjectIcon project={project} size={16} />
+      </span>
+    );
   return (
     <div className={styles.row} data-slim={slim}>
       <button
@@ -81,57 +166,53 @@ function ThreadRow({ item, selected, slim, project, now, canWrite, onSelect }: T
         aria-current={selected ? "page" : undefined}
         onClick={() => onSelect(thread.id)}
       >
-        <span className={styles.titleRow}>
-          {!slim && (
-            <span
-              className={styles.dot}
-              data-status={status}
-              title={latestRun == null ? "" : t(`status.run.${latestRun.status}`)}
-            />
-          )}
-          <span
-            className={styles.threadTitle}
-            data-generating={thread.titleRegeneration !== undefined || undefined}
-          >
-            {thread.title}
-          </span>
-          <time className={styles.time} dateTime={activityAt} title={formatDateTime(activityAt)}>
-            {formatRelativeTime(activityAt, now)}
-          </time>
-        </span>
-        {!slim && (showStatus || project !== "" || thread.worktree !== undefined) && (
-          <span className={styles.meta}>
-            {showStatus && (
-              <span className={styles.status} data-status={status}>
-                {t(`status.run.${status as RunStatus}`)}
-              </span>
-            )}
-            {showStatus && project !== "" && (
-              <span className={styles.metaSep} aria-hidden>
-                ·
-              </span>
-            )}
-            {project !== "" && <span className={styles.projectTag}>{project}</span>}
+        {slim ? (
+          <>
+            {projectIcon}
+            {title}
+            <span className={styles.slot}>{slot}</span>
+          </>
+        ) : (
+          <>
+            <span className={styles.topLine}>
+              {projectIcon}
+              <span className={styles.projectName}>{projectName}</span>
+              <span className={styles.slot}>{slot}</span>
+            </span>
+            <span className={styles.titleLine}>
+              {title}
+              {thread.worktree === undefined && agentIcons}
+            </span>
             {thread.worktree !== undefined && (
-              <span className={styles.branch} title={thread.worktree.path}>
-                <GitBranch {...INLINE_ICON} />
-                <span>{thread.worktree.branch}</span>
+              <span className={styles.meta}>
+                <span className={styles.branch} title={thread.worktree.path}>
+                  <GitBranch {...INLINE_ICON} />
+                  <span>{thread.worktree.branch}</span>
+                </span>
+                {agentIcons}
               </span>
             )}
-          </span>
+          </>
         )}
       </button>
       {canWrite && (settled || canSettle(item)) && (
         <Button
           variant="ghost"
-          size="xs"
-          icon
+          size="sm"
+          icon={settled}
           className={styles.rowAction}
           aria-label={toggleLabel}
           title={toggleLabel}
           onClick={toggle}
         >
-          {settled ? <ArchiveRestore {...INLINE_ICON} /> : <Archive {...INLINE_ICON} />}
+          {settled ? (
+            <Undo2 {...ACTION_ICON} />
+          ) : (
+            <>
+              <Check {...ACTION_ICON} />
+              {toggleLabel}
+            </>
+          )}
         </Button>
       )}
     </div>
@@ -170,6 +251,7 @@ export function Sidebar({
   const [dialog, setDialog] = useState<"add-project" | null>(null);
   const [query, setQuery] = useState("");
   const now = useMinuteClock();
+  const agentList = useAgents();
   const { projects, threads } = state.shell;
   const canAdmin = scopes.has("admin");
   const canWrite = scopes.has("write");
@@ -188,6 +270,7 @@ export function Sidebar({
   const noProject = t("sidebar.noProject");
   const labels = new Map(projects.map((project) => [project.id, projectLabel(project, noProject)]));
   const labelOf = (projectId: string) => labels.get(projectId) ?? "";
+  const projectById = new Map(projects.map((project) => [project.id, project]));
   const searching = query.trim() !== "";
   const visible = filterSidebarThreads(threads, { query, scope, labelOf });
   const { active, settled } = partitionSidebarThreads(visible);
@@ -298,24 +381,26 @@ export function Sidebar({
             </Button>
           )}
         </label>
-        <ProjectScopePicker
-          projects={projects}
-          scope={scope}
-          onScopeChange={onScopeChange}
-          onAddProject={canAdmin ? openAddProject : undefined}
-        />
-        {canWrite && (
-          <Tooltip
-            align="end"
-            trigger={
-              <Button variant="ghost" icon aria-label={newThreadLabel} onClick={onNewThread}>
-                <SquarePen {...CONTROL_ICON} />
-              </Button>
-            }
-          >
-            {`${newThreadLabel} (${formatShortcut(SHORTCUTS["new-thread"].keys, mac)})`}
-          </Tooltip>
-        )}
+        <div className={styles.headerActions}>
+          <ProjectScopePicker
+            projects={projects}
+            scope={scope}
+            onScopeChange={onScopeChange}
+            onAddProject={canAdmin ? openAddProject : undefined}
+          />
+          {canWrite && (
+            <Tooltip
+              align="end"
+              trigger={
+                <Button variant="ghost" icon aria-label={newThreadLabel} onClick={onNewThread}>
+                  <SquarePen {...CONTROL_ICON} />
+                </Button>
+              }
+            >
+              {`${newThreadLabel} (${formatShortcut(SHORTCUTS["new-thread"].keys, mac)})`}
+            </Tooltip>
+          )}
+        </div>
       </div>
       <div className={styles.list} ref={list} onKeyDown={onListKeyDown}>
         {active.map((item) => (
@@ -324,7 +409,9 @@ export function Sidebar({
             item={item}
             selected={item.thread.id === selectedThreadId}
             slim={false}
-            project={scope === null ? labelOf(item.thread.projectId) : ""}
+            project={projectById.get(item.thread.projectId)}
+            projectName={labelOf(item.thread.projectId)}
+            agents={agentsOfThread(agentList, item.thread)}
             now={now}
             canWrite={canWrite}
             onSelect={onSelect}
@@ -340,13 +427,13 @@ export function Sidebar({
               disabled={searching}
               onClick={() => setSettledOpen(!settledOpen)}
             >
-              <ChevronRight
+              <span>{t("sidebar.settled")}</span>
+              <span className={styles.count}>{settled.length}</span>
+              <ChevronDown
                 {...INLINE_ICON}
                 className={styles.chevron}
                 data-open={settledExpanded}
               />
-              <span>{t("sidebar.settled")}</span>
-              <span className={styles.count}>{settled.length}</span>
             </button>
             {shownSettled.length > 0 && (
               <div className={styles.settledList}>
@@ -356,7 +443,9 @@ export function Sidebar({
                     item={item}
                     selected={item.thread.id === selectedThreadId}
                     slim
-                    project=""
+                    project={projectById.get(item.thread.projectId)}
+                    projectName=""
+                    agents={[]}
                     now={now}
                     canWrite={canWrite}
                     onSelect={onSelect}
@@ -368,16 +457,30 @@ export function Sidebar({
         )}
       </div>
       <footer className={styles.footer}>
-        <Button variant="ghost" onClick={onOpenSettings}>
-          <Settings {...CONTROL_ICON} />
+        <Tooltip
+          side="top"
+          align="start"
+          trigger={
+            <Button
+              variant="ghost"
+              size="lg"
+              icon
+              aria-label={t("sidebar.settings")}
+              onClick={onOpenSettings}
+            >
+              <Settings {...CONTROL_ICON} />
+            </Button>
+          }
+        >
           {t("sidebar.settings")}
-        </Button>
+        </Tooltip>
         <Tooltip
           side="top"
           align="end"
           trigger={
             <Button
               variant="ghost"
+              size="lg"
               className={styles.footerEnd}
               aria-label={t("sidebar.commandPalette")}
               onClick={onOpenPalette}

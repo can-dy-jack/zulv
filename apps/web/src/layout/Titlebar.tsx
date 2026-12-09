@@ -11,7 +11,8 @@ interface TitlebarProps {
   readonly onToggleSidebar: () => void;
 }
 
-const ICON = { size: 15, strokeWidth: 1.75, "aria-hidden": true } as const;
+const TOGGLE_ICON = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
+const NAV_ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /**
  * 红绿灯右侧的一排控件:收起/展开侧栏、应用名、前进后退。
@@ -40,7 +41,7 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
             aria-label={sidebarLabel}
             onClick={onToggleSidebar}
           >
-            <SidebarIcon {...ICON} />
+            <SidebarIcon {...TOGGLE_ICON} />
           </Button>
         }
       >
@@ -59,7 +60,7 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
               disabled={!canGoBack}
               onClick={back}
             >
-              <ArrowLeft {...ICON} />
+              <ArrowLeft {...NAV_ICON} />
             </Button>
           }
         >
@@ -76,7 +77,7 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
               disabled={!canGoForward}
               onClick={forward}
             >
-              <ArrowRight {...ICON} />
+              <ArrowRight {...NAV_ICON} />
             </Button>
           }
         >

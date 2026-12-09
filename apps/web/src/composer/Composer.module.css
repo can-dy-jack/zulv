@@ -112,40 +112,6 @@
   gap: var(--space-2);
 }
 
-/* 发送快捷键提示:平时退后不抢眼,输入内容或聚焦时略微提亮;窄面板下自动隐藏 */
-.sendHint {
-  padding: 1px 5px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--text-1) 2.5%, transparent);
-  color: var(--text-3);
-  font-family: var(--font-sans);
-  font-size: var(--font-size-xs);
-  line-height: 16px;
-  opacity: 0.55;
-  user-select: none;
-  transition:
-    opacity var(--duration-fast) var(--ease),
-    color var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease);
-}
-
-.box:focus-within .sendHint {
-  opacity: 0.85;
-}
-
-.sendHint[data-ready] {
-  border-color: var(--border);
-  color: var(--text-2);
-  opacity: 1;
-}
-
-@container (max-width: 380px) {
-  .sendHint {
-    display: none;
-  }
-}
-
 /* 排队区:整合在输入区顶部的一段浅分隔条,多条时内部滚动不挤占文本域 */
 .queue {
   display: flex;

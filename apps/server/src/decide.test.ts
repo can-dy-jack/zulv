@@ -173,6 +173,63 @@ describe("decide", () => {
     });
   });
 
+  it("remembers the agents that actually ran turns when switching", () => {
+    const thread = {
+      id: "t",
+      projectId: "p",
+      title: "x",
+      cwd: "/work",
+      createdAt: now,
+      updatedAt: now,
+    };
+    const run = (agentId?: string) => ({
+      id: "r",
+      threadId: "t",
+      ordinal: 1,
+      status: "completed" as const,
+      userItemId: "i",
+      stopRequested: false,
+      startedAt: now,
+      completedAt: now,
+      error: null,
+      ...(agentId === undefined ? {} : { agentId }),
+    });
+    const base = {
+      thread: { ...thread, agentId: "a" },
+      runs: [run("a")],
+      turnItems: [],
+      runtimeRequests: [],
+      checkpoints: [],
+    };
+    const set = (from: typeof base, agentId: string) =>
+      decide(
+        from,
+        { type: "thread.setAgent", commandId: "c", threadId: "t", agentId },
+        { now, project, worktreeRoot, agentId },
+      );
+    const payloadOf = (decision: ReturnType<typeof decide>) =>
+      decision.ok ? (decision.events[0]!.payload as any) : null;
+    // a 跑过回合,换到 b:a 记下来
+    const toB = payloadOf(set(base, "b"));
+    expect(toB.previousAgentIds).toEqual(["a"]);
+    // b 没跑过就又换到 c:b 不算
+    const viaB = { ...base, thread: toB };
+    expect(payloadOf(set(viaB, "c")).previousAgentIds).toEqual(["a"]);
+    // b 跑过之后换到 c:a、b 都在
+    const ranB = { ...viaB, runs: [run("a"), { ...run("b"), id: "r2", ordinal: 2 }] };
+    const toC = payloadOf(set(ranB, "c"));
+    expect(toC.previousAgentIds).toEqual(["a", "b"]);
+    // 换回 a:a 不再算"此前",c 排在最后
+    const ranC = {
+      ...ranB,
+      thread: toC,
+      runs: [...ranB.runs, { ...run("c"), id: "r3", ordinal: 3 }],
+    };
+    expect(payloadOf(set(ranC, "a")).previousAgentIds).toEqual(["b", "c"]);
+    // 一次回合都没跑过:没有这个字段
+    expect("previousAgentIds" in payloadOf(set({ ...base, runs: [] }, "b"))).toBe(false);
+  });
+
   it("creates a thread inside the project root", () => {
     const decision = decide(
       null,

@@ -356,11 +356,6 @@ export function Composer({
           </span>
           <span className={styles.actions}>
             {trailing}
-            {!disabled && !showStop && (
-              <kbd className={styles.sendHint} data-ready={!empty || undefined} aria-hidden>
-                {sendHint}
-              </kbd>
-            )}
             <Button
               type={showStop ? "button" : "submit"}
               variant="primary"

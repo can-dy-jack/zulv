@@ -23,7 +23,7 @@ const urlOf = (key: string): string | undefined => ICON_URLS[`../assets/provider
 
 interface ProviderIconProps {
   readonly agent: Pick<AgentInfo, "id" | "name" | "command">;
-  readonly size?: "sm" | "md" | "lg";
+  readonly size?: "xs" | "sm" | "md" | "lg";
 }
 
 /** Provider 的图标:认得出的显示品牌图标,认不出的(自定义命令、演示)显示名字首字母。 */

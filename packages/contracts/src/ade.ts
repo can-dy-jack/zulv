@@ -139,6 +139,8 @@ export const Thread = Schema.Struct({
   worktree: Schema.optionalKey(ThreadWorktree),
   /** 线程用的 agent(创建时选,之后可以用 thread.setAgent 换,换了之后带着此前的对话开新会话)。旧线程没有,运行时当作服务端默认 agent。 */
   agentId: Schema.optionalKey(Id),
+  /** 中途换过 Provider 时,此前真正跑过回合的 agent,最早的在前,不含当前的;侧栏据此把它们淡淡地排在当前 Provider 图标前面。没换过就没有。 */
+  previousAgentIds: Schema.optionalKey(Schema.Array(Id)),
   /** 线程用的模型;id 来自 agent 自己的模型列表,原样交还给它。没有就是 agent 的默认。创建时选,之后可以用 thread.setModel 换(下一回合起生效)。 */
   modelId: Schema.optionalKey(Id),
   /** 线程用的思考强度;id 来自模型的强度列表,原样交给 agent。没有就是 agent 的默认。可以用 thread.setThinkingLevel 换(下一回合起生效);模型不支持这一档时当作默认。 */

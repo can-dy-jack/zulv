@@ -151,6 +151,29 @@ export function compactionItem(run: Run, ordinal: number, now: string): TurnItem
 }
 
 /** 线程里有可以压缩的内容:至少有一个已完成、不是压缩的回合。 */
+/** 侧栏里最多并排显示的"此前用过的 Provider"个数,超出的丢掉最早的。 */
+const MAX_PREVIOUS_AGENTS = 4;
+
+/**
+ * 换到 `next` 之后,"此前跑过回合的 agent"列表:原有的加上刚离开的那个(它在这个线程里真的跑过回合才算,
+ * 换来换去没发消息的不算;旧 run 没记 agent,按"跑过"处理),最近用的在后,去掉新的当前 agent,最多留 4 个。
+ */
+function previousAgentsAfterSwitch(state: ThreadProjection, next: string): string[] {
+  const history = [...(state.thread.previousAgentIds ?? [])];
+  const leaving = state.thread.agentId;
+  const ran =
+    leaving !== undefined &&
+    state.runs.some(
+      (run) => !isCompactRun(run) && (run.agentId === undefined || run.agentId === leaving),
+    );
+  if (leaving !== undefined && ran) {
+    const at = history.indexOf(leaving);
+    if (at !== -1) history.splice(at, 1);
+    history.push(leaving);
+  }
+  return history.filter((id) => id !== next).slice(-MAX_PREVIOUS_AGENTS);
+}
+
 export const hasCompactableHistory = (state: ThreadProjection): boolean =>
   state.runs.some((run) => run.status === "completed" && !isCompactRun(run));
 
@@ -532,8 +555,10 @@ export function decide(
         thinkingLevel: _level,
         contextWindow: _window,
         context: _context,
+        previousAgentIds: _history,
         ...thread
       } = state.thread;
+      const previousAgentIds = previousAgentsAfterSwitch(state, agentId);
       return {
         ok: true,
         effects: [],
@@ -542,7 +567,12 @@ export function decide(
             type: "thread.agentChanged",
             threadId: state.thread.id,
             occurredAt: ctx.now,
-            payload: { ...thread, agentId, ...(modelId === undefined ? {} : { modelId }) },
+            payload: {
+              ...thread,
+              agentId,
+              ...(previousAgentIds.length === 0 ? {} : { previousAgentIds }),
+              ...(modelId === undefined ? {} : { modelId }),
+            },
           },
         ],
       };

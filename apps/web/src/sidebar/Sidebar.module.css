@@ -1,5 +1,5 @@
-/* 侧栏字号与图标两级制:主文字 14px(--font-size-base) / 20px,辅助文字 12px(--font-size-sm) / 16px;
-   主控件图标 15px,行内与小按钮图标 13px。所有悬停统一用 --bg-hover,选中统一用 --bg-active。 */
+/* 侧栏照 Dispatch 的尺度:行内边距 10px、列表边距 8px、主文字 14px / 20px、辅助文字 12px。
+   图标三级:控件 16px,行内操作按钮 14px,标题行与折叠箭头 12px。悬停用 --bg-sidebar-hover,选中用 --bg-sidebar-active。 */
 .root {
   display: flex;
   flex: 1;
@@ -24,41 +24,43 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--space-1);
-  padding: 0 var(--space-2) var(--space-2);
+  padding: 2px var(--space-2) var(--space-1);
 }
 
-/* 静止时用极淡内底和细边标出输入区,悬停与按钮同调(--bg-hover),聚焦用面板底色和强调色描边 */
+.headerActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+}
+
+/* 搜索框是一行无边框的菜单行:静止时图标与右侧控件同色、占位文字弱化,悬停与聚焦用行悬停底色,聚焦再加一圈内缩的强调色细环 */
 .search {
   display: flex;
   flex: 1;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   min-width: 0;
-  height: 28px;
-  padding: 0 4px 0 var(--space-2);
-  border: 1px solid var(--border-subtle);
+  height: 32px;
+  padding: 0 6px 0 var(--space-2);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--text-1) 3%, transparent);
-  color: var(--text-3);
+  background: transparent;
+  color: var(--text-2);
   cursor: text;
   transition:
     background-color var(--duration-fast) var(--ease),
-    border-color var(--duration-fast) var(--ease),
     box-shadow var(--duration-fast) var(--ease),
     color var(--duration-fast) var(--ease);
 }
 
-.search:hover:not(:focus-within) {
-  border-color: var(--border);
-  background: var(--bg-hover);
-  color: var(--text-2);
+.search:hover {
+  background: var(--bg-sidebar-hover);
+  color: var(--text-1);
 }
 
 .search:focus-within {
-  border-color: var(--accent);
-  background: var(--bg-panel);
-  box-shadow: inset 0 0 0 1px var(--accent-subtle);
-  color: var(--text-2);
+  background: var(--bg-sidebar-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
+  color: var(--text-1);
 }
 
 .searchIcon {
@@ -77,6 +79,12 @@
   box-shadow: none;
   color: var(--text-1);
   font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+.searchInput::placeholder {
+  color: var(--text-3);
+  opacity: 1;
 }
 
 /* 正在按项目筛选(底色由 Button 的 aria-pressed 提供,图标着色放在内层避开按钮优先级) */
@@ -88,42 +96,65 @@
   color: var(--accent);
 }
 
-/* 侧栏里唯一的滚动区:对话列表和底部的"已收纳"一起滚。顶部淡出,滚过搜索行时不会生硬地被切断 */
+/* 侧栏里唯一的滚动区:对话列表和底部的"已收纳"一起滚。隐藏滚动条(照 Dispatch 的 hideScrollbars),
+   避免溢出时把卡片右边顶偏 10px;顶部 8px 内边距同时是平滑淡出带,滚动时行渐隐不会生硬切断 */
 .list {
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-height: 0;
-  padding: 2px var(--space-2) 0;
+  padding: var(--space-2) var(--space-2) 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  -webkit-mask-image: linear-gradient(to bottom, transparent, black 6px);
-  mask-image: linear-gradient(to bottom, transparent, black 6px);
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.45) 4px,
+    black 10px
+  );
+  mask-image: linear-gradient(to bottom, transparent 0%, rgba(0, 0, 0, 0.45) 4px, black 10px);
+}
+
+.list::-webkit-scrollbar {
+  display: none;
 }
 
 .list:not(:has(.settled)) {
   padding-bottom: var(--space-2);
 }
 
+/* 卡片行(未收纳)上下各留 2px,相邻两张卡片之间共 5px;已收纳的单行紧挨着,只隔 1px */
 .row {
   position: relative;
   display: flex;
   flex-direction: column;
+  padding-block: 2px;
+}
+
+.row[data-slim="true"] {
+  padding-block: 0;
 }
 
 .row:has(+ .settled) {
-  margin-bottom: var(--space-1);
+  margin-bottom: var(--space-2);
 }
 
-/* 悬停或键盘聚焦时,收纳按钮盖住右上角的相对时间(20px 按钮与 20px 标题行垂直居中对齐) */
+/* 悬停或键盘聚焦时,收纳按钮(sm 24px 高,12px 字号)盖住右上角的状态/相对时间,垂直居中对齐:
+   卡片行 2px 行边距 + 8px 内边距 + 10px 顶行中心 = 20px,按钮顶边 20 - 12 = 8px;
+   单行 36px 高,(36 - 24) / 2 = 6px */
 .rowAction {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 8px;
+  right: 4px;
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease);
+}
+
+.row[data-slim="true"] .rowAction {
+  top: 6px;
 }
 
 .row:hover .rowAction,
@@ -132,26 +163,10 @@
   pointer-events: auto;
 }
 
-/* 只有存在收纳按钮时才让开相对时间;运行中或只读连接没有按钮,时间保持可见 */
-.row:has(.rowAction):hover .time,
-.row:has(.rowAction):focus-within .time {
+/* 只有存在收纳按钮时才让开右侧的状态/时间;运行中或只读连接没有按钮,它们保持可见 */
+.row:has(.rowAction):hover .slot,
+.row:has(.rowAction):focus-within .slot {
   visibility: hidden;
-}
-
-/* 已收纳的行:一行,左边距与上方标题文字对齐(跳过圆点),字色退一级 */
-.row[data-slim="true"] .thread {
-  padding-block: 5px;
-  padding-left: calc(var(--space-2) + 6px + var(--space-2));
-  color: var(--text-3);
-}
-
-.row[data-slim="true"] .thread:hover:not(:disabled),
-.row[data-slim="true"] .thread[data-active="true"] {
-  color: var(--text-1);
-}
-
-.row[data-slim="true"] .rowAction {
-  top: 5px;
 }
 
 /* 已收纳区在列表里:对话不多时用 auto 外边距贴在底部(设置栏上方),多了就跟在最后一条对话后面,
@@ -168,18 +183,20 @@
   padding: var(--space-1) 0 var(--space-2);
 }
 
-/* 吸底的标题要不透明:侧栏底色是半透明的,垫一层画布色,否则下面滚过的行会透出来 */
+/* 吸底的标题要不透明:侧栏底色是半透明的,垫一层画布色,否则下面滚过的行会透出来。
+   32px 高,横向内边距让标题文字和上方行内容(8px 列表边距 + 10px 行内边距)左右对齐,
+   顺序是 标题 / 数量 / 展开箭头(收起时箭头朝右) */
 .sectionHeader {
   position: sticky;
   bottom: 0;
   z-index: 1;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-2);
   margin: auto calc(-1 * var(--space-2)) 0;
-  padding: 7px var(--space-3);
+  padding: 12px calc(var(--space-2) + 10px) 6px;
   border: none;
-  border-top: 1px solid var(--border-subtle);
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 75%, transparent);
   border-radius: 0;
   background: linear-gradient(var(--bg-sidebar), var(--bg-sidebar)), var(--bg-app);
   color: var(--text-3);
@@ -190,10 +207,12 @@
 }
 
 .sectionHeader:hover:not(:disabled) {
-  background:
-    linear-gradient(var(--bg-hover), var(--bg-hover)),
-    linear-gradient(var(--bg-sidebar), var(--bg-sidebar)), var(--bg-app);
   color: var(--text-1);
+}
+
+.sectionHeader:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
 }
 
 .sectionHeader:disabled {
@@ -205,8 +224,8 @@
   transition: transform var(--duration-fast) var(--ease);
 }
 
-.chevron[data-open="true"] {
-  transform: rotate(90deg);
+.chevron[data-open="false"] {
+  transform: rotate(-90deg);
 }
 
 .count {
@@ -216,100 +235,192 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 两行:标题行(圆点 + 标题 + 相对时间),第二行是状态、项目、分支 */
+/* 卡片行三层:顶行(项目图标 + 项目名 + 状态或相对时间)、标题、分支。
+   已收纳的单行把项目图标、标题和时间排成一行 */
 .thread {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   /* scrollIntoView 时给底部吸附的"已收纳"标题和顶部淡出留出余地 */
-  scroll-margin-block: 12px 36px;
-  padding: 6px var(--space-2);
+  scroll-margin-block: 12px 44px;
+  padding: var(--space-2) 10px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
-  color: var(--text-2);
+  color: var(--text-1);
   font-size: var(--font-size-base);
   line-height: var(--leading-base);
   text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
 }
 
 .thread:hover:not(:disabled) {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-
-/* 键盘在列表里移动时的焦点:内缩的细环 */
-.thread:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--bg-sidebar-hover);
 }
 
 .thread[data-active="true"],
 .thread[data-active="true"]:hover:not(:disabled) {
-  background: var(--bg-active);
-  color: var(--text-1);
+  background: var(--bg-sidebar-active);
+  box-shadow: inset 0 0 0 1px var(--border-sidebar-active);
 }
 
-.thread[data-active="true"] .threadTitle {
-  font-weight: 500;
+/* 键盘在列表里移动时的焦点:内缩的 2px 环,排在 active 之后确保始终清晰可见 */
+.thread:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-.thread[data-active="true"] .meta {
-  color: var(--text-2);
+.row[data-slim="true"] .thread {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 10px;
 }
 
-.titleRow {
+.topLine {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
+  height: 20px;
   min-width: 0;
 }
 
+.projectIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+/* 已收纳行的项目图标退后(灰、半透明),悬停、聚焦或正在看时恢复 */
+.row[data-slim="true"] .projectIcon {
+  opacity: 0.4;
+  filter: grayscale(1);
+  transition:
+    opacity var(--duration-fast) var(--ease),
+    filter var(--duration-fast) var(--ease);
+}
+
+.row[data-slim="true"]:hover .projectIcon,
+.row[data-slim="true"]:focus-within .projectIcon,
+.row[data-slim="true"] .thread[data-active="true"] .projectIcon {
+  opacity: 1;
+  filter: none;
+}
+
+.projectName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleLine {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin-top: var(--space-1);
+}
+
+/* Provider 图标:靠右,和左边的标题隔 8px。当前的 16px、压低一档不抢标题;
+   中途换过 Provider 的,此前用过的排在它前面,12px、灰、更淡 */
+.agentIcons {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  margin-left: var(--space-2);
+}
+
+.meta .agentIcons {
+  margin-left: auto;
+}
+
+.agentIcon {
+  display: inline-flex;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.agentIcon[data-current] {
+  opacity: 0.6;
+  filter: none;
+}
+
+/* 默认常规字重并略微退淡,悬停/聚焦提亮,只有当前选中的项加粗到 500 */
 .threadTitle {
   flex: 1;
   min-width: 0;
   overflow: hidden;
+  color: color-mix(in srgb, var(--text-1) 78%, transparent);
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
+  transition: color var(--duration-fast) var(--ease);
+}
+
+.thread:hover .threadTitle,
+.thread:focus-visible .threadTitle {
+  color: var(--text-1);
+}
+
+.thread[data-active="true"] .threadTitle {
+  color: var(--text-1);
+  font-weight: 500;
 }
 
 .threadTitle[data-generating] {
   animation: signal 2s steps(8) infinite;
 }
 
-.time {
+/* 已收纳的标题进一步退淡,悬停、聚焦或正在看时回到正文色 */
+.row[data-slim="true"] .threadTitle {
+  color: color-mix(in srgb, var(--text-3) 82%, transparent);
+}
+
+.row[data-slim="true"]:hover .threadTitle,
+.row[data-slim="true"]:focus-within .threadTitle,
+.row[data-slim="true"] .thread[data-active="true"] .threadTitle {
+  color: var(--text-1);
+}
+
+/* 顶行右侧:最少 32px 宽,数字等宽,右对齐 */
+.slot {
+  display: flex;
   flex-shrink: 0;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 32px;
   color: var(--text-3);
   font-size: var(--font-size-sm);
-  line-height: 16px;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
 }
 
-/* 缩进到和标题对齐(跳过 6px 圆点 + 8px 间距) */
-.meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  padding-left: calc(6px + var(--space-2));
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
-  line-height: 16px;
-}
-
-.metaSep {
-  flex-shrink: 0;
-  opacity: 0.6;
+.time {
+  color: inherit;
 }
 
 .status {
-  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-weight: 500;
 }
 
 .status[data-status="starting"],
 .status[data-status="running"] {
   color: var(--accent);
+}
+
+.status[data-status="starting"] .statusIcon,
+.status[data-status="running"] .statusIcon {
+  animation: spin 1.6s linear infinite;
 }
 
 .status[data-status="waiting"] {
@@ -320,15 +431,31 @@
   color: var(--danger);
 }
 
+.statusIcon {
+  flex-shrink: 0;
+}
+
+/* 分支行:紧跟标题,小字等宽 */
+.meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 16px;
+}
+
 .branch {
   display: inline-flex;
   flex-shrink: 1;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   overflow: hidden;
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
 }
 
 .branch > svg {
@@ -336,14 +463,6 @@
 }
 
 .branch > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.projectTag {
-  flex-shrink: 2;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -362,58 +481,32 @@
   text-align: center;
 }
 
-/* 状态圆点:平时的线程保持柔和克制,把视觉重心留给正在运行、等待确认和失败 */
-.dot {
-  width: 6px;
-  height: 6px;
-  flex-shrink: 0;
-  border-radius: 50%;
-  background: var(--border-strong);
-}
-
-.dot[data-status="starting"],
-.dot[data-status="running"] {
-  background: var(--accent);
-  box-shadow: 0 0 6px var(--accent-glow);
-  animation: signal 2s steps(8) infinite;
-}
-
 @keyframes signal {
   50% {
     opacity: 0.35;
   }
 }
 
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .dot[data-status="starting"],
-  .dot[data-status="running"],
+  .status[data-status="starting"] .statusIcon,
+  .status[data-status="running"] .statusIcon,
   .threadTitle[data-generating] {
     animation: none;
   }
 }
 
-.dot[data-status="waiting"] {
-  background: var(--warning);
-}
-
-.dot[data-status="completed"] {
-  background: color-mix(in srgb, var(--success) 68%, transparent);
-}
-
-.dot[data-status="failed"] {
-  background: var(--danger);
-}
-
-.dot[data-status="interrupted"] {
-  background: var(--border-strong);
-}
-
+/* 底栏:没有分隔线,图标按钮贴着 8px 边距排成一行 */
 .footer {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--space-2);
-  border-top: 1px solid var(--border-subtle);
+  padding: var(--space-1) var(--space-2) var(--space-2);
 }
 
 .footerEnd {

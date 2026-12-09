@@ -82,9 +82,9 @@ export function ProjectScopePicker({
         <Button variant="ghost" icon aria-pressed={scope !== null} aria-label={label} title={label}>
           <span className={styles.filterIcon} data-active={scope !== null || undefined}>
             {scope === null ? (
-              <Folder size={15} strokeWidth={1.75} aria-hidden />
+              <Folder size={16} strokeWidth={1.75} aria-hidden />
             ) : (
-              <ProjectIcon project={scope} size={15} />
+              <ProjectIcon project={scope} size={16} />
             )}
           </span>
         </Button>

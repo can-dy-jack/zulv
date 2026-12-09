@@ -6,6 +6,8 @@ export const COLOR_TOKENS = [
   // 表面:只有"画布 / 抬升"两级,层级靠明度区分;边框用半透明前景色,浮层另有毛玻璃和多层阴影
   "bg-app",
   "bg-sidebar",
+  "bg-sidebar-hover",
+  "bg-sidebar-active",
   "bg-panel",
   "bg-raised",
   "bg-overlay",
@@ -24,6 +26,7 @@ export const COLOR_TOKENS = [
   "border-subtle",
   "border",
   "border-strong",
+  "border-sidebar-active",
   // 强调色:焦点环、主按钮、"正在运行"
   "accent",
   "accent-hover",
