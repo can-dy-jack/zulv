@@ -35,6 +35,8 @@ import { nowIso, type Db } from "./db.ts";
 /** 内置 agent 的固定 id;其中 demo 不依赖任何外部命令。 */
 export const DEMO_AGENT_ID = "demo";
 
+/** 查最新版本去哪里问:npm 包的 `latest` 标签,或 ACP Registry 里的条目。 */
+export type LatestSource = { readonly npm: string } | { readonly registry: string };
 export interface AgentDef {
   readonly id: string;
   readonly name: string;
@@ -61,6 +63,8 @@ export interface AgentDef {
   readonly install?: InstallSpec;
   /** 用户自己装时给界面显示的命令和文档。 */
   readonly hint?: SetupHint;
+  /** 查最新版本的来源;不写时,有 npm 安装包的用那个包,其余查不了。 */
+  readonly latest?: LatestSource;
 }
 
 export interface ResolvedAgent {
@@ -100,6 +104,16 @@ export interface AgentRegistry extends AgentResolver {
   list(): AgentList;
   /** 可用于查询余量/额度的已启用 agent 目标。 */
   quotaTargets(agentId?: string): ReadonlyArray<QuotaProbeTarget>;
+  /** 检查版本的对象:设置里列出的、不是 demo 的 agent,和各自查最新版本的来源(没有来源是 null)。 */
+  versionTargets(): ReadonlyArray<{
+    readonly agentId: string;
+    readonly latest: LatestSource | null;
+  }>;
+  /** ACP Registry 里某个条目的版本;会联网,拉不到时抛错。 */
+  registryVersion(
+    registryId: string,
+    options?: { readonly fresh?: boolean },
+  ): Promise<string | null>;
   /** 某个 agent 的模型状态,能力已合并(agent 上报 > 学到的 > models.dev)。 */
   modelState(agentId: string): AgentModelState;
   /** 某个 agent 的某个模型收不收图片(见 `imageInputOf`)。 */
@@ -155,6 +169,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     builtin: true,
     enabledByDefault: true,
     hint: { command: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent" },
+    latest: { npm: "@earendil-works/pi-coding-agent" },
   },
   {
     id: "claude",
@@ -206,6 +221,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     builtin: true,
     enabledByDefault: false,
     hint: { command: "npm install -g opencode-ai", url: "https://opencode.ai" },
+    latest: { npm: "opencode-ai" },
   },
   {
     id: "grok",
@@ -261,6 +277,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       },
     },
     hint: { url: "https://antigravity.google/docs/ide/extensions" },
+    latest: { registry: "antigravity-acp" },
   },
   {
     id: "kiro",
@@ -300,6 +317,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       },
     },
     hint: { url: "https://kiro.dev/docs/cli/acp/" },
+    latest: { registry: "kiro" },
   },
   {
     id: "fx",
@@ -610,6 +628,12 @@ export function createAgentRegistry({
     return managed === null ? agent.command : [managed, ...rest];
   };
 
+  /** 显式写了来源的用它;否则有 npm 安装包的(不是预编译包)查那个包。 */
+  const latestSourceOf = (agent: AgentDef): LatestSource | null => {
+    if (agent.latest !== undefined) return agent.latest;
+    const { install } = agent;
+    return install !== undefined && install.binary === undefined ? { npm: install.package } : null;
+  };
   const isEnabled = (agentId: string): boolean => {
     const row = settingsRow(agentId);
     if (row !== undefined) return row.enabled === 1;
@@ -833,6 +857,11 @@ export function createAgentRegistry({
       return { kind: agent.kind, command, args, env: launchEnv(agent), key: keyOf(agent) };
     },
     list: () => ({ agents: all().map(infoOf), defaultAgentId: defaultId() }),
+    versionTargets: () =>
+      all()
+        .filter((agent) => listedOf(agent) && !isDemo(agent))
+        .map((agent) => ({ agentId: agent.id, latest: latestSourceOf(agent) })),
+    registryVersion: (registryId, options) => acpRegistry.version(registryId, options),
     quotaTargets(agentId) {
       const targets: Array<QuotaProbeTarget> = [];
       for (const agent of all()) {

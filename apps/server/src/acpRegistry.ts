@@ -151,6 +151,13 @@ export interface AcpRegistry {
     options?: { readonly limit?: number; readonly exclude?: ReadonlySet<string> },
   ): Promise<ReadonlyArray<RegistryAgent>>;
   find(id: string, options?: { readonly fresh?: boolean }): Promise<RegistryAgent | null>;
+  /** 索引里某个条目的版本(不限分发方式,binary / uvx 的也有);没有这个条目就是 null。 */
+  version(id: string, options?: { readonly fresh?: boolean }): Promise<string | null>;
+}
+interface RegistryIndex {
+  readonly agents: ReadonlyArray<RegistryAgent>;
+  /** 所有合法条目的 id → 版本,包括 zulv 不支持安装的 binary / uvx 分发。 */
+  readonly versions: ReadonlyMap<string, string>;
 }
 
 export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry {
@@ -160,8 +167,8 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
     now = Date.now,
     supplemental = options.fetch === undefined ? SUPPLEMENTAL_AGENTS : [],
   } = options;
-  let cached: { readonly at: number; readonly agents: ReadonlyArray<RegistryAgent> } | null = null;
-  let inflight: Promise<ReadonlyArray<RegistryAgent>> | null = null;
+  let cached: { readonly at: number; readonly index: RegistryIndex } | null = null;
+  let inflight: Promise<RegistryIndex> | null = null;
 
   const merge = (remote: ReadonlyArray<RegistryAgent>): ReadonlyArray<RegistryAgent> => {
     if (supplemental.length === 0) return remote;
@@ -169,16 +176,25 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
     return [...remote, ...supplemental.filter((agent) => !ids.has(agent.id))];
   };
 
-  const decode = (json: string): ReadonlyArray<RegistryAgent> => {
+  const decode = (json: string): RegistryIndex => {
     const parsed = JSON.parse(json) as unknown;
     if (!isRecord(parsed) || !Array.isArray(parsed.agents))
       throw new Error("The ACP Registry has an unexpected format.");
-    return merge(
-      parsed.agents.slice(0, MAX_AGENTS).flatMap((raw) => parseRegistryAgent(raw) ?? []),
-    );
+    const entries = parsed.agents.slice(0, MAX_AGENTS);
+    const versions = new Map<string, string>();
+    for (const raw of entries) {
+      if (!isRecord(raw)) continue;
+      const id = text(raw.id, 128);
+      const version = text(raw.version, 128);
+      if (id !== null && ID_PATTERN.test(id) && version !== null && AGENT_VERSION.test(version))
+        versions.set(id, version);
+    }
+    const agents = merge(entries.flatMap((raw) => parseRegistryAgent(raw) ?? []));
+    for (const agent of agents) if (!versions.has(agent.id)) versions.set(agent.id, agent.version);
+    return { agents, versions };
   };
 
-  const download = async (): Promise<ReadonlyArray<RegistryAgent>> => {
+  const download = async (): Promise<RegistryIndex> => {
     const response = await doFetch(REGISTRY_URL, {
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
@@ -186,7 +202,7 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
     const body = await response.text();
     if (body.length > MAX_REGISTRY_BYTES)
       throw new Error("The ACP Registry response is too large.");
-    const agents = decode(body);
+    const index = decode(body);
     if (cachePath !== undefined)
       try {
         mkdirSync(dirname(cachePath), { recursive: true });
@@ -194,11 +210,11 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
       } catch {
         // 存不下只是少了离线兜底
       }
-    return agents;
+    return index;
   };
 
-  const load = async (fresh: boolean): Promise<ReadonlyArray<RegistryAgent>> => {
-    if (!fresh && cached !== null && now() - cached.at < SEARCH_MAX_AGE_MS) return cached.agents;
+  const load = async (fresh: boolean): Promise<RegistryIndex> => {
+    if (!fresh && cached !== null && now() - cached.at < SEARCH_MAX_AGE_MS) return cached.index;
     inflight ??= download()
       .catch((error: unknown) => {
         if (cachePath !== undefined)
@@ -209,9 +225,9 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
           }
         throw error instanceof Error ? error : new Error(String(error));
       })
-      .then((agents) => {
-        cached = { at: now(), agents };
-        return agents;
+      .then((index) => {
+        cached = { at: now(), index };
+        return index;
       })
       .finally(() => {
         inflight = null;
@@ -220,9 +236,9 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
   };
 
   return {
-    agents: ({ fresh = false } = {}) => load(fresh),
+    agents: async ({ fresh = false } = {}) => (await load(fresh)).agents,
     async search(query, { limit = DEFAULT_SEARCH_LIMIT, exclude = new Set() } = {}) {
-      const ranked = (await load(false)).flatMap((agent) => {
+      const ranked = (await load(false)).agents.flatMap((agent) => {
         const rank = exclude.has(agent.id) ? undefined : searchRank(agent, query);
         return rank === undefined ? [] : [{ agent, rank }];
       });
@@ -235,7 +251,10 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
       return ranked.slice(0, limit).map(({ agent }) => agent);
     },
     async find(id, { fresh = false } = {}) {
-      return (await load(fresh)).find((agent) => agent.id === id) ?? null;
+      return (await load(fresh)).agents.find((agent) => agent.id === id) ?? null;
+    },
+    async version(id, { fresh = false } = {}) {
+      return (await load(fresh)).versions.get(id) ?? null;
     },
   };
 }

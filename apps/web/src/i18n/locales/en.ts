@@ -1,6 +1,27 @@
 import type { LocaleResource } from "./zh-CN.ts";
 
 export const en = {
+  agentVersions: {
+    title: "Provider versions",
+    refresh: "Check for updates",
+    refreshing: "Checking…",
+    loadError: "Could not load version information.",
+    empty: "No providers to check yet.",
+    current: "Installed",
+    latest: "Latest",
+    notInstalled: "Not installed",
+    statusLatest: "Up to date",
+    statusOutdated: "Update available",
+    statusUnknown: "Unknown",
+    statusFailed: "Lookup failed",
+    noSource: "This provider has no source to look up the latest version.",
+    notComparable: "The two version numbers use different formats and cannot be compared.",
+    sourceNpm: "Source: npm",
+    sourceRegistry: "Source: ACP Registry",
+    footnote:
+      "Versions that zulv installs for you are pinned and change with new zulv releases. Upgrade ones you installed yourself with their own commands.",
+    updatedAt: "Checked at {{time}}",
+  },
   usagePage: {
     title: "Agent usage",
     subtitle: "Balances and quotas per agent",
@@ -209,6 +230,7 @@ export const en = {
     settings: "Settings",
     usage: "Usage",
     tokens: "Tokens",
+    versions: "Provider versions",
     commandPalette: "Command palette",
     settled: "Settled",
     settle: "Settle",

@@ -87,6 +87,22 @@ describe("searchRank", () => {
   });
 });
 
+describe("registry versions", () => {
+  it("knows the version of binary and uvx entries that cannot be installed", async () => {
+    const body = index(
+      entry("npxer", { version: "1.0.0" }),
+      entry("binary", { version: "3.10.0", distribution: { binary: { "darwin-aarch64": {} } } }),
+      entry("bad id!", { version: "9.9.9" }),
+    );
+    const registry = createAcpRegistry({ fetch: respond(body) });
+    expect(await registry.version("binary")).toBe("3.10.0");
+    expect(await registry.version("npxer")).toBe("1.0.0");
+    expect(await registry.version("bad id!")).toBeNull();
+    expect(await registry.version("missing")).toBeNull();
+    // 搜索仍然只列能装的
+    expect((await registry.search("")).map((agent) => agent.id)).toEqual(["npxer"]);
+  });
+});
 describe("registry client", () => {
   const body = index(entry("alpha"), entry("beta"), entry("bin", { distribution: { binary: {} } }));
 

@@ -10,6 +10,7 @@ import {
   Settings,
   Gauge,
   Coins,
+  PackageCheck,
   ShieldQuestion,
   SquarePen,
   Undo2,
@@ -234,6 +235,7 @@ interface SidebarProps {
   readonly onAddProject: (path: string) => Promise<void>;
   readonly onOpenSettings: () => void;
   readonly onOpenUsage: () => void;
+  readonly onOpenVersions: () => void;
   readonly onOpenPalette: () => void;
 }
 
@@ -248,6 +250,7 @@ export function Sidebar({
   onAddProject,
   onOpenSettings,
   onOpenUsage,
+  onOpenVersions,
   onOpenPalette,
 }: SidebarProps) {
   const { t } = useTranslation();
@@ -514,6 +517,25 @@ export function Sidebar({
         >
           {t("sidebar.tokens")}
         </Tooltip>
+        {canAdmin && (
+          <Tooltip
+            side="top"
+            trigger={
+              <Button
+                variant="ghost"
+                size="lg"
+                icon
+                aria-label={t("sidebar.versions")}
+                data-agent-versions-trigger
+                onClick={onOpenVersions}
+              >
+                <PackageCheck {...CONTROL_ICON} />
+              </Button>
+            }
+          >
+            {t("sidebar.versions")}
+          </Tooltip>
+        )}
         <Tooltip
           side="top"
           align="end"

@@ -84,6 +84,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 会 spawn agent 进程
   checkAgents: "admin",
   getAgentQuotas: "read",
+  // 会联网查 npm 和 ACP Registry;refresh 时还会 spawn agent 进程
+  getAgentVersions: "admin",
   // 下载并运行 npm
   installAgent: "admin",
   cancelAgentInstall: "admin",
@@ -598,6 +600,8 @@ export async function startWsServer(options: WsServerOptions) {
         }
         case "getAgentQuotas":
           return reply<"getAgentQuotas">(frame.id, await core.quotas.list(frame.params));
+        case "getAgentVersions":
+          return reply<"getAgentVersions">(frame.id, await core.agentVersions.list(frame.params));
         case "installAgent": {
           try {
             await core.agents.install(frame.params.agentId);

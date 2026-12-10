@@ -4,6 +4,27 @@
  * `server.*` 与 contracts 的 ServerMessageKey 一一对应(`run.restarted` → `server.run.restarted`)。
  */
 export const zhCN = {
+  agentVersions: {
+    title: "Provider 版本",
+    refresh: "检查更新",
+    refreshing: "检查中…",
+    loadError: "读取版本信息失败。",
+    empty: "还没有可检查的 Provider。",
+    current: "当前版本",
+    latest: "最新版本",
+    notInstalled: "未安装",
+    statusLatest: "已是最新",
+    statusOutdated: "可更新",
+    statusUnknown: "无法判断",
+    statusFailed: "查询失败",
+    noSource: "这个 Provider 没有可查询的最新版本来源。",
+    notComparable: "两边的版本号写法不同，没法比较。",
+    sourceNpm: "来源：npm",
+    sourceRegistry: "来源：ACP Registry",
+    footnote:
+      "zulv 替你安装的版本是固定的，随 zulv 的新版本一起更新；自己安装的请用各自的命令升级。",
+    updatedAt: "检查于 {{time}}",
+  },
   usagePage: {
     title: "用量",
     subtitle: "各 agent 的余额与额度",
@@ -208,6 +229,7 @@ export const zhCN = {
     settings: "设置",
     usage: "用量",
     tokens: "Token",
+    versions: "Provider 版本",
     commandPalette: "命令面板",
     settled: "已收纳",
     settle: "收纳",

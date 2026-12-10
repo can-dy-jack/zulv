@@ -1,6 +1,27 @@
 import type { LocaleResource } from "./zh-CN.ts";
 
 export const zhTW = {
+  agentVersions: {
+    title: "供應商版本",
+    refresh: "檢查更新",
+    refreshing: "檢查中…",
+    loadError: "讀取版本資訊失敗。",
+    empty: "還沒有可檢查的供應商。",
+    current: "目前版本",
+    latest: "最新版本",
+    notInstalled: "未安裝",
+    statusLatest: "已是最新",
+    statusOutdated: "可更新",
+    statusUnknown: "無法判斷",
+    statusFailed: "查詢失敗",
+    noSource: "這個供應商沒有可查詢最新版本的來源。",
+    notComparable: "兩邊的版本號寫法不同，無法比較。",
+    sourceNpm: "來源：npm",
+    sourceRegistry: "來源：ACP Registry",
+    footnote:
+      "zulv 替你安裝的版本是固定的，會隨 zulv 的新版本一起更新；自己安裝的請用各自的指令升級。",
+    updatedAt: "檢查於 {{time}}",
+  },
   usagePage: {
     title: "用量",
     subtitle: "各 agent 的餘額與額度",
@@ -205,6 +226,7 @@ export const zhTW = {
     settings: "設定",
     usage: "用量",
     tokens: "Token",
+    versions: "供應商版本",
     commandPalette: "命令面板",
     settled: "已收納",
     settle: "收納",

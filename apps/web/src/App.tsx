@@ -10,6 +10,7 @@ import { NewThreadDialog } from "./new-thread/NewThreadDialog.tsx";
 import { shell } from "./state/runtime.ts";
 import { OPEN_SETTINGS_EVENT, type SettingsPageId } from "./settings/openSettings.ts";
 import { UsageDialog } from "./usage/UsageDialog.tsx";
+import { AgentVersionsDialog } from "./agents/AgentVersionsDialog.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./sidebar/Sidebar.tsx";
 import { projectLabel, resolveScope, useProjectScope } from "./sidebar/sidebarThreads.ts";
@@ -79,6 +80,7 @@ export function App() {
     if (!animatingRef.current) setSidebarCollapsed(size.asPercentage === 0);
   };
   const [usageOpen, setUsageOpen] = useState(false);
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const fullscreen = useRouterState({ select: (s) => s.location.pathname === "/tokens" });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
@@ -255,6 +257,7 @@ export function App() {
                 }}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onOpenUsage={() => setUsageOpen(true)}
+                onOpenVersions={() => setVersionsOpen(true)}
                 onOpenPalette={() => setPaletteOpen(true)}
               />
             </SplitPanel>
@@ -270,6 +273,7 @@ export function App() {
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
       <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
+      <AgentVersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={(open) => {

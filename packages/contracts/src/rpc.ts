@@ -232,6 +232,33 @@ export const AgentQuotaList = Schema.Struct({
 });
 export type AgentQuotaList = typeof AgentQuotaList.Type;
 
+/**
+ * Provider 的版本检查结果:latest = 已是最新(或比来源上的还新);outdated = 有更新版本;unknown = 缺一边的版本,或两边的写法没法比较。
+ */
+export const AgentVersionStatus = Schema.Literals(["latest", "outdated", "unknown"]);
+export type AgentVersionStatus = typeof AgentVersionStatus.Type;
+/** 最新版本的来源:npm 的 latest 标签,或 ACP Registry 里的条目。 */
+export const AgentVersionSource = Schema.Literals(["npm", "registry"]);
+export type AgentVersionSource = typeof AgentVersionSource.Type;
+export const AgentVersionEntry = Schema.Struct({
+  agentId: Schema.String,
+  /** agent 自己报告的版本;没装、没检查过或读不出来就是 null。 */
+  current: Schema.NullOr(Schema.String),
+  /** 来源上的最新版本;没有来源(自定义命令等)或查不到就是 null。 */
+  latest: Schema.NullOr(Schema.String),
+  status: AgentVersionStatus,
+  /** 没有最新版本来源的 Provider 没有这个字段。 */
+  source: Schema.optionalKey(AgentVersionSource),
+  /** 查最新版本失败的原因(英文兜底)。 */
+  message: Schema.optionalKey(Schema.String),
+});
+export type AgentVersionEntry = typeof AgentVersionEntry.Type;
+export const AgentVersionList = Schema.Struct({
+  versions: Schema.Array(AgentVersionEntry),
+  /** 这次检查的时间(毫秒)。 */
+  checkedAt: Schema.Number,
+});
+export type AgentVersionList = typeof AgentVersionList.Type;
 /** Provider 在应用内登录的方式(ACP 的 authMethods):agent 自己完成、在终端里跑它的登录命令、或填环境变量。 */
 export const AgentAuthMethod = Schema.Struct({
   id: Schema.String,
@@ -523,6 +550,15 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("checkAgents"),
     params: Schema.Struct({ agentId: Schema.optionalKey(Schema.String) }),
+  }),
+  /**
+   * 各 Provider 当前版本和最新版本。`refresh` 为真时重新握手读当前版本(会 spawn 进程)并重查最新版本;
+   * 否则用上次检查的结果和 30 分钟内查到的最新版本。会联网访问 npm 和 ACP Registry,所以是 admin。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAgentVersions"),
+    params: Schema.Struct({ refresh: Schema.optionalKey(Schema.Boolean) }),
   }),
   Schema.Struct({
     id: Id,
@@ -965,6 +1001,7 @@ export interface RpcResults {
   readonly listAgents: AgentList;
   readonly checkAgents: AgentList;
   readonly getAgentQuotas: AgentQuotaList;
+  readonly getAgentVersions: AgentVersionList;
   readonly installAgent: AgentList;
   readonly cancelAgentInstall: AgentList;
   readonly removeAgentInstall: AgentList;
