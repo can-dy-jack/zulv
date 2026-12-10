@@ -275,7 +275,8 @@
   border-radius: max(0px, calc(var(--radius-sm) - 2px));
   background: color-mix(in srgb, var(--text-1) 6%, transparent);
   font-family: var(--font-mono);
-  font-size: 0.88em;
+  /* 最小 10px:界面字号、代码字号都选"小"时不至于小到看不清 */
+  font-size: max(10px, 0.88em);
 }
 
 .markdown pre code,

@@ -32,7 +32,7 @@
   flex: none;
   align-items: center;
   gap: var(--space-2);
-  height: 32px;
+  height: calc(32px + var(--control-grow));
   padding: 0 var(--space-2);
   border: 1px solid transparent;
   border-radius: var(--radius-md);
@@ -137,7 +137,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  height: 32px;
+  height: calc(32px + var(--control-grow));
   padding: 0 10px;
   border: none;
   border-radius: var(--radius-md);
@@ -230,8 +230,9 @@
   padding: var(--space-5) var(--space-5) 48px;
 }
 
+/* 字号调大时按文字撑开,不让选项折行 */
 .segmented {
-  width: 260px;
+  min-width: 260px;
 }
 
 .code {

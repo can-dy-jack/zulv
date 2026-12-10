@@ -5,6 +5,7 @@ import { deriveTheme, parseThemeInput, themeToCss } from "./derive.ts";
 import {
   createFontController,
   cssFontStack,
+  terminalFontSize,
   FONT_PREFERENCE_KEY,
   parseFontFamilies,
   type FontEnv,
@@ -265,6 +266,7 @@ describe("fonts", () => {
   const fakeFontEnv = (initial: Record<string, string> = {}) => {
     const data = new Map(Object.entries(initial));
     const props: Record<string, string> = {};
+    const dataset: Record<string, string> = {};
     const env = {
       storage: {
         getItem: (key: string) => data.get(key) ?? null,
@@ -272,6 +274,7 @@ describe("fonts", () => {
       },
       document: {
         documentElement: {
+          dataset,
           style: {
             setProperty: (name: string, value: string) => void (props[name] = value),
             removeProperty: (name: string) => void delete props[name],
@@ -279,7 +282,7 @@ describe("fonts", () => {
         },
       },
     } as unknown as FontEnv;
-    return { env, data, props };
+    return { env, data, props, dataset };
   };
 
   it("builds a quoted stack that falls back to the default", () => {
@@ -304,6 +307,8 @@ describe("fonts", () => {
     expect(JSON.parse(fake.data.get(FONT_PREFERENCE_KEY)!)).toEqual({
       sans: "Inter, PingFang SC",
       code: "",
+      size: "md",
+      codeSize: "md",
     });
     controller.setSans("");
     expect(fake.props).toEqual({});
@@ -314,9 +319,44 @@ describe("fonts", () => {
       [FONT_PREFERENCE_KEY]: JSON.stringify({ code: "JetBrains Mono" }),
     });
     const controller = createFontController(saved.env);
-    expect(controller.store.getState()).toEqual({ sans: "", code: "JetBrains Mono" });
+    expect(controller.store.getState()).toEqual({
+      sans: "",
+      code: "JetBrains Mono",
+      size: "md",
+      codeSize: "md",
+    });
     expect(saved.props["--font-mono-custom"]).toContain('"JetBrains Mono"');
     const bad = createFontController(fakeFontEnv({ [FONT_PREFERENCE_KEY]: "{oops" }).env);
-    expect(bad.store.getState()).toEqual({ sans: "", code: "" });
+    expect(bad.store.getState()).toEqual({ sans: "", code: "", size: "md", codeSize: "md" });
+  });
+
+  it("applies and persists the size steps as <html> data attributes", () => {
+    const fake = fakeFontEnv();
+    const controller = createFontController(fake.env);
+    expect(fake.dataset).toEqual({});
+    controller.setSize("lg");
+    controller.setCodeSize("sm");
+    expect(fake.dataset).toEqual({ fontSize: "lg", codeSize: "sm" });
+    expect(JSON.parse(fake.data.get(FONT_PREFERENCE_KEY)!)).toMatchObject({
+      size: "lg",
+      codeSize: "sm",
+    });
+    // 默认档不带属性,base.css 的 :root 就是默认档
+    controller.setSize("md");
+    expect(fake.dataset).toEqual({ codeSize: "sm" });
+    const restored = fakeFontEnv({
+      [FONT_PREFERENCE_KEY]: JSON.stringify({ size: "xl", codeSize: "huge" }),
+    });
+    expect(createFontController(restored.env).store.getState()).toMatchObject({
+      size: "xl",
+      codeSize: "md",
+    });
+    expect(restored.dataset).toEqual({ fontSize: "xl" });
+  });
+
+  it("derives the terminal font size from both steps", () => {
+    expect(terminalFontSize(13, { size: "md", codeSize: "md" })).toBe(13);
+    expect(terminalFontSize(13, { size: "xl", codeSize: "lg" })).toBe(16);
+    expect(terminalFontSize(12, { size: "sm", codeSize: "sm" })).toBe(10);
   });
 });

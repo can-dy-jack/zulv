@@ -534,6 +534,18 @@ export const en = {
       "Used for text across the app. Separate several fonts with commas; the default stack is the fallback.",
     codeFont: "Code font",
     codeFontDescription: "Used for code, diffs, paths and the terminal.",
+    fontSize: "Text size",
+    fontSizeDescription:
+      "Size of all text in the app; buttons and list rows grow with it. To scale everything, use browser or desktop zoom.",
+    codeFontSize: "Code text size",
+    codeFontSizeDescription:
+      "Makes code blocks, tool output, diffs and the terminal larger or smaller than the text around them.",
+    fontSizes: {
+      sm: "Small",
+      md: "Default",
+      lg: "Large",
+      xl: "Larger",
+    },
     fontPlaceholder: "e.g. Inter, PingFang SC",
     restoreDefault: "Restore default",
     customColor: "Custom color",

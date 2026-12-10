@@ -6,10 +6,12 @@ import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import {
   ACCENT_PRESETS,
+  FONT_SIZE_STEPS,
   fontController,
   themeController,
   useFonts,
   useTheme,
+  type FontSizeStep,
   type ThemeMode,
 } from "../theme/index.ts";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
@@ -130,8 +132,40 @@ function FontsSection() {
       set: (value: string) => fontController.setCode(value),
     },
   ] as const;
+  const sizes = [
+    {
+      key: "size",
+      title: t("appearance.fontSize"),
+      description: t("appearance.fontSizeDescription"),
+      value: fonts.size,
+      set: (step: FontSizeStep) => fontController.setSize(step),
+    },
+    {
+      key: "codeSize",
+      title: t("appearance.codeFontSize"),
+      description: t("appearance.codeFontSizeDescription"),
+      value: fonts.codeSize,
+      set: (step: FontSizeStep) => fontController.setCodeSize(step),
+    },
+  ] as const;
+  const stepOptions = FONT_SIZE_STEPS.map((value) => ({
+    value,
+    label: t(`appearance.fontSizes.${value}`),
+  }));
   return (
     <SettingsSection title={t("appearance.fontSection")}>
+      {sizes.map(({ key, title, description, value, set }) => (
+        <SettingsRow
+          key={key}
+          title={title}
+          description={description}
+          control={
+            <div className={styles.segmented}>
+              <SegmentedControl label={title} value={value} options={stepOptions} onChange={set} />
+            </div>
+          }
+        />
+      ))}
       {rows.map(({ key, title, description, value, set }) => (
         <SettingsRow
           key={key}

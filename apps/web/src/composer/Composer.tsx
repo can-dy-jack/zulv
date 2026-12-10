@@ -309,6 +309,7 @@ export function Composer({
         <textarea
           ref={textarea}
           className={styles.input}
+          data-density="compact"
           rows={1}
           placeholder={disabled ? disabledReason : t("composer.placeholder")}
           aria-label={t("composer.label")}

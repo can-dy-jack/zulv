@@ -18,7 +18,7 @@
 .input {
   flex: 1;
   min-width: 0;
-  height: 36px;
+  height: calc(36px + var(--control-grow));
   padding: 0;
   border: none;
   border-radius: 0;

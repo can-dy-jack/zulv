@@ -1,5 +1,5 @@
 .root {
-  --size: 28px;
+  --size: calc(28px + var(--control-grow));
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -38,7 +38,7 @@
 }
 
 .xs {
-  --size: 20px;
+  --size: calc(20px + var(--control-grow));
   gap: 4px;
   padding: 0 6px;
   border-radius: var(--radius-sm);
@@ -46,18 +46,18 @@
 }
 
 .sm {
-  --size: 24px;
+  --size: calc(24px + var(--control-grow));
   gap: 5px;
   padding: 0 8px;
   font-size: var(--font-size-sm);
 }
 
 .md {
-  --size: 28px;
+  --size: calc(28px + var(--control-grow));
 }
 
 .lg {
-  --size: 32px;
+  --size: calc(32px + var(--control-grow));
   padding: 0 14px;
 }
 

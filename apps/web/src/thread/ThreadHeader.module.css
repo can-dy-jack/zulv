@@ -101,7 +101,7 @@
 .titleInput {
   min-width: 0;
   width: min(420px, 60vw);
-  height: 24px;
+  height: calc(24px + var(--control-grow));
   padding: 0 var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -135,7 +135,7 @@
   color: var(--text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
-  line-height: 16px;
+  line-height: calc(var(--font-size-xs) + 5px);
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;

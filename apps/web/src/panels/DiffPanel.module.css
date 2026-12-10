@@ -95,8 +95,8 @@
   min-width: max-content;
   padding: var(--space-1) 0;
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  line-height: 18px;
+  font-size: var(--font-size-code);
+  line-height: calc(var(--font-size-code) + 6px);
 }
 
 .line {

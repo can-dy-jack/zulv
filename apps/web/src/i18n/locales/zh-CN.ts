@@ -530,6 +530,17 @@ export const zhCN = {
     sansFontDescription: "应用里的文字。可以写多个字体，用逗号分隔；找不到时用默认字体。",
     codeFont: "代码字体",
     codeFontDescription: "用于代码、差异、路径和终端。",
+    fontSize: "界面字号",
+    fontSizeDescription:
+      "应用里所有文字的大小，按钮和列表行跟着变高。只想整体放大可以用浏览器或桌面版的缩放。",
+    codeFontSize: "代码字号",
+    codeFontSizeDescription: "代码块、工具输出、差异和终端在界面字号的基础上再调大或调小。",
+    fontSizes: {
+      sm: "小",
+      md: "默认",
+      lg: "大",
+      xl: "更大",
+    },
     fontPlaceholder: "例如 Inter, PingFang SC",
     restoreDefault: "恢复默认",
     customColor: "自定义颜色",

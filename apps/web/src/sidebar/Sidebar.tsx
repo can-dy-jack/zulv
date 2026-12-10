@@ -362,7 +362,7 @@ export function Sidebar({
   const paletteShortcut = formatShortcut(SHORTCUTS.palette.keys, mac);
 
   return (
-    <aside className={styles.root} inert={collapsed}>
+    <aside className={styles.root} data-density="compact" inert={collapsed}>
       <div className={styles.toolbar} />
       <div className={styles.header}>
         <label className={styles.search}>

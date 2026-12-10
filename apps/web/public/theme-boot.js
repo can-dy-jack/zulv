@@ -8,6 +8,14 @@ try {
   }
 } catch (e) {}
 
+// 界面字号和代码字号的档位:不先设好,第一帧会按默认档排版再跳。键名和取值与 src/theme/fonts.ts 一致。
+try {
+  var fonts = JSON.parse(localStorage.getItem("zulv.fonts"));
+  var steps = { sm: 1, lg: 1, xl: 1 };
+  if (fonts && steps[fonts.size] === 1) document.documentElement.dataset.fontSize = fonts.size;
+  if (fonts && steps[fonts.codeSize] === 1)
+    document.documentElement.dataset.codeSize = fonts.codeSize;
+} catch (e) {}
 // 同样的原因设好 <html lang>:中日韩字形随 lang 变,晚一帧会先错后跳。键名与 src/i18n/controller.ts 的 LOCALE_BOOT_KEY 一致。
 try {
   var locale = JSON.parse(localStorage.getItem("zulv.locale.boot"));

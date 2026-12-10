@@ -65,7 +65,7 @@
 .description {
   color: var(--text-3);
   font-size: var(--font-size-xs);
-  line-height: 16px;
+  line-height: calc(var(--font-size-xs) + 5px);
 }
 
 .check {

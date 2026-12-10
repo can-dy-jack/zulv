@@ -526,6 +526,17 @@ export const zhTW = {
     sansFontDescription: "應用程式裡的文字。可以寫多個字型，以逗號分隔；找不到時使用預設字型。",
     codeFont: "程式碼字型",
     codeFontDescription: "用於程式碼、差異、路徑與終端機。",
+    fontSize: "介面字級",
+    fontSizeDescription:
+      "應用程式裡所有文字的大小，按鈕和列表列會跟著變高。只想整體放大可以用瀏覽器或桌面版的縮放。",
+    codeFontSize: "程式碼字級",
+    codeFontSizeDescription: "程式碼區塊、工具輸出、差異與終端機在介面字級的基礎上再調大或調小。",
+    fontSizes: {
+      sm: "小",
+      md: "預設",
+      lg: "大",
+      xl: "更大",
+    },
     fontPlaceholder: "例如 Inter, PingFang TC",
     restoreDefault: "還原預設",
     customColor: "自訂顏色",

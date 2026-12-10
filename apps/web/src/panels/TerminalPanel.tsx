@@ -10,7 +10,7 @@ import { connection } from "../state/runtime.ts";
 import styles from "./TerminalPanel.module.css";
 import { Button } from "../ui/Button.tsx";
 import { monoFamily, toXtermTheme } from "./terminalTheme.ts";
-import { useFonts, useTheme } from "../theme/index.ts";
+import { terminalFontSize, useFonts, useTheme } from "../theme/index.ts";
 
 type State =
   | { readonly kind: "starting" }
@@ -37,7 +37,12 @@ export default function TerminalPanel({
   const [attempt, setAttempt] = useState(0);
   const termRef = useRef<Terminal | null>(null);
   const fitRef = useRef<FitAddon | null>(null);
-  const codeFont = useFonts().code;
+  const fonts = useFonts();
+  const codeFont = fonts.code;
+  // 默认档 13px,随 设置 → 外观 的界面字号和代码字号变
+  const fontSize = terminalFontSize(13, fonts);
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
   const terminalPalette = useTheme().resolved.terminal;
   const paletteRef = useRef(terminalPalette);
   paletteRef.current = terminalPalette;
@@ -49,8 +54,9 @@ export default function TerminalPanel({
   useEffect(() => {
     if (termRef.current === null) return;
     termRef.current.options.fontFamily = monoFamily();
+    termRef.current.options.fontSize = fontSize;
     fitRef.current?.fit();
-  }, [codeFont]);
+  }, [codeFont, fontSize]);
 
   useEffect(() => {
     const element = container.current;
@@ -60,7 +66,7 @@ export default function TerminalPanel({
     const term = new Terminal({
       cursorBlink: true,
       fontFamily: monoFamily(),
-      fontSize: 13,
+      fontSize: fontSizeRef.current,
       scrollback: 5000,
       theme: toXtermTheme(paletteRef.current),
     });

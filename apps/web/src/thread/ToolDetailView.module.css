@@ -8,7 +8,7 @@
 .status,
 .error {
   font-size: var(--font-size-sm);
-  line-height: 20px;
+  line-height: calc(var(--font-size-sm) + 9px);
 }
 
 .status {
@@ -29,8 +29,8 @@
   background: var(--bg-inset);
   color: var(--text-2);
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  line-height: 18px;
+  font-size: var(--font-size-code);
+  line-height: calc(var(--font-size-code) + 7px);
   white-space: pre;
   overflow: auto;
   overscroll-behavior: contain;
@@ -50,7 +50,7 @@
   margin-top: 2px;
   color: var(--text-3);
   font-size: var(--font-size-xs);
-  line-height: 16px;
+  line-height: calc(var(--font-size-xs) + 6px);
 }
 
 .diff {
@@ -67,7 +67,7 @@
   border-bottom: 1px solid var(--border-subtle);
   background: var(--bg-raised);
   font-size: var(--font-size-sm);
-  line-height: 20px;
+  line-height: calc(var(--font-size-sm) + 9px);
 }
 
 .diff > .note {
@@ -106,8 +106,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  line-height: 18px;
+  font-size: var(--font-size-code);
+  line-height: calc(var(--font-size-code) + 7px);
   cursor: auto;
   user-select: text;
 }

@@ -7,6 +7,9 @@
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--text-1) 1%, transparent);
   overflow: hidden;
+  /* "代码字号"的增量加在整块上:行号列和代码(styles.css 的 0.88em)一起变,行才对得齐;
+     下限让代码本身至少 10px */
+  font-size: max(calc(10px / 0.88), calc(1em + var(--code-delta)));
 }
 
 .head {

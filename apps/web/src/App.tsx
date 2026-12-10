@@ -16,7 +16,7 @@ import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./sidebar/Sidebar.tsx";
 import { projectLabel, resolveScope, useProjectScope } from "./sidebar/sidebarThreads.ts";
 import { localeController, useTranslation } from "./i18n/index.ts";
-import { themeController } from "./theme/index.ts";
+import { themeController, useFonts } from "./theme/index.ts";
 import { Titlebar } from "./layout/Titlebar.tsx";
 import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
 import {
@@ -47,6 +47,8 @@ export function App() {
   const selectedThreadId = useParams({ strict: false }).threadId ?? null;
   const draftProjectId = useSearch({ strict: false }).project ?? null;
   const sidebarRef = usePanelRef();
+  // 界面字号的档位会改标题栏控件的宽度(base.css),换档时重新渲染,sidebarMinWidth 才读到新值
+  useFonts();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarAnimating, setSidebarAnimating] = useState(false);
   const animatingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);

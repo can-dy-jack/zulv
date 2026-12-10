@@ -3,7 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
 import { monoFamily, toXtermTheme } from "../panels/terminalTheme.ts";
-import { useFonts, useTheme } from "../theme/index.ts";
+import { terminalFontSize, useFonts, useTheme } from "../theme/index.ts";
 import styles from "./AuthTerminal.module.css";
 
 interface AuthTerminalProps {
@@ -29,7 +29,11 @@ export default function AuthTerminal({
   const fitRef = useRef<FitAddon | null>(null);
   const written = useRef(0);
   const palette = useTheme().resolved.terminal;
-  const codeFont = useFonts().code;
+  const fonts = useFonts();
+  const codeFont = fonts.code;
+  const fontSize = terminalFontSize(12, fonts);
+  const fontSizeRef = useRef(fontSize);
+  fontSizeRef.current = fontSize;
   const handlers = useRef({ onInput, onResize });
   handlers.current = { onInput, onResize };
   const paletteRef = useRef(palette);
@@ -41,7 +45,7 @@ export default function AuthTerminal({
     const term = new Terminal({
       cursorBlink: true,
       fontFamily: monoFamily(),
-      fontSize: 12,
+      fontSize: fontSizeRef.current,
       rows: 14,
       scrollback: 1000,
       theme: toXtermTheme(paletteRef.current),
@@ -85,8 +89,9 @@ export default function AuthTerminal({
   useEffect(() => {
     if (termRef.current === null) return;
     termRef.current.options.fontFamily = monoFamily();
+    termRef.current.options.fontSize = fontSize;
     fitRef.current?.fit();
-  }, [codeFont]);
+  }, [codeFont, fontSize]);
 
   return <div ref={container} className={styles.root} data-auth-terminal />;
 }

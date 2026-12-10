@@ -118,7 +118,7 @@
 }
 .headlineCount {
   color: var(--warning);
-  font-size: 28px;
+  font-size: var(--font-size-display);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 1.1;

@@ -9,11 +9,33 @@
   --font-sans: var(--font-sans-custom, var(--font-sans-default));
   --font-mono: var(--font-mono-custom, var(--font-mono-default));
 
-  --font-size-xs: 11px;
-  --font-size-sm: 12px;
-  --font-size-base: 14px;
-  --font-size-lg: 16px;
-  --leading-base: 20px;
+  /* 字号分三层,组件只用第二层的角色 token(--font-size-*、--leading-base),不写 px。
+     第一层是刻度 --fs-1…8:随 设置 → 外观 的"界面字号"(theme/fonts.ts,<html data-font-size>)换一张表,
+     这里是"默认"档,其余三档在本文件末尾。第三层是密度:侧栏、对话内容列、输入框挂 data-density="compact",
+     同一套角色整体小一档(见下面的 [data-density="compact"])。 */
+  --fs-1: 10px;
+  --fs-2: 11px;
+  --fs-3: 12px;
+  --fs-4: 13px;
+  --fs-5: 14px;
+  --fs-6: 16px;
+  --fs-7: 20px;
+  --fs-8: 28px;
+  /* 按钮、选择框、侧栏行这类定高控件随档位增高的量;"小"档不缩,点击区域不变小 */
+  --control-grow: 0px;
+  /* "代码字号"(<html data-code-size>):代码块、工具输出、diff 相对所在区域正文的增量 */
+  --code-delta: 0px;
+
+  --font-size-xs: var(--fs-2);
+  --font-size-sm: var(--fs-3);
+  --font-size-base: var(--fs-5);
+  --font-size-lg: var(--fs-6);
+  --font-size-xl: var(--fs-7);
+  --font-size-display: var(--fs-8);
+  /* 行高要和字号一起写在引用它的元素上:自定义属性在声明处就算好了,子元素改字号不会重算 */
+  --leading-base: calc(var(--font-size-base) + 6px);
+  /* 等宽的代码文字比所在区域的正文小一档,再叠加"代码字号"的增量;最小 10px */
+  --font-size-code: max(10px, calc(var(--font-size-sm) + var(--code-delta)));
 
   --space-1: 4px;
   --space-2: 8px;
@@ -34,6 +56,64 @@
   --ease: cubic-bezier(0.2, 0, 0, 1);
   /* 减速曲线:浮层、抽屉这类滑入/弹出的表面用 */
   --ease-out-strong: cubic-bezier(0.32, 0.72, 0, 1);
+}
+/* 界面字号的另外三档(默认档在上面)。每档都要写全 --fs-1…8 和 --control-grow,fontScale.test.ts 会核对;
+   --fs-4 必须等于 13px + FONT_SIZE_DELTA(终端的字号按它推,见 fonts.ts 的 terminalFontSize)。
+   "小"档最小 10px,所以 --fs-1 和 --fs-2 重合。 */
+:root[data-font-size="sm"] {
+  --fs-1: 10px;
+  --fs-2: 10px;
+  --fs-3: 11px;
+  --fs-4: 12px;
+  --fs-5: 13px;
+  --fs-6: 15px;
+  --fs-7: 18px;
+  --fs-8: 26px;
+  --control-grow: 0px;
+}
+:root[data-font-size="lg"] {
+  --fs-1: 11px;
+  --fs-2: 12px;
+  --fs-3: 13px;
+  --fs-4: 14px;
+  --fs-5: 15px;
+  --fs-6: 17px;
+  --fs-7: 22px;
+  --fs-8: 30px;
+  --control-grow: 2px;
+  /* 标题栏的三个按钮和应用名跟着变大;写成 px,App.tsx 的 sidebarMinWidth 要直接读数 */
+  --titlebar-controls-width: 184px;
+}
+:root[data-font-size="xl"] {
+  --fs-1: 12px;
+  --fs-2: 13px;
+  --fs-3: 14px;
+  --fs-4: 15px;
+  --fs-5: 16px;
+  --fs-6: 18px;
+  --fs-7: 24px;
+  --fs-8: 32px;
+  --control-grow: 4px;
+  --titlebar-controls-width: 192px;
+}
+/* 代码字号:和 fonts.ts 的 FONT_SIZE_DELTA 一致 */
+:root[data-code-size="sm"] {
+  --code-delta: -1px;
+}
+:root[data-code-size="lg"] {
+  --code-delta: 1px;
+}
+:root[data-code-size="xl"] {
+  --code-delta: 2px;
+}
+/* 紧凑密度(照 Dispatch:侧栏、对话内容列、输入框的字比界面其余部分小一档)。
+   用到 --font-size-* 的派生 token 要在这里重新声明一次,否则它们还是按 :root 的字号算的。 */
+[data-density="compact"] {
+  --font-size-xs: var(--fs-1);
+  --font-size-sm: var(--fs-2);
+  --font-size-base: var(--fs-3);
+  --leading-base: calc(var(--font-size-base) + 6px);
+  --font-size-code: max(10px, calc(var(--font-size-sm) + var(--code-delta)));
 }
 
 /* 繁体中文用繁体字形的字体,否则会回退到简体字形 */

@@ -782,7 +782,7 @@ export function Timeline({ items, runs, checkpoints, agentId, onOpenDiff }: Time
       <ThreadAgentContext.Provider value={agentId}>
         <div className={styles.root}>
           <div className={styles.scroll} ref={scrollRef}>
-            <div className={styles.column} ref={contentRef}>
+            <div className={styles.column} data-density="compact" ref={contentRef}>
               {turns.map((turn, turnIndex) => (
                 <div
                   key={turn.key}

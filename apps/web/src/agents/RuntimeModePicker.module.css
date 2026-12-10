@@ -22,7 +22,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 5px;
-  height: 24px;
+  height: calc(24px + var(--control-grow));
   padding: 0 8px;
   border-radius: var(--radius-md);
   color: var(--text-3);

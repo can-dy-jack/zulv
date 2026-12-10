@@ -18,31 +18,29 @@
 }
 
 /* 内容列:定宽居中,长行不会随窗口拉得没法读。
-   对话里的字比界面其余部分小一档:在这里改写字号 token,列里的组件(代码块、工具详情、
-   审批卡、提示行)用 var(--font-size-*) 的都跟着变小,不用逐个改。 */
+   对话里的字比界面其余部分小一档:Timeline.tsx 在这一列上挂 data-density="compact"(base.css),
+   列里的组件(代码块、工具详情、审批卡、提示行)用 var(--font-size-*) 的都跟着变小,不用逐个改。 */
 .column {
-  --font-size-base: 12px;
-  --font-size-sm: 11px;
-  --font-size-xs: 10px;
   display: flex;
   flex-direction: column;
   max-width: 760px;
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) calc(var(--dock-height, 112px) + 32px);
   font-size: var(--font-size-base);
-  line-height: 20px;
+  line-height: calc(var(--font-size-base) + 8px);
 }
 
+/* 标题直接取刻度(比正文高 4/2/1 档,随界面字号变),不用 styles.css 的 em 倍数,免得出现小数 px */
 .column :global(.markdown) h1 {
-  font-size: 16px;
+  font-size: var(--fs-6);
 }
 
 .column :global(.markdown) h2 {
-  font-size: 14px;
+  font-size: var(--fs-5);
 }
 
 .column :global(.markdown) h3 {
-  font-size: 13px;
+  font-size: var(--fs-4);
 }
 
 .column :global(.markdown) :is(h4, h5, h6) {
@@ -299,8 +297,8 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 11px;
-  line-height: 18px;
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
   text-align: left;
   user-select: none;
 }
@@ -390,8 +388,8 @@ button.workLine:focus-visible {
   padding: 2px 0 2px var(--space-3);
   border-left: 1px solid var(--border-subtle);
   color: var(--text-2);
-  font-size: 11px;
-  line-height: 18px;
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
   overflow-y: auto;
   overscroll-behavior: contain;
   cursor: auto;
@@ -422,8 +420,8 @@ button.workLine:focus-visible {
   padding: 2px 2px var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-3);
-  font-size: 11px;
-  line-height: 18px;
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
   font-variant-numeric: tabular-nums;
 }
 
@@ -483,8 +481,8 @@ button.workLine:focus-visible {
   border-radius: var(--radius-lg);
   background: var(--danger-subtle);
   color: var(--danger);
-  font-size: 11px;
-  line-height: 18px;
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
   overflow-wrap: anywhere;
 }
 
@@ -500,7 +498,7 @@ button.workLine:focus-visible {
   gap: var(--space-3);
   color: var(--text-3);
   font-size: var(--font-size-xs);
-  line-height: 20px;
+  line-height: calc(var(--font-size-xs) + 10px);
 }
 
 .notice::before,

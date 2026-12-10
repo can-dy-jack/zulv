@@ -5,6 +5,37 @@ export interface FontPreference {
   readonly sans: string;
   /** 代码/终端字体,同上。 */
   readonly code: string;
+  /** 界面字号档位:换 base.css 里的整张字号刻度。 */
+  readonly size: FontSizeStep;
+  /** 代码字号档位:代码块、工具输出、diff、终端在所在区域的字号上再加减。 */
+  readonly codeSize: FontSizeStep;
+}
+
+/** 字号的四档。"默认"(md)就是不设,<html> 上不带对应的 data 属性。 */
+export const FONT_SIZE_STEPS = ["sm", "md", "lg", "xl"] as const;
+export type FontSizeStep = (typeof FONT_SIZE_STEPS)[number];
+
+/** 每档相对默认的 px 增量:界面字号表里 --fs-4 = 13 + 增量,代码字号的 --code-delta 就是它(base.css,有测试核对)。 */
+export const FONT_SIZE_DELTA: Readonly<Record<FontSizeStep, number>> = {
+  sm: -1,
+  md: 0,
+  lg: 1,
+  xl: 2,
+};
+
+const isFontSizeStep = (value: unknown): value is FontSizeStep =>
+  (FONT_SIZE_STEPS as ReadonlyArray<unknown>).includes(value);
+const normalizeStep = (value: unknown): FontSizeStep => (isFontSizeStep(value) ? value : "md");
+
+/** xterm 不读 CSS:按界面档位和代码档位从默认字号推出终端的字号(默认档就是传进来的 base)。 */
+export function terminalFontSize(
+  base: number,
+  preference: Pick<FontPreference, "size" | "codeSize">,
+) {
+  return Math.max(
+    9,
+    base + FONT_SIZE_DELTA[preference.size] + FONT_SIZE_DELTA[preference.codeSize],
+  );
 }
 
 export interface FontEnv {
@@ -14,7 +45,7 @@ export interface FontEnv {
 
 export const FONT_PREFERENCE_KEY = "zulv.fonts";
 
-const DEFAULT_PREFERENCE: FontPreference = { sans: "", code: "" };
+const DEFAULT_PREFERENCE: FontPreference = { sans: "", code: "", size: "md", codeSize: "md" };
 const MAX_FAMILIES = 8;
 const GENERIC = new Set([
   "serif",
@@ -54,6 +85,8 @@ export interface FontController {
   readonly store: Store<FontPreference>;
   setSans(value: string): void;
   setCode(value: string): void;
+  setSize(step: FontSizeStep): void;
+  setCodeSize(step: FontSizeStep): void;
 }
 
 export function createFontController(env: FontEnv): FontController {
@@ -61,7 +94,12 @@ export function createFontController(env: FontEnv): FontController {
   try {
     const raw = env.storage.getItem(FONT_PREFERENCE_KEY);
     const parsed = (raw === null ? null : JSON.parse(raw)) as Partial<FontPreference> | null;
-    initial = { sans: normalizeFonts(parsed?.sans), code: normalizeFonts(parsed?.code) };
+    initial = {
+      sans: normalizeFonts(parsed?.sans),
+      code: normalizeFonts(parsed?.code),
+      size: normalizeStep(parsed?.size),
+      codeSize: normalizeStep(parsed?.codeSize),
+    };
   } catch {
     // 坏数据当作没设过
   }
@@ -76,13 +114,28 @@ export function createFontController(env: FontEnv): FontController {
     for (const [name, value, fallback] of slots)
       if (value === "") root.style.removeProperty(name);
       else root.style.setProperty(name, cssFontStack(value, fallback));
+    // 首帧由 public/theme-boot.js 按同一份偏好先设好,这里保持一致
+    const steps = [
+      ["fontSize", preference.size],
+      ["codeSize", preference.codeSize],
+    ] as const;
+    for (const [name, step] of steps)
+      if (step === "md") delete root.dataset[name];
+      else root.dataset[name] = step;
   }
 
   store.subscribe(() => apply(store.getState()));
   apply(initial);
 
   const update = (next: FontPreference) => {
-    if (next.sans === store.getState().sans && next.code === store.getState().code) return;
+    const current = store.getState();
+    if (
+      next.sans === current.sans &&
+      next.code === current.code &&
+      next.size === current.size &&
+      next.codeSize === current.codeSize
+    )
+      return;
     try {
       env.storage.setItem(FONT_PREFERENCE_KEY, JSON.stringify(next));
     } catch {
@@ -95,5 +148,7 @@ export function createFontController(env: FontEnv): FontController {
     store,
     setSans: (value) => update({ ...store.getState(), sans: normalizeFonts(value) }),
     setCode: (value) => update({ ...store.getState(), code: normalizeFonts(value) }),
+    setSize: (step) => update({ ...store.getState(), size: normalizeStep(step) }),
+    setCodeSize: (step) => update({ ...store.getState(), codeSize: normalizeStep(step) }),
   };
 }
