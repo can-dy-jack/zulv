@@ -106,58 +106,47 @@ function CopyButton({ text }: { readonly text: string }) {
   );
 }
 
-/** 消息下方的一行:时间 + 操作,悬停(或触屏)时显示。 */
+/** 消息下方的一行:复制 + 时间,悬停(或触屏)时显示。`persistentTime` 时时间排在复制右边并一直显示,只有复制悬停才出现。 */
 function MessageMeta({
   at,
   text,
   align,
-  time = true,
+  persistentTime = false,
 }: {
   readonly at: string;
   readonly text: string;
   readonly align: "start" | "end";
-  /** false = 不显示时间(用户消息的时间在气泡里)。 */
-  readonly time?: boolean;
+  readonly persistentTime?: boolean;
 }) {
   const { formatDateTime, formatTime } = useDateTimeFormat();
+  const timeEl = (
+    <time className={styles.metaTime} dateTime={at} title={formatDateTime(at)}>
+      {formatTime(at)}
+    </time>
+  );
   return (
-    <div className={styles.meta} data-align={align}>
-      {time && align === "end" && (
-        <time className={styles.metaTime} dateTime={at} title={formatDateTime(at)}>
-          {formatTime(at)}
-        </time>
-      )}
+    <div
+      className={styles.meta}
+      data-align={align}
+      data-persistent-time={persistentTime || undefined}
+    >
+      {!persistentTime && align === "end" && timeEl}
       {text !== "" && <CopyButton text={text} />}
-      {time && align === "start" && (
-        <time className={styles.metaTime} dateTime={at} title={formatDateTime(at)}>
-          {formatTime(at)}
-        </time>
-      )}
+      {(persistentTime || align === "start") && timeEl}
     </div>
   );
 }
 
-// 用户消息:右对齐、带尾巴的气泡,时间在气泡右下角;很长的先收起(带渐隐),下面一行是复制
+// 用户消息:右对齐、带尾巴的气泡;很长的先收起(带渐隐);下面一行是复制(悬停显示)和时间(一直显示)
 const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
   const { t } = useTranslation();
   const { onExpand } = useContext(ActionsContext);
-  const { formatDateTime, formatTime } = useDateTimeFormat();
   const { ref, tallEnough } = useTallEnoughToFold<HTMLDivElement>();
   const [expanded, setExpanded] = useState(false);
   const folded = tallEnough && !expanded;
   const hasMedia = item.attachments !== undefined && item.attachments.length > 0;
   // 只有图片:不画气泡,图片直接靠右
   const bare = hasMedia && item.text === "";
-  const time = (
-    <time
-      className={styles.userTime}
-      data-inline={tallEnough || undefined}
-      dateTime={item.updatedAt}
-      title={formatDateTime(item.updatedAt)}
-    >
-      {formatTime(item.updatedAt)}
-    </time>
-  );
   const toggle = (
     <Button
       variant="ghost"
@@ -187,24 +176,12 @@ const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
           <div className={folded ? styles.userFolded : undefined}>
             <div ref={ref} className={styles.userText}>
               {item.text}
-              <span
-                className={styles.timeSpacer}
-                data-time={formatTime(item.updatedAt)}
-                aria-hidden
-              />
             </div>
           </div>
         )}
-        {tallEnough ? (
-          <div className={styles.userFooter}>
-            {toggle}
-            {time}
-          </div>
-        ) : (
-          time
-        )}
+        {tallEnough && <div className={styles.userFooter}>{toggle}</div>}
       </div>
-      <MessageMeta at={item.updatedAt} text={item.text} align="end" time={false} />
+      <MessageMeta at={item.updatedAt} text={item.text} align="end" persistentTime />
     </div>
   );
 });

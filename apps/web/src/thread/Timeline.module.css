@@ -126,6 +126,18 @@
 .meta:focus-within {
   opacity: 1;
 }
+/* 用户消息:时间一直显示,只有复制按钮悬停才出现 */
+.meta[data-persistent-time] {
+  opacity: 1;
+}
+.meta[data-persistent-time] > button {
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease);
+}
+.rowBody:hover .meta[data-persistent-time] > button,
+.meta[data-persistent-time]:focus-within > button {
+  opacity: 1;
+}
 
 .metaTime {
   color: var(--text-3);
@@ -227,36 +239,6 @@
 }
 
 .userText {
-  padding: 6px 6px 2px;
-}
-
-/* 只有图片:没有气泡,图片直接靠右 */
-.userBubble[data-bare] {
-  --thumb-radius: var(--radius-lg);
-  padding: 0;
-  border: none;
-  background: none;
-}
-
-/* 从对话目录跳过来:气泡底色闪一下 */
-.userBubble[data-flash] {
-  animation: bubble-flash 1.4s var(--ease-out-strong);
-}
-
-@keyframes bubble-flash {
-  0%,
-  35% {
-    background-color: color-mix(in srgb, var(--text-1) 14%, var(--bg-message));
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .userBubble[data-flash] {
-    animation: none;
-  }
-}
-
-.userText {
   white-space: pre-wrap;
 }
 
@@ -278,52 +260,7 @@
   );
 }
 
-/* 时间:气泡右下角,小字、弱化,一直显示。文字末尾有个同宽的占位(.timeSpacer),
-   最后一行放得下就和文字同行,放不下才换到下一行 */
-.userTime {
-  position: absolute;
-  right: calc(12px + var(--tail-w));
-  bottom: 10px;
-  color: var(--text-3);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-  line-height: 16px;
-  white-space: nowrap;
-  user-select: none;
-}
-
-.userBubble[data-media] .userTime {
-  bottom: 11px;
-}
-
-.timeSpacer {
-  display: inline-block;
-  margin-left: 10px;
-  /* 只占宽度,不撑高这一行:行高归零,并且不按基线对齐(否则这一行会被撑高约 8px) */
-  line-height: 0;
-  vertical-align: top;
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.timeSpacer::after {
-  content: attr(data-time);
-  visibility: hidden;
-}
-
-/* 长消息和只有图片的消息:时间不叠在文字上,排在正常流里靠右 */
-.userTime[data-inline],
-.userBubble[data-bare] .userTime {
-  position: static;
-}
-
-.userBubble[data-bare] .userTime {
-  align-self: flex-end;
-  margin-top: 2px;
-}
-
-/* 长消息的底部一行:左边展开/收起,右边时间 */
+/* 长消息的底部一行:展开/收起 */
 .userFooter {
   display: flex;
   align-items: center;
@@ -531,6 +468,7 @@ button.workLine:focus-visible {
 
 @media (pointer: coarse) {
   .meta,
+  .meta[data-persistent-time] > button,
   .turnTime {
     opacity: 1;
   }
