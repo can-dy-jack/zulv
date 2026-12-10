@@ -53,11 +53,13 @@
   user-select: none;
 }
 
-/* 标题会跟着按钮(sm 12px)走,按钮的 line-height 是 1:再配合 overflow: hidden 省略号,
+/* 标题固定 12px,和按钮(sm)里的一致;草稿(新线程)的标题没有按钮包着,不写的话会继承 14px。
+   按钮的 line-height 是 1:再配合 overflow: hidden 省略号,
    行盒只有 1em 高,g/p/y 这些字的下缘会被裁掉。这里显式给回正常行高(24px 的按钮装得下)。 */
 .name {
   min-width: 0;
   overflow: hidden;
+  font-size: var(--font-size-sm);
   font-weight: 500;
   line-height: 1.5;
   text-overflow: ellipsis;

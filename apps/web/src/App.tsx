@@ -6,6 +6,7 @@ import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./comman
 import { DevPanel } from "./panels/DevPanel.tsx";
 import { useHistoryNav } from "./layout/historyNav.ts";
 import { useAuthError, useConnectionStatus, useScopes, useStore } from "./state/hooks.ts";
+import { rememberNewThreadProject } from "./new-thread/defaultTarget.ts";
 import { NewThreadDialog } from "./new-thread/NewThreadDialog.tsx";
 import { shell } from "./state/runtime.ts";
 import { OPEN_SETTINGS_EVENT, type SettingsPageId } from "./settings/openSettings.ts";
@@ -102,8 +103,10 @@ export function App() {
     navigate({ to: "/threads/$threadId", params: { threadId } });
 
   // 新线程先只是页面里的草稿,第一条消息发出时才真正创建(见 NewThreadView)
-  const startNewThread = (projectId: string, worktree: boolean) =>
-    navigate({ to: "/new", search: { project: projectId, worktree } });
+  const startNewThread = (projectId: string, worktree: boolean) => {
+    rememberNewThreadProject(projectId);
+    return navigate({ to: "/new", search: { project: projectId, worktree } });
+  };
 
   const { projects, threads } = state.shell;
   const scope = resolveScope(scopeProjectId, projects);

@@ -7,11 +7,43 @@ import {
 } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { App } from "./App.tsx";
+import {
+  pickDefaultTarget,
+  readNewThreadProject,
+  rememberNewThreadProject,
+} from "./new-thread/defaultTarget.ts";
 import { HomeEmpty } from "./new-thread/HomeEmpty.tsx";
 import { NewThreadView } from "./new-thread/NewThreadView.tsx";
+import { useScopes, useStore } from "./state/hooks.ts";
+import { shell } from "./state/runtime.ts";
 import { TokensPage } from "./usage/TokensPage.tsx";
 import { ThreadView } from "./thread/ThreadView.tsx";
 
+/**
+ * 打开应用(或没有选中线程)时的首页:直接是新线程页,项目用上次选的。
+ * 没有写权限的连接发不出消息,仍显示原来的空态。
+ */
+function HomeRoute() {
+  const state = useStore(shell.store);
+  const canWrite = useScopes().has("write");
+  if (!canWrite) return <HomeEmpty />;
+  // 项目列表同步完才知道有哪些项目;之前先留空,免得先跳到"无项目"再换
+  if (!state.synced) {
+    return (
+      <main className="thread">
+        <div className="toolbar-spacer" />
+      </main>
+    );
+  }
+  const target = pickDefaultTarget(
+    state.shell.projects,
+    state.shell.threads,
+    readNewThreadProject(),
+  );
+  return (
+    <Navigate to="/new" search={{ project: target.projectId, worktree: target.worktree }} replace />
+  );
+}
 function ThreadRoute() {
   const { threadId } = threadRoute.useParams();
   const navigate = useNavigate();
@@ -24,13 +56,17 @@ function NewThreadRoute() {
   const navigate = useNavigate();
   const onGone = useCallback(() => void navigate({ to: "/", replace: true }), [navigate]);
   const onCreated = useCallback(
-    (threadId: string) =>
-      void navigate({ to: "/threads/$threadId", params: { threadId }, replace: true }),
-    [navigate],
+    (threadId: string) => {
+      rememberNewThreadProject(project);
+      void navigate({ to: "/threads/$threadId", params: { threadId }, replace: true });
+    },
+    [navigate, project],
   );
   const onProjectChange = useCallback(
-    (projectId: string, worktree: boolean) =>
-      void navigate({ to: "/new", search: { project: projectId, worktree }, replace: true }),
+    (projectId: string, worktree: boolean) => {
+      rememberNewThreadProject(projectId);
+      void navigate({ to: "/new", search: { project: projectId, worktree }, replace: true });
+    },
     [navigate],
   );
   return (
@@ -53,7 +89,7 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: HomeEmpty,
+  component: HomeRoute,
 });
 
 const threadRoute = createRoute({
