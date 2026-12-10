@@ -6,7 +6,7 @@ import type {
   ProbeResult,
 } from "@zulv/contracts";
 import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Star, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   checkAgents,
   fetchAgentModels,
@@ -226,9 +226,19 @@ function ModelRow({
 
 /**
  * 一个 Provider 的模型(照 Dispatch):读到的模型默认就出现在对话的选择器里,开关可以隐藏;
- * 清单里没有的可以手动添加(总是显示);星标收藏的排在前面。清单只在点"读取模型"时才向 Provider 要。
+ * 清单里没有的可以手动添加(总是显示);星标收藏的排在前面。清单只在点"读取模型"时才向 Provider 要,
+ * 唯一的例外是刚通过"添加 Provider"向导加的那个:向导关掉、装好且没确认过未登录之后,自动读一次(`autoFetch`)。
  */
-function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
+function ModelsSection({
+  agent,
+  autoFetch = false,
+  onAutoFetched,
+}: {
+  readonly agent: AgentInfo;
+  /** 刚添加的 Provider:条件满足时自动读一次清单,只试一次。 */
+  readonly autoFetch?: boolean;
+  readonly onAutoFetched?: () => void;
+}) {
   const { t } = useTranslation();
   const { formatDateTime } = useDateTimeFormat();
   const [state, setState] = useState<AgentModelState | null>(null);
@@ -341,6 +351,21 @@ function ModelsSection({ agent }: { readonly agent: AgentInfo }) {
       .finally(() => setFetching(false));
   };
 
+  const autoFetched = useRef(false);
+  const canAutoFetch =
+    autoFetch &&
+    !autoFetched.current &&
+    !fetching &&
+    state !== null &&
+    state.fetched === null &&
+    agent.installed &&
+    agent.auth !== "unauthenticated";
+  useEffect(() => {
+    if (!canAutoFetch) return;
+    autoFetched.current = true;
+    fetchModels();
+    onAutoFetched?.();
+  });
   const groupLabel: Record<ModelGroup, string> = {
     favorite: t("agents.models.groupFavorites"),
     visible: t("agents.models.groupAll"),
@@ -639,10 +664,19 @@ interface DetailProps {
   readonly agent: AgentInfo;
   readonly isDefault: boolean;
   readonly onRemoved: () => void;
+  /** 刚通过向导添加的 Provider:模型清单自动读一次。 */
+  readonly autoFetchModels: boolean;
+  readonly onModelsAutoFetched: () => void;
 }
 
 /** 右侧详情:状态、启动命令、测试启动、编辑/删除(自定义的),以及模型。 */
-function Detail({ agent, isDefault, onRemoved }: DetailProps) {
+function Detail({
+  agent,
+  isDefault,
+  onRemoved,
+  autoFetchModels,
+  onModelsAutoFetched,
+}: DetailProps) {
   const { t } = useTranslation();
   const { formatDateTime } = useDateTimeFormat();
   const status = useStatus(agent);
@@ -803,7 +837,11 @@ function Detail({ agent, isDefault, onRemoved }: DetailProps) {
         </SettingsRow>
         <EnvSection agent={agent} />
       </div>
-      <ModelsSection agent={agent} />
+      <ModelsSection
+        agent={agent}
+        autoFetch={autoFetchModels}
+        onAutoFetched={onModelsAutoFetched}
+      />
     </div>
   );
 }
@@ -817,6 +855,8 @@ export function AgentsPage() {
   const info = useServerInfo();
   const list = useAgents();
   const [picked, setPicked] = useState<string | null>(null);
+  /** 刚通过向导添加、还没自动读过模型的 Provider。 */
+  const [fresh, setFresh] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [adding, setAdding] = useState(false);
   if (info === null || !info.scopes.includes("admin")) return null;
@@ -882,12 +922,22 @@ export function AgentsPage() {
               agent={selected}
               isDefault={selected.id === list.defaultAgentId}
               onRemoved={() => setPicked(null)}
+              autoFetchModels={fresh === selected.id && !adding}
+              onModelsAutoFetched={() => setFresh(null)}
             />
           )}
         </div>
       </div>
       {adding && (
-        <AddProviderDialog open onOpenChange={setAdding} list={list} onCreated={setPicked} />
+        <AddProviderDialog
+          open
+          onOpenChange={setAdding}
+          list={list}
+          onCreated={(agentId) => {
+            setPicked(agentId);
+            setFresh(agentId);
+          }}
+        />
       )}
     </div>
   );

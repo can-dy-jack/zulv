@@ -13,13 +13,26 @@
   pointer-events: none;
 }
 
-.name {
+/* 熊猫图标 + 应用名;空间不够时只截断名字,图标不缩 */
+.brand {
+  display: flex;
   flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 2px 0 var(--space-1);
+}
+.logo {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  user-select: none;
+}
+.name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 2px 0 var(--space-1);
   color: var(--text-1);
   font-size: var(--font-size-base);
   font-weight: 500;

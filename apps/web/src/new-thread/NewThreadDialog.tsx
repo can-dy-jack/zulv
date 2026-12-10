@@ -1,6 +1,7 @@
 import { isScratchProject, SCRATCH_PROJECT_ID, type Project } from "@zulv/contracts";
-import { Folder, MessageSquareDashed } from "lucide-react";
+import { MessageSquareDashed } from "lucide-react";
 import { isMacPlatform } from "../commands/shortcuts.ts";
+import { ProjectIcon } from "../icons/ProjectIcon.tsx";
 import { useTranslation } from "../i18n/index.ts";
 import { CommandPalette, type PaletteItem } from "../ui/CommandPalette.tsx";
 
@@ -43,7 +44,7 @@ export function NewThreadDialog({
       title: project.name,
       group,
       keywords: [project.rootPath],
-      icon: <Folder {...ICON} />,
+      icon: <ProjectIcon project={project} size={ICON.size} />,
       ...(project.isGit
         ? {
             detail: t(worktree ? "newThreadDialog.modeWorktree" : "newThreadDialog.modeLocal"),

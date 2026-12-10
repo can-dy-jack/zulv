@@ -47,7 +47,10 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
       >
         {`${sidebarLabel} (${formatShortcut(SHORTCUTS["toggle-sidebar"].keys, mac)})`}
       </Tooltip>
-      <span className={styles.name}>Zulv</span>
+      <span className={styles.brand}>
+        <img className={styles.logo} src="/favicon.svg" alt="" draggable={false} />
+        <span className={styles.name}>Zulv</span>
+      </span>
       <div className={styles.nav}>
         <Tooltip
           disabled={!canGoBack}

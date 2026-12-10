@@ -26,7 +26,7 @@
   --titlebar-inset: 0px;
   --traffic-light-width: 0px;
   /* 红绿灯右侧那排控件(收起侧栏、应用名、前进后退)的宽度;侧栏收起时主区顶部要给它让位 */
-  --titlebar-controls-width: 168px;
+  --titlebar-controls-width: 176px;
 
   --duration-fast: 120ms;
   --duration-base: 180ms;
