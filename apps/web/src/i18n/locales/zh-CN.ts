@@ -260,6 +260,7 @@ export const zhCN = {
     workedFor: "工作了 {{time}}",
     worked: "工作过程",
     handoff: "上下文交接",
+    responderThinking: "思考强度：{{level}}",
     toolFailed: "工具调用失败",
     // 工作组摘要的连接方式(Intl.ListFormat 的 style):中文用顿号("narrow"),英文用 "A, b, and c"("long")
     listStyle: "narrow",

@@ -248,7 +248,14 @@ export function createExecutors({
                     status: "running",
                     startedAt: nowIso(),
                     agentId: ensured.agentId,
-                    ...(thread.modelId === undefined ? {} : { modelId: thread.modelId }),
+                    ...(thread.modelId === undefined
+                      ? state.modelId === null || state.modelId === ""
+                        ? {}
+                        : { defaultModelId: state.modelId }
+                      : { modelId: thread.modelId }),
+                    ...(state.thinking?.current == null || state.thinking.current === ""
+                      ? {}
+                      : { thinkingLevel: state.thinking.current }),
                   },
                 },
               ],

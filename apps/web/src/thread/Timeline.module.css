@@ -66,6 +66,17 @@
   padding-bottom: 6px;
 }
 
+/* 回复顶部的 Provider 图标:窄的时候是单独一行,宽的时候不占高度(见 HandoffRow.module.css) */
+.rowBody[data-kind="responder"] {
+  padding-bottom: 6px;
+}
+
+@container (width >= 900px) {
+  .rowBody[data-kind="responder"] {
+    padding-bottom: 0;
+  }
+}
+
 .rowBody[data-continues] {
   padding-bottom: 0;
 }

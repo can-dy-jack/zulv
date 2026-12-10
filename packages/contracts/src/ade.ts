@@ -217,6 +217,10 @@ export const Run = Schema.Struct({
   /** 这个 run 开始时实际用的 agent 和模型(没有 `modelId` 就是 agent 的默认模型);旧 run 没有。界面据此画出换模型、换 Provider 的分隔线。 */
   agentId: Schema.optionalKey(Id),
   modelId: Schema.optionalKey(Id),
+  /** 没指定 `modelId`(用 agent 的默认模型)时,会话在这个 run 开始时报告的实际模型;agent 没说就没有。时间线里回复上方的标识用它写出模型名。 */
+  defaultModelId: Schema.optionalKey(Id),
+  /** 这个 run 开始时会话实际用的思考强度(agent 报告的当前档,不论是不是线程选的);agent 没有这个概念或没说就没有。 */
+  thinkingLevel: Schema.optionalKey(Id),
 });
 export type Run = typeof Run.Type;
 

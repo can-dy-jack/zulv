@@ -58,6 +58,12 @@ export type TimelineRow =
       readonly from: RunEndpoint;
       readonly to: RunEndpoint;
     }
+  | {
+      /** 回复顶部左侧的标识:这一轮由哪个 Provider、哪个模型、什么思考强度回答。 */
+      readonly kind: "responder";
+      readonly key: string;
+      readonly responder: RunResponder;
+    }
   | { readonly kind: "checkpoint"; readonly key: string; readonly checkpoint: Checkpoint }
   | { readonly kind: "run-note"; readonly key: string };
 
@@ -65,6 +71,14 @@ export type TimelineRow =
 export interface RunEndpoint {
   readonly agentId: string;
   readonly modelId: string | null;
+}
+
+/** 一轮回复实际用的 Provider、模型和思考强度(都是 run 开始时记下的)。 */
+export interface RunResponder extends RunEndpoint {
+  /** 用 agent 默认模型(`modelId` 为 null)时会话报告的实际模型;不知道是 null。 */
+  readonly defaultModelId: string | null;
+  /** 会话报告的当前思考强度;不知道是 null。 */
+  readonly thinkingLevel: string | null;
 }
 
 export interface TimelineRowsInput {
@@ -114,6 +128,16 @@ const durationOf = (run: Run | undefined): number | null => {
 
 const endpointOf = (run: Run): RunEndpoint | null =>
   run.agentId === undefined ? null : { agentId: run.agentId, modelId: run.modelId ?? null };
+
+const responderOf = (run: Run): RunResponder | null =>
+  run.agentId === undefined
+    ? null
+    : {
+        agentId: run.agentId,
+        modelId: run.modelId ?? null,
+        defaultModelId: run.defaultModelId ?? null,
+        thinkingLevel: run.thinkingLevel ?? null,
+      };
 
 /** 这个 run 之前最近一个已经开始、记过 agent 的 run 用的 agent 和模型。 */
 const previousEndpoint = (runs: ReadonlyArray<Run>, run: Run): RunEndpoint | null => {
@@ -201,6 +225,16 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
     };
 
     const segmentRows: TimelineRow[] = [];
+
+    // 回复的顶部:先是 Provider/模型/强度标识(run 开始后才知道),再是"已工作 / 工作了"标题行
+    const pushHeader = () => {
+      const responder = compact || run === undefined ? null : responderOf(run);
+      if (responder !== null)
+        segmentRows.push({ kind: "responder", key: `responder:${segment.runId}`, responder });
+      const row = header();
+      if (row !== null) segmentRows.push(row);
+    };
+
     let group: TurnItem[] = [];
     const flushGroup = () => {
       if (group.length === 0) return;
@@ -237,10 +271,7 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
       : [];
     const hoistedNoticeIds = new Set(hoistedNotices.map((item) => item.id));
 
-    if (anchorIndex === -1) {
-      const row = header();
-      if (row !== null) segmentRows.push(row);
-    }
+    if (anchorIndex === -1) pushHeader();
     segment.items.forEach((item, index) => {
       if (!skip(item)) {
         if (isWork(item)) group.push(item);
@@ -296,8 +327,7 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
       }
       if (index === anchorIndex) {
         flushGroup();
-        const row = header();
-        if (row !== null) segmentRows.push(row);
+        pushHeader();
       }
     });
     flushGroup();

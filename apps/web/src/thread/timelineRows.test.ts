@@ -277,9 +277,11 @@ describe("换模型、换 Provider 的分隔线", () => {
     // 交接行既是提示又是分隔线:在新一轮的用户消息上面,原来的位置不再重复
     expect(shape(list)).toEqual([
       "user(u1)",
+      "responder",
       "assistant(a1,meta)",
       "handoff",
       "user(u2)",
+      "responder",
       "assistant(a2,meta)",
     ]);
     expect(
@@ -297,9 +299,11 @@ describe("换模型、换 Provider 的分隔线", () => {
     ]);
     expect(shape(sameProvider)).toEqual([
       "user(u1)",
+      "responder",
       "assistant(a1,meta)",
       "item(note)",
       "user(u2)",
+      "responder",
       "assistant(a2,meta)",
     ]);
     const unknownSource = rows(secondTurn(handoffNotice("session.handoff")), [
@@ -311,6 +315,7 @@ describe("换模型、换 Provider 的分隔线", () => {
       "assistant(a1,meta)",
       "item(note)",
       "user(u2)",
+      "responder",
       "assistant(a2,meta)",
     ]);
   });
@@ -332,12 +337,57 @@ describe("换模型、换 Provider 的分隔线", () => {
     );
     expect(shape(list)).toEqual([
       "user(u1)",
+      "responder",
       "assistant(a1,meta)",
       "item(resumed)",
       "user(u2)",
+      "responder",
       "working",
       "work(read,live,active)",
     ]);
+  });
+});
+
+describe("回复顶部的 Provider/模型/强度标识", () => {
+  it("run 记了 agent 才有,放在用户消息下面、'已工作/工作了'上面", () => {
+    const list = rows(turn(), [
+      run({ agentId: "claude", modelId: "sonnet", thinkingLevel: "high" }),
+    ]);
+    expect(shape(list)).toEqual(["user(u1)", "responder", "fold", "assistant(final,meta)"]);
+    expect(list[1]).toMatchObject({
+      kind: "responder",
+      responder: {
+        agentId: "claude",
+        modelId: "sonnet",
+        defaultModelId: null,
+        thinkingLevel: "high",
+      },
+    });
+    const running = run({ agentId: "pi", status: "running", completedAt: null });
+    expect(shape(rows([item("u1", "user_message")], [running]))).toEqual([
+      "user(u1)",
+      "responder",
+      "working",
+      "thinking",
+    ]);
+  });
+
+  it("用默认模型时带上会话报告的实际模型;旧 run、还没开始的 run、压缩回合没有", () => {
+    const list = rows(
+      [item("u1", "user_message"), item("final", "assistant_message")],
+      [run({ agentId: "codex", defaultModelId: "gpt-5" })],
+    );
+    expect(list.find((row) => row.kind === "responder")).toMatchObject({
+      responder: { agentId: "codex", modelId: null, defaultModelId: "gpt-5", thinkingLevel: null },
+    });
+    expect(shape(rows(turn(), [run()]))).not.toContain("responder");
+    expect(
+      shape(rows([item("u1", "user_message")], [run({ status: "queued", startedAt: null })])),
+    ).not.toContain("responder");
+    const compaction = item("c1", "compaction");
+    expect(
+      shape(rows([compaction], [run({ agentId: "pi", kind: "compact", userItemId: "c1" })])),
+    ).toEqual(["item(c1)"]);
   });
 });
 

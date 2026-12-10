@@ -261,6 +261,7 @@ export const en = {
     workedFor: "Worked for {{time}}",
     worked: "Worked",
     handoff: "Context handoff",
+    responderThinking: "Thinking: {{level}}",
     toolFailed: "Tool call failed",
     listStyle: "long",
     tool: {
