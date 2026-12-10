@@ -240,12 +240,30 @@ export type AgentVersionStatus = typeof AgentVersionStatus.Type;
 /** 最新版本的来源:npm 的 latest 标签,或 ACP Registry 里的条目。 */
 export const AgentVersionSource = Schema.Literals(["npm", "registry"]);
 export type AgentVersionSource = typeof AgentVersionSource.Type;
+/** ACP 适配器包(claude-agent-acp、codex-acp):和背后的 agent 分开发布、分开升级,所以各有各的当前版本和最新版本。 */
+export const AgentVersionAdapter = Schema.Struct({
+  /** npm 包名。 */
+  package: Schema.String,
+  /** agent 握手时报的适配器版本;没装或读不出来是 null。 */
+  current: Schema.NullOr(Schema.String),
+  latest: Schema.NullOr(Schema.String),
+  status: AgentVersionStatus,
+  /** 查最新版本失败的原因(英文兜底)。 */
+  message: Schema.optionalKey(Schema.String),
+});
+export type AgentVersionAdapter = typeof AgentVersionAdapter.Type;
 export const AgentVersionEntry = Schema.Struct({
   agentId: Schema.String,
-  /** agent 自己报告的版本;没装、没检查过或读不出来就是 null。 */
+  /**
+   * 正在用的版本;没装、没检查过或读不出来就是 null。ACP 适配器背后有自己的程序(Claude Code、Codex CLI)时,
+   * 这是那个程序的版本,不是 agent 握手报的适配器版本。
+   */
   current: Schema.NullOr(Schema.String),
+  /** agent 走 ACP 适配器时,适配器包自己的版本;没有适配器的 Provider 没有这个字段。 */
+  adapter: Schema.optionalKey(AgentVersionAdapter),
   /** 来源上的最新版本;没有来源(自定义命令等)或查不到就是 null。 */
   latest: Schema.NullOr(Schema.String),
+  /** agent 本体或适配器任何一个有新版本就是 `outdated`。 */
   status: AgentVersionStatus,
   /** 没有最新版本来源的 Provider 没有这个字段。 */
   source: Schema.optionalKey(AgentVersionSource),

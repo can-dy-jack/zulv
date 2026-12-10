@@ -30,6 +30,7 @@ import {
   type ModelEnrichment,
 } from "./agentModels.ts";
 import type { ModelCatalog } from "./modelCatalog.ts";
+import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "./db.ts";
 
 /** 内置 agent 的固定 id;其中 demo 不依赖任何外部命令。 */
@@ -37,6 +38,22 @@ export const DEMO_AGENT_ID = "demo";
 
 /** 查最新版本去哪里问:npm 包的 `latest` 标签,或 ACP Registry 里的条目。 */
 export type LatestSource = { readonly npm: string } | { readonly registry: string };
+/** 来源要看已装的版本才能定(同一个 Provider 的不同大版本发布在不同的包里,例如 opencode 1.x 和 2.x)。 */
+export type LatestResolver = (current: string | null) => LatestSource | null;
+/**
+ * 适配器背后真正的程序(Claude Code、Codex CLI):适配器的版本不等于它的版本,
+ * 所以检查版本时比的是这个程序,适配器版本另外带着。
+ */
+export interface UnderlyingSpec {
+  /** 适配器依赖里带着这个程序的包。 */
+  readonly dependency: string;
+  /** 版本写在依赖 package.json 的哪个字段,默认 `version`。 */
+  readonly versionField?: string;
+  /** 用户用这个环境变量指向了别的可执行文件时,问它自己的版本(适配器也是用这个变量选程序的)。 */
+  readonly executableEnv: string;
+  /** 这个程序的最新版本去哪里问。 */
+  readonly latest: LatestSource;
+}
 export interface AgentDef {
   readonly id: string;
   readonly name: string;
@@ -63,8 +80,10 @@ export interface AgentDef {
   readonly install?: InstallSpec;
   /** 用户自己装时给界面显示的命令和文档。 */
   readonly hint?: SetupHint;
-  /** 查最新版本的来源;不写时,有 npm 安装包的用那个包,其余查不了。 */
-  readonly latest?: LatestSource;
+  /** 适配器背后的程序;写了就比它的版本,不比适配器的。 */
+  readonly underlying?: UnderlyingSpec;
+  /** 查最新版本的来源;不写时,有 npm 安装包的用那个包,其余查不了。必须和已装的是同一条版本线,否则比出来的结论没有意义。 */
+  readonly latest?: LatestSource | LatestResolver;
 }
 
 export interface ResolvedAgent {
@@ -107,8 +126,14 @@ export interface AgentRegistry extends AgentResolver {
   /** 检查版本的对象:设置里列出的、不是 demo 的 agent,和各自查最新版本的来源(没有来源是 null)。 */
   versionTargets(): ReadonlyArray<{
     readonly agentId: string;
-    readonly latest: LatestSource | null;
+    readonly latest: LatestSource | LatestResolver | null;
+    /** 比的是适配器背后的程序(版本用 `underlyingVersion` 读),不是 agent 自己报的版本。 */
+    readonly underlying?: boolean;
+    /** 适配器的 npm 包名(走适配器、且适配器是 npm 包的才有),用来另外查适配器的最新版本。 */
+    readonly adapterPackage?: string;
   }>;
+  /** 适配器背后那个程序实际会用的版本(读文件,必要时问用户指定的可执行文件);读不出来是 null。 */
+  underlyingVersion(agentId: string): Promise<string | null>;
   /** ACP Registry 里某个条目的版本;会联网,拉不到时抛错。 */
   registryVersion(
     registryId: string,
@@ -158,6 +183,10 @@ type AgentPreset = Omit<AgentDef, "source" | "base" | "env" | "baseEnv" | "manag
   readonly registryIds?: ReadonlyArray<string>;
 };
 
+const majorOf = (version: string | null): number => {
+  const major = /(\d+)\./.exec(version ?? "")?.[1];
+  return major === undefined ? 0 : Number(major);
+};
 /** 内置预设。以后要加别的 agent,往这里写一行即可。demo 的命令在运行时换成内置 fake agent。 */
 const PRESETS: ReadonlyArray<AgentPreset> = [
   {
@@ -187,6 +216,13 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       version: "0.113.0",
       bin: "claude-agent-acp",
     },
+    // 适配器自己带着 Claude Code(SDK 的 claudeCodeVersion);没设 CLAUDE_CODE_EXECUTABLE 时用的不是用户 PATH 里的 claude
+    underlying: {
+      dependency: "@anthropic-ai/claude-agent-sdk",
+      versionField: "claudeCodeVersion",
+      executableEnv: "CLAUDE_CODE_EXECUTABLE",
+      latest: { npm: "@anthropic-ai/claude-code" },
+    },
     hint: { url: "https://github.com/agentclientprotocol/claude-agent-acp" },
   },
   {
@@ -201,6 +237,12 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     titleModels: [/^gpt-6-luna$/, /luna/i, /mini/i],
     catalogProviders: ["openai"],
     install: { package: "@agentclientprotocol/codex-acp", version: "2.13.0", bin: "codex-acp" },
+    // 适配器依赖 @openai/codex;没设 CODEX_PATH 时用它自带的,不是用户 PATH 里的 codex
+    underlying: {
+      dependency: "@openai/codex",
+      executableEnv: "CODEX_PATH",
+      latest: { npm: "@openai/codex" },
+    },
     hint: { url: "https://github.com/agentclientprotocol/codex-acp" },
   },
   {
@@ -221,7 +263,8 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     builtin: true,
     enabledByDefault: false,
     hint: { command: "npm install -g opencode-ai", url: "https://opencode.ai" },
-    latest: { npm: "opencode-ai" },
+    // opencode 2.x 发布在 @opencode/cli,1.x 在 opencode-ai(它的 latest 停在 1.x);只在已装的大版本里比
+    latest: (current) => ({ npm: majorOf(current) >= 2 ? "@opencode/cli" : "opencode-ai" }),
   },
   {
     id: "grok",
@@ -387,18 +430,24 @@ function isExecutable(path: string): boolean {
 }
 
 /** 被动查找:只看文件在不在、能不能执行,不启动任何进程。绝对路径直接检查,否则按 PATH 找。 */
-export function findExecutable(command: string, env: NodeJS.ProcessEnv = process.env): boolean {
+export function resolveExecutable(
+  command: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
   const windows = process.platform === "win32";
   const extensions = windows ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";") : [""];
   const candidates = (base: string) => [base, ...extensions.map((ext) => base + ext)];
   if (isAbsolute(command) || command.includes("/") || (windows && command.includes("\\")))
-    return candidates(command).some(isExecutable);
+    return candidates(command).find(isExecutable) ?? null;
   const path = env.PATH ?? env.Path ?? "";
-  return path
-    .split(delimiter)
-    .filter(Boolean)
-    .some((dir) => candidates(join(dir, command)).some(isExecutable));
+  for (const dir of path.split(delimiter).filter(Boolean)) {
+    const found = candidates(join(dir, command)).find(isExecutable);
+    if (found !== undefined) return found;
+  }
+  return null;
 }
+export const findExecutable = (command: string, env: NodeJS.ProcessEnv = process.env): boolean =>
+  resolveExecutable(command, env) !== null;
 
 /** 上次检查的结果(只缓存在内存里,重启后重新检查);命令或协议变了就作废。 */
 interface Health {
@@ -629,7 +678,21 @@ export function createAgentRegistry({
   };
 
   /** 显式写了来源的用它;否则有 npm 安装包的(不是预编译包)查那个包。 */
-  const latestSourceOf = (agent: AgentDef): LatestSource | null => {
+  /** 基于预设的额外实例没有自己的 `underlying`,用预设的。 */
+  const underlyingOf = (agent: AgentDef): UnderlyingSpec | undefined =>
+    agent.underlying ?? presetOf(agent.base)?.underlying;
+  const adapterPackageOf = (agent: AgentDef): string | undefined => {
+    if (underlyingOf(agent) === undefined) return undefined;
+    const install = agent.install ?? presetOf(agent.base)?.install;
+    return install !== undefined && install.binary === undefined ? install.package : undefined;
+  };
+  const adapterPackageField = (agent: AgentDef): { adapterPackage?: string } => {
+    const adapterPackage = adapterPackageOf(agent);
+    return adapterPackage === undefined ? {} : { adapterPackage };
+  };
+  const latestSourceOf = (agent: AgentDef): LatestSource | LatestResolver | null => {
+    const underlying = underlyingOf(agent);
+    if (underlying !== undefined) return underlying.latest;
     if (agent.latest !== undefined) return agent.latest;
     const { install } = agent;
     return install !== undefined && install.binary === undefined ? { npm: install.package } : null;
@@ -860,7 +923,24 @@ export function createAgentRegistry({
     versionTargets: () =>
       all()
         .filter((agent) => listedOf(agent) && !isDemo(agent))
-        .map((agent) => ({ agentId: agent.id, latest: latestSourceOf(agent) })),
+        .map((agent) => ({
+          agentId: agent.id,
+          latest: latestSourceOf(agent),
+          ...(underlyingOf(agent) === undefined ? {} : { underlying: true }),
+          ...adapterPackageField(agent),
+        })),
+    async underlyingVersion(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      const spec = agent === undefined ? undefined : underlyingOf(agent);
+      if (agent === undefined || spec === undefined) return null;
+      // 用户用环境变量指定了程序:适配器会用它,问它自己的版本
+      const override = launchEnv(agent)[spec.executableEnv] ?? env[spec.executableEnv];
+      if (override !== undefined && override.trim() !== "")
+        return readBinaryVersion(override.trim());
+      const [command] = launchCommand(agent);
+      const path = command === undefined ? null : resolveExecutable(command, env);
+      return path === null ? null : readDependencyVersion(path, spec.dependency, spec.versionField);
+    },
     registryVersion: (registryId, options) => acpRegistry.version(registryId, options),
     quotaTargets(agentId) {
       const targets: Array<QuotaProbeTarget> = [];

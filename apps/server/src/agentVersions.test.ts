@@ -1,7 +1,13 @@
 import type { AgentInfo } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { compareVersions, createAgentVersions } from "./agentVersions.ts";
-import type { AgentRegistry, LatestSource } from "./agents.ts";
+import {
+  compareVersions,
+  createAgentVersions,
+  normalizeVersion,
+  NpmUnavailableError,
+  type NpmRunner,
+} from "./agentVersions.ts";
+import type { AgentRegistry, LatestResolver, LatestSource } from "./agents.ts";
 
 const info = (id: string, patch: Partial<AgentInfo> = {}): AgentInfo => ({
   id,
@@ -26,10 +32,17 @@ const info = (id: string, patch: Partial<AgentInfo> = {}): AgentInfo => ({
 
 interface Target {
   readonly agentId: string;
-  readonly latest: LatestSource | null;
+  readonly latest: LatestSource | LatestResolver | null;
+  readonly underlying?: boolean;
+  readonly adapterPackage?: string;
 }
 
-function stub(agents: AgentInfo[], targets: Target[], registry: Record<string, string> = {}) {
+function stub(
+  agents: AgentInfo[],
+  targets: Target[],
+  registry: Record<string, string> = {},
+  underlying: Record<string, string | null> = {},
+) {
   const refreshed: string[] = [];
   const registryCalls: Array<{ id: string; fresh: boolean | undefined }> = [];
   const result = {
@@ -39,6 +52,7 @@ function stub(agents: AgentInfo[], targets: Target[], registry: Record<string, s
       refreshed.push(id);
       return { info: agents.find((agent) => agent.id === id)!, deferred: false };
     },
+    underlyingVersion: async (id: string) => underlying[id] ?? null,
     registryVersion: async (id: string, options?: { fresh?: boolean }) => {
       registryCalls.push({ id, fresh: options?.fresh });
       return registry[id] ?? null;
@@ -82,6 +96,20 @@ describe("compareVersions", () => {
   });
 });
 
+describe("normalizeVersion", () => {
+  it("keeps clean semver and pulls the version out of a banner", () => {
+    expect(normalizeVersion("1.2.3")).toBe("1.2.3");
+    expect(normalizeVersion("v2.4.4")).toBe("v2.4.4");
+    expect(normalizeVersion("opencode v2.4.4")).toBe("2.4.4");
+    expect(normalizeVersion("grok 1.0.104 (c886b8920efa)")).toBe("1.0.104");
+    expect(normalizeVersion("pi 1.9.0-beta.2")).toBe("1.9.0-beta.2");
+  });
+  it("leaves what it cannot read alone, and maps empty to null", () => {
+    expect(normalizeVersion("2025.01")).toBe("2025.01");
+    expect(normalizeVersion("  ")).toBeNull();
+    expect(normalizeVersion(null)).toBeNull();
+  });
+});
 describe("createAgentVersions", () => {
   it("reports outdated, latest and ahead-of-latest agents", async () => {
     const { registry } = stub(
@@ -98,6 +126,7 @@ describe("createAgentVersions", () => {
     );
     const versions = createAgentVersions({
       agents: registry,
+      npm: null,
       fetch: npmFetch({ "old-pkg": "0.2.0", "same-pkg": "1.0.0", "ahead-pkg": "2.0.0" }),
     });
     const { versions: entries } = await versions.list();
@@ -119,6 +148,7 @@ describe("createAgentVersions", () => {
     );
     const versions = createAgentVersions({
       agents: registry,
+      npm: null,
       fetch: npmFetch({ "@scope/pkg": "1.1.0" }, urls),
     });
     await versions.list();
@@ -131,7 +161,7 @@ describe("createAgentVersions", () => {
       [{ agentId: "kiro", latest: { registry: "kiro" } }],
       { kiro: "3.10.0" },
     );
-    const versions = createAgentVersions({ agents: registry, fetch: npmFetch({}) });
+    const versions = createAgentVersions({ agents: registry, npm: null, fetch: npmFetch({}) });
     const { versions: entries } = await versions.list({ refresh: true });
     expect(entries[0]).toMatchObject({ latest: "3.10.0", status: "outdated", source: "registry" });
     expect(registryCalls).toEqual([{ id: "kiro", fresh: true }]);
@@ -150,7 +180,11 @@ describe("createAgentVersions", () => {
         { agentId: "odd", latest: { npm: "pkg" } },
       ],
     );
-    const versions = createAgentVersions({ agents: registry, fetch: npmFetch({ pkg: "1.0.0" }) });
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({ pkg: "1.0.0" }),
+    });
     const { versions: entries } = await versions.list();
     expect(entries.map((entry) => [entry.agentId, entry.status])).toEqual([
       ["custom", "unknown"],
@@ -158,7 +192,8 @@ describe("createAgentVersions", () => {
       ["odd", "unknown"],
     ]);
     expect(entries[0]).not.toHaveProperty("source");
-    expect(entries[1]).toMatchObject({ current: null, latest: "1.0.0" });
+    // 没装的不查最新版本
+    expect(entries[1]).toMatchObject({ current: null, latest: null });
   });
 
   it("keeps the current version and reports the reason when the lookup fails", async () => {
@@ -166,7 +201,7 @@ describe("createAgentVersions", () => {
       [info("a", { version: "1.0.0" })],
       [{ agentId: "a", latest: { npm: "nope" } }],
     );
-    const versions = createAgentVersions({ agents: registry, fetch: npmFetch({}) });
+    const versions = createAgentVersions({ agents: registry, npm: null, fetch: npmFetch({}) });
     const { versions: entries } = await versions.list();
     expect(entries[0]).toMatchObject({
       current: "1.0.0",
@@ -183,7 +218,11 @@ describe("createAgentVersions", () => {
       [info("a", { version: "1.0.0" })],
       [{ agentId: "a", latest: { npm: "../evil?x=1" } }],
     );
-    const versions = createAgentVersions({ agents: registry, fetch: npmFetch({}, urls) });
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({}, urls),
+    });
     const { versions: entries } = await versions.list();
     expect(urls).toEqual([]);
     expect(entries[0]!.status).toBe("unknown");
@@ -198,6 +237,7 @@ describe("createAgentVersions", () => {
     );
     const versions = createAgentVersions({
       agents: registry,
+      npm: null,
       fetch: npmFetch({ pkg: "1.0.0" }, urls),
       ttlMs: 1000,
       now: () => clock,
@@ -221,10 +261,297 @@ describe("createAgentVersions", () => {
         { agentId: "never", latest: null },
       ],
     );
-    const versions = createAgentVersions({ agents: registry, fetch: npmFetch({}) });
+    const versions = createAgentVersions({ agents: registry, npm: null, fetch: npmFetch({}) });
     await versions.list();
     expect(refreshed).toEqual(["never"]);
     await versions.list({ refresh: true });
     expect(refreshed).toEqual(["never", "fresh", "never"]);
+  });
+  it("does not look up agents that are disabled, not installed, or have no readable version", async () => {
+    const urls: string[] = [];
+    const { registry } = stub(
+      [
+        info("off", { version: "1.0.0", enabled: false }),
+        info("missing", { installed: false, version: "1.0.0" }),
+        info("blank", { version: null }),
+        info("on", { version: "1.0.0" }),
+      ],
+      ["off", "missing", "blank", "on"].map((agentId) => ({ agentId, latest: { npm: "pkg" } })),
+    );
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({ pkg: "1.1.0" }, urls),
+    });
+    const { versions: entries } = await versions.list();
+    expect(urls).toHaveLength(1);
+    expect(entries.map((entry) => [entry.agentId, entry.latest, entry.status])).toEqual([
+      ["off", null, "unknown"],
+      ["missing", null, "unknown"],
+      ["blank", null, "unknown"],
+      ["on", "1.1.0", "outdated"],
+    ]);
+    // 没查的不是失败:没有 message
+    expect(entries.every((entry) => entry.message === undefined)).toBe(true);
+  });
+  it("compares a version printed inside a banner", async () => {
+    const { registry } = stub(
+      [info("a", { version: "grok 1.0.104 (c886b89)" })],
+      [{ agentId: "a", latest: { npm: "pkg" } }],
+    );
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({ pkg: "1.0.106" }),
+    });
+    const { versions: entries } = await versions.list();
+    expect(entries[0]).toMatchObject({ current: "1.0.104", latest: "1.0.106", status: "outdated" });
+  });
+  it("picks the source from the installed version (opencode 1.x and 2.x ship in different packages)", async () => {
+    const urls: string[] = [];
+    const pick: LatestResolver = (current) => ({
+      npm: Number(current?.split(".")[0]) >= 2 ? "v2-pkg" : "v1-pkg",
+    });
+    const { registry } = stub(
+      [info("old", { version: "1.4.0" }), info("new", { version: "2.4.4" })],
+      [
+        { agentId: "old", latest: pick },
+        { agentId: "new", latest: pick },
+      ],
+    );
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({ "v1-pkg": "1.19.6", "v2-pkg": "2.5.1" }, urls),
+    });
+    const { versions: entries } = await versions.list();
+    expect(entries.map((entry) => [entry.agentId, entry.latest, entry.status])).toEqual([
+      ["old", "1.19.6", "outdated"],
+      ["new", "2.5.1", "outdated"],
+    ]);
+  });
+  describe("npm", () => {
+    const one = () =>
+      stub([info("a", { version: "1.0.0" })], [{ agentId: "a", latest: { npm: "@scope/pkg" } }]);
+    it("asks `npm view` so the user's registry config applies, and does not touch the network itself", async () => {
+      const calls: ReadonlyArray<string>[] = [];
+      const npm: NpmRunner = async (args) => {
+        calls.push(args);
+        return '"1.2.0"\n';
+      };
+      const urls: string[] = [];
+      const versions = createAgentVersions({
+        agents: one().registry,
+        npm,
+        fetch: npmFetch({}, urls),
+      });
+      const { versions: entries } = await versions.list();
+      expect(calls).toEqual([["view", "@scope/pkg@latest", "version", "--json"]]);
+      expect(urls).toEqual([]);
+      expect(entries[0]).toMatchObject({ latest: "1.2.0", status: "outdated", source: "npm" });
+    });
+    it("takes the last entry when npm answers with a list", async () => {
+      const versions = createAgentVersions({
+        agents: one().registry,
+        npm: async () => '["1.1.0","1.3.0"]',
+        fetch: npmFetch({}),
+      });
+      expect((await versions.list()).versions[0]).toMatchObject({ latest: "1.3.0" });
+    });
+    it("falls back to the registry only when npm is not installed", async () => {
+      const urls: string[] = [];
+      const versions = createAgentVersions({
+        agents: one().registry,
+        npm: async () => {
+          throw new NpmUnavailableError();
+        },
+        fetch: npmFetch({ "@scope/pkg": "1.5.0" }, urls),
+      });
+      expect((await versions.list()).versions[0]).toMatchObject({ latest: "1.5.0" });
+      expect(urls).toHaveLength(1);
+    });
+    it("reports an npm failure as is instead of bypassing the user's config via the public registry", async () => {
+      const urls: string[] = [];
+      const versions = createAgentVersions({
+        agents: one().registry,
+        npm: async () => {
+          throw new Error("E401 unauthorized");
+        },
+        fetch: npmFetch({ "@scope/pkg": "9.9.9" }, urls),
+      });
+      const [entry] = (await versions.list()).versions;
+      expect(entry).toMatchObject({
+        latest: null,
+        status: "unknown",
+        message: "E401 unauthorized",
+      });
+      expect(urls).toEqual([]);
+    });
+  });
+  it("caches a failed lookup briefly so an offline machine is not retried on every open", async () => {
+    let calls = 0;
+    let clock = 0;
+    const { registry } = stub(
+      [info("a", { version: "1.0.0" })],
+      [{ agentId: "a", latest: { npm: "pkg" } }],
+    );
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("ETIMEDOUT");
+        return '"1.1.0"';
+      },
+      ttlMs: 10_000,
+      failureTtlMs: 100,
+      now: () => clock,
+    });
+    expect((await versions.list()).versions[0]).toMatchObject({ message: "ETIMEDOUT" });
+    clock = 50;
+    expect((await versions.list()).versions[0]).toMatchObject({ message: "ETIMEDOUT" });
+    expect(calls).toBe(1);
+    clock = 150;
+    expect((await versions.list()).versions[0]).toMatchObject({ latest: "1.1.0" });
+    expect(calls).toBe(2);
+    // 手动检查不看缓存
+    await versions.list({ refresh: true });
+    expect(calls).toBe(3);
+  });
+  it("shares one in-flight lookup between concurrent callers", async () => {
+    let calls = 0;
+    const { registry } = stub(
+      [info("a", { version: "1.0.0" })],
+      [{ agentId: "a", latest: { npm: "pkg" } }],
+    );
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: async () => {
+        calls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return '"1.0.0"';
+      },
+    });
+    await Promise.all([versions.list(), versions.list(), versions.list()]);
+    expect(calls).toBe(1);
+  });
+  describe("adapters", () => {
+    const claude = (version: string | null, underlying: Record<string, string | null>) =>
+      stub(
+        [info("claude", { version })],
+        [
+          {
+            agentId: "claude",
+            latest: { npm: "claude-code" },
+            underlying: true,
+            adapterPackage: "claude-agent-acp",
+          },
+        ],
+        {},
+        underlying,
+      );
+    it("compares the program behind the adapter, and the adapter package on its own", async () => {
+      const { registry } = claude("0.113.0", { claude: "2.1.331" });
+      const versions = createAgentVersions({
+        agents: registry,
+        npm: null,
+        fetch: npmFetch({ "claude-code": "2.1.337", "claude-agent-acp": "0.116.0" }),
+      });
+      const [entry] = (await versions.list()).versions;
+      expect(entry).toEqual({
+        agentId: "claude",
+        current: "2.1.331",
+        latest: "2.1.337",
+        status: "outdated",
+        source: "npm",
+        adapter: {
+          package: "claude-agent-acp",
+          current: "0.113.0",
+          latest: "0.116.0",
+          status: "outdated",
+        },
+      });
+    });
+    it("counts a newer adapter as an update even when the program itself is current", async () => {
+      const { registry } = claude("0.113.0", { claude: "2.1.337" });
+      const versions = createAgentVersions({
+        agents: registry,
+        npm: null,
+        fetch: npmFetch({ "claude-code": "2.1.337", "claude-agent-acp": "0.116.0" }),
+      });
+      const [entry] = (await versions.list()).versions;
+      expect(entry).toMatchObject({ latest: "2.1.337", status: "outdated" });
+      expect(entry!.adapter).toMatchObject({ status: "outdated" });
+    });
+    it("keeps the program's verdict when the adapter lookup fails", async () => {
+      const { registry } = claude("0.113.0", { claude: "2.1.331" });
+      const versions = createAgentVersions({
+        agents: registry,
+        npm: null,
+        fetch: npmFetch({ "claude-code": "2.1.337" }),
+      });
+      const [entry] = (await versions.list()).versions;
+      expect(entry).toMatchObject({ status: "outdated", latest: "2.1.337" });
+      expect(entry!.message).toBeUndefined();
+      expect(entry!.adapter).toMatchObject({
+        current: "0.113.0",
+        latest: null,
+        status: "unknown",
+      });
+      expect(entry!.adapter!.message).toContain("404");
+    });
+    it("does not compare the adapter version when the program's own version cannot be read", async () => {
+      const urls: string[] = [];
+      const { registry } = claude("0.113.0", {});
+      const versions = createAgentVersions({
+        agents: registry,
+        npm: null,
+        fetch: npmFetch({ "claude-code": "2.1.337", "claude-agent-acp": "0.113.0" }, urls),
+      });
+      const [entry] = (await versions.list()).versions;
+      expect(entry).toMatchObject({ current: null, latest: null, status: "unknown" });
+      // 适配器本身还是查的
+      expect(entry!.adapter).toMatchObject({
+        current: "0.113.0",
+        latest: "0.113.0",
+        status: "latest",
+      });
+      expect(urls.some((url) => url.includes("claude-code"))).toBe(false);
+    });
+    it("has no adapter section for agents that are not behind an adapter", async () => {
+      const { registry } = stub(
+        [info("pi", { version: "1.9.0" })],
+        [{ agentId: "pi", latest: { npm: "pi-pkg" } }],
+      );
+      const versions = createAgentVersions({
+        agents: registry,
+        npm: null,
+        fetch: npmFetch({ "pi-pkg": "1.9.0" }),
+      });
+      expect((await versions.list()).versions[0]).not.toHaveProperty("adapter");
+    });
+    it("does not look anything up for a disabled adapter-backed agent", async () => {
+      const urls: string[] = [];
+      const { registry } = stub(
+        [info("claude", { version: "0.113.0", enabled: false })],
+        [
+          {
+            agentId: "claude",
+            latest: { npm: "claude-code" },
+            underlying: true,
+            adapterPackage: "claude-agent-acp",
+          },
+        ],
+        {},
+        { claude: "2.1.331" },
+      );
+      const versions = createAgentVersions({
+        agents: registry,
+        npm: null,
+        fetch: npmFetch({}, urls),
+      });
+      const [entry] = (await versions.list()).versions;
+      expect(urls).toEqual([]);
+      expect(entry!.adapter).toMatchObject({ current: "0.113.0", latest: null, status: "unknown" });
+    });
   });
 });

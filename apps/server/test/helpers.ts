@@ -107,6 +107,7 @@ export const singleAgent =
       list: () => ({ agents: [info()], defaultAgentId: id }),
       quotaTargets: () => [],
       versionTargets: () => [],
+      underlyingVersion: async () => null,
       registryVersion: async () => null,
       modelState: (agentId) => getAgentModelState(db, agentId),
       imageInput: (agentId, modelId) => imageInputOf(getAgentModelState(db, agentId), modelId),

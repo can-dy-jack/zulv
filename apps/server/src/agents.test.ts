@@ -251,3 +251,15 @@ describe("agent registry", () => {
     expect(splitCommand(undefined)).toEqual([]);
   });
 });
+describe("version targets", () => {
+  it("looks up opencode in the package of the installed major version", () => {
+    const agents = registry();
+    agents.add({ source: "builtin", base: "opencode", agentId: "opencode" });
+    const target = agents.versionTargets().find((item) => item.agentId === "opencode");
+    expect(typeof target?.latest).toBe("function");
+    const resolve = target!.latest as (current: string | null) => unknown;
+    expect(resolve("1.4.0")).toEqual({ npm: "opencode-ai" });
+    expect(resolve("2.4.4")).toEqual({ npm: "@opencode/cli" });
+    expect(resolve(null)).toEqual({ npm: "opencode-ai" });
+  });
+});

@@ -1,6 +1,12 @@
 import type { AgentVersionEntry } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { sortVersionEntries, versionVerdict } from "./agentVersions.ts";
+import {
+  agentLineOutdated,
+  filterVersionEntries,
+  sortVersionEntries,
+  summarizeVersions,
+  versionVerdict,
+} from "./agentVersions.ts";
 const entry = (agentId: string, patch: Partial<AgentVersionEntry> = {}): AgentVersionEntry => ({
   agentId,
   current: "1.0.0",
@@ -11,18 +17,26 @@ const entry = (agentId: string, patch: Partial<AgentVersionEntry> = {}): AgentVe
 });
 describe("versionVerdict", () => {
   it("maps statuses to verdicts", () => {
-    expect(versionVerdict(entry("a"), true).kind).toBe("latest");
-    expect(versionVerdict(entry("a", { status: "outdated" }), true).kind).toBe("outdated");
-    expect(versionVerdict(entry("a", { status: "unknown", latest: null }), true).kind).toBe(
+    expect(versionVerdict(entry("a"), undefined).kind).toBe("latest");
+    expect(versionVerdict(entry("a", { status: "outdated" }), undefined).kind).toBe("outdated");
+    expect(versionVerdict(entry("a", { status: "unknown", latest: null }), undefined).kind).toBe(
       "unknown",
     );
   });
   it("tells a failed lookup from a version that is simply unknown", () => {
     const failed = entry("a", { status: "unknown", latest: null, message: "npm answered 404" });
-    expect(versionVerdict(failed, true).kind).toBe("failed");
+    expect(versionVerdict(failed, undefined).kind).toBe("failed");
+  });
+  it("reports a disabled provider as not checked, unless it is also missing", () => {
+    expect(versionVerdict(entry("a"), { installed: true, enabled: false }).kind).toBe("disabled");
+    expect(versionVerdict(entry("a"), { installed: false, enabled: false }).kind).toBe(
+      "not-installed",
+    );
   });
   it("reports a missing install no matter what the lookup said", () => {
-    expect(versionVerdict(entry("a", { status: "outdated" }), false).kind).toBe("not-installed");
+    expect(
+      versionVerdict(entry("a", { status: "outdated" }), { installed: false, enabled: true }).kind,
+    ).toBe("not-installed");
   });
 });
 describe("sortVersionEntries", () => {
@@ -34,7 +48,7 @@ describe("sortVersionEntries", () => {
       entry("same2"),
       entry("old2", { status: "outdated" }),
     ];
-    const agents = new Map([["missing", { installed: false }]]);
+    const agents = new Map([["missing", { installed: false, enabled: true }]]);
     expect(sortVersionEntries(entries, agents).map((item) => item.agentId)).toEqual([
       "old1",
       "old2",
@@ -42,5 +56,75 @@ describe("sortVersionEntries", () => {
       "same2",
       "missing",
     ]);
+  });
+});
+
+describe("summarizeVersions and filterVersionEntries", () => {
+  const entries = [
+    entry("old", { status: "outdated" }),
+    entry("same"),
+    entry("nosource", { latest: null, status: "unknown" }),
+    entry("failed", { latest: null, status: "unknown", message: "npm answered 500" }),
+    entry("missing", { current: null, status: "unknown" }),
+    entry("off", { latest: null, status: "unknown" }),
+  ];
+  const agents = new Map([
+    ["missing", { installed: false, enabled: true }],
+    ["off", { installed: true, enabled: false }],
+  ]);
+  it("counts each verdict and groups the problem ones", () => {
+    expect(summarizeVersions(entries, agents)).toEqual({
+      total: 6,
+      outdated: 1,
+      latest: 1,
+      unknown: 1,
+      failed: 1,
+      notInstalled: 1,
+      disabled: 1,
+      issues: 4,
+    });
+  });
+  it("filters by group, and all keeps everything", () => {
+    const ids = (filter: Parameters<typeof filterVersionEntries>[2]) =>
+      filterVersionEntries(entries, agents, filter).map((item) => item.agentId);
+    expect(ids("all")).toHaveLength(6);
+    expect(ids("outdated")).toEqual(["old"]);
+    expect(ids("latest")).toEqual(["same"]);
+    expect(ids("issues")).toEqual(["nosource", "failed", "missing", "off"]);
+  });
+});
+
+describe("agentLineOutdated", () => {
+  const adapter = (status: "outdated" | "latest") => ({
+    package: "pkg",
+    current: "0.1.0",
+    latest: "0.2.0",
+    status,
+  });
+  it("marks the agent line only when the agent itself is behind", () => {
+    expect(agentLineOutdated(entry("a", { status: "outdated" }))).toBe(true);
+    expect(agentLineOutdated(entry("a"))).toBe(false);
+    expect(
+      agentLineOutdated(
+        entry("a", {
+          current: "2.1.331",
+          latest: "2.1.337",
+          status: "outdated",
+          adapter: adapter("outdated"),
+        }),
+      ),
+    ).toBe(true);
+  });
+  it("leaves the agent line alone when only the adapter has an update", () => {
+    expect(
+      agentLineOutdated(
+        entry("a", {
+          current: "2.1.337",
+          latest: "2.1.337",
+          status: "outdated",
+          adapter: adapter("outdated"),
+        }),
+      ),
+    ).toBe(false);
   });
 });
