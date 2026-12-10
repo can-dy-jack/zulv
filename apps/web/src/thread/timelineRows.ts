@@ -43,7 +43,12 @@ export type TimelineRow =
       readonly active: boolean;
       readonly expanded: boolean;
     }
-  | { readonly kind: "thinking"; readonly key: string }
+  | {
+      readonly kind: "thinking";
+      readonly key: string;
+      /** run 还在 starting(建工作区、启动/接回 Provider 会话):写"正在启动 Provider"而不是"思考中"。 */
+      readonly starting: boolean;
+    }
   | { readonly kind: "item"; readonly key: string; readonly item: TurnItem }
   | {
       readonly kind: "handoff";
@@ -349,7 +354,11 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
         tail?.kind === "assistant" && tail.item.status === "running" && tail.item.text !== "";
       const liveActivity = tail?.kind === "work" && tail.active;
       if (!waiting && !streamingReply && !liveActivity)
-        segmentRows.push({ kind: "thinking", key: `thinking:${segment.runId}` });
+        segmentRows.push({
+          kind: "thinking",
+          key: `thinking:${segment.runId}`,
+          starting: run.status === "starting",
+        });
     }
 
     if (run?.status === "interrupted")

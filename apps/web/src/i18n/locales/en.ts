@@ -276,6 +276,7 @@ export const en = {
   },
   timeline: {
     thinking: "Thinking",
+    startingAgent: "Starting {{name}}…",
     thought: "Thought",
     thoughtTimes_one: "Thought (×{{count}})",
     thoughtTimes_other: "Thought (×{{count}})",

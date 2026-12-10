@@ -275,6 +275,7 @@ export const zhCN = {
   },
   timeline: {
     thinking: "思考中",
+    startingAgent: "正在启动 {{name}}…",
     thought: "已思考",
     thoughtTimes_one: "已思考 ×{{count}}",
     thoughtTimes_other: "已思考 ×{{count}}",

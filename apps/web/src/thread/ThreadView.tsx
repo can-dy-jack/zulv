@@ -381,6 +381,7 @@ export function ThreadView({
                 items={projection.turnItems}
                 runs={projection.runs}
                 checkpoints={projection.checkpoints}
+                agentId={currentAgentId}
                 onOpenDiff={openDiff}
               />
             )}

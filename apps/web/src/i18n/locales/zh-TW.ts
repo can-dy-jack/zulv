@@ -272,6 +272,7 @@ export const zhTW = {
   },
   timeline: {
     thinking: "思考中",
+    startingAgent: "正在啟動 {{name}}…",
     thought: "已思考",
     thoughtTimes_one: "已思考 ×{{count}}",
     thoughtTimes_other: "已思考 ×{{count}}",

@@ -151,6 +151,14 @@ describe("buildTimelineRows", () => {
     ]);
   });
 
+  it("run 还在 starting:'思考中'行带 starting 标记,进入 running 后去掉", () => {
+    const thinkingOf = (status: Run["status"]) =>
+      rows([item("u1", "user_message")], [run({ status, completedAt: null })]).find(
+        (row) => row.kind === "thinking",
+      );
+    expect(thinkingOf("starting")).toMatchObject({ kind: "thinking", starting: true });
+    expect(thinkingOf("running")).toMatchObject({ kind: "thinking", starting: false });
+  });
   it("正在流式输出的回复:不加'思考中',也不带复制", () => {
     const streaming = item("reply", "assistant_message", { status: "running", text: "hi" });
     expect(

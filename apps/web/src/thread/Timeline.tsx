@@ -1,4 +1,6 @@
 import { isActiveRunStatus, type Checkpoint, type Run, type TurnItem } from "@zulv/contracts";
+import { useAgents } from "../agents/agents.ts";
+import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { AttachmentThumbs } from "../composer/AttachmentThumbs.tsx";
 import {
   ArrowDown,
@@ -81,6 +83,9 @@ interface TimelineActions {
   readonly onExpand: () => void;
   readonly openDiff: (runId: string) => void;
 }
+
+/** 线程当前用的 Provider(agent id):run 还在 starting 时,"正在启动 xx"要用它的名字和图标。 */
+const ThreadAgentContext = createContext<string | null>(null);
 
 const ActionsContext = createContext<TimelineActions>({
   toggleRun: () => {},
@@ -578,14 +583,27 @@ function FoldHeader({ row }: { readonly row: Extract<TimelineRow, { kind: "fold"
   );
 }
 
-// 照 Dispatch:末尾什么都没在动(还没开始输出、两步之间)时的"思考中",带扫光
-function ThinkingRow() {
+// 照 Dispatch:末尾什么都没在动(还没开始输出、两步之间)时的"思考中",带扫光;
+// run 还在 starting(建工作区、启动或接回 Provider 会话)时换成 Provider 图标加"正在启动 xx"
+function ThinkingRow({ starting }: { readonly starting: boolean }) {
   const { t } = useTranslation();
+  const agentId = useContext(ThreadAgentContext);
+  const list = useAgents();
+  if (starting && agentId !== null) {
+    const found = list?.agents.find((candidate) => candidate.id === agentId);
+    const agent = found ?? { id: agentId, name: agentId, command: [] };
+    return (
+      <WorkLine
+        icon={<ProviderIcon agent={agent} />}
+        label={t("timeline.startingAgent", { name: agent.name })}
+        shine
+      />
+    );
+  }
   return (
     <WorkLine icon={<Brain size={15} strokeWidth={1.75} />} label={t("timeline.thinking")} shine />
   );
 }
-
 function Notice({ text }: { readonly text: string }) {
   return <div className={styles.notice}>{text}</div>;
 }
@@ -646,7 +664,7 @@ function RowContent({ row }: { readonly row: TimelineRow }) {
     case "work":
       return row.live ? <LiveWork row={row} /> : <WorkGroupSummary row={row} />;
     case "thinking":
-      return <ThinkingRow />;
+      return <ThinkingRow starting={row.starting} />;
     case "item":
       return <PlainItem item={row.item} />;
     case "handoff":
@@ -675,10 +693,12 @@ interface TimelineProps {
   readonly items: ReadonlyArray<TurnItem>;
   readonly runs: ReadonlyArray<Run>;
   readonly checkpoints: ReadonlyArray<Checkpoint>;
+  /** 线程当前的 Provider(agent id);不知道时传 null,starting 阶段退回"思考中"。 */
+  readonly agentId: string | null;
   readonly onOpenDiff: (runId: string) => void;
 }
 
-export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps) {
+export function Timeline({ items, runs, checkpoints, agentId, onOpenDiff }: TimelineProps) {
   const { t } = useTranslation();
   const { scrollRef, contentRef, away, scrollToEnd, release, jumpTo } = useFollowEnd<
     HTMLDivElement,
@@ -759,60 +779,66 @@ export function Timeline({ items, runs, checkpoints, onOpenDiff }: TimelineProps
 
   return (
     <ActionsContext.Provider value={actions}>
-      <div className={styles.root}>
-        <div className={styles.scroll} ref={scrollRef}>
-          <div className={styles.column} ref={contentRef}>
-            {turns.map((turn, turnIndex) => (
-              <div
-                key={turn.key}
-                className={styles.turn}
-                data-outline-id={
-                  turn.startsWithUser && turn.rows[0]!.kind === "user"
-                    ? turn.rows[0]!.item.id
-                    : undefined
-                }
-                data-anchored={
-                  turnIndex === turns.length - 1 && anchoredTurns.has(turn.key) ? "" : undefined
-                }
-              >
-                {turn.rows.map((row, index) => (
-                  <FadeIn key={row.key} className={styles.row} animate={!initialKeys.has(row.key)}>
-                    <div
-                      data-kind={row.kind}
-                      data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
-                      data-continues={
-                        isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined
-                      }
-                      className={styles.rowBody}
+      <ThreadAgentContext.Provider value={agentId}>
+        <div className={styles.root}>
+          <div className={styles.scroll} ref={scrollRef}>
+            <div className={styles.column} ref={contentRef}>
+              {turns.map((turn, turnIndex) => (
+                <div
+                  key={turn.key}
+                  className={styles.turn}
+                  data-outline-id={
+                    turn.startsWithUser && turn.rows[0]!.kind === "user"
+                      ? turn.rows[0]!.item.id
+                      : undefined
+                  }
+                  data-anchored={
+                    turnIndex === turns.length - 1 && anchoredTurns.has(turn.key) ? "" : undefined
+                  }
+                >
+                  {turn.rows.map((row, index) => (
+                    <FadeIn
+                      key={row.key}
+                      className={styles.row}
+                      animate={!initialKeys.has(row.key)}
                     >
-                      <RowContent row={row} />
-                    </div>
-                  </FadeIn>
-                ))}
-              </div>
-            ))}
+                      <div
+                        data-kind={row.kind}
+                        data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
+                        data-continues={
+                          isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined
+                        }
+                        className={styles.rowBody}
+                      >
+                        <RowContent row={row} />
+                      </div>
+                    </FadeIn>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
+          {outline.length >= OUTLINE_MIN_ENTRIES && (
+            <OutlineRail entries={outline} scrollRef={scrollRef} onJump={jump} />
+          )}
+          {away && (
+            <div className={styles.toBottomWrap}>
+              <FadeIn from="up">
+                <Button
+                  icon
+                  round
+                  className={styles.toBottom}
+                  aria-label={t("timeline.scrollToBottom")}
+                  title={t("timeline.scrollToBottom")}
+                  onClick={scrollToEnd}
+                >
+                  <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
+                </Button>
+              </FadeIn>
+            </div>
+          )}
         </div>
-        {outline.length >= OUTLINE_MIN_ENTRIES && (
-          <OutlineRail entries={outline} scrollRef={scrollRef} onJump={jump} />
-        )}
-        {away && (
-          <div className={styles.toBottomWrap}>
-            <FadeIn from="up">
-              <Button
-                icon
-                round
-                className={styles.toBottom}
-                aria-label={t("timeline.scrollToBottom")}
-                title={t("timeline.scrollToBottom")}
-                onClick={scrollToEnd}
-              >
-                <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
-              </Button>
-            </FadeIn>
-          </div>
-        )}
-      </div>
+      </ThreadAgentContext.Provider>
     </ActionsContext.Provider>
   );
 }
