@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createAuth, loadOrCreateToken } from "../src/auth.ts";
+import { createAuth, loadOrCreateToken } from "../src/api/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { allowedOriginsFor } from "../src/origin.ts";
-import { addProject } from "../src/projects.ts";
-import { startWsServer, type WsServer } from "../src/ws.ts";
+import { allowedOriginsFor } from "../src/api/origin.ts";
+import { addProject } from "../src/workspace/projects.ts";
+import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import {
   FAKE_AGENT,
   createThread,

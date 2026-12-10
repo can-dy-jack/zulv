@@ -9,10 +9,14 @@ import {
   type ToolDetail,
   type TurnItem,
 } from "@zulv/contracts";
-import type { AttachmentStore } from "../attachments.ts";
-import { nowIso, type Db } from "../db.ts";
+import type { AttachmentStore } from "../threads/attachments.ts";
+import { nowIso, type Db } from "../persistence/db.ts";
 import { messageText } from "../messages.ts";
-import { autoCompactionAfter, promoteNextQueued, startCompaction } from "../decide.ts";
+import {
+  autoCompactionAfter,
+  promoteNextQueued,
+  startCompaction,
+} from "../orchestration/decide.ts";
 import {
   getRun,
   getThread,
@@ -23,9 +27,9 @@ import {
   loadProjection,
   maxTurnItemOrdinal,
   putToolDetail,
-} from "../projection.ts";
-import { getProject } from "../projects.ts";
-import type { Sink } from "../sink.ts";
+} from "../orchestration/projection.ts";
+import { getProject } from "../workspace/projects.ts";
+import type { Sink } from "../orchestration/sink.ts";
 import type { AdapterEvent, CompactionSupport } from "@zulv/provider-core/server/adapter";
 import { splitBufferedText } from "./paragraphs.ts";
 import { normalizeToolDetail, toolDetailSummary } from "./toolDetail.ts";

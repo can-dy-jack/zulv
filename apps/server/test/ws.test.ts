@@ -4,12 +4,12 @@ import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { loadOrCreateToken } from "../src/auth.ts";
+import { loadOrCreateToken } from "../src/api/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { allowedOriginsFor } from "../src/origin.ts";
-import { loadProjection } from "../src/projection.ts";
-import { addProject } from "../src/projects.ts";
-import { startWsServer, type WsServer } from "../src/ws.ts";
+import { allowedOriginsFor } from "../src/api/origin.ts";
+import { loadProjection } from "../src/orchestration/projection.ts";
+import { addProject } from "../src/workspace/projects.ts";
+import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import {
   createThread,
   ended,

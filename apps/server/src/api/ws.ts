@@ -1,0 +1,913 @@
+import {
+  ClientFrameFromJson,
+  type Diagnostics,
+  type Scope,
+  type ServerMode,
+  ServerFrameFromJson,
+  type ClientFrame,
+  type RpcResults,
+  type ServerFrame,
+} from "@zulv/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createReadStream, existsSync, statSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { extname, resolve, sep } from "node:path";
+import { WebSocket, WebSocketServer } from "ws";
+import { serveMcp } from "./mcp.ts";
+import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
+import type { Core } from "../core.ts";
+import { listDirectory } from "../workspace/directories.ts";
+import { RpcError } from "../errors.ts";
+import { ref } from "../messages.ts";
+import { isAllowedOrigin } from "./origin.ts";
+import { getThread, getToolDetail, listActiveRuns } from "../orchestration/projection.ts";
+import {
+  addProject,
+  ensureScratchProject,
+  ensureThreadCwd,
+  getProject,
+  listProjects,
+  updateProject,
+} from "../workspace/projects.ts";
+import { createProjectIcons, isUsableIconPath } from "../workspace/projectIcon.ts";
+import { getServerSettings, updateServerSettings } from "../persistence/settings.ts";
+import { CommandRejected } from "../orchestration/sink.ts";
+import { setModelFavorite, updateAgentModels } from "../agents/agentModels.ts";
+import { createSubscriptions } from "./subscriptions.ts";
+import { worktreeInfo } from "../workspace/worktree.ts";
+import { listManagedWorktrees, removeManagedWorktree } from "../workspace/worktreeCleanup.ts";
+
+const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
+const encodeFrame = Schema.encodeSync(ServerFrameFromJson);
+
+/** 单个连接积压超过它就关闭:客户端会带着游标重连,比在服务端无限堆内存安全。 */
+export const MAX_BUFFERED_BYTES = 8 * 1024 * 1024;
+const HELLO_TIMEOUT_MS = 5000;
+const MAX_FRAME_BYTES = 1024 * 1024;
+const MAX_TERMINAL_INPUT = 64 * 1024;
+
+export interface WsServerOptions {
+  readonly core: Core;
+  /** owner token:全部权限。其他设备通过配对拿到带权限范围的会话。 */
+  readonly token: string;
+  /** 对外地址(例如 https://zulv.example.com),生成配对链接时用。 */
+  readonly publicUrl?: string;
+  /** 托管构建好的网页(`apps/web/dist`)。不设置就只提供 /ws。 */
+  readonly webDist?: string;
+  readonly throttle?: Throttle;
+  readonly allowedOrigins: ReadonlySet<string>;
+  readonly host?: string;
+  readonly port: number;
+  /** 开发时访问根路径跳转到 web UI。 */
+  readonly devWebUrl?: string;
+  /** 默认 prod。 */
+  readonly mode?: ServerMode;
+  /** 开放诊断接口,并告知客户端显示诊断面板。默认 dev 才开放。 */
+  readonly diagnostics?: boolean;
+  readonly helloTimeoutMs?: number;
+  readonly maxBufferedBytes?: number;
+}
+
+type Method = ClientFrame["method"];
+
+/**
+ * 每个方法需要的权限;null 表示不需要(hello 本身就是登录)。新增方法时 TypeScript 会要求在这里写明。
+ * `write` 意味着 agent 能在本机执行命令;`terminal` 是直接给 shell;`admin` 管理项目、配对和诊断。
+ */
+export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
+  hello: null,
+  unsubscribe: null,
+  listProjects: "read",
+  listAgents: "read",
+  // 会 spawn agent 进程
+  checkAgents: "admin",
+  getAgentQuotas: "read",
+  // 会联网查 npm 和 ACP Registry;refresh 时还会 spawn agent 进程
+  getAgentVersions: "admin",
+  // 下载并运行 npm
+  installAgent: "admin",
+  cancelAgentInstall: "admin",
+  removeAgentInstall: "admin",
+  getAgentModels: "admin",
+  // 会 spawn agent 进程
+  fetchAgentModels: "admin",
+  updateAgentModels: "admin",
+  // 收藏只影响选择器里的排列,能发消息的连接就能改
+  setModelFavorite: "write",
+  setAgentEnabled: "admin",
+  getProjectIcon: "read",
+  getServerSettings: "admin",
+  updateServerSettings: "admin",
+  subscribeShell: "read",
+  subscribeThread: "read",
+  getTurnDiff: "read",
+  getToolDetail: "read",
+  getWorktreeDiff: "read",
+  getWorktreeStatus: "read",
+  listWorktrees: "read",
+  removeWorktree: "write",
+  dispatchCommand: "write",
+  uploadAttachment: "write",
+  getAttachment: "read",
+  // 目录由服务端决定,不能借它指定任意路径,所以 write 就够(addProject 需要 admin)
+  openScratchProject: "write",
+  openTerminal: "terminal",
+  terminalInput: "terminal",
+  terminalResize: "terminal",
+  closeTerminal: "terminal",
+  subscribeTerminal: "terminal",
+  addProject: "admin",
+  // 会暴露服务端的目录结构,和 addProject 同级
+  listDirectory: "admin",
+  updateProject: "admin",
+  createPairing: "admin",
+  listAuthSessions: "admin",
+  revokeAuthSession: "admin",
+  getDiagnostics: "admin",
+  probeAgent: "admin",
+  // 会 spawn Provider 进程;终端方式的登录还会在服务端开 pty
+  getAgentAuth: "admin",
+  startAgentAuth: "admin",
+  respondAgentAuth: "admin",
+  cancelAgentAuth: "admin",
+  logoutAgent: "admin",
+  // 会联网
+  searchAcpRegistry: "admin",
+  // 下载并运行 npm
+  prepareAcpRegistryAgent: "admin",
+  addAgent: "admin",
+  saveAgent: "admin",
+  // 环境变量里常有密钥
+  getAgentEnv: "admin",
+  setAgentEnv: "admin",
+  removeAgent: "admin",
+};
+
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".ico": "image/x-icon",
+  ".json": "application/json; charset=utf-8",
+  ".woff2": "font/woff2",
+  ".map": "application/json; charset=utf-8",
+};
+
+/** 网页的内容安全策略:只加载同源脚本;连接只去同源的 /ws(含 wss)。xterm 需要内联样式。
+ * img-src 放开 https 和本地 http(对话里的图片可能来自本地服务),不放任意明文 http 外站。 */
+const CSP =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data: https: http://127.0.0.1:* http://localhost:*; " +
+  "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+
+function serveStatic(root: string, request: IncomingMessage, response: ServerResponse): boolean {
+  if (request.method !== "GET" && request.method !== "HEAD") return false;
+  let pathname: string;
+  try {
+    pathname = decodeURIComponent(new URL(request.url ?? "/", "http://localhost").pathname);
+  } catch {
+    return false;
+  }
+  let relative = pathname === "/" ? "index.html" : pathname.replace(/^\/+/, "");
+  let target = resolve(root, relative);
+  // 路径穿越:解析后必须仍在 root 里
+  if (target !== resolve(root) && !target.startsWith(resolve(root) + sep)) return false;
+  if (!existsSync(target) || !statSync(target).isFile()) {
+    // 前端路由(如 /threads/xxx)在服务端没有对应文件:没有扩展名的路径回退到 index.html,刷新才不会 404。
+    // 带扩展名的(缺失的静态资源)、/assets、/ws 仍然 404,免得脚本请求拿到 html。
+    if (extname(pathname) !== "" || /^\/(assets|ws)(\/|$)/.test(pathname)) return false;
+    relative = "index.html";
+    target = resolve(root, relative);
+    if (!existsSync(target)) return false;
+  }
+  const type = MIME[extname(target)] ?? "application/octet-stream";
+  response.writeHead(200, {
+    "Content-Type": type,
+    "Content-Length": statSync(target).size,
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    // 带哈希的资源可以长期缓存;html 每次都要重新取
+    "Cache-Control": relative.startsWith("assets/")
+      ? "public, max-age=31536000, immutable"
+      : "no-cache",
+    ...(type.startsWith("text/html") ? { "Content-Security-Policy": CSP } : {}),
+  });
+  if (request.method === "HEAD") response.end();
+  else createReadStream(target).pipe(response);
+  return true;
+}
+
+type ErrorBody = Extract<ServerFrame, { error: unknown }>["error"];
+
+function toRpcError(error: unknown): ErrorBody {
+  if (error instanceof RpcError)
+    return {
+      code: error.code,
+      message: error.message,
+      ...(error.ref === undefined
+        ? {}
+        : {
+            key: error.ref.key,
+            ...(error.ref.params === undefined ? {} : { params: error.ref.params }),
+          }),
+    };
+  if (error instanceof CommandRejected) return { code: "rejected", message: error.message };
+  console.error("rpc handler failed", error);
+  return { code: "internal", message: "Internal error." };
+}
+
+export async function startWsServer(options: WsServerOptions) {
+  const { core, allowedOrigins } = options;
+  const auth = createAuth(core.db, options.token);
+  const throttle = options.throttle ?? createThrottle();
+  /** 已登录的连接,撤销会话时据此立刻断开。 */
+  const connections = new Map<WebSocket, Identity>();
+  const maxBuffered = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
+  const subscriptions = createSubscriptions(core.db, core.bus);
+  const projectIcons = createProjectIcons();
+  const mode: ServerMode = options.mode ?? "prod";
+  const diagnosticsEnabled = options.diagnostics ?? mode === "dev";
+  const startedAt = new Date().toISOString();
+
+  const diagnostics = (): Diagnostics => {
+    const counts = Object.fromEntries(
+      (
+        core.db
+          .prepare("SELECT status, COUNT(*) AS n FROM effect_outbox GROUP BY status")
+          .all() as { status: string; n: number }[]
+      ).map((row) => [row.status, row.n]),
+    );
+    const effectColumns = `
+      effect_type AS type, thread_id AS threadId, attempt_count AS attemptCount,
+      created_at AS createdAt, available_at AS availableAt, updated_at AS updatedAt,
+      last_error AS lastError
+    `;
+    type EffectRow = {
+      type: string;
+      threadId: string;
+      attemptCount: number;
+      createdAt: string;
+      availableAt: string;
+      updatedAt: string;
+      lastError: string | null;
+    };
+    const oldestPending =
+      (core.db
+        .prepare(
+          `SELECT ${effectColumns} FROM effect_outbox
+           WHERE status = 'pending' ORDER BY created_at, rowid LIMIT 1`,
+        )
+        .get() as EffectRow | undefined) ?? null;
+    const latestFailure =
+      (core.db
+        .prepare(
+          `SELECT ${effectColumns} FROM effect_outbox
+           WHERE status = 'failed' ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
+        )
+        .get() as EffectRow | undefined) ?? null;
+
+    const active = listActiveRuns(core.db);
+    const runs = {
+      starting: 0,
+      running: 0,
+      waiting: 0,
+      longestStartedAt: null as string | null,
+    };
+    for (const run of active) {
+      if (run.status === "starting") runs.starting += 1;
+      else if (run.status === "running") runs.running += 1;
+      else if (run.status === "waiting") runs.waiting += 1;
+    }
+    runs.longestStartedAt =
+      active
+        .map((run) => run.startedAt)
+        .filter((value): value is string => value !== null)
+        .sort()[0] ?? null;
+
+    return {
+      pid: process.pid,
+      startedAt,
+      node: process.version,
+      clients: wss.clients.size,
+      sessions: core.sessions.count(),
+      runs,
+      terminals: core.terminals.count(),
+      outbox: {
+        pending: counts["pending"] ?? 0,
+        running: counts["running"] ?? 0,
+        failed: counts["failed"] ?? 0,
+        oldestPending,
+        latestFailure,
+      },
+      agentProblems: core.agents
+        .list()
+        .agents.filter(
+          (agent) => agent.enabled && (agent.status === "warning" || agent.status === "error"),
+        )
+        .map((agent) => ({
+          id: agent.id,
+          name: agent.name,
+          status: agent.status,
+          auth: agent.auth,
+          message: agent.message ?? null,
+        })),
+    };
+  };
+
+  const http: Server = createServer((request, response) => {
+    if ((request.url ?? "").split("?")[0] === "/mcp") {
+      serveMcp(request, response, {
+        mcp: core.mcp,
+        allowedOrigins,
+        authenticate: (bearer, address) => {
+          const agent = core.mcp.agentPrincipal(bearer);
+          if (agent !== null) return agent;
+          if (!throttle.allowed(address)) return "throttled";
+          const result = auth.authenticate({ token: bearer });
+          if (result === null) {
+            throttle.fail(address);
+            return null;
+          }
+          throttle.reset(address);
+          return { scopes: result.identity.scopes };
+        },
+      }).catch((error: unknown) => {
+        console.error("mcp request failed", error);
+        if (!response.headersSent) response.writeHead(500);
+        response.end();
+      });
+      return;
+    }
+    if (options.devWebUrl !== undefined && request.method === "GET" && request.url === "/") {
+      response.writeHead(302, { Location: options.devWebUrl });
+      response.end();
+      return;
+    }
+    if (options.webDist !== undefined && serveStatic(options.webDist, request, response)) return;
+    response.statusCode = 404;
+    response.setHeader("Content-Type", "text/plain; charset=utf-8");
+    response.end("Not Found\n");
+  });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES });
+
+  http.on("upgrade", (request, socket, head) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1");
+    if (url.pathname !== "/ws") {
+      socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    if (!isAllowedOrigin(request.headers.origin, allowedOrigins)) {
+      console.warn(`rejected WebSocket from origin: ${request.headers.origin ?? "(none)"}`);
+      socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
+  });
+
+  wss.on("connection", (socket, upgrade) => {
+    const address = upgrade.socket.remoteAddress ?? "unknown";
+    let identity: Identity | null = null;
+    /** 配对码换会话时,hello 的结果里带上新会话的 token(只此一次)。 */
+    let issuedSessionToken: string | undefined;
+    const subs = new Map<number, () => void>();
+    const helloTimer = setTimeout(
+      () => socket.close(1008, "hello required"),
+      options.helloTimeoutMs ?? HELLO_TIMEOUT_MS,
+    );
+
+    const send = (frame: ServerFrame) => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      if (socket.bufferedAmount > maxBuffered) {
+        socket.close(1013, "backpressure");
+        return;
+      }
+      socket.send(encodeFrame(frame));
+    };
+    const reply = <M extends keyof RpcResults>(id: number, result: RpcResults[M]) =>
+      send({ id, result });
+    const fail = (id: number | null, error: unknown) => send({ id, error: toRpcError(error) });
+
+    async function handle(frame: ClientFrame, current: Identity): Promise<void> {
+      const needed = REQUIRED_SCOPE[frame.method];
+      if (needed !== null && !current.scopes.has(needed))
+        throw new RpcError("forbidden", `This connection lacks the "${needed}" scope.`);
+      switch (frame.method) {
+        case "hello":
+          return reply<"hello">(frame.id, {
+            mode,
+            diagnostics: diagnosticsEnabled,
+            scopes: [...current.scopes],
+            ...(current.sessionId === null ? {} : { sessionId: current.sessionId }),
+            ...(issuedSessionToken === undefined ? {} : { sessionToken: issuedSessionToken }),
+            ...(options.publicUrl === undefined ? {} : { publicUrl: options.publicUrl }),
+          });
+        case "createPairing": {
+          if (frame.params.scopes.length === 0)
+            throw new RpcError("invalid", "Pick at least one scope.");
+          return reply<"createPairing">(frame.id, auth.createPairing(frame.params));
+        }
+        case "listAuthSessions":
+          return reply<"listAuthSessions">(frame.id, auth.listSessions(current.sessionId));
+        case "revokeAuthSession": {
+          if (!auth.revokeSession(frame.params.sessionId))
+            throw new RpcError("not_found", "Unknown session.");
+          for (const [client, who] of connections)
+            if (who.sessionId === frame.params.sessionId) client.close(1008, "revoked");
+          return reply<"revokeAuthSession">(frame.id, {});
+        }
+        case "listProjects":
+          return reply<"listProjects">(frame.id, listProjects(core.db));
+        case "addProject": {
+          let project;
+          try {
+            project = addProject(core.db, frame.params.path);
+          } catch (error) {
+            throw new RpcError("invalid", error instanceof Error ? error.message : "Invalid path.");
+          }
+          return reply<"addProject">(frame.id, project);
+        }
+        case "listDirectory":
+          return reply<"listDirectory">(frame.id, await listDirectory(frame.params.path));
+        case "getProjectIcon": {
+          const project = getProject(core.db, frame.params.projectId);
+          if (project === null) throw new RpcError("not_found", "Unknown project.");
+          return reply<"getProjectIcon">(frame.id, { dataUrl: await projectIcons.get(project) });
+        }
+        case "updateProject": {
+          const iconPath = frame.params.iconPath?.trim();
+          if (iconPath !== undefined && iconPath !== "") {
+            const target = getProject(core.db, frame.params.projectId);
+            if (target !== null && !(await isUsableIconPath(target.rootPath, iconPath)))
+              throw new RpcError("invalid", ref("project.iconInvalid", { path: iconPath }));
+          }
+          try {
+            return reply<"updateProject">(frame.id, updateProject(core.db, frame.params));
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid project settings.",
+            );
+          }
+        }
+        case "getServerSettings":
+          return reply<"getServerSettings">(frame.id, getServerSettings(core.db));
+        case "updateServerSettings":
+          return reply<"updateServerSettings">(
+            frame.id,
+            updateServerSettings(core.db, frame.params),
+          );
+        case "openScratchProject":
+          return reply<"openScratchProject">(
+            frame.id,
+            ensureScratchProject(core.db, core.scratchRoot),
+          );
+        case "dispatchCommand":
+          return reply<"dispatchCommand">(frame.id, core.sink.dispatch(frame.params));
+        case "uploadAttachment":
+          try {
+            return reply<"uploadAttachment">(frame.id, core.attachments.upload(frame.params));
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Cannot save the attachment.",
+            );
+          }
+        case "getAttachment": {
+          const stored = core.attachments.read(frame.params.attachmentId);
+          return reply<"getAttachment">(frame.id, {
+            dataUrl:
+              stored === null
+                ? null
+                : `data:${stored.attachment.mimeType};base64,${stored.bytes.toString("base64")}`,
+          });
+        }
+        case "subscribeShell": {
+          if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
+          subs.set(
+            frame.id,
+            subscriptions.subscribeShell((item) => send({ sub: frame.id, item }), frame.params),
+          );
+          return reply<"subscribeShell">(frame.id, {});
+        }
+        case "subscribeThread": {
+          if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
+          subs.set(
+            frame.id,
+            subscriptions.subscribeThread((item) => send({ sub: frame.id, item }), frame.params),
+          );
+          return reply<"subscribeThread">(frame.id, {});
+        }
+        case "unsubscribe":
+          subs.get(frame.params.sub)?.();
+          subs.delete(frame.params.sub);
+          return reply<"unsubscribe">(frame.id, {});
+        case "listWorktrees":
+          return reply<"listWorktrees">(
+            frame.id,
+            await listManagedWorktrees(core.db, core.worktreeRoot),
+          );
+        case "removeWorktree": {
+          try {
+            await removeManagedWorktree(core.db, core.worktreeRoot, frame.params.path);
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot remove the worktree.",
+            );
+          }
+          return reply<"removeWorktree">(frame.id, {});
+        }
+        case "getWorktreeStatus": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          const worktree = thread.worktree;
+          const project = getProject(core.db, thread.projectId);
+          if (worktree === undefined || project === null)
+            return reply<"getWorktreeStatus">(frame.id, null);
+          const info = await worktreeInfo(project.rootPath, worktree);
+          return reply<"getWorktreeStatus">(frame.id, { ...worktree, ...info });
+        }
+        case "openTerminal": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          try {
+            // cwd 是惰性创建的(worktree、scratch 子目录):终端的 cwd 必须已经存在
+            await ensureThreadCwd(core.db, thread);
+            return reply<"openTerminal">(
+              frame.id,
+              core.terminals.open({
+                threadId: thread.id,
+                cwd: thread.cwd,
+                cols: frame.params.cols,
+                rows: frame.params.rows,
+              }),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              ref("terminal.openFailed", {
+                detail: error instanceof Error ? error.message : String(error),
+              }),
+            );
+          }
+        }
+        case "terminalInput":
+          if (frame.params.data.length > MAX_TERMINAL_INPUT)
+            throw new RpcError("invalid", "Input is too large.");
+          core.terminals.write(frame.params.threadId, frame.params.data);
+          return reply<"terminalInput">(frame.id, {});
+        case "terminalResize":
+          core.terminals.resize(frame.params.threadId, frame.params.cols, frame.params.rows);
+          return reply<"terminalResize">(frame.id, {});
+        case "closeTerminal":
+          core.terminals.close(frame.params.threadId);
+          return reply<"closeTerminal">(frame.id, {});
+        case "subscribeTerminal": {
+          if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
+          const off = core.terminals.subscribe(
+            frame.params.threadId,
+            frame.params.afterOffset,
+            (item) => send({ sub: frame.id, item }),
+          );
+          if (off === null) throw new RpcError("not_found", "No terminal for this thread.");
+          subs.set(frame.id, off);
+          return reply<"subscribeTerminal">(frame.id, {});
+        }
+        case "getDiagnostics":
+          if (!diagnosticsEnabled)
+            throw new RpcError("not_found", "Diagnostics are not enabled on this server.");
+          return reply<"getDiagnostics">(frame.id, diagnostics());
+        case "listAgents":
+          return reply<"listAgents">(frame.id, core.agents.list());
+        case "checkAgents": {
+          const { agentId } = frame.params;
+          const known = core.agents.list().agents;
+          if (agentId !== undefined && !known.some((agent) => agent.id === agentId))
+            throw new RpcError("not_found", "Unknown agent.");
+          // 用户主动刷新:开着且装了的并行检查,ACP agent 会多开一个临时会话确认登录状态
+          await Promise.all(
+            known
+              .filter((agent) => agentId === undefined || agent.id === agentId)
+              .map((agent) => core.agents.refresh(agent.id, { deep: true })),
+          );
+          return reply<"checkAgents">(frame.id, core.agents.list());
+        }
+        case "getAgentQuotas":
+          return reply<"getAgentQuotas">(frame.id, await core.quotas.list(frame.params));
+        case "getAgentVersions":
+          return reply<"getAgentVersions">(frame.id, await core.agentVersions.list(frame.params));
+        case "installAgent": {
+          try {
+            await core.agents.install(frame.params.agentId);
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot install the provider.",
+            );
+          }
+          return reply<"installAgent">(frame.id, core.agents.list());
+        }
+        case "cancelAgentInstall": {
+          try {
+            core.agents.cancelInstall(frame.params.agentId);
+          } catch (error) {
+            throw new RpcError(
+              "not_found",
+              error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
+          return reply<"cancelAgentInstall">(frame.id, core.agents.list());
+        }
+        case "removeAgentInstall": {
+          try {
+            core.agents.removeInstall(frame.params.agentId);
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot remove the install.",
+            );
+          }
+          return reply<"removeAgentInstall">(frame.id, core.agents.list());
+        }
+        case "getAgentModels":
+          return reply<"getAgentModels">(frame.id, core.agents.modelState(frame.params.agentId));
+        case "fetchAgentModels": {
+          try {
+            return reply<"fetchAgentModels">(
+              frame.id,
+              await core.fetchAgentModels(frame.params.agentId),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot read the models.",
+            );
+          }
+        }
+        case "updateAgentModels":
+        case "setModelFavorite": {
+          const { params } = frame;
+          if (core.agents.get(params.agentId) === null)
+            throw new RpcError("not_found", "Unknown agent.");
+          try {
+            if (frame.method === "setModelFavorite")
+              setModelFavorite(
+                core.db,
+                params.agentId,
+                frame.params.modelId,
+                frame.params.favorite,
+              );
+            else
+              updateAgentModels(core.db, params.agentId, {
+                ...(frame.params.hidden === undefined ? {} : { hidden: frame.params.hidden }),
+                ...(frame.params.custom === undefined ? {} : { custom: frame.params.custom }),
+                ...(frame.params.order === undefined ? {} : { order: frame.params.order }),
+              });
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid model.",
+            );
+          }
+          return reply<"updateAgentModels">(frame.id, core.agents.modelState(params.agentId));
+        }
+        case "setAgentEnabled": {
+          try {
+            const info = core.agents.setEnabled(frame.params.agentId, frame.params.enabled);
+            // 刚打开的 Provider 马上检查一次,别等下一轮定时检查
+            if (info.enabled) void core.agents.refresh(info.id).catch(() => {});
+            return reply<"setAgentEnabled">(frame.id, info);
+          } catch (error) {
+            throw new RpcError(
+              "not_found",
+              error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
+        }
+        case "getAgentAuth":
+        case "startAgentAuth":
+        case "respondAgentAuth":
+        case "cancelAgentAuth":
+        case "logoutAgent": {
+          const { agentAuth } = core;
+          try {
+            switch (frame.method) {
+              case "getAgentAuth":
+                return reply<"getAgentAuth">(frame.id, await agentAuth.state(frame.params.agentId));
+              case "startAgentAuth":
+                return reply<"startAgentAuth">(
+                  frame.id,
+                  await agentAuth.start(frame.params.agentId, frame.params.methodId),
+                );
+              case "respondAgentAuth":
+                return reply<"respondAgentAuth">(
+                  frame.id,
+                  agentAuth.respond(
+                    frame.params.agentId,
+                    frame.params.flowId,
+                    frame.params.interactionId,
+                    frame.params.response,
+                  ),
+                );
+              case "cancelAgentAuth":
+                return reply<"cancelAgentAuth">(frame.id, agentAuth.cancel(frame.params.agentId));
+              case "logoutAgent":
+                return reply<"logoutAgent">(frame.id, await agentAuth.logout(frame.params.agentId));
+            }
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot sign in.",
+            );
+          }
+        }
+        case "searchAcpRegistry": {
+          try {
+            return reply<"searchAcpRegistry">(
+              frame.id,
+              await core.agents.searchRegistry(frame.params.query, frame.params.limit),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot reach the ACP Registry.",
+            );
+          }
+        }
+        case "prepareAcpRegistryAgent": {
+          try {
+            return reply<"prepareAcpRegistryAgent">(
+              frame.id,
+              await core.agents.prepareRegistryAgent(frame.params.registryId),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot prepare the agent.",
+            );
+          }
+        }
+        case "addAgent": {
+          try {
+            const info = core.agents.add(frame.params);
+            void core.agents.refresh(info.id).catch(() => {});
+            return reply<"addAgent">(frame.id, info);
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid agent.",
+            );
+          }
+        }
+        case "getAgentEnv": {
+          try {
+            return reply<"getAgentEnv">(frame.id, core.agents.getEnv(frame.params.agentId));
+          } catch (error) {
+            throw new RpcError(
+              "not_found",
+              error instanceof Error ? error.message : "Unknown agent.",
+            );
+          }
+        }
+        case "setAgentEnv": {
+          try {
+            const info = core.agents.setEnv(frame.params.agentId, frame.params.env);
+            void core.agents.refresh(info.id).catch(() => {});
+            return reply<"setAgentEnv">(frame.id, info);
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid environment.",
+            );
+          }
+        }
+        case "saveAgent": {
+          try {
+            const info = core.agents.save(frame.params);
+            void core.agents.refresh(info.id).catch(() => {});
+            return reply<"saveAgent">(frame.id, info);
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid agent.",
+            );
+          }
+        }
+        case "removeAgent": {
+          try {
+            core.agents.remove(frame.params.agentId);
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot remove the agent.",
+            );
+          }
+          return reply<"removeAgent">(frame.id, {});
+        }
+        case "probeAgent":
+          return reply<"probeAgent">(frame.id, await core.probeAgent(frame.params.agentId));
+        case "getWorktreeDiff": {
+          try {
+            return reply<"getWorktreeDiff">(
+              frame.id,
+              await core.checkpoints.getWorktreeDiff({ threadId: frame.params.threadId }),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Cannot compute the diff.",
+            );
+          }
+        }
+        case "getToolDetail":
+          return reply<"getToolDetail">(
+            frame.id,
+            getToolDetail(core.db, frame.params.threadId, frame.params.itemId),
+          );
+        case "getTurnDiff": {
+          try {
+            return reply<"getTurnDiff">(frame.id, await core.checkpoints.getTurnDiff(frame.params));
+          } catch (error) {
+            throw new RpcError("not_found", error instanceof Error ? error.message : "No diff.");
+          }
+        }
+      }
+    }
+
+    socket.on("message", (data, isBinary) => {
+      // 协议只用文本帧
+      const decoded =
+        !isBinary && Buffer.isBuffer(data)
+          ? decodeFrame(data.toString("utf8"))
+          : Option.none<ClientFrame>();
+      if (Option.isNone(decoded)) {
+        if (identity === null) return socket.close(1008, "hello required");
+        return send({ id: null, error: { code: "invalid", message: "Invalid frame." } });
+      }
+      const frame = decoded.value;
+      if (identity === null) {
+        if (frame.method !== "hello") return socket.close(1008, "hello required");
+        if (!throttle.allowed(address)) {
+          send({ id: frame.id, error: { code: "unauthorized", message: "Too many attempts." } });
+          return socket.close(1008, "too many attempts");
+        }
+        const credential =
+          "pairing" in frame.params
+            ? { pairing: frame.params.pairing }
+            : { token: frame.params.token };
+        const result = auth.authenticate(credential);
+        if (result === null) {
+          throttle.fail(address);
+          send({ id: frame.id, error: { code: "unauthorized", message: "Unauthorized." } });
+          return socket.close(1008, "unauthorized");
+        }
+        throttle.reset(address);
+        identity = result.identity;
+        issuedSessionToken = result.sessionToken;
+        connections.set(socket, identity);
+        clearTimeout(helloTimer);
+      }
+      const current = identity;
+      handle(frame, current).catch((error: unknown) => fail(frame.id, error));
+      // 会话 token 只在登录成功的那一次回给客户端
+      if (frame.method === "hello") issuedSessionToken = undefined;
+    });
+
+    // 没有 error 监听时,ws 遇到非法帧会抛出未捕获异常让进程退出。
+    socket.on("error", (error) => console.error("WebSocket error", error));
+    socket.on("close", () => {
+      connections.delete(socket);
+      clearTimeout(helloTimer);
+      for (const off of subs.values()) off();
+      subs.clear();
+    });
+  });
+
+  await new Promise<void>((resolve, reject) => {
+    http.once("error", reject);
+    http.listen(options.port, options.host ?? "127.0.0.1", resolve);
+  });
+  // agent 在本机运行,用回环地址连回来
+  core.mcp.setBaseUrl(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
+
+  return {
+    port: (http.address() as AddressInfo).port,
+    /** 当前连着的客户端数(后台检查据此判断有没有人在用)。 */
+    clientCount: () => wss.clients.size,
+    /** 停止接受新连接并断开现有连接。 */
+    async close(): Promise<void> {
+      core.mcp.setBaseUrl(null);
+      for (const client of wss.clients) client.terminate();
+      wss.close();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+    },
+  };
+}
+
+export type WsServer = Awaited<ReturnType<typeof startWsServer>>;

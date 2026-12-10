@@ -2,7 +2,7 @@ import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
-import { getProviderSession } from "../src/providerSessions.ts";
+import { getProviderSession } from "../src/provider/providerSessions.ts";
 import {
   FAKE_AGENT,
   createThread,

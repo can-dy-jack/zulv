@@ -1,10 +1,10 @@
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { createAcpRegistry } from "../src/acpRegistry.ts";
-import { pickBin } from "../src/agentInstall.ts";
-import { createAgentRegistry } from "../src/agents.ts";
-import { openDatabase } from "../src/db.ts";
+import { createAcpRegistry } from "../src/agents/acpRegistry.ts";
+import { pickBin } from "../src/agents/agentInstall.ts";
+import { createAgentRegistry } from "../src/agents/agents.ts";
+import { openDatabase } from "../src/persistence/db.ts";
 import { FAKE_AGENT, tempDir } from "./helpers.ts";
 
 // 假的 npm:装一个带 `bin` 字段的包,入口(.bin/fake-acp)转去跑假的 ACP agent。

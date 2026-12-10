@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { getAgentModelState } from "../src/agentModels.ts";
-import { createAgentRegistry } from "../src/agents.ts";
+import { getAgentModelState } from "../src/agents/agentModels.ts";
+import { createAgentRegistry } from "../src/agents/agents.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { createModelCatalog } from "../src/modelCatalog.ts";
-import { addProject } from "../src/projects.ts";
+import { createModelCatalog } from "../src/agents/modelCatalog.ts";
+import { addProject } from "../src/workspace/projects.ts";
 import {
   FAKE_AGENT,
   FAKE_PI,

@@ -2,13 +2,17 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { getAgentModelState, setModelFavorite, updateAgentModels } from "../src/agentModels.ts";
-import { createAgentRegistry } from "../src/agents.ts";
+import {
+  getAgentModelState,
+  setModelFavorite,
+  updateAgentModels,
+} from "../src/agents/agentModels.ts";
+import { createAgentRegistry } from "../src/agents/agents.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { openDatabase } from "../src/db.ts";
-import { addProject } from "../src/projects.ts";
-import { loadProjection } from "../src/projection.ts";
-import { getProviderSession, getSyncedRunOrdinal } from "../src/providerSessions.ts";
+import { openDatabase } from "../src/persistence/db.ts";
+import { addProject } from "../src/workspace/projects.ts";
+import { loadProjection } from "../src/orchestration/projection.ts";
+import { getProviderSession, getSyncedRunOrdinal } from "../src/provider/providerSessions.ts";
 import {
   FAKE_AGENT,
   FAKE_PI,

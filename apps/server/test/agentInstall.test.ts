@@ -1,8 +1,8 @@
 import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { createAgentRegistry } from "../src/agents.ts";
-import { openDatabase } from "../src/db.ts";
+import { createAgentRegistry } from "../src/agents/agents.ts";
+import { openDatabase } from "../src/persistence/db.ts";
 import { FAKE_AGENT, tempDir } from "./helpers.ts";
 
 // 假的 npm:按 `--prefix DIR PKG@VERSION` 在 DIR/node_modules 里放一个包和 .bin 入口(入口转去跑假的 ACP agent)。

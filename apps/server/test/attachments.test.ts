@@ -2,11 +2,11 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { MAX_ATTACHMENT_BYTES, type Attachment } from "@zulv/contracts";
-import { createAgentRegistry } from "../src/agents.ts";
-import { createAttachmentStore, sniffImageType } from "../src/attachments.ts";
+import { createAgentRegistry } from "../src/agents/agents.ts";
+import { createAttachmentStore, sniffImageType } from "../src/threads/attachments.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { openDatabase } from "../src/db.ts";
-import { addProject } from "../src/projects.ts";
+import { openDatabase } from "../src/persistence/db.ts";
+import { addProject } from "../src/workspace/projects.ts";
 import {
   FAKE_AGENT,
   FAKE_PI,

@@ -12,7 +12,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createAgentInstaller, platformTarget, type InstallSpec } from "../src/agentInstall.ts";
+import {
+  createAgentInstaller,
+  platformTarget,
+  type InstallSpec,
+} from "../src/agents/agentInstall.ts";
 import { tempDir } from "./helpers.ts";
 
 const servers: Server[] = [];

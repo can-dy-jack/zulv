@@ -2,9 +2,9 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAuthState } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { createAgentAuth, normalizeAuthMethods } from "../src/agentAuth.ts";
-import { createAgentRegistry } from "../src/agents.ts";
-import { openDatabase } from "../src/db.ts";
+import { createAgentAuth, normalizeAuthMethods } from "../src/agents/agentAuth.ts";
+import { createAgentRegistry } from "../src/agents/agents.ts";
+import { openDatabase } from "../src/persistence/db.ts";
 import { FAKE_AGENT, tempDir } from "./helpers.ts";
 
 const COMMAND = `${process.execPath} ${FAKE_AGENT}`;

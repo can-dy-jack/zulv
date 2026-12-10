@@ -2,17 +2,17 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { loadOrCreateToken } from "./auth.ts";
+import { loadOrCreateToken } from "./api/auth.ts";
 import { startCore } from "./core.ts";
-import { parseNetworkConfig } from "./network.ts";
-import { allowedOriginsFor } from "./origin.ts";
+import { parseNetworkConfig } from "./api/network.ts";
+import { allowedOriginsFor } from "./api/origin.ts";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
 import { onAncestorGone } from "@zulv/shared/node/orphan";
-import { resolvePort } from "./network.ts";
-import { createAgentRegistry, type AgentRegistry } from "./agents.ts";
-import { createModelCatalog } from "./modelCatalog.ts";
-import { createTitleGenerator } from "./threadTitle.ts";
-import { startWsServer } from "./ws.ts";
+import { resolvePort } from "./api/network.ts";
+import { createAgentRegistry, type AgentRegistry } from "./agents/agents.ts";
+import { createModelCatalog } from "./agents/modelCatalog.ts";
+import { createTitleGenerator } from "./threads/threadTitle.ts";
+import { startWsServer } from "./api/ws.ts";
 
 loadEnvFiles(
   process.env,

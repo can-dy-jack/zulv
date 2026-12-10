@@ -1,15 +1,15 @@
-import type { Db } from "../db.ts";
-import { getThread } from "../projection.ts";
+import type { Db } from "../persistence/db.ts";
+import { getThread } from "../orchestration/projection.ts";
 import {
   deleteProviderSession,
   getProviderSession,
   getSyncedRunOrdinal,
   markSessionSynced,
   putProviderSession,
-} from "../providerSessions.ts";
+} from "./providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
 import type { McpServerConfig, ProviderSession } from "@zulv/provider-core/server/adapter";
-import type { AgentResolver } from "../agents.ts";
+import type { AgentResolver } from "../agents/agents.ts";
 
 /** 线程用的 agent 已经被删除(或 id 不认识)。 */
 export class AgentMissingError extends Error {

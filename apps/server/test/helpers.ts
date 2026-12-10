@@ -5,21 +5,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { createBus } from "../src/bus.ts";
-import type { AgentRegistry } from "../src/agents.ts";
+import { createBus } from "../src/orchestration/bus.ts";
+import type { AgentRegistry } from "../src/agents/agents.ts";
 import type { Core } from "../src/core.ts";
 import {
   contextWindowOf,
   getAgentModelState,
   imageInputOf,
   pickerModels,
-} from "../src/agentModels.ts";
-import { openDatabase, type Db } from "../src/db.ts";
-import { loadProjection } from "../src/projection.ts";
-import { addProject } from "../src/projects.ts";
+} from "../src/agents/agentModels.ts";
+import { openDatabase, type Db } from "../src/persistence/db.ts";
+import { loadProjection } from "../src/orchestration/projection.ts";
+import { addProject } from "../src/workspace/projects.ts";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
-import { createSink } from "../src/sink.ts";
+import { createSink } from "../src/orchestration/sink.ts";
 
 export function createCore() {
   const db = openDatabase(":memory:");

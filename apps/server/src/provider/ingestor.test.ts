@@ -1,8 +1,8 @@
 import type { DomainEvent, ResponseStreaming } from "@zulv/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { openDatabase } from "../db.ts";
-import { getToolDetail } from "../projection.ts";
-import type { Sink } from "../sink.ts";
+import { openDatabase } from "../persistence/db.ts";
+import { getToolDetail } from "../orchestration/projection.ts";
+import type { Sink } from "../orchestration/sink.ts";
 import { createIngestor } from "./ingestor.ts";
 
 const texts = (events: DomainEvent[]) =>

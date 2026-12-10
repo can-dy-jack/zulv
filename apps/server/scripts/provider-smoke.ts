@@ -1,6 +1,6 @@
 import { fileURLToPath } from "node:url";
-import { createAgentRegistry } from "../src/agents.ts";
-import { openDatabase } from "../src/db.ts";
+import { createAgentRegistry } from "../src/agents/agents.ts";
+import { openDatabase } from "../src/persistence/db.ts";
 
 // 用法:node apps/server/scripts/provider-smoke.ts [--agent ID] [--cwd DIR] [--prompt TEXT](默认 demo)
 // 直接驱动适配器,打印它产出的 AdapterEvent;不经过数据库和界面。

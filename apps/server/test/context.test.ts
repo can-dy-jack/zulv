@@ -1,7 +1,7 @@
 import type { Command, ThreadProjection } from "@zulv/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
-import { updateServerSettings } from "../src/settings.ts";
+import { updateServerSettings } from "../src/persistence/settings.ts";
 import {
   FAKE_AGENT,
   createThread,

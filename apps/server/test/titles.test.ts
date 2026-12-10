@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
-import type { AgentResolver } from "../src/agents.ts";
-import { claimNext, enqueue } from "../src/outbox.ts";
+import type { AgentResolver } from "../src/agents/agents.ts";
+import { claimNext, enqueue } from "../src/orchestration/outbox.ts";
 import {
   createTitleGenerator,
   type TitleGenerator,
   type TitleRequest,
-} from "../src/threadTitle.ts";
+} from "../src/threads/threadTitle.ts";
 import {
   createCore,
   createThread,

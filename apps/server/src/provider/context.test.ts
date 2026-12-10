@@ -1,7 +1,7 @@
 import type { Command } from "@zulv/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { createCore, createThread, id, messageCommand } from "../../test/helpers.ts";
-import { loadProjection } from "../projection.ts";
+import { loadProjection } from "../orchestration/projection.ts";
 import { createIngestor } from "./ingestor.ts";
 
 const FALLBACK = { native: false, instructions: false, automatic: false };

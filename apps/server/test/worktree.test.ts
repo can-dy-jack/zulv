@@ -3,11 +3,11 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
-import { loadProjection, loadShell } from "../src/projection.ts";
-import { getProviderSession } from "../src/providerSessions.ts";
-import { addProject, updateProject } from "../src/projects.ts";
-import { CommandRejected } from "../src/sink.ts";
-import { listManagedWorktrees, removeManagedWorktree } from "../src/worktreeCleanup.ts";
+import { loadProjection, loadShell } from "../src/orchestration/projection.ts";
+import { getProviderSession } from "../src/provider/providerSessions.ts";
+import { addProject, updateProject } from "../src/workspace/projects.ts";
+import { CommandRejected } from "../src/orchestration/sink.ts";
+import { listManagedWorktrees, removeManagedWorktree } from "../src/workspace/worktreeCleanup.ts";
 import {
   ended,
   fakeAgentAdapter,

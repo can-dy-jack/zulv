@@ -1,10 +1,10 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { loadOrCreateToken } from "../src/auth.ts";
+import { loadOrCreateToken } from "../src/api/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { allowedOriginsFor } from "../src/origin.ts";
-import { startWsServer, type WsServer } from "../src/ws.ts";
+import { allowedOriginsFor } from "../src/api/origin.ts";
+import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import {
   createThread,
   fakeAgentAdapter,

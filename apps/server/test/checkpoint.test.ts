@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { parseNumstat } from "../src/checkpoint.ts";
+import { parseNumstat } from "../src/workspace/checkpoint.ts";
 import { startCore, type Core } from "../src/core.ts";
 import {
   count,

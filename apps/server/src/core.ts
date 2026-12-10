@@ -1,30 +1,34 @@
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentModelState } from "@zulv/contracts";
-import { createAttachmentStore } from "./attachments.ts";
-import { createAgentAuth } from "./agentAuth.ts";
-import { createAgentQuotas } from "./agentQuotas.ts";
-import { createAgentVersions } from "./agentVersions.ts";
-import { saveFetchedModels } from "./agentModels.ts";
-import { startAgentHealth, type AgentHealthOptions } from "./agentHealth.ts";
-import { startAutoSettle } from "./autoSettle.ts";
-import { createBus } from "./bus.ts";
-import { createCheckpointService } from "./checkpoint.ts";
-import { getAutoCompactPercent, getResponseStreaming } from "./settings.ts";
-import { openDatabase, type Db } from "./db.ts";
-import { createExecutors, createFailureHandler, type CheckpointService } from "./executors.ts";
-import { pruneEvents } from "./eventLog.ts";
+import { createAttachmentStore } from "./threads/attachments.ts";
+import { createAgentAuth } from "./agents/agentAuth.ts";
+import { createAgentQuotas } from "./agents/agentQuotas.ts";
+import { createAgentVersions } from "./agents/agentVersions.ts";
+import { saveFetchedModels } from "./agents/agentModels.ts";
+import { startAgentHealth, type AgentHealthOptions } from "./agents/agentHealth.ts";
+import { startAutoSettle } from "./threads/autoSettle.ts";
+import { createBus } from "./orchestration/bus.ts";
+import { createCheckpointService } from "./workspace/checkpoint.ts";
+import { getAutoCompactPercent, getResponseStreaming } from "./persistence/settings.ts";
+import { openDatabase, type Db } from "./persistence/db.ts";
+import {
+  createExecutors,
+  createFailureHandler,
+  type CheckpointService,
+} from "./orchestration/executors.ts";
+import { pruneEvents } from "./orchestration/eventLog.ts";
 import { messageText, ref } from "./messages.ts";
-import { reconcileAfterRestart } from "./outbox.ts";
-import type { AgentRegistry } from "./agents.ts";
+import { reconcileAfterRestart } from "./orchestration/outbox.ts";
+import type { AgentRegistry } from "./agents/agents.ts";
 import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
-import { listActiveRuns } from "./projection.ts";
-import { createMcp } from "./mcp.ts";
-import { createSink } from "./sink.ts";
-import type { TitleGenerator } from "./threadTitle.ts";
-import { createTerminals, type TerminalsOptions } from "./terminals.ts";
-import { startWorker } from "./worker.ts";
+import { listActiveRuns } from "./orchestration/projection.ts";
+import { createMcp } from "./api/mcp.ts";
+import { createSink } from "./orchestration/sink.ts";
+import type { TitleGenerator } from "./threads/threadTitle.ts";
+import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
+import { startWorker } from "./orchestration/worker.ts";
 
 export interface CoreOptions {
   readonly dbPath: string;

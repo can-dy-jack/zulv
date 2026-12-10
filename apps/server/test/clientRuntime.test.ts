@@ -10,11 +10,11 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { WebSocket } from "ws";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createAuth, loadOrCreateToken } from "../src/auth.ts";
+import { createAuth, loadOrCreateToken } from "../src/api/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
-import { allowedOriginsFor } from "../src/origin.ts";
-import { loadProjection, loadShell } from "../src/projection.ts";
-import { startWsServer, type WsServer } from "../src/ws.ts";
+import { allowedOriginsFor } from "../src/api/origin.ts";
+import { loadProjection, loadShell } from "../src/orchestration/projection.ts";
+import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import {
   createThread,
   ended,

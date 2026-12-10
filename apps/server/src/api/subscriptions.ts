@@ -1,0 +1,135 @@
+import type { DomainEventType, ShellStreamItem, ThreadStreamItem } from "@zulv/contracts";
+import type { Bus } from "../orchestration/bus.ts";
+import type { Db } from "../persistence/db.ts";
+import {
+  countAllEventsAfter,
+  countEventsAfter,
+  latestSequence,
+  prunedThrough,
+  readAllEventsAfter,
+  readEventsAfter,
+  type StoredEvent,
+} from "../orchestration/eventLog.ts";
+import { RpcError } from "../errors.ts";
+import { loadProjection, loadShell } from "../orchestration/projection.ts";
+
+/** 要补发的事件超过这个数就直接发快照。 */
+export const MAX_REPLAY_EVENTS = 2000;
+
+const SHELL_EVENT_TYPES: ReadonlyArray<DomainEventType> = [
+  "thread.created",
+  "thread.deleted",
+  "thread.settled",
+  "thread.unsettled",
+  "thread.modelChanged",
+  "thread.thinkingLevelChanged",
+  "thread.runtimeModeChanged",
+  "thread.agentChanged",
+  "thread.contextWindowChanged",
+  "thread.titleChanged",
+  "run.created",
+  "run.updated",
+];
+
+interface StreamSpec<Item> {
+  readonly key: string;
+  readonly highWater: number;
+  readonly after: number | undefined;
+  readonly canReplay: (after: number) => boolean;
+  readonly replay: (after: number) => StoredEvent[];
+  readonly snapshot: () => Item | null;
+  readonly accepts: (stored: StoredEvent) => boolean;
+  readonly toItem: (stored: StoredEvent) => Item;
+}
+
+/**
+ * 先订阅总线、再读库;读库期间到达的实时事件先缓冲,回放/快照发完再放出,按 sequence 去重。
+ * 同步函数 + 单线程,所以"订阅"和"读库"之间不会漏事件。
+ */
+function subscribeStream<Item>(
+  bus: Bus,
+  send: (item: Item) => void,
+  spec: StreamSpec<Item>,
+): () => void {
+  const buffered: StoredEvent[] = [];
+  let live = false;
+  let last = 0;
+  const push = (stored: StoredEvent) => {
+    if (stored.sequence <= last || !spec.accepts(stored)) return;
+    last = stored.sequence;
+    send(spec.toItem(stored));
+  };
+  const off = bus.on(spec.key, (stored) => (live ? push(stored) : buffered.push(stored)));
+
+  try {
+    const after = spec.after;
+    if (after !== undefined && spec.canReplay(after)) {
+      last = after;
+      for (const stored of spec.replay(after)) push(stored);
+    } else {
+      const snapshot = spec.snapshot();
+      if (snapshot === null) throw new RpcError("not_found", "Unknown thread.");
+      last = spec.highWater;
+      send(snapshot);
+    }
+    for (const stored of buffered) push(stored);
+    live = true;
+  } catch (error) {
+    off();
+    throw error;
+  }
+  return off;
+}
+
+export function createSubscriptions(db: Db, bus: Bus) {
+  return {
+    subscribeThread(
+      send: (item: ThreadStreamItem) => void,
+      input: { threadId: string; afterSequence?: number | undefined },
+    ): () => void {
+      const { threadId } = input;
+      const highWater = latestSequence(db, threadId);
+      return subscribeStream<ThreadStreamItem>(bus, send, {
+        key: threadId,
+        highWater,
+        after: input.afterSequence,
+        // 游标比最高序号大(换过库)、比已裁剪的位置旧、或要补的事件太多:发快照
+        canReplay: (after) =>
+          after <= highWater &&
+          after >= prunedThrough(db) &&
+          countEventsAfter(db, threadId, after) <= MAX_REPLAY_EVENTS,
+        replay: (after) => readEventsAfter(db, threadId, after),
+        snapshot: () => {
+          const projection = loadProjection(db, threadId);
+          return projection === null
+            ? null
+            : { kind: "snapshot", snapshotSequence: highWater, projection };
+        },
+        accepts: () => true,
+        toItem: (stored) => ({ kind: "event", sequence: stored.sequence, event: stored.event }),
+      });
+    },
+
+    subscribeShell(
+      send: (item: ShellStreamItem) => void,
+      input: { afterSequence?: number | undefined },
+    ): () => void {
+      const highWater = latestSequence(db);
+      return subscribeStream<ShellStreamItem>(bus, send, {
+        key: "*",
+        highWater,
+        after: input.afterSequence,
+        canReplay: (after) =>
+          after <= highWater &&
+          after >= prunedThrough(db) &&
+          countAllEventsAfter(db, after) <= MAX_REPLAY_EVENTS,
+        replay: (after) => readAllEventsAfter(db, after, SHELL_EVENT_TYPES),
+        snapshot: () => ({ kind: "snapshot", snapshotSequence: highWater, shell: loadShell(db) }),
+        accepts: (stored) => SHELL_EVENT_TYPES.includes(stored.event.type),
+        toItem: (stored) => ({ kind: "event", sequence: stored.sequence, event: stored.event }),
+      });
+    },
+  };
+}
+
+export type Subscriptions = ReturnType<typeof createSubscriptions>;
