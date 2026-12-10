@@ -17,27 +17,32 @@
   mask-image: linear-gradient(to bottom, transparent, #000 14px);
 }
 
-/* 内容列:定宽居中,长行不会随窗口拉得没法读。行距照 Dispatch 的 leading-relaxed */
+/* 内容列:定宽居中,长行不会随窗口拉得没法读。
+   对话里的字比界面其余部分小一档:在这里改写字号 token,列里的组件(代码块、工具详情、
+   审批卡、提示行)用 var(--font-size-*) 的都跟着变小,不用逐个改。 */
 .column {
+  --font-size-base: 12px;
+  --font-size-sm: 11px;
+  --font-size-xs: 10px;
   display: flex;
   flex-direction: column;
   max-width: 760px;
   margin: 0 auto;
   padding: var(--space-5) var(--space-4) calc(var(--dock-height, 112px) + 32px);
   font-size: var(--font-size-base);
-  line-height: 22px;
+  line-height: 20px;
 }
 
 .column :global(.markdown) h1 {
-  font-size: 1.25rem;
+  font-size: 16px;
 }
 
 .column :global(.markdown) h2 {
-  font-size: 1.125rem;
+  font-size: 14px;
 }
 
 .column :global(.markdown) h3 {
-  font-size: 1rem;
+  font-size: 13px;
 }
 
 .column :global(.markdown) :is(h4, h5, h6) {
@@ -357,8 +362,8 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 11px;
+  line-height: 18px;
   text-align: left;
   user-select: none;
 }
@@ -448,8 +453,8 @@ button.workLine:focus-visible {
   padding: 2px 0 2px var(--space-3);
   border-left: 1px solid var(--border-subtle);
   color: var(--text-2);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 11px;
+  line-height: 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
   cursor: auto;
@@ -480,8 +485,8 @@ button.workLine:focus-visible {
   padding: 2px 2px var(--space-2);
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-3);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 11px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -540,8 +545,8 @@ button.workLine:focus-visible {
   border-radius: var(--radius-lg);
   background: var(--danger-subtle);
   color: var(--danger);
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 11px;
+  line-height: 18px;
   overflow-wrap: anywhere;
 }
 

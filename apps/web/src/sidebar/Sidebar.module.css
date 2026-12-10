@@ -1,4 +1,4 @@
-/* 侧栏照 Dispatch 的尺度:行内边距 10px、列表边距 8px、主文字 14px / 20px、辅助文字 12px。
+/* 侧栏照 Dispatch 的尺度:行内边距 10px、列表边距 8px,字比界面其余部分小一档:主文字 12px / 18px、辅助文字 11px。
    图标三级:控件 16px,行内操作按钮 14px,标题行与折叠箭头 12px。悬停用 --bg-sidebar-hover,选中用 --bg-sidebar-active。 */
 .root {
   display: flex;
@@ -9,6 +9,11 @@
   /* 必须有:面板容器是 overflow: auto 的 flex 列,子项的 min-height 默认是 auto,会被内容撑开;
      撑开后整条侧栏(连同顶部的工具行、搜索行)就跟着面板一起滚,只有 .list 一处该滚 */
   min-height: 0;
+  /* 改写字号 token,侧栏里用 var(--font-size-*) / var(--leading-base) 的都跟着变小 */
+  --font-size-base: 12px;
+  --font-size-sm: 11px;
+  --font-size-xs: 10px;
+  --leading-base: 18px;
   background: var(--bg-sidebar);
 }
 
@@ -202,7 +207,7 @@
   color: var(--text-3);
   font-size: var(--font-size-sm);
   font-weight: 500;
-  line-height: 16px;
+  line-height: 14px;
   text-align: left;
 }
 
@@ -283,7 +288,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  height: 20px;
+  height: 18px;
   min-width: 0;
 }
 
@@ -315,7 +320,7 @@
   overflow: hidden;
   color: var(--text-3);
   font-size: var(--font-size-sm);
-  line-height: 20px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -398,7 +403,7 @@
   min-width: 32px;
   color: var(--text-3);
   font-size: var(--font-size-sm);
-  line-height: 20px;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -444,7 +449,7 @@
   margin-top: 2px;
   color: var(--text-3);
   font-size: var(--font-size-sm);
-  line-height: 16px;
+  line-height: 14px;
 }
 
 .branch {
@@ -477,7 +482,7 @@
   padding: var(--space-5) var(--space-2);
   color: var(--text-3);
   font-size: var(--font-size-sm);
-  line-height: 18px;
+  line-height: 16px;
   text-align: center;
 }
 

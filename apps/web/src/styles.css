@@ -137,6 +137,11 @@
 }
 
 /* markdown */
+/* 正文行距放宽到 1.8(不带单位,随字号缩放);标题、代码块、上下标各自另写 */
+.markdown {
+  line-height: 1.8;
+}
+
 .markdown > :first-child {
   margin-top: 0;
 }
@@ -178,19 +183,19 @@
   margin: 1.25em 0 0.45em;
   color: var(--text-1);
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.6;
 }
 
 .markdown h1 {
-  font-size: 1.5em;
+  font-size: 1.35em;
 }
 
 .markdown h2 {
-  font-size: 1.3em;
+  font-size: 1.2em;
 }
 
 .markdown h3 {
-  font-size: 1.15em;
+  font-size: 1.08em;
 }
 
 .markdown h4,
