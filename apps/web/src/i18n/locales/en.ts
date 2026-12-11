@@ -425,6 +425,12 @@ export const en = {
     queueSend: "Queue message",
     queueSendTitle: "Queue message (starts automatically when the current turn ends)",
     queuedCompaction: "Compact context",
+    paste: {
+      token_one: "[Pasted text #{{id}} · {{count}} line]",
+      token_other: "[Pasted text #{{id}} · {{count}} lines]",
+      expand: "Expand",
+      expandTitle: "Replace the placeholder with the pasted text",
+    },
     slash: {
       label: "Commands",
       model: "Switch provider and model",

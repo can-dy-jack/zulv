@@ -205,6 +205,48 @@
   list-style: none;
 }
 
+/* 收起的长粘贴:输入框上方一行一条,和图片缩略图同一个位置 */
+.pastes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: var(--space-2) var(--space-2) 0;
+  list-style: none;
+}
+
+.paste {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 2px 3px 2px var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 6px);
+}
+
+.pasteIcon {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.pasteToken {
+  flex-shrink: 0;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.pastePreview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .image {
   position: relative;
   display: flex;

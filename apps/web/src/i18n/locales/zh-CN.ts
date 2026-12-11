@@ -423,6 +423,12 @@ export const zhCN = {
     queueSend: "排队发送",
     queueSendTitle: "排队发送（当前这轮结束后自动开始）",
     queuedCompaction: "压缩上下文",
+    paste: {
+      token_one: "[粘贴的文本 #{{id}} · {{count}} 行]",
+      token_other: "[粘贴的文本 #{{id}} · {{count}} 行]",
+      expand: "展开",
+      expandTitle: "把占位符换成粘贴的原文",
+    },
     slash: {
       label: "命令",
       model: "切换提供商和模型",

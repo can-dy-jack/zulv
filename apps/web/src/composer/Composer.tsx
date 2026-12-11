@@ -1,4 +1,16 @@
 import { loadDraft, usePersistedDraft } from "./composerDrafts.ts";
+import {
+  expandOne,
+  expandPastes,
+  insertToken,
+  lineCount,
+  livePastes,
+  nextPasteId,
+  pastePreview,
+  removeTokenAt,
+  shouldCollapse,
+  type Paste,
+} from "./pastedText.ts";
 import { appendToDraft, useComposerInsert } from "./composerInsert.ts";
 import {
   isCompactRun,
@@ -10,6 +22,7 @@ import {
 import {
   ArrowUp,
   CircleAlert,
+  ClipboardPaste,
   ImagePlus,
   LoaderCircle,
   Pencil,
@@ -121,8 +134,13 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
-  const [draft, setDraft] = useState(() => (draftKey === undefined ? "" : loadDraft(draftKey)));
-  usePersistedDraft(draftKey, draft);
+  const [loaded] = useState(() =>
+    draftKey === undefined ? { text: "", pastes: [] } : loadDraft(draftKey),
+  );
+  const [draft, setDraft] = useState(loaded.text);
+  // 长粘贴收成草稿里的占位符,原文在这里,发送时换回去(见 pastedText.ts)
+  const [pastes, setPastes] = useState<ReadonlyArray<Paste>>(loaded.pastes);
+  usePersistedDraft(draftKey, draft, pastes);
   const composerTrigger = useComposerTrigger();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -220,7 +238,7 @@ export function Composer({
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
-    send(draft.trim());
+    send(expandPastes(draft, pastes).trim());
   }
 
   function send(text: string) {
@@ -230,6 +248,7 @@ export function Composer({
       images.flatMap((image) => (image.attachment === undefined ? [] : [image.attachment])),
     );
     setDraft("");
+    setPastes([]);
     composerTrigger.reset("", 0);
     setImages([]);
     setImageError(null);
@@ -294,9 +313,31 @@ export function Composer({
 
   function onPaste(event: ClipboardEvent<HTMLTextAreaElement>) {
     const files = Array.from(event.clipboardData.files);
-    if (files.length === 0) return;
+    if (files.length > 0) {
+      event.preventDefault();
+      addFiles(files);
+      return;
+    }
+    // 长文本(报错日志之类)不直接铺满输入框,收成一个占位符
+    const text = event.clipboardData.getData("text/plain");
+    if (disabled || !shouldCollapse(text)) return;
     event.preventDefault();
-    addFiles(files);
+    const id = nextPasteId(pastes);
+    const token = t("composer.paste.token", { id, count: lineCount(text) });
+    const element = event.currentTarget;
+    const next = insertToken(draft, element.selectionStart, element.selectionEnd, token);
+    setPastes((current) => [...current, { id, token, text }]);
+    setDraft(next.text);
+    composerTrigger.reset(next.text, next.cursor);
+    placeCaret(next.cursor);
+  }
+
+  function expandPaste(paste: Paste) {
+    const next = expandOne(draft, paste, textarea.current?.selectionStart ?? draft.length);
+    setPastes((current) => current.filter((candidate) => candidate.id !== paste.id));
+    setDraft(next.text);
+    composerTrigger.reset(next.text, next.cursor);
+    placeCaret(next.cursor);
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
@@ -365,8 +406,29 @@ export function Composer({
     return true;
   }
 
+  /** 退格 / Delete 碰到占位符整块删掉;处理了返回 true。 */
+  function onTokenKey(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (event.key !== "Backspace" && event.key !== "Delete") return false;
+    if (event.nativeEvent.isComposing || event.shiftKey || event.altKey) return false;
+    if (event.metaKey || event.ctrlKey) return false;
+    const element = event.currentTarget;
+    if (element.selectionStart !== element.selectionEnd) return false;
+    const removed = removeTokenAt(
+      draft,
+      pastes,
+      element.selectionStart,
+      event.key === "Backspace" ? "backward" : "forward",
+    );
+    if (removed === null) return false;
+    event.preventDefault();
+    setDraft(removed.text);
+    composerTrigger.reset(removed.text, removed.cursor);
+    placeCaret(removed.cursor);
+    return true;
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (onMenuKey(event)) return;
+    if (onMenuKey(event) || onTokenKey(event)) return;
     if (isSendKeyEvent(event.nativeEvent, sendKey, mac, draft)) {
       event.preventDefault();
       submit();
@@ -561,6 +623,33 @@ export function Composer({
                     }
                   >
                     <X size={12} strokeWidth={2} aria-hidden />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {livePastes(draft, pastes).length > 0 && (
+            <ul className={styles.pastes} data-composer-pastes>
+              {livePastes(draft, pastes).map((paste) => (
+                <li key={paste.id} className={styles.paste} data-paste={paste.id}>
+                  <ClipboardPaste
+                    size={13}
+                    strokeWidth={1.75}
+                    className={styles.pasteIcon}
+                    aria-hidden
+                  />
+                  <span className={styles.pasteToken}>{paste.token}</span>
+                  <span className={styles.pastePreview} title={paste.text.slice(0, 600)}>
+                    {pastePreview(paste.text)}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    title={t("composer.paste.expandTitle")}
+                    data-expand-paste
+                    onClick={() => expandPaste(paste)}
+                  >
+                    {t("composer.paste.expand")}
                   </Button>
                 </li>
               ))}

@@ -419,6 +419,12 @@ export const zhTW = {
     queueSend: "排隊傳送",
     queueSendTitle: "排隊傳送（目前這輪結束後自動開始）",
     queuedCompaction: "壓縮上下文",
+    paste: {
+      token_one: "[貼上的文字 #{{id}} · {{count}} 行]",
+      token_other: "[貼上的文字 #{{id}} · {{count}} 行]",
+      expand: "展開",
+      expandTitle: "把佔位符換成貼上的原文",
+    },
     slash: {
       label: "命令",
       model: "切換供應商和模型",
