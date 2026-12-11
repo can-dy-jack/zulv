@@ -1,0 +1,74 @@
+/* 对话内查找栏:浮在时间线右上角的毛玻璃条(照 Dispatch 的 ThreadFindBar) */
+.root {
+  composes: surface from "../ui/Popover.module.css";
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-3);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(380px, calc(100% - 2 * var(--space-3)));
+  height: calc(36px + var(--control-grow));
+  padding: 0 var(--space-1) 0 var(--space-2);
+  border-radius: var(--radius-lg);
+  color: var(--text-2);
+  animation: find-in var(--duration-fast) var(--ease-out-strong);
+}
+
+.root:focus-within {
+  box-shadow:
+    var(--shadow-popover),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 70%, transparent);
+  color: var(--text-1);
+}
+
+.icon {
+  flex-shrink: 0;
+  margin-right: var(--space-1);
+}
+
+.input,
+.input:focus-visible {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+.input::placeholder {
+  color: var(--text-3);
+  opacity: 1;
+}
+
+.count {
+  flex-shrink: 0;
+  padding: 0 var(--space-1);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.count[data-empty] {
+  color: var(--danger);
+}
+
+@keyframes find-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .root {
+    animation: none;
+  }
+}

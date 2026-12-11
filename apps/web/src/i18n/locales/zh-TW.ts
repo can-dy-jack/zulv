@@ -199,6 +199,7 @@ export const zhTW = {
     "focus-composer": "聚焦輸入框",
     "worktree-diff": "檢視整分支 diff",
     "toggle-model-picker": "切換供應商與模型",
+    "find-in-thread": "在對話中尋找",
   },
   sendKey: {
     section: "輸入框",
@@ -316,6 +317,15 @@ export const zhTW = {
       diffNotGit: "只有 Git 專案才有 diff",
       diffNoChanges: "還沒有檔案變更",
     },
+  },
+  threadFind: {
+    placeholder: "在對話中尋找",
+    previous: "上一個",
+    next: "下一個",
+    close: "關閉尋找",
+    noResults: "沒有結果",
+    count: "{{current}}/{{total}}",
+    tooMany: "{{max}}+",
   },
   timeline: {
     thinking: "思考中",

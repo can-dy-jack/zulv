@@ -45,6 +45,10 @@ export function isAtEnd(metrics: {
   return metrics.seenHeight - metrics.scrollTop - metrics.clientHeight <= END_PX;
 }
 
+/** 浮在时间线底部的输入区有多高(ThreadView 写进 `--dock-height`),它挡住的那块不算可见。 */
+export const dockHeight = (element: HTMLElement): number =>
+  Number.parseFloat(getComputedStyle(element).getPropertyValue("--dock-height")) || 0;
+
 const isEditable = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
@@ -238,17 +242,23 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     });
   }, [follow]);
 
-  // 跳到某个元素(对话目录):放开跟随再滚,之后由 onScroll 决定显示"滚动到底部"还是恢复跟随。
+  // 跳到某个元素(对话目录)或一段文字(对话内查找):放开跟随再滚,之后由 onScroll 决定显示"滚动到底部"还是恢复跟随。
   // 不用 scrollIntoView:它会连带滚动 overflow: hidden 的祖先(.thread、.thread-body)。
+  // "center" 在没被底部输入区挡住的那部分视口里居中。
   const jumpTo = useCallback(
-    (element: HTMLElement, behavior: "smooth" | "instant") => {
+    (
+      target: Element | Range,
+      behavior: "smooth" | "instant",
+      align: "start" | "center" = "start",
+    ) => {
       const root = scrollRef.current;
       if (root === null) return;
+      const rect = target.getBoundingClientRect();
+      const offset = rect.top - root.getBoundingClientRect().top + root.scrollTop;
       const top =
-        element.getBoundingClientRect().top -
-        root.getBoundingClientRect().top +
-        root.scrollTop -
-        JUMP_MARGIN_PX;
+        align === "start"
+          ? offset - JUMP_MARGIN_PX
+          : offset - (root.clientHeight - dockHeight(root) - rect.height) / 2;
       // 目标已经落在最后一屏:等于回到底部,接着跟随(否则可能根本不触发滚动,跟随就一直放开着)
       if (top >= root.scrollHeight - root.clientHeight - END_PX) {
         if (behavior === "smooth") scrollToEnd();
@@ -263,9 +273,9 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
       smoothScroll.current = null;
       const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       const smooth = behavior === "smooth" && !reduced;
-      const target = Math.max(0, Math.round(top));
-      jump.current = smooth ? { top: target, until: performance.now() + 1000 } : null;
-      root.scrollTo({ top: target, behavior: smooth ? "smooth" : "instant" });
+      const destination = Math.max(0, Math.round(top));
+      jump.current = smooth ? { top: destination, until: performance.now() + 1000 } : null;
+      root.scrollTo({ top: destination, behavior: smooth ? "smooth" : "instant" });
     },
     [follow, scrollToEnd],
   );

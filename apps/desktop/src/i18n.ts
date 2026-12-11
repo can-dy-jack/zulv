@@ -44,6 +44,7 @@ export interface MenuMessages {
   readonly pasteAndMatchStyle: string;
   readonly delete: string;
   readonly selectAll: string;
+  readonly findInThread: string;
   readonly speech: string;
   readonly startSpeaking: string;
   readonly stopSpeaking: string;
@@ -105,6 +106,7 @@ const zhCN: Messages = {
     pasteAndMatchStyle: "粘贴为纯文本",
     delete: "删除",
     selectAll: "全选",
+    findInThread: "在对话中查找",
     speech: "语音",
     startSpeaking: "开始朗读",
     stopSpeaking: "停止朗读",
@@ -167,6 +169,7 @@ const zhTW: Messages = {
     pasteAndMatchStyle: "貼上為純文字",
     delete: "刪除",
     selectAll: "全選",
+    findInThread: "在對話中尋找",
     speech: "語音",
     startSpeaking: "開始朗讀",
     stopSpeaking: "停止朗讀",
@@ -230,6 +233,7 @@ const en: Messages = {
     pasteAndMatchStyle: "Paste as Plain Text",
     delete: "Delete",
     selectAll: "Select All",
+    findInThread: "Find in Thread",
     speech: "Speech",
     startSpeaking: "Start Speaking",
     stopSpeaking: "Stop Speaking",

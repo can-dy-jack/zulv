@@ -209,6 +209,15 @@ textarea,
   background: var(--selection);
 }
 
+/* 对话内查找的命中(thread/useThreadFind.ts 用 CSS Custom Highlight 注册):只画底色,不改 DOM */
+::highlight(zulv-find) {
+  background-color: var(--find-match);
+}
+
+::highlight(zulv-find-active) {
+  background-color: var(--find-match-active);
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;

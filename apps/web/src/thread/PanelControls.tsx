@@ -1,4 +1,4 @@
-import { Maximize2, Minimize2, PanelRight } from "lucide-react";
+import { Maximize2, Minimize2, PanelRight, Search } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { formatShortcut, isMacPlatform, SHORTCUTS } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -14,6 +14,8 @@ interface PanelControlsProps {
   readonly maximize: { readonly maximized: boolean; readonly onToggle: () => void } | null;
   /** 紧挨在右侧面板开关左边的"在编辑器中打开"。 */
   readonly openIn?: ReactNode;
+  /** 对话内查找的开关;对话区看不见(还没有消息、右侧面板最大化)时不给。 */
+  readonly find?: { readonly open: boolean; readonly onToggle: () => void } | undefined;
 }
 
 /**
@@ -21,7 +23,13 @@ interface PanelControlsProps {
  * 固定在线程区的右上角,面板开关时位置不动;右边那块顶栏用 `data-reserve-controls` 给它让位。
  * 自己的宽度写进父元素的 `--panel-controls-width`。
  */
-export function PanelControls({ panelOpen, onTogglePanel, maximize, openIn }: PanelControlsProps) {
+export function PanelControls({
+  panelOpen,
+  onTogglePanel,
+  maximize,
+  openIn,
+  find,
+}: PanelControlsProps) {
   const { t } = useTranslation();
   const mac = isMacPlatform();
   const ref = useRef<HTMLDivElement>(null);
@@ -44,6 +52,7 @@ export function PanelControls({ panelOpen, onTogglePanel, maximize, openIn }: Pa
     };
   }, []);
   const panelLabel = t("shortcuts.toggle-right-panel");
+  const findLabel = t("shortcuts.find-in-thread");
   return (
     <div ref={ref} className={styles.root} data-panel-controls>
       {maximize !== null && (
@@ -57,6 +66,17 @@ export function PanelControls({ panelOpen, onTogglePanel, maximize, openIn }: Pa
           ) : (
             <Maximize2 size={16} strokeWidth={1.75} aria-hidden />
           )}
+        </Control>
+      )}
+      {find !== undefined && (
+        <Control
+          label={findLabel}
+          tooltip={`${findLabel} (${formatShortcut(SHORTCUTS["find-in-thread"].keys, mac)})`}
+          pressed={find.open}
+          onClick={find.onToggle}
+          data-panel-toggle="find"
+        >
+          <Search size={16} strokeWidth={1.75} aria-hidden />
         </Control>
       )}
       {openIn}

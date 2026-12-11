@@ -8,6 +8,7 @@ import { LanguageIcon } from "../../icons/LanguageIcon.tsx";
 import { isClosedCodeFence } from "../markdownBlocks.ts";
 import { MarkdownBlockContext } from "../markdownContext.ts";
 import { Button } from "../../ui/Button.tsx";
+import { FindQueryContext, hasOccurrence } from "../../ui/textFind.ts";
 import { CopyIcon } from "../../ui/CopyIcon.tsx";
 import { useCopied } from "../../ui/useCopied.ts";
 
@@ -76,8 +77,11 @@ export function CodeBlock({
   const fenceSource =
     start !== undefined && end !== undefined ? block.text.slice(start, end) : null;
   const writing = block.live && !(fenceSource !== null && isClosedCodeFence(fenceSource, rawCode));
+  // 对话内查找命中了代码里的文字:先不折叠,命中的地方才看得见(这时也不显示展开按钮)
+  const findQuery = useContext(FindQueryContext);
+  const findOpened = collapsible && !expanded && hasOccurrence(code, findQuery);
   // 流式中围栏还没写完时不折叠,避免高度跳动
-  const collapsed = collapsible && !expanded && !writing;
+  const collapsed = collapsible && !expanded && !writing && !findOpened;
   // 带底色的行:info 串里的 {1,3-5} 高亮,以及 diff 语言的 +/- 行(跳过 +++/--- 文件头)
   const lineRanges: LineRange[] = [];
   if (fenceSource !== null) {
@@ -123,7 +127,7 @@ export function CodeBlock({
       data-wrap={wrap || undefined}
       data-lines={lineNumbers ? "true" : "false"}
     >
-      <div className={styles.head}>
+      <div className={styles.head} data-find-ignore>
         <span className={styles.lights} aria-hidden>
           <i />
           <i />
@@ -151,7 +155,7 @@ export function CodeBlock({
           >
             <WrapText size={13} strokeWidth={1.75} aria-hidden />
           </Button>
-          {collapsible && (
+          {collapsible && !findOpened && (
             <Button
               variant="ghost"
               size="xs"

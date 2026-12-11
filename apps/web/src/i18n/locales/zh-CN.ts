@@ -202,6 +202,7 @@ export const zhCN = {
     "focus-composer": "聚焦输入框",
     "worktree-diff": "查看整分支 diff",
     "toggle-model-picker": "切换提供商和模型",
+    "find-in-thread": "在对话中查找",
   },
   sendKey: {
     section: "输入框",
@@ -319,6 +320,15 @@ export const zhCN = {
       diffNotGit: "只有 Git 项目才有 diff",
       diffNoChanges: "还没有文件改动",
     },
+  },
+  threadFind: {
+    placeholder: "在对话中查找",
+    previous: "上一个",
+    next: "下一个",
+    close: "关闭查找",
+    noResults: "无结果",
+    count: "{{current}}/{{total}}",
+    tooMany: "{{max}}+",
   },
   timeline: {
     thinking: "思考中",

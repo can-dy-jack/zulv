@@ -79,6 +79,8 @@ export function buildMenuTemplate({
       { role: "pasteAndMatchStyle", label: m.pasteAndMatchStyle },
       { role: "delete", label: m.delete },
       { role: "selectAll", label: m.selectAll },
+      separator,
+      command("find-in-thread", m.findInThread),
       ...(mac
         ? [
             separator,

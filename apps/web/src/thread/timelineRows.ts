@@ -6,6 +6,7 @@ import {
   type ThreadFork,
   type TurnItem,
 } from "@zulv/contracts";
+import { hasOccurrence } from "../ui/textFind.ts";
 
 /**
  * 时间线的行(照 Dispatch 的 MessagesTimeline.logic):
@@ -213,6 +214,41 @@ function foldedItems(run: Run | undefined, items: ReadonlyArray<TurnItem>): Set<
     }
   });
   return hidden.size > 0 ? hidden : null;
+}
+
+/**
+ * 对话内查找:收起的回合里有中间回复命中查找词的,要展开才看得见(返回这些 run id)。
+ * 最后一条回复、用户消息本来就显示着,不算。
+ */
+export function runsRevealedByFind(input: {
+  readonly items: ReadonlyArray<TurnItem>;
+  readonly runs: ReadonlyArray<Run>;
+  readonly query: string;
+}): Set<string> {
+  const { items, runs, query } = input;
+  const revealed = new Set<string>();
+  if (query === "") return revealed;
+  const runById = new Map(runs.map((run) => [run.id, run]));
+  const segments: Array<{ runId: string; items: TurnItem[] }> = [];
+  for (const item of items) {
+    const last = segments.at(-1);
+    if (last?.runId === item.runId) last.items.push(item);
+    else segments.push({ runId: item.runId, items: [item] });
+  }
+  for (const segment of segments) {
+    const hidden = foldedItems(runById.get(segment.runId), segment.items);
+    if (
+      hidden !== null &&
+      segment.items.some(
+        (item) =>
+          item.type === "assistant_message" &&
+          hidden.has(item.id) &&
+          hasOccurrence(item.text, query),
+      )
+    )
+      revealed.add(segment.runId);
+  }
+  return revealed;
 }
 
 export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {

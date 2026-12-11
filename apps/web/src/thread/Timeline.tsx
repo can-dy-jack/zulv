@@ -36,8 +36,10 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -53,7 +55,9 @@ import { CopyIcon } from "../ui/CopyIcon.tsx";
 import { FadeIn } from "../ui/Motion.tsx";
 import { useCopied } from "../ui/useCopied.ts";
 import { useFollowBottom } from "./useFollowBottom.ts";
-import { useFollowEnd } from "./useFollowEnd.ts";
+import { dockHeight, useFollowEnd } from "./useFollowEnd.ts";
+import { ThreadFindBar } from "./ThreadFindBar.tsx";
+import { FindQueryContext, hasOccurrence } from "../ui/textFind.ts";
 import { useThrottledValue } from "./useThrottledValue.ts";
 import { useTallEnoughToFold } from "./useTallEnoughToFold.ts";
 import { ToolDetailView } from "./ToolDetailView.tsx";
@@ -65,6 +69,7 @@ import {
   buildTimelineRows,
   formatDuration,
   partitionTimelineTurns,
+  runsRevealedByFind,
   summarizeWork,
   thoughtPreview,
   toolAction,
@@ -84,6 +89,10 @@ const toolIcons: Record<string, LucideIcon> = {
 
 const entryIcon = (item: TurnItem): LucideIcon =>
   item.type === "reasoning" ? Brain : (toolIcons[item.tool?.kind ?? ""] ?? Wrench);
+
+// 对话内查找:命中离滚动区顶部至少这么远才算看得见(上面浮着查找栏),离底部输入区至少这么远
+const FIND_TOP_INSET_PX = 56;
+const FIND_BOTTOM_INSET_PX = 16;
 
 // 流式文本最多每 STREAM_THROTTLE_MS 渲染一次 Markdown(和服务端合并输出的间隔一致);结束时立刻补齐
 const STREAM_THROTTLE_MS = 50;
@@ -267,13 +276,16 @@ const UserRow = memo(function UserRow({
   const { ref, tallEnough } = useTallEnoughToFold<HTMLDivElement>();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState(false);
+  const findQuery = useContext(FindQueryContext);
   const canEdit = rewindable && rewind !== null;
   // 回合跑起来了(别处发了消息)就收起编辑框
   const blocked = rewind?.blocked ?? null;
   useEffect(() => {
     if (blocked !== null) setEditing(false);
   }, [blocked]);
-  const folded = tallEnough && !expanded;
+  // 查找词命中了就先不收起,命中的地方才看得见(这时也不显示"展开/收起")
+  const findOpened = tallEnough && !expanded && hasOccurrence(item.text, findQuery);
+  const folded = tallEnough && !expanded && !findOpened;
   const hasMedia = item.attachments !== undefined && item.attachments.length > 0;
   // 只有图片:不画气泡,图片直接靠右
   const bare = hasMedia && item.text === "";
@@ -330,12 +342,12 @@ const UserRow = memo(function UserRow({
         )}
         {item.text !== "" && (
           <div className={folded ? styles.userFolded : undefined}>
-            <div ref={ref} className={styles.userText}>
+            <div ref={ref} className={styles.userText} data-find-text data-find-item={item.id}>
               {item.text}
             </div>
           </div>
         )}
-        {tallEnough && <div className={styles.userFooter}>{toggle}</div>}
+        {tallEnough && !findOpened && <div className={styles.userFooter}>{toggle}</div>}
       </div>
       <MessageMeta
         at={item.updatedAt}
@@ -384,7 +396,11 @@ const AssistantRow = memo(function AssistantRow({
   return (
     <div className={`${styles.assistant} selectable`} data-status={item.status}>
       {images.length > 0 && <AttachmentThumbs attachments={images} size="large" />}
-      {text !== "" && <RichText text={text} streaming={streaming} streamingId={item.id} />}
+      {text !== "" && (
+        <div data-find-text data-find-item={item.id}>
+          <RichText text={text} streaming={streaming} streamingId={item.id} />
+        </div>
+      )}
       {meta && (
         <MessageMeta
           at={item.updatedAt}
@@ -947,6 +963,12 @@ interface TimelineProps {
   readonly onOpenForkSource?: (() => void) | null;
   /** 回退和分支的入口;不给就不显示(只读)。 */
   readonly rewind?: TimelineRewind | null;
+  /** 对话内查找:开着时右上角浮出查找栏;`focusRequest` 每次 ⌘F 加一(重新聚焦)。 */
+  readonly find?: {
+    readonly open: boolean;
+    readonly focusRequest: number;
+    readonly onClose: () => void;
+  } | null;
 }
 
 export function Timeline({
@@ -958,6 +980,7 @@ export function Timeline({
   forkedFrom,
   onOpenForkSource = null,
   rewind = null,
+  find = null,
 }: TimelineProps) {
   const { t } = useTranslation();
   const { scrollRef, contentRef, away, scrollToEnd, release, jumpTo } = useFollowEnd<
@@ -966,9 +989,27 @@ export function Timeline({
   >();
   const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(() => new Set());
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
+  // 对话内查找:生效中的查找词(防抖后),收起的回合里中间回复有命中的临时展开
+  const [findQuery, setFindQuery] = useState("");
+  const revealedRuns = useMemo(
+    () => runsRevealedByFind({ items, runs, query: findQuery }),
+    [items, runs, findQuery],
+  );
+  const shownRuns = useMemo(
+    () => (revealedRuns.size === 0 ? expandedRuns : new Set([...expandedRuns, ...revealedRuns])),
+    [expandedRuns, revealedRuns],
+  );
   const rows = useMemo(
-    () => buildTimelineRows({ items, runs, checkpoints, expandedRuns, expandedGroups, forkedFrom }),
-    [items, runs, checkpoints, expandedRuns, expandedGroups, forkedFrom],
+    () =>
+      buildTimelineRows({
+        items,
+        runs,
+        checkpoints,
+        expandedRuns: shownRuns,
+        expandedGroups,
+        forkedFrom,
+      }),
+    [items, runs, checkpoints, shownRuns, expandedGroups, forkedFrom],
   );
   const turns = useMemo(() => partitionTimelineTurns(rows), [rows]);
   const outline = useMemo(
@@ -996,6 +1037,42 @@ export function Timeline({
   );
   // 首次渲染时已有的行(打开线程时的历史)不播进场动画,之后新增的才播;展开收起的回合时冒出来的行也不播
   const [initialKeys] = useState(() => new Set(rows.map((row) => row.key)));
+  // 查找临时展开的回合冒出来的行同样不播(和 toggleRun 一样提前登记)
+  if (revealedRuns.size > 0)
+    for (const item of items)
+      if (revealedRuns.has(item.runId)) initialKeys.add(item.id).add(`group:${item.id}`);
+  // 关闭查找:清掉查找词;当前命中所在的回合如果是查找临时展开的,保持展开,画面不跳
+  const activeFindItem = useRef<string | null>(null);
+  const findOpen = find?.open ?? false;
+  const settleFind = useEffectEvent(() => {
+    const runId = items.find((item) => item.id === activeFindItem.current)?.runId;
+    activeFindItem.current = null;
+    if (runId !== undefined && revealedRuns.has(runId))
+      setExpandedRuns((current) => (current.has(runId) ? current : new Set(current).add(runId)));
+    setFindQuery("");
+  });
+  useEffect(() => {
+    if (!findOpen) settleFind();
+  }, [findOpen]);
+  const onActiveFindItem = useCallback((itemId: string | null) => {
+    activeFindItem.current = itemId;
+  }, []);
+  // 当前命中已经在可见区域里(不被查找栏和底部输入区挡住)就不动,否则居中
+  const revealFindMatch = useCallback(
+    (range: Range) => {
+      const root = scrollRef.current;
+      if (root === null) return;
+      const rect = range.getBoundingClientRect();
+      const box = root.getBoundingClientRect();
+      if (
+        rect.top >= box.top + FIND_TOP_INSET_PX &&
+        rect.bottom <= box.bottom - dockHeight(root) - FIND_BOTTOM_INSET_PX
+      )
+        return;
+      jumpTo(range, "instant", "center");
+    },
+    [scrollRef, jumpTo],
+  );
   // 把视口高度同步到 CSS 变量,供末轮容器计算一整屏的最小高度
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -1039,69 +1116,84 @@ export function Timeline({
   );
 
   return (
-    <RewindContext.Provider value={rewind}>
-      <ActionsContext.Provider value={actions}>
-        <ThreadAgentContext.Provider value={agentId}>
-          <div className={styles.root}>
-            <div className={styles.scroll} ref={scrollRef}>
-              <div className={styles.column} data-density="compact" ref={contentRef}>
-                {turns.map((turn, turnIndex) => (
-                  <div
-                    key={turn.key}
-                    className={styles.turn}
-                    data-outline-id={
-                      turn.startsWithUser && turn.rows[0]!.kind === "user"
-                        ? turn.rows[0]!.item.id
-                        : undefined
-                    }
-                    data-anchored={
-                      turnIndex === turns.length - 1 && anchoredTurns.has(turn.key) ? "" : undefined
-                    }
-                  >
-                    {turn.rows.map((row, index) => (
-                      <FadeIn
-                        key={row.key}
-                        className={styles.row}
-                        animate={!initialKeys.has(row.key)}
-                      >
-                        <div
-                          data-kind={row.kind}
-                          data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
-                          data-continues={
-                            isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined
-                          }
-                          className={styles.rowBody}
+    <FindQueryContext.Provider value={findQuery}>
+      <RewindContext.Provider value={rewind}>
+        <ActionsContext.Provider value={actions}>
+          <ThreadAgentContext.Provider value={agentId}>
+            <div className={styles.root}>
+              <div className={styles.scroll} ref={scrollRef}>
+                <div className={styles.column} data-density="compact" ref={contentRef}>
+                  {turns.map((turn, turnIndex) => (
+                    <div
+                      key={turn.key}
+                      className={styles.turn}
+                      data-outline-id={
+                        turn.startsWithUser && turn.rows[0]!.kind === "user"
+                          ? turn.rows[0]!.item.id
+                          : undefined
+                      }
+                      data-anchored={
+                        turnIndex === turns.length - 1 && anchoredTurns.has(turn.key)
+                          ? ""
+                          : undefined
+                      }
+                    >
+                      {turn.rows.map((row, index) => (
+                        <FadeIn
+                          key={row.key}
+                          className={styles.row}
+                          animate={!initialKeys.has(row.key)}
                         >
-                          <RowContent row={row} />
-                        </div>
-                      </FadeIn>
-                    ))}
-                  </div>
-                ))}
+                          <div
+                            data-kind={row.kind}
+                            data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
+                            data-continues={
+                              isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined
+                            }
+                            className={styles.rowBody}
+                          >
+                            <RowContent row={row} />
+                          </div>
+                        </FadeIn>
+                      ))}
+                    </div>
+                  ))}
+                </div>
               </div>
+              {outline.length >= OUTLINE_MIN_ENTRIES && (
+                <OutlineRail entries={outline} scrollRef={scrollRef} onJump={jump} />
+              )}
+              {find?.open === true && (
+                <ThreadFindBar
+                  focusRequest={find.focusRequest}
+                  onClose={find.onClose}
+                  contentRef={contentRef}
+                  scrollRef={scrollRef}
+                  reveal={revealFindMatch}
+                  onQuery={setFindQuery}
+                  onActiveItem={onActiveFindItem}
+                />
+              )}
+              {away && (
+                <div className={styles.toBottomWrap}>
+                  <FadeIn from="up">
+                    <Button
+                      icon
+                      round
+                      className={styles.toBottom}
+                      aria-label={t("timeline.scrollToBottom")}
+                      title={t("timeline.scrollToBottom")}
+                      onClick={scrollToEnd}
+                    >
+                      <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
+                    </Button>
+                  </FadeIn>
+                </div>
+              )}
             </div>
-            {outline.length >= OUTLINE_MIN_ENTRIES && (
-              <OutlineRail entries={outline} scrollRef={scrollRef} onJump={jump} />
-            )}
-            {away && (
-              <div className={styles.toBottomWrap}>
-                <FadeIn from="up">
-                  <Button
-                    icon
-                    round
-                    className={styles.toBottom}
-                    aria-label={t("timeline.scrollToBottom")}
-                    title={t("timeline.scrollToBottom")}
-                    onClick={scrollToEnd}
-                  >
-                    <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
-                  </Button>
-                </FadeIn>
-              </div>
-            )}
-          </div>
-        </ThreadAgentContext.Provider>
-      </ActionsContext.Provider>
-    </RewindContext.Provider>
+          </ThreadAgentContext.Provider>
+        </ActionsContext.Provider>
+      </RewindContext.Provider>
+    </FindQueryContext.Provider>
   );
 }

@@ -44,6 +44,9 @@ export const COLOR_TOKENS = [
   "danger-fg",
   // 其他
   "selection",
+  // 对话内查找的命中高亮(::highlight):全部命中 / 当前这一个
+  "find-match",
+  "find-match-active",
   "scrim",
   // macOS 窗口红绿灯:品牌固定色,所有内置主题取值相同
   "traffic-light-red",

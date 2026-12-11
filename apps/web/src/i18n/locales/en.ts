@@ -200,6 +200,7 @@ export const en = {
     "focus-composer": "Focus the message box",
     "worktree-diff": "View branch diff",
     "toggle-model-picker": "Switch provider and model",
+    "find-in-thread": "Find in thread",
   },
   sendKey: {
     section: "Composer",
@@ -320,6 +321,15 @@ export const en = {
       diffNotGit: "Diff is only available for Git projects",
       diffNoChanges: "No file changes yet",
     },
+  },
+  threadFind: {
+    placeholder: "Find in thread",
+    previous: "Previous match",
+    next: "Next match",
+    close: "Close find",
+    noResults: "No results",
+    count: "{{current}}/{{total}}",
+    tooMany: "{{max}}+",
   },
   timeline: {
     thinking: "Thinking",

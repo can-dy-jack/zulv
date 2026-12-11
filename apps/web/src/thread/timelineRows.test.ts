@@ -4,6 +4,7 @@ import {
   buildTimelineRows,
   formatDuration,
   partitionTimelineTurns,
+  runsRevealedByFind,
   summarizeWork,
   thoughtPreview,
   type TimelineRow,
@@ -494,5 +495,34 @@ describe("回退和分支", () => {
     expect(
       shape(rows(items.slice(2), runs.slice(1), { forkedFrom: { ...fork, throughOrdinal: 0 } })),
     ).toEqual(["fork-origin", "user(u2)", "assistant(a2,meta)"]);
+  });
+});
+
+describe("runsRevealedByFind", () => {
+  const revealed = (items: TurnItem[], runs: Run[], query: string) => [
+    ...runsRevealedByFind({ items, runs, query }),
+  ];
+
+  it("收起的回合里中间回复命中时展开,不区分大小写", () => {
+    const items = turn().map((entry) =>
+      entry.id === "mid" ? { ...entry, text: "The Needle is here" } : entry,
+    );
+    expect(revealed(items, [run()], "needle")).toEqual(["r1"]);
+  });
+
+  it("只有最后一条回复或用户消息命中时不展开", () => {
+    expect(revealed(turn(), [run()], "final")).toEqual([]);
+    expect(revealed(turn(), [run()], "u1")).toEqual([]);
+  });
+
+  it("思考和工具调用不算", () => {
+    expect(revealed(turn(), [run()], "think")).toEqual([]);
+    expect(revealed(turn(), [run()], "read")).toEqual([]);
+  });
+
+  it("没收起的回合(进行中、失败)和空查找词不算", () => {
+    expect(revealed(turn(), [run({ status: "running" })], "mid")).toEqual([]);
+    expect(revealed(turn(), [run({ status: "failed" })], "mid")).toEqual([]);
+    expect(revealed(turn(), [run()], "")).toEqual([]);
   });
 });

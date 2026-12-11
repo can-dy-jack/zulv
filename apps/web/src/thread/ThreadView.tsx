@@ -88,6 +88,13 @@ export function ThreadView({
   const navigate = useNavigate();
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [threadId]);
+  // 对话内查找:focusRequest 每次 ⌘F 加一,栏已经开着时重新聚焦并全选
+  const [find, setFind] = useState({ open: false, focusRequest: 0 });
+  const openFind = () => {
+    if (maximizedNow) rightPanel.actions.setMaximized(false);
+    setFind((current) => ({ open: true, focusRequest: current.focusRequest + 1 }));
+  };
+  const closeFind = useCallback(() => setFind((current) => ({ ...current, open: false })), []);
   // 兜底自动压缩的阈值是服务端设置,只有 admin 读得到;读不到就在用量浮层里含糊地说
   const canAdmin = scopes.has("admin");
   const [autoCompactPercent, setAutoCompactPercent] = useState<number | null>(null);
@@ -224,6 +231,22 @@ export function ThreadView({
     .filter((run) => run.status === "completed" && !isCompactRun(run))
     .sort((a, b) => b.ordinal - a.ordinal)[0];
 
+  const { projection } = state;
+  const pending =
+    projection === null
+      ? []
+      : projection.runtimeRequests.filter((request) => request.status === "pending");
+  // 还没有任何消息:显示居中的欢迎区,输入框紧跟其后(Composer 的位置不变,发出第一条消息后不会重挂载)
+  const isEmpty =
+    projection !== null &&
+    projection.turnItems.length === 0 &&
+    projection.runs.length === 0 &&
+    pending.length === 0 &&
+    state.unconfirmed.length === 0;
+  const hasFloatingDock = projection !== null && !isEmpty;
+  // 时间线在(不是空线程的欢迎区):对话内查找才有东西可找
+  const hasTimeline = hasFloatingDock;
+
   useCommands([
     {
       id: "rename-thread",
@@ -274,6 +297,13 @@ export function ThreadView({
       run: rightPanel.actions.toggle,
     },
     {
+      id: "find-in-thread",
+      title: t("shortcuts.find-in-thread"),
+      group: t("groups.thread"),
+      enabled: hasTimeline,
+      run: openFind,
+    },
+    {
       id: "focus-composer",
       title: t("shortcuts.focus-composer"),
       group: t("groups.thread"),
@@ -322,19 +352,6 @@ export function ThreadView({
 
   const threadBodyRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
-  const { projection } = state;
-  const pending =
-    projection === null
-      ? []
-      : projection.runtimeRequests.filter((request) => request.status === "pending");
-  // 还没有任何消息:显示居中的欢迎区,输入框紧跟其后(Composer 的位置不变,发出第一条消息后不会重挂载)
-  const isEmpty =
-    projection !== null &&
-    projection.turnItems.length === 0 &&
-    projection.runs.length === 0 &&
-    pending.length === 0 &&
-    state.unconfirmed.length === 0;
-  const hasFloatingDock = projection !== null && !isEmpty;
 
   // 输入区浮在时间线底部:把它的实时高度同步到 CSS 变量,供时间线底部留白和"回到底部"按钮避让
   useLayoutEffect(() => {
@@ -536,6 +553,11 @@ export function ThreadView({
         panelOpen={panelOpen}
         onTogglePanel={rightPanel.actions.toggle}
         openIn={canWrite ? <OpenInButton threadId={threadId} /> : undefined}
+        find={
+          hasTimeline && !maximizedNow
+            ? { open: find.open, onToggle: find.open ? closeFind : openFind }
+            : undefined
+        }
         maximize={
           panelOpen
             ? {
@@ -601,6 +623,7 @@ export function ThreadView({
                   forkedFrom={forkedFrom}
                   onOpenForkSource={forkSourceId === null ? null : () => onOpenThread(forkSourceId)}
                   rewind={rewind}
+                  find={{ ...find, onClose: closeFind }}
                 />
               )}
               <div className="dock" ref={dockRef}>
