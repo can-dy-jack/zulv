@@ -253,9 +253,13 @@ export function ThreadView({
     [threadId, onOpenThread, t],
   );
   const { formatDateTime } = useDateTimeFormat();
-  // 导出为 Markdown:只读 projectionRef,命令面板和菜单共用;没有可导出的内容时返回 null
-  const buildMarkdown = useCallback((): { text: string; fileName: string } | null => {
-    const current = projectionRef.current;
+  // 导出为 Markdown:命令面板和菜单共用;没有可导出的内容时返回 null。长对话还有没加载的早期回合时先全部加载
+  const buildMarkdown = useCallback(async (): Promise<{
+    text: string;
+    fileName: string;
+  } | null> => {
+    if (thread.store.getState().olderRuns.length > 0) await thread.loadAllHistory();
+    const current = thread.store.getState().projection;
     if (current === null) return null;
     const project = projects.find((entry) => entry.id === current.thread.projectId);
     const projectName =
@@ -284,22 +288,35 @@ export function ThreadView({
           text,
           fileName: exportFileName(current.thread.title, t("thread.export.fallbackName")),
         };
-  }, [projects, t, formatDateTime]);
+  }, [thread, projects, t, formatDateTime]);
   const copyMarkdown = () => {
     const built = buildMarkdown();
-    if (built !== null) void navigator.clipboard?.writeText(built.text);
+    // 要先加载历史时内容是异步的:交给 ClipboardItem 一个 Promise,Safari 才认这次点击的用户激活
+    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write !== undefined) {
+      const blob = built.then((result) => {
+        if (result === null) throw new Error("Nothing to export.");
+        return new Blob([result.text], { type: "text/plain" });
+      });
+      void navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]).catch(() => {});
+    } else
+      void built.then((result) => {
+        if (result !== null) void navigator.clipboard?.writeText(result.text);
+      });
   };
   const saveMarkdown = () => {
-    const built = buildMarkdown();
-    if (built !== null)
-      saveBlob(new Blob([built.text], { type: "text/markdown;charset=utf-8" }), built.fileName);
+    void buildMarkdown().then((built) => {
+      if (built !== null)
+        saveBlob(new Blob([built.text], { type: "text/markdown;charset=utf-8" }), built.fileName);
+    });
   };
   const exportable =
-    state.projection?.turnItems.some(
+    state.olderRuns.length > 0 ||
+    (state.projection?.turnItems.some(
       (entry) =>
         (entry.type === "user_message" || entry.type === "assistant_message") &&
         (entry.text.trim() !== "" || (entry.attachments?.length ?? 0) > 0),
-    ) ?? false;
+    ) ??
+      false);
   const lastReplyRun = state.projection?.runs
     .filter((run) => run.status === "completed" && !isCompactRun(run))
     .sort((a, b) => b.ordinal - a.ordinal)[0];
@@ -841,7 +858,12 @@ export function ThreadView({
                           }
                           state={compaction}
                           canWrite={canWrite && !agentMissing && !agentOff}
-                          lastCompaction={latestCompaction(projection.turnItems)}
+                          lastCompaction={
+                            latestCompaction(projection.turnItems) ??
+                            state.olderRuns.findLast((digest) => digest.lead?.type === "compaction")
+                              ?.lead ??
+                            undefined
+                          }
                           autoCompactPercent={autoCompactPercent}
                           onCompact={compact}
                         />
