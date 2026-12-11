@@ -202,6 +202,9 @@ export const QuotaWindow = Schema.Struct({
   windowDurationMins: Schema.NullOr(Schema.Number),
   resetsAt: Schema.NullOr(Schema.Number),
   label: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  // 按点数计的额度(如 Kiro 的 credits):已用和总量;只给百分比的(Codex)不写
+  used: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  limit: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 });
 export type QuotaWindow = typeof QuotaWindow.Type;
 

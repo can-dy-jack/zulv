@@ -8,6 +8,9 @@ export interface QuotaWindow {
   /** Unix epoch seconds when this window resets, if provided by the backend. */
   readonly resetsAt: number | null;
   readonly label?: string | null;
+  /** Credit-based quotas (e.g. Kiro): amount used and total allowance in this window. */
+  readonly used?: number | null;
+  readonly limit?: number | null;
 }
 
 export interface QuotaCredits {

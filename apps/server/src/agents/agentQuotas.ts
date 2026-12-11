@@ -2,6 +2,7 @@ import type { AgentQuotaList, AgentQuotaSnapshot } from "@zulv/contracts";
 import {
   codexQuotaProbe,
   createQuotaRegistry,
+  kiroQuotaProbe,
   type QuotaProbe,
   type QuotaProbeTarget,
 } from "@zulv/usage/server";
@@ -32,7 +33,7 @@ function targetKey(target: QuotaProbeTarget): string {
 
 export function createAgentQuotas({
   agents,
-  probes = [codexQuotaProbe],
+  probes = [codexQuotaProbe, kiroQuotaProbe],
   ttlMs = DEFAULT_TTL_MS,
 }: AgentQuotasOptions): AgentQuotas {
   const registry = createQuotaRegistry(probes);

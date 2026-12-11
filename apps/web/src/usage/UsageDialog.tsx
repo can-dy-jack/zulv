@@ -3,7 +3,7 @@ import { AlertCircle, Gauge, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAgents } from "../agents/agents.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
-import { useTranslation } from "../i18n/index.ts";
+import { i18n, useTranslation } from "../i18n/index.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
@@ -26,10 +26,21 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
   const { formatDateTime } = useDateTimeFormat();
   const used = Math.min(100, Math.max(0, Math.round(window.usedPercent)));
   const remaining = Math.max(0, 100 - used);
+  // 按点数计的额度(Kiro):显示剩多少点、用了多少 / 总量,进度条仍按百分比画
+  const amounts =
+    window.used !== undefined &&
+    window.used !== null &&
+    window.limit !== undefined &&
+    window.limit !== null
+      ? { used: window.used, limit: window.limit }
+      : null;
+  const amount = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
 
   let label: string;
   const mins = window.windowDurationMins;
-  if (mins === null || mins <= 0) {
+  if (amounts !== null) {
+    label = t("usagePage.planCredits");
+  } else if (mins === null || mins <= 0) {
     label = t("usagePage.windowDefault");
   } else if (mins >= 1440 && mins % 1440 === 0) {
     label = t("usagePage.windowDays", { days: mins / 1440 });
@@ -43,12 +54,30 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
     <div className={styles.windowRow}>
       <div className={styles.windowHead}>
         <span className={styles.windowLabel}>{label}</span>
-        <span className={styles.windowMetrics}>
-          <span className={styles.windowRemaining}>
-            {t("usagePage.remainingPercent", { percent: remaining })}
+        {amounts !== null ? (
+          <span className={styles.windowMetrics}>
+            <span className={styles.windowRemaining}>
+              {t("usagePage.creditsRemaining", {
+                amount: amount.format(Math.max(0, amounts.limit - amounts.used)),
+              })}
+            </span>
+            <span>
+              (
+              {t("usagePage.creditsUsedOf", {
+                used: amount.format(amounts.used),
+                limit: amount.format(amounts.limit),
+              })}
+              )
+            </span>
           </span>
-          <span>({t("usagePage.usedPercent", { percent: used })})</span>
-        </span>
+        ) : (
+          <span className={styles.windowMetrics}>
+            <span className={styles.windowRemaining}>
+              {t("usagePage.remainingPercent", { percent: remaining })}
+            </span>
+            <span>({t("usagePage.usedPercent", { percent: used })})</span>
+          </span>
+        )}
       </div>
       <div className={styles.barTrack} aria-hidden>
         <div className={styles.barFill} data-level={barLevel(used)} style={{ width: `${used}%` }} />
