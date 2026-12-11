@@ -10,6 +10,7 @@ import { rememberNewThreadProject } from "./new-thread/defaultTarget.ts";
 import { NewThreadDialog } from "./new-thread/NewThreadDialog.tsx";
 import { shell } from "./state/runtime.ts";
 import { OPEN_SETTINGS_EVENT, type SettingsPageId } from "./settings/openSettings.ts";
+import { useNotifications } from "./notifications/useNotifications.ts";
 import { UsageDialog } from "./usage/UsageDialog.tsx";
 import { AgentVersionsDialog } from "./agents/AgentVersionsDialog.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
@@ -101,6 +102,10 @@ export function App() {
   const scopes = useScopes();
   const nav = useHistoryNav();
   useEffect(() => shell.start(), []);
+  useNotifications({
+    viewingThreadId: selectedThreadId,
+    openThread: (threadId) => void navigate({ to: "/threads/$threadId", params: { threadId } }),
+  });
   const selectThread = (threadId: string) =>
     navigate({ to: "/threads/$threadId", params: { threadId } });
 

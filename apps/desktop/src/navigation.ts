@@ -7,8 +7,15 @@ export function isSameOrigin(url: string, origin: string): boolean {
   }
 }
 
-/** 要交给系统浏览器打开的外部链接:只有 http(s);其他协议(file:、javascript: 等)一律不打开。 */
+/** 网页可以请求打开的系统设置页(整条地址原样匹配):系统通知设置(macOS、Windows)。 */
+const SYSTEM_SETTINGS_URLS: ReadonlySet<string> = new Set([
+  "x-apple.systempreferences:com.apple.Notifications-Settings.extension",
+  "ms-settings:notifications",
+]);
+
+/** 要交给系统打开的外部链接:http(s) 交给浏览器,另外只有上面那几个固定的系统设置地址;其他协议(file:、javascript: 等)一律不打开。 */
 export function externalUrl(url: string): string | null {
+  if (SYSTEM_SETTINGS_URLS.has(url)) return url;
   try {
     const parsed = new URL(url);
     return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.toString() : null;

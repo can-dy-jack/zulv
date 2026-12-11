@@ -1,4 +1,5 @@
 import {
+  Bell,
   Bot,
   Code2,
   FileText,
@@ -23,6 +24,7 @@ import { MarkdownPreviewPage } from "./MarkdownPreviewPage.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
+import { NotificationsPage } from "../notifications/NotificationsPage.tsx";
 import { ShortcutsPage } from "./ShortcutsPage.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
 import { ThreadsPage } from "./ThreadsPage.tsx";
@@ -67,6 +69,11 @@ const GROUPS: ReadonlyArray<GroupDef> = [
         id: "language",
         icon: <Languages size={16} strokeWidth={1.75} aria-hidden />,
         render: () => <LanguagePage />,
+      },
+      {
+        id: "notifications",
+        icon: <Bell size={16} strokeWidth={1.75} aria-hidden />,
+        render: () => <NotificationsPage />,
       },
     ],
   },

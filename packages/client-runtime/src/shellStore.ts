@@ -50,12 +50,15 @@ export interface ShellStore {
   regenerateThreadTitle(threadId: string): Promise<void>;
   /** 确保"无项目"(scratch 项目)存在,并把它放进项目列表。 */
   openScratchProject(): Promise<Project>;
+  /** 收到的每一条壳流条目(快照、事件、项目列表)在更新 store 之前先交给监听者;返回取消函数。 */
+  subscribeItems(listener: (item: ShellStreamItem) => void): () => void;
   /** 开始订阅;返回停止函数。 */
   start(): () => void;
 }
 
 export function createShellStore(connection: Connection): ShellStore {
   const store = createStore<ShellState>(initialShellState);
+  const itemListeners = new Set<(item: ShellStreamItem) => void>();
 
   const setProjects = (projects: ReadonlyArray<Project>) =>
     store.setState((state) => ({ ...state, shell: { ...state.shell, projects } }));
@@ -66,7 +69,10 @@ export function createShellStore(connection: Connection): ShellStore {
       const { sequence } = store.getState();
       return sequence > 0 ? { afterSequence: sequence } : {};
     },
-    onItem: (item) => store.setState((state) => applyShellItem(state, item as ShellStreamItem)),
+    onItem: (item) => {
+      for (const listener of [...itemListeners]) listener(item as ShellStreamItem);
+      store.setState((state) => applyShellItem(state, item as ShellStreamItem));
+    },
     onStatus: (status, error) => {
       store.setState((state) => ({
         ...state,
@@ -126,6 +132,10 @@ export function createShellStore(connection: Connection): ShellStore {
       }));
     },
     openScratchProject: async () => remember(await connection.request("openScratchProject")),
+    subscribeItems: (listener) => {
+      itemListeners.add(listener);
+      return () => itemListeners.delete(listener);
+    },
     start: () => connection.subscribe(spec),
   };
 }

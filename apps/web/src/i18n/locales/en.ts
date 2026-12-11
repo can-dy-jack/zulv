@@ -640,6 +640,7 @@ export const en = {
       appearance: "Appearance",
       shortcuts: "Shortcuts",
       language: "Language & time",
+      notifications: "Notifications",
       devices: "Devices & pairing",
       agents: "Providers",
       projects: "Projects",
@@ -647,6 +648,71 @@ export const en = {
       worktrees: "Worktrees",
       codeIcons: "Code icons",
       markdownPreview: "Markdown preview",
+    },
+  },
+  notifications: {
+    permission: {
+      title: "System notification permission",
+      enable: "Enable system notifications",
+      state: {
+        unsupported: "Not supported",
+        insecure: "Not supported",
+        default: "Not granted",
+        granted: "Granted",
+        denied: "Blocked",
+      },
+      hint: {
+        unsupported: "System notifications aren’t supported here.",
+        insecure: "System notifications only work when the page is opened over https or localhost.",
+        default: "Click “Enable system notifications” and choose Allow in the prompt.",
+        granted: "This device can show system notifications.",
+        denied:
+          "Allow zulv to send notifications in your browser or system settings, then come back.",
+      },
+    },
+    system: {
+      title: "System notification settings",
+      description:
+        "If the test notification doesn’t appear or has no sound, allow zulv in your system’s notification settings, set the alert style to Banners or Alerts and turn sound on; also check that Focus / Do Not Disturb is off. On macOS the development build may be listed as “Electron”.",
+      open: "Open system settings",
+    },
+    enabled: {
+      title: "Enable notifications",
+      description:
+        "Show a system notification on this device when a reply finishes, a run fails, or approval is needed.",
+    },
+    events: {
+      section: "Notify me about",
+      completed: { title: "Reply finished", description: "When the agent finishes a reply." },
+      failed: { title: "Run failed", description: "When a run stops with an error." },
+      approval: {
+        title: "Approval needed",
+        description: "When the agent is waiting for you to approve an action.",
+      },
+    },
+    behavior: { section: "How to notify" },
+    sound: {
+      title: "Sound",
+      description:
+        "Uses the system’s default notification sound; whether it plays also depends on your system notification settings.",
+    },
+    onlyWhenUnfocused: {
+      title: "Only when the window isn’t in front",
+      description:
+        "When off, you’ll also be notified about other conversations while the window is in front, but not the one you’re viewing.",
+    },
+    test: {
+      title: "Test notification",
+      description: "Send a test notification to check that it arrives.",
+      button: "Send",
+      body: "This is a test notification.",
+    },
+    message: {
+      completed: "Reply finished",
+      failed: "Run failed",
+      failedWithReason: "Run failed: {{reason}}",
+      approval: "Your approval is needed",
+      withProject: "{{message}} · {{project}}",
     },
   },
   markdownPreview: {

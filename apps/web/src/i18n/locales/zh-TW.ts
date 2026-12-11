@@ -634,6 +634,7 @@ export const zhTW = {
       appearance: "外觀",
       shortcuts: "快速鍵",
       language: "語言與時間",
+      notifications: "通知",
       devices: "裝置與配對",
       agents: "供應商",
       projects: "專案",
@@ -641,6 +642,64 @@ export const zhTW = {
       worktrees: "Worktree",
       codeIcons: "程式圖示",
       markdownPreview: "Markdown 預覽",
+    },
+  },
+  notifications: {
+    permission: {
+      title: "系統通知權限",
+      enable: "開啟系統通知",
+      state: {
+        unsupported: "不支援",
+        insecure: "不支援",
+        default: "尚未授權",
+        granted: "已授權",
+        denied: "已被拒絕",
+      },
+      hint: {
+        unsupported: "目前環境不支援系統通知。",
+        insecure: "只有透過 https 或 localhost 開啟頁面才能使用系統通知。",
+        default: "點擊「開啟系統通知」，在跳出的提示中選擇允許。",
+        granted: "這台裝置可以彈出系統通知。",
+        denied: "請在瀏覽器或系統的通知設定中允許 zulv 發送通知，然後回到這裡。",
+      },
+    },
+    system: {
+      title: "系統通知設定",
+      description:
+        "測試通知沒有彈出或沒有聲音時，到系統的通知設定中允許 zulv 通知，把提醒樣式設為「橫幅」或「提醒」並開啟聲音；也檢查專注模式／勿擾是否開著。開發版在 macOS 上可能顯示為 “Electron”。",
+      open: "開啟系統設定",
+    },
+    enabled: {
+      title: "啟用通知",
+      description: "回覆完成、執行失敗或需要審批時，在這台裝置上彈出系統通知。",
+    },
+    events: {
+      section: "通知哪些事件",
+      completed: { title: "回覆完成", description: "代理完成一輪回覆時通知。" },
+      failed: { title: "執行失敗", description: "一輪執行出錯中斷時通知。" },
+      approval: { title: "需要審批", description: "代理在等你批准操作時通知。" },
+    },
+    behavior: { section: "通知方式" },
+    sound: {
+      title: "提示音",
+      description: "使用系統預設提示音；是否發聲還取決於系統的通知設定。",
+    },
+    onlyWhenUnfocused: {
+      title: "僅在視窗不在前景時通知",
+      description: "關閉後，視窗在前景時也會通知其他對話，正在查看的對話除外。",
+    },
+    test: {
+      title: "測試通知",
+      description: "發送一則測試通知，確認能收到。",
+      button: "發送",
+      body: "這是一則測試通知。",
+    },
+    message: {
+      completed: "回覆已完成",
+      failed: "執行失敗",
+      failedWithReason: "執行失敗：{{reason}}",
+      approval: "需要你的審批",
+      withProject: "{{message}} · {{project}}",
     },
   },
   markdownPreview: {

@@ -298,12 +298,14 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else
   void app.whenReady().then(async () => {
     setLocale(resolveLocale(app.getPreferredSystemLanguages()));
-    // 网页只需要写剪贴板(复制配对链接);其他权限(摄像头、通知、定位……)一律拒绝
+    // 网页只需要写剪贴板(复制配对链接)和弹系统通知(回复完成、需要审批);其他权限(摄像头、定位……)一律拒绝
+    const allowed = (permission: string) =>
+      permission === "clipboard-sanitized-write" || permission === "notifications";
     session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) =>
-      callback(permission === "clipboard-sanitized-write"),
+      callback(allowed(permission)),
     );
-    session.defaultSession.setPermissionCheckHandler(
-      (_webContents, permission) => permission === "clipboard-sanitized-write",
+    session.defaultSession.setPermissionCheckHandler((_webContents, permission) =>
+      allowed(permission),
     );
     installMenu();
     // 打包后 Dock 图标来自 .app 自己的图标,只有开发时(跑的是 Electron.app)要手动设
