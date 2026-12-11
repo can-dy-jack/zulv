@@ -20,6 +20,9 @@ import { StringDecoder } from "node:string_decoder";
 // 数量大于 0 就是接回了旧会话,回复前缀变成 "echo[resumed]:"。
 // 上下文:get_session_stats 的 contextUsage.tokens 随对话字数涨,窗口取当前模型的 contextWindow(没有就 200k);
 // compact 发 compaction_start/end(reason manual,带摘要和前后 token 数),之后 tokens 为 null(刚压缩完)。
+// 命令:get_commands 返回一个提示词模板、一个技能和一个扩展命令 `ext`;`/ext` 开头的 prompt 由扩展当场处理
+// (响应 disposition: handled,不开始新一轮、不发任何事件)。`--no-commands` 时 get_commands 报错(模拟老版本)。
+// 不认识的命令和真实 pi 一样回 success: false。
 
 // `--version` 打印版本就退出(给版本检查用)。
 if (process.argv.includes("--version")) {
@@ -260,7 +263,27 @@ function handle(command: Rec) {
       thinking = level;
       return respond(id, "set_thinking_level");
     }
+    case "get_commands":
+      if (process.argv.includes("--no-commands"))
+        return send({
+          id,
+          type: "response",
+          command: "get_commands",
+          success: false,
+          error: "Unknown command: get_commands",
+        });
+      return respond(id, "get_commands", {
+        data: {
+          commands: [
+            { name: "fix-tests", description: "Fix failing tests", source: "prompt" },
+            { name: "skill:review", description: "Review code", source: "skill" },
+            { name: "ext", source: "extension" },
+          ],
+        },
+      });
     case "prompt":
+      if (/^\/ext(\s|$)/.test(String(command["message"])))
+        return respond(id, "prompt", { data: { disposition: "handled" } });
       if (busy)
         return send({
           id,
@@ -318,5 +341,13 @@ function handle(command: Rec) {
       uiAnswers.delete(id);
       return;
     }
+    default:
+      return send({
+        id,
+        type: "response",
+        command: String(command["type"]),
+        success: false,
+        error: `Unknown command: ${String(command["type"])}`,
+      });
   }
 }

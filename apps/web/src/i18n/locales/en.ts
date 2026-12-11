@@ -424,6 +424,14 @@ export const en = {
     queueSend: "Queue message",
     queueSendTitle: "Queue message (starts automatically when the current turn ends)",
     queuedCompaction: "Compact context",
+    slash: {
+      label: "Commands",
+      model: "Switch provider and model",
+      compact: "Compact the context; optionally say what to keep",
+      agentCommand: "Run a provider command",
+      empty: "No matching command.",
+      loading: "Reading commands…",
+    },
   },
   permission: {
     pick: "Permission mode",

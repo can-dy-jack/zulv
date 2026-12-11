@@ -58,7 +58,7 @@ const core = startCore({
     createAgentRegistry({
       db,
       // demo:报用量、可以选上下文大小,不能自己压缩(演示兜底压缩)
-      fakeAgentCommand: [process.execPath, fakeAgent, "--usage", "--context"],
+      fakeAgentCommand: [process.execPath, fakeAgent, "--usage", "--context", "--commands"],
       piSessionDir: join(home, "pi-sessions"),
       toolsDir: join(home, "tools"),
       // 用 models.dev 补全模型的上下文、输出、模态等 agent 没说的信息。ZULV_MODEL_CATALOG=0 关掉(不联网)

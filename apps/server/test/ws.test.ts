@@ -9,10 +9,12 @@ import { startCore, type Core } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/api/origin.ts";
 import { loadProjection } from "../src/orchestration/projection.ts";
 import { addProject } from "../src/workspace/projects.ts";
+import { getSlashCommands, saveSlashCommands } from "../src/provider/slashCommands.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import {
   createThread,
   ended,
+  FAKE_AGENT,
   fakeAgentAdapter,
   id,
   messageCommand,
@@ -988,5 +990,63 @@ describe("ws subscriptions", () => {
     core.sink.dispatch(messageCommand(threadId, "hello"));
     await Promise.race([client.closed, waitForProjection(core, threadId, ended)]);
     expect([1013, null]).toContain(client.closeCode);
+  });
+});
+
+describe("slash commands", () => {
+  const commands = [
+    { name: "showcase", description: "Demo the timeline" },
+    { name: "review", description: "Review the changes", input: { hint: "focus" } },
+  ];
+
+  it("reads them with a throwaway session in the project, then reuses the recent list", async () => {
+    await setup({
+      agents: singleAgent(fakeAgentAdapter(process.execPath, [FAKE_AGENT, "--commands"])),
+    });
+    const client = await connect();
+    const { project } = createThread(core);
+    const params = { agentId: "acp", projectId: project.id };
+
+    expect(await client.request("listSlashCommands", params)).toEqual(commands);
+    const saved = getSlashCommands(core.db, "acp", project.id);
+    expect(saved?.commands).toEqual(commands);
+    expect(await client.request("listSlashCommands", params)).toEqual(commands);
+    expect(getSlashCommands(core.db, "acp", project.id)?.checkedAt).toBe(saved?.checkedAt);
+
+    // 过期了就重读
+    saveSlashCommands(core.db, "acp", project.id, [], "2000-01-01T00:00:00.000Z");
+    expect(await client.request("listSlashCommands", params)).toEqual(commands);
+  });
+
+  it("uses the open session's commands for its thread", async () => {
+    await setup({
+      agents: singleAgent(fakeAgentAdapter(process.execPath, [FAKE_AGENT, "--commands"])),
+    });
+    const client = await connect();
+    const { threadId, project } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, ended);
+    saveSlashCommands(core.db, "acp", project.id, [], "2000-01-01T00:00:00.000Z");
+
+    expect(
+      await client.request("listSlashCommands", {
+        agentId: "acp",
+        projectId: project.id,
+        threadId,
+      }),
+    ).toEqual(commands);
+  });
+
+  it("falls back to the last list when the agent cannot be read", async () => {
+    await setup({
+      agents: singleAgent(fakeAgentAdapter(process.execPath, [FAKE_AGENT, "--auth-required"])),
+    });
+    const client = await connect();
+    const { project } = createThread(core);
+    const params = { agentId: "acp", projectId: project.id };
+
+    expect(await client.request("listSlashCommands", params)).toEqual([]);
+    saveSlashCommands(core.db, "acp", project.id, [{ name: "old" }], "2000-01-01T00:00:00.000Z");
+    expect(await client.request("listSlashCommands", params)).toEqual([{ name: "old" }]);
   });
 });

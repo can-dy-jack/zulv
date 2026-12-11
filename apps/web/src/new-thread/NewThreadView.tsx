@@ -209,6 +209,7 @@ export function NewThreadView({
               blocked: imagesBlocked(selectedModel(agents, selection)),
               reason: t("attach.blocked"),
             }}
+            slash={{ agentId, projectId }}
             onSend={send}
             onStop={noop}
             onRetry={() => attempt.current !== null && void run(attempt.current)}

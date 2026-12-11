@@ -8,7 +8,13 @@ import {
   putProviderSession,
 } from "./providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
-import type { McpServerConfig, ProviderSession } from "@zulv/provider-core/server/adapter";
+import { normalizeSlashCommands, saveSlashCommands } from "./slashCommands.ts";
+import type { SlashCommand } from "@zulv/contracts";
+import type {
+  McpServerConfig,
+  ProviderSession,
+  SlashCommandInfo,
+} from "@zulv/provider-core/server/adapter";
 import type { AgentResolver } from "../agents/agents.ts";
 
 /** 线程用的 agent 已经被删除(或 id 不认识)。 */
@@ -104,12 +110,24 @@ export function createSessions({
     // 旧命名空间接回来的会话,游标跟着带过来
     if (legacy && stored !== null && session.nativeSessionId === stored)
       markSessionSynced(db, threadId, agentId, getSyncedRunOrdinal(db, threadId, adapter.id));
+    // agent 报的斜杠命令按 (agent, 项目) 记下来:会话没开着时 `/` 列表先用它
+    const rememberCommands = (commands: ReadonlyArray<SlashCommandInfo>) => {
+      if (projectId === undefined) return;
+      try {
+        saveSlashCommands(db, agentId, projectId, commands);
+      } catch {
+        // 只是缓存:关服务时数据库已经关了也不要紧
+      }
+    };
     session.onEvent((event) => {
+      if (event.type === "commands.updated") return rememberCommands(event.commands);
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
       if (event.type === "turn.terminal") clearWatchdog(threadId);
       ingestor.handle(threadId, event);
     });
+    const known = session.commands?.();
+    if (known != null) rememberCommands(known);
     session.onClosed(() => {
       if (sessions.get(threadId) === session) {
         sessions.delete(threadId);
@@ -135,6 +153,14 @@ export function createSessions({
     get: (threadId: string): ProviderSession | undefined => sessions.get(threadId),
 
     count: (): number => sessions.size,
+
+    /** 线程开着的会话用的是 `agentId` 时,它眼下报的斜杠命令;没有会话、换了 agent 或 agent 没报过是 null。 */
+    liveCommands(threadId: string, agentId: string): SlashCommand[] | null {
+      const session = sessions.get(threadId);
+      if (session === undefined || agentOfSession.get(session) !== agentId) return null;
+      const commands = session.commands?.();
+      return commands == null ? null : normalizeSlashCommands(commands);
+    },
 
     /** `created`:这次新开了 agent 进程;`resumed`:并且接回了此前的对话(否则 agent 不记得)。 */
     async ensure(threadId: string, cwd: string) {

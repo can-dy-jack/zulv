@@ -45,8 +45,17 @@
   overflow-wrap: anywhere;
 }
 
+/* 输入区和压在它后面的 / 命令抽屉(SlashMenu)共用的定位容器 */
+.boxWrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
 /* 整个输入区是一个圆角容器:悬停或聚焦时仅做中性描边微亮,不加强调色边框或阴影 */
 .box {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;

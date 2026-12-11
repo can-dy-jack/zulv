@@ -739,6 +739,12 @@ export function ThreadView({
                     blocked: imagesBlocked(selectedModel(agents, pickerValue)),
                     reason: t("attach.blocked"),
                   }}
+                  slash={{
+                    agentId: currentAgentId,
+                    projectId: projection.thread.projectId,
+                    threadId,
+                    compact: compaction === "ready" || compaction === "queue",
+                  }}
                   onSend={(text, attachments) => {
                     // `/compact [说明]` 是压缩命令,不当作消息
                     const instructions =

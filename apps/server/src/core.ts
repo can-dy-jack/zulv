@@ -1,6 +1,7 @@
+import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentModelState } from "@zulv/contracts";
+import type { AgentModelState, SlashCommand } from "@zulv/contracts";
 import { createAttachmentStore } from "./threads/attachments.ts";
 import { createAgentAuth } from "./agents/agentAuth.ts";
 import { createAgentQuotas } from "./agents/agentQuotas.ts";
@@ -23,6 +24,12 @@ import { reconcileAfterRestart } from "./orchestration/outbox.ts";
 import type { AgentRegistry } from "./agents/agents.ts";
 import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
+import {
+  getSlashCommands,
+  isSlashCommandsFresh,
+  saveSlashCommands,
+} from "./provider/slashCommands.ts";
+import { getProject } from "./workspace/projects.ts";
 import { listActiveRuns } from "./orchestration/projection.ts";
 import { createMcp } from "./api/mcp.ts";
 import { createSink } from "./orchestration/sink.ts";
@@ -205,6 +212,45 @@ export function startCore(options: CoreOptions) {
     return fetching;
   }
 
+  const commandProbes = new Map<string, Promise<SlashCommand[]>>();
+
+  /**
+   * 输入框 `/` 列表里 agent 的命令(照 Dispatch 的 workspace snapshot):线程开着的会话用的就是这个 agent 时
+   * 用它报的;否则用 5 分钟内记下的;再不然开临时会话在项目目录里读一次(同一个 agent + 项目同时只读一次)。
+   * 读不出来就退回上次记下的,都没有是空列表。
+   */
+  async function listSlashCommands(input: {
+    readonly agentId: string;
+    readonly projectId: string;
+    readonly threadId?: string;
+  }): Promise<SlashCommand[]> {
+    const { agentId, projectId, threadId } = input;
+    const live = threadId === undefined ? null : sessions.liveCommands(threadId, agentId);
+    if (live !== null) return live;
+    const saved = getSlashCommands(db, agentId, projectId);
+    if (saved !== null && isSlashCommandsFresh(saved.checkedAt)) return saved.commands;
+    const adapter = agents.get(agentId)?.adapter;
+    if (adapter?.listCommands === undefined || !agents.isEnabled(agentId))
+      return saved?.commands ?? [];
+    const key = `${agentId}\0${projectId}`;
+    let probing = commandProbes.get(key);
+    if (probing === undefined) {
+      const listCommands = adapter.listCommands.bind(adapter);
+      probing = (async () => {
+        // 还没开过的"无项目"不在项目表里:用 scratch 根目录(只建它,不替用户重建被删掉的项目目录)
+        const project = getProject(db, projectId);
+        if (project === null) mkdirSync(scratchRoot, { recursive: true });
+        const cwd = project?.rootPath ?? scratchRoot;
+        saveSlashCommands(db, agentId, projectId, await listCommands({ cwd }));
+        return getSlashCommands(db, agentId, projectId)?.commands ?? [];
+      })()
+        .catch(() => saved?.commands ?? [])
+        .finally(() => commandProbes.delete(key));
+      commandProbes.set(key, probing);
+    }
+    return probing;
+  }
+
   let closed = false;
   return {
     db,
@@ -219,6 +265,7 @@ export function startCore(options: CoreOptions) {
     agentVersions,
     probeAgent,
     fetchAgentModels,
+    listSlashCommands,
     mcp,
     terminals,
     editors,

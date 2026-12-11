@@ -1229,6 +1229,7 @@ export function createAgentRegistry({
       healths.delete(agentId);
       deleteAgentModels(db, agentId);
       db.prepare("DELETE FROM agent_settings WHERE agent_id = ?").run(agentId);
+      db.prepare("DELETE FROM agent_commands WHERE agent_id = ?").run(agentId);
     },
     async install(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);

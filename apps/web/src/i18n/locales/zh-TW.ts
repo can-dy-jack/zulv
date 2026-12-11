@@ -418,6 +418,14 @@ export const zhTW = {
     queueSend: "排隊傳送",
     queueSendTitle: "排隊傳送（目前這輪結束後自動開始）",
     queuedCompaction: "壓縮上下文",
+    slash: {
+      label: "命令",
+      model: "切換供應商和模型",
+      compact: "壓縮上下文，可以寫上要保留什麼",
+      agentCommand: "執行供應商的命令",
+      empty: "沒有符合的命令",
+      loading: "正在讀取命令…",
+    },
   },
   permission: {
     pick: "權限模式",

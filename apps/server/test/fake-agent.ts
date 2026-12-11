@@ -28,7 +28,8 @@ import { createInterface } from "node:readline";
 //   要用户同意打开链接,拒绝则报错;FAKE_AUTH_FAIL 直接报错);FAKE_AUTH_LOGOUT 声明并支持 logout。
 //   --login-terminal 不说 ACP:打印提示,读一行(fail 退出 1),写文件后退出 0,模拟终端登录命令。
 // 接回旧会话(session/load)后,回复前缀变成 "echo[resumed]:"。
-// 上下文:每个会话建好后发 available_commands_update(--compact 时列出 compact,带参数);
+// 上下文:每个会话建好后发 available_commands_update(--compact 时列出 compact,带参数;
+//   --commands 时另有 showcase(不收参数,内容里带 showcase 所以会演示时间线)和 review(收参数));
 //   --usage 时每次回复后、接回会话后发 usage_update(used 随对话字数涨,size 取上下文大小,默认 200k)。
 //   --compact 时收到 "/compact [说明]":客户端声明了 session.compaction 就发 compaction_update(带摘要),否则说一句
 //   "Compacting completed.";之后 used 降到很小。
@@ -189,9 +190,17 @@ const reportUsage = (sessionId: string) =>
 const announceCommands = (sessionId: string) =>
   update(sessionId, {
     sessionUpdate: "available_commands_update",
-    availableCommands: compactFlag
-      ? [{ name: "compact", description: "Compact", input: { hint: "instructions" } }]
-      : [],
+    availableCommands: [
+      ...(compactFlag
+        ? [{ name: "compact", description: "Compact", input: { hint: "instructions" } }]
+        : []),
+      ...(process.argv.includes("--commands")
+        ? [
+            { name: "showcase", description: "Demo the timeline", input: null },
+            { name: "review", description: "Review the changes", input: { hint: "focus" } },
+          ]
+        : []),
+    ],
   });
 
 async function prompt(id: number, sessionId: string, text: string, images = 0) {

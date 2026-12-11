@@ -105,6 +105,15 @@ CREATE TABLE IF NOT EXISTS agent_settings (
   enabled INTEGER NOT NULL DEFAULT 1
 );
 
+-- 各 agent 在各项目里的斜杠命令(整份,已清理),updated_at 是读到的时间:输入框的 / 列表用,只是缓存,过期了重读。
+CREATE TABLE IF NOT EXISTS agent_commands (
+  agent_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  commands_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (agent_id, project_id)
+);
+
 CREATE TABLE IF NOT EXISTS provider_sessions (
   thread_id TEXT NOT NULL,
   provider TEXT NOT NULL,

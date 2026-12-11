@@ -3,9 +3,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
 import { updateServerSettings } from "../src/persistence/settings.ts";
+import { getSlashCommands } from "../src/provider/slashCommands.ts";
 import {
   createThread,
   ended,
+  FAKE_PI,
   fakePiAdapter,
   id,
   messageCommand,
@@ -121,6 +123,56 @@ describe("pi provider (fake pi --mode rpc)", () => {
 
     expect(runStatus(projection, command.runId)).toBe("completed");
     expect(projection.turnItems.at(-1)!.text).toBe("ui-cancelled");
+  });
+
+  it("finishes the run when an extension command handles the prompt itself", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    const command = send(core, threadId, "/ext do it");
+
+    const projection = await waitForProjection(core, threadId, ended);
+
+    expect(runStatus(projection, command.runId)).toBe("completed");
+  });
+
+  it("reads pi's commands when the session opens and remembers them for the project", async () => {
+    const core = start();
+    const { threadId, project } = createThread(core);
+    send(core, threadId, "hello");
+    await waitForProjection(core, threadId, ended);
+
+    const commands = [
+      { name: "fix-tests", description: "Fix failing tests", input: {} },
+      { name: "skill:review", description: "Review code", input: {} },
+      { name: "ext", input: {} },
+    ];
+    expect(core.sessions.liveCommands(threadId, "pi")).toEqual(commands);
+    expect(getSlashCommands(core.db, "pi", project.id)?.commands).toEqual(commands);
+  });
+
+  it("reads pi's commands with a throwaway process when no session is open", async () => {
+    const core = start();
+    const { project } = createThread(core);
+
+    expect(await core.listSlashCommands({ agentId: "pi", projectId: project.id })).toEqual([
+      { name: "fix-tests", description: "Fix failing tests", input: {} },
+      { name: "skill:review", description: "Review code", input: {} },
+      { name: "ext", input: {} },
+    ]);
+  });
+
+  it("works with an old pi that has no get_commands", async () => {
+    const core = start({
+      agents: singleAgent(fakePiAdapter(process.execPath, [FAKE_PI, "--no-commands"])),
+    });
+    const { threadId, project } = createThread(core);
+    const command = send(core, threadId, "hello");
+
+    const projection = await waitForProjection(core, threadId, ended);
+
+    expect(runStatus(projection, command.runId)).toBe("completed");
+    expect(core.sessions.liveCommands(threadId, "pi")).toBeNull();
+    expect(getSlashCommands(core.db, "pi", project.id)).toBeNull();
   });
 
   it("interrupts a streaming run via abort and leaves nothing running", async () => {

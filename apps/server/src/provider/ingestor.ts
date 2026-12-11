@@ -539,8 +539,8 @@ export function createIngestor({
     },
 
     handle(threadId: string, event: AdapterEvent): void {
-      // 用量不属于回合,走 `context()`(由会话层转过来)
-      if (event.type === "context.updated") return;
+      // 用量不属于回合,走 `context()`(由会话层转过来);命令列表由会话层自己记
+      if (event.type === "context.updated" || event.type === "commands.updated") return;
       const state = runs.get(event.runId);
       if (state === undefined || state.threadId !== threadId) return;
       switch (event.type) {

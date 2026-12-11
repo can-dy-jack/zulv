@@ -803,6 +803,19 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("getTurnDiff"),
     params: Schema.Struct({ threadId: Schema.String, runId: Schema.String }),
   }),
+  /**
+   * 输入框 `/` 列表里 agent 的命令:线程开着的会话用的就是这个 agent 时给它报的;否则给 5 分钟内读过的;
+   * 再不然开临时会话在项目目录里读一次再返回(会 spawn 进程)。读不出来退回上次的,都没有是空列表。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("listSlashCommands"),
+    params: Schema.Struct({
+      agentId: Schema.String,
+      projectId: Schema.String,
+      threadId: Schema.optionalKey(Schema.String),
+    }),
+  }),
   /** 一次工具调用的详情(命令、输出、diff);没有详情时 result 为 null。 */
   Schema.Struct({
     id: Id,
@@ -1078,6 +1091,16 @@ export const DirectoryListing = Schema.Struct({
 });
 export type DirectoryListing = typeof DirectoryListing.Type;
 
+/** agent 公布的一条斜杠命令;用法是发一段以 `/name` 开头的文字。 */
+export const SlashCommand = Schema.Struct({
+  /** 不含前导 `/`,不含空白。 */
+  name: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+  /** 收参数时有(`hint` 是参数提示);确定不收参数就没有。 */
+  input: Schema.optionalKey(Schema.Struct({ hint: Schema.optionalKey(Schema.String) })),
+});
+export type SlashCommand = typeof SlashCommand.Type;
+
 /** 各方法 result 的形状(线上的 result 字段是 unknown,调用方按方法收窄)。 */
 export interface RpcResults {
   readonly hello: ServerInfo;
@@ -1098,6 +1121,7 @@ export interface RpcResults {
   readonly unsubscribe: Record<string, never>;
   readonly getTurnDiff: TurnDiff;
   readonly getToolDetail: ToolDetail | null;
+  readonly listSlashCommands: ReadonlyArray<SlashCommand>;
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeDiff: TurnDiff | null;
   readonly previewRewind: { readonly files: ReadonlyArray<CheckpointFile> | null };

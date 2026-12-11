@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   type ClipboardEvent,
   type DragEvent,
@@ -28,12 +29,22 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
+import { listCommands } from "../commands/registry.ts";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { AttachmentThumbs } from "./AttachmentThumbs.tsx";
 import { QueuedMessageEditor, type QueuedDraft } from "./QueuedMessageEditor.tsx";
 import { ACCEPT_ATTR, pickImages, readPreview, uploadImage } from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
+import {
+  activeSlashItemId,
+  buildSlashItems,
+  replaceSlashTrigger,
+  type SlashItem,
+} from "./slashCommands.ts";
+import { SlashMenu, slashOptionId } from "./SlashMenu.tsx";
+import { useSlashCommands } from "./useSlashCommands.ts";
+import { useSlashTrigger } from "./useSlashTrigger.ts";
 import styles from "./Composer.module.css";
 import { Button } from "../ui/Button.tsx";
 import { IconSwap } from "../ui/Motion.tsx";
@@ -58,9 +69,22 @@ interface ComposerProps {
   readonly leading?: ReactNode;
   /** 底栏右边、发送提示前面的控件(上下文用量)。 */
   readonly trailing?: ReactNode;
+  /**
+   * 光标处敲 `/xxx` 时的命令抽屉:zulv 的 `/model`、`/compact`,加上这个 agent 在这个项目里的命令
+   * (`agentId` 为 null 时只有 zulv 的)。不传就没有 `/` 命令。
+   */
+  readonly slash?: {
+    readonly agentId: string | null;
+    readonly projectId: string;
+    readonly threadId?: string;
+    /** 线程此刻能压缩:列出 `/compact`(发送时由线程页解析)。 */
+    readonly compact?: boolean;
+  };
 }
 
 const MAX_HEIGHT = 220;
+/** `/model` 打开的就是这条命令(模型选择器自己注册的)。 */
+const MODEL_PICKER_COMMAND = "toggle-model-picker";
 
 interface ComposerImage {
   readonly key: string;
@@ -85,10 +109,12 @@ export function Composer({
   leading,
   trailing,
   images: imageGate,
+  slash,
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
   const [draft, setDraft] = useState("");
+  const slashTrigger = useSlashTrigger();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<ComposerImage[]>([]);
@@ -109,13 +135,43 @@ export function Composer({
   useComposerInsert((text) => {
     if (disabled) return;
     setDraft((current) => appendToDraft(current, text));
-    requestAnimationFrame(() => {
-      const element = textarea.current;
-      if (element === null) return;
-      element.focus();
-      element.setSelectionRange(element.value.length, element.value.length);
-    });
+    slashTrigger.close();
+    placeCaret();
   });
+  // `/` 命令(照 Dispatch):光标处的 `/xxx` 词弹出抽屉;`/model` 哪里都能用,`/compact` 和 agent 的命令
+  // 只在消息开头(agent 只认开头的),所以只在开头时才去取 agent 的命令
+  const slashMenuId = useId();
+  const trigger = slash === undefined || disabled ? null : slashTrigger.trigger;
+  const agentSlash = useSlashCommands(
+    slash?.agentId == null
+      ? null
+      : {
+          agentId: slash.agentId,
+          projectId: slash.projectId,
+          ...(slash.threadId === undefined ? {} : { threadId: slash.threadId }),
+        },
+    trigger?.rangeStart === 0,
+  );
+  const [slashHighlight, setSlashHighlight] = useState<{ id: string; query: string } | null>(null);
+  const slashItems =
+    trigger === null
+      ? []
+      : buildSlashItems({
+          trigger,
+          draft,
+          model: listCommands().some((command) => command.id === MODEL_PICKER_COMMAND),
+          compact: slash?.compact === true && images.length === 0,
+          agent: agentSlash.commands,
+          labels: {
+            model: t("composer.slash.model"),
+            compact: t("composer.slash.compact"),
+            agentCommand: t("composer.slash.agentCommand"),
+          },
+        });
+  const slashActiveId =
+    trigger === null
+      ? null
+      : activeSlashItemId({ items: slashItems, highlighted: slashHighlight, query: trigger.query });
   const empty = draft.trim() === "";
   const imagesBlocked = imageGate?.blocked === true;
   const imagesPending = images.some((image) => image.status !== "ready");
@@ -142,13 +198,17 @@ export function Composer({
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
-    const text = draft.trim();
+    send(draft.trim());
+  }
+
+  function send(text: string) {
     if (text === "" || sendBlocked) return;
     onSend(
       text,
       images.flatMap((image) => (image.attachment === undefined ? [] : [image.attachment])),
     );
     setDraft("");
+    slashTrigger.reset("", 0);
     setImages([]);
     setImageError(null);
     setQueueNotice(null);
@@ -228,7 +288,58 @@ export function Composer({
     addFiles(Array.from(event.dataTransfer.files));
   }
 
+  /** 聚焦并把光标放到 `position`(默认末尾);等这次渲染把草稿写进去之后再放。 */
+  function placeCaret(position?: number) {
+    requestAnimationFrame(() => {
+      const element = textarea.current;
+      if (element === null) return;
+      element.focus();
+      const at = position ?? element.value.length;
+      element.setSelectionRange(at, at);
+    });
+  }
+
+  /** 选中一条(照 Dispatch):`/model` 去掉这个词、打开模型选择;其余把这个词换成 `/name `,写完再发。 */
+  function selectSlash(item: SlashItem) {
+    if (trigger === null) return;
+    const next = replaceSlashTrigger(draft, trigger, item.kind === "model" ? "" : `/${item.name} `);
+    setDraft(next.text);
+    setSlashHighlight(null);
+    slashTrigger.reset(next.text, next.cursor);
+    if (item.kind !== "model") return placeCaret(next.cursor);
+    listCommands()
+      .find((command) => command.id === MODEL_PICKER_COMMAND)
+      ?.run();
+  }
+
+  /** 抽屉开着时的按键:↑↓ 移动,回车 / Tab 选中,Esc 收起这个词;处理了返回 true。 */
+  function onSlashKey(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (trigger === null || event.nativeEvent.isComposing) return false;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      slashTrigger.dismiss();
+      return true;
+    }
+    if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false;
+    const count = slashItems.length;
+    const index = slashItems.findIndex((item) => item.id === slashActiveId);
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count > 0) {
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      const from = index === -1 ? (step === 1 ? -1 : 0) : index;
+      setSlashHighlight({
+        id: slashItems[(from + step + count) % count]!.id,
+        query: trigger.query,
+      });
+    } else if ((event.key === "Enter" || event.key === "Tab") && index !== -1)
+      selectSlash(slashItems[index]!);
+    else return false;
+    event.preventDefault();
+    return true;
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (onSlashKey(event)) return;
     if (isSendKeyEvent(event.nativeEvent, sendKey, mac, draft)) {
       event.preventDefault();
       submit();
@@ -292,214 +403,245 @@ export function Composer({
           <span className={styles.errorText}>{imageError}</span>
         </div>
       )}
-      <div
-        className={styles.box}
-        data-disabled={disabled}
-        onClick={onBoxClick}
-        onDragOver={onDragOver}
-        onDrop={onDrop}
-      >
-        {queuedRuns.length > 0 && (
-          <ul
-            className={styles.queue}
-            data-composer-queue
-            data-editing={editing !== null && !editingGone ? true : undefined}
-          >
-            {queuedRuns.map((run, index) =>
-              editing?.runId === run.id ? (
-                <li key={run.id}>
-                  <QueuedMessageEditor
-                    index={index + 1}
-                    value={editing}
-                    onChange={(value) => setEditing({ ...editing, ...value })}
-                    onSave={() => saveEditing(run)}
-                    onCancel={cancelEditing}
-                  />
-                </li>
-              ) : (
-                <li key={run.id} className={styles.queued} data-queued-run={run.id}>
-                  <span className={styles.queuedLabel}>
-                    {t("composer.queued", { index: index + 1 })}
-                  </span>
-                  {run.queuedAttachments !== undefined && run.queuedAttachments.length > 0 && (
-                    <AttachmentThumbs attachments={run.queuedAttachments} size="mini" />
-                  )}
-                  {isCompactRun(run) ? (
-                    <span
-                      className={`${styles.queuedText} selectable`}
-                      title={run.compactInstructions}
-                      data-queued-compaction
-                    >
-                      {t("composer.queuedCompaction")}
-                      {run.compactInstructions === undefined ? "" : `: ${run.compactInstructions}`}
+      <div className={styles.boxWrap}>
+        {trigger !== null && (
+          <SlashMenu
+            id={slashMenuId}
+            items={slashItems}
+            activeId={slashActiveId}
+            loading={agentSlash.loading}
+            onHighlight={(id) => setSlashHighlight({ id, query: trigger.query })}
+            onSelect={selectSlash}
+          />
+        )}
+        <div
+          className={styles.box}
+          data-disabled={disabled}
+          onClick={onBoxClick}
+          onDragOver={onDragOver}
+          onDrop={onDrop}
+        >
+          {queuedRuns.length > 0 && (
+            <ul
+              className={styles.queue}
+              data-composer-queue
+              data-editing={editing !== null && !editingGone ? true : undefined}
+            >
+              {queuedRuns.map((run, index) =>
+                editing?.runId === run.id ? (
+                  <li key={run.id}>
+                    <QueuedMessageEditor
+                      index={index + 1}
+                      value={editing}
+                      onChange={(value) => setEditing({ ...editing, ...value })}
+                      onSave={() => saveEditing(run)}
+                      onCancel={cancelEditing}
+                    />
+                  </li>
+                ) : (
+                  <li key={run.id} className={styles.queued} data-queued-run={run.id}>
+                    <span className={styles.queuedLabel}>
+                      {t("composer.queued", { index: index + 1 })}
                     </span>
-                  ) : (
-                    <span
-                      className={`${styles.queuedText} selectable`}
-                      title={run.queuedText}
-                      onDoubleClick={
-                        onEditQueued === undefined || disabled ? undefined : () => startEditing(run)
-                      }
-                    >
-                      {run.queuedText}
-                    </span>
-                  )}
-                  {onEditQueued !== undefined && !disabled && !isCompactRun(run) && (
+                    {run.queuedAttachments !== undefined && run.queuedAttachments.length > 0 && (
+                      <AttachmentThumbs attachments={run.queuedAttachments} size="mini" />
+                    )}
+                    {isCompactRun(run) ? (
+                      <span
+                        className={`${styles.queuedText} selectable`}
+                        title={run.compactInstructions}
+                        data-queued-compaction
+                      >
+                        {t("composer.queuedCompaction")}
+                        {run.compactInstructions === undefined
+                          ? ""
+                          : `: ${run.compactInstructions}`}
+                      </span>
+                    ) : (
+                      <span
+                        className={`${styles.queuedText} selectable`}
+                        title={run.queuedText}
+                        onDoubleClick={
+                          onEditQueued === undefined || disabled
+                            ? undefined
+                            : () => startEditing(run)
+                        }
+                      >
+                        {run.queuedText}
+                      </span>
+                    )}
+                    {onEditQueued !== undefined && !disabled && !isCompactRun(run) && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        icon
+                        aria-label={t("composer.editQueued")}
+                        title={t("composer.editQueued")}
+                        data-edit-queued
+                        onClick={() => startEditing(run)}
+                      >
+                        <Pencil size={12} strokeWidth={1.75} aria-hidden />
+                      </Button>
+                    )}
                     <Button
                       variant="ghost"
                       size="xs"
                       icon
-                      aria-label={t("composer.editQueued")}
-                      title={t("composer.editQueued")}
-                      data-edit-queued
-                      onClick={() => startEditing(run)}
+                      aria-label={t("composer.cancelQueued")}
+                      title={t("composer.cancelQueued")}
+                      onClick={() => onCancelQueued(run)}
                     >
-                      <Pencil size={12} strokeWidth={1.75} aria-hidden />
+                      <X size={13} strokeWidth={1.75} aria-hidden />
                     </Button>
+                  </li>
+                ),
+              )}
+            </ul>
+          )}
+          {images.length > 0 && (
+            <ul className={styles.images} data-composer-images>
+              {images.map((image) => (
+                <li key={image.key} className={styles.image} data-status={image.status}>
+                  {image.preview !== null && (
+                    <img src={image.preview} alt={image.name} className={styles.imageThumb} />
+                  )}
+                  {image.status === "uploading" && (
+                    <LoaderCircle
+                      size={16}
+                      strokeWidth={2}
+                      className={`${styles.imageState} ${styles.spin}`}
+                      aria-label={t("attach.uploading")}
+                    />
+                  )}
+                  {image.status === "failed" && (
+                    <CircleAlert
+                      size={16}
+                      strokeWidth={2}
+                      className={styles.imageState}
+                      aria-label={t("attach.failed")}
+                    />
                   )}
                   <Button
                     variant="ghost"
                     size="xs"
                     icon
-                    aria-label={t("composer.cancelQueued")}
-                    title={t("composer.cancelQueued")}
-                    onClick={() => onCancelQueued(run)}
+                    className={styles.imageRemove}
+                    aria-label={t("attach.remove")}
+                    title={t("attach.remove")}
+                    onClick={() =>
+                      setImages((current) => current.filter((x) => x.key !== image.key))
+                    }
                   >
-                    <X size={13} strokeWidth={1.75} aria-hidden />
+                    <X size={12} strokeWidth={2} aria-hidden />
                   </Button>
                 </li>
-              ),
-            )}
-          </ul>
-        )}
-        {images.length > 0 && (
-          <ul className={styles.images} data-composer-images>
-            {images.map((image) => (
-              <li key={image.key} className={styles.image} data-status={image.status}>
-                {image.preview !== null && (
-                  <img src={image.preview} alt={image.name} className={styles.imageThumb} />
-                )}
-                {image.status === "uploading" && (
-                  <LoaderCircle
-                    size={16}
-                    strokeWidth={2}
-                    className={`${styles.imageState} ${styles.spin}`}
-                    aria-label={t("attach.uploading")}
+              ))}
+            </ul>
+          )}
+          <textarea
+            ref={textarea}
+            className={styles.input}
+            data-density="compact"
+            rows={1}
+            placeholder={disabled ? disabledReason : t("composer.placeholder")}
+            aria-label={t("composer.label")}
+            data-composer
+            value={draft}
+            disabled={disabled}
+            aria-autocomplete={slash === undefined ? undefined : "list"}
+            aria-expanded={slash === undefined ? undefined : trigger !== null}
+            aria-controls={trigger !== null && slashItems.length > 0 ? slashMenuId : undefined}
+            aria-activedescendant={
+              slashActiveId === null ? undefined : slashOptionId(slashMenuId, slashActiveId)
+            }
+            onChange={(event) => {
+              setDraft(event.target.value);
+              slashTrigger.onEdit(event.target.value, event.target.selectionStart);
+            }}
+            onSelect={(event) =>
+              slashTrigger.onCaret(event.currentTarget.value, event.currentTarget.selectionStart)
+            }
+            onBlur={() => slashTrigger.close()}
+            onKeyDown={onKeyDown}
+            onPaste={onPaste}
+          />
+          <div className={styles.bar}>
+            <span className={styles.lead}>
+              {imageGate !== undefined && (
+                <>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept={ACCEPT_ATTR}
+                    multiple
+                    hidden
+                    data-attach-input
+                    onChange={(event) => {
+                      addFiles(Array.from(event.target.files ?? []));
+                      event.target.value = "";
+                    }}
                   />
-                )}
-                {image.status === "failed" && (
-                  <CircleAlert
-                    size={16}
-                    strokeWidth={2}
-                    className={styles.imageState}
-                    aria-label={t("attach.failed")}
-                  />
-                )}
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  icon
-                  className={styles.imageRemove}
-                  aria-label={t("attach.remove")}
-                  title={t("attach.remove")}
-                  onClick={() => setImages((current) => current.filter((x) => x.key !== image.key))}
-                >
-                  <X size={12} strokeWidth={2} aria-hidden />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <textarea
-          ref={textarea}
-          className={styles.input}
-          data-density="compact"
-          rows={1}
-          placeholder={disabled ? disabledReason : t("composer.placeholder")}
-          aria-label={t("composer.label")}
-          data-composer
-          value={draft}
-          disabled={disabled}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={onKeyDown}
-          onPaste={onPaste}
-        />
-        <div className={styles.bar}>
-          <span className={styles.lead}>
-            {imageGate !== undefined && (
-              <>
-                <input
-                  ref={fileInput}
-                  type="file"
-                  accept={ACCEPT_ATTR}
-                  multiple
-                  hidden
-                  data-attach-input
-                  onChange={(event) => {
-                    addFiles(Array.from(event.target.files ?? []));
-                    event.target.value = "";
-                  }}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon
-                  disabled={disabled || images.length >= MAX_ATTACHMENTS}
-                  aria-label={t("attach.add")}
-                  title={imagesBlocked ? imageGate.reason : t("attach.add")}
-                  data-attach-button
-                  data-blocked={imagesBlocked || undefined}
-                  onClick={() =>
-                    imagesBlocked ? setImageError(imageGate.reason) : fileInput.current?.click()
-                  }
-                >
-                  <ImagePlus size={15} strokeWidth={1.75} aria-hidden />
-                </Button>
-              </>
-            )}
-            {leading}
-          </span>
-          <span className={styles.actions}>
-            {trailing}
-            <Button
-              type={showStop ? "button" : "submit"}
-              variant="primary"
-              icon
-              round
-              disabled={
-                showStop ? disabled || activeRun.stopRequested : disabled || empty || sendBlocked
-              }
-              aria-label={
-                showStop
-                  ? activeRun.stopRequested
-                    ? t("composer.stopping")
-                    : t("composer.stop")
-                  : activeRun === undefined
-                    ? t("composer.send")
-                    : t("composer.queueSend")
-              }
-              title={
-                showStop
-                  ? activeRun.stopRequested
-                    ? t("composer.stopping")
-                    : t("composer.stop")
-                  : sendTitle
-              }
-              onClick={showStop ? () => onStop(activeRun) : undefined}
-            >
-              <IconSwap id={actionIconId}>
-                {showStop ? (
-                  activeRun.stopRequested ? (
-                    <LoaderCircle size={14} strokeWidth={2} className={styles.spin} aria-hidden />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    icon
+                    disabled={disabled || images.length >= MAX_ATTACHMENTS}
+                    aria-label={t("attach.add")}
+                    title={imagesBlocked ? imageGate.reason : t("attach.add")}
+                    data-attach-button
+                    data-blocked={imagesBlocked || undefined}
+                    onClick={() =>
+                      imagesBlocked ? setImageError(imageGate.reason) : fileInput.current?.click()
+                    }
+                  >
+                    <ImagePlus size={15} strokeWidth={1.75} aria-hidden />
+                  </Button>
+                </>
+              )}
+              {leading}
+            </span>
+            <span className={styles.actions}>
+              {trailing}
+              <Button
+                type={showStop ? "button" : "submit"}
+                variant="primary"
+                icon
+                round
+                disabled={
+                  showStop ? disabled || activeRun.stopRequested : disabled || empty || sendBlocked
+                }
+                aria-label={
+                  showStop
+                    ? activeRun.stopRequested
+                      ? t("composer.stopping")
+                      : t("composer.stop")
+                    : activeRun === undefined
+                      ? t("composer.send")
+                      : t("composer.queueSend")
+                }
+                title={
+                  showStop
+                    ? activeRun.stopRequested
+                      ? t("composer.stopping")
+                      : t("composer.stop")
+                    : sendTitle
+                }
+                onClick={showStop ? () => onStop(activeRun) : undefined}
+              >
+                <IconSwap id={actionIconId}>
+                  {showStop ? (
+                    activeRun.stopRequested ? (
+                      <LoaderCircle size={14} strokeWidth={2} className={styles.spin} aria-hidden />
+                    ) : (
+                      <Square size={11} strokeWidth={0} fill="currentColor" aria-hidden />
+                    )
                   ) : (
-                    <Square size={11} strokeWidth={0} fill="currentColor" aria-hidden />
-                  )
-                ) : (
-                  <ArrowUp size={16} strokeWidth={2} aria-hidden />
-                )}
-              </IconSwap>
-            </Button>
-          </span>
+                    <ArrowUp size={16} strokeWidth={2} aria-hidden />
+                  )}
+                </IconSwap>
+              </Button>
+            </span>
+          </div>
         </div>
       </div>
     </form>

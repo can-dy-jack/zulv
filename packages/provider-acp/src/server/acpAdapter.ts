@@ -13,8 +13,10 @@ import type {
   ProviderSession,
   RuntimeMode,
   SessionModelState,
+  SlashCommandInfo,
   ThinkingLevelInfo,
 } from "@zulv/provider-core/server/adapter";
+import { acpSlashCommands, type AcpAvailableCommand } from "./acpCommands.ts";
 import {
   autoPermissionOption,
   nativeModeId,
@@ -60,10 +62,7 @@ interface SessionUpdate {
   readonly size?: number;
   readonly cost?: { readonly amount?: number; readonly currency?: string } | null;
   /** available_commands_update */
-  readonly availableCommands?: ReadonlyArray<{
-    readonly name?: string;
-    readonly input?: unknown;
-  }> | null;
+  readonly availableCommands?: ReadonlyArray<AcpAvailableCommand> | null;
   /** compaction_update / compaction_summary_chunk */
   readonly compactionId?: string;
   readonly summary?: ReadonlyArray<{ readonly type?: string; readonly text?: string }> | null;
@@ -143,6 +142,8 @@ interface SessionSetup {
 
 const MAX_MODELS = 512;
 const LIST_MODELS_TIMEOUT_MS = 20_000;
+/** 命令列表在 `session/new` 之后很快就到(照 Dispatch 的探测);等不到就当没有。 */
+const COMMANDS_GRACE_MS = 500;
 /** 压缩的命令(claude-agent-acp、codex-acp 都在 `available_commands_update` 里公布它)。 */
 const COMPACT_COMMAND = "compact";
 
@@ -530,6 +531,51 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         connection.close();
       }
     },
+    async listCommands({ cwd }) {
+      const connection = new AcpConnection(options.connect(cwd));
+      // 在回调里赋值:别让 TS 把它收窄成 null
+      let commands = null as SlashCommandInfo[] | null;
+      let announced: () => void = () => {};
+      connection.onNotification((message) => {
+        const update = (message.params as { update?: SessionUpdate } | undefined)?.update;
+        if (
+          message.method !== "session/update" ||
+          update?.sessionUpdate !== "available_commands_update"
+        )
+          return;
+        commands = acpSlashCommands(update.availableCommands);
+        announced();
+      });
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        connection.close();
+      }, LIST_MODELS_TIMEOUT_MS);
+      try {
+        const init = await initialize(connection);
+        const created = await connection.request<{ sessionId: string }>("session/new", {
+          cwd,
+          mcpServers: [],
+        });
+        if (commands === null)
+          await new Promise<void>((resolve) => {
+            const grace = setTimeout(resolve, COMMANDS_GRACE_MS);
+            announced = () => {
+              clearTimeout(grace);
+              resolve();
+            };
+          });
+        await discardSession(connection, init, created.sessionId);
+        return commands ?? [];
+      } catch (error) {
+        throw timedOut
+          ? new Error(`Listing commands timed out after ${LIST_MODELS_TIMEOUT_MS}ms.`)
+          : error;
+      } finally {
+        clearTimeout(timer);
+        connection.close();
+      }
+    },
     async inspect({ cwd, deep }): Promise<ProviderInspection> {
       const connection = new AcpConnection(options.connect(cwd));
       let timedOut = false;
@@ -602,6 +648,8 @@ class AcpSession implements ProviderSession {
   private contextChoices: Array<{ value: string; tokens: number }> = [];
   /** agent 公布的命令里有没有 /compact、它收不收参数;null = 还没公布过。 */
   private compactCommand: { readonly input: boolean } | null = null;
+  /** agent 公布的全部命令;null = 还没公布过。 */
+  private slashCommands: SlashCommandInfo[] | null = null;
   private commandsKnown = false;
   private commandsListeners: Array<() => void> = [];
   private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
@@ -735,6 +783,10 @@ class AcpSession implements ProviderSession {
     const native = this.compactCommand !== null;
     // 实现了 /compact 的 agent(Claude Code、Codex)快满时都会自己压缩
     return { native, instructions: this.compactCommand?.input === true, automatic: native };
+  }
+
+  commands(): ReadonlyArray<SlashCommandInfo> | null {
+    return this.slashCommands;
   }
 
   whenReady(ms: number): Promise<void> {
@@ -963,14 +1015,12 @@ class AcpSession implements ProviderSession {
         return;
       }
       case "available_commands_update": {
-        const command = (update.availableCommands ?? []).find(
-          (entry) => entry.name === COMPACT_COMMAND,
-        );
-        this.compactCommand =
-          command === undefined
-            ? null
-            : { input: command.input !== undefined && command.input !== null };
+        const commands = acpSlashCommands(update.availableCommands);
+        const command = commands.find((entry) => entry.name === COMPACT_COMMAND);
+        this.compactCommand = command === undefined ? null : { input: command.input !== undefined };
+        this.slashCommands = commands;
         this.commandsKnown = true;
+        this.emit({ type: "commands.updated", commands });
         for (const listener of this.commandsListeners.splice(0)) listener();
         return;
       }

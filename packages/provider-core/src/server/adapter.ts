@@ -28,6 +28,15 @@ export interface ToolDetailInput {
   >;
 }
 
+/** agent 公布的一条斜杠命令;用法是发一段以 `/name` 开头的文字。 */
+export interface SlashCommandInfo {
+  /** 不含前导 `/`。 */
+  readonly name: string;
+  readonly description?: string;
+  /** 收参数时有(`hint` 是参数提示);确定不收参数就没有这个字段。 */
+  readonly input?: { readonly hint?: string };
+}
+
 export type AdapterEvent =
   | {
       readonly type: "item.updated";
@@ -98,6 +107,11 @@ export type AdapterEvent =
       readonly error?: string;
     }
   | {
+      /** agent 公布的斜杠命令变了(整份替换)。不属于某个回合。 */
+      readonly type: "commands.updated";
+      readonly commands: ReadonlyArray<SlashCommandInfo>;
+    }
+  | {
       readonly type: "turn.terminal";
       readonly runId: string;
       readonly status: "completed" | "interrupted" | "failed";
@@ -149,6 +163,11 @@ export interface ProviderSession {
    * 以 `turn.terminal` 结束;期间的进展走 `compaction.updated`。
    */
   compact?(input: { runId: string; instructions?: string }): void;
+  /**
+   * agent 眼下公布的斜杠命令;还不知道(agent 没说过、或不支持列出命令)就是 null。
+   * 之后的变化走 `commands.updated` 事件。
+   */
+  commands?(): ReadonlyArray<SlashCommandInfo> | null;
   /** 新开的会话:等 agent 把能力(命令列表)说完,最多等 `ms` 毫秒。 */
   whenReady?(ms: number): Promise<void>;
   /** 会话眼下的模型和思考强度(含当前模型可选的强度列表);不知道就是 null。服务端据此记住"这个模型有哪几档强度"。 */
@@ -271,6 +290,11 @@ export interface ProviderAdapter {
   openSession(input: OpenSessionInput): Promise<ProviderSession>;
   /** 开一个临时会话读出 agent 的模型列表再关掉。会 spawn 进程,只在用户打开模型选择时才调。 */
   listModels(input: { readonly cwd: string }): Promise<ModelCatalog>;
+  /**
+   * 开一个临时会话读出 agent 在 `cwd` 里的斜杠命令再关掉(会 spawn 进程)。只在输入框里敲 `/`、
+   * 又没有新近的列表时才调;不支持列出命令的 provider 不实现。
+   */
+  listCommands?(input: { readonly cwd: string }): Promise<ReadonlyArray<SlashCommandInfo>>;
   /** 检查 agent 能不能起来、版本和登录状态(会 spawn 进程)。起不来就 reject,message 给人看。 */
   inspect(input: InspectInput): Promise<ProviderInspection>;
 }

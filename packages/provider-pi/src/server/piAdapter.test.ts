@@ -7,6 +7,7 @@ import {
   piToolTitle,
   splitPiModelId,
   piCacheUsage,
+  piSlashCommands,
 } from "./piAdapter.ts";
 
 describe("piToolTitle", () => {
@@ -168,5 +169,30 @@ describe("piCacheUsage", () => {
     expect(piCacheUsage({ input: 1 })).toBeUndefined();
     expect(piCacheUsage({ cacheRead: 1 })).toBeUndefined();
     expect(piCacheUsage({ input: "1", cacheRead: 1 })).toBeUndefined();
+  });
+});
+
+describe("piSlashCommands", () => {
+  it("模板、技能、扩展命令都收参数;没有说明的不带 description", () => {
+    expect(
+      piSlashCommands({
+        commands: [
+          { name: "fix-tests", description: " Fix failing tests ", source: "prompt" },
+          { name: "skill:review", description: "", source: "skill" },
+          { name: "/ext", source: "extension" },
+          { name: "", source: "prompt" },
+          { description: "no name" },
+        ],
+      }),
+    ).toEqual([
+      { name: "fix-tests", description: "Fix failing tests", input: {} },
+      { name: "skill:review", input: {} },
+      { name: "ext", input: {} },
+    ]);
+  });
+
+  it("响应不对时是空列表", () => {
+    expect(piSlashCommands(null)).toEqual([]);
+    expect(piSlashCommands({ commands: "x" })).toEqual([]);
   });
 });

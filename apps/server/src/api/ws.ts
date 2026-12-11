@@ -107,6 +107,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   subscribeThread: "read",
   getTurnDiff: "read",
   getToolDetail: "read",
+  // 没有新近的列表时会开临时会话(spawn agent);只有能发消息的输入框才用得到
+  listSlashCommands: "write",
   getWorktreeDiff: "read",
   previewRewind: "read",
   getWorktreeStatus: "read",
@@ -904,6 +906,8 @@ export async function startWsServer(options: WsServerOptions) {
             .catch(() => null);
           return reply<"previewRewind">(frame.id, { files });
         }
+        case "listSlashCommands":
+          return reply<"listSlashCommands">(frame.id, await core.listSlashCommands(frame.params));
         case "getToolDetail":
           return reply<"getToolDetail">(
             frame.id,

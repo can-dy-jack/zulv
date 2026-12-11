@@ -1,0 +1,67 @@
+/* 照 Dispatch 的附着式抽屉:两边比输入框各收进 --space-3,下沿伸到输入框后面 --slash-overlap,
+   只有上面两个角是圆的;输入框(z-index 更高、不透明)盖住重叠的那段 */
+.drawer {
+  composes: surface from "../ui/Popover.module.css";
+  --slash-overlap: 16px;
+  position: absolute;
+  right: var(--space-3);
+  bottom: calc(100% - var(--slash-overlap));
+  left: var(--space-3);
+  z-index: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: 288px;
+  padding-bottom: var(--slash-overlap);
+  overflow: hidden;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.list {
+  min-height: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 6px);
+  cursor: pointer;
+}
+
+.item[aria-selected="true"] {
+  background: var(--bg-hover);
+}
+
+.label {
+  flex-shrink: 0;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--text-1);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.description {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty {
+  margin: 0;
+  padding: 10px var(--space-3) 6px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 6px);
+}

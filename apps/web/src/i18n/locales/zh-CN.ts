@@ -422,6 +422,14 @@ export const zhCN = {
     queueSend: "排队发送",
     queueSendTitle: "排队发送（当前这轮结束后自动开始）",
     queuedCompaction: "压缩上下文",
+    slash: {
+      label: "命令",
+      model: "切换提供商和模型",
+      compact: "压缩上下文，可以写上要保留什么",
+      agentCommand: "运行提供商的命令",
+      empty: "没有匹配的命令",
+      loading: "正在读取命令…",
+    },
   },
   permission: {
     pick: "权限模式",

@@ -10,6 +10,7 @@ import type {
   ProviderInspection,
   ProviderSession,
   SessionModelState,
+  SlashCommandInfo,
   ThinkingLevelInfo,
   ToolDetailInput,
 } from "@zulv/provider-core/server/adapter";
@@ -59,6 +60,8 @@ const LIST_MODELS_TIMEOUT_MS = 20_000;
 const INSPECT_TIMEOUT_MS = 15_000;
 /** 压缩要让模型写一份摘要,可能要好几分钟。 */
 const COMPACT_TIMEOUT_MS = 10 * 60_000;
+/** 读命令列表只是锦上添花,别让开会话等太久。 */
+const COMMANDS_TIMEOUT_MS = 5_000;
 
 /** pi 的模型要 provider 加 id 才唯一;对外统一成 `provider/id`(id 里可以再有斜杠,只按第一个斜杠拆)。 */
 export const piModelId = (provider: string, id: string): string => `${provider}/${id}`;
@@ -205,6 +208,20 @@ export function piToolDetail(
   return { ...(command === undefined ? {} : { input: command }), outputs };
 }
 
+/**
+ * `get_commands` 的响应转成斜杠命令:扩展命令、提示词模板和技能(名字是 `skill:xxx`)都用 `/name` 调用。
+ * pi 不说收不收参数(模板可以带 `$1`/`$@`),所以都当作收参数。
+ */
+export function piSlashCommands(data: unknown): SlashCommandInfo[] {
+  const list = rec(data)?.["commands"];
+  return (Array.isArray(list) ? list : []).flatMap((entry) => {
+    const name = str(rec(entry)?.["name"])?.trim().replace(/^\/+/, "");
+    if (!name) return [];
+    const description = str(rec(entry)?.["description"])?.trim();
+    return [{ name, ...(description ? { description } : {}), input: {} }];
+  });
+}
+
 /** 弹出对话框、等用户回答的扩展 UI 请求;没有人回答 pi 的回合就会一直挂着。 */
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 
@@ -237,6 +254,7 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
           rec(state)?.["autoCompactionEnabled"] !== false,
         );
         await session.refreshThinking(model !== undefined);
+        if (ephemeral !== true) await session.refreshCommands();
         if (thinkingLevel !== undefined) await session.setThinkingLevel(thinkingLevel);
         // 接回的会话:先读一次用量
         if (session.resumed) void session.refreshStats();
@@ -268,6 +286,18 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
           : error;
       } finally {
         clearTimeout(timer);
+        connection.close();
+      }
+    },
+    async listCommands({ cwd }) {
+      const connection = new PiRpcConnection(
+        options.spawn(cwd, `zulv-commands-${randomUUID()}`, false),
+      );
+      try {
+        return piSlashCommands(
+          await connection.request({ type: "get_commands" }, COMMANDS_TIMEOUT_MS),
+        );
+      } finally {
         connection.close();
       }
     },
@@ -337,6 +367,7 @@ class PiSession implements ProviderSession {
   private compactions = 0;
   private compacting: { key: string; trigger: "manual" | "auto" } | null = null;
   private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
+  private slashCommands: SlashCommandInfo[] | null = null;
 
   constructor(
     connection: PiRpcConnection,
@@ -385,9 +416,32 @@ class PiSession implements ProviderSession {
     }));
     this.connection
       .request({ type: "prompt", message: input.text, ...(images.length === 0 ? {} : { images }) })
-      .catch((error: unknown) => {
-        this.finishTurn("failed", error instanceof Error ? error.message : String(error));
-      });
+      .then(
+        (result) => {
+          // 扩展命令(或输入处理器)当场处理掉了这条消息:不会开始新一轮,也就等不到 agent_settled
+          if (rec(result)?.["disposition"] === "handled" && this.runId === input.runId)
+            this.finishTurn("completed", null);
+        },
+        (error: unknown) => {
+          this.finishTurn("failed", error instanceof Error ? error.message : String(error));
+        },
+      );
+  }
+
+  commands(): ReadonlyArray<SlashCommandInfo> | null {
+    return this.slashCommands;
+  }
+
+  /** 读 pi 的命令列表(`get_commands`);老版本没有这个命令就保持不知道。 */
+  async refreshCommands(): Promise<void> {
+    try {
+      this.slashCommands = piSlashCommands(
+        await this.connection.request({ type: "get_commands" }, COMMANDS_TIMEOUT_MS),
+      );
+      this.emit({ type: "commands.updated", commands: this.slashCommands });
+    } catch {
+      // 老版本没有 get_commands
+    }
   }
 
   private beginTurn(runId: string): void {
