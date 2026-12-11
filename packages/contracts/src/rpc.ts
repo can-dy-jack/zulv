@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 import {
   Attachment,
+  type CheckpointFile,
   Command,
   MessageParams,
   Project,
@@ -729,6 +730,12 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("getWorktreeDiff"),
     params: Schema.Struct({ threadId: Schema.String }),
   }),
+  /** 回退到某一轮时,勾选"还原文件"会改动哪些文件(和那一轮开始前的检查点比);不能还原时 files 为 null。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("previewRewind"),
+    params: Schema.Struct({ threadId: Schema.String, fromRunId: Schema.String }),
+  }),
 ]);
 export type ClientFrame = typeof ClientFrame.Type;
 export type RpcMethod = ClientFrame["method"];
@@ -1002,6 +1009,7 @@ export interface RpcResults {
   readonly getToolDetail: ToolDetail | null;
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeDiff: TurnDiff | null;
+  readonly previewRewind: { readonly files: ReadonlyArray<CheckpointFile> | null };
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeStatus: WorktreeStatus | null;
   readonly listWorktrees: ReadonlyArray<ManagedWorktree>;

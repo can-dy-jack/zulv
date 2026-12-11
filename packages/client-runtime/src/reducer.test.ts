@@ -235,3 +235,54 @@ describe("applyShellEvent", () => {
     expect(applyShellEvent(shell, itemEvent(item("a", 1)))).toBe(shell);
   });
 });
+
+describe("thread.rewound", () => {
+  const rewound: DomainEvent = {
+    type: "thread.rewound",
+    threadId: "t",
+    occurredAt: now,
+    payload: { thread: { ...thread, title: "after" }, runIds: ["r2"] },
+  };
+
+  it("drops the rewound runs with their items, requests and checkpoints", () => {
+    const projection: ThreadProjection = {
+      thread,
+      runs: [run({ status: "completed" }), run({ id: "r2", ordinal: 2, status: "completed" })],
+      turnItems: [item("a", 1), { ...item("b", 2), runId: "r2" }],
+      runtimeRequests: [
+        {
+          id: "q",
+          threadId: "t",
+          runId: "r2",
+          title: "x",
+          options: [],
+          status: "resolved",
+          selectedOptionId: null,
+        },
+      ],
+      checkpoints: [{ runId: "r2", threadId: "t", capturedAt: now, files: [] }],
+    };
+    const next = applyEvent(projection, rewound);
+    expect(next.thread.title).toBe("after");
+    expect(next.runs.map((r) => r.id)).toEqual(["r1"]);
+    expect(next.turnItems.map((i) => i.id)).toEqual(["a"]);
+    expect(next.runtimeRequests).toEqual([]);
+    expect(next.checkpoints).toEqual([]);
+  });
+
+  it("forgets the sidebar's latest run when it was rewound", () => {
+    const shell = {
+      projects: [],
+      threads: [{ thread, latestRun: run({ id: "r2", ordinal: 2, status: "completed" }) }],
+    };
+    const next = applyShellEvent(shell, rewound);
+    expect(next.threads[0]).toMatchObject({ thread: { title: "after" }, latestRun: null });
+    const created = applyShellEvent(next, {
+      type: "run.created",
+      threadId: "t",
+      occurredAt: now,
+      payload: run({ id: "r3", ordinal: 2, status: "starting" }),
+    });
+    expect(created.threads[0]!.latestRun?.id).toBe("r3");
+  });
+});

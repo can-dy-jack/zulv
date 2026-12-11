@@ -48,7 +48,13 @@ function ThreadRoute() {
   const { threadId } = threadRoute.useParams();
   const navigate = useNavigate();
   const onGone = useCallback(() => void navigate({ to: "/", replace: true }), [navigate]);
-  return <ThreadView key={threadId} threadId={threadId} onGone={onGone} />;
+  const onOpenThread = useCallback(
+    (id: string) => void navigate({ to: "/threads/$threadId", params: { threadId: id } }),
+    [navigate],
+  );
+  return (
+    <ThreadView key={threadId} threadId={threadId} onGone={onGone} onOpenThread={onOpenThread} />
+  );
 }
 
 function NewThreadRoute() {

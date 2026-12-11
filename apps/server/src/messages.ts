@@ -20,6 +20,7 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "run.runtimeModeFailed": (p) =>
     `The provider did not accept the permission mode "${p.mode ?? ""}"; its own setting stays in effect, but zulv still answers permission requests by the mode: ${p.detail ?? ""}`,
   "run.attachmentMissing": (p) => `The attached image is gone: ${p.name ?? ""}`,
+  "run.restoreFailed": (p) => `Could not restore the files to that turn: ${p.detail ?? ""}`,
   "session.resumed": () => "Resumed the previous provider session.",
   "session.fresh": () =>
     "Started a new provider session; it does not remember the earlier conversation.",

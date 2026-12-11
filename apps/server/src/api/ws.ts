@@ -22,7 +22,7 @@ import { listDirectory } from "../workspace/directories.ts";
 import { RpcError } from "../errors.ts";
 import { ref } from "../messages.ts";
 import { isAllowedOrigin } from "./origin.ts";
-import { getThread, getToolDetail, listActiveRuns } from "../orchestration/projection.ts";
+import { getRun, getThread, getToolDetail, listActiveRuns } from "../orchestration/projection.ts";
 import {
   addProject,
   ensureScratchProject,
@@ -105,6 +105,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getTurnDiff: "read",
   getToolDetail: "read",
   getWorktreeDiff: "read",
+  previewRewind: "read",
   getWorktreeStatus: "read",
   listWorktrees: "read",
   removeWorktree: "write",
@@ -824,6 +825,16 @@ export async function startWsServer(options: WsServerOptions) {
               error instanceof Error ? error.message : "Cannot compute the diff.",
             );
           }
+        }
+        case "previewRewind": {
+          const run = getRun(core.db, frame.params.fromRunId);
+          if (run === null || run.threadId !== frame.params.threadId)
+            throw new RpcError("not_found", "Unknown run.");
+          // 算不出来(检查点坏了、目录没了)就当作不能还原,不让确认框报错
+          const files = await core.checkpoints
+            .previewRestore(run.threadId, run.ordinal)
+            .catch(() => null);
+          return reply<"previewRewind">(frame.id, { files });
         }
         case "getToolDetail":
           return reply<"getToolDetail">(

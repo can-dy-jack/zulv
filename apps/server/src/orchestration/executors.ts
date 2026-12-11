@@ -4,6 +4,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   type DomainEvent,
   type MessageRef,
+  type Run,
   type Thread,
   type ThreadWorktree,
 } from "@zulv/contracts";
@@ -43,6 +44,16 @@ import type { Executors } from "./worker.ts";
 export interface CheckpointService {
   captureBaseline(input: { threadId: string; runOrdinal: number; cwd: string }): Promise<void>;
   captureFinal(runId: string): Promise<void>;
+  /** 把线程的工作区还原到第 `ordinal` 轮开始前的检查点;不是 Git 项目或没有那个检查点时抛错。 */
+  restoreBaseline(threadId: string, ordinal: number): Promise<void>;
+  /** 删掉序号 ≥ `fromOrdinal` 的检查点 ref。 */
+  prune(threadId: string, fromOrdinal: number): Promise<void>;
+  /** 分支线程:从源线程复制检查点 ref(按 run 序号对应)。 */
+  copyFrom(input: {
+    sourceThreadId: string;
+    threadId: string;
+    refs: ReadonlyArray<{ from: number; to: number }>;
+  }): Promise<void>;
 }
 
 export interface ExecutorDeps {
@@ -84,6 +95,13 @@ function missedItems(db: Db, threadId: string, afterRunOrdinal: number) {
       .map((run) => run.id),
   );
   return items.filter((item) => missed.has(item.runId));
+}
+
+/** 这个 run 之前最近一个已经开始、记过 agent 的 run 用的 agent;不知道(旧 run 没记)时为 undefined。 */
+function previousAgentId(db: Db, run: Run): string | undefined {
+  return (loadProjection(db, run.threadId)?.runs ?? [])
+    .filter((other) => other.ordinal < run.ordinal && other.startedAt !== null)
+    .sort((a, b) => b.ordinal - a.ordinal)[0]?.agentId;
 }
 
 export function createExecutors({
@@ -304,7 +322,16 @@ export function createExecutors({
               delta ? "delta" : "full",
               historyImages.length,
             );
-      if (ensured.created && run.ordinal > 1)
+      // 用户自己让对话从某处重新开始(回退、分支后的第一轮):新会话是预料之中的,不提示;
+      // 只有同时换了 Provider 才照常写交接提示(时间线画成"上下文交接"那一行)
+      const restarted =
+        run.rewind !== undefined ||
+        (thread.forkedFrom !== undefined && run.ordinal === thread.forkedFrom.throughOrdinal + 1);
+      if (
+        ensured.created &&
+        run.ordinal > 1 &&
+        (!restarted || previousAgentId(db, run) !== ensured.agentId)
+      )
         ingestor.notice(
           thread.id,
           runId,
@@ -426,6 +453,38 @@ export function createExecutors({
       await sessions.reset(row.thread_id, agentId);
     },
 
+    // 回退的善后,排在新 run 的 provider-turn.start 之前。还原失败就抛错(新 run 由失败处理记为失败);
+    // 其余几步幂等,重启后重放也安全
+    "thread.rewind": async (
+      {
+        fromRunOrdinal,
+        restoreFiles,
+      }: { runId: string; fromRunOrdinal: number; restoreFiles: boolean },
+      row,
+    ) => {
+      if (restoreFiles) {
+        if (checkpoints === undefined) throw new Error("Checkpoints are not available.");
+        await checkpoints.restoreBaseline(row.thread_id, fromRunOrdinal);
+      }
+      await checkpoints?.prune(row.thread_id, fromRunOrdinal).catch((error: unknown) => {
+        console.warn("pruning checkpoints failed", error);
+      });
+      // 会话记录在回退的事务里已经删了;活着的进程也关掉(ensure 也会发现它过期,这里只是早点释放)
+      await sessions.closeThread(row.thread_id);
+      ingestor.forgetContext(row.thread_id);
+    },
+
+    // 分支线程:复制检查点 ref。worktree 在第一次用到时才建(prepareThreadCwd 按复制过来的检查点还原文件)
+    "thread.fork.prepare": async (
+      {
+        sourceThreadId,
+        refs,
+      }: { sourceThreadId: string; refs: ReadonlyArray<{ from: number; to: number }> },
+      row,
+    ) => {
+      await checkpoints?.copyFrom({ sourceThreadId, threadId: row.thread_id, refs });
+    },
+
     "checkpoint.capture": async ({ runId }: { runId: string }) => {
       await checkpoints?.captureFinal(runId);
     },
@@ -480,6 +539,15 @@ export function createFailureHandler(ingestor: Ingestor, sink: Sink) {
     if (row.effect_type === "provider-turn.start") {
       const { runId } = JSON.parse(row.payload_json) as { runId: string };
       ingestor.finishRun(row.thread_id, runId, "failed", message(error));
+    } else if (row.effect_type === "thread.rewind") {
+      // 文件没还原成:新 run 不开始(排在后面的 provider-turn.start 看到它已结束会直接退出)
+      const { runId } = JSON.parse(row.payload_json) as { runId: string };
+      ingestor.finishRun(
+        row.thread_id,
+        runId,
+        "failed",
+        ref("run.restoreFailed", { detail: message(error) }),
+      );
     } else if (row.effect_type === "thread.title.generate") {
       // 标题保持现状(第一条消息的开头,或原来的标题),只记下为什么没换成功
       const { requestId } = JSON.parse(row.payload_json) as { requestId: string };

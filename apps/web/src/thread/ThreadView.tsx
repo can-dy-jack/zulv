@@ -2,6 +2,8 @@ import { createThreadStore } from "@zulv/client-runtime/threadStore";
 import {
   DEFAULT_RUNTIME_MODE,
   isActiveRunStatus,
+  isCompactRun,
+  type Command,
   type RuntimeMode,
   type RuntimeRequest,
   type Run,
@@ -44,7 +46,10 @@ import { ContextMeter } from "../composer/ContextMeter.tsx";
 import { parseCompactCommand } from "../composer/compactCommand.ts";
 import { compactState, latestCompaction } from "../composer/contextUsage.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
-import { Timeline } from "./Timeline.tsx";
+import { Timeline, type TimelineRewind } from "./Timeline.tsx";
+import type { EditedMessage } from "./UserMessageEditor.tsx";
+import { copyAttachment } from "../composer/attachments.ts";
+import { errorText } from "../i18n/messages.ts";
 import { Button } from "../ui/Button.tsx";
 import { FadeIn } from "../ui/Motion.tsx";
 import { SplitGroup, SplitHandle, SplitPanel } from "../ui/Resizable.tsx";
@@ -55,16 +60,20 @@ const TerminalPanel = lazy(() => import("../panels/TerminalPanel.tsx"));
 export function ThreadView({
   threadId,
   onGone,
+  onOpenThread,
 }: {
   readonly threadId: string;
   /** 线程没了(被删除,或地址里的 id 不存在):由路由决定回哪里。 */
   readonly onGone: () => void;
+  /** 打开另一个线程(分支出来的新线程、分支的源线程)。 */
+  readonly onOpenThread: (threadId: string) => void;
 }) {
   const { t } = useTranslation();
   const thread = useMemo(() => createThreadStore(connection, threadId), [threadId]);
   useEffect(() => thread.start(), [thread]);
   const state = useStore(thread.store);
-  const { projects } = useStore(shell.store).shell;
+  const { projects, threads: shellThreads } = useStore(shell.store).shell;
+  const [forkError, setForkError] = useState<string | null>(null);
   const connectionStatus = useConnectionStatus();
   const agents = useAgents();
   const scopes = useScopes();
@@ -137,6 +146,81 @@ export function ThreadView({
     setRenaming(false);
     void thread.send({ type: "thread.rename", commandId: newId(), threadId, title });
   };
+  // 回退和分支(编辑消息、重新生成、重试、分支到新对话)
+  const projectionRef = useRef(state.projection);
+  projectionRef.current = state.projection;
+  const rewindRun = useCallback(
+    (runId: string, input: { readonly message?: EditedMessage; readonly restoreFiles: boolean }) =>
+      void thread.send({
+        type: "thread.rewind",
+        commandId: newId(),
+        threadId,
+        fromRunId: runId,
+        runId: newId(),
+        itemId: newId(),
+        ...(input.message === undefined
+          ? {}
+          : { text: input.message.text, attachments: [...input.message.attachments] }),
+        ...(input.restoreFiles ? { restoreFiles: true } : {}),
+      }),
+    [thread, threadId],
+  );
+  const forkThread = useCallback(
+    async (
+      point: { readonly through: string } | { readonly before: string },
+      message?: EditedMessage,
+    ) => {
+      const projection = projectionRef.current;
+      if (projection === null) return;
+      setForkError(null);
+      // "之前":这一轮之前最近的一个(没被取消的)回合;第一轮之前就是不带历史
+      let throughRunId: string | null;
+      if ("through" in point) throughRunId = point.through;
+      else {
+        const target = projection.runs.find((run) => run.id === point.before);
+        throughRunId =
+          projection.runs
+            .filter(
+              (run) =>
+                target !== undefined && run.ordinal < target.ordinal && run.status !== "cancelled",
+            )
+            .sort((a, b) => b.ordinal - a.ordinal)[0]?.id ?? null;
+      }
+      const forkId = newId();
+      try {
+        await connection.request("dispatchCommand", {
+          type: "thread.fork",
+          commandId: newId(),
+          threadId: forkId,
+          sourceThreadId: threadId,
+          throughRunId,
+          title: projection.thread.title,
+        });
+        if (message !== undefined) {
+          // 附件只能属于一个线程:编辑后的消息带着原来的图片时,给新线程各传一份
+          const attachments = await Promise.all(message.attachments.map(copyAttachment));
+          const send: Command = {
+            type: "message.dispatch",
+            commandId: newId(),
+            threadId: forkId,
+            runId: newId(),
+            itemId: newId(),
+            text: message.text,
+            ...(attachments.length === 0 ? {} : { attachments }),
+          };
+          await connection.request("dispatchCommand", send);
+        }
+        onOpenThread(forkId);
+      } catch (reason) {
+        setForkError(t("rewind.forkFailed", { detail: errorText(reason) }));
+      }
+    },
+    [threadId, onOpenThread, t],
+  );
+  const lastReplyRun = state.projection?.runs
+    .filter((run) => run.status === "completed" && !isCompactRun(run))
+    .sort((a, b) => b.ordinal - a.ordinal)[0];
+
   useCommands([
     {
       id: "rename-thread",
@@ -185,6 +269,13 @@ export function ThreadView({
       group: t("groups.thread"),
       enabled: canWrite && (compaction === "ready" || compaction === "queue"),
       run: () => compact(),
+    },
+    {
+      id: "regenerate-reply",
+      title: t("commands.regenerateReply"),
+      group: t("groups.thread"),
+      enabled: canWrite && !settleBusy && lastReplyRun !== undefined,
+      run: () => lastReplyRun !== undefined && rewindRun(lastReplyRun.id, { restoreFiles: false }),
     },
     {
       id: "stop-run",
@@ -245,6 +336,50 @@ export function ThreadView({
     };
   }, [hasFloatingDock]);
 
+  // 回退入口:内容只随"能不能回退"变化(流式输出时不让每条消息都跟着重渲染);轮次数从最新的投影里算
+  const threadAgent =
+    agents === null || projection === null
+      ? undefined
+      : agentOfThread(agents, projection.thread.agentId);
+  const rewindBlocked = !canWrite
+    ? t("thread.readOnly")
+    : agents !== null && threadAgent === undefined
+      ? t("agent.removed")
+      : threadAgent?.enabled === false
+        ? t("agent.disabledInThread")
+        : settleBusy
+          ? t("rewind.busy")
+          : null;
+  const sharedDirectory = projection?.thread.worktree === undefined;
+  const rewind = useMemo<TimelineRewind | null>(
+    () =>
+      canWrite
+        ? {
+            blocked: rewindBlocked,
+            sharedDirectory,
+            laterTurns: (runId) => {
+              const runs = projectionRef.current?.runs ?? [];
+              const target = runs.find((run) => run.id === runId);
+              return target === undefined
+                ? 0
+                : runs.filter(
+                    (run) =>
+                      run.ordinal > target.ordinal &&
+                      run.status !== "cancelled" &&
+                      !isCompactRun(run),
+                  ).length;
+            },
+            preview: (runId) =>
+              connection
+                .request("previewRewind", { threadId, fromRunId: runId })
+                .then((result) => result.files),
+            rewind: rewindRun,
+            fork: (point, message) => void forkThread(point, message),
+          }
+        : null,
+    [canWrite, rewindBlocked, sharedDirectory, threadId, rewindRun, forkThread],
+  );
+
   if (projection === null)
     return (
       <main className="thread">
@@ -294,6 +429,12 @@ export function ThreadView({
   const deleteThread = (discardWorktree: boolean) =>
     void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
   const showTerminal = terminalOpen && scopes.has("terminal");
+  const forkedFrom = projection.thread.forkedFrom;
+  const forkSourceId =
+    forkedFrom !== undefined &&
+    shellThreads.some((entry) => entry.thread.id === forkedFrom.threadId)
+      ? forkedFrom.threadId
+      : null;
 
   const respond = (request: RuntimeRequest, optionId: string) =>
     thread.send({
@@ -383,6 +524,9 @@ export function ThreadView({
                 checkpoints={projection.checkpoints}
                 agentId={currentAgentId}
                 onOpenDiff={openDiff}
+                forkedFrom={forkedFrom}
+                onOpenForkSource={forkSourceId === null ? null : () => onOpenThread(forkSourceId)}
+                rewind={rewind}
               />
             )}
             <div className="dock" ref={dockRef}>
@@ -403,7 +547,7 @@ export function ThreadView({
                   })
                 }
                 unconfirmed={state.unconfirmed}
-                commandError={state.commandError}
+                commandError={state.commandError ?? forkError}
                 disabled={!canWrite || agentMissing || agentOff}
                 disabledReason={
                   !canWrite

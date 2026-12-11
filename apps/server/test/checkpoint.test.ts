@@ -1,8 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { parseNumstat } from "../src/workspace/checkpoint.ts";
+import {
+  captureRef,
+  copyCheckpointRefs,
+  parseNumstat,
+  previewWorkspaceRestore,
+  pruneCheckpointRefs,
+  restoreWorkspace,
+} from "../src/workspace/checkpoint.ts";
 import { startCore, type Core } from "../src/core.ts";
 import {
   count,
@@ -152,5 +159,61 @@ describe("parseNumstat", () => {
       { path: "img.png", additions: 0, deletions: 0 },
     ]);
     expect(parseNumstat("")).toEqual([]);
+  });
+});
+
+describe("restoring the workspace from a checkpoint", () => {
+  it("writes back changed and deleted files, removes new ones, inside the cwd only", async () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo, "pkg"));
+    writeFileSync(join(repo, "pkg", "a.txt"), "a\n");
+    sh(repo, "add", "-A");
+    sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "pkg");
+    const cwd = join(repo, "pkg");
+    await captureRef(cwd, "refs/ade/test/target");
+
+    writeFileSync(join(cwd, "a.txt"), "changed\n");
+    writeFileSync(join(cwd, "new.txt"), "new\n");
+    writeFileSync(join(cwd, "keep.log"), "ignored\n");
+    writeFileSync(join(repo, "existing.txt"), "outside\n");
+    sh(repo, "add", "existing.txt");
+
+    expect(
+      (await previewWorkspaceRestore(cwd, "refs/ade/test/target")).map((f) => f.path).sort(),
+    ).toEqual(["a.txt", "new.txt"]);
+    expect((await restoreWorkspace(cwd, "refs/ade/test/target")).sort()).toEqual([
+      "a.txt",
+      "new.txt",
+    ]);
+    expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("a\n");
+    expect(existsSync(join(cwd, "new.txt"))).toBe(false);
+    expect(existsSync(join(cwd, "keep.log"))).toBe(true);
+    // cwd 之外的文件和用户的暂存区都不动
+    expect(sh(repo, "status", "--short")).toBe("M  existing.txt");
+
+    rmSync(join(cwd, "a.txt"));
+    await restoreWorkspace(cwd, "refs/ade/test/target");
+    expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("a\n");
+  });
+
+  it("copies and prunes checkpoint refs by turn number", async () => {
+    const repo = makeRepo();
+    for (const ref of ["1-baseline", "1-final", "2-baseline", "2-final", "10-final"])
+      await captureRef(repo, `refs/ade/checkpoints/src/${ref}`);
+    await copyCheckpointRefs(repo, {
+      sourceThreadId: "src",
+      threadId: "dst",
+      refs: [
+        { from: 2, to: 1 },
+        { from: 3, to: 2 },
+      ],
+    });
+    await pruneCheckpointRefs(repo, "src", 2);
+    expect(sh(repo, "for-each-ref", "refs/ade", "--format=%(refname)").split("\n")).toEqual([
+      "refs/ade/checkpoints/dst/1-baseline",
+      "refs/ade/checkpoints/dst/1-final",
+      "refs/ade/checkpoints/src/1-baseline",
+      "refs/ade/checkpoints/src/1-final",
+    ]);
   });
 });

@@ -51,6 +51,18 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
     case "thread.deleted":
       // 线程没了:投影保持原样,由 store 标记 deleted
       return projection;
+    case "thread.rewound": {
+      const removed = new Set(event.payload.runIds);
+      return {
+        thread: event.payload.thread,
+        runs: projection.runs.filter((run) => !removed.has(run.id)),
+        turnItems: projection.turnItems.filter((item) => !removed.has(item.runId)),
+        runtimeRequests: projection.runtimeRequests.filter(
+          (request) => !removed.has(request.runId),
+        ),
+        checkpoints: projection.checkpoints.filter((checkpoint) => !removed.has(checkpoint.runId)),
+      };
+    }
     case "run.created":
     case "run.updated":
       return {
@@ -121,6 +133,23 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
         threads: upsert<ShellThread>(
           shell.threads,
           { ...existing, thread: event.payload },
+          (t) => t.thread.id,
+        ),
+      };
+    }
+    case "thread.rewound": {
+      const existing = shell.threads.find((t) => t.thread.id === event.threadId);
+      if (existing === undefined) return shell;
+      // 最近一次 run 被丢弃了:先空着,紧跟着的 run.created 会补上
+      const latestRun =
+        existing.latestRun !== null && event.payload.runIds.includes(existing.latestRun.id)
+          ? null
+          : existing.latestRun;
+      return {
+        ...shell,
+        threads: upsert<ShellThread>(
+          shell.threads,
+          { thread: event.payload.thread, latestRun },
           (t) => t.thread.id,
         ),
       };

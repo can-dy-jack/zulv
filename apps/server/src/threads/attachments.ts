@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ATTACHMENT_MIME_TYPES, MAX_ATTACHMENT_BYTES, type Attachment } from "@zulv/contracts";
 import { nowIso, type Db } from "../persistence/db.ts";
@@ -206,6 +206,22 @@ export function createAttachmentStore({
         return { attachment: toAttachment(row), bytes: readFileSync(pathOf(id)) };
       } catch {
         return null;
+      }
+    },
+
+    /**
+     * 分支线程:把 `pairs` 里旧 id 的附件各复制一份(新 id、记在 `threadId` 名下)。旧的不存在就跳过。
+     * 复制而不是共用,源线程删除时清掉的是它自己的那份。
+     */
+    cloneTo(pairs: ReadonlyArray<readonly [string, string]>, threadId: string): void {
+      for (const [from, to] of pairs) {
+        const row = rowOf(from);
+        if (row === undefined || !existsSync(pathOf(from))) continue;
+        mkdirSync(root, { recursive: true });
+        copyFileSync(pathOf(from), pathOf(to));
+        db.prepare(
+          "INSERT OR IGNORE INTO attachments (id, name, mime_type, size, created_at, thread_id) VALUES (?, ?, ?, ?, ?, ?)",
+        ).run(to, row.name, row.mime_type, row.size, nowIso(), threadId);
       }
     },
 

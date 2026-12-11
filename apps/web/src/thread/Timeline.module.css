@@ -568,3 +568,31 @@ button.workLine:focus-visible {
       0 0;
   }
 }
+
+/* 被停止、失败的回合下面的"重试" */
+.runActions {
+  display: flex;
+  margin-top: var(--space-1);
+  margin-left: -4px;
+}
+
+/* 分支线程的起点:居中的细线提示,源线程还在时可以点 */
+.forkOrigin {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+}
+
+button.forkOrigin {
+  cursor: pointer;
+  transition: color var(--duration-base) var(--ease);
+}
+
+button.forkOrigin:hover {
+  color: var(--text-1);
+}

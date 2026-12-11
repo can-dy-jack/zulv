@@ -1,4 +1,11 @@
-import { isActiveRunStatus, type Checkpoint, type Run, type TurnItem } from "@zulv/contracts";
+import {
+  isActiveRunStatus,
+  type Checkpoint,
+  type CheckpointFile,
+  type Run,
+  type ThreadFork,
+  type TurnItem,
+} from "@zulv/contracts";
 import { useAgents } from "../agents/agents.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { AttachmentThumbs } from "../composer/AttachmentThumbs.tsx";
@@ -11,8 +18,11 @@ import {
   FileDiff,
   FilePen,
   FileText,
+  GitBranch,
   Globe,
   Layers,
+  Pencil,
+  RotateCcw,
   Search,
   Terminal,
   Trash2,
@@ -47,6 +57,8 @@ import { useFollowEnd } from "./useFollowEnd.ts";
 import { useThrottledValue } from "./useThrottledValue.ts";
 import { useTallEnoughToFold } from "./useTallEnoughToFold.ts";
 import { ToolDetailView } from "./ToolDetailView.tsx";
+import { RewindDialog, type RestorePreview } from "./RewindDialog.tsx";
+import { UserMessageEditor, type EditedMessage } from "./UserMessageEditor.tsx";
 import { OutlineRail } from "./OutlineRail.tsx";
 import { buildOutline, OUTLINE_MIN_ENTRIES } from "./outline.ts";
 import {
@@ -82,7 +94,35 @@ interface TimelineActions {
   /** 用户展开了什么:内容在下方长出来,别再贴底(见 useFollowEnd 的 release)。 */
   readonly onExpand: () => void;
   readonly openDiff: (runId: string) => void;
+  /** 打开分支的源线程;源线程已经没了时为 null。 */
+  readonly openForkSource: (() => void) | null;
 }
+
+/** 回退(编辑、重新生成、重试)和分支。时间线只管入口,命令由线程页组装。 */
+export interface TimelineRewind {
+  /** 现在不能回退的原因(只读、有回合在跑、Provider 不可用);null = 可以。 */
+  readonly blocked: string | null;
+  /** 线程直接在项目目录里工作(不是 worktree):还原文件会动到用户自己的改动。 */
+  readonly sharedDirectory: boolean;
+  /** 回到这一轮会丢掉之后的几轮(不含这一轮)。 */
+  readonly laterTurns: (runId: string) => number;
+  /** 勾选"还原文件"会动哪些文件;不能还原时为 null。 */
+  readonly preview: (runId: string) => Promise<ReadonlyArray<CheckpointFile> | null>;
+  /** 从这一轮重新开始;`message` 是编辑后的消息,不给就原样重发。 */
+  readonly rewind: (
+    runId: string,
+    input: { readonly message?: EditedMessage; readonly restoreFiles: boolean },
+  ) => void;
+  /** 分支到新对话:复制到某一轮为止(`through`)或某一轮之前(`before`),`message` 给了就在新对话里接着发;只读时为 null。 */
+  readonly fork:
+    | ((
+        point: { readonly through: string } | { readonly before: string },
+        message?: EditedMessage,
+      ) => void)
+    | null;
+}
+
+const RewindContext = createContext<TimelineRewind | null>(null);
 
 /** 线程当前用的 Provider(agent id):run 还在 starting 时,"正在启动 xx"要用它的名字和图标。 */
 const ThreadAgentContext = createContext<string | null>(null);
@@ -92,7 +132,73 @@ const ActionsContext = createContext<TimelineActions>({
   toggleGroup: () => {},
   onExpand: () => {},
   openDiff: () => {},
+  openForkSource: null,
 });
+
+/** 重新生成 / 重试:会丢掉之后的回合、或者有文件可以还原时先确认,否则直接开始。 */
+function RewindButton({
+  runId,
+  kind,
+}: {
+  readonly runId: string;
+  readonly kind: "regenerate" | "retry";
+}) {
+  const { t } = useTranslation();
+  const rewind = useContext(RewindContext);
+  const [checking, setChecking] = useState(false);
+  const [confirm, setConfirm] = useState<{ preview: RestorePreview; laterTurns: number } | null>(
+    null,
+  );
+  if (rewind === null) return null;
+  const label = kind === "retry" ? t("timeline.retry") : t("timeline.regenerate");
+  const begin = async () => {
+    const laterTurns = rewind.laterTurns(runId);
+    setChecking(true);
+    const preview = await rewind.preview(runId).catch(() => null);
+    setChecking(false);
+    if (laterTurns === 0 && (preview === null || preview.length === 0))
+      rewind.rewind(runId, { restoreFiles: false });
+    else setConfirm({ preview, laterTurns });
+  };
+  const disabled = rewind.blocked !== null || checking;
+  return (
+    <>
+      {kind === "retry" ? (
+        <Button
+          variant="ghost"
+          size="xs"
+          title={rewind.blocked ?? label}
+          disabled={disabled}
+          onClick={() => void begin()}
+        >
+          <RotateCcw size={13} strokeWidth={1.75} aria-hidden />
+          {label}
+        </Button>
+      ) : (
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={label}
+          title={rewind.blocked ?? label}
+          disabled={disabled}
+          onClick={() => void begin()}
+        >
+          <RotateCcw size={13} strokeWidth={1.75} aria-hidden />
+        </Button>
+      )}
+      <RewindDialog
+        open={confirm !== null}
+        onOpenChange={(open) => !open && setConfirm(null)}
+        kind={kind}
+        laterTurns={confirm?.laterTurns ?? 0}
+        preview={confirm?.preview ?? null}
+        sharedDirectory={rewind.sharedDirectory}
+        onConfirm={(restoreFiles) => rewind.rewind(runId, { restoreFiles })}
+      />
+    </>
+  );
+}
 
 function CopyButton({ text }: { readonly text: string }) {
   const { t } = useTranslation();
@@ -117,11 +223,14 @@ function MessageMeta({
   text,
   align,
   persistentTime = false,
+  actions,
 }: {
   readonly at: string;
   readonly text: string;
   readonly align: "start" | "end";
   readonly persistentTime?: boolean;
+  /** 复制旁边的其他按钮(编辑、重新生成、分支),和复制一样悬停才出现。 */
+  readonly actions?: ReactNode;
 }) {
   const { formatDateTime, formatTime } = useDateTimeFormat();
   const timeEl = (
@@ -136,18 +245,34 @@ function MessageMeta({
       data-persistent-time={persistentTime || undefined}
     >
       {!persistentTime && align === "end" && timeEl}
+      {align === "end" && actions}
       {text !== "" && <CopyButton text={text} />}
+      {align === "start" && actions}
       {(persistentTime || align === "start") && timeEl}
     </div>
   );
 }
 
 // 用户消息:右对齐、带尾巴的气泡;很长的先收起(带渐隐);下面一行是复制(悬停显示)和时间(一直显示)
-const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
+const UserRow = memo(function UserRow({
+  item,
+  rewindable,
+}: {
+  readonly item: TurnItem;
+  readonly rewindable: boolean;
+}) {
   const { t } = useTranslation();
   const { onExpand } = useContext(ActionsContext);
+  const rewind = useContext(RewindContext);
   const { ref, tallEnough } = useTallEnoughToFold<HTMLDivElement>();
   const [expanded, setExpanded] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const canEdit = rewindable && rewind !== null;
+  // 回合跑起来了(别处发了消息)就收起编辑框
+  const blocked = rewind?.blocked ?? null;
+  useEffect(() => {
+    if (blocked !== null) setEditing(false);
+  }, [blocked]);
   const folded = tallEnough && !expanded;
   const hasMedia = item.attachments !== undefined && item.attachments.length > 0;
   // 只有图片:不画气泡,图片直接靠右
@@ -166,6 +291,32 @@ const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
       {expanded ? t("timeline.showLess") : t("timeline.showMore")}
     </Button>
   );
+  if (editing && rewind !== null) {
+    const fork = rewind.fork;
+    return (
+      <div className={styles.user}>
+        <UserMessageEditor
+          item={item}
+          laterTurns={rewind.laterTurns(item.runId)}
+          sharedDirectory={rewind.sharedDirectory}
+          loadPreview={() => rewind.preview(item.runId)}
+          onCancel={() => setEditing(false)}
+          onSend={(message, restoreFiles) => {
+            setEditing(false);
+            rewind.rewind(item.runId, { message, restoreFiles });
+          }}
+          onSendInNewThread={
+            fork === null
+              ? null
+              : (message) => {
+                  setEditing(false);
+                  fork({ before: item.runId }, message);
+                }
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div className={styles.user}>
       <div
@@ -186,7 +337,30 @@ const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
         )}
         {tallEnough && <div className={styles.userFooter}>{toggle}</div>}
       </div>
-      <MessageMeta at={item.updatedAt} text={item.text} align="end" persistentTime />
+      <MessageMeta
+        at={item.updatedAt}
+        text={item.text}
+        align="end"
+        persistentTime
+        actions={
+          canEdit && (
+            <Button
+              variant="ghost"
+              size="xs"
+              icon
+              aria-label={t("timeline.edit")}
+              title={blocked ?? t("timeline.edit")}
+              disabled={blocked !== null}
+              onClick={() => {
+                onExpand();
+                setEditing(true);
+              }}
+            >
+              <Pencil size={13} strokeWidth={1.75} aria-hidden />
+            </Button>
+          )
+        }
+      />
     </div>
   );
 });
@@ -195,10 +369,15 @@ const UserRow = memo(function UserRow({ item }: { readonly item: TurnItem }) {
 const AssistantRow = memo(function AssistantRow({
   item,
   meta,
+  rewindable,
 }: {
   readonly item: TurnItem;
   readonly meta: boolean;
+  readonly rewindable: boolean;
 }) {
+  const { t } = useTranslation();
+  const rewind = useContext(RewindContext);
+  const fork = rewind?.fork ?? null;
   const streaming = item.status === "running";
   const text = useThrottledValue(item.text, STREAM_THROTTLE_MS, streaming);
   const images = item.attachments ?? [];
@@ -206,7 +385,33 @@ const AssistantRow = memo(function AssistantRow({
     <div className={`${styles.assistant} selectable`} data-status={item.status}>
       {images.length > 0 && <AttachmentThumbs attachments={images} size="large" />}
       {text !== "" && <RichText text={text} streaming={streaming} streamingId={item.id} />}
-      {meta && <MessageMeta at={item.updatedAt} text={item.text} align="start" />}
+      {meta && (
+        <MessageMeta
+          at={item.updatedAt}
+          text={item.text}
+          align="start"
+          actions={
+            rewindable &&
+            rewind !== null && (
+              <>
+                <RewindButton runId={item.runId} kind="regenerate" />
+                {fork !== null && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    icon
+                    aria-label={t("timeline.fork")}
+                    title={t("timeline.fork")}
+                    onClick={() => fork({ through: item.runId })}
+                  >
+                    <GitBranch size={13} strokeWidth={1.75} aria-hidden />
+                  </Button>
+                )}
+              </>
+            )
+          }
+        />
+      )}
     </div>
   );
 });
@@ -608,6 +813,45 @@ function Notice({ text }: { readonly text: string }) {
   return <div className={styles.notice}>{text}</div>;
 }
 
+/** 被停止或失败的回合:"已停止"提示,由用户消息开启的回合下面带"重试"。 */
+function RunNote({ row }: { readonly row: Extract<TimelineRow, { kind: "run-note" }> }) {
+  const { t } = useTranslation();
+  const rewind = useContext(RewindContext);
+  const retry = row.rewindable && rewind !== null;
+  return (
+    <>
+      {row.status === "interrupted" && <Notice text={t("timeline.stopped")} />}
+      {retry && (
+        <div className={styles.runActions}>
+          <RewindButton runId={row.runId} kind="retry" />
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 分支出来的线程:复制过来的历史到这里为止;源线程还在就能点过去。 */
+function ForkOriginRow({ fork }: { readonly fork: ThreadFork }) {
+  const { t } = useTranslation();
+  const { openForkSource } = useContext(ActionsContext);
+  const label = t("timeline.forkedFrom", { title: fork.title });
+  return (
+    <div className={styles.notice}>
+      {openForkSource === null ? (
+        <span className={styles.forkOrigin}>
+          <GitBranch size={12} strokeWidth={1.75} aria-hidden />
+          {label}
+        </span>
+      ) : (
+        <button type="button" className={styles.forkOrigin} onClick={openForkSource}>
+          <GitBranch size={12} strokeWidth={1.75} aria-hidden />
+          {label}
+        </button>
+      )}
+    </div>
+  );
+}
+
 const CheckpointRow = memo(function CheckpointRow({
   checkpoint,
 }: {
@@ -651,12 +895,11 @@ const PlainItem = memo(function PlainItem({ item }: { readonly item: TurnItem })
 });
 
 function RowContent({ row }: { readonly row: TimelineRow }) {
-  const { t } = useTranslation();
   switch (row.kind) {
     case "user":
-      return <UserRow item={row.item} />;
+      return <UserRow item={row.item} rewindable={row.rewindable} />;
     case "assistant":
-      return <AssistantRow item={row.item} meta={row.meta} />;
+      return <AssistantRow item={row.item} meta={row.meta} rewindable={row.rewindable} />;
     case "working":
       return <WorkingHeader startedAt={row.startedAt} />;
     case "fold":
@@ -676,7 +919,9 @@ function RowContent({ row }: { readonly row: TimelineRow }) {
     case "checkpoint":
       return <CheckpointRow checkpoint={row.checkpoint} />;
     case "run-note":
-      return <Notice text={t("timeline.stopped")} />;
+      return <RunNote row={row} />;
+    case "fork-origin":
+      return <ForkOriginRow fork={row.fork} />;
   }
 }
 
@@ -696,9 +941,24 @@ interface TimelineProps {
   /** 线程当前的 Provider(agent id);不知道时传 null,starting 阶段退回"思考中"。 */
   readonly agentId: string | null;
   readonly onOpenDiff: (runId: string) => void;
+  /** 线程是从别的线程分支出来的。 */
+  readonly forkedFrom?: ThreadFork | undefined;
+  /** 打开分支的源线程;源线程已经没了时为 null。 */
+  readonly onOpenForkSource?: (() => void) | null;
+  /** 回退和分支的入口;不给就不显示(只读)。 */
+  readonly rewind?: TimelineRewind | null;
 }
 
-export function Timeline({ items, runs, checkpoints, agentId, onOpenDiff }: TimelineProps) {
+export function Timeline({
+  items,
+  runs,
+  checkpoints,
+  agentId,
+  onOpenDiff,
+  forkedFrom,
+  onOpenForkSource = null,
+  rewind = null,
+}: TimelineProps) {
   const { t } = useTranslation();
   const { scrollRef, contentRef, away, scrollToEnd, release, jumpTo } = useFollowEnd<
     HTMLDivElement,
@@ -707,8 +967,8 @@ export function Timeline({ items, runs, checkpoints, agentId, onOpenDiff }: Time
   const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(() => new Set());
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const rows = useMemo(
-    () => buildTimelineRows({ items, runs, checkpoints, expandedRuns, expandedGroups }),
-    [items, runs, checkpoints, expandedRuns, expandedGroups],
+    () => buildTimelineRows({ items, runs, checkpoints, expandedRuns, expandedGroups, forkedFrom }),
+    [items, runs, checkpoints, expandedRuns, expandedGroups, forkedFrom],
   );
   const turns = useMemo(() => partitionTimelineTurns(rows), [rows]);
   const outline = useMemo(
@@ -773,72 +1033,75 @@ export function Timeline({ items, runs, checkpoints, agentId, onOpenDiff }: Time
       toggleGroup: (groupId) => setExpandedGroups((current) => toggled(current, groupId)),
       onExpand: release,
       openDiff: onOpenDiff,
+      openForkSource: onOpenForkSource,
     }),
-    [items, initialKeys, release, onOpenDiff],
+    [items, initialKeys, release, onOpenDiff, onOpenForkSource],
   );
 
   return (
-    <ActionsContext.Provider value={actions}>
-      <ThreadAgentContext.Provider value={agentId}>
-        <div className={styles.root}>
-          <div className={styles.scroll} ref={scrollRef}>
-            <div className={styles.column} data-density="compact" ref={contentRef}>
-              {turns.map((turn, turnIndex) => (
-                <div
-                  key={turn.key}
-                  className={styles.turn}
-                  data-outline-id={
-                    turn.startsWithUser && turn.rows[0]!.kind === "user"
-                      ? turn.rows[0]!.item.id
-                      : undefined
-                  }
-                  data-anchored={
-                    turnIndex === turns.length - 1 && anchoredTurns.has(turn.key) ? "" : undefined
-                  }
-                >
-                  {turn.rows.map((row, index) => (
-                    <FadeIn
-                      key={row.key}
-                      className={styles.row}
-                      animate={!initialKeys.has(row.key)}
-                    >
-                      <div
-                        data-kind={row.kind}
-                        data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
-                        data-continues={
-                          isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined
-                        }
-                        className={styles.rowBody}
+    <RewindContext.Provider value={rewind}>
+      <ActionsContext.Provider value={actions}>
+        <ThreadAgentContext.Provider value={agentId}>
+          <div className={styles.root}>
+            <div className={styles.scroll} ref={scrollRef}>
+              <div className={styles.column} data-density="compact" ref={contentRef}>
+                {turns.map((turn, turnIndex) => (
+                  <div
+                    key={turn.key}
+                    className={styles.turn}
+                    data-outline-id={
+                      turn.startsWithUser && turn.rows[0]!.kind === "user"
+                        ? turn.rows[0]!.item.id
+                        : undefined
+                    }
+                    data-anchored={
+                      turnIndex === turns.length - 1 && anchoredTurns.has(turn.key) ? "" : undefined
+                    }
+                  >
+                    {turn.rows.map((row, index) => (
+                      <FadeIn
+                        key={row.key}
+                        className={styles.row}
+                        animate={!initialKeys.has(row.key)}
                       >
-                        <RowContent row={row} />
-                      </div>
-                    </FadeIn>
-                  ))}
-                </div>
-              ))}
+                        <div
+                          data-kind={row.kind}
+                          data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
+                          data-continues={
+                            isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined
+                          }
+                          className={styles.rowBody}
+                        >
+                          <RowContent row={row} />
+                        </div>
+                      </FadeIn>
+                    ))}
+                  </div>
+                ))}
+              </div>
             </div>
+            {outline.length >= OUTLINE_MIN_ENTRIES && (
+              <OutlineRail entries={outline} scrollRef={scrollRef} onJump={jump} />
+            )}
+            {away && (
+              <div className={styles.toBottomWrap}>
+                <FadeIn from="up">
+                  <Button
+                    icon
+                    round
+                    className={styles.toBottom}
+                    aria-label={t("timeline.scrollToBottom")}
+                    title={t("timeline.scrollToBottom")}
+                    onClick={scrollToEnd}
+                  >
+                    <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
+                  </Button>
+                </FadeIn>
+              </div>
+            )}
           </div>
-          {outline.length >= OUTLINE_MIN_ENTRIES && (
-            <OutlineRail entries={outline} scrollRef={scrollRef} onJump={jump} />
-          )}
-          {away && (
-            <div className={styles.toBottomWrap}>
-              <FadeIn from="up">
-                <Button
-                  icon
-                  round
-                  className={styles.toBottom}
-                  aria-label={t("timeline.scrollToBottom")}
-                  title={t("timeline.scrollToBottom")}
-                  onClick={scrollToEnd}
-                >
-                  <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
-                </Button>
-              </FadeIn>
-            </div>
-          )}
-        </div>
-      </ThreadAgentContext.Provider>
-    </ActionsContext.Provider>
+        </ThreadAgentContext.Provider>
+      </ActionsContext.Provider>
+    </RewindContext.Provider>
   );
 }

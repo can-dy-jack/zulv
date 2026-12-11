@@ -6,6 +6,7 @@ import {
   type Run,
   type Thread,
 } from "@zulv/contracts";
+import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentResolver } from "../agents/agents.ts";
@@ -24,6 +25,15 @@ import {
 import { cancelUnsettled, enqueue } from "./outbox.ts";
 import { applyEvent, getRun, getThread, loadProjection } from "./projection.ts";
 import { getProject, gitPrefix } from "../workspace/projects.ts";
+
+/** 分支线程:有详情的工具条目把详情复制到新 id 下。 */
+function copyToolDetails(db: Db, ids: ReadonlyMap<string, string>, threadId: string): void {
+  const insert = db.prepare(
+    `INSERT OR IGNORE INTO tool_details (turn_item_id, thread_id, payload_json)
+     SELECT ?, ?, payload_json FROM tool_details WHERE turn_item_id = ?`,
+  );
+  for (const [from, to] of ids) insert.run(to, threadId, from);
+}
 
 /** 没指定就用默认 agent;不认识的 id 为 null,关掉的带上 agentDisabled(decide 会拒绝)。 */
 const agentContext = (agents: AgentResolver, requested: string | undefined) => {
@@ -60,7 +70,11 @@ export function createSink(
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
   const agents = options.agents;
   const attachmentContext = (command: Command, state: ReturnType<typeof loadProjection>) => {
-    if (command.type !== "message.dispatch" || (command.attachments?.length ?? 0) === 0) return {};
+    if (
+      (command.type !== "message.dispatch" && command.type !== "thread.rewind") ||
+      (command.attachments?.length ?? 0) === 0
+    )
+      return {};
     if (options.attachments === undefined) return {};
     const resolved = options.attachments.resolve(
       (command.attachments ?? []).map((attachment) => attachment.id),
@@ -97,13 +111,34 @@ export function createSink(
 
       const now = nowIso();
       const state = loadProjection(db, command.threadId);
-      const project = command.type === "thread.create" ? getProject(db, command.projectId) : null;
+      // 分支:多读一份源线程;复制过来的 run、条目、附件的新 id 在这里分配并记下映射
+      const forkSource =
+        command.type === "thread.fork" ? loadProjection(db, command.sourceThreadId) : null;
+      const forkIds = new Map<string, string>();
+      const project =
+        command.type === "thread.create"
+          ? getProject(db, command.projectId)
+          : forkSource !== null
+            ? getProject(db, forkSource.thread.projectId)
+            : null;
       const decision = decide(state, command, {
         now,
         project,
         worktreeRoot,
         autoTitle: options.autoTitle === true,
         ...attachmentContext(command, state),
+        ...(command.type === "thread.fork"
+          ? {
+              fork: {
+                source: forkSource,
+                newId: (oldId: string) => {
+                  let id = forkIds.get(oldId);
+                  if (id === undefined) forkIds.set(oldId, (id = randomUUID()));
+                  return id;
+                },
+              },
+            }
+          : {}),
         ...((command.type === "thread.create" || command.type === "thread.setAgent") &&
         agents !== undefined
           ? agentContext(agents, command.agentId)
@@ -130,12 +165,17 @@ export function createSink(
         });
         return { receipt, stored: [], effects: 0 };
       }
-      if (command.type === "message.dispatch")
+      if (command.type === "message.dispatch" || command.type === "thread.rewind")
         for (const attachment of command.attachments ?? [])
           db.prepare("UPDATE attachments SET thread_id = ? WHERE id = ? AND thread_id IS NULL").run(
             command.threadId,
             attachment.id,
           );
+      // 分支:附件各复制一份到新线程名下,工具详情跟着条目复制(都不进事件日志)
+      if (command.type === "thread.fork" && forkIds.size > 0) {
+        options.attachments?.cloneTo([...forkIds], command.threadId);
+        copyToolDetails(db, forkIds, command.threadId);
+      }
       for (const type of decision.cancelEffectTypes ?? [])
         cancelUnsettled(db, command.threadId, type);
       const stored = persist(

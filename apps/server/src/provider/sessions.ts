@@ -143,7 +143,11 @@ export function createSessions({
         throw new AgentDisabledError(agentId);
       const existing = sessions.get(threadId);
       if (existing !== undefined) {
-        if (agentOfSession.get(existing) === agentId)
+        // 会话记录没了(回退时整线程作废、兜底压缩后重置)说明这个会话记着的历史已经不对:关掉重开
+        if (
+          agentOfSession.get(existing) === agentId &&
+          getProviderSession(db, threadId, agentId) !== null
+        )
           return { session: existing, created: false, resumed: true, agentId };
         await closeThread(threadId);
       }

@@ -41,7 +41,11 @@ const tool = (id: string, kind: string, overrides: Partial<TurnItem> = {}) =>
 const rows = (
   items: TurnItem[],
   runs: Run[],
-  options: { expandedRuns?: string[]; expandedGroups?: string[] } = {},
+  options: {
+    expandedRuns?: string[];
+    expandedGroups?: string[];
+    forkedFrom?: { threadId: string; title: string; throughOrdinal: number };
+  } = {},
 ) =>
   buildTimelineRows({
     items,
@@ -49,6 +53,7 @@ const rows = (
     checkpoints: [],
     expandedRuns: new Set(options.expandedRuns),
     expandedGroups: new Set(options.expandedGroups),
+    forkedFrom: options.forkedFrom,
   });
 const shape = (list: ReadonlyArray<TimelineRow>) =>
   list.map((row) =>
@@ -88,14 +93,21 @@ describe("buildTimelineRows", () => {
     ]);
   });
 
-  it("失败、被停止的回合不收起;被停止的末尾加提示", () => {
+  it("失败、被停止的回合不收起;末尾加一行(被停止的带提示,都能重试)", () => {
     expect(shape(rows(turn(), [run({ status: "failed" })]))).toEqual([
       "user(u1)",
       "work(think,read)",
       "assistant(mid)",
       "work(run)",
       "assistant(final,meta)",
+      "run-note",
     ]);
+    expect(rows(turn(), [run({ status: "failed" })]).at(-1)).toMatchObject({
+      kind: "run-note",
+      runId: "r1",
+      status: "failed",
+      rewindable: true,
+    });
     expect(shape(rows(turn(), [run({ status: "interrupted" })])).at(-1)).toBe("run-note");
   });
 
@@ -448,5 +460,39 @@ describe("partitionTimelineTurns", () => {
       { key: "turn:u1", startsWithUser: true, rows: ["user(u1)", "assistant(a1,meta)"] },
       { key: "turn:u2", startsWithUser: true, rows: ["user(u2)", "working", "thinking"] },
     ]);
+  });
+});
+
+describe("回退和分支", () => {
+  it("用户消息和回合最后一条回复可以回退;压缩回合不行", () => {
+    const list = rows(turn(), [run()]);
+    expect(list[0]).toMatchObject({ kind: "user", rewindable: true });
+    expect(list.at(-1)).toMatchObject({ kind: "assistant", meta: true, rewindable: true });
+    const compact = rows(
+      [item("c1", "compaction", { runId: "rc" })],
+      [run({ id: "rc", userItemId: "c1", kind: "compact", status: "failed" })],
+    );
+    expect(compact.some((row) => row.kind === "run-note")).toBe(false);
+  });
+
+  it("分支线程:复制过来的最后一轮之后画一条分支起点;没带历史时在最前面", () => {
+    const items = [
+      item("u1", "user_message"),
+      item("a1", "assistant_message"),
+      item("u2", "user_message", { runId: "r2" }),
+      item("a2", "assistant_message", { runId: "r2" }),
+    ];
+    const runs = [run(), run({ id: "r2", ordinal: 2, userItemId: "u2" })];
+    const fork = { threadId: "src", title: "源", throughOrdinal: 1 };
+    expect(shape(rows(items, runs, { forkedFrom: fork }))).toEqual([
+      "user(u1)",
+      "assistant(a1,meta)",
+      "fork-origin",
+      "user(u2)",
+      "assistant(a2,meta)",
+    ]);
+    expect(
+      shape(rows(items.slice(2), runs.slice(1), { forkedFrom: { ...fork, throughOrdinal: 0 } })),
+    ).toEqual(["fork-origin", "user(u2)", "assistant(a2,meta)"]);
   });
 });

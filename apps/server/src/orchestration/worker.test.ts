@@ -20,6 +20,8 @@ const executors = (overrides: Partial<Executors> = {}): Executors => ({
   "thread.title.generate": noop,
   "provider-session.reset": noop,
   "provider-session.runtime-mode": noop,
+  "thread.rewind": noop,
+  "thread.fork.prepare": noop,
   ...overrides,
 });
 const rows = (core: ReturnType<typeof createCore>) =>

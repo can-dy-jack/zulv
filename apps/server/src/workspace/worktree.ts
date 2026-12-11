@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
+import { restoreWorkspace } from "./checkpoint.ts";
 
 function git(args: ReadonlyArray<string>, cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -25,6 +26,16 @@ async function refExists(repo: string, refName: string): Promise<boolean> {
     .catch(() => false);
 }
 
+/**
+ * 分支线程的起点:`checkpoint` 是源线程分支点那一轮结束时的检查点(提交,父提交是当时的 HEAD)。
+ * 新分支从那个 HEAD 切出,再把检查点里的文件铺进工作区(作为未提交的改动);
+ * `baseRef` 是源线程的 worktree base ref,有就沿用它当整分支 diff 的基准。
+ */
+export interface WorktreeStart {
+  readonly checkpoint: string;
+  readonly baseRef?: string | undefined;
+}
+
 // 同一路径的并发创建共用一次操作:agent 的 provider-turn.start 和终端的 openTerminal 会
 // 同时触发;没有互斥的话,检出中途 .git 已经存在,后到的调用会以为已经建好。
 const inFlight = new Map<string, Promise<{ created: boolean }>>();
@@ -40,10 +51,11 @@ export function ensureWorktree(
   repo: string,
   threadId: string,
   worktree: ThreadWorktree,
+  start?: WorktreeStart,
 ): Promise<{ created: boolean }> {
   const existing = inFlight.get(worktree.path);
   if (existing !== undefined) return existing;
-  const task = createWorktree(repo, threadId, worktree).finally(() =>
+  const task = createWorktree(repo, threadId, worktree, start).finally(() =>
     inFlight.delete(worktree.path),
   );
   inFlight.set(worktree.path, task);
@@ -54,6 +66,7 @@ async function createWorktree(
   repo: string,
   threadId: string,
   worktree: ThreadWorktree,
+  start: WorktreeStart | undefined,
 ): Promise<{ created: boolean }> {
   if (existsSync(join(worktree.path, ".git"))) return { created: false };
   await mkdir(dirname(worktree.path), { recursive: true });
@@ -63,6 +76,22 @@ async function createWorktree(
   if (await refExists(repo, `refs/heads/${worktree.branch}`)) {
     await git(["worktree", "add", worktree.path, worktree.branch], repo);
     return { created: false };
+  }
+  if (start !== undefined && (await refExists(repo, start.checkpoint))) {
+    // 检查点在没有提交的仓库里拍的就没有父提交:退回 HEAD
+    const head = (
+      await git(["rev-parse", "--verify", "--quiet", `${start.checkpoint}^`], repo).catch(
+        () => "HEAD",
+      )
+    ).trim();
+    const base =
+      start.baseRef !== undefined && (await refExists(repo, start.baseRef))
+        ? (await git(["rev-parse", start.baseRef], repo)).trim()
+        : head;
+    await git(["worktree", "add", "-b", worktree.branch, worktree.path, head], repo);
+    await git(["update-ref", worktreeBaseRef(threadId), base], repo);
+    await restoreWorkspace(worktree.path, start.checkpoint);
+    return { created: true };
   }
   await git(["worktree", "add", "-b", worktree.branch, worktree.path, "HEAD"], repo);
   await git(["update-ref", worktreeBaseRef(threadId), "HEAD"], repo);

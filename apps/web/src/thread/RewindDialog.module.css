@@ -1,0 +1,73 @@
+.restore {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.restoreRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(24px + var(--control-grow));
+}
+
+.restoreLabel {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  user-select: none;
+}
+
+.toggleFiles {
+  flex: none;
+}
+
+.files {
+  max-height: 160px;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  list-style: none;
+}
+
+.file {
+  display: flex;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-code);
+  line-height: calc(var(--font-size-code) + 8px);
+}
+
+.path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.add {
+  color: var(--success);
+}
+
+.del {
+  color: var(--danger);
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 6px);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: var(--space-3);
+}

@@ -79,3 +79,12 @@ export function attachmentDataUrl(attachmentId: string): Promise<string | null> 
   }
   return cached;
 }
+
+/** 把已有的附件重新上传一份(换到别的线程用:附件只能属于一个线程)。原来的取不回就抛错。 */
+export async function copyAttachment(attachment: Attachment): Promise<Attachment> {
+  const url = await attachmentDataUrl(attachment.id);
+  if (url === null) throw new Error(`The image is gone: ${attachment.name}`);
+  const binary = atob(url.slice(url.indexOf(",") + 1));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  return uploadImage(new File([bytes], attachment.name, { type: attachment.mimeType }));
+}

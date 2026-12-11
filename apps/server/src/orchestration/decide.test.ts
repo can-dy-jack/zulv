@@ -958,3 +958,270 @@ describe("context management", () => {
     expect(autoCompactionAfter(state([done]), done, "completed", 85)).toBe(false);
   });
 });
+
+describe("decide: rewind", () => {
+  const item = (id: string, runId: string, ordinal: number, overrides = {}) => ({
+    id,
+    threadId: "t",
+    runId,
+    ordinal,
+    type: "user_message" as const,
+    status: "completed" as const,
+    text: `text ${id}`,
+    tool: null,
+    updatedAt: now,
+    ...overrides,
+  });
+  const history = (): ThreadProjection => ({
+    ...state([
+      run({ id: "r1", ordinal: 1, userItemId: "u1", status: "completed" }),
+      run({ id: "r2", ordinal: 2, userItemId: "u2", status: "completed" }),
+      run({ id: "r3", ordinal: 3, userItemId: "u3", status: "failed" }),
+    ]),
+    turnItems: [
+      item("u1", "r1", 1),
+      item("a1", "r1", 2, { type: "assistant_message" }),
+      item("u2", "r2", 3, {
+        attachments: [{ id: "img", name: "a.png", mimeType: "image/png", size: 1 }],
+      }),
+      item("a2", "r2", 4, { type: "assistant_message" }),
+      item("u3", "r3", 5),
+    ],
+    checkpoints: [{ runId: "r2", threadId: "t", capturedAt: now, files: [] }],
+    thread: {
+      ...state().thread,
+      context: {
+        used: 1,
+        size: 2,
+        agentId: "pi",
+        nativeCompaction: false,
+        autoCompacts: false,
+        updatedAt: now,
+      },
+    },
+  });
+  const rewind = (overrides = {}) =>
+    ({
+      type: "thread.rewind",
+      commandId: "c",
+      threadId: "t",
+      fromRunId: "r2",
+      runId: "n",
+      itemId: "ni",
+      ...overrides,
+    }) as const;
+  const ctx = { now, project, worktreeRoot };
+
+  it("drops the turn and everything after it, then restarts it with the same message", () => {
+    const decision = decide(history(), rewind(), ctx);
+    expect(decision.ok).toBe(true);
+    if (!decision.ok) return;
+    const [rewound, created, userItem] = decision.events;
+    expect(rewound).toMatchObject({ type: "thread.rewound", payload: { runIds: ["r2", "r3"] } });
+    expect(rewound!.payload).not.toHaveProperty("thread.context");
+    expect(created).toMatchObject({
+      type: "run.created",
+      payload: { id: "n", ordinal: 2, status: "starting", rewind: "regenerate" },
+    });
+    expect(userItem).toMatchObject({
+      type: "turn-item.updated",
+      payload: { id: "ni", ordinal: 3, text: "text u2", attachments: [{ id: "img" }] },
+    });
+    expect(decision.effects).toEqual([
+      { type: "thread.rewind", runId: "n", fromRunOrdinal: 2, restoreFiles: false },
+      { type: "provider-turn.start", runId: "n" },
+    ]);
+  });
+
+  it("uses the edited text and attachments, and asks to restore the files", () => {
+    const decision = decide(
+      history(),
+      rewind({ text: "edited", attachments: [], restoreFiles: true }),
+      ctx,
+    );
+    expect(decision.ok && decision.events[1]).toMatchObject({ payload: { rewind: "edit" } });
+    expect(decision.ok && decision.events[2]!.payload).toMatchObject({ text: "edited" });
+    expect(decision.ok && decision.events[2]!.payload).not.toHaveProperty("attachments");
+    expect(decision.ok && decision.effects[0]).toMatchObject({ restoreFiles: true });
+  });
+
+  it("titles the thread again when the first message is edited", () => {
+    const decision = decide(history(), rewind({ fromRunId: "r1", text: "new start" }), {
+      ...ctx,
+      autoTitle: true,
+    });
+    expect(decision.ok && decision.events.map((e) => e.type)).toEqual([
+      "thread.rewound",
+      "thread.titleChanged",
+      "run.created",
+      "turn-item.updated",
+    ]);
+    expect(decision.ok && decision.effects.map((e) => e.type)).toEqual([
+      "thread.rewind",
+      "provider-turn.start",
+      "thread.title.generate",
+    ]);
+  });
+
+  it("rejects while busy, for compaction turns, and for an empty message", () => {
+    const busy = history();
+    const running = {
+      ...busy,
+      runs: [...busy.runs, run({ id: "r4", ordinal: 4, userItemId: "u4" })],
+    };
+    expect(decide(running, rewind(), ctx)).toMatchObject({ ok: false });
+    const compact = {
+      ...history(),
+      runs: history().runs.map((r) => (r.id === "r2" ? { ...r, kind: "compact" as const } : r)),
+    };
+    expect(decide(compact, rewind(), ctx)).toMatchObject({ ok: false });
+    expect(decide(history(), rewind({ text: " ", attachments: [] }), ctx)).toMatchObject({
+      ok: false,
+      error: "Empty message.",
+    });
+    expect(decide(history(), rewind({ fromRunId: "nope" }), ctx)).toMatchObject({ ok: false });
+  });
+});
+
+describe("decide: fork", () => {
+  const source = (): ThreadProjection => ({
+    thread: {
+      id: "src",
+      projectId: "p",
+      title: "Source",
+      cwd: "/wt/p/src/pkg",
+      createdAt: now,
+      updatedAt: now,
+      worktree: { path: "/wt/p/src", branch: "zulv/src" },
+      agentId: "pi",
+      modelId: "m",
+      runtimeMode: "full-access",
+    },
+    runs: [
+      run({ id: "r1", threadId: "src", ordinal: 1, userItemId: "u1", status: "completed" }),
+      run({ id: "r2", threadId: "src", ordinal: 2, userItemId: "u2", status: "cancelled" }),
+      run({ id: "r3", threadId: "src", ordinal: 3, userItemId: "u3", status: "interrupted" }),
+      run({ id: "r4", threadId: "src", ordinal: 4, userItemId: "u4", status: "completed" }),
+    ],
+    turnItems: [
+      {
+        id: "u1",
+        threadId: "src",
+        runId: "r1",
+        ordinal: 1,
+        type: "user_message",
+        status: "completed",
+        text: "one",
+        tool: null,
+        updatedAt: now,
+        attachments: [{ id: "img", name: "a.png", mimeType: "image/png", size: 1 }],
+      },
+      {
+        id: "u3",
+        threadId: "src",
+        runId: "r3",
+        ordinal: 2,
+        type: "user_message",
+        status: "completed",
+        text: "three",
+        tool: null,
+        updatedAt: now,
+      },
+      {
+        id: "u4",
+        threadId: "src",
+        runId: "r4",
+        ordinal: 3,
+        type: "user_message",
+        status: "completed",
+        text: "four",
+        tool: null,
+        updatedAt: now,
+      },
+    ],
+    runtimeRequests: [],
+    checkpoints: [{ runId: "r3", threadId: "src", capturedAt: now, files: [] }],
+  });
+  const fork = (throughRunId: string | null) =>
+    ({
+      type: "thread.fork",
+      commandId: "c",
+      threadId: "newthread",
+      sourceThreadId: "src",
+      throughRunId,
+      title: " Branch ",
+    }) as const;
+  const ctx = (src: ThreadProjection | null = source()) => ({
+    now,
+    project: { ...project, isGit: true },
+    worktreeRoot,
+    fork: { source: src, newId: (id: string) => `n-${id}` },
+  });
+
+  it("copies the settings and the turns up to the fork point, renumbered, with new ids", () => {
+    const decision = decide(null, fork("r3"), ctx());
+    expect(decision.ok).toBe(true);
+    if (!decision.ok) return;
+    const [created, ...rest] = decision.events;
+    expect(created).toMatchObject({
+      type: "thread.created",
+      payload: {
+        id: "newthread",
+        title: "Branch",
+        agentId: "pi",
+        modelId: "m",
+        runtimeMode: "full-access",
+        worktree: { path: "/wt/p/newthread", branch: "zulv/newthrea" },
+        forkedFrom: { threadId: "src", title: "Source", throughOrdinal: 2 },
+      },
+    });
+    expect(created!.payload).toMatchObject({ cwd: "/wt/p/newthread/pkg" });
+    expect(
+      rest.map((e) => [
+        e.type,
+        (e.payload as { id?: string; runId?: string }).id ?? (e.payload as { runId: string }).runId,
+      ]),
+    ).toEqual([
+      ["run.created", "n-r1"],
+      ["run.created", "n-r3"],
+      ["turn-item.updated", "n-u1"],
+      ["turn-item.updated", "n-u3"],
+      ["checkpoint.captured", "n-r3"],
+    ]);
+    expect(rest[1]!.payload).toMatchObject({
+      ordinal: 2,
+      userItemId: "n-u3",
+      threadId: "newthread",
+    });
+    expect(rest[2]!.payload).toMatchObject({ runId: "n-r1", attachments: [{ id: "n-img" }] });
+    expect(decision.effects).toEqual([
+      {
+        type: "thread.fork.prepare",
+        sourceThreadId: "src",
+        refs: [
+          { from: 1, to: 1 },
+          { from: 3, to: 2 },
+        ],
+      },
+    ]);
+  });
+
+  it("copies only the settings without a fork point", () => {
+    const decision = decide(null, fork(null), ctx());
+    expect(decision.ok && decision.events.map((e) => e.type)).toEqual(["thread.created"]);
+    expect(decision.ok && decision.events[0]!.payload).toMatchObject({
+      forkedFrom: { throughOrdinal: 0 },
+    });
+  });
+
+  it("rejects an unfinished turn, an unknown source, or an existing thread", () => {
+    const running = source();
+    const live = {
+      ...running,
+      runs: running.runs.map((r) => (r.id === "r4" ? { ...r, status: "running" as const } : r)),
+    };
+    expect(decide(null, fork("r4"), ctx(live))).toMatchObject({ ok: false });
+    expect(decide(null, fork("r1"), ctx(null))).toMatchObject({ ok: false });
+    expect(decide(source(), fork("r1"), ctx())).toMatchObject({ ok: false });
+  });
+});

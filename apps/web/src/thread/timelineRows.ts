@@ -3,6 +3,7 @@ import {
   isCompactRun,
   type Checkpoint,
   type Run,
+  type ThreadFork,
   type TurnItem,
 } from "@zulv/contracts";
 
@@ -15,7 +16,13 @@ import {
  * - 连续的思考 / 工具调用合成一组;不在末尾的组只显示一句摘要("运行了 3 条命令、读取了 2 个文件")。
  */
 export type TimelineRow =
-  | { readonly kind: "user"; readonly key: string; readonly item: TurnItem }
+  | {
+      readonly kind: "user";
+      readonly key: string;
+      readonly item: TurnItem;
+      /** 是这一轮的消息(不是压缩):可以编辑后从这里重新开始。 */
+      readonly rewindable: boolean;
+    }
   | { readonly kind: "working"; readonly key: string; readonly startedAt: string | null }
   | {
       readonly kind: "fold";
@@ -31,6 +38,8 @@ export type TimelineRow =
       readonly item: TurnItem;
       /** 回合最后一条回复、回合已结束:下面带复制和时间。 */
       readonly meta: boolean;
+      /** 带 meta 的回复所在的回合由用户消息开启:可以重新生成、从这里分支。 */
+      readonly rewindable: boolean;
     }
   | {
       readonly kind: "work";
@@ -70,7 +79,20 @@ export type TimelineRow =
       readonly responder: RunResponder;
     }
   | { readonly kind: "checkpoint"; readonly key: string; readonly checkpoint: Checkpoint }
-  | { readonly kind: "run-note"; readonly key: string };
+  | {
+      /** 被停止(带"已停止"提示)或失败的回合:由用户消息开启的可以重试。 */
+      readonly kind: "run-note";
+      readonly key: string;
+      readonly runId: string;
+      readonly status: "interrupted" | "failed";
+      readonly rewindable: boolean;
+    }
+  | {
+      /** 分支出来的线程:复制过来的历史到这里为止(没带历史时在最前面)。 */
+      readonly kind: "fork-origin";
+      readonly key: string;
+      readonly fork: ThreadFork;
+    };
 
 /** 一个 run 用的 agent 和模型;`modelId` 为 null 是 agent 的默认模型。 */
 export interface RunEndpoint {
@@ -94,6 +116,8 @@ export interface TimelineRowsInput {
   readonly expandedRuns: ReadonlySet<string>;
   /** 展开了的工作组(组 id = 组里第一项的 id)。 */
   readonly expandedGroups: ReadonlySet<string>;
+  /** 线程是从别的线程分支出来的。 */
+  readonly forkedFrom?: ThreadFork | undefined;
 }
 
 export interface TimelineTurn {
@@ -192,9 +216,14 @@ function foldedItems(run: Run | undefined, items: ReadonlyArray<TurnItem>): Set<
 }
 
 export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
-  const { items, runs, checkpoints, expandedRuns, expandedGroups } = input;
+  const { items, runs, checkpoints, expandedRuns, expandedGroups, forkedFrom } = input;
   const runById = new Map(runs.map((run) => [run.id, run]));
   const rows: TimelineRow[] = [];
+  const forkRow =
+    forkedFrom === undefined
+      ? null
+      : ({ kind: "fork-origin", key: "fork-origin", fork: forkedFrom } as const);
+  if (forkRow !== null && forkedFrom!.throughOrdinal === 0) rows.push(forkRow);
 
   // 按 run 切段(条目按 ordinal 排,同一个 run 的条目连续)
   const segments: Array<{ runId: string; items: TurnItem[] }> = [];
@@ -305,7 +334,12 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
                 for (const notice of hoistedNotices)
                   segmentRows.push({ kind: "item", key: notice.id, item: notice });
               }
-              segmentRows.push({ kind: "user", key: item.id, item });
+              segmentRows.push({
+                kind: "user",
+                key: item.id,
+                item,
+                rewindable: item.id === run?.userItemId && !compact,
+              });
               break;
             }
             case "assistant_message":
@@ -322,6 +356,7 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
                   key: item.id,
                   item,
                   meta: item.id === terminalId,
+                  rewindable: item.id === terminalId && anchoredToUser && !compact,
                 });
               break;
             default:
@@ -361,13 +396,21 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
         });
     }
 
-    if (run?.status === "interrupted")
-      segmentRows.push({ kind: "run-note", key: `note:${segment.runId}` });
+    if (run?.status === "interrupted" || (run?.status === "failed" && anchoredToUser && !compact))
+      segmentRows.push({
+        kind: "run-note",
+        key: `note:${segment.runId}`,
+        runId: segment.runId,
+        status: run.status,
+        rewindable: anchoredToUser && !compact,
+      });
     const checkpoint = checkpoints.find((candidate) => candidate.runId === segment.runId);
     if (checkpoint !== undefined)
       segmentRows.push({ kind: "checkpoint", key: `checkpoint:${segment.runId}`, checkpoint });
 
     rows.push(...segmentRows);
+    if (forkRow !== null && run !== undefined && run.ordinal === forkedFrom!.throughOrdinal)
+      rows.push(forkRow);
   }
   return rows;
 }

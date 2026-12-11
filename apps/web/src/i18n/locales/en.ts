@@ -167,6 +167,7 @@ export const en = {
     newWorktreeThreadIn: "New worktree conversation ({{project}})",
     stopRun: "Stop the current run",
     compactContext: "Compact the conversation's context",
+    regenerateReply: "Regenerate the last reply",
     addProject: "Add project…",
     theme: {
       system: "Appearance: Follow system",
@@ -333,6 +334,12 @@ export const en = {
     fileCount_one: "{{count}} file",
     fileCount_other: "{{count}} files",
     stopped: "Stopped",
+    edit: "Edit",
+    regenerate: "Regenerate",
+    retry: "Retry",
+    fork: "Branch into a new conversation from here",
+    forkedFrom: "Branched from “{{title}}”",
+    failed: "This turn failed",
     scrollToBottom: "Scroll to bottom",
     outline: {
       label: "Conversation outline",
@@ -342,6 +349,27 @@ export const en = {
       empty: "(No content)",
       working: "Working…",
     },
+  },
+  rewind: {
+    regenerateTitle: "Regenerate the reply",
+    retryTitle: "Retry this turn",
+    regenerateDescription: "Start this turn again with the same message.",
+    laterTurns_one: "The {{count}} turn after it will be discarded.",
+    laterTurns_other: "The {{count}} turns after it will be discarded.",
+    restoreFiles_one: "Also restore the file changes ({{count}} file)",
+    restoreFiles_other: "Also restore the file changes ({{count}} files)",
+    restoreHint: "Puts these files back the way they were before this turn.",
+    showFiles: "Show files",
+    hideFiles: "Hide files",
+    sharedDirectory:
+      "This conversation works directly in the project directory; restoring overwrites your own changes to these files.",
+    checking: "Checking file changes…",
+    send: "Send",
+    sendInNewThread: "Send in a new conversation",
+    editLabel: "Edit message",
+    removeImage: "Remove image",
+    busy: "A turn is running: stop it or wait for it to finish",
+    forkFailed: "Could not branch: {{detail}}",
   },
   composer: {
     unconfirmed: "Unconfirmed action (connection dropped, outcome unknown)",
@@ -648,6 +676,7 @@ export const en = {
       agentDisabled:
         'The provider "{{agent}}" for this conversation is turned off in settings. Turn it on, or switch this conversation to another provider.',
       attachmentMissing: "The attached image is gone: {{name}}",
+      restoreFailed: "Could not restore the files to that turn: {{detail}}",
       contextWindowFailed:
         "The provider did not accept the context size {{size}}; continuing with its own setting: {{detail}}",
       thinkingLevelFailed:

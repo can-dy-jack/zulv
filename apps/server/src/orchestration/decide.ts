@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import {
   DEFAULT_RUNTIME_MODE,
   MAX_ATTACHMENTS,
@@ -51,6 +51,14 @@ export interface DecideContext {
   readonly imagesBlocked?: boolean | undefined;
   /** 线程的第一条消息之后自动起标题(服务端装了标题生成器才开;测试默认不开,免得碰外部命令)。 */
   readonly autoTitle?: boolean | undefined;
+  /**
+   * `thread.fork`:源线程的投影(不存在为 null),和给复制过来的 run、条目、附件分配新 id 的函数
+   * (sink 生成并记下映射,同一个旧 id 总是得到同一个新 id;decide 自己不生成 id)。
+   */
+  readonly fork?: {
+    readonly source: ThreadProjection | null;
+    readonly newId: (oldId: string) => string;
+  };
 }
 
 /** 线程的 worktree:路径与分支名只由 threadId 决定,所以重复创建是幂等的。 */
@@ -286,6 +294,96 @@ function runUpdated(run: Run, now: string): DomainEvent {
   return { type: "run.updated", threadId: run.threadId, occurredAt: now, payload: run };
 }
 
+/**
+ * 立刻开始一条消息的 run:run.created + 用户消息条目 + provider-turn.start;线程的第一条消息还会自动起标题。
+ * `message.dispatch` 和 `thread.rewind`(在截断后的状态上)共用。收纳的线程由调用方先取回。
+ */
+function startMessageRun(
+  state: ThreadProjection,
+  input: {
+    readonly commandId: string;
+    readonly runId: string;
+    readonly itemId: string;
+    readonly text: string;
+    readonly attachments: ReadonlyArray<Attachment>;
+    readonly now: string;
+    readonly autoTitle: boolean;
+    readonly rewind?: Run["rewind"];
+  },
+): { events: DomainEvent[]; effects: EffectRequest[] } {
+  const { now } = input;
+  const run: Run = {
+    id: input.runId,
+    threadId: state.thread.id,
+    ordinal: state.runs.length + 1,
+    status: "starting",
+    userItemId: input.itemId,
+    stopRequested: false,
+    startedAt: null,
+    completedAt: null,
+    error: null,
+    ...(input.rewind === undefined ? {} : { rewind: input.rewind }),
+  };
+  const item: TurnItem = {
+    id: input.itemId,
+    threadId: state.thread.id,
+    runId: run.id,
+    ordinal: Math.max(0, ...state.turnItems.map((i) => i.ordinal)) + 1,
+    type: "user_message",
+    status: "completed",
+    text: input.text,
+    ...(input.attachments.length === 0 ? {} : { attachments: input.attachments }),
+    tool: null,
+    updatedAt: now,
+  };
+  // 线程的第一条消息:标题先用消息开头顶着,同时让便宜的模型起一个真正的标题(用户自己定过的不动)
+  const titling =
+    input.autoTitle &&
+    state.runs.length === 0 &&
+    state.thread.titleRenamed !== true &&
+    state.thread.titleRegeneration === undefined;
+  const title: DomainEvent[] = titling
+    ? [
+        titleChanged(
+          {
+            ...withoutTitleState(unsettledThread(state, now)),
+            title: seedTitle(input.text) ?? state.thread.title,
+            titleRegeneration: { requestId: input.commandId, startedAt: now },
+          },
+          now,
+        ),
+      ]
+    : [];
+  return {
+    events: [
+      ...title,
+      { type: "run.created", threadId: run.threadId, occurredAt: now, payload: run },
+      { type: "turn-item.updated", threadId: run.threadId, occurredAt: now, payload: item },
+    ],
+    effects: [
+      { type: "provider-turn.start", runId: run.id },
+      ...(titling
+        ? [
+            {
+              type: "thread.title.generate" as const,
+              requestId: input.commandId,
+              mode: "initial" as const,
+            },
+          ]
+        : []),
+    ],
+  };
+}
+
+const sameAttachments = (
+  a: ReadonlyArray<Attachment> | undefined,
+  b: ReadonlyArray<Attachment> | undefined,
+): boolean => (a ?? []).map((x) => x.id).join() === (b ?? []).map((x) => x.id).join();
+
+/** 结束了的 run(不会再有新条目):分支只能复制到这样的回合为止。 */
+const isFinishedRun = (run: Run): boolean =>
+  run.status === "completed" || run.status === "failed" || run.status === "interrupted";
+
 /** 纯函数:不读库、不取时间、不生成 id。 */
 export function decide(
   state: ThreadProjection | null,
@@ -392,67 +490,221 @@ export function decide(
           effects: [],
         };
       }
-      const run: Run = {
-        id: command.runId,
-        threadId: state.thread.id,
-        ordinal: state.runs.length + 1,
-        status: "starting",
-        userItemId: command.itemId,
-        stopRequested: false,
-        startedAt: null,
-        completedAt: null,
-        error: null,
-      };
-      const item = {
-        id: command.itemId,
-        threadId: state.thread.id,
-        runId: run.id,
-        ordinal: Math.max(0, ...state.turnItems.map((i) => i.ordinal)) + 1,
-        type: "user_message" as const,
-        status: "completed" as const,
+      const started = startMessageRun(state, {
+        commandId: command.commandId,
+        runId: command.runId,
+        itemId: command.itemId,
         text: command.text,
-        ...(attachments.length === 0 ? {} : { attachments }),
-        tool: null,
-        updatedAt: ctx.now,
+        attachments,
+        now: ctx.now,
+        autoTitle: ctx.autoTitle === true,
+      });
+      return { ok: true, events: [...unsettle, ...started.events], effects: started.effects };
+    }
+
+    case "thread.rewind": {
+      if (state === null) return reject("Unknown thread.");
+      if (state.runs.some((run) => isActiveRunStatus(run.status) || run.status === "queued"))
+        return reject("Stop the run and clear the queue first.");
+      const target = state.runs.find((run) => run.id === command.fromRunId);
+      const original =
+        target === undefined
+          ? undefined
+          : state.turnItems.find((item) => item.id === target.userItemId);
+      if (target === undefined || isCompactRun(target) || original?.type !== "user_message")
+        return reject("This turn cannot be rewound.");
+      let attachments = original.attachments ?? [];
+      if (command.attachments !== undefined) {
+        if (command.attachments.length > MAX_ATTACHMENTS) return reject("Too many attachments.");
+        if (command.attachments.length > 0) {
+          if (ctx.attachmentError !== undefined) return reject(ctx.attachmentError);
+          if (ctx.attachments === undefined) return reject("Attachments are not supported.");
+          // 原消息里本来就有的图片不再拦:当时能发,现在原样重发
+          const added = ctx.attachments.some(
+            (attachment) => !(original.attachments ?? []).some((a) => a.id === attachment.id),
+          );
+          if (added && ctx.imagesBlocked === true)
+            return reject("This model does not accept images.");
+        }
+        attachments = [...(ctx.attachments ?? [])];
+      }
+      const text = command.text ?? original.text;
+      if (text.trim() === "" && attachments.length === 0) return reject("Empty message.");
+      if (
+        state.runs.some((run) => run.id === command.runId || run.userItemId === command.itemId) ||
+        state.turnItems.some((item) => item.id === command.itemId)
+      )
+        return reject("Run or item id already exists.");
+      // 这一轮和之后的 run 都丢掉(总是末尾连续的一段,剩下的 ordinal 仍然是 1..n)
+      const removed = new Set(
+        state.runs.filter((run) => run.ordinal >= target.ordinal).map((run) => run.id),
+      );
+      // 用量属于旧会话;收纳的线程顺带取回;回退进了分支时复制过来的历史,分支点跟着前移
+      const { context: _context, ...rest } = unsettledThread(state, ctx.now);
+      const fork = rest.forkedFrom;
+      const thread: Thread =
+        fork !== undefined && fork.throughOrdinal >= target.ordinal
+          ? { ...rest, forkedFrom: { ...fork, throughOrdinal: target.ordinal - 1 } }
+          : rest;
+      const truncated: ThreadProjection = {
+        thread,
+        runs: state.runs.filter((run) => !removed.has(run.id)),
+        turnItems: state.turnItems.filter((item) => !removed.has(item.runId)),
+        runtimeRequests: state.runtimeRequests.filter((request) => !removed.has(request.runId)),
+        checkpoints: state.checkpoints.filter((checkpoint) => !removed.has(checkpoint.runId)),
       };
-      // 线程的第一条消息:标题先用消息开头顶着,同时让便宜的模型起一个真正的标题(用户自己定过的不动)
-      const titling =
-        ctx.autoTitle === true &&
-        state.runs.length === 0 &&
-        state.thread.titleRenamed !== true &&
-        state.thread.titleRegeneration === undefined;
-      const title: DomainEvent[] = titling
-        ? [
-            titleChanged(
-              {
-                ...withoutTitleState(unsettledThread(state, ctx.now)),
-                title: seedTitle(command.text) ?? state.thread.title,
-                titleRegeneration: { requestId: command.commandId, startedAt: ctx.now },
-              },
-              ctx.now,
-            ),
-          ]
-        : [];
+      const edited =
+        (command.text !== undefined && command.text !== original.text) ||
+        (command.attachments !== undefined &&
+          !sameAttachments(command.attachments, original.attachments));
+      const started = startMessageRun(truncated, {
+        commandId: command.commandId,
+        runId: command.runId,
+        itemId: command.itemId,
+        text,
+        attachments,
+        now: ctx.now,
+        // 原样重发第一条消息不必重新起标题;编辑过才起
+        autoTitle: ctx.autoTitle === true && edited,
+        rewind: edited ? "edit" : "regenerate",
+      });
       return {
         ok: true,
         events: [
-          ...unsettle,
-          ...title,
-          { type: "run.created", threadId: run.threadId, occurredAt: ctx.now, payload: run },
-          { type: "turn-item.updated", threadId: run.threadId, occurredAt: ctx.now, payload: item },
+          {
+            type: "thread.rewound",
+            threadId: thread.id,
+            occurredAt: ctx.now,
+            payload: { thread, runIds: [...removed] },
+          },
+          ...started.events,
         ],
+        // 善后(还原文件、清检查点 ref、关会话)排在新 run 开始之前:同一线程的副作用按顺序执行
         effects: [
-          { type: "provider-turn.start", runId: run.id },
-          ...(titling
-            ? [
-                {
-                  type: "thread.title.generate" as const,
-                  requestId: command.commandId,
-                  mode: "initial" as const,
-                },
-              ]
-            : []),
+          {
+            type: "thread.rewind",
+            runId: command.runId,
+            fromRunOrdinal: target.ordinal,
+            restoreFiles: command.restoreFiles === true,
+          },
+          ...started.effects,
         ],
+      };
+    }
+
+    case "thread.fork": {
+      if (state !== null) return reject("Thread already exists.");
+      const source = ctx.fork?.source ?? null;
+      const newId = ctx.fork?.newId;
+      if (source === null || newId === undefined) return reject("Unknown thread.");
+      if (ctx.project === null) return reject("Unknown project.");
+      let through: Run | undefined;
+      if (command.throughRunId !== null) {
+        through = source.runs.find((run) => run.id === command.throughRunId);
+        if (through === undefined) return reject("Unknown run.");
+        if (!isFinishedRun(through)) return reject("This turn has not finished yet.");
+      }
+      // 排队时被取消的 run 没有条目,不复制;复制过来的重新编号成 1..n
+      const copied =
+        through === undefined
+          ? []
+          : source.runs
+              .filter((run) => run.ordinal <= through.ordinal && run.status !== "cancelled")
+              .sort((a, b) => a.ordinal - b.ordinal);
+      if (copied.some((run) => !isFinishedRun(run)))
+        return reject("This turn has not finished yet.");
+      const origin = source.thread;
+      const threadId = command.threadId;
+      const worktree =
+        origin.worktree === undefined ? null : worktreeFor(ctx.worktreeRoot, ctx.project, threadId);
+      const subdir =
+        origin.worktree === undefined ? "" : relative(origin.worktree.path, origin.cwd);
+      const title = clipGraphemes(
+        command.title.replace(/\s+/g, " ").trim() || origin.title,
+        MAX_THREAD_TITLE_CHARS,
+      ).text;
+      const thread: Thread = {
+        id: threadId,
+        projectId: origin.projectId,
+        title,
+        ...(origin.titleRenamed === true ? { titleRenamed: true } : {}),
+        cwd:
+          worktree !== null
+            ? subdir === ""
+              ? worktree.path
+              : join(worktree.path, subdir)
+            : isScratchProject(ctx.project)
+              ? scratchFolderFor(ctx.project, threadId, ctx.now)
+              : origin.cwd,
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+        ...(worktree === null ? {} : { worktree }),
+        ...(origin.agentId === undefined ? {} : { agentId: origin.agentId }),
+        ...(origin.previousAgentIds === undefined
+          ? {}
+          : { previousAgentIds: origin.previousAgentIds }),
+        ...(origin.modelId === undefined ? {} : { modelId: origin.modelId }),
+        ...(origin.thinkingLevel === undefined ? {} : { thinkingLevel: origin.thinkingLevel }),
+        ...(origin.contextWindow === undefined ? {} : { contextWindow: origin.contextWindow }),
+        runtimeMode: origin.runtimeMode ?? DEFAULT_RUNTIME_MODE,
+        forkedFrom: { threadId: origin.id, title: origin.title, throughOrdinal: copied.length },
+      };
+      const runIds = new Set(copied.map((run) => run.id));
+      const at = { threadId, occurredAt: ctx.now };
+      return {
+        ok: true,
+        events: [
+          { type: "thread.created", ...at, payload: thread },
+          ...copied.map((run, index) => {
+            const { queuedText: _text, queuedAttachments: _attachments, ...rest } = run;
+            return {
+              type: "run.created" as const,
+              ...at,
+              payload: {
+                ...rest,
+                id: newId(run.id),
+                threadId,
+                ordinal: index + 1,
+                userItemId: newId(run.userItemId),
+                stopRequested: false,
+              },
+            };
+          }),
+          ...source.turnItems
+            .filter((item) => runIds.has(item.runId))
+            .map((item) => ({
+              type: "turn-item.updated" as const,
+              ...at,
+              payload: {
+                ...item,
+                id: newId(item.id),
+                threadId,
+                runId: newId(item.runId),
+                ...(item.attachments === undefined
+                  ? {}
+                  : {
+                      attachments: item.attachments.map((a) => ({ ...a, id: newId(a.id) })),
+                    }),
+              },
+            })),
+          ...source.checkpoints
+            .filter((checkpoint) => runIds.has(checkpoint.runId))
+            .map((checkpoint) => ({
+              type: "checkpoint.captured" as const,
+              ...at,
+              payload: { ...checkpoint, runId: newId(checkpoint.runId), threadId },
+            })),
+        ],
+        // 检查点 ref 和工作区要动 git,放到副作用里;非 Git 项目没有检查点
+        effects: ctx.project.isGit
+          ? [
+              {
+                type: "thread.fork.prepare",
+                sourceThreadId: origin.id,
+                refs: copied.map((run, index) => ({ from: run.ordinal, to: index + 1 })),
+              },
+            ]
+          : [],
       };
     }
 

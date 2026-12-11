@@ -414,6 +414,42 @@ describe("switching the agent of a thread", () => {
     expect(core.sessions.count()).toBe(1);
   });
 
+  it("still marks the handoff when a rewound turn runs on another provider", async () => {
+    const core = start();
+    const project = addProject(core.db, tempDir());
+    const pi = core.agents.save({
+      name: "fake pi",
+      kind: "pi",
+      command: `${process.execPath} ${FAKE_PI}`,
+    });
+    const threadId = create(core, project.id, "demo");
+    await send(core, threadId);
+    const second = await send(core, threadId);
+    setAgent(core, threadId, pi.id);
+
+    // 回退到第二轮,这一轮改在 pi 上跑:换了 Provider,照常提示交接
+    const fromRunId = second.projection.runs.at(-1)!.id;
+    const runId = id("run");
+    core.sink.dispatch({
+      type: "thread.rewind",
+      commandId: id("cmd"),
+      threadId,
+      fromRunId,
+      runId,
+      itemId: id("item"),
+    });
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => p.runs.some((r) => r.id === runId) && ended(p),
+    );
+    expect(
+      projection.turnItems
+        .filter((item) => item.runId === runId && item.type === "notice")
+        .map((item) => item.message?.key),
+    ).toEqual(["session.handoff"]);
+  });
+
   it("resumes the earlier session when switching back, handing it only the turns it missed", async () => {
     const core = start();
     const project = addProject(core.db, tempDir());

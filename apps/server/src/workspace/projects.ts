@@ -7,7 +7,8 @@ import { basename } from "node:path";
 import { nowIso, type Db } from "../persistence/db.ts";
 import { expandHome } from "./directories.ts";
 import { messageText, ref } from "../messages.ts";
-import { ensureWorktree } from "./worktree.ts";
+import { checkpointRef } from "./checkpoint.ts";
+import { ensureWorktree, worktreeBaseRef } from "./worktree.ts";
 import { runWorktreeSetup } from "./worktreeSetup.ts";
 
 interface ProjectRow {
@@ -183,7 +184,19 @@ async function prepareThreadCwd(db: Db, thread: Thread): Promise<ThreadCwdReady>
   const worktree = thread.worktree!;
   const project = getProject(db, thread.projectId);
   if (project === null) throw new Error(messageText(ref("project.missing")));
-  const { created } = await ensureWorktree(project.rootPath, thread.id, worktree);
+  // 分支出来的线程:文件按复制过来的分支点检查点还原(thread.fork.prepare 先把 ref 复制过来;没有就从 HEAD 切)
+  const fork = thread.forkedFrom;
+  const { created } = await ensureWorktree(
+    project.rootPath,
+    thread.id,
+    worktree,
+    fork === undefined || fork.throughOrdinal === 0
+      ? undefined
+      : {
+          checkpoint: checkpointRef(thread.id, fork.throughOrdinal, "final"),
+          baseRef: worktreeBaseRef(fork.threadId),
+        },
+  );
   // 子目录项目的 cwd 是 worktree 里的某个子目录;子目录可能没有已提交的文件而不存在
   if (thread.cwd !== worktree.path) await mkdir(thread.cwd, { recursive: true });
   // 只在第一次创建时跑创建后命令;重建(目录被删)也算第一次

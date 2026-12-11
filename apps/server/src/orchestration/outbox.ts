@@ -25,6 +25,8 @@ export const REPLAY_SAFE_EFFECT_TYPES: ReadonlyArray<EffectType> = [
   "checkpoint.capture",
   "thread.cleanup",
   "thread.title.generate",
+  "thread.rewind",
+  "thread.fork.prepare",
 ];
 
 /** 起标题要等一个 agent 进程,可能很久:单独一条通道,不占线程的串行位(否则会挡住同线程的 interrupt)。 */

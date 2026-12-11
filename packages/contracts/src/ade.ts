@@ -61,6 +61,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.contextWindowFailed",
   "run.runtimeModeFailed",
   "run.attachmentMissing",
+  "run.restoreFailed",
   "session.resumed",
   "session.fresh",
   "session.handoff",
@@ -123,6 +124,13 @@ export const ContextUsage = Schema.Struct({
 });
 export type ContextUsage = typeof ContextUsage.Type;
 
+export const ThreadFork = Schema.Struct({
+  threadId: Id,
+  title: Schema.String,
+  throughOrdinal: Schema.Number,
+});
+export type ThreadFork = typeof ThreadFork.Type;
+
 export const Thread = Schema.Struct({
   id: Id,
   projectId: Id,
@@ -155,6 +163,8 @@ export const Thread = Schema.Struct({
   settledAt: Schema.optionalKey(Iso),
   /** 最近一次被取消收纳的时刻:算作一次活动,让线程重新计时,而不是从此免于自动收纳。 */
   unsettledAt: Schema.optionalKey(Iso),
+  /** 从别的线程分支出来的:源线程(可能已被删除)、分支时它的标题、复制过来的最后一轮在本线程里的序号(0 = 没带历史)。 */
+  forkedFrom: Schema.optionalKey(ThreadFork),
 });
 export type Thread = typeof Thread.Type;
 
@@ -221,6 +231,8 @@ export const Run = Schema.Struct({
   defaultModelId: Schema.optionalKey(Id),
   /** 这个 run 开始时会话实际用的思考强度(agent 报告的当前档,不论是不是线程选的);agent 没有这个概念或没说就没有。 */
   thinkingLevel: Schema.optionalKey(Id),
+  /** 回退(thread.rewind)后重新开始的 run:编辑过的消息,或原样重发(重新生成、重试)。 */
+  rewind: Schema.optionalKey(Schema.Literals(["edit", "regenerate"])),
 });
 export type Run = typeof Run.Type;
 
@@ -364,6 +376,11 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.contextChanged", Thread),
   /** 标题变了:用户改名、自动生成开始/结束/失败。 */
   eventOf("thread.titleChanged", Thread),
+  /**
+   * 回退:`runIds` 这些 run(连同它们的条目、请求、检查点)从投影里删掉,线程换成 `thread`。
+   * 被删的总是线程末尾连续的一段 run;事件日志里的历史保留。
+   */
+  eventOf("thread.rewound", Schema.Struct({ thread: Thread, runIds: Schema.Array(Id) })),
   eventOf("run.created", Run),
   eventOf("run.updated", Run),
   eventOf("turn-item.updated", TurnItem),
@@ -532,6 +549,34 @@ export const Command = Schema.Union([
     /** 压缩时要保留的内容(agent 支持才会交给它)。 */
     instructions: Schema.optionalKey(Schema.String),
   }),
+  /**
+   * 回退到某一轮重新开始:丢掉 `fromRunId` 及其之后的所有 run,用这一轮的消息(给了 `text`/`attachments` 就换成它们)
+   * 立刻开始一个新 run。agent 的原生会话一并作废,新会话通过 context handoff 拿到之前的对话。
+   * 线程里有进行中或排队中的 run 时被拒绝。`restoreFiles`:同时把工作区还原到这一轮开始前的检查点(仅 Git 项目)。
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.rewind"),
+    commandId: Id,
+    threadId: Id,
+    fromRunId: Id,
+    runId: Id,
+    itemId: Id,
+    text: Schema.optionalKey(Schema.String),
+    attachments: Schema.optionalKey(Schema.Array(Attachment)),
+    restoreFiles: Schema.optionalKey(Schema.Boolean),
+  }),
+  /**
+   * 从 `sourceThreadId` 分支出新线程 `threadId`:复制到 `throughRunId` 为止(含)的对话和设置;
+   * `throughRunId` 为 null 只复制设置。源线程是 worktree 线程时,新 worktree 的文件按那一轮结束时的检查点还原。
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.fork"),
+    commandId: Id,
+    threadId: Id,
+    sourceThreadId: Id,
+    throughRunId: Schema.NullOr(Id),
+    title: Schema.String,
+  }),
   Schema.Struct({
     type: Schema.Literal("run.interrupt"),
     commandId: Id,
@@ -568,6 +613,22 @@ export const EffectRequest = Schema.Union([
   Schema.Struct({ type: Schema.Literal("provider-session.runtime-mode"), threadId: Id }),
   /** 兜底压缩完成后丢掉 agent 的旧会话(关进程、删会话记录),下一回合开新会话并交接摘要。幂等。 */
   Schema.Struct({ type: Schema.Literal("provider-session.reset"), agentId: Id }),
+  /**
+   * 回退的善后(排在新 run 的 provider-turn.start 之前):按需把工作区还原到 `fromRunOrdinal` 的基线检查点、
+   * 清掉被丢弃回合的检查点 ref、关掉 agent 会话。还原失败时 `runId` 这个新 run 记为失败。
+   */
+  Schema.Struct({
+    type: Schema.Literal("thread.rewind"),
+    runId: Id,
+    fromRunOrdinal: Schema.Number,
+    restoreFiles: Schema.Boolean,
+  }),
+  /** 分支出来的线程:把源线程对应回合的检查点 ref 复制过来(`from` → `to` 是 run 序号),再准备工作区。幂等。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.fork.prepare"),
+    sourceThreadId: Id,
+    refs: Schema.Array(Schema.Struct({ from: Schema.Number, to: Schema.Number })),
+  }),
   /** 线程删除后的善后:关掉 agent 会话、删检查点的隐藏 ref、按需删除 worktree 和分支。幂等,可重放。 */
   Schema.Struct({
     type: Schema.Literal("thread.cleanup"),

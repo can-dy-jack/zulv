@@ -199,6 +199,28 @@ export function applyEvent(db: Db, event: DomainEvent): void {
       ])
         db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(event.payload.id);
       return;
+    case "thread.rewound": {
+      // 回退:被丢弃的 run 连同它们的条目、请求、检查点、工具详情一起删掉。agent 的原生会话都记着被丢弃的回合,
+      // 全部作废(下一回合开新会话,截断后的对话通过 context handoff 交给它)
+      const runIds = event.payload.runIds;
+      if (runIds.length > 0) {
+        const marks = runIds.map(() => "?").join(", ");
+        db.prepare(
+          `DELETE FROM tool_details WHERE turn_item_id IN
+             (SELECT turn_item_id FROM projection_turn_items WHERE run_id IN (${marks}))`,
+        ).run(...runIds);
+        for (const table of [
+          "projection_runtime_requests",
+          "projection_turn_items",
+          "projection_checkpoints",
+          "projection_runs",
+        ])
+          db.prepare(`DELETE FROM ${table} WHERE run_id IN (${marks})`).run(...runIds);
+      }
+      db.prepare("DELETE FROM provider_sessions WHERE thread_id = ?").run(event.threadId);
+      upsertThread(db, event.payload.thread, JSON.stringify(event.payload.thread));
+      return;
+    }
     // thread.agentChanged:各 agent 的会话记录保留,切回时接回原会话,按游标只补发它错过的回合
     case "thread.agentChanged":
     case "thread.created":
