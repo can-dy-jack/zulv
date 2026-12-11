@@ -387,6 +387,8 @@ export const zhTW = {
     forkedFrom: "分支自「{{title}}」",
     failed: "這一輪失敗了",
     scrollToBottom: "捲動到底部",
+    loadingHistory: "正在載入對話記錄…",
+    loadHistoryFailed: "對話記錄沒有載入",
     outline: {
       label: "對話目錄",
       jump: "跳到第 {{index}} 則訊息",

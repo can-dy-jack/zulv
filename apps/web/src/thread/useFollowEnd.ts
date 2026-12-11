@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 // 离底部不超过这个距离就算"在底部"(小数 scrollTop 的误差)
 const END_PX = 4;
@@ -68,8 +68,11 @@ function innerScrollConsumes(target: EventTarget | null, root: HTMLElement, delt
  * 内容变高时一直跟到底:ResizeObserver 盯着内容列,流式文本、图片、代码高亮、新增行
  * 不管怎么撑高都在绘制前补一次滚动。跟随只被用户的滚轮/触摸/滚动条/按键放开,
  * 回到底部再自动恢复。
+ *
+ * `detached`:时间线挂着的那段没到对话末尾(长对话跳到了早期回合,见 timelineWindow)。这时画面底部
+ * 不是真正的底部:不跟随,滚到底也不恢复跟随(由时间线往下接着挂),一直显示"滚动到底部"。
  */
-export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
+export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>(detached = false) {
   const scrollRef = useRef<S>(null);
   const contentRef = useRef<C>(null);
   const following = useRef(true);
@@ -80,6 +83,15 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
   const jump = useRef<{ top: number; until: number } | null>(null);
   // 放开跟随且离开了底部:显示"滚动到底部"
   const [away, setAway] = useState(false);
+  const detachedRef = useRef(detached);
+  useLayoutEffect(() => {
+    detachedRef.current = detached;
+    if (!detached) return;
+    following.current = false;
+    smoothScroll.current = null;
+    jump.current = null;
+    setAway(true);
+  }, [detached]);
 
   const follow = useCallback(() => {
     following.current = true;
@@ -139,7 +151,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
           return setAway(true);
         jump.current = null;
       }
-      if (atEnd()) resume();
+      if (atEnd() && !detachedRef.current) resume();
       else setAway(true);
     };
     const onWheel = (event: WheelEvent) => {
@@ -149,7 +161,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     const onTouchStart = () => (touching.current = true);
     const onTouchEnd = () => {
       touching.current = false;
-      if (!following.current && atEnd()) resume();
+      if (!following.current && !detachedRef.current && atEnd()) resume();
     };
     const onTouchMove = () => navigate({ source: "touch" });
     // 是否正按着滚动条:只有拖滚动条的松手才去判断恢复跟随(别处松手时可能正有程序滚动在路上,比如目录跳转)
@@ -164,7 +176,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     const onPointerUp = () => {
       if (!onScrollbar) return;
       onScrollbar = false;
-      if (!following.current && atEnd()) resume();
+      if (!following.current && !detachedRef.current && atEnd()) resume();
     };
     const onKeyDown = (event: KeyboardEvent) => {
       const direction = UP_KEYS.has(event.key) ? "up" : DOWN_KEYS.has(event.key) ? "down" : null;
@@ -237,7 +249,8 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
     if (root === null) return;
     requestAnimationFrame(() => {
       if (following.current) return;
-      if (root.scrollHeight - root.scrollTop - root.clientHeight > END_PX) setAway(true);
+      if (detachedRef.current || root.scrollHeight - root.scrollTop - root.clientHeight > END_PX)
+        setAway(true);
       else follow();
     });
   }, [follow]);
@@ -259,8 +272,9 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>() {
         align === "start"
           ? offset - JUMP_MARGIN_PX
           : offset - (root.clientHeight - dockHeight(root) - rect.height) / 2;
-      // 目标已经落在最后一屏:等于回到底部,接着跟随(否则可能根本不触发滚动,跟随就一直放开着)
-      if (top >= root.scrollHeight - root.clientHeight - END_PX) {
+      // 目标已经落在最后一屏:等于回到底部,接着跟随(否则可能根本不触发滚动,跟随就一直放开着);
+      // 脱离末尾时最后一屏不是真正的底部,照常滚过去
+      if (!detachedRef.current && top >= root.scrollHeight - root.clientHeight - END_PX) {
         if (behavior === "smooth") scrollToEnd();
         else {
           follow();

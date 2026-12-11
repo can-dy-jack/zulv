@@ -103,8 +103,9 @@
 }
 
 /* 屏幕外的轮次跳过布局和绘制(长对话滚动、改窗口大小、改字号时不用重排整条时间线);
-   `auto` 记住上次渲染的高度,没渲染过的先按 480px 估。末尾那轮在流式输出、有锚定的最小高度,不加 */
-.turn:not(:last-child) {
+   `auto` 记住上次渲染的高度,没渲染过的先按 480px 估。末尾那轮在流式输出、有锚定的最小高度,不加
+   (列里还有哨兵和加载提示,所以按"后面还有轮次"判断,不用 :last-child) */
+.turn:has(~ .turn) {
   content-visibility: auto;
   contain-intrinsic-size: auto 480px;
 }
@@ -114,8 +115,21 @@
 }
 
 /* 新一轮从用户消息开始,上面多留点空 */
-.turn:not(:first-child) > .row:first-child > .rowBody[data-kind="user"] {
+.turn ~ .turn > .row:first-child > .rowBody[data-kind="user"] {
   padding-top: var(--space-2);
+}
+
+/* 长对话只挂着一段回合:顶/底各一个哨兵,滚到附近就接着挂下一批(见 timelineWindow) */
+.sentinel {
+  height: 0;
+}
+
+/* 往上/往下挂时要先从服务端取条目:取的时候、取失败时那一头的一行 */
+.historyStatus {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-bottom: var(--space-4);
 }
 
 /* 消息下方的一行:时间 + 复制,悬停时出现(照 Dispatch,占位不盖住正文) */

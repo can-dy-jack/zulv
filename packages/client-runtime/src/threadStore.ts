@@ -112,11 +112,11 @@ export interface ThreadStore {
   retry(commandId: string): Promise<void>;
   getTurnDiff(runId: string): Promise<TurnDiff>;
   /** 加载这些早期 run 的条目(分页,见 `olderRuns`);已加载、不存在的跳过,同一个 run 不会重复请求。 */
-  loadRuns(runIds: ReadonlyArray<string>): Promise<void>;
+  readonly loadRuns: (runIds: ReadonlyArray<string>) => Promise<void>;
   /** 把剩下的早期回合全部加载(导出时用)。 */
-  loadAllHistory(): Promise<void>;
+  readonly loadAllHistory: () => Promise<void>;
   /** 对话内查找(服务端在全部条目的原文里数命中,包括还没加载的)。 */
-  search(query: string): Promise<ThreadSearchResult>;
+  readonly search: (query: string) => Promise<ThreadSearchResult>;
   /** 开始订阅;返回停止函数。副作用放在这里,方便在 React effect 里调用。 */
   start(): () => void;
 }

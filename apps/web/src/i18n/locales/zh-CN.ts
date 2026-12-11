@@ -391,6 +391,8 @@ export const zhCN = {
     forkedFrom: "分支自「{{title}}」",
     failed: "这一轮失败了",
     scrollToBottom: "滚动到底部",
+    loadingHistory: "正在加载对话记录…",
+    loadHistoryFailed: "对话记录没有加载出来",
     outline: {
       label: "对话目录",
       jump: "跳到第 {{index}} 条消息",

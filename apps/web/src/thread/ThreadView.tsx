@@ -732,6 +732,8 @@ export function ThreadView({
                     onOpenForkSource={openForkSource}
                     rewind={rewind}
                     find={{ ...find, onClose: closeFind }}
+                    olderRuns={state.olderRuns}
+                    loadRuns={thread.loadRuns}
                   />
                 )}
                 <div className="dock" ref={dockRef}>

@@ -119,6 +119,11 @@ export interface TimelineRowsInput {
   readonly expandedGroups: ReadonlySet<string>;
   /** 线程是从别的线程分支出来的。 */
   readonly forkedFrom?: ThreadFork | undefined;
+  /**
+   * `items` 是从对话开头算起的(长对话只挂了一段时,窗口顶在第一个 run 上才是);不是时最前面不放
+   * "分支自…"那一行(没带历史的分支,它属于对话开头)。默认是。
+   */
+  readonly atHistoryStart?: boolean;
 }
 
 export interface TimelineTurn {
@@ -146,6 +151,31 @@ export function partitionTimelineTurns(
     else turns[turns.length - 1]!.rows.push(row);
   }
   return turns;
+}
+
+/** 行属于哪个 run(分支起点那一行不属于任何 run)。 */
+export function rowRunId(row: TimelineRow): string | null {
+  switch (row.kind) {
+    case "user":
+    case "assistant":
+    case "item":
+    case "handoff":
+      return row.item.runId;
+    case "work":
+      return row.entries[0]!.runId;
+    case "fold":
+    case "run-note":
+      return row.runId;
+    case "checkpoint":
+      return row.checkpoint.runId;
+    case "working":
+    case "responder":
+    case "model-switch":
+    case "thinking":
+      return row.key.slice(row.key.indexOf(":") + 1);
+    case "fork-origin":
+      return null;
+  }
 }
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> =>
@@ -285,14 +315,22 @@ export function runsRevealedByFind(input: {
 }
 
 export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
-  const { items, runs, checkpoints, expandedRuns, expandedGroups, forkedFrom } = input;
+  const {
+    items,
+    runs,
+    checkpoints,
+    expandedRuns,
+    expandedGroups,
+    forkedFrom,
+    atHistoryStart = true,
+  } = input;
   const runById = new Map(runs.map((run) => [run.id, run]));
   const rows: TimelineRow[] = [];
   const forkRow =
     forkedFrom === undefined
       ? null
       : ({ kind: "fork-origin", key: "fork-origin", fork: forkedFrom } as const);
-  if (forkRow !== null && forkedFrom!.throughOrdinal === 0) rows.push(forkRow);
+  if (forkRow !== null && forkedFrom!.throughOrdinal === 0 && atHistoryStart) rows.push(forkRow);
 
   // 按 run 切段(条目按 ordinal 排,同一个 run 的条目连续)
   const segments: Array<{ runId: string; items: TurnItem[] }> = [];

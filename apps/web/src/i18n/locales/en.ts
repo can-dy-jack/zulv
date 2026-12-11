@@ -391,6 +391,8 @@ export const en = {
     forkedFrom: "Branched from “{{title}}”",
     failed: "This turn failed",
     scrollToBottom: "Scroll to bottom",
+    loadingHistory: "Loading conversation history…",
+    loadHistoryFailed: "Couldn’t load the conversation history",
     outline: {
       label: "Conversation outline",
       jump: "Jump to message {{index}}",

@@ -4,6 +4,7 @@ import {
   buildTimelineRows,
   formatDuration,
   partitionTimelineTurns,
+  rowRunId,
   runsRevealedByFind,
   sameRows,
   summarizeWork,
@@ -496,6 +497,20 @@ describe("回退和分支", () => {
     expect(
       shape(rows(items.slice(2), runs.slice(1), { forkedFrom: { ...fork, throughOrdinal: 0 } })),
     ).toEqual(["fork-origin", "user(u2)", "assistant(a2,meta)"]);
+    // 长对话只挂了后面一段:开头的分支起点不放
+    expect(
+      shape(
+        buildTimelineRows({
+          items: items.slice(2),
+          runs: runs.slice(1),
+          checkpoints: [],
+          expandedRuns: new Set(),
+          expandedGroups: new Set(),
+          forkedFrom: { ...fork, throughOrdinal: 0 },
+          atHistoryStart: false,
+        }),
+      ),
+    ).toEqual(["user(u2)", "assistant(a2,meta)"]);
   });
 });
 
@@ -554,5 +569,18 @@ describe("sameRows", () => {
       false,
     );
     expect(sameRows(rows(items.slice(0, -1), runs), rows(items, runs))).toBe(false);
+  });
+});
+
+describe("rowRunId", () => {
+  it("每一行都认得出属于哪个 run", () => {
+    const runs = [run({ status: "running", agentId: "a" })];
+    const all = [
+      ...rows(turn(), runs),
+      ...rows(turn(), [run({ agentId: "a" })], { expandedRuns: ["r1"] }),
+      ...rows(turn(), [run({ status: "interrupted" })]),
+    ];
+    expect(new Set(all.map((row) => row.kind)).size).toBeGreaterThan(6);
+    expect(all.every((row) => rowRunId(row) === "r1")).toBe(true);
   });
 });

@@ -3,6 +3,7 @@ import {
   isCompactRun,
   type Checkpoint,
   type Run,
+  type RunDigest,
   type TurnItem,
 } from "@zulv/contracts";
 import { stripMarkdown } from "./timelineRows.ts";
@@ -17,6 +18,8 @@ const REPLY_MAX = 400;
 export interface OutlineEntry {
   /** 用户消息条目的 id,也是跳转锚点(回合容器的 `data-outline-id`)。 */
   readonly id: string;
+  /** 这一轮的 run(还没挂上时,跳转要先把窗口切过去)。 */
+  readonly runId: string;
   /** 消息正文压成一行。 */
   readonly label: string;
   readonly images: number;
@@ -45,29 +48,42 @@ export function plainPreview(markdown: string, max: number): string {
   return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
 }
 
+/**
+ * 每条用户消息一项,按 run 的顺序。长对话分页时还没加载的 run 用快照里的摘要(`olderRuns`),目录始终完整。
+ */
 export function buildOutline(input: {
   readonly items: ReadonlyArray<TurnItem>;
   readonly runs: ReadonlyArray<Run>;
   readonly checkpoints: ReadonlyArray<Checkpoint>;
+  readonly olderRuns?: ReadonlyArray<RunDigest>;
 }): OutlineEntry[] {
   const runById = new Map(input.runs.map((run) => [run.id, run]));
-  const replies = new Map<string, TurnItem>();
+  const replies = new Map<string, string>();
   for (const item of input.items)
-    if (item.type === "assistant_message" && item.text.trim() !== "") replies.set(item.runId, item);
+    if (item.type === "assistant_message" && item.text.trim() !== "")
+      replies.set(item.runId, item.text);
+  const sources: Array<{ readonly item: TurnItem; readonly reply: string | undefined }> = [];
+  for (const digest of input.olderRuns ?? [])
+    if (digest.lead?.type === "user_message")
+      sources.push({ item: digest.lead, reply: digest.reply === "" ? undefined : digest.reply });
+  for (const item of input.items)
+    if (item.type === "user_message") sources.push({ item, reply: replies.get(item.runId) });
+  const order = (runId: string) => runById.get(runId)?.ordinal ?? Number.MAX_SAFE_INTEGER;
+  if (input.olderRuns !== undefined && input.olderRuns.length > 0)
+    sources.sort((a, b) => order(a.item.runId) - order(b.item.runId));
   const entries: OutlineEntry[] = [];
-  for (const item of input.items) {
-    if (item.type !== "user_message") continue;
+  for (const { item, reply } of sources) {
     const run = runById.get(item.runId);
     if (run !== undefined && isCompactRun(run)) continue;
     const label = item.text.replace(/\s+/g, " ").trim();
-    const reply = replies.get(item.runId);
     const checkpoint = input.checkpoints.find((candidate) => candidate.runId === item.runId);
     entries.push({
       id: item.id,
+      runId: item.runId,
       label: label.length > LABEL_MAX ? `${label.slice(0, LABEL_MAX).trimEnd()}…` : label,
       images: item.attachments?.length ?? 0,
       at: item.updatedAt,
-      reply: reply === undefined ? "" : plainPreview(reply.text, REPLY_MAX),
+      reply: reply === undefined ? "" : plainPreview(reply, REPLY_MAX),
       running: run !== undefined && isActiveRunStatus(run.status),
       changes:
         checkpoint === undefined || checkpoint.files.length === 0

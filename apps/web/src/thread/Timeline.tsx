@@ -3,6 +3,7 @@ import {
   type Checkpoint,
   type CheckpointFile,
   type Run,
+  type RunDigest,
   type ThreadFork,
   type TurnItem,
 } from "@zulv/contracts";
@@ -72,6 +73,7 @@ import {
   buildTimelineRows,
   formatDuration,
   partitionTimelineTurns,
+  rowRunId,
   runsRevealedByFind,
   sameRows,
   summarizeWork,
@@ -80,6 +82,16 @@ import {
   type TimelineRow,
   type TimelineTurn,
 } from "./timelineRows.ts";
+import {
+  extendDown,
+  extendUp,
+  initialWindow,
+  resolveWindow,
+  windowContents,
+  windowFor,
+  windowRuns,
+  type RunWindow,
+} from "./timelineWindow.ts";
 
 const toolIcons: Record<string, LucideIcon> = {
   read: FileText,
@@ -1014,6 +1026,7 @@ const TurnBlock = memo(
     return (
       <div
         className={styles.turn}
+        data-turn-key={turn.key}
         data-outline-id={
           turn.startsWithUser && turn.rows[0]!.kind === "user" ? turn.rows[0]!.item.id : undefined
         }
@@ -1061,7 +1074,60 @@ interface TimelineProps {
     readonly focusRequest: number;
     readonly onClose: () => void;
   } | null;
+  /** 长对话分页:还没加载条目的早期 run(带目录摘要)。 */
+  readonly olderRuns?: ReadonlyArray<RunDigest>;
+  /** 加载早期 run 的条目(见 threadStore 的 loadRuns)。 */
+  readonly loadRuns?: (runIds: ReadonlyArray<string>) => Promise<void>;
 }
+
+const NO_OLDER_RUNS: ReadonlyArray<RunDigest> = [];
+const loadNothing = (): Promise<void> => Promise.resolve();
+// 离挂着的那段的顶/底还剩这么远(约两三屏)就接着挂下一批
+const EDGE_MARGIN_PX = 1500;
+
+/** 往上/往下挂下一批时要先从服务端取条目:取的过程中、取失败时在那一头显示一行。 */
+type Growth = { readonly direction: "up" | "down"; readonly status: "loading" | "error" };
+
+function HistoryStatus({
+  status,
+  onRetry,
+}: {
+  readonly status: Growth["status"];
+  readonly onRetry: () => void;
+}) {
+  const { t } = useTranslation();
+  return status === "loading" ? (
+    <div className={styles.historyStatus} role="status">
+      <WorkLine
+        icon={<Layers size={15} strokeWidth={1.75} />}
+        label={t("timeline.loadingHistory")}
+        shine
+      />
+    </div>
+  ) : (
+    <div className={styles.historyStatus}>
+      <span className={styles.notice}>{t("timeline.loadHistoryFailed")}</span>
+      <Button variant="ghost" size="xs" onClick={onRetry}>
+        <RotateCcw size={13} strokeWidth={1.75} aria-hidden />
+        {t("timeline.retry")}
+      </Button>
+    </div>
+  );
+}
+
+/** 从对话目录跳过来:用户气泡闪一下(重新触发动画要先去掉属性、强制回流)。 */
+function flashTurn(turn: HTMLElement) {
+  const bubble = turn.querySelector<HTMLElement>("[data-user-bubble]");
+  if (bubble === null) return;
+  bubble.removeAttribute("data-flash");
+  void bubble.offsetWidth;
+  bubble.setAttribute("data-flash", "");
+  bubble.addEventListener("animationend", () => bubble.removeAttribute("data-flash"), {
+    once: true,
+  });
+}
+
+const turnSelector = (outlineId: string) => `[data-outline-id="${CSS.escape(outlineId)}"]`;
 
 export function Timeline({
   items,
@@ -1073,19 +1139,47 @@ export function Timeline({
   onOpenForkSource = null,
   rewind = null,
   find = null,
+  olderRuns = NO_OLDER_RUNS,
+  loadRuns = loadNothing,
 }: TimelineProps) {
   const { t } = useTranslation();
+  // 长对话只挂一段连续的 run(见 timelineWindow):往上/往下翻到边上按批扩展,跳到远处整段换掉
+  const list = useMemo(() => windowRuns(runs, items, olderRuns), [runs, items, olderRuns]);
+  const [runWindow, setRunWindow] = useState<RunWindow | null>(() => initialWindow(list));
+  const resolved = resolveWindow(runWindow, list);
+  // 第一次有了 run、窗口的边被回退删掉、挂到了最后一个 run:把规整后的窗口记下来
+  if (
+    resolved !== null &&
+    (resolved.window.lo !== runWindow?.lo || resolved.window.hi !== runWindow?.hi)
+  )
+    setRunWindow(resolved.window);
+  const lo = resolved?.window.lo ?? null;
+  const hi = resolved?.window.hi ?? null;
+  const atHistoryStart = resolved === null || resolved.start === 0;
+  // 挂着的那段没到对话末尾(跳到了早期回合):不跟随到底部
+  const detached = hi !== null;
   const { scrollRef, contentRef, away, scrollToEnd, release, jumpTo } = useFollowEnd<
     HTMLDivElement,
     HTMLDivElement
-  >();
+  >(detached);
+  const contents = useMemo(
+    () => windowContents(lo === null ? null : { lo, hi }, list),
+    [list, lo, hi],
+  );
+  const windowItems = useMemo(
+    () =>
+      contents.runIds.size === list.length
+        ? items
+        : items.filter((item) => contents.runIds.has(item.runId)),
+    [items, contents, list.length],
+  );
   const [expandedRuns, setExpandedRuns] = useState<ReadonlySet<string>>(() => new Set());
   const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
   // 对话内查找:生效中的查找词(防抖后),收起的回合里中间回复有命中的临时展开
   const [findQuery, setFindQuery] = useState("");
   const revealedRuns = useMemo(
-    () => runsRevealedByFind({ items, runs, query: findQuery }),
-    [items, runs, findQuery],
+    () => runsRevealedByFind({ items: windowItems, runs, query: findQuery }),
+    [windowItems, runs, findQuery],
   );
   const shownRuns = useMemo(
     () => (revealedRuns.size === 0 ? expandedRuns : new Set([...expandedRuns, ...revealedRuns])),
@@ -1094,45 +1188,205 @@ export function Timeline({
   const rows = useMemo(
     () =>
       buildTimelineRows({
-        items,
+        items: windowItems,
         runs,
         checkpoints,
         expandedRuns: shownRuns,
         expandedGroups,
         forkedFrom,
+        atHistoryStart,
       }),
-    [items, runs, checkpoints, shownRuns, expandedGroups, forkedFrom],
+    [windowItems, runs, checkpoints, shownRuns, expandedGroups, forkedFrom, atHistoryStart],
   );
   const turns = useMemo(() => partitionTimelineTurns(rows), [rows]);
   const outline = useMemo(
-    () => buildOutline({ items, runs, checkpoints }),
-    [items, runs, checkpoints],
-  );
-  // 目录跳转:滚到那一轮的顶部,用户气泡闪一下(重新触发动画要先去掉属性、强制回流)
-  const jump = useCallback(
-    (id: string, behavior: "smooth" | "instant") => {
-      const turn = scrollRef.current?.querySelector<HTMLElement>(
-        `[data-outline-id="${CSS.escape(id)}"]`,
-      );
-      if (turn == null) return;
-      jumpTo(turn, behavior);
-      const bubble = turn.querySelector<HTMLElement>("[data-user-bubble]");
-      if (bubble === null) return;
-      bubble.removeAttribute("data-flash");
-      void bubble.offsetWidth;
-      bubble.setAttribute("data-flash", "");
-      bubble.addEventListener("animationend", () => bubble.removeAttribute("data-flash"), {
-        once: true,
-      });
-    },
-    [scrollRef, jumpTo],
+    () => buildOutline({ items, runs, checkpoints, olderRuns }),
+    [items, runs, checkpoints, olderRuns],
   );
   // 首次渲染时已有的行(打开线程时的历史)不播进场动画,之后新增的才播;展开收起的回合时冒出来的行也不播
   const [initialKeys] = useState(() => new Set(rows.map((row) => row.key)));
   // 查找临时展开的回合冒出来的行同样不播(和 toggleRun 一样提前登记)
   if (revealedRuns.size > 0)
-    for (const item of items)
+    for (const item of windowItems)
       if (revealedRuns.has(item.runId)) initialKeys.add(item.id).add(`group:${item.id}`);
+  // 窗口扩展、跳转、补加载新挂上的 run:它们的行是历史,不播进场动画(挂上之后清掉)
+  const quietRuns = useRef(new Set<string>());
+  if (quietRuns.current.size > 0)
+    for (const row of rows) {
+      const runId = rowRunId(row);
+      if (runId !== null && quietRuns.current.has(runId)) initialKeys.add(row.key);
+    }
+
+  // 事件里要读最新的窗口和列表
+  const latest = useRef({ list, window: resolved?.window ?? null, outline, contents });
+  useLayoutEffect(() => {
+    latest.current = { list, window: resolved?.window ?? null, outline, contents };
+    for (const runId of quietRuns.current)
+      if (contents.runIds.has(runId) && !contents.missing.includes(runId))
+        quietRuns.current.delete(runId);
+  });
+  const moveWindow = useCallback((next: RunWindow) => {
+    const { list: current, contents: mounted } = latest.current;
+    for (const runId of windowContents(next, current).runIds)
+      if (!mounted.runIds.has(runId)) quietRuns.current.add(runId);
+    setRunWindow(next);
+  }, []);
+
+  // 往上挂的时候画面不动:挂之前记下第一个看得见的轮次离视口顶多远,挂上之后按差值补回来
+  // (浏览器自己的 scroll anchoring 已经补过时差值是 0;Safari 没有 scroll anchoring)
+  const scrollAnchor = useRef<{ key: string; top: number } | null>(null);
+  const captureAnchor = () => {
+    const root = scrollRef.current;
+    if (root === null) return;
+    const top = root.getBoundingClientRect().top;
+    for (const turn of root.querySelectorAll<HTMLElement>("[data-turn-key]")) {
+      const rect = turn.getBoundingClientRect();
+      if (rect.bottom > top) {
+        scrollAnchor.current = { key: turn.dataset.turnKey!, top: rect.top };
+        return;
+      }
+    }
+  };
+  useLayoutEffect(() => {
+    const saved = scrollAnchor.current;
+    const root = scrollRef.current;
+    if (saved === null || root === null) return;
+    scrollAnchor.current = null;
+    const turn = root.querySelector<HTMLElement>(`[data-turn-key="${CSS.escape(saved.key)}"]`);
+    if (turn === null) return;
+    const delta = turn.getBoundingClientRect().top - saved.top;
+    if (Math.abs(delta) > 0.5) root.scrollTop += delta;
+  });
+
+  const [growth, setGrowth] = useState<Growth | null>(null);
+  // 重试:清掉失败状态,下面的 effect 重新检查要不要接着挂、补加载
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => {
+    setGrowth(null);
+    setAttempt((count) => count + 1);
+  }, []);
+  const growing = useRef(false);
+  const grow = useEffectEvent(async (direction: "up" | "down") => {
+    const current = resolved?.window;
+    if (current === undefined || growing.current) return;
+    const next = direction === "up" ? extendUp(current, list) : extendDown(current, list);
+    if (next === current) return;
+    const { missing } = windowContents(next, list);
+    growing.current = true;
+    try {
+      if (missing.length > 0) {
+        setGrowth({ direction, status: "loading" });
+        // 离窗口近的先取(服务端按顺序累计到上限)
+        await loadRuns(direction === "up" ? missing.toReversed() : missing);
+      }
+      setGrowth(null);
+    } catch {
+      setGrowth({ direction, status: "error" });
+      return;
+    } finally {
+      growing.current = false;
+    }
+    if (direction === "up") captureAnchor();
+    moveWindow(next);
+  });
+  const topSentinel = useRef<HTMLDivElement>(null);
+  const bottomSentinel = useRef<HTMLDivElement>(null);
+  const checkEdges = useEffectEvent(() => {
+    const root = scrollRef.current;
+    if (root === null || resolved === null || growing.current || growth?.status === "error") return;
+    const box = root.getBoundingClientRect();
+    const top = topSentinel.current?.getBoundingClientRect();
+    if (top !== undefined && resolved.start > 0 && top.bottom > box.top - EDGE_MARGIN_PX) {
+      void grow("up");
+      return;
+    }
+    const bottom = bottomSentinel.current?.getBoundingClientRect();
+    if (bottom !== undefined && detached && bottom.top < box.bottom + EDGE_MARGIN_PX)
+      void grow("down");
+  });
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (root === null) return;
+    const observer = new IntersectionObserver(
+      (records) => {
+        if (records.some((record) => record.isIntersecting)) checkEdges();
+      },
+      { root, rootMargin: `${EDGE_MARGIN_PX}px 0px` },
+    );
+    for (const sentinel of [topSentinel.current, bottomSentinel.current])
+      if (sentinel !== null) observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [scrollRef, detached]);
+  // 挂完一批还贴着边就接着挂(IntersectionObserver 只在进出边界时报)
+  useEffect(() => {
+    checkEdges();
+  }, [lo, hi, list.length, growth, attempt]);
+  // 窗口里有还没加载的 run(重连后拿到了新快照):补加载
+  const missingKey = contents.missing.join("\0");
+  useEffect(() => {
+    if (missingKey === "") return;
+    const missing = missingKey.split("\0");
+    for (const runId of missing) quietRuns.current.add(runId);
+    loadRuns(missing).catch(() => setGrowth({ direction: "up", status: "error" }));
+  }, [missingKey, loadRuns, attempt]);
+
+  // 回到底部:脱离末尾时先把窗口换回末尾那一批,挂上之后再滚
+  const pendingEnd = useRef(false);
+  const toEnd = useCallback(() => {
+    const { list: current, window } = latest.current;
+    if (window === null || window.hi === null) {
+      scrollToEnd();
+      return;
+    }
+    const next = initialWindow(current);
+    if (next === null) return;
+    pendingEnd.current = true;
+    moveWindow(next);
+  }, [scrollToEnd, moveWindow]);
+  useLayoutEffect(() => {
+    if (!pendingEnd.current || detached) return;
+    pendingEnd.current = false;
+    scrollToEnd();
+  });
+
+  // 目录跳转:滚到那一轮的顶部,用户气泡闪一下。那一轮还没挂上时先把窗口切过去(要的话先加载),
+  // 挂上之后再跳;拖动目录连续跳时只认最后一个
+  const pendingJump = useRef<string | null>(null);
+  const jump = useCallback(
+    (id: string, behavior: "smooth" | "instant") => {
+      const turn = scrollRef.current?.querySelector<HTMLElement>(turnSelector(id));
+      if (turn != null) {
+        pendingJump.current = null;
+        jumpTo(turn, behavior);
+        flashTurn(turn);
+        return;
+      }
+      const { list: current, window, outline: entries } = latest.current;
+      const entry = entries.find((candidate) => candidate.id === id);
+      const next = entry === undefined ? null : windowFor(window, current, entry.runId);
+      if (next === null) return;
+      pendingJump.current = id;
+      loadRuns(windowContents(next, current).missing).then(
+        () => {
+          if (pendingJump.current === id) moveWindow(next);
+        },
+        () => {
+          if (pendingJump.current === id) pendingJump.current = null;
+        },
+      );
+    },
+    [scrollRef, jumpTo, loadRuns, moveWindow],
+  );
+  useLayoutEffect(() => {
+    const id = pendingJump.current;
+    if (id === null) return;
+    const turn = scrollRef.current?.querySelector<HTMLElement>(turnSelector(id));
+    if (turn == null) return;
+    pendingJump.current = null;
+    jumpTo(turn, "instant");
+    flashTurn(turn);
+  });
+
   // 关闭查找:清掉查找词;当前命中所在的回合如果是查找临时展开的,保持展开,画面不跳
   const activeFindItem = useRef<string | null>(null);
   const findOpen = find?.open ?? false;
@@ -1177,10 +1431,10 @@ export function Timeline({
   }, [scrollRef]);
   // 新轮次置顶(策略 B):多轮对话里新发出的轮次(或切进来时正在跑的末轮)撑满一屏,让提问停在顶部、
   // 第一屏内流式输出不抖动,超出第一屏后再由 useFollowEnd 无缝接管贴底跟随;已结束的历史短对话不留白,
-  // 跑完的当次轮次锁在集合里避免完成瞬间高度回缩跳动。
+  // 跑完的当次轮次锁在集合里避免完成瞬间高度回缩跳动。只在挂着对话末尾时才有。
   const [anchoredTurns] = useState(() => new Set<string>());
   const lastTurn = turns.at(-1);
-  if (lastTurn !== undefined && turns.length > 1 && lastTurn.startsWithUser) {
+  if (!detached && lastTurn !== undefined && turns.length > 1 && lastTurn.startsWithUser) {
     const userRow = lastTurn.rows[0]!;
     const active =
       userRow.kind === "user" &&
@@ -1190,8 +1444,8 @@ export function Timeline({
   // 发了新消息(时间线上多了一条用户消息):不管之前翻到哪、展开了什么,都回到底部接着跟随
   const lastUserId = items.findLast((item) => item.type === "user_message")?.id;
   useEffect(() => {
-    if (lastUserId !== undefined && !initialKeys.has(lastUserId)) scrollToEnd();
-  }, [lastUserId, initialKeys, scrollToEnd]);
+    if (lastUserId !== undefined && !initialKeys.has(lastUserId)) toEnd();
+  }, [lastUserId, initialKeys, toEnd]);
   // 动作不依赖 items(否则每个流式 delta 都换一个 context 值,所有用到它的行跟着重渲染):展开回合时从 ref 读最新条目
   const itemsRef = useRef(items);
   useLayoutEffect(() => {
@@ -1220,18 +1474,33 @@ export function Timeline({
             <div className={styles.root}>
               <div className={styles.scroll} ref={scrollRef}>
                 <div className={styles.column} data-density="compact" ref={contentRef}>
+                  <div ref={topSentinel} className={styles.sentinel} aria-hidden />
+                  {growth?.direction === "up" && (
+                    <HistoryStatus status={growth.status} onRetry={retry} />
+                  )}
                   {turns.map((turn, turnIndex) => (
                     <TurnBlock
                       key={turn.key}
                       turn={turn}
-                      anchored={turnIndex === turns.length - 1 && anchoredTurns.has(turn.key)}
+                      anchored={
+                        !detached && turnIndex === turns.length - 1 && anchoredTurns.has(turn.key)
+                      }
                       initialKeys={initialKeys}
                     />
                   ))}
+                  {growth?.direction === "down" && (
+                    <HistoryStatus status={growth.status} onRetry={retry} />
+                  )}
+                  {detached && <div ref={bottomSentinel} className={styles.sentinel} aria-hidden />}
                 </div>
               </div>
               {outline.length >= OUTLINE_MIN_ENTRIES && (
-                <OutlineRail entries={outline} scrollRef={scrollRef} onJump={jump} />
+                <OutlineRail
+                  entries={outline}
+                  scrollRef={scrollRef}
+                  onJump={jump}
+                  revision={`${lo}\0${hi}\0${turns.length}`}
+                />
               )}
               {find?.open === true && (
                 <ThreadFindBar
@@ -1253,7 +1522,7 @@ export function Timeline({
                       className={styles.toBottom}
                       aria-label={t("timeline.scrollToBottom")}
                       title={t("timeline.scrollToBottom")}
-                      onClick={scrollToEnd}
+                      onClick={toEnd}
                     >
                       <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
                     </Button>

@@ -36,11 +36,13 @@ function keepRowVisible(list: HTMLElement | null, id: string | null) {
 
 /**
  * 当前看得见的回合(照 Codex):观察时间线里每个 `[data-outline-id]` 回合容器,
- * 第一个到最后一个和视口(扣掉顶部渐隐和底部输入区)相交的都算。
+ * 第一个到最后一个和视口(扣掉顶部渐隐和底部输入区)相交的都算。长对话只挂着一段回合,
+ * `revision` 变了(挂着的那段变了)就重新找一遍要观察的容器;没挂上的回合不会被点亮。
  */
 function useVisibleTurns(
   scrollRef: RefObject<HTMLElement | null>,
   ids: ReadonlyArray<string>,
+  revision: string,
 ): ReadonlySet<string> {
   const [visible, setVisible] = useState<ReadonlySet<string>>(() => new Set());
   const signature = ids.join("\0");
@@ -71,7 +73,7 @@ function useVisibleTurns(
     for (const element of root.querySelectorAll<HTMLElement>("[data-outline-id]"))
       observer.observe(element);
     return () => observer.disconnect();
-  }, [scrollRef, signature]);
+  }, [scrollRef, signature, revision]);
   return visible;
 }
 
@@ -140,10 +142,13 @@ export function OutlineRail({
   entries,
   scrollRef,
   onJump,
+  revision = "",
 }: {
   readonly entries: ReadonlyArray<OutlineEntry>;
   readonly scrollRef: RefObject<HTMLElement | null>;
   readonly onJump: (id: string, behavior: "smooth" | "instant") => void;
+  /** 时间线挂着的那段回合变了(长对话):重新观察。 */
+  readonly revision?: string;
 }) {
   const { t } = useTranslation();
   const listRef = useRef<HTMLDivElement>(null);
@@ -156,7 +161,7 @@ export function OutlineRail({
   const [focusId, setFocusId] = useState<string | null>(null);
   const [overflows, setOverflows] = useState(false);
   const ids = entries.map((entry) => entry.id);
-  const visible = useVisibleTurns(scrollRef, ids);
+  const visible = useVisibleTurns(scrollRef, ids, revision);
   const activeId = ids.find((id) => visible.has(id)) ?? ids.at(-1) ?? null;
 
   const point = useCallback((id: string) => {

@@ -63,6 +63,7 @@ describe("buildOutline", () => {
     expect(entries).toEqual([
       {
         id: "u1",
+        runId: "r1",
         label: "修一下 登录 流程",
         images: 0,
         at: now,
@@ -72,6 +73,7 @@ describe("buildOutline", () => {
       },
       {
         id: "u2",
+        runId: "r2",
         label: "再跑一次测试",
         images: 0,
         at: now,
@@ -79,6 +81,33 @@ describe("buildOutline", () => {
         running: false,
         changes: null,
       },
+    ]);
+  });
+
+  it("还没加载的 run 用快照里的摘要,和已加载的按 run 顺序排在一起", () => {
+    const runs = [run("o1"), run("o2", { kind: "compact" }), run("o3"), run("n1")];
+    const entries = buildOutline({
+      runs,
+      items: [item("un1", "n1", "user_message", { text: "新的" })],
+      checkpoints: [checkpoint("o3", [{ path: "a.ts", additions: 1, deletions: 2 }])],
+      olderRuns: [
+        { runId: "o1", lead: item("uo1", "o1", "user_message", { text: "最早" }), reply: "**好**" },
+        { runId: "o2", lead: item("co2", "o2", "compaction"), reply: "" },
+        { runId: "o3", lead: item("uo3", "o3", "user_message", { text: "第二" }), reply: "" },
+      ],
+    });
+    expect(
+      entries.map(({ id, runId, label, reply, changes }) => ({ id, runId, label, reply, changes })),
+    ).toEqual([
+      { id: "uo1", runId: "o1", label: "最早", reply: "好", changes: null },
+      {
+        id: "uo3",
+        runId: "o3",
+        label: "第二",
+        reply: "",
+        changes: { files: 1, additions: 1, deletions: 2 },
+      },
+      { id: "un1", runId: "n1", label: "新的", reply: "", changes: null },
     ]);
   });
 
