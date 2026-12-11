@@ -7,6 +7,7 @@ import styles from "./MermaidBlock.module.css";
 import { useFonts, useTheme } from "../../theme/index.ts";
 import { Button } from "../../ui/Button.tsx";
 import { CopyIcon } from "../../ui/CopyIcon.tsx";
+import { saveBlob } from "../../ui/saveBlob.ts";
 import { useCopied } from "../../ui/useCopied.ts";
 
 type MermaidApi = typeof import("mermaid").default;
@@ -62,15 +63,6 @@ function remember(key: string, outcome: Outcome) {
   cache.delete(key);
   cache.set(key, outcome);
   if (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-}
-
-function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 function downloadSvg(svg: string) {

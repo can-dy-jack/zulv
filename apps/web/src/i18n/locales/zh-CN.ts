@@ -175,6 +175,8 @@ export const zhCN = {
     stopRun: "停止当前运行",
     compactContext: "压缩当前对话的上下文",
     regenerateReply: "重新生成最后一条回复",
+    copyThreadMarkdown: "复制当前对话为 Markdown",
+    saveThreadMarkdown: "保存当前对话为 Markdown 文件",
     addProject: "添加项目…",
     theme: {
       system: "外观：跟随系统",
@@ -291,6 +293,15 @@ export const zhCN = {
     syncing: "同步中…",
     loadingTerminal: "加载终端…",
     readOnly: "只读连接：没有发消息的权限",
+    export: {
+      user: "用户",
+      assistant: "助手",
+      interrupted: "已停止",
+      failed: "运行失败",
+      attachment: "[图片：{{name}}]",
+      meta: "{{project}} · 导出于 {{time}}",
+      fallbackName: "对话",
+    },
     header: {
       synced: "已同步",
       notSynced: "未同步",
@@ -312,6 +323,8 @@ export const zhCN = {
       copyThreadId: "复制对话 ID",
       pin: "置顶对话",
       unpin: "取消置顶",
+      copyMarkdown: "复制为 Markdown",
+      saveMarkdown: "保存为 Markdown 文件",
     },
     panels: {
       maximize: "最大化面板",

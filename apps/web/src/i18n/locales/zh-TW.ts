@@ -172,6 +172,8 @@ export const zhTW = {
     stopRun: "停止目前的執行",
     compactContext: "壓縮目前對話的上下文",
     regenerateReply: "重新產生最後一則回覆",
+    copyThreadMarkdown: "複製目前對話為 Markdown",
+    saveThreadMarkdown: "儲存目前對話為 Markdown 檔案",
     addProject: "新增專案…",
     theme: {
       system: "外觀：跟隨系統",
@@ -288,6 +290,15 @@ export const zhTW = {
     syncing: "同步中…",
     loadingTerminal: "載入終端機…",
     readOnly: "唯讀連線：沒有傳送訊息的權限",
+    export: {
+      user: "使用者",
+      assistant: "助理",
+      interrupted: "已停止",
+      failed: "執行失敗",
+      attachment: "[圖片：{{name}}]",
+      meta: "{{project}} · 匯出於 {{time}}",
+      fallbackName: "對話",
+    },
     header: {
       synced: "已同步",
       notSynced: "未同步",
@@ -309,6 +320,8 @@ export const zhTW = {
       copyThreadId: "複製對話 ID",
       pin: "置頂對話",
       unpin: "取消置頂",
+      copyMarkdown: "複製為 Markdown",
+      saveMarkdown: "儲存為 Markdown 檔案",
     },
     panels: {
       maximize: "最大化面板",

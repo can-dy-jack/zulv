@@ -98,6 +98,7 @@ release. Add a tool name to select part of the graph. For example, run
 - 桌面应用菜单在 `apps/desktop/src/menu.ts`(`buildMenuTemplate` 纯函数,有测试):业务菜单项只带命令 id,主进程没有 preload,点了用 `webContents.executeJavaScript` 在页面派发 `MENU_COMMAND_EVENT`,由 `useShortcutHost` 按 id 执行(和快捷键同一套对话框拦截规则)。新增菜单命令 = 页面里 `useCommands` 注册该 id + 在 `menu.ts` 加一项 + 补 `MenuMessages` 三份文案;菜单上的快捷键读 `SHORTCUTS`,不要另写。
 - 标题栏控件(收起侧栏、应用名、前进/后退)在 `src/layout/Titlebar.tsx`,浮在顶部拖拽区之上:Electron 按文档顺序叠加拖拽/no-drag 区域,所以它必须渲染在所有拖拽区之后,按钮要带 `no-drag`。
 - 桌面窗口状态(`apps/desktop/src/windowState.ts` 纯函数 + `main.ts` 的 `trackWindowState`):位置、大小、是否最大化存在 `<userData>/window-state.json`,变化时防抖 500ms 写盘,关窗口和 `before-quit` 时立即写(`app.exit()` 不触发窗口 close)。bounds 永远记还原后的大小(最大化/全屏时取 `getNormalBounds`),最小化时沿用之前的值。启动时记下的窗口必须完整落在某块当前显示器里才恢复(外接屏拔掉不会开到屏幕外),否则用默认 1280×860 由系统居中;上次是最大化就 `show: false` 再 `maximize()`,避免闪一下普通大小。
+- 导出对话:标题菜单和命令面板的"复制为 Markdown / 保存为 Markdown 文件"(`copy-thread-markdown` / `save-thread-markdown`),纯前端,读已同步的投影,不走服务端。渲染是 `thread/threadMarkdown.ts` 的 `threadToMarkdown`(有测试):只导出用户消息和回复(附件写成占位行),思考、工具调用、压缩、系统提示不导出;正常结束的回合只留最后一条回复(和时间线收起一致),被停止/失败的回合保留全部并注明;正文里没闭合的围栏会补上。文件名走 `exportFileName`,下载走 `ui/saveBlob.ts`。
 
 # 多语言约定(apps/web、apps/desktop、apps/server)
 

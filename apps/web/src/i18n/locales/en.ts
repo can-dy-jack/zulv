@@ -173,6 +173,8 @@ export const en = {
     stopRun: "Stop the current run",
     compactContext: "Compact the conversation's context",
     regenerateReply: "Regenerate the last reply",
+    copyThreadMarkdown: "Copy this conversation as Markdown",
+    saveThreadMarkdown: "Save this conversation as a Markdown file",
     addProject: "Add project…",
     theme: {
       system: "Appearance: Follow system",
@@ -292,6 +294,15 @@ export const en = {
     syncing: "Syncing…",
     loadingTerminal: "Loading terminal…",
     readOnly: "Read-only connection: no permission to send messages",
+    export: {
+      user: "User",
+      assistant: "Assistant",
+      interrupted: "Stopped",
+      failed: "Run failed",
+      attachment: "[Image: {{name}}]",
+      meta: "{{project}} · Exported {{time}}",
+      fallbackName: "conversation",
+    },
     header: {
       synced: "Synced",
       notSynced: "Not synced",
@@ -313,6 +324,8 @@ export const en = {
       copyThreadId: "Copy conversation ID",
       pin: "Pin conversation",
       unpin: "Unpin",
+      copyMarkdown: "Copy as Markdown",
+      saveMarkdown: "Save as Markdown file",
     },
     panels: {
       maximize: "Maximize panel",

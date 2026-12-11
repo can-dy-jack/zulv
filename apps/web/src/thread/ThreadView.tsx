@@ -3,6 +3,7 @@ import {
   DEFAULT_RUNTIME_MODE,
   isActiveRunStatus,
   isCompactRun,
+  isScratchProject,
   type Command,
   type RuntimeMode,
   type RuntimeRequest,
@@ -10,7 +11,18 @@ import {
 } from "@zulv/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleCheck, Copy, GitBranch, Hash, Pin, PinOff, Trash2, Undo2 } from "lucide-react";
+import {
+  CircleCheck,
+  ClipboardCopy,
+  Copy,
+  Download,
+  GitBranch,
+  Hash,
+  Pin,
+  PinOff,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import { useCommands } from "../commands/registry.ts";
 import { agentOfThread, useAgents } from "../agents/agents.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
@@ -19,6 +31,7 @@ import { threadDraftKey } from "../composer/composerDrafts.ts";
 import { useDeleteThread } from "./DeleteThread.tsx";
 import emptyStyles from "../new-thread/EmptyState.module.css";
 import { useTranslation } from "../i18n/index.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { newId, useConnectionStatus, useScopes, useStore } from "../state/hooks.ts";
 import { NewThreadHero } from "../new-thread/NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
@@ -46,6 +59,9 @@ import type { EditedMessage } from "./UserMessageEditor.tsx";
 import { copyAttachment } from "../composer/attachments.ts";
 import { errorText } from "../i18n/messages.ts";
 import type { MenuItem } from "../ui/Menu.tsx";
+import { saveBlob } from "../ui/saveBlob.ts";
+import { projectLabel } from "../sidebar/sidebarThreads.ts";
+import { exportFileName, threadToMarkdown } from "./threadMarkdown.ts";
 import { FadeIn } from "../ui/Motion.tsx";
 import { defaultWorktreeFor, rememberNewThreadProject } from "../new-thread/defaultTarget.ts";
 import { SplitGroup, SplitHandle, SplitPanel } from "../ui/Resizable.tsx";
@@ -236,6 +252,54 @@ export function ThreadView({
     },
     [threadId, onOpenThread, t],
   );
+  const { formatDateTime } = useDateTimeFormat();
+  // 导出为 Markdown:只读 projectionRef,命令面板和菜单共用;没有可导出的内容时返回 null
+  const buildMarkdown = useCallback((): { text: string; fileName: string } | null => {
+    const current = projectionRef.current;
+    if (current === null) return null;
+    const project = projects.find((entry) => entry.id === current.thread.projectId);
+    const projectName =
+      project !== undefined
+        ? projectLabel(project, t("sidebar.noProject"))
+        : isScratchProject({ id: current.thread.projectId })
+          ? t("sidebar.noProject")
+          : "";
+    const time = formatDateTime(new Date());
+    const text = threadToMarkdown({
+      title: current.thread.title,
+      subtitle: projectName === "" ? time : t("thread.export.meta", { project: projectName, time }),
+      runs: current.runs,
+      items: current.turnItems,
+      labels: {
+        user: t("thread.export.user"),
+        assistant: t("thread.export.assistant"),
+        interrupted: t("thread.export.interrupted"),
+        failed: t("thread.export.failed"),
+        attachment: (name) => t("thread.export.attachment", { name }),
+      },
+    });
+    return text === null
+      ? null
+      : {
+          text,
+          fileName: exportFileName(current.thread.title, t("thread.export.fallbackName")),
+        };
+  }, [projects, t, formatDateTime]);
+  const copyMarkdown = () => {
+    const built = buildMarkdown();
+    if (built !== null) void navigator.clipboard?.writeText(built.text);
+  };
+  const saveMarkdown = () => {
+    const built = buildMarkdown();
+    if (built !== null)
+      saveBlob(new Blob([built.text], { type: "text/markdown;charset=utf-8" }), built.fileName);
+  };
+  const exportable =
+    state.projection?.turnItems.some(
+      (entry) =>
+        (entry.type === "user_message" || entry.type === "assistant_message") &&
+        (entry.text.trim() !== "" || (entry.attachments?.length ?? 0) > 0),
+    ) ?? false;
   const lastReplyRun = state.projection?.runs
     .filter((run) => run.status === "completed" && !isCompactRun(run))
     .sort((a, b) => b.ordinal - a.ordinal)[0];
@@ -324,6 +388,20 @@ export function ThreadView({
       group: t("groups.thread"),
       enabled: state.projection?.thread.worktree !== undefined,
       run: openBranchDiff,
+    },
+    {
+      id: "copy-thread-markdown",
+      title: t("commands.copyThreadMarkdown"),
+      group: t("groups.thread"),
+      enabled: exportable,
+      run: copyMarkdown,
+    },
+    {
+      id: "save-thread-markdown",
+      title: t("commands.saveThreadMarkdown"),
+      group: t("groups.thread"),
+      enabled: exportable,
+      run: saveMarkdown,
     },
     {
       id: "compact-context",
@@ -507,6 +585,19 @@ export function ThreadView({
       disabled: !settled && settleBusy,
       ...(!settled && settleBusy ? { hint: t("thread.header.settleBusy") } : {}),
       onSelect: toggleSettled,
+    },
+    {
+      label: t("thread.header.copyMarkdown"),
+      icon: <ClipboardCopy size={14} strokeWidth={1.75} aria-hidden />,
+      separatorBefore: true,
+      disabled: !exportable,
+      onSelect: copyMarkdown,
+    },
+    {
+      label: t("thread.header.saveMarkdown"),
+      icon: <Download size={14} strokeWidth={1.75} aria-hidden />,
+      disabled: !exportable,
+      onSelect: saveMarkdown,
     },
     {
       label: t("thread.header.copyWorkspacePath"),
