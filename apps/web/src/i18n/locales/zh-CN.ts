@@ -430,6 +430,11 @@ export const zhCN = {
       empty: "没有匹配的命令",
       loading: "正在读取命令…",
     },
+    mention: {
+      label: "文件和文件夹",
+      empty: "没有匹配的文件或文件夹",
+      loading: "正在搜索文件…",
+    },
   },
   permission: {
     pick: "权限模式",

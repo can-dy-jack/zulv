@@ -37,14 +37,17 @@ import { QueuedMessageEditor, type QueuedDraft } from "./QueuedMessageEditor.tsx
 import { ACCEPT_ATTR, pickImages, readPreview, uploadImage } from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
 import {
-  activeSlashItemId,
-  buildSlashItems,
-  replaceSlashTrigger,
-  type SlashItem,
-} from "./slashCommands.ts";
-import { SlashMenu, slashOptionId } from "./SlashMenu.tsx";
+  ComposerMenu,
+  isMentionItem,
+  menuOptionId,
+  type ComposerMenuItem,
+} from "./ComposerMenu.tsx";
+import { activeMenuItemId, replaceComposerTrigger } from "./composerTrigger.ts";
+import { mentionItems, mentionText } from "./fileMentions.ts";
+import { buildSlashItems } from "./slashCommands.ts";
+import { useComposerTrigger } from "./useComposerTrigger.ts";
 import { useSlashCommands } from "./useSlashCommands.ts";
-import { useSlashTrigger } from "./useSlashTrigger.ts";
+import { useWorkspaceFiles } from "./useWorkspaceFiles.ts";
 import styles from "./Composer.module.css";
 import { Button } from "../ui/Button.tsx";
 import { IconSwap } from "../ui/Motion.tsx";
@@ -70,10 +73,11 @@ interface ComposerProps {
   /** 底栏右边、发送提示前面的控件(上下文用量)。 */
   readonly trailing?: ReactNode;
   /**
-   * 光标处敲 `/xxx` 时的命令抽屉:zulv 的 `/model`、`/compact`,加上这个 agent 在这个项目里的命令
-   * (`agentId` 为 null 时只有 zulv 的)。不传就没有 `/` 命令。
+   * 光标处敲 `/xxx`、`@xxx` 时弹出的抽屉要用的上下文。`/`:zulv 的 `/model`、`/compact`,加上这个 agent
+   * 在这个项目里的命令(`agentId` 为 null 时只有 zulv 的);`@`:线程工作目录(没有线程就是项目目录)里的
+   * 文件和文件夹。不传就两个都没有。
    */
-  readonly slash?: {
+  readonly menus?: {
     readonly agentId: string | null;
     readonly projectId: string;
     readonly threadId?: string;
@@ -109,12 +113,12 @@ export function Composer({
   leading,
   trailing,
   images: imageGate,
-  slash,
+  menus,
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
   const [draft, setDraft] = useState("");
-  const slashTrigger = useSlashTrigger();
+  const composerTrigger = useComposerTrigger();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<ComposerImage[]>([]);
@@ -135,43 +139,56 @@ export function Composer({
   useComposerInsert((text) => {
     if (disabled) return;
     setDraft((current) => appendToDraft(current, text));
-    slashTrigger.close();
+    composerTrigger.close();
     placeCaret();
   });
-  // `/` 命令(照 Dispatch):光标处的 `/xxx` 词弹出抽屉;`/model` 哪里都能用,`/compact` 和 agent 的命令
-  // 只在消息开头(agent 只认开头的),所以只在开头时才去取 agent 的命令
-  const slashMenuId = useId();
-  const trigger = slash === undefined || disabled ? null : slashTrigger.trigger;
+  // `/` 和 `@`(照 Dispatch):光标处的触发词弹出抽屉。`/model` 哪里都能用,`/compact` 和 agent 的命令只在
+  // 消息开头(agent 只认开头的),所以只在开头时才去取 agent 的命令;`@` 搜工作目录里的文件和文件夹
+  const menuId = useId();
+  const trigger = menus === undefined || disabled ? null : composerTrigger.trigger;
   const agentSlash = useSlashCommands(
-    slash?.agentId == null
+    menus?.agentId == null
       ? null
       : {
-          agentId: slash.agentId,
-          projectId: slash.projectId,
-          ...(slash.threadId === undefined ? {} : { threadId: slash.threadId }),
+          agentId: menus.agentId,
+          projectId: menus.projectId,
+          ...(menus.threadId === undefined ? {} : { threadId: menus.threadId }),
         },
-    trigger?.rangeStart === 0,
+    trigger?.kind === "slash" && trigger.rangeStart === 0,
   );
-  const [slashHighlight, setSlashHighlight] = useState<{ id: string; query: string } | null>(null);
-  const slashItems =
+  const files = useWorkspaceFiles(
+    menus === undefined
+      ? null
+      : {
+          projectId: menus.projectId,
+          ...(menus.threadId === undefined ? {} : { threadId: menus.threadId }),
+        },
+    trigger?.kind === "mention" ? trigger.query : "",
+    trigger?.kind === "mention",
+  );
+  const [menuHighlight, setMenuHighlight] = useState<{ id: string; query: string } | null>(null);
+  const menuItems: ReadonlyArray<ComposerMenuItem> =
     trigger === null
       ? []
-      : buildSlashItems({
-          trigger,
-          draft,
-          model: listCommands().some((command) => command.id === MODEL_PICKER_COMMAND),
-          compact: slash?.compact === true && images.length === 0,
-          agent: agentSlash.commands,
-          labels: {
-            model: t("composer.slash.model"),
-            compact: t("composer.slash.compact"),
-            agentCommand: t("composer.slash.agentCommand"),
-          },
-        });
-  const slashActiveId =
+      : trigger.kind === "mention"
+        ? mentionItems(files.entries)
+        : buildSlashItems({
+            trigger,
+            draft,
+            model: listCommands().some((command) => command.id === MODEL_PICKER_COMMAND),
+            compact: menus?.compact === true && images.length === 0,
+            agent: agentSlash.commands,
+            labels: {
+              model: t("composer.slash.model"),
+              compact: t("composer.slash.compact"),
+              agentCommand: t("composer.slash.agentCommand"),
+            },
+          });
+  const menuQuery = trigger === null ? "" : `${trigger.kind}:${trigger.query}`;
+  const menuActiveId =
     trigger === null
       ? null
-      : activeSlashItemId({ items: slashItems, highlighted: slashHighlight, query: trigger.query });
+      : activeMenuItemId({ items: menuItems, highlighted: menuHighlight, query: menuQuery });
   const empty = draft.trim() === "";
   const imagesBlocked = imageGate?.blocked === true;
   const imagesPending = images.some((image) => image.status !== "ready");
@@ -208,7 +225,7 @@ export function Composer({
       images.flatMap((image) => (image.attachment === undefined ? [] : [image.attachment])),
     );
     setDraft("");
-    slashTrigger.reset("", 0);
+    composerTrigger.reset("", 0);
     setImages([]);
     setImageError(null);
     setQueueNotice(null);
@@ -299,47 +316,52 @@ export function Composer({
     });
   }
 
-  /** 选中一条(照 Dispatch):`/model` 去掉这个词、打开模型选择;其余把这个词换成 `/name `,写完再发。 */
-  function selectSlash(item: SlashItem) {
+  /**
+   * 选中一项(照 Dispatch):`/model` 去掉这个词、打开模型选择;`/compact` 和 agent 的命令把这个词换成
+   * `/name `,写完再发;文件 / 文件夹换成 `@相对路径 `。
+   */
+  function selectMenuItem(item: ComposerMenuItem) {
     if (trigger === null) return;
-    const next = replaceSlashTrigger(draft, trigger, item.kind === "model" ? "" : `/${item.name} `);
+    const replacement = isMentionItem(item)
+      ? mentionText(item)
+      : item.kind === "model"
+        ? ""
+        : `/${item.name} `;
+    const next = replaceComposerTrigger(draft, trigger, replacement);
     setDraft(next.text);
-    setSlashHighlight(null);
-    slashTrigger.reset(next.text, next.cursor);
-    if (item.kind !== "model") return placeCaret(next.cursor);
+    setMenuHighlight(null);
+    composerTrigger.reset(next.text, next.cursor);
+    if (isMentionItem(item) || item.kind !== "model") return placeCaret(next.cursor);
     listCommands()
       .find((command) => command.id === MODEL_PICKER_COMMAND)
       ?.run();
   }
 
   /** 抽屉开着时的按键:↑↓ 移动,回车 / Tab 选中,Esc 收起这个词;处理了返回 true。 */
-  function onSlashKey(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+  function onMenuKey(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
     if (trigger === null || event.nativeEvent.isComposing) return false;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      slashTrigger.dismiss();
+      composerTrigger.dismiss();
       return true;
     }
     if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return false;
-    const count = slashItems.length;
-    const index = slashItems.findIndex((item) => item.id === slashActiveId);
+    const count = menuItems.length;
+    const index = menuItems.findIndex((item) => item.id === menuActiveId);
     if ((event.key === "ArrowDown" || event.key === "ArrowUp") && count > 0) {
       const step = event.key === "ArrowDown" ? 1 : -1;
       const from = index === -1 ? (step === 1 ? -1 : 0) : index;
-      setSlashHighlight({
-        id: slashItems[(from + step + count) % count]!.id,
-        query: trigger.query,
-      });
+      setMenuHighlight({ id: menuItems[(from + step + count) % count]!.id, query: menuQuery });
     } else if ((event.key === "Enter" || event.key === "Tab") && index !== -1)
-      selectSlash(slashItems[index]!);
+      selectMenuItem(menuItems[index]!);
     else return false;
     event.preventDefault();
     return true;
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (onSlashKey(event)) return;
+    if (onMenuKey(event)) return;
     if (isSendKeyEvent(event.nativeEvent, sendKey, mac, draft)) {
       event.preventDefault();
       submit();
@@ -405,13 +427,14 @@ export function Composer({
       )}
       <div className={styles.boxWrap}>
         {trigger !== null && (
-          <SlashMenu
-            id={slashMenuId}
-            items={slashItems}
-            activeId={slashActiveId}
-            loading={agentSlash.loading}
-            onHighlight={(id) => setSlashHighlight({ id, query: trigger.query })}
-            onSelect={selectSlash}
+          <ComposerMenu
+            id={menuId}
+            kind={trigger.kind}
+            items={menuItems}
+            activeId={menuActiveId}
+            loading={trigger.kind === "mention" ? files.loading : agentSlash.loading}
+            onHighlight={(id) => setMenuHighlight({ id, query: menuQuery })}
+            onSelect={selectMenuItem}
           />
         )}
         <div
@@ -548,20 +571,20 @@ export function Composer({
             data-composer
             value={draft}
             disabled={disabled}
-            aria-autocomplete={slash === undefined ? undefined : "list"}
-            aria-expanded={slash === undefined ? undefined : trigger !== null}
-            aria-controls={trigger !== null && slashItems.length > 0 ? slashMenuId : undefined}
+            aria-autocomplete={menus === undefined ? undefined : "list"}
+            aria-expanded={menus === undefined ? undefined : trigger !== null}
+            aria-controls={trigger !== null && menuItems.length > 0 ? menuId : undefined}
             aria-activedescendant={
-              slashActiveId === null ? undefined : slashOptionId(slashMenuId, slashActiveId)
+              menuActiveId === null ? undefined : menuOptionId(menuId, menuActiveId)
             }
             onChange={(event) => {
               setDraft(event.target.value);
-              slashTrigger.onEdit(event.target.value, event.target.selectionStart);
+              composerTrigger.onEdit(event.target.value, event.target.selectionStart);
             }}
             onSelect={(event) =>
-              slashTrigger.onCaret(event.currentTarget.value, event.currentTarget.selectionStart)
+              composerTrigger.onCaret(event.currentTarget.value, event.currentTarget.selectionStart)
             }
-            onBlur={() => slashTrigger.close()}
+            onBlur={() => composerTrigger.close()}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />

@@ -39,6 +39,12 @@
   background: var(--bg-hover);
 }
 
+.icon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
 .label {
   flex-shrink: 0;
   max-width: 45%;

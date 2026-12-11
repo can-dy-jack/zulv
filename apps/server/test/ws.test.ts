@@ -1050,3 +1050,27 @@ describe("slash commands", () => {
     expect(await client.request("listSlashCommands", params)).toEqual([{ name: "old" }]);
   });
 });
+
+describe("workspace files", () => {
+  it("searches the thread's directory, and has nothing to search for a scratch draft", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId, project, cwd } = createThread(core);
+    mkdirSync(join(cwd, "src"), { recursive: true });
+    writeFileSync(join(cwd, "src", "app.ts"), "x");
+
+    expect(
+      await client.request("searchWorkspaceFiles", {
+        projectId: project.id,
+        threadId,
+        query: "app",
+      }),
+    ).toEqual({ entries: [{ path: "src/app.ts", kind: "file" }], truncated: false });
+    expect(
+      await client.request("searchWorkspaceFiles", { projectId: project.id, query: "" }),
+    ).toEqual({ entries: [{ path: "src", kind: "directory" }], truncated: false });
+    expect(
+      await client.request("searchWorkspaceFiles", { projectId: SCRATCH_PROJECT_ID, query: "" }),
+    ).toEqual({ entries: [], truncated: false });
+  });
+});

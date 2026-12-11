@@ -426,6 +426,11 @@ export const zhTW = {
       empty: "沒有符合的命令",
       loading: "正在讀取命令…",
     },
+    mention: {
+      label: "檔案和資料夾",
+      empty: "沒有符合的檔案或資料夾",
+      loading: "正在搜尋檔案…",
+    },
   },
   permission: {
     pick: "權限模式",

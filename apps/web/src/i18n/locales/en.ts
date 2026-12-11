@@ -432,6 +432,11 @@ export const en = {
       empty: "No matching command.",
       loading: "Reading commands…",
     },
+    mention: {
+      label: "Files and folders",
+      empty: "No matching files or folders.",
+      loading: "Searching files…",
+    },
   },
   permission: {
     pick: "Permission mode",

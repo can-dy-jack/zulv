@@ -1,48 +1,5 @@
 import type { SlashCommand } from "@zulv/contracts";
-
-/** 光标所在的 `/xxx` 词(照 Dispatch 的 composer trigger):`rangeStart..rangeEnd` 是选中命令时要换掉的那段。 */
-export interface SlashTrigger {
-  readonly query: string;
-  readonly rangeStart: number;
-  readonly rangeEnd: number;
-}
-
-const isSpace = (char: string | undefined) => char !== undefined && /\s/.test(char);
-
-/**
- * 光标前、从上一个空白之后到光标的那个词以 `/` 开头时返回它,在草稿的任何位置都算。
- * 整个词(含光标后面的部分)里 `/` 之后还有斜杠的是路径(`/usr/bin`),不算。
- */
-export function detectSlashTrigger(text: string, cursor: number): SlashTrigger | null {
-  const end = Math.max(0, Math.min(text.length, cursor));
-  let start = end;
-  while (start > 0 && !isSpace(text[start - 1])) start -= 1;
-  if (text[start] !== "/" || start === end) return null;
-  let wordEnd = end;
-  while (wordEnd < text.length && !isSpace(text[wordEnd])) wordEnd += 1;
-  if (/[/\\]/.test(text.slice(start + 1, wordEnd))) return null;
-  return { query: text.slice(start + 1, end), rangeStart: start, rangeEnd: end };
-}
-
-/** 同一个触发词(位置相同):Esc 收起之后,继续在这个词里打字不再弹出。 */
-export const isSameSlashTrigger = (a: SlashTrigger | null, b: SlashTrigger | null): boolean =>
-  a !== null && b !== null && a.rangeStart === b.rangeStart;
-
-/** 把触发词换成 `replacement`;以空格结尾时吞掉后面紧跟的一个空格,免得留两个。返回新草稿和光标位置。 */
-export function replaceSlashTrigger(
-  text: string,
-  trigger: SlashTrigger,
-  replacement: string,
-): { readonly text: string; readonly cursor: number } {
-  const end =
-    replacement.endsWith(" ") && text[trigger.rangeEnd] === " "
-      ? trigger.rangeEnd + 1
-      : trigger.rangeEnd;
-  return {
-    text: text.slice(0, trigger.rangeStart) + replacement + text.slice(end),
-    cursor: trigger.rangeStart + replacement.length,
-  };
-}
+import type { ComposerTrigger } from "./composerTrigger.ts";
 
 /**
  * `/` 列表的一项。zulv 自己的只有 `/model`(任何位置都能用,选中就打开模型选择)和 `/compact`
@@ -70,7 +27,7 @@ export type SlashItem =
     };
 
 export function buildSlashItems(input: {
-  readonly trigger: SlashTrigger;
+  readonly trigger: ComposerTrigger;
   readonly draft: string;
   /** 模型选择此刻能打开。 */
   readonly model: boolean;
@@ -190,23 +147,4 @@ export function searchSlashItems(items: ReadonlyArray<SlashItem>, rawQuery: stri
     })
     .sort((a, b) => a.score - b.score || (a.tie < b.tie ? -1 : a.tie > b.tie ? 1 : 0))
     .map((entry) => entry.item);
-}
-
-/**
- * 高亮的那一项:用户在同一个查询下移动过高亮、那一项还在列表里就留着它,否则是第一项。
- * 照 Dispatch 的 `resolveComposerMenuActiveItemId`。
- */
-export function activeSlashItemId(input: {
-  readonly items: ReadonlyArray<SlashItem>;
-  readonly highlighted: { readonly id: string; readonly query: string } | null;
-  readonly query: string;
-}): string | null {
-  const { items, highlighted, query } = input;
-  if (
-    highlighted !== null &&
-    highlighted.query === query &&
-    items.some((item) => item.id === highlighted.id)
-  )
-    return highlighted.id;
-  return items[0]?.id ?? null;
 }

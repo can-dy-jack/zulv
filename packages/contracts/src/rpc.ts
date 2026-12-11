@@ -816,6 +816,19 @@ export const ClientFrame = Schema.Union([
       threadId: Schema.optionalKey(Schema.String),
     }),
   }),
+  /**
+   * 输入框 `@` 引用的文件和文件夹:在线程的工作目录(还没建好就是项目目录)里按名字搜,路径相对那个目录。
+   * Git 仓库只列跟踪的和没被忽略的;"无项目"的新对话没有可搜的,返回空列表。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("searchWorkspaceFiles"),
+    params: Schema.Struct({
+      projectId: Schema.String,
+      threadId: Schema.optionalKey(Schema.String),
+      query: Schema.String.check(Schema.isMaxLength(256)),
+    }),
+  }),
   /** 一次工具调用的详情(命令、输出、diff);没有详情时 result 为 null。 */
   Schema.Struct({
     id: Id,
@@ -1101,6 +1114,13 @@ export const SlashCommand = Schema.Struct({
 });
 export type SlashCommand = typeof SlashCommand.Type;
 
+/** 工作目录里的一个文件或文件夹;`path` 相对工作目录,用 `/` 分隔。 */
+export const WorkspaceEntry = Schema.Struct({
+  path: Schema.String,
+  kind: Schema.Literals(["file", "directory"]),
+});
+export type WorkspaceEntry = typeof WorkspaceEntry.Type;
+
 /** 各方法 result 的形状(线上的 result 字段是 unknown,调用方按方法收窄)。 */
 export interface RpcResults {
   readonly hello: ServerInfo;
@@ -1122,6 +1142,11 @@ export interface RpcResults {
   readonly getTurnDiff: TurnDiff;
   readonly getToolDetail: ToolDetail | null;
   readonly listSlashCommands: ReadonlyArray<SlashCommand>;
+  readonly searchWorkspaceFiles: {
+    readonly entries: ReadonlyArray<WorkspaceEntry>;
+    /** 结果或目录太多,没列全(再多打几个字缩小范围)。 */
+    readonly truncated: boolean;
+  };
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeDiff: TurnDiff | null;
   readonly previewRewind: { readonly files: ReadonlyArray<CheckpointFile> | null };

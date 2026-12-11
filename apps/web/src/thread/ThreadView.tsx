@@ -739,7 +739,7 @@ export function ThreadView({
                     blocked: imagesBlocked(selectedModel(agents, pickerValue)),
                     reason: t("attach.blocked"),
                   }}
-                  slash={{
+                  menus={{
                     agentId: currentAgentId,
                     projectId: projection.thread.projectId,
                     threadId,

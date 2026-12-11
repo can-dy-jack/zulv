@@ -24,6 +24,7 @@ import { ref } from "../messages.ts";
 import { isAllowedOrigin, isLocalClient } from "./origin.ts";
 import { UnavailableEditorError } from "../workspace/editors.ts";
 import { getRun, getThread, getToolDetail, listActiveRuns } from "../orchestration/projection.ts";
+import { workspaceSearchCwd } from "../workspace/fileSearch.ts";
 import {
   addProject,
   ensureScratchProject,
@@ -109,6 +110,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getToolDetail: "read",
   // 没有新近的列表时会开临时会话(spawn agent);只有能发消息的输入框才用得到
   listSlashCommands: "write",
+  // 会列出项目里的文件名;只有能发消息的输入框才用得到
+  searchWorkspaceFiles: "write",
   getWorktreeDiff: "read",
   previewRewind: "read",
   getWorktreeStatus: "read",
@@ -905,6 +908,14 @@ export async function startWsServer(options: WsServerOptions) {
             .previewRestore(run.threadId, run.ordinal)
             .catch(() => null);
           return reply<"previewRewind">(frame.id, { files });
+        }
+        case "searchWorkspaceFiles": {
+          const { projectId, threadId, query } = frame.params;
+          const cwd = workspaceSearchCwd(core.db, projectId, threadId);
+          return reply<"searchWorkspaceFiles">(
+            frame.id,
+            cwd === null ? { entries: [], truncated: false } : await core.files.search(cwd, query),
+          );
         }
         case "listSlashCommands":
           return reply<"listSlashCommands">(frame.id, await core.listSlashCommands(frame.params));

@@ -36,6 +36,7 @@ import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
 import { createEditors, type EditorsOptions } from "./workspace/editors.ts";
+import { createWorkspaceFileSearch } from "./workspace/fileSearch.ts";
 import { startWorker } from "./orchestration/worker.ts";
 
 export interface CoreOptions {
@@ -93,6 +94,7 @@ export function startCore(options: CoreOptions) {
   });
   const terminals = createTerminals(options.terminals);
   const editors = createEditors(options.editors);
+  const files = createWorkspaceFileSearch();
   const ingestor = createIngestor({
     db,
     sink,
@@ -269,6 +271,7 @@ export function startCore(options: CoreOptions) {
     mcp,
     terminals,
     editors,
+    files,
     ingestor,
     sessions,
     worker,

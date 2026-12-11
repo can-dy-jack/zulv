@@ -1,54 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  activeSlashItemId,
-  buildSlashItems,
-  detectSlashTrigger,
-  replaceSlashTrigger,
-  searchSlashItems,
-  type SlashItem,
-} from "./slashCommands.ts";
-
-describe("detectSlashTrigger", () => {
-  it("光标所在的 /xxx 词,在草稿任何位置都算", () => {
-    expect(detectSlashTrigger("/", 1)).toEqual({ query: "", rangeStart: 0, rangeEnd: 1 });
-    expect(detectSlashTrigger("/rev", 4)).toEqual({ query: "rev", rangeStart: 0, rangeEnd: 4 });
-    expect(detectSlashTrigger("hi /mo", 6)).toEqual({ query: "mo", rangeStart: 3, rangeEnd: 6 });
-    expect(detectSlashTrigger("a\n/skill:x", 10)).toEqual({
-      query: "skill:x",
-      rangeStart: 2,
-      rangeEnd: 10,
-    });
-    // 只看光标前面的部分
-    expect(detectSlashTrigger("/review", 3)).toEqual({ query: "re", rangeStart: 0, rangeEnd: 3 });
-  });
-
-  it("不在 / 词里、或是路径时不算", () => {
-    expect(detectSlashTrigger("/review ", 8)).toBeNull();
-    expect(detectSlashTrigger("hello", 5)).toBeNull();
-    expect(detectSlashTrigger("a/b", 3)).toBeNull();
-    expect(detectSlashTrigger("/usr/bin", 4)).toBeNull();
-    expect(detectSlashTrigger("/usr/bin", 8)).toBeNull();
-    expect(detectSlashTrigger("", 0)).toBeNull();
-  });
-});
-
-describe("replaceSlashTrigger", () => {
-  it("换掉触发词,以空格结尾时吞掉后面紧跟的一个空格", () => {
-    const at = (text: string, cursor: number) => detectSlashTrigger(text, cursor)!;
-    expect(replaceSlashTrigger("/re", at("/re", 3), "/review ")).toEqual({
-      text: "/review ",
-      cursor: 8,
-    });
-    expect(replaceSlashTrigger("/re tail", at("/re tail", 3), "/review ")).toEqual({
-      text: "/review tail",
-      cursor: 8,
-    });
-    expect(replaceSlashTrigger("fix /mo now", at("fix /mo now", 7), "")).toEqual({
-      text: "fix  now",
-      cursor: 4,
-    });
-  });
-});
+import { detectComposerTrigger } from "./composerTrigger.ts";
+import { buildSlashItems, searchSlashItems } from "./slashCommands.ts";
 
 const labels = { model: "Switch model", compact: "Compact", agentCommand: "Run command" };
 const agent = [
@@ -60,7 +12,7 @@ const agent = [
 ];
 const build = (draft: string, cursor = draft.length, compact = true) =>
   buildSlashItems({
-    trigger: detectSlashTrigger(draft, cursor)!,
+    trigger: detectComposerTrigger(draft, cursor)!,
     draft,
     model: true,
     compact,
@@ -101,21 +53,5 @@ describe("searchSlashItems", () => {
 
   it("空查询保持原来的顺序", () => {
     expect(searchSlashItems(items, "")).toEqual(items);
-  });
-});
-
-describe("activeSlashItemId", () => {
-  const items: SlashItem[] = searchSlashItems(build("/"), "");
-  it("同一个查询下留着用户移过去的那项,否则是第一项", () => {
-    expect(activeSlashItemId({ items, highlighted: null, query: "" })).toBe("zulv:model");
-    expect(
-      activeSlashItemId({ items, highlighted: { id: "agent:init", query: "" }, query: "" }),
-    ).toBe("agent:init");
-    expect(
-      activeSlashItemId({ items, highlighted: { id: "agent:init", query: "" }, query: "i" }),
-    ).toBe("zulv:model");
-    expect(
-      activeSlashItemId({ items: [], highlighted: { id: "agent:init", query: "" }, query: "" }),
-    ).toBeNull();
   });
 });
