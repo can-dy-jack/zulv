@@ -506,6 +506,18 @@ export function ThreadView({
         : null,
     [canWrite, rewindBlocked, sharedDirectory, threadId, rewindRun, forkThread],
   );
+  // 源线程还在就能点过去;引用保持稳定,时间线的 ActionsContext 才不会跟着每个事件变
+  const forkSourceThreadId = state.projection?.thread.forkedFrom?.threadId;
+  const forkSourceExists =
+    forkSourceThreadId !== undefined &&
+    shellThreads.some((entry) => entry.thread.id === forkSourceThreadId);
+  const openForkSource = useMemo(
+    () =>
+      forkSourceExists && forkSourceThreadId !== undefined
+        ? () => onOpenThread(forkSourceThreadId)
+        : null,
+    [forkSourceExists, forkSourceThreadId, onOpenThread],
+  );
 
   if (projection === null)
     return (
@@ -554,11 +566,6 @@ export function ThreadView({
       void thread.send({ type: "thread.setModel", commandId: newId(), threadId, modelId });
   };
   const forkedFrom = projection.thread.forkedFrom;
-  const forkSourceId =
-    forkedFrom !== undefined &&
-    shellThreads.some((entry) => entry.thread.id === forkedFrom.threadId)
-      ? forkedFrom.threadId
-      : null;
 
   // 标题菜单里的线程操作(照 Dispatch):收纳、复制、删除
   const busy = activeRun !== undefined || queuedRuns.length > 0;
@@ -722,9 +729,7 @@ export function ThreadView({
                     agentId={currentAgentId}
                     onOpenDiff={openDiff}
                     forkedFrom={forkedFrom}
-                    onOpenForkSource={
-                      forkSourceId === null ? null : () => onOpenThread(forkSourceId)
-                    }
+                    onOpenForkSource={openForkSource}
                     rewind={rewind}
                     find={{ ...find, onClose: closeFind }}
                   />

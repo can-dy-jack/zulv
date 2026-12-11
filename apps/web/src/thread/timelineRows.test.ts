@@ -5,6 +5,7 @@ import {
   formatDuration,
   partitionTimelineTurns,
   runsRevealedByFind,
+  sameRows,
   summarizeWork,
   thoughtPreview,
   type TimelineRow,
@@ -524,5 +525,34 @@ describe("runsRevealedByFind", () => {
     expect(revealed(turn(), [run({ status: "running" })], "mid")).toEqual([]);
     expect(revealed(turn(), [run({ status: "failed" })], "mid")).toEqual([]);
     expect(revealed(turn(), [run()], "")).toEqual([]);
+  });
+});
+
+describe("sameRows", () => {
+  it("条目引用没变:重新推出来的行算同一份(工作组按元素比较)", () => {
+    const items = turn();
+    const runs = [run({ status: "running" })];
+    expect(sameRows(rows(items, runs), rows(items, runs))).toBe(true);
+    expect(sameRows(rows(items, [run()]), rows(items, [run()]))).toBe(true);
+    // responder / 换模型的 from、to 每次都是现算的新对象
+    const switched = [
+      run({ id: "r0", ordinal: 1, agentId: "a", modelId: "m1", userItemId: "u0" }),
+      run({ ordinal: 2, agentId: "a", modelId: "m2" }),
+    ];
+    const both = [item("u0", "user_message", { runId: "r0" }), ...items];
+    expect(sameRows(rows(both, switched), rows(both, switched))).toBe(true);
+  });
+
+  it("某个条目换了引用、展开状态变了、多了一行:不一样", () => {
+    const items = turn();
+    const runs = [run({ status: "running" })];
+    const changed = items.map((entry) =>
+      entry.id === "read" ? { ...entry, status: "failed" as const } : entry,
+    );
+    expect(sameRows(rows(items, runs), rows(changed, runs))).toBe(false);
+    expect(sameRows(rows(items, [run()]), rows(items, [run()], { expandedRuns: ["r1"] }))).toBe(
+      false,
+    );
+    expect(sameRows(rows(items.slice(0, -1), runs), rows(items, runs))).toBe(false);
   });
 });

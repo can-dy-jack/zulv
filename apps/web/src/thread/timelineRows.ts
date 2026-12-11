@@ -148,6 +148,39 @@ export function partitionTimelineTurns(
   return turns;
 }
 
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype;
+
+const shallowEqual = (a: Record<string, unknown>, b: Record<string, unknown>): boolean => {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.is(a[key], b[key]));
+};
+
+/**
+ * 两行渲染出来是否一样:`buildTimelineRows` 每次都生成新的行对象,但没变的条目保持同一个引用(见
+ * client-runtime 的 upsert)。字段按引用比较,`entries` 按元素比较,每次现算的小对象(responder、
+ * from/to)按一层浅比较。据此让没变的回合跳过重渲染。
+ */
+export function sameRow(a: TimelineRow, b: TimelineRow): boolean {
+  if (a === b) return true;
+  if (a.kind !== b.kind || a.key !== b.key) return false;
+  const left = a as unknown as Record<string, unknown>;
+  const right = b as unknown as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every((key) => {
+    const x = left[key];
+    const y = right[key];
+    if (Object.is(x, y)) return true;
+    if (Array.isArray(x) && Array.isArray(y))
+      return x.length === y.length && x.every((entry, index) => entry === y[index]);
+    return isPlainObject(x) && isPlainObject(y) && shallowEqual(x, y);
+  });
+}
+
+export const sameRows = (a: ReadonlyArray<TimelineRow>, b: ReadonlyArray<TimelineRow>): boolean =>
+  a === b || (a.length === b.length && a.every((row, index) => sameRow(row, b[index]!)));
+
 const isWork = (item: TurnItem) => item.type === "tool_call" || item.type === "reasoning";
 
 const durationOf = (run: Run | undefined): number | null => {

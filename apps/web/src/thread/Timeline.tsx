@@ -73,10 +73,12 @@ import {
   formatDuration,
   partitionTimelineTurns,
   runsRevealedByFind,
+  sameRows,
   summarizeWork,
   thoughtPreview,
   toolAction,
   type TimelineRow,
+  type TimelineTurn,
 } from "./timelineRows.ts";
 
 const toolIcons: Record<string, LucideIcon> = {
@@ -995,6 +997,51 @@ const toggled = (set: ReadonlySet<string>, id: string) => {
   return next;
 };
 
+/**
+ * 一轮(从一条用户消息到下一条之前)。流式输出时只有末尾那轮的行在变:行按值比较(`sameRows`),
+ * 没变的轮次整块跳过重渲染。`initialKeys` 是同一个可变集合,按引用传。
+ */
+const TurnBlock = memo(
+  function TurnBlock({
+    turn,
+    anchored,
+    initialKeys,
+  }: {
+    readonly turn: TimelineTurn;
+    readonly anchored: boolean;
+    readonly initialKeys: ReadonlySet<string>;
+  }) {
+    return (
+      <div
+        className={styles.turn}
+        data-outline-id={
+          turn.startsWithUser && turn.rows[0]!.kind === "user" ? turn.rows[0]!.item.id : undefined
+        }
+        data-anchored={anchored ? "" : undefined}
+      >
+        {turn.rows.map((row, index) => (
+          <FadeIn key={row.key} className={styles.row} animate={!initialKeys.has(row.key)}>
+            <div
+              data-kind={row.kind}
+              data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
+              data-continues={isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined}
+              className={styles.rowBody}
+            >
+              <RowContent row={row} />
+            </div>
+          </FadeIn>
+        ))}
+      </div>
+    );
+  },
+  (previous, next) =>
+    previous.anchored === next.anchored &&
+    previous.initialKeys === next.initialKeys &&
+    previous.turn.key === next.turn.key &&
+    previous.turn.startsWithUser === next.turn.startsWithUser &&
+    sameRows(previous.turn.rows, next.turn.rows),
+);
+
 interface TimelineProps {
   readonly items: ReadonlyArray<TurnItem>;
   readonly runs: ReadonlyArray<Run>;
@@ -1145,10 +1192,15 @@ export function Timeline({
   useEffect(() => {
     if (lastUserId !== undefined && !initialKeys.has(lastUserId)) scrollToEnd();
   }, [lastUserId, initialKeys, scrollToEnd]);
+  // 动作不依赖 items(否则每个流式 delta 都换一个 context 值,所有用到它的行跟着重渲染):展开回合时从 ref 读最新条目
+  const itemsRef = useRef(items);
+  useLayoutEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
   const actions = useMemo<TimelineActions>(
     () => ({
       toggleRun: (runId) => {
-        for (const item of items)
+        for (const item of itemsRef.current)
           if (item.runId === runId) initialKeys.add(item.id).add(`group:${item.id}`);
         setExpandedRuns((current) => toggled(current, runId));
       },
@@ -1157,7 +1209,7 @@ export function Timeline({
       openDiff: onOpenDiff,
       openForkSource: onOpenForkSource,
     }),
-    [items, initialKeys, release, onOpenDiff, onOpenForkSource],
+    [initialKeys, release, onOpenDiff, onOpenForkSource],
   );
 
   return (
@@ -1169,39 +1221,12 @@ export function Timeline({
               <div className={styles.scroll} ref={scrollRef}>
                 <div className={styles.column} data-density="compact" ref={contentRef}>
                   {turns.map((turn, turnIndex) => (
-                    <div
+                    <TurnBlock
                       key={turn.key}
-                      className={styles.turn}
-                      data-outline-id={
-                        turn.startsWithUser && turn.rows[0]!.kind === "user"
-                          ? turn.rows[0]!.item.id
-                          : undefined
-                      }
-                      data-anchored={
-                        turnIndex === turns.length - 1 && anchoredTurns.has(turn.key)
-                          ? ""
-                          : undefined
-                      }
-                    >
-                      {turn.rows.map((row, index) => (
-                        <FadeIn
-                          key={row.key}
-                          className={styles.row}
-                          animate={!initialKeys.has(row.key)}
-                        >
-                          <div
-                            data-kind={row.kind}
-                            data-meta={row.kind === "assistant" && row.meta ? "" : undefined}
-                            data-continues={
-                              isWorkLog(row) && isWorkLog(turn.rows[index + 1]) ? "" : undefined
-                            }
-                            className={styles.rowBody}
-                          >
-                            <RowContent row={row} />
-                          </div>
-                        </FadeIn>
-                      ))}
-                    </div>
+                      turn={turn}
+                      anchored={turnIndex === turns.length - 1 && anchoredTurns.has(turn.key)}
+                      initialKeys={initialKeys}
+                    />
                   ))}
                 </div>
               </div>
