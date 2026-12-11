@@ -34,6 +34,29 @@ const byOrdinal = (a: { ordinal: number }, b: { ordinal: number }) => a.ordinal 
 const compareItems = (a: TurnItem, b: TurnItem) =>
   a.ordinal - b.ordinal || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
+/**
+ * 把一批条目(分页取回的早期回合)有序并进已有列表:两边都按 (ordinal, id) 排好,已有的同 id 条目优先,
+ * 已有条目保持原来的对象引用。
+ */
+export function mergeItems(
+  list: ReadonlyArray<TurnItem>,
+  incoming: ReadonlyArray<TurnItem>,
+): ReadonlyArray<TurnItem> {
+  if (incoming.length === 0) return list;
+  const known = new Set(list.map((item) => item.id));
+  const fresh = incoming.filter((item) => !known.has(item.id)).sort(compareItems);
+  if (fresh.length === 0) return list;
+  const merged: TurnItem[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < list.length || j < fresh.length) {
+    if (j >= fresh.length || (i < list.length && compareItems(list[i]!, fresh[j]!) <= 0))
+      merged.push(list[i++]!);
+    else merged.push(fresh[j++]!);
+  }
+  return merged;
+}
+
 /** 纯函数:投影 + 事件 → 投影。必须与服务端的 applyEvent/loadProjection 保持一致。 */
 export function applyEvent(projection: ThreadProjection, event: DomainEvent): ThreadProjection {
   switch (event.type) {

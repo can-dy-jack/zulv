@@ -23,7 +23,14 @@ import { RpcError } from "../errors.ts";
 import { ref } from "../messages.ts";
 import { isAllowedOrigin, isLocalClient } from "./origin.ts";
 import { UnavailableEditorError } from "../workspace/editors.ts";
-import { getRun, getThread, getToolDetail, listActiveRuns } from "../orchestration/projection.ts";
+import {
+  getRun,
+  getThread,
+  getToolDetail,
+  listActiveRuns,
+  loadRunItems,
+} from "../orchestration/projection.ts";
+import { searchThread } from "../threads/search.ts";
 import { readWorkspaceFile } from "../workspace/fileRead.ts";
 import { workspaceSearchCwd } from "../workspace/fileSearch.ts";
 import {
@@ -109,6 +116,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   subscribeThread: "read",
   getTurnDiff: "read",
   getToolDetail: "read",
+  getThreadItems: "read",
+  searchThread: "read",
   // 没有新近的列表时会开临时会话(spawn agent);只有能发消息的输入框才用得到
   listSlashCommands: "write",
   // 会列出项目里的文件名;只有能发消息的输入框才用得到
@@ -932,6 +941,16 @@ export async function startWsServer(options: WsServerOptions) {
         }
         case "listSlashCommands":
           return reply<"listSlashCommands">(frame.id, await core.listSlashCommands(frame.params));
+        case "getThreadItems":
+          return reply<"getThreadItems">(
+            frame.id,
+            loadRunItems(core.db, frame.params.threadId, frame.params.runIds),
+          );
+        case "searchThread":
+          return reply<"searchThread">(
+            frame.id,
+            searchThread(core.db, frame.params.threadId, frame.params.query),
+          );
         case "getToolDetail":
           return reply<"getToolDetail">(
             frame.id,

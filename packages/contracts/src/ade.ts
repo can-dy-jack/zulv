@@ -408,11 +408,28 @@ export const ThreadProjection = Schema.Struct({
 });
 export type ThreadProjection = typeof ThreadProjection.Type;
 
+/**
+ * 快照里没带条目的早期 run(长对话分页):对话目录用的摘要,条目按需用 `getThreadItems` 取。
+ * `lead` 是开启这一轮的条目(`run.userItemId`:用户消息或压缩条目),正文截到 `RUN_DIGEST_LEAD_MAX` 字;
+ * `reply` 是最后一条非空回复的开头,截到 `RUN_DIGEST_REPLY_MAX` 字,没有为 ""。
+ */
+export const RunDigest = Schema.Struct({
+  runId: Schema.String,
+  lead: Schema.NullOr(TurnItem),
+  reply: Schema.String,
+});
+export type RunDigest = typeof RunDigest.Type;
+export const RUN_DIGEST_LEAD_MAX = 400;
+export const RUN_DIGEST_REPLY_MAX = 600;
+
 export const ThreadStreamItem = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("snapshot"),
     snapshotSequence: Schema.Number,
+    /** 快照只带最近几轮的条目(runs、请求、检查点是全的);更早的 run 在 `olderRuns` 里。 */
     projection: ThreadProjection,
+    /** 有条目但条目没随快照发来的 run,按时间顺序。 */
+    olderRuns: Schema.Array(RunDigest),
   }),
   Schema.Struct({
     kind: Schema.Literal("event"),

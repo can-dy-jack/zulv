@@ -246,6 +246,7 @@ describe("ThreadStreamItem", () => {
         runtimeRequests: [request],
         checkpoints: [checkpoint],
       },
+      olderRuns: [{ runId: "r0", lead: { ...item, runId: "r0" }, reply: "earlier" }],
     };
     const event: ThreadStreamItem = {
       kind: "event",

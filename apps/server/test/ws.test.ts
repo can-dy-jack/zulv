@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { loadOrCreateToken } from "../src/api/auth.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/api/origin.ts";
-import { loadProjection } from "../src/orchestration/projection.ts";
+import { applyEvent, loadProjection } from "../src/orchestration/projection.ts";
 import { addProject } from "../src/workspace/projects.ts";
 import { getSlashCommands, saveSlashCommands } from "../src/provider/slashCommands.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
@@ -389,6 +389,73 @@ describe("ws agent models", () => {
     await expect(
       client.request("setAgentEnabled", { agentId: "nope", enabled: false }),
     ).rejects.toMatchObject({ code: "not_found" });
+  });
+});
+
+describe("ws long thread history", () => {
+  it("snapshots only the recent runs, pages older ones by run, and searches all of them", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId } = createThread(core);
+    const now = new Date().toISOString();
+    // 30 轮,每轮回复 10K 字:超过快照预算
+    for (let index = 1; index <= 30; index++) {
+      const runId = `run-${index}`;
+      applyEvent(core.db, {
+        type: "run.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          id: runId,
+          threadId,
+          ordinal: index,
+          status: "completed",
+          userItemId: `user-${index}`,
+          stopRequested: false,
+          startedAt: now,
+          completedAt: now,
+          error: null,
+        },
+      });
+      for (const [offset, type, text] of [
+        [0, "user_message", `question ${index}`],
+        [1, "assistant_message", (index === 2 ? "needle " : "") + "x".repeat(10_000)],
+      ] as const)
+        applyEvent(core.db, {
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: `${type}-${index}`.replace("user_message", "user"),
+            threadId,
+            runId,
+            ordinal: index * 2 + offset,
+            type,
+            status: "completed",
+            text,
+            tool: null,
+            updatedAt: now,
+          },
+        });
+    }
+    const sub = await client.subscribe("subscribeThread", { threadId });
+    const snapshot = await client.until(() => client.items(sub).find((i) => i.kind === "snapshot"));
+    expect(snapshot.projection.runs).toHaveLength(30);
+    expect(snapshot.olderRuns.length).toBeGreaterThan(0);
+    expect(snapshot.olderRuns[0]).toMatchObject({
+      runId: "run-1",
+      lead: { id: "user-1", text: "question 1" },
+    });
+    const older: string[] = snapshot.olderRuns.map((digest: { runId: string }) => digest.runId);
+    const page = await client.request("getThreadItems", { threadId, runIds: older.toReversed() });
+    expect(page.runIds.length).toBeGreaterThan(0);
+    expect(page.items.every((item: { runId: string }) => page.runIds.includes(item.runId))).toBe(
+      true,
+    );
+    expect(await client.request("searchThread", { threadId, query: "NEEDLE" })).toEqual({
+      hits: [{ itemId: "assistant_message-2", runId: "run-2", count: 1 }],
+      truncated: false,
+    });
   });
 });
 

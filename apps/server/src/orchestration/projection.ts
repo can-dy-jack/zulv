@@ -1,11 +1,16 @@
 import {
   Checkpoint,
+  isActiveRunStatus,
+  isCompactRun,
   Run,
+  RUN_DIGEST_LEAD_MAX,
+  RUN_DIGEST_REPLY_MAX,
   RuntimeRequest,
   Thread,
   ToolDetail,
   TurnItem,
   type DomainEvent,
+  type RunDigest,
   type ShellSnapshot,
   type ThreadProjection,
 } from "@zulv/contracts";
@@ -56,6 +61,175 @@ export function loadProjection(db: Db, threadId: string): ThreadProjection | nul
       decodeCheckpoint,
     ),
   };
+}
+
+/** 快照带的条目大约这么多字符(payload_json 的长度);更早的 run 只发摘要(长对话分页)。 */
+export const SNAPSHOT_ITEMS_BUDGET = 200_000;
+/** `getThreadItems` 一次最多返回这么多字符(至少一个 run)。 */
+export const HISTORY_PAGE_BUDGET = 200_000;
+
+interface RunSize {
+  readonly run_id: string;
+  readonly first: number;
+  readonly size: number;
+}
+
+/**
+ * 给客户端的快照(长对话分页):runs、请求、检查点是全的,条目只带最近的几个 run——从末尾往前累计到
+ * `budget`,进行中的 run 一定带上,开头不停在压缩 run 上。同一个 run 的条目 ordinal 连续,所以截断点落在
+ * run 边界上,用 `ordinal >=` 一次查出。更早的 run 给摘要(目录用),正文在 SQL 里截断,不解析整段条目。
+ * 服务端自己用的状态仍然走 `loadProjection`。
+ */
+export function loadThreadSnapshot(
+  db: Db,
+  threadId: string,
+  budget = SNAPSHOT_ITEMS_BUDGET,
+): { projection: ThreadProjection; olderRuns: RunDigest[] } | null {
+  const threadRow = db
+    .prepare("SELECT payload_json FROM projection_threads WHERE thread_id = ?")
+    .get(threadId) as PayloadRow | undefined;
+  if (threadRow === undefined) return null;
+  const rows = (sql: string, ...params: Array<string | number>) =>
+    db.prepare(sql).all(threadId, ...params);
+  const runs = decodeRows(
+    rows("SELECT payload_json FROM projection_runs WHERE thread_id = ? ORDER BY ordinal"),
+    decodeRun,
+  );
+  const runById = new Map(runs.map((run) => [run.id, run]));
+  const sizes = rows(
+    `SELECT run_id, MIN(ordinal) AS first, SUM(length(payload_json)) AS size
+     FROM projection_turn_items WHERE thread_id = ? GROUP BY run_id ORDER BY first`,
+  ) as unknown as RunSize[];
+  let cut = sizes.length;
+  let total = 0;
+  while (cut > 0) {
+    const previous = sizes[cut - 1]!;
+    const run = runById.get(previous.run_id);
+    const active = run !== undefined && isActiveRunStatus(run.status);
+    if (cut < sizes.length && total >= budget && !active) break;
+    total += previous.size;
+    cut -= 1;
+  }
+  // 不从压缩 run 开头:目录和时间线都按用户消息分轮,开头的压缩条目没有着落
+  while (cut > 0 && cut < sizes.length) {
+    const run = runById.get(sizes[cut]!.run_id);
+    if (run === undefined || !isCompactRun(run)) break;
+    cut -= 1;
+  }
+  const from = cut < sizes.length ? sizes[cut]!.first : Number.MAX_SAFE_INTEGER;
+  const older = sizes.slice(0, cut);
+  return {
+    projection: {
+      thread: decodeThread(JSON.parse(threadRow.payload_json)),
+      runs,
+      turnItems: decodeRows(
+        rows(
+          "SELECT payload_json FROM projection_turn_items WHERE thread_id = ? AND ordinal >= ? ORDER BY ordinal, turn_item_id",
+          from,
+        ),
+        decodeItem,
+      ),
+      runtimeRequests: decodeRows(
+        rows(
+          "SELECT payload_json FROM projection_runtime_requests WHERE thread_id = ? ORDER BY rowid",
+        ),
+        decodeRequest,
+      ),
+      checkpoints: decodeRows(
+        rows("SELECT payload_json FROM projection_checkpoints WHERE thread_id = ? ORDER BY rowid"),
+        decodeCheckpoint,
+      ),
+    },
+    olderRuns: older.length === 0 ? [] : runDigests(db, threadId, from, older, runById),
+  };
+}
+
+function runDigests(
+  db: Db,
+  threadId: string,
+  before: number,
+  older: ReadonlyArray<RunSize>,
+  runById: ReadonlyMap<string, Run>,
+): RunDigest[] {
+  const leads = new Map<string, TurnItem>();
+  const leadIds = new Set(older.map((size) => runById.get(size.run_id)?.userItemId));
+  const leadRows = db
+    .prepare(
+      `SELECT turn_item_id,
+         json_set(payload_json, '$.text', substr(json_extract(payload_json, '$.text'), 1, ?)) AS payload_json
+       FROM projection_turn_items
+       WHERE thread_id = ? AND ordinal < ? AND type IN ('user_message', 'compaction')`,
+    )
+    .all(RUN_DIGEST_LEAD_MAX, threadId, before) as unknown as Array<
+    PayloadRow & { turn_item_id: string }
+  >;
+  for (const row of leadRows)
+    if (leadIds.has(row.turn_item_id)) {
+      const item = decodeItem(JSON.parse(row.payload_json));
+      leads.set(item.runId, item);
+    }
+  const replies = new Map<string, string>();
+  const replyRows = db
+    .prepare(
+      `SELECT run_id, substr(json_extract(payload_json, '$.text'), 1, ?) AS reply
+       FROM projection_turn_items
+       WHERE thread_id = ? AND ordinal < ? AND type = 'assistant_message'
+         AND trim(json_extract(payload_json, '$.text')) <> ''
+       ORDER BY ordinal, turn_item_id`,
+    )
+    .all(RUN_DIGEST_REPLY_MAX, threadId, before) as Array<{ run_id: string; reply: string }>;
+  for (const row of replyRows) replies.set(row.run_id, row.reply);
+  return older.map((size) => ({
+    runId: size.run_id,
+    lead: leads.get(size.run_id) ?? null,
+    reply: replies.get(size.run_id) ?? "",
+  }));
+}
+
+/**
+ * 按 run 取线程的条目(`getThreadItems`):按 `runIds` 的顺序累计到 `budget` 为止(至少一个 run),
+ * 不属于这个线程、没有条目的 run 跳过。返回的条目按时间线顺序,`runIds` 是实际取到的。
+ */
+export function loadRunItems(
+  db: Db,
+  threadId: string,
+  runIds: ReadonlyArray<string>,
+  budget = HISTORY_PAGE_BUDGET,
+): { items: TurnItem[]; runIds: string[] } {
+  const unique = [...new Set(runIds)];
+  if (unique.length === 0) return { items: [], runIds: [] };
+  const marks = unique.map(() => "?").join(", ");
+  const sizes = new Map(
+    (
+      db
+        .prepare(
+          `SELECT run_id, SUM(length(payload_json)) AS size FROM projection_turn_items
+           WHERE thread_id = ? AND run_id IN (${marks}) GROUP BY run_id`,
+        )
+        .all(threadId, ...unique) as Array<{ run_id: string; size: number }>
+    ).map((row) => [row.run_id, row.size]),
+  );
+  const picked: string[] = [];
+  let total = 0;
+  for (const runId of unique) {
+    const size = sizes.get(runId);
+    if (size === undefined) continue;
+    if (picked.length > 0 && total + size > budget) break;
+    picked.push(runId);
+    total += size;
+  }
+  if (picked.length === 0) return { items: [], runIds: [] };
+  const items = decodeRows(
+    db
+      .prepare(
+        `SELECT payload_json FROM projection_turn_items
+         WHERE thread_id = ? AND run_id IN (${picked.map(() => "?").join(", ")})
+         ORDER BY ordinal, turn_item_id`,
+      )
+      .all(threadId, ...picked),
+    decodeItem,
+  );
+  return { items, runIds: picked };
 }
 
 export function getRun(db: Db, runId: string): Run | null {

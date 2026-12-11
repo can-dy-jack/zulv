@@ -9,6 +9,7 @@ import {
   ShellStreamItem,
   ThreadStreamItem,
   type ToolDetail,
+  type TurnItem,
 } from "./ade.ts";
 
 // /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
@@ -841,6 +842,27 @@ export const ClientFrame = Schema.Union([
       path: Schema.String.check(Schema.isMaxLength(4096)),
     }),
   }),
+  /**
+   * 线程早期回合的条目(长对话分页,见 snapshot 的 `olderRuns`):按传入顺序取整个 run 的条目,
+   * 累计到大小上限为止(至少一个 run);result 的 `runIds` 是实际取到的(不存在的 run 跳过)。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getThreadItems"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      runIds: Schema.Array(Schema.String).check(Schema.isMaxLength(500)),
+    }),
+  }),
+  /** 对话内查找:在用户消息和回复的原文里数命中(不区分大小写),按时间线顺序。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("searchThread"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      query: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(1000)),
+    }),
+  }),
   /** 一次工具调用的详情(命令、输出、diff);没有详情时 result 为 null。 */
   Schema.Struct({
     id: Id,
@@ -1146,6 +1168,16 @@ export interface WorkspaceFile {
   readonly binary: boolean;
 }
 
+/** 对话内查找的命中:每条有命中的条目一项,按时间线顺序;总数到上限为止(`truncated`)。 */
+export interface ThreadSearchResult {
+  readonly hits: ReadonlyArray<{
+    readonly itemId: string;
+    readonly runId: string;
+    readonly count: number;
+  }>;
+  readonly truncated: boolean;
+}
+
 /** 各方法 result 的形状(线上的 result 字段是 unknown,调用方按方法收窄)。 */
 export interface RpcResults {
   readonly hello: ServerInfo;
@@ -1166,6 +1198,11 @@ export interface RpcResults {
   readonly unsubscribe: Record<string, never>;
   readonly getTurnDiff: TurnDiff;
   readonly getToolDetail: ToolDetail | null;
+  readonly getThreadItems: {
+    readonly items: ReadonlyArray<TurnItem>;
+    readonly runIds: ReadonlyArray<string>;
+  };
+  readonly searchThread: ThreadSearchResult;
   readonly listSlashCommands: ReadonlyArray<SlashCommand>;
   readonly readWorkspaceFile: WorkspaceFile;
   readonly searchWorkspaceFiles: {

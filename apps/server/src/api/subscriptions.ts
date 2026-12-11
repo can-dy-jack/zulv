@@ -11,7 +11,7 @@ import {
   type StoredEvent,
 } from "../orchestration/eventLog.ts";
 import { RpcError } from "../errors.ts";
-import { loadProjection, loadShell } from "../orchestration/projection.ts";
+import { loadShell, loadThreadSnapshot } from "../orchestration/projection.ts";
 import { listProjects } from "../workspace/projects.ts";
 
 /** 要补发的事件超过这个数就直接发快照。 */
@@ -112,11 +112,12 @@ export function createSubscriptions(db: Db, bus: Bus) {
           after >= prunedThrough(db) &&
           countEventsAfter(db, threadId, after) <= MAX_REPLAY_EVENTS,
         replay: (after) => readEventsAfter(db, threadId, after),
+        // 长对话分页:快照只带最近几轮的条目,更早的给摘要(olderRuns),客户端按需 getThreadItems
         snapshot: () => {
-          const projection = loadProjection(db, threadId);
-          return projection === null
+          const snapshot = loadThreadSnapshot(db, threadId);
+          return snapshot === null
             ? null
-            : { kind: "snapshot", snapshotSequence: highWater, projection };
+            : { kind: "snapshot", snapshotSequence: highWater, ...snapshot };
         },
         accepts: () => true,
         toItem: (stored) => ({ kind: "event", sequence: stored.sequence, event: stored.event }),
