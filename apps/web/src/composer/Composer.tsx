@@ -566,7 +566,14 @@ export function Composer({
             className={styles.input}
             data-density="compact"
             rows={1}
-            placeholder={disabled ? disabledReason : t("composer.placeholder")}
+            placeholder={
+              disabled
+                ? disabledReason
+                : // 有 `/` 和 `@` 时在占位文字里提一句(照 Dispatch),不然用户不知道有
+                  menus === undefined
+                  ? t("composer.placeholder")
+                  : t("composer.placeholderWithMenus")
+            }
             aria-label={t("composer.label")}
             data-composer
             value={draft}

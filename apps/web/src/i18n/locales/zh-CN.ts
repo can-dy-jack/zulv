@@ -415,6 +415,7 @@ export const zhCN = {
     saveQueued: "保存",
     queuedLeftWhileEditing: "这条消息在你编辑时已经开始或被取消了，改过的内容已放回输入框。",
     placeholder: "输入消息…",
+    placeholderWithMenus: "输入消息，@ 引用文件，/ 使用命令",
     label: "消息",
     stopping: "正在停止",
     stop: "停止",

@@ -411,6 +411,7 @@ export const zhTW = {
     saveQueued: "儲存",
     queuedLeftWhileEditing: "這則訊息在你編輯時已經開始或被取消了，改過的內容已放回輸入框。",
     placeholder: "輸入訊息…",
+    placeholderWithMenus: "輸入訊息，@ 引用檔案，/ 使用命令",
     label: "訊息",
     stopping: "正在停止",
     stop: "停止",

@@ -417,6 +417,7 @@ export const en = {
     queuedLeftWhileEditing:
       "This message started or was cancelled while you were editing it. Your changes were moved to the message box.",
     placeholder: "Type a message…",
+    placeholderWithMenus: "Type a message. @ files, / commands",
     label: "Message",
     stopping: "Stopping",
     stop: "Stop",
