@@ -1,0 +1,22 @@
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.item {
+  position: relative;
+  border-radius: var(--radius-md);
+}
+
+/* 被拖的那项浮起:盖在别的项上面,带阴影和不透明底 */
+.item[data-sortable-dragging] {
+  z-index: 2;
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-popover);
+  cursor: grabbing;
+}
+
+.item[data-sortable-dragging] * {
+  cursor: grabbing !important;
+}

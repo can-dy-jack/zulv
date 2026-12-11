@@ -16,6 +16,7 @@ import type {
 } from "@zulv/contracts";
 import { useSyncExternalStore } from "react";
 import { connection } from "../state/runtime.ts";
+import { sortByIds } from "./agentOrder.ts";
 
 const store = createStore<AgentList | null>(null);
 
@@ -165,6 +166,17 @@ export async function setAgentEnabled(agentId: string, enabled: boolean): Promis
   await refreshAgents();
 }
 
+/** 拖拽排序:先按新顺序本地显示,服务端存好后以它返回的列表为准;失败就拉回原样。 */
+export async function reorderAgents(agentIds: ReadonlyArray<string>): Promise<void> {
+  const before = store.getState();
+  if (before !== null) store.setState({ ...before, agents: sortByIds(before.agents, agentIds) });
+  try {
+    store.setState(await connection.request("reorderAgents", { agentIds }));
+  } catch (error) {
+    await refreshAgents();
+    throw error;
+  }
+}
 /** 把 Provider 装到 zulv 自己的目录里(服务端跑 npm,要几十秒;装完才返回)。失败也刷新一次列表,好看到失败原因。 */
 export async function installAgent(agentId: string): Promise<void> {
   try {

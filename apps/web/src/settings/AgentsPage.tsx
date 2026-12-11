@@ -14,6 +14,7 @@ import {
   getAgentEnv,
   probeAgent,
   removeAgent,
+  reorderAgents,
   saveAgent,
   setAgentEnabled,
   setAgentEnv,
@@ -29,6 +30,7 @@ import { useDateTimeFormat } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
+import { SortableItem, SortableList } from "../ui/Sortable.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import styles from "./AgentsPage.module.css";
 import { AddProviderDialog } from "./AddProviderDialog.tsx";
@@ -859,11 +861,17 @@ export function AgentsPage() {
   const [fresh, setFresh] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
   if (info === null || !info.scopes.includes("admin")) return null;
   if (list === null) return <div className={styles.loading}>{t("common.loading")}</div>;
 
   const listed = list.agents.filter((agent) => agent.listed);
   const selected = listed.find((agent) => agent.id === picked) ?? listed[0];
+  const listedIds = listed.map((agent) => agent.id);
+  const onReorder = (ids: string[]) => {
+    setOrderError(null);
+    reorderAgents(ids).catch((reason: unknown) => setOrderError(errorText(reason)));
+  };
 
   return (
     <div className={styles.host}>
@@ -901,15 +909,19 @@ export function AgentsPage() {
               </Button>
             </span>
           </div>
-          {listed.map((agent) => (
-            <ListRow
-              key={agent.id}
-              agent={agent}
-              isDefault={agent.id === list.defaultAgentId}
-              selected={agent.id === selected?.id}
-              onSelect={() => setPicked(agent.id)}
-            />
-          ))}
+          <SortableList ids={listedIds} onReorder={onReorder}>
+            {listed.map((agent) => (
+              <SortableItem key={agent.id} id={agent.id}>
+                <ListRow
+                  agent={agent}
+                  isDefault={agent.id === list.defaultAgentId}
+                  selected={agent.id === selected?.id}
+                  onSelect={() => setPicked(agent.id)}
+                />
+              </SortableItem>
+            ))}
+          </SortableList>
+          {orderError !== null && <div className={styles.orderError}>{orderError}</div>}
           <button type="button" className={styles.addRow} onClick={() => setAdding(true)}>
             <Plus size={16} strokeWidth={1.75} aria-hidden />
             {t("agents.addSection")}

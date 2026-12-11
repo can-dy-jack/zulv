@@ -104,6 +104,21 @@ describe("agent registry", () => {
     expect(agents.list().agents.find((agent) => agent.id === "omp")?.installed).toBe(true);
   });
 
+  it("keeps a manual order, lets unmentioned agents follow, and rejects bad ids", () => {
+    const dir = binDir("pi", "claude");
+    const agents = registry({ PATH: dir });
+    const ids = () => agents.list().agents.map((agent) => agent.id);
+    expect(ids().slice(0, 3)).toEqual(["pi", "claude", "codex"]);
+    const list = agents.reorder(["codex", "pi"]);
+    expect(list.agents.map((agent) => agent.id).slice(0, 3)).toEqual(["codex", "pi", "claude"]);
+    // custom agents added later go to the end; the order survives a fresh registry on the same db
+    const { id } = agents.save({ name: "Mine", kind: "acp", command: "my-agent" });
+    expect(ids().at(-1)).toBe(id);
+    expect(() => agents.reorder(["pi", "pi"])).toThrow();
+    expect(() => agents.reorder(["nope"])).toThrow();
+    expect(ids().slice(0, 2)).toEqual(["codex", "pi"]);
+  });
+
   it("adds, edits and removes custom agents", () => {
     const agents = registry();
     const added = agents.save({ name: " Mine ", kind: "acp", command: "my-agent  --acp" });

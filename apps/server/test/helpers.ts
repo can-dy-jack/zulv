@@ -118,6 +118,9 @@ export const singleAgent =
       setEnabled: () => {
         throw new Error("Not supported in tests.");
       },
+      reorder: () => {
+        throw new Error("Not supported in tests.");
+      },
       install: () => Promise.reject(new Error("Not supported in tests.")),
       cancelInstall: () => {
         throw new Error("Not supported in tests.");

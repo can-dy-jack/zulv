@@ -98,6 +98,12 @@
   background: var(--bg-active);
 }
 
+.orderError {
+  padding: var(--space-2) var(--space-3);
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+}
+
 .listIcon {
   display: grid;
   flex: none;

@@ -161,6 +161,11 @@ export interface AgentRegistry extends AgentResolver {
   /** 删除额外实例;内置默认槽是重置(回到出厂的显示和开关、清掉环境变量)。 */
   remove(agentId: string): void;
   setEnabled(agentId: string, enabled: boolean): AgentInfo;
+  /**
+   * 手动排序(设置里拖拽):`agentIds` 排在最前,没提到的(没列出的默认槽、之后新加的)保持原顺序跟在后面。
+   * 有不认识的 id 或重复时抛错。顺序同时决定选择器里的排列和默认 Provider(开着且好的第一个)。
+   */
+  reorder(agentIds: ReadonlyArray<string>): AgentList;
   /** 把 agent 装到 zulv 自己的目录里(只有带 `install` 的内置 agent);装完才返回,失败抛错。 */
   install(agentId: string): Promise<AgentInfo>;
   /** 取消正在进行的安装。 */
@@ -655,7 +660,35 @@ export function createAgentRegistry({
       env: parseEnv(settingsRow(preset.id)?.env_json),
     }));
 
-  const all = (): AgentDef[] => [...defaults(), ...custom()];
+  const ORDER_KEY = "agent_order";
+  const savedOrder = (): string[] => {
+    const row = db.prepare("SELECT value FROM meta WHERE key = ?").get(ORDER_KEY) as
+      | { value: string }
+      | undefined;
+    if (row === undefined) return [];
+    try {
+      const parsed: unknown = JSON.parse(row.value);
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === "string")
+        : [];
+    } catch {
+      return [];
+    }
+  };
+  /** 用户排过的在前(按排的顺序),其余保持出厂顺序跟在后面。 */
+  const all = (): AgentDef[] => {
+    const natural = [...defaults(), ...custom()];
+    const order = savedOrder();
+    if (order.length === 0) return natural;
+    const rank = new Map(order.map((id, index) => [id, index]));
+    const known = (agent: AgentDef) => rank.get(agent.id);
+    return [
+      ...natural
+        .filter((agent) => known(agent) !== undefined)
+        .sort((a, b) => known(a)! - known(b)!),
+      ...natural.filter((agent) => known(agent) === undefined),
+    ];
+  };
 
   /** 装到 tools 目录里的键:基于预设的额外实例和默认槽共用同一份。 */
   const installKeyOf = (agent: AgentDef): string =>
@@ -1236,6 +1269,20 @@ export function createAgentRegistry({
          ON CONFLICT(agent_id) DO UPDATE SET enabled = excluded.enabled`,
       ).run(agentId, enabled ? 1 : 0);
       return infoOf(agent);
+    },
+    reorder(agentIds) {
+      const known = new Set(all().map((agent) => agent.id));
+      if (new Set(agentIds).size !== agentIds.length) throw new Error("Duplicate agent id.");
+      for (const id of agentIds) if (!known.has(id)) throw new Error(`Unknown agent: ${id}`);
+      // 没提到的接在后面,这样下次排序时它们的相对位置不变
+      const rest = all()
+        .map((agent) => agent.id)
+        .filter((id) => !agentIds.includes(id));
+      db.prepare(
+        `INSERT INTO meta (key, value) VALUES (?, ?)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      ).run(ORDER_KEY, JSON.stringify([...agentIds, ...rest]));
+      return { agents: all().map(infoOf), defaultAgentId: defaultId() };
     },
   };
 }

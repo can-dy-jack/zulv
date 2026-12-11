@@ -684,6 +684,12 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("setAgentEnabled"),
     params: Schema.Struct({ agentId: Schema.String, enabled: Schema.Boolean }),
   }),
+  /** 手动排序 Provider(设置里拖拽):`agentIds` 排在最前,其余保持原顺序。顺序也是选择器里的排列。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("reorderAgents"),
+    params: Schema.Struct({ agentIds: Schema.Array(Schema.String) }),
+  }),
   /**
    * 添加一个 Provider 实例(照 Dispatch 的"添加 Provider"):
    * `builtin` 用内置预设 `base`(`agentId` 等于 `base` 就是启用默认槽,否则是同一预设的额外实例);
@@ -1117,6 +1123,7 @@ export interface RpcResults {
   readonly updateAgentModels: AgentModelState;
   readonly setModelFavorite: AgentModelState;
   readonly setAgentEnabled: AgentInfo;
+  readonly reorderAgents: AgentList;
   readonly getAgentAuth: AgentAuthState;
   readonly startAgentAuth: AgentAuthState;
   readonly respondAgentAuth: AgentAuthState;

@@ -98,6 +98,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 收藏只影响选择器里的排列,能发消息的连接就能改
   setModelFavorite: "write",
   setAgentEnabled: "admin",
+  reorderAgents: "admin",
   getProjectIcon: "read",
   getServerSettings: "admin",
   updateServerSettings: "admin",
@@ -724,6 +725,16 @@ export async function startWsServer(options: WsServerOptions) {
             );
           }
           return reply<"updateAgentModels">(frame.id, core.agents.modelState(params.agentId));
+        }
+        case "reorderAgents": {
+          try {
+            return reply<"reorderAgents">(frame.id, core.agents.reorder(frame.params.agentIds));
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid agent order.",
+            );
+          }
         }
         case "setAgentEnabled": {
           try {
