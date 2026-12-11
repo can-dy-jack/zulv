@@ -1,6 +1,7 @@
 import {
   isActiveRunStatus,
   type Checkpoint,
+  type ThreadSearchResult,
   type CheckpointFile,
   type Run,
   type RunDigest,
@@ -1078,6 +1079,8 @@ interface TimelineProps {
   readonly olderRuns?: ReadonlyArray<RunDigest>;
   /** 加载早期 run 的条目(见 threadStore 的 loadRuns)。 */
   readonly loadRuns?: (runIds: ReadonlyArray<string>) => Promise<void>;
+  /** 服务端的对话内查找(没挂上的部分也找得到);不给时只在挂着的内容里找。 */
+  readonly search?: ((query: string) => Promise<ThreadSearchResult>) | null;
 }
 
 const NO_OLDER_RUNS: ReadonlyArray<RunDigest> = [];
@@ -1141,6 +1144,7 @@ export function Timeline({
   find = null,
   olderRuns = NO_OLDER_RUNS,
   loadRuns = loadNothing,
+  search = null,
 }: TimelineProps) {
   const { t } = useTranslation();
   // 长对话只挂一段连续的 run(见 timelineWindow):往上/往下翻到边上按批扩展,跳到远处整段换掉
@@ -1217,6 +1221,11 @@ export function Timeline({
       if (runId !== null && quietRuns.current.has(runId)) initialKeys.add(row.key);
     }
 
+  // 动作不依赖 items(否则每个流式 delta 都换一个 context 值,所有用到它的行跟着重渲染):展开回合、查找时从 ref 读最新条目
+  const itemsRef = useRef(items);
+  useLayoutEffect(() => {
+    itemsRef.current = items;
+  }, [items]);
   // 事件里要读最新的窗口和列表
   const latest = useRef({ list, window: resolved?.window ?? null, outline, contents });
   useLayoutEffect(() => {
@@ -1419,6 +1428,29 @@ export function Timeline({
     },
     [scrollRef, jumpTo],
   );
+  // 查找选中了没挂上的命中:把它所在的 run 挂上(和目录跳转同一条路);挂上之后查找栏重新计数时滚过去。
+  // 在窗口里但被收起的回合由 runsRevealedByFind 展开
+  const revealFindItem = useCallback(
+    (itemId: string, runId: string | null) => {
+      const { list: current, window } = latest.current;
+      const target = runId ?? itemsRef.current.find((item) => item.id === itemId)?.runId;
+      const next = target === undefined ? null : windowFor(window, current, target);
+      if (next === null || (next.lo === window?.lo && next.hi === window.hi)) return;
+      loadRuns(windowContents(next, current).missing).then(
+        () => moveWindow(next),
+        () => {},
+      );
+    },
+    [loadRuns, moveWindow],
+  );
+  const ordinalOf = useCallback(
+    (itemId: string) => itemsRef.current.find((item) => item.id === itemId)?.ordinal,
+    [],
+  );
+  const remoteFind = useMemo(
+    () => (search === null ? null : { search, revealItem: revealFindItem, ordinalOf }),
+    [search, revealFindItem, ordinalOf],
+  );
   // 把视口高度同步到 CSS 变量,供末轮容器计算一整屏的最小高度
   useLayoutEffect(() => {
     const el = scrollRef.current;
@@ -1446,11 +1478,6 @@ export function Timeline({
   useEffect(() => {
     if (lastUserId !== undefined && !initialKeys.has(lastUserId)) toEnd();
   }, [lastUserId, initialKeys, toEnd]);
-  // 动作不依赖 items(否则每个流式 delta 都换一个 context 值,所有用到它的行跟着重渲染):展开回合时从 ref 读最新条目
-  const itemsRef = useRef(items);
-  useLayoutEffect(() => {
-    itemsRef.current = items;
-  }, [items]);
   const actions = useMemo<TimelineActions>(
     () => ({
       toggleRun: (runId) => {
@@ -1511,6 +1538,7 @@ export function Timeline({
                   reveal={revealFindMatch}
                   onQuery={setFindQuery}
                   onActiveItem={onActiveFindItem}
+                  remote={remoteFind}
                 />
               )}
               {away && (

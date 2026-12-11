@@ -81,6 +81,10 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>(detac
   const smoothScroll = useRef<{ height: number; until: number } | null>(null);
   // jumpTo 发起的平滑滚动:从底部出发的头几帧还算"在底部",不能因此恢复跟随把它打断
   const jump = useRef<{ top: number; until: number } | null>(null);
+  // 用户自己滚过几次(滚轮、触摸、按键、滚动条):跳转后的位置校正一碰到用户操作就作废
+  const navigations = useRef(0);
+  // 每次跳转、回到底部加一:旧的校正作废
+  const jumpToken = useRef(0);
   // 放开跟随且离开了底部:显示"滚动到底部"
   const [away, setAway] = useState(false);
   const detachedRef = useRef(detached);
@@ -94,6 +98,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>(detac
   }, [detached]);
 
   const follow = useCallback(() => {
+    jumpToken.current += 1;
     following.current = true;
     jump.current = null;
     setAway(false);
@@ -112,6 +117,7 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>(detac
       smoothScroll.current !== null && performance.now() < smoothScroll.current.until;
     const overflows = () => root.scrollHeight > root.clientHeight;
     const navigate = (navigation: Navigation) => {
+      navigations.current += 1;
       if (
         following.current &&
         releasesFollow(navigation, { overflows: overflows(), atEnd: atEnd() || isSmoothing() })
@@ -266,12 +272,14 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>(detac
     ) => {
       const root = scrollRef.current;
       if (root === null) return;
-      const rect = target.getBoundingClientRect();
-      const offset = rect.top - root.getBoundingClientRect().top + root.scrollTop;
-      const top =
-        align === "start"
+      const desiredTop = () => {
+        const rect = target.getBoundingClientRect();
+        const offset = rect.top - root.getBoundingClientRect().top + root.scrollTop;
+        return align === "start"
           ? offset - JUMP_MARGIN_PX
           : offset - (root.clientHeight - dockHeight(root) - rect.height) / 2;
+      };
+      const top = desiredTop();
       // 目标已经落在最后一屏:等于回到底部,接着跟随(否则可能根本不触发滚动,跟随就一直放开着);
       // 脱离末尾时最后一屏不是真正的底部,照常滚过去
       if (!detachedRef.current && top >= root.scrollHeight - root.clientHeight - END_PX) {
@@ -290,6 +298,31 @@ export function useFollowEnd<S extends HTMLElement, C extends HTMLElement>(detac
       const destination = Math.max(0, Math.round(top));
       jump.current = smooth ? { top: destination, until: performance.now() + 1000 } : null;
       root.scrollTo({ top: destination, behavior: smooth ? "smooth" : "instant" });
+      // 校正:中间隔着的轮次还没渲染过(content-visibility 按估计高度占位),滚过去它们才有真实高度,
+      // 目标会偏。滚完(平滑滚动要等它停下)之后再量几帧,偏了就直接挪到位;用户一动就不管了
+      const token = ++jumpToken.current;
+      const startedAt = navigations.current;
+      const settle = (frames: number) =>
+        requestAnimationFrame(() => {
+          if (jumpToken.current !== token || navigations.current !== startedAt || following.current)
+            return;
+          const moving = jump.current;
+          if (
+            moving !== null &&
+            performance.now() < moving.until &&
+            Math.abs(root.scrollTop - moving.top) > 1
+          ) {
+            settle(frames);
+            return;
+          }
+          const desired = Math.max(0, Math.round(desiredTop()));
+          if (Math.abs(root.scrollTop - desired) > 2) {
+            jump.current = null;
+            root.scrollTop = desired;
+          }
+          if (frames > 0) settle(frames - 1);
+        });
+      settle(2);
     },
     [follow, scrollToEnd],
   );

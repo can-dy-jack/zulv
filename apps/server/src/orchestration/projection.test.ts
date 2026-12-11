@@ -133,13 +133,13 @@ describe("searchThread", () => {
     ]);
     expect(searchThread(db, threadId, "foo")).toEqual({
       hits: [
-        { itemId: "a1", runId: "r1", count: 3 },
-        { itemId: "a3", runId: "r3", count: 1 },
+        { itemId: "a1", runId: "r1", ordinal: 3, count: 3 },
+        { itemId: "a3", runId: "r3", ordinal: 9, count: 1 },
       ],
       truncated: false,
     });
     expect(searchThread(db, threadId, "it's").hits).toEqual([
-      { itemId: "a3", runId: "r3", count: 1 },
+      { itemId: "a3", runId: "r3", ordinal: 9, count: 1 },
     ]);
     expect(searchThread(db, threadId, "thinking").hits).toEqual([]);
     expect(searchThread(db, threadId, "ask").hits.map((hit) => hit.itemId)).toEqual([
@@ -153,8 +153,8 @@ describe("searchThread", () => {
     const { db, threadId } = seed([{ reply: "a a a" }, { reply: "a a" }]);
     expect(searchThread(db, threadId, "a", 4)).toEqual({
       hits: [
-        { itemId: "u1", runId: "r1", count: 1 },
-        { itemId: "a1", runId: "r1", count: 3 },
+        { itemId: "u1", runId: "r1", ordinal: 1, count: 1 },
+        { itemId: "a1", runId: "r1", ordinal: 3, count: 3 },
       ],
       truncated: true,
     });

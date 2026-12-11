@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, type KeyboardEvent, type RefObject } from "rea
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import styles from "./ThreadFindBar.module.css";
-import { MAX_FIND_MATCHES, useThreadFind } from "./useThreadFind.ts";
+import { MAX_FIND_MATCHES, useThreadFind, type RemoteFind } from "./useThreadFind.ts";
 
 // 打开时时间线里选中了一小段文字(单行、不太长):直接拿来当查找词
 const MAX_PREFILL_CHARS = 200;
@@ -25,6 +25,8 @@ interface ThreadFindBarProps {
   readonly reveal: (range: Range) => void;
   readonly onQuery: (query: string) => void;
   readonly onActiveItem: (itemId: string | null) => void;
+  /** 服务端查找(长对话里没挂上的部分);不给时只在挂着的内容里找。 */
+  readonly remote?: RemoteFind | null;
 }
 
 /** 对话内查找栏(照 Dispatch 的 ThreadFindBar):浮在时间线右上角,只在打开时挂载,卸载时清掉高亮。 */
@@ -36,9 +38,17 @@ export function ThreadFindBar({
   reveal,
   onQuery,
   onActiveItem,
+  remote = null,
 }: ThreadFindBarProps) {
   const { t } = useTranslation();
-  const find = useThreadFind({ contentRef, scrollRef, reveal, onQuery, onActiveItem });
+  const find = useThreadFind({
+    contentRef,
+    scrollRef,
+    reveal,
+    onQuery,
+    onActiveItem,
+    remote,
+  });
   const inputRef = useRef<HTMLInputElement>(null);
   // 关闭后把焦点还给打开前的地方
   const returnFocus = useRef<Element | null>(null);
@@ -80,14 +90,13 @@ export function ThreadFindBar({
   };
 
   const searching = find.query !== "";
-  const total =
-    find.count >= MAX_FIND_MATCHES
-      ? t("threadFind.tooMany", { max: MAX_FIND_MATCHES })
-      : find.count;
+  const total = find.truncated ? t("threadFind.tooMany", { max: MAX_FIND_MATCHES }) : find.count;
   const label = !searching
     ? ""
     : find.count === 0
-      ? t("threadFind.noResults")
+      ? find.pending
+        ? t("threadFind.searching")
+        : t("threadFind.noResults")
       : t("threadFind.count", { current: find.index + 1, total });
   const disabled = find.count === 0;
   return (
@@ -114,7 +123,7 @@ export function ThreadFindBar({
       />
       <span
         className={styles.count}
-        data-empty={searching && find.count === 0 ? "" : undefined}
+        data-empty={searching && find.count === 0 && !find.pending ? "" : undefined}
         aria-live="polite"
       >
         {label}

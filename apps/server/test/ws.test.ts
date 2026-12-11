@@ -453,7 +453,7 @@ describe("ws long thread history", () => {
       true,
     );
     expect(await client.request("searchThread", { threadId, query: "NEEDLE" })).toEqual({
-      hits: [{ itemId: "assistant_message-2", runId: "run-2", count: 1 }],
+      hits: [{ itemId: "assistant_message-2", runId: "run-2", ordinal: 5, count: 1 }],
       truncated: false,
     });
   });

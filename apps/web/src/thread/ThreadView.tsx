@@ -734,6 +734,7 @@ export function ThreadView({
                     find={{ ...find, onClose: closeFind }}
                     olderRuns={state.olderRuns}
                     loadRuns={thread.loadRuns}
+                    search={thread.search}
                   />
                 )}
                 <div className="dock" ref={dockRef}>

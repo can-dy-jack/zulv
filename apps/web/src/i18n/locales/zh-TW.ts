@@ -337,6 +337,7 @@ export const zhTW = {
     next: "下一個",
     close: "關閉尋找",
     noResults: "沒有結果",
+    searching: "正在搜尋…",
     count: "{{current}}/{{total}}",
     tooMany: "{{max}}+",
   },

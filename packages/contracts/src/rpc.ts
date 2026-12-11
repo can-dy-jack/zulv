@@ -1173,6 +1173,8 @@ export interface ThreadSearchResult {
   readonly hits: ReadonlyArray<{
     readonly itemId: string;
     readonly runId: string;
+    /** 条目的 ordinal(和挂着的条目排在一起用)。 */
+    readonly ordinal: number;
     readonly count: number;
   }>;
   readonly truncated: boolean;

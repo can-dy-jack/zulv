@@ -18,7 +18,7 @@ export function searchThread(
 ): ThreadSearchResult {
   const rows = db
     .prepare(
-      `SELECT turn_item_id, run_id, json_extract(payload_json, '$.text') AS text
+      `SELECT turn_item_id, run_id, ordinal, json_extract(payload_json, '$.text') AS text
        FROM projection_turn_items
        WHERE thread_id = ? AND type IN ('user_message', 'assistant_message')
        ORDER BY ordinal, turn_item_id`,
@@ -26,16 +26,17 @@ export function searchThread(
     .all(threadId) as unknown as Array<{
     turn_item_id: string;
     run_id: string;
+    ordinal: number;
     text: string | null;
   }>;
-  const hits: Array<{ itemId: string; runId: string; count: number }> = [];
+  const hits: Array<{ itemId: string; runId: string; ordinal: number; count: number }> = [];
   let total = 0;
   for (const row of rows) {
     const count = findOccurrences(row.text ?? "", query).length;
     if (count === 0) continue;
     if (total >= max) return { hits, truncated: true };
     const kept = Math.min(count, max - total);
-    hits.push({ itemId: row.turn_item_id, runId: row.run_id, count: kept });
+    hits.push({ itemId: row.turn_item_id, runId: row.run_id, ordinal: row.ordinal, count: kept });
     total += kept;
     if (kept < count) return { hits, truncated: true };
   }

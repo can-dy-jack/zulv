@@ -340,6 +340,7 @@ export const zhCN = {
     next: "下一个",
     close: "关闭查找",
     noResults: "无结果",
+    searching: "正在查找…",
     count: "{{current}}/{{total}}",
     tooMany: "{{max}}+",
   },

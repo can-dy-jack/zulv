@@ -341,6 +341,7 @@ export const en = {
     next: "Next match",
     close: "Close find",
     noResults: "No results",
+    searching: "Searching…",
     count: "{{current}}/{{total}}",
     tooMany: "{{max}}+",
   },
