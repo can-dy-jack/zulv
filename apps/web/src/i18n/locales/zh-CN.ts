@@ -391,6 +391,9 @@ export const zhCN = {
     unconfirmed: "未确认的操作（连接中断，结果未知）",
     queued: "排队 {{index}}",
     cancelQueued: "取消排队",
+    editQueued: "编辑排队消息",
+    saveQueued: "保存",
+    queuedLeftWhileEditing: "这条消息在你编辑时已经开始或被取消了，改过的内容已放回输入框。",
     placeholder: "输入消息…",
     label: "消息",
     stopping: "正在停止",
@@ -960,6 +963,7 @@ export const zhCN = {
       skipSignIn: "暂时跳过",
       registry: {
         divider: "或从 ACP Registry 选择",
+        docs: "什么是 ACP Registry？",
         search: "搜索 ACP Registry",
         searching: "正在搜索…",
         empty: "没有找到能安装的提供商。试试更宽的关键词。",

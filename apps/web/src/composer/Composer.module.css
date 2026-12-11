@@ -130,6 +130,11 @@
   overscroll-behavior: contain;
 }
 
+/* 原地编辑时给编辑框多留些高度 */
+.queue[data-editing] {
+  max-height: 280px;
+}
+
 .queued {
   display: flex;
   align-items: center;

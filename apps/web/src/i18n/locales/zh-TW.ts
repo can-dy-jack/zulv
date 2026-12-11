@@ -387,6 +387,9 @@ export const zhTW = {
     unconfirmed: "未確認的操作（連線中斷，結果未知）",
     queued: "排隊 {{index}}",
     cancelQueued: "取消排隊",
+    editQueued: "編輯排隊訊息",
+    saveQueued: "儲存",
+    queuedLeftWhileEditing: "這則訊息在你編輯時已經開始或被取消了，改過的內容已放回輸入框。",
     placeholder: "輸入訊息…",
     label: "訊息",
     stopping: "正在停止",
@@ -956,6 +959,7 @@ export const zhTW = {
       skipSignIn: "暫時略過",
       registry: {
         divider: "或從 ACP Registry 選擇",
+        docs: "什麼是 ACP Registry？",
         search: "搜尋 ACP Registry",
         searching: "正在搜尋…",
         empty: "沒有找到能安裝的供應商。試試更寬的關鍵字。",

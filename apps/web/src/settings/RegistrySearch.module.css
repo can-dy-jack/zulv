@@ -20,6 +20,26 @@
   content: "";
 }
 
+.dividerLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.docs {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+}
+
+.docs:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
 .search {
   display: flex;
   align-items: center;

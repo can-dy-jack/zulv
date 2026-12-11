@@ -586,6 +586,18 @@ export const Command = Schema.Union([
     threadId: Id,
     runId: Id,
   }),
+  /**
+   * 改一条排队中的消息,位置不变。`attachments` 只能是它原有图片的子集(可以去掉,不能加);不传就不动。
+   * 已经开始的、压缩的 run 被拒绝。
+   */
+  Schema.Struct({
+    type: Schema.Literal("run.editQueued"),
+    commandId: Id,
+    threadId: Id,
+    runId: Id,
+    text: Schema.String,
+    attachments: Schema.optionalKey(Schema.Array(Attachment)),
+  }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
     commandId: Id,

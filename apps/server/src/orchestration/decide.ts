@@ -1044,6 +1044,38 @@ export function decide(
       };
     }
 
+    case "run.editQueued": {
+      if (state === null) return reject("Unknown thread.");
+      const run = state.runs.find((r) => r.id === command.runId);
+      if (run === undefined) return reject("Unknown run.");
+      if (run.status !== "queued") return reject("This message has already started.");
+      if (isCompactRun(run)) return reject("A queued compaction cannot be edited.");
+      if (command.text.trim() === "") return reject("Empty message.");
+      // 只能去掉原有的图片:按 id 对回服务端自己记的元数据,不信客户端给的
+      const original = run.queuedAttachments ?? [];
+      const keep = new Set((command.attachments ?? original).map((a) => a.id));
+      if ([...keep].some((id) => !original.some((o) => o.id === id)))
+        return reject("Only existing images can be kept.");
+      const attachments = original.filter((a) => keep.has(a.id));
+      if (run.queuedText === command.text && sameAttachments(original, attachments))
+        return { ok: true, events: [], effects: [] };
+      const { queuedAttachments: _attachments, ...rest } = run;
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          runUpdated(
+            {
+              ...rest,
+              queuedText: command.text,
+              ...(attachments.length === 0 ? {} : { queuedAttachments: attachments }),
+            },
+            ctx.now,
+          ),
+        ],
+      };
+    }
+
     case "runtime-request.respond": {
       if (state === null) return reject("Unknown thread.");
       const request = state.runtimeRequests.find((r) => r.id === command.requestId);

@@ -599,6 +599,16 @@ export function ThreadView({
                       runId: run.id,
                     })
                   }
+                  onEditQueued={(run, edited) =>
+                    void thread.send({
+                      type: "run.editQueued",
+                      commandId: newId(),
+                      threadId,
+                      runId: run.id,
+                      text: edited.text,
+                      attachments: [...edited.attachments],
+                    })
+                  }
                   unconfirmed={state.unconfirmed}
                   commandError={state.commandError ?? forkError}
                   disabled={!canWrite || agentMissing || agentOff}

@@ -11,11 +11,13 @@ import {
   CircleAlert,
   ImagePlus,
   LoaderCircle,
+  Pencil,
   Square,
   TriangleAlert,
   X,
 } from "lucide-react";
 import {
+  useEffect,
   useLayoutEffect,
   type ClipboardEvent,
   type DragEvent,
@@ -29,6 +31,7 @@ import {
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { AttachmentThumbs } from "./AttachmentThumbs.tsx";
+import { QueuedMessageEditor, type QueuedDraft } from "./QueuedMessageEditor.tsx";
 import { ACCEPT_ATTR, pickImages, readPreview, uploadImage } from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
 import styles from "./Composer.module.css";
@@ -40,6 +43,8 @@ interface ComposerProps {
   /** 排队中的消息(按先后顺序),轮到时自动开始。 */
   readonly queuedRuns: ReadonlyArray<Run>;
   readonly onCancelQueued: (run: Run) => void;
+  /** 改一条排队中的消息(位置不变);不传就不能编辑。 */
+  readonly onEditQueued?: (run: Run, edited: QueuedDraft) => void;
   readonly unconfirmed: ReadonlyArray<Command>;
   readonly commandError: string | null;
   readonly disabled: boolean;
@@ -69,6 +74,7 @@ export function Composer({
   activeRun,
   queuedRuns,
   onCancelQueued,
+  onEditQueued,
   unconfirmed,
   commandError,
   disabled,
@@ -87,6 +93,19 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<ComposerImage[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
+  // 正在原地编辑的排队消息:草稿放在这里,这条消息开始了(或被取消)时还能把改过的文字救回输入框
+  const [editing, setEditing] = useState<
+    (QueuedDraft & { readonly runId: string; readonly original: string }) | null
+  >(null);
+  const [queueNotice, setQueueNotice] = useState<string | null>(null);
+  const editingGone = editing !== null && !queuedRuns.some((run) => run.id === editing.runId);
+  useEffect(() => {
+    if (!editingGone || editing === null) return;
+    setEditing(null);
+    if (editing.text.trim() === "" || editing.text === editing.original) return;
+    setDraft((current) => appendToDraft(current, editing.text));
+    setQueueNotice(t("composer.queuedLeftWhileEditing"));
+  }, [editingGone, editing, t]);
   useComposerInsert((text) => {
     if (disabled) return;
     setDraft((current) => appendToDraft(current, text));
@@ -132,6 +151,29 @@ export function Composer({
     setDraft("");
     setImages([]);
     setImageError(null);
+    setQueueNotice(null);
+  }
+
+  function startEditing(run: Run) {
+    setQueueNotice(null);
+    setEditing({
+      runId: run.id,
+      original: run.queuedText ?? "",
+      text: run.queuedText ?? "",
+      attachments: run.queuedAttachments ?? [],
+    });
+  }
+
+  function saveEditing(run: Run) {
+    if (editing === null || editing.text.trim() === "") return;
+    onEditQueued?.(run, { text: editing.text.trim(), attachments: editing.attachments });
+    setEditing(null);
+    requestAnimationFrame(() => textarea.current?.focus());
+  }
+
+  function cancelEditing() {
+    setEditing(null);
+    requestAnimationFrame(() => textarea.current?.focus());
   }
 
   function patchImage(key: string, patch: Partial<ComposerImage>) {
@@ -228,6 +270,22 @@ export function Composer({
           <span className={styles.errorText}>{commandError}</span>
         </div>
       )}
+      {queueNotice !== null && (
+        <div className={styles.notice} role="status" data-queue-notice>
+          <TriangleAlert size={14} strokeWidth={1.75} className={styles.noticeIcon} aria-hidden />
+          <span className={styles.noticeText}>{queueNotice}</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-label={t("common.close")}
+            title={t("common.close")}
+            onClick={() => setQueueNotice(null)}
+          >
+            <X size={13} strokeWidth={1.75} aria-hidden />
+          </Button>
+        </div>
+      )}
       {imageError !== null && (
         <div className={styles.error} role="alert" data-attach-error>
           <CircleAlert size={14} strokeWidth={1.75} className={styles.errorIcon} aria-hidden />
@@ -242,41 +300,76 @@ export function Composer({
         onDrop={onDrop}
       >
         {queuedRuns.length > 0 && (
-          <ul className={styles.queue} data-composer-queue>
-            {queuedRuns.map((run, index) => (
-              <li key={run.id} className={styles.queued}>
-                <span className={styles.queuedLabel}>
-                  {t("composer.queued", { index: index + 1 })}
-                </span>
-                {run.queuedAttachments !== undefined && run.queuedAttachments.length > 0 && (
-                  <AttachmentThumbs attachments={run.queuedAttachments} size="mini" />
-                )}
-                {isCompactRun(run) ? (
-                  <span
-                    className={`${styles.queuedText} selectable`}
-                    title={run.compactInstructions}
-                    data-queued-compaction
+          <ul
+            className={styles.queue}
+            data-composer-queue
+            data-editing={editing !== null && !editingGone ? true : undefined}
+          >
+            {queuedRuns.map((run, index) =>
+              editing?.runId === run.id ? (
+                <li key={run.id}>
+                  <QueuedMessageEditor
+                    index={index + 1}
+                    value={editing}
+                    onChange={(value) => setEditing({ ...editing, ...value })}
+                    onSave={() => saveEditing(run)}
+                    onCancel={cancelEditing}
+                  />
+                </li>
+              ) : (
+                <li key={run.id} className={styles.queued} data-queued-run={run.id}>
+                  <span className={styles.queuedLabel}>
+                    {t("composer.queued", { index: index + 1 })}
+                  </span>
+                  {run.queuedAttachments !== undefined && run.queuedAttachments.length > 0 && (
+                    <AttachmentThumbs attachments={run.queuedAttachments} size="mini" />
+                  )}
+                  {isCompactRun(run) ? (
+                    <span
+                      className={`${styles.queuedText} selectable`}
+                      title={run.compactInstructions}
+                      data-queued-compaction
+                    >
+                      {t("composer.queuedCompaction")}
+                      {run.compactInstructions === undefined ? "" : `: ${run.compactInstructions}`}
+                    </span>
+                  ) : (
+                    <span
+                      className={`${styles.queuedText} selectable`}
+                      title={run.queuedText}
+                      onDoubleClick={
+                        onEditQueued === undefined || disabled ? undefined : () => startEditing(run)
+                      }
+                    >
+                      {run.queuedText}
+                    </span>
+                  )}
+                  {onEditQueued !== undefined && !disabled && !isCompactRun(run) && (
+                    <Button
+                      variant="ghost"
+                      size="xs"
+                      icon
+                      aria-label={t("composer.editQueued")}
+                      title={t("composer.editQueued")}
+                      data-edit-queued
+                      onClick={() => startEditing(run)}
+                    >
+                      <Pencil size={12} strokeWidth={1.75} aria-hidden />
+                    </Button>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    icon
+                    aria-label={t("composer.cancelQueued")}
+                    title={t("composer.cancelQueued")}
+                    onClick={() => onCancelQueued(run)}
                   >
-                    {t("composer.queuedCompaction")}
-                    {run.compactInstructions === undefined ? "" : `: ${run.compactInstructions}`}
-                  </span>
-                ) : (
-                  <span className={`${styles.queuedText} selectable`} title={run.queuedText}>
-                    {run.queuedText}
-                  </span>
-                )}
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  icon
-                  aria-label={t("composer.cancelQueued")}
-                  title={t("composer.cancelQueued")}
-                  onClick={() => onCancelQueued(run)}
-                >
-                  <X size={13} strokeWidth={1.75} aria-hidden />
-                </Button>
-              </li>
-            ))}
+                    <X size={13} strokeWidth={1.75} aria-hidden />
+                  </Button>
+                </li>
+              ),
+            )}
           </ul>
         )}
         {images.length > 0 && (

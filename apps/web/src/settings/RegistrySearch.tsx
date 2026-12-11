@@ -9,6 +9,8 @@ import { Button } from "../ui/Button.tsx";
 import styles from "./RegistrySearch.module.css";
 
 const DEBOUNCE_MS = 300;
+/** ACP 官方对 Registry 的说明。 */
+const REGISTRY_DOCS_URL = "https://agentclientprotocol.com/get-started/registry";
 
 interface RegistrySearchProps {
   readonly list: AgentList;
@@ -78,7 +80,20 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
   return (
     <section className={styles.root} data-registry-search>
       <div className={styles.divider}>
-        <span>{t("agents.wizard.registry.divider")}</span>
+        <span className={styles.dividerLabel}>
+          <span>{t("agents.wizard.registry.divider")}</span>
+          <a
+            className={styles.docs}
+            href={REGISTRY_DOCS_URL}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t("agents.wizard.registry.docs")}
+            title={t("agents.wizard.registry.docs")}
+            data-registry-docs
+          >
+            <ExternalLink size={12} strokeWidth={1.75} aria-hidden />
+          </a>
+        </span>
       </div>
       <label className={styles.search}>
         <Search size={14} strokeWidth={1.75} aria-hidden />

@@ -392,6 +392,10 @@ export const en = {
     unconfirmed: "Unconfirmed action (connection dropped, outcome unknown)",
     queued: "Queued {{index}}",
     cancelQueued: "Cancel queued message",
+    editQueued: "Edit queued message",
+    saveQueued: "Save",
+    queuedLeftWhileEditing:
+      "This message started or was cancelled while you were editing it. Your changes were moved to the message box.",
     placeholder: "Type a message…",
     label: "Message",
     stopping: "Stopping",
@@ -981,6 +985,7 @@ export const en = {
       skipSignIn: "Skip for now",
       registry: {
         divider: "Or choose from the ACP Registry",
+        docs: "What is the ACP Registry?",
         search: "Search the ACP Registry",
         searching: "Searching…",
         empty: "No installable providers found. Try a broader search.",
