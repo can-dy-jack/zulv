@@ -494,6 +494,16 @@ export const zhCN = {
       files: "文件",
     },
   },
+  fileView: {
+    refresh: "重新读取",
+    copyPath: "复制路径",
+    loading: "正在读取…",
+    notFound: "找不到这个文件（可能已经删掉或改名了）",
+    invalid: "这个路径不是工作目录里的文件",
+    binary: "这是二进制文件，不能预览",
+    truncated: "文件太大，只显示了前 1 MB",
+    open: "在右侧面板打开 {{path}}",
+  },
   rightPanel: {
     tabs: "右侧面板",
     add: "打开面板",
@@ -501,6 +511,7 @@ export const zhCN = {
     surface: {
       terminal: "终端",
       diff: "Diff",
+      file: "文件",
     },
     close: "关闭",
     closeOthers: "关闭其他",

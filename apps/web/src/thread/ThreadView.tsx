@@ -38,6 +38,7 @@ import { compactState, latestCompaction } from "../composer/contextUsage.ts";
 import { OpenInButton } from "./OpenInButton.tsx";
 import { PanelControls } from "./PanelControls.tsx";
 import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
+import { FileLinkContext, type FileTarget } from "../panels/fileLinks.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline, type TimelineRewind } from "./Timeline.tsx";
 import type { EditedMessage } from "./UserMessageEditor.tsx";
@@ -109,6 +110,13 @@ export function ThreadView({
       live = false;
     };
   }, [canAdmin]);
+  // 对话里的文件链接(回复里的路径、工具行、@ 引用)在右侧面板的文件标签页里打开;只读连接读不了文件,不给
+  const openFile = useCallback((target: FileTarget) => panelActions.current.openFile(target), []);
+  const threadCwd = state.projection?.thread.cwd;
+  const fileLinks = useMemo(
+    () => (canWrite && threadCwd !== undefined ? { cwd: threadCwd, open: openFile } : null),
+    [canWrite, threadCwd, openFile],
+  );
   const openDiff = useCallback(
     (runId: string) => panelActions.current.openDiff({ kind: "turn", runId }),
     [],
@@ -548,246 +556,250 @@ export function ThreadView({
     });
 
   return (
-    <div className="thread-workspace fill">
-      <PanelControls
-        panelOpen={panelOpen}
-        onTogglePanel={rightPanel.actions.toggle}
-        openIn={canWrite ? <OpenInButton threadId={threadId} /> : undefined}
-        find={
-          hasTimeline && !maximizedNow
-            ? { open: find.open, onToggle: find.open ? closeFind : openFind }
-            : undefined
-        }
-        maximize={
-          panelOpen
-            ? {
-                maximized: maximizedNow,
-                onToggle: () => rightPanel.actions.setMaximized(!maximizedNow),
-              }
-            : null
-        }
-      />
-      <SplitGroup
-        id="thread"
-        orientation="horizontal"
-        panelIds={["thread", ...(panelOpen ? ["panel"] : [])]}
-        className="fill"
-      >
-        <SplitPanel id="thread" minSize="360px" away={maximizedNow}>
-          <main className="thread" data-empty={isEmpty ? "" : undefined} inert={maximizedNow}>
-            <ThreadHeader
-              title={projection.thread.title}
-              projectId={projection.thread.projectId}
-              project={projects.find((project) => project.id === projection.thread.projectId)}
-              generating={projection.thread.titleRegeneration !== undefined}
-              titleError={projection.thread.titleError}
-              titleActions={
-                canWrite
-                  ? {
-                      renaming,
-                      onStartRename: () => setRenaming(true),
-                      onCancelRename: () => setRenaming(false),
-                      onRename: renameThread,
-                      onRegenerate: canRegenerateTitle ? regenerateTitle : undefined,
-                      items: threadMenuItems,
+    <FileLinkContext.Provider value={fileLinks}>
+      <div className="thread-workspace fill">
+        <PanelControls
+          panelOpen={panelOpen}
+          onTogglePanel={rightPanel.actions.toggle}
+          openIn={canWrite ? <OpenInButton threadId={threadId} /> : undefined}
+          find={
+            hasTimeline && !maximizedNow
+              ? { open: find.open, onToggle: find.open ? closeFind : openFind }
+              : undefined
+          }
+          maximize={
+            panelOpen
+              ? {
+                  maximized: maximizedNow,
+                  onToggle: () => rightPanel.actions.setMaximized(!maximizedNow),
+                }
+              : null
+          }
+        />
+        <SplitGroup
+          id="thread"
+          orientation="horizontal"
+          panelIds={["thread", ...(panelOpen ? ["panel"] : [])]}
+          className="fill"
+        >
+          <SplitPanel id="thread" minSize="360px" away={maximizedNow}>
+            <main className="thread" data-empty={isEmpty ? "" : undefined} inert={maximizedNow}>
+              <ThreadHeader
+                title={projection.thread.title}
+                projectId={projection.thread.projectId}
+                project={projects.find((project) => project.id === projection.thread.projectId)}
+                generating={projection.thread.titleRegeneration !== undefined}
+                titleError={projection.thread.titleError}
+                titleActions={
+                  canWrite
+                    ? {
+                        renaming,
+                        onStartRename: () => setRenaming(true),
+                        onCancelRename: () => setRenaming(false),
+                        onRename: renameThread,
+                        onRegenerate: canRegenerateTitle ? regenerateTitle : undefined,
+                        items: threadMenuItems,
+                      }
+                    : null
+                }
+                worktree={projection.thread.worktree}
+                connection={connectionStatus}
+                synced={state.synced}
+                onOpenBranchDiff={openBranchDiff}
+                onNewThreadInProject={canWrite ? newThreadInProject : undefined}
+                reserveControls={!panelOpen}
+              />
+              {deletion.error !== null && <div className="form-error">{deletion.error}</div>}
+              {deletion.dialog}
+              <div className="thread-body" ref={threadBodyRef}>
+                {isEmpty ? (
+                  <NewThreadHero
+                    projectId={projection.thread.projectId}
+                    project={projects.find((project) => project.id === projection.thread.projectId)}
+                    worktree={
+                      projection.thread.worktree === undefined
+                        ? undefined
+                        : { branch: projection.thread.worktree.branch }
                     }
-                  : null
-              }
-              worktree={projection.thread.worktree}
-              connection={connectionStatus}
-              synced={state.synced}
-              onOpenBranchDiff={openBranchDiff}
-              onNewThreadInProject={canWrite ? newThreadInProject : undefined}
-              reserveControls={!panelOpen}
-            />
-            {deletion.error !== null && <div className="form-error">{deletion.error}</div>}
-            {deletion.dialog}
-            <div className="thread-body" ref={threadBodyRef}>
-              {isEmpty ? (
-                <NewThreadHero
-                  projectId={projection.thread.projectId}
-                  project={projects.find((project) => project.id === projection.thread.projectId)}
-                  worktree={
-                    projection.thread.worktree === undefined
-                      ? undefined
-                      : { branch: projection.thread.worktree.branch }
-                  }
-                />
-              ) : (
-                <Timeline
-                  items={projection.turnItems}
-                  runs={projection.runs}
-                  checkpoints={projection.checkpoints}
-                  agentId={currentAgentId}
-                  onOpenDiff={openDiff}
-                  forkedFrom={forkedFrom}
-                  onOpenForkSource={forkSourceId === null ? null : () => onOpenThread(forkSourceId)}
-                  rewind={rewind}
-                  find={{ ...find, onClose: closeFind }}
-                />
-              )}
-              <div className="dock" ref={dockRef}>
-                {pending.map((request, index) => (
-                  <FadeIn key={request.id} from="up">
-                    <ApprovalCard
-                      request={request}
-                      onRespond={respond}
-                      disabled={!canWrite}
-                      autoFocus={index === 0}
-                    />
-                  </FadeIn>
-                ))}
-                <Composer
-                  activeRun={activeRun}
-                  queuedRuns={queuedRuns}
-                  onCancelQueued={(run) =>
-                    void thread.send({
-                      type: "run.interrupt",
-                      commandId: newId(),
-                      threadId,
-                      runId: run.id,
-                    })
-                  }
-                  onEditQueued={(run, edited) =>
-                    void thread.send({
-                      type: "run.editQueued",
-                      commandId: newId(),
-                      threadId,
-                      runId: run.id,
-                      text: edited.text,
-                      attachments: [...edited.attachments],
-                    })
-                  }
-                  unconfirmed={state.unconfirmed}
-                  commandError={state.commandError ?? forkError}
-                  disabled={!canWrite || agentMissing || agentOff}
-                  disabledReason={
-                    !canWrite
-                      ? t("thread.readOnly")
-                      : agentMissing
-                        ? t("agent.removed")
-                        : t("agent.disabledInThread")
-                  }
-                  leading={
-                    <>
-                      <ProviderModelPicker
-                        agents={agents}
-                        value={pickerValue}
-                        canManage={scopes.has("admin")}
-                        canFavorite={canWrite}
+                  />
+                ) : (
+                  <Timeline
+                    items={projection.turnItems}
+                    runs={projection.runs}
+                    checkpoints={projection.checkpoints}
+                    agentId={currentAgentId}
+                    onOpenDiff={openDiff}
+                    forkedFrom={forkedFrom}
+                    onOpenForkSource={
+                      forkSourceId === null ? null : () => onOpenThread(forkSourceId)
+                    }
+                    rewind={rewind}
+                    find={{ ...find, onClose: closeFind }}
+                  />
+                )}
+                <div className="dock" ref={dockRef}>
+                  {pending.map((request, index) => (
+                    <FadeIn key={request.id} from="up">
+                      <ApprovalCard
+                        request={request}
+                        onRespond={respond}
                         disabled={!canWrite}
-                        disabledReason={pickerReason}
-                        hint={activeRun === undefined ? undefined : t("model.nextMessage")}
-                        onChange={pick}
-                        thinking={{
-                          level: currentLevel,
-                          onChange: (thinkingLevel) => {
-                            if (pickerValue !== null)
-                              updateRemembered((remembered) =>
-                                rememberLevel(remembered, pickerValue, thinkingLevel),
-                              );
-                            void thread.send({
-                              type: "thread.setThinkingLevel",
-                              commandId: newId(),
-                              threadId,
-                              thinkingLevel,
-                            });
-                          },
-                        }}
-                        context={{
-                          value: currentContextWindow,
-                          onChange: (contextWindow) => {
-                            if (pickerValue !== null)
-                              updateRemembered((remembered) =>
-                                rememberContext(remembered, pickerValue, contextWindow),
-                              );
-                            void thread.send({
-                              type: "thread.setContextWindow",
-                              commandId: newId(),
-                              threadId,
-                              contextWindow,
-                            });
-                          },
-                        }}
+                        autoFocus={index === 0}
                       />
-                      <RuntimeModePicker
-                        value={currentRuntimeMode}
-                        unavailable={!approvals}
-                        disabled={!canWrite}
-                        onChange={pickRuntimeMode}
-                      />
-                    </>
-                  }
-                  trailing={
-                    (compaction !== "empty" || projection.thread.context !== undefined) && (
-                      <ContextMeter
-                        context={projection.thread.context}
-                        windowSize={
-                          currentContextWindow ??
-                          selectedModel(agents, pickerValue)?.capabilities?.contextWindow ??
-                          null
-                        }
-                        state={compaction}
-                        canWrite={canWrite && !agentMissing && !agentOff}
-                        lastCompaction={latestCompaction(projection.turnItems)}
-                        autoCompactPercent={autoCompactPercent}
-                        onCompact={compact}
-                      />
-                    )
-                  }
-                  images={{
-                    blocked: imagesBlocked(selectedModel(agents, pickerValue)),
-                    reason: t("attach.blocked"),
-                  }}
-                  menus={{
-                    agentId: currentAgentId,
-                    projectId: projection.thread.projectId,
-                    threadId,
-                    compact: compaction === "ready" || compaction === "queue",
-                  }}
-                  onSend={(text, attachments) => {
-                    // `/compact [说明]` 是压缩命令,不当作消息
-                    const instructions =
-                      attachments.length === 0 ? parseCompactCommand(text) : null;
-                    if (instructions !== null && compaction !== "empty")
-                      return compact(instructions);
-                    void thread.send({
-                      type: "message.dispatch",
-                      commandId: newId(),
+                    </FadeIn>
+                  ))}
+                  <Composer
+                    activeRun={activeRun}
+                    queuedRuns={queuedRuns}
+                    onCancelQueued={(run) =>
+                      void thread.send({
+                        type: "run.interrupt",
+                        commandId: newId(),
+                        threadId,
+                        runId: run.id,
+                      })
+                    }
+                    onEditQueued={(run, edited) =>
+                      void thread.send({
+                        type: "run.editQueued",
+                        commandId: newId(),
+                        threadId,
+                        runId: run.id,
+                        text: edited.text,
+                        attachments: [...edited.attachments],
+                      })
+                    }
+                    unconfirmed={state.unconfirmed}
+                    commandError={state.commandError ?? forkError}
+                    disabled={!canWrite || agentMissing || agentOff}
+                    disabledReason={
+                      !canWrite
+                        ? t("thread.readOnly")
+                        : agentMissing
+                          ? t("agent.removed")
+                          : t("agent.disabledInThread")
+                    }
+                    leading={
+                      <>
+                        <ProviderModelPicker
+                          agents={agents}
+                          value={pickerValue}
+                          canManage={scopes.has("admin")}
+                          canFavorite={canWrite}
+                          disabled={!canWrite}
+                          disabledReason={pickerReason}
+                          hint={activeRun === undefined ? undefined : t("model.nextMessage")}
+                          onChange={pick}
+                          thinking={{
+                            level: currentLevel,
+                            onChange: (thinkingLevel) => {
+                              if (pickerValue !== null)
+                                updateRemembered((remembered) =>
+                                  rememberLevel(remembered, pickerValue, thinkingLevel),
+                                );
+                              void thread.send({
+                                type: "thread.setThinkingLevel",
+                                commandId: newId(),
+                                threadId,
+                                thinkingLevel,
+                              });
+                            },
+                          }}
+                          context={{
+                            value: currentContextWindow,
+                            onChange: (contextWindow) => {
+                              if (pickerValue !== null)
+                                updateRemembered((remembered) =>
+                                  rememberContext(remembered, pickerValue, contextWindow),
+                                );
+                              void thread.send({
+                                type: "thread.setContextWindow",
+                                commandId: newId(),
+                                threadId,
+                                contextWindow,
+                              });
+                            },
+                          }}
+                        />
+                        <RuntimeModePicker
+                          value={currentRuntimeMode}
+                          unavailable={!approvals}
+                          disabled={!canWrite}
+                          onChange={pickRuntimeMode}
+                        />
+                      </>
+                    }
+                    trailing={
+                      (compaction !== "empty" || projection.thread.context !== undefined) && (
+                        <ContextMeter
+                          context={projection.thread.context}
+                          windowSize={
+                            currentContextWindow ??
+                            selectedModel(agents, pickerValue)?.capabilities?.contextWindow ??
+                            null
+                          }
+                          state={compaction}
+                          canWrite={canWrite && !agentMissing && !agentOff}
+                          lastCompaction={latestCompaction(projection.turnItems)}
+                          autoCompactPercent={autoCompactPercent}
+                          onCompact={compact}
+                        />
+                      )
+                    }
+                    images={{
+                      blocked: imagesBlocked(selectedModel(agents, pickerValue)),
+                      reason: t("attach.blocked"),
+                    }}
+                    menus={{
+                      agentId: currentAgentId,
+                      projectId: projection.thread.projectId,
                       threadId,
-                      runId: newId(),
-                      itemId: newId(),
-                      text,
-                      ...(attachments.length === 0 ? {} : { attachments }),
-                    });
-                  }}
-                  onStop={(run) =>
-                    void thread.send({
-                      type: "run.interrupt",
-                      commandId: newId(),
-                      threadId,
-                      runId: run.id,
-                    })
-                  }
-                  onRetry={(commandId) => void thread.retry(commandId)}
-                />
+                      compact: compaction === "ready" || compaction === "queue",
+                    }}
+                    onSend={(text, attachments) => {
+                      // `/compact [说明]` 是压缩命令,不当作消息
+                      const instructions =
+                        attachments.length === 0 ? parseCompactCommand(text) : null;
+                      if (instructions !== null && compaction !== "empty")
+                        return compact(instructions);
+                      void thread.send({
+                        type: "message.dispatch",
+                        commandId: newId(),
+                        threadId,
+                        runId: newId(),
+                        itemId: newId(),
+                        text,
+                        ...(attachments.length === 0 ? {} : { attachments }),
+                      });
+                    }}
+                    onStop={(run) =>
+                      void thread.send({
+                        type: "run.interrupt",
+                        commandId: newId(),
+                        threadId,
+                        runId: run.id,
+                      })
+                    }
+                    onRetry={(commandId) => void thread.retry(commandId)}
+                  />
+                </div>
+                {isEmpty && <div className={emptyStyles.spacer} />}
               </div>
-              {isEmpty && <div className={emptyStyles.spacer} />}
-            </div>
-          </main>
-        </SplitPanel>
-        {panelOpen && (
-          <>
-            <SplitHandle orientation="horizontal" hidden={maximizedNow} />
-            <SplitPanel id="panel" defaultSize="540px" minSize="320px" maxSize="75%" fixedPixels>
-              <FadeIn fill from="right">
-                {rightPanel.panel}
-              </FadeIn>
-            </SplitPanel>
-          </>
-        )}
-      </SplitGroup>
-      {rightPanel.confirmDialog}
-    </div>
+            </main>
+          </SplitPanel>
+          {panelOpen && (
+            <>
+              <SplitHandle orientation="horizontal" hidden={maximizedNow} />
+              <SplitPanel id="panel" defaultSize="540px" minSize="320px" maxSize="75%" fixedPixels>
+                <FadeIn fill from="right">
+                  {rightPanel.panel}
+                </FadeIn>
+              </SplitPanel>
+            </>
+          )}
+        </SplitGroup>
+        {rightPanel.confirmDialog}
+      </div>
+    </FileLinkContext.Provider>
   );
 }

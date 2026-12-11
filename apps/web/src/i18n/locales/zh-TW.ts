@@ -490,6 +490,16 @@ export const zhTW = {
       files: "檔案",
     },
   },
+  fileView: {
+    refresh: "重新讀取",
+    copyPath: "複製路徑",
+    loading: "正在讀取…",
+    notFound: "找不到這個檔案（可能已經刪除或改名了）",
+    invalid: "這個路徑不是工作目錄裡的檔案",
+    binary: "這是二進位檔案，無法預覽",
+    truncated: "檔案太大，只顯示了前 1 MB",
+    open: "在右側面板開啟 {{path}}",
+  },
   rightPanel: {
     tabs: "右側面板",
     add: "開啟面板",
@@ -497,6 +507,7 @@ export const zhTW = {
     surface: {
       terminal: "終端機",
       diff: "Diff",
+      file: "檔案",
     },
     close: "關閉",
     closeOthers: "關閉其他",

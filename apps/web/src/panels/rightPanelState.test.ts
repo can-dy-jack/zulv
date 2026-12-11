@@ -10,6 +10,7 @@ import {
   moveSurface,
   nextTerminalId,
   openDiff,
+  openFile,
   parseRightPanelState,
   removeTerminal,
   setOpen,
@@ -28,6 +29,34 @@ describe("right panel", () => {
     expect(ids(state)).toEqual(["terminal:term-1", "terminal:term-2"]);
     expect(state.activeId).toBe("terminal:term-2");
     expect(state.open).toBe(true);
+  });
+
+  it("keeps a single file tab: opening another file replaces it and switches to it", () => {
+    let state = openFile(addTerminal(EMPTY_RIGHT_PANEL, "term-1"), { path: "a.ts", line: null }, 1);
+    state = activate(state, "terminal:term-1");
+    state = openFile(state, { path: "src/b.ts", line: 12 }, 2);
+    expect(ids(state)).toEqual(["terminal:term-1", "file"]);
+    expect(state.activeId).toBe("file");
+    expect(state.surfaces[1]).toEqual({
+      kind: "file",
+      id: "file",
+      path: "src/b.ts",
+      line: 12,
+      openedAt: 2,
+    });
+    expect(openFile({ ...state, open: false }, { path: "c.ts", line: null }, 3).open).toBe(true);
+  });
+
+  it("restores a file tab from storage, dropping bad paths and lines", () => {
+    expect(
+      parseRightPanelState({
+        surfaces: [{ kind: "file", id: "file", path: "src/a.ts", line: 3, openedAt: 99 }],
+      }).surfaces,
+    ).toEqual([{ kind: "file", id: "file", path: "src/a.ts", line: 3, openedAt: 0 }]);
+    expect(
+      parseRightPanelState({ surfaces: [{ kind: "file", path: "a.ts", line: -1 }] }).surfaces,
+    ).toEqual([{ kind: "file", id: "file", path: "a.ts", line: null, openedAt: 0 }]);
+    expect(parseRightPanelState({ surfaces: [{ kind: "file", path: "" }] }).surfaces).toEqual([]);
   });
 
   it("keeps a single diff tab and only changes its scope", () => {

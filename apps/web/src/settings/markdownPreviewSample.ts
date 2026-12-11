@@ -37,6 +37,8 @@ Setext H2
 
 引用式链接见 [参考链接]。
 
+文件链接(只在对话里、有写权限时可点,点了在右侧面板打开;这里没有工作目录,原样显示):行内代码 \`apps/web/src/main.tsx\`、带行号的 \`src/app.ts:42\`、\`src/app.ts#L10-L20\`,相对地址的链接 [入口文件](apps/web/src/main.tsx);不算文件的:\`npm run dev\`、\`app.ts\`(没有目录也没有行号)、\`github.com/a/b.ts\`、\`v1.2.3\`
+
 同源/https 图片正常加载(懒加载、不带 referrer):
 
 ![应用图标](/favicon-32x32.png)

@@ -1,4 +1,4 @@
-import { FileDiff, Plus, SquareTerminal, X } from "lucide-react";
+import { FileDiff, FileText, Plus, SquareTerminal, X } from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -17,6 +17,7 @@ import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import {
   closeTargets,
+  type AddableSurfaceKind,
   type RightPanelState,
   type Surface,
   type SurfaceKind,
@@ -25,7 +26,7 @@ import styles from "./RightPanel.module.css";
 
 /** 能打开的面板种类;`unavailable` 是不能用的原因(置灰并在提示里说)。 */
 export interface SurfaceOption {
-  readonly kind: SurfaceKind;
+  readonly kind: AddableSurfaceKind;
   readonly unavailable: string | null;
 }
 
@@ -37,17 +38,18 @@ interface RightPanelProps {
   /** 关掉这些标签页(终端会先问一下、再结束进程,由调用方处理)。 */
   readonly onClose: (ids: ReadonlyArray<string>) => void;
   readonly onMove: (fromId: string, toId: string) => void;
-  readonly onAdd: (kind: SurfaceKind) => void;
+  readonly onAdd: (kind: AddableSurfaceKind) => void;
   readonly renderSurface: (surface: Surface) => ReactNode;
 }
 
 const ICONS: Record<SurfaceKind, (size: number) => ReactNode> = {
   terminal: (size) => <SquareTerminal size={size} strokeWidth={1.75} aria-hidden />,
   diff: (size) => <FileDiff size={size} strokeWidth={1.75} aria-hidden />,
+  file: (size) => <FileText size={size} strokeWidth={1.75} aria-hidden />,
 };
 
 /** 空列表和"+"菜单里每种面板的单键快捷键(照 Dispatch)。 */
-const KEYS: Record<SurfaceKind, string> = { terminal: "T", diff: "D" };
+const KEYS: Record<AddableSurfaceKind, string> = { terminal: "T", diff: "D" };
 
 /**
  * 右侧面板(照 Dispatch 的 RightPanelTabs):顶上一排标签页 + "+",下面是当前标签页的内容;
@@ -253,7 +255,7 @@ function EmptyState({
   onAdd,
 }: {
   readonly options: ReadonlyArray<SurfaceOption>;
-  readonly onAdd: (kind: SurfaceKind) => void;
+  readonly onAdd: (kind: AddableSurfaceKind) => void;
 }) {
   const { t } = useTranslation();
   const [highlight, setHighlight] = useState(0);

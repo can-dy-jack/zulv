@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import {
   createContext,
+  Fragment,
   memo,
   useCallback,
   useContext,
@@ -61,6 +62,8 @@ import { FindQueryContext, hasOccurrence } from "../ui/textFind.ts";
 import { useThrottledValue } from "./useThrottledValue.ts";
 import { useTallEnoughToFold } from "./useTallEnoughToFold.ts";
 import { ToolDetailView } from "./ToolDetailView.tsx";
+import { FileLink } from "../panels/FileLink.tsx";
+import { FileLinkContext, mentionSegments, toolTarget } from "../panels/fileLinks.ts";
 import { RewindDialog, type RestorePreview } from "./RewindDialog.tsx";
 import { UserMessageEditor, type EditedMessage } from "./UserMessageEditor.tsx";
 import { OutlineRail } from "./OutlineRail.tsx";
@@ -343,7 +346,7 @@ const UserRow = memo(function UserRow({
         {item.text !== "" && (
           <div className={folded ? styles.userFolded : undefined}>
             <div ref={ref} className={styles.userText} data-find-text data-find-item={item.id}>
-              {item.text}
+              <UserText text={item.text} />
             </div>
           </div>
         )}
@@ -535,6 +538,26 @@ function DiffStat({
   );
 }
 
+/** 用户消息的文字:输入框插入的 `@相对路径` 可以点开(右侧面板);拼起来和原文一字不差(查找、复制照旧)。 */
+function UserText({ text }: { readonly text: string }) {
+  const links = useContext(FileLinkContext);
+  if (links === null || !text.includes("@")) return text;
+  return mentionSegments(text).map((segment, index) =>
+    segment.type === "text" ? (
+      // eslint-disable-next-line react/no-array-index-key
+      <Fragment key={index}>{segment.text}</Fragment>
+    ) : (
+      // eslint-disable-next-line react/no-array-index-key
+      <FileLink key={index} target={{ path: segment.path, line: null }}>
+        {segment.text}
+      </FileLink>
+    ),
+  );
+}
+
+/** 读、改文件的工具行:标题里的路径在右侧面板打开(行末的按钮,悬停时出现)。 */
+const OPENABLE_TOOL_KINDS = new Set(["read", "edit"]);
+
 /** 一次工具调用;有详情(命令、输出、diff)的点开看,详情展开时才去取。 */
 const ToolEntry = memo(function ToolEntry({
   item,
@@ -543,38 +566,60 @@ const ToolEntry = memo(function ToolEntry({
   readonly item: TurnItem;
   readonly shine?: boolean;
 }) {
+  const { t } = useTranslation();
   const { onExpand } = useContext(ActionsContext);
+  const links = useContext(FileLinkContext);
   const [expanded, setExpanded] = useState(false);
   const Icon = entryIcon(item);
   const failed = item.status === "failed";
   const detail = item.tool?.detail;
+  const file =
+    links === null || !OPENABLE_TOOL_KINDS.has(item.tool?.kind ?? "")
+      ? null
+      : toolTarget(item.text, links.cwd);
   return (
     <div>
-      <WorkLine
-        icon={<Icon size={15} strokeWidth={1.75} />}
-        label={item.text}
-        tooltip={item.text}
-        failed={failed}
-        shine={shine}
-        expanded={expanded}
-        onToggle={
-          detail === undefined
-            ? undefined
-            : () => {
-                if (!expanded) onExpand();
-                setExpanded(!expanded);
-              }
-        }
-        trailing={
-          <>
-            {detail?.additions !== undefined && (
-              <DiffStat additions={detail.additions} deletions={detail.deletions ?? 0} />
-            )}
-            {failed && <FailedMark />}
-            {detail !== undefined && <Chevron expanded={expanded} />}
-          </>
-        }
-      />
+      <div className={styles.toolLine}>
+        <WorkLine
+          icon={<Icon size={15} strokeWidth={1.75} />}
+          label={item.text}
+          tooltip={item.text}
+          failed={failed}
+          shine={shine}
+          expanded={expanded}
+          onToggle={
+            detail === undefined
+              ? undefined
+              : () => {
+                  if (!expanded) onExpand();
+                  setExpanded(!expanded);
+                }
+          }
+          trailing={
+            <>
+              {detail?.additions !== undefined && (
+                <DiffStat additions={detail.additions} deletions={detail.deletions ?? 0} />
+              )}
+              {failed && <FailedMark />}
+              {detail !== undefined && <Chevron expanded={expanded} />}
+            </>
+          }
+        />
+        {file !== null && links !== null && (
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            className={styles.toolOpen}
+            aria-label={t("fileView.open", { path: file.path })}
+            title={t("fileView.open", { path: file.path })}
+            data-tool-open-file={file.path}
+            onClick={() => links.open(file)}
+          >
+            <FileText size={13} strokeWidth={1.75} aria-hidden />
+          </Button>
+        )}
+      </div>
       {expanded && (
         <div className={styles.toolDetails}>
           <ToolDetailView item={item} />

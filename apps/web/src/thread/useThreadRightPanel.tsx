@@ -5,7 +5,16 @@ import {
   type ThreadProjection,
   type TurnDiff,
 } from "@zulv/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { DiffPanel } from "../panels/DiffPanel.tsx";
@@ -20,6 +29,7 @@ import {
   moveSurface,
   nextTerminalId,
   openDiff,
+  openFile,
   removeTerminal,
   saveRightPanel,
   setDiffScope,
@@ -29,17 +39,21 @@ import {
   terminalsOf,
   toggleOpen,
   toggleTerminal,
+  type AddableSurfaceKind,
   type DiffScope,
   type RightPanelState,
   type SplitDirection,
   type Surface,
-  type SurfaceKind,
 } from "../panels/rightPanelState.ts";
+import type { FileTarget } from "../panels/fileLinks.ts";
 import { TerminalSurface } from "../panels/TerminalSurface.tsx";
 import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { Select } from "../ui/Select.tsx";
+
+// 带着 highlight.js,用到时才加载
+const FileView = lazy(() => import("../panels/FileView.tsx"));
 
 interface Options {
   readonly threadId: string;
@@ -129,7 +143,9 @@ export function useThreadRightPanel({
   const titleOf = (surface: Surface) =>
     surface.kind === "terminal"
       ? titleOfTerminal(surface.activeTerminalId)
-      : t("rightPanel.surface.diff");
+      : surface.kind === "file"
+        ? surface.path.slice(surface.path.lastIndexOf("/") + 1)
+        : t("rightPanel.surface.diff");
 
   // ---- 可用性 ----
   const isGit = project?.isGit === true;
@@ -173,7 +189,7 @@ export function useThreadRightPanel({
   const closePane = (terminalId: string) => requestClose(null, [terminalId]);
 
   // ---- 操作 ----
-  const add = (kind: SurfaceKind) => {
+  const add = (kind: AddableSurfaceKind) => {
     if (kind === "terminal") {
       if (terminalUnavailable === null)
         setState((current) => addTerminal(current, newTerminalId()));
@@ -190,6 +206,8 @@ export function useThreadRightPanel({
       if (diffUnavailable === null)
         setState((current) => openDiff(current, scope ?? defaultDiffScope));
     },
+    /** 在文件标签页里打开(对话里的文件链接用);只有一个文件标签页,已有就换掉。 */
+    openFile: (target: FileTarget) => setState((current) => openFile(current, target, Date.now())),
     setMaximized: (maximized: boolean) =>
       setState((current) => (current.open ? { ...current, maximized } : current)),
     close: () => setState((current) => setOpen(current, false)),
@@ -223,6 +241,15 @@ export function useThreadRightPanel({
   const renderSurface = (surface: Surface): ReactNode =>
     surface.kind === "diff" ? (
       renderDiff(surface.scope)
+    ) : surface.kind === "file" ? (
+      <Suspense fallback={null}>
+        <FileView
+          threadId={threadId}
+          path={surface.path}
+          line={surface.line}
+          openedAt={surface.openedAt}
+        />
+      </Suspense>
     ) : (
       <TerminalSurface
         key={surface.id}

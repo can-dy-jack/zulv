@@ -24,6 +24,7 @@ import { ref } from "../messages.ts";
 import { isAllowedOrigin, isLocalClient } from "./origin.ts";
 import { UnavailableEditorError } from "../workspace/editors.ts";
 import { getRun, getThread, getToolDetail, listActiveRuns } from "../orchestration/projection.ts";
+import { readWorkspaceFile } from "../workspace/fileRead.ts";
 import { workspaceSearchCwd } from "../workspace/fileSearch.ts";
 import {
   addProject,
@@ -112,6 +113,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listSlashCommands: "write",
   // 会列出项目里的文件名;只有能发消息的输入框才用得到
   searchWorkspaceFiles: "write",
+  // 能读到工作目录里所有文件(含被 .gitignore 的,比如 .env),所以和发消息同级,只读连接不给
+  readWorkspaceFile: "write",
   getWorktreeDiff: "read",
   previewRewind: "read",
   getWorktreeStatus: "read",
@@ -908,6 +911,16 @@ export async function startWsServer(options: WsServerOptions) {
             .previewRestore(run.threadId, run.ordinal)
             .catch(() => null);
           return reply<"previewRewind">(frame.id, { files });
+        }
+        case "readWorkspaceFile": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          const base = workspaceSearchCwd(core.db, thread.projectId, thread.id);
+          if (base === null) throw new RpcError("not_found", "File not found.");
+          return reply<"readWorkspaceFile">(
+            frame.id,
+            await readWorkspaceFile(base, frame.params.path),
+          );
         }
         case "searchWorkspaceFiles": {
           const { projectId, threadId, query } = frame.params;

@@ -829,6 +829,18 @@ export const ClientFrame = Schema.Union([
       query: Schema.String.check(Schema.isMaxLength(256)),
     }),
   }),
+  /**
+   * 右侧面板看工作目录里的一个文件:`path` 相对线程的工作目录(还没建好的 worktree 退回项目目录);
+   * 解开符号链接后不在里面的拒绝(invalid),不存在是 not_found。最多给 1 MiB,二进制不给内容。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("readWorkspaceFile"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      path: Schema.String.check(Schema.isMaxLength(4096)),
+    }),
+  }),
   /** 一次工具调用的详情(命令、输出、diff);没有详情时 result 为 null。 */
   Schema.Struct({
     id: Id,
@@ -1121,6 +1133,19 @@ export const WorkspaceEntry = Schema.Struct({
 });
 export type WorkspaceEntry = typeof WorkspaceEntry.Type;
 
+/** 工作目录里一个文件的内容(给右侧面板看)。 */
+export interface WorkspaceFile {
+  /** 相对工作目录,用 `/` 分隔(解开了符号链接)。 */
+  readonly path: string;
+  readonly content: string;
+  /** 文件的总字节数。 */
+  readonly size: number;
+  /** 太大,`content` 只是开头。 */
+  readonly truncated: boolean;
+  /** 二进制文件:`content` 是空串。 */
+  readonly binary: boolean;
+}
+
 /** 各方法 result 的形状(线上的 result 字段是 unknown,调用方按方法收窄)。 */
 export interface RpcResults {
   readonly hello: ServerInfo;
@@ -1142,6 +1167,7 @@ export interface RpcResults {
   readonly getTurnDiff: TurnDiff;
   readonly getToolDetail: ToolDetail | null;
   readonly listSlashCommands: ReadonlyArray<SlashCommand>;
+  readonly readWorkspaceFile: WorkspaceFile;
   readonly searchWorkspaceFiles: {
     readonly entries: ReadonlyArray<WorkspaceEntry>;
     /** 结果或目录太多,没列全(再多打几个字缩小范围)。 */

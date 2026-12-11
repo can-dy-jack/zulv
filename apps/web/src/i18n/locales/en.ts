@@ -496,6 +496,16 @@ export const en = {
       files: "Files",
     },
   },
+  fileView: {
+    refresh: "Reload",
+    copyPath: "Copy path",
+    loading: "Reading…",
+    notFound: "File not found (it may have been deleted or renamed).",
+    invalid: "This path is not a file in the working directory.",
+    binary: "This is a binary file and can't be previewed.",
+    truncated: "The file is large; showing only the first 1 MB.",
+    open: "Open {{path}} in the side panel",
+  },
   rightPanel: {
     tabs: "Right panel",
     add: "Open a panel",
@@ -503,6 +513,7 @@ export const en = {
     surface: {
       terminal: "Terminal",
       diff: "Diff",
+      file: "File",
     },
     close: "Close",
     closeOthers: "Close others",

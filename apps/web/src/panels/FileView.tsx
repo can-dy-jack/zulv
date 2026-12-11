@@ -1,0 +1,144 @@
+import type { WorkspaceFile } from "@zulv/contracts";
+import { RpcRequestError } from "@zulv/client-runtime/connection";
+import { RefreshCw } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "../i18n/index.ts";
+import { errorText } from "../i18n/messages.ts";
+import { connection } from "../state/runtime.ts";
+import { Button } from "../ui/Button.tsx";
+import { CopyIcon } from "../ui/CopyIcon.tsx";
+import { useCopied } from "../ui/useCopied.ts";
+import { renderFile } from "./fileRender.ts";
+import styles from "./FileView.module.css";
+
+type Loaded =
+  | { readonly status: "loading" }
+  | { readonly status: "error"; readonly message: string }
+  | { readonly status: "ready"; readonly file: WorkspaceFile };
+
+interface FileViewProps {
+  readonly threadId: string;
+  readonly path: string;
+  readonly line: number | null;
+  /** 每次从对话里打开都变:同一个文件同一行再点一次也重新跳过去。 */
+  readonly openedAt: number;
+}
+
+/**
+ * 右侧面板里的文件(只读):顶栏是路径 + 刷新 + 复制路径,下面是带行号、语法高亮的内容,
+ * 打开时跳到指定的行并把那一行标出来。懒加载(带着 highlight.js)。
+ */
+export default function FileView({ threadId, path, line, openedAt }: FileViewProps) {
+  const { t } = useTranslation();
+  const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
+  const [reload, setReload] = useState(0);
+  const [copied, copy] = useCopied();
+  useEffect(() => {
+    let live = true;
+    setLoaded({ status: "loading" });
+    connection.request("readWorkspaceFile", { threadId, path }).then(
+      (file) => live && setLoaded({ status: "ready", file }),
+      (reason: unknown) =>
+        live &&
+        setLoaded({
+          status: "error",
+          message:
+            reason instanceof RpcRequestError && reason.code === "not_found"
+              ? t("fileView.notFound")
+              : reason instanceof RpcRequestError && reason.code === "invalid"
+                ? t("fileView.invalid")
+                : errorText(reason),
+        }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [threadId, path, reload, t]);
+  const file = loaded.status === "ready" ? loaded.file : null;
+  const rendered = useMemo(
+    () => (file === null || file.binary ? null : renderFile(file.path, file.content)),
+    [file],
+  );
+
+  // 跳到指定的行:滚到视口上三分之一处,并在那一行下面垫一条底色
+  const scroller = useRef<HTMLDivElement>(null);
+  const [band, setBand] = useState<{ top: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (rendered === null || element === null) return setBand(null);
+    if (line === null || line > rendered.lines) {
+      element.scrollTop = 0;
+      return setBand(null);
+    }
+    const marker = element.querySelector<HTMLElement>(`[data-line="${line}"]`);
+    if (marker === null) return setBand(null);
+    element.scrollTop = Math.max(0, marker.offsetTop - element.clientHeight / 3);
+    setBand({ top: marker.offsetTop, height: marker.offsetHeight });
+  }, [rendered, line, openedAt]);
+
+  return (
+    <div className={styles.root} data-file-view>
+      <div className={styles.head}>
+        <span className={styles.path} title={path}>
+          {file?.path ?? path}
+          {line !== null && <span className={styles.line}>:{line}</span>}
+        </span>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("fileView.refresh")}
+          title={t("fileView.refresh")}
+          onClick={() => setReload((n) => n + 1)}
+        >
+          <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("fileView.copyPath")}
+          title={copied ? t("common.copied") : t("fileView.copyPath")}
+          onClick={() => copy(file?.path ?? path)}
+        >
+          <CopyIcon copied={copied} size={13} />
+        </Button>
+      </div>
+      {loaded.status === "loading" ? (
+        <p className={styles.message}>{t("fileView.loading")}</p>
+      ) : loaded.status === "error" ? (
+        <p className={styles.message} role="alert">
+          {loaded.message}
+        </p>
+      ) : loaded.file.binary ? (
+        <p className={styles.message}>{t("fileView.binary")}</p>
+      ) : (
+        <>
+          {loaded.file.truncated && <p className={styles.notice}>{t("fileView.truncated")}</p>}
+          <div ref={scroller} className={styles.scroller}>
+            <div className={styles.code}>
+              {band !== null && (
+                <div className={styles.band} style={{ top: band.top, height: band.height }} />
+              )}
+              <div className={styles.gutter} aria-hidden>
+                {Array.from({ length: rendered?.lines ?? 0 }, (_, index) => (
+                  <span key={index} data-line={index + 1}>
+                    {index + 1}
+                  </span>
+                ))}
+              </div>
+              <pre className={styles.pre}>
+                <code
+                  className="hljs"
+                  // highlight.js 的输出:文件文本已经转义,只多了它自己的 <span class="hljs-*">
+                  // eslint-disable-next-line react/no-danger
+                  dangerouslySetInnerHTML={{ __html: rendered?.html ?? "" }}
+                />
+              </pre>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

@@ -596,3 +596,25 @@ button.forkOrigin {
 button.forkOrigin:hover {
   color: var(--text-1);
 }
+
+/* 工具行 + 行末"打开文件"按钮(工具行自己可能就是个按钮,不能把按钮套进去,所以并排放) */
+.toolLine {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.toolLine > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.toolOpen {
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.toolLine:hover .toolOpen,
+.toolOpen:focus-visible {
+  opacity: 1;
+}

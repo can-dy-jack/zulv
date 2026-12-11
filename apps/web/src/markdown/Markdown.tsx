@@ -16,7 +16,7 @@ import { useTranslation } from "../i18n/index.ts";
 import { MATH_HINT, normalizeMathDelimiters } from "./plugins/mathDelimiters.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
-import { ExternalAnchor } from "./extensions/MarkdownLink.tsx";
+import { MarkdownAnchor, MarkdownCode } from "./extensions/MarkdownFileLink.tsx";
 import { isCalloutType, remarkCallouts, type CalloutType } from "./plugins/remarkCallouts.ts";
 import { remarkHtmlSubset } from "./plugins/remarkHtmlSubset.ts";
 import { remarkInlineExtras } from "./plugins/remarkInlineExtras.ts";
@@ -59,7 +59,7 @@ function useMath(enabled: boolean): MathBundle | null {
 }
 
 // 原始 HTML 不会被渲染(react-markdown 默认转义),只有 remarkHtmlSubset 放行的白名单标签例外。外部链接新标签打开;纯锚点(#fn-1 脚注跳转)
-// 不加 target,走浏览器默认的页内滚动。
+// 不加 target,走浏览器默认的页内滚动;指向工作目录里文件的链接和行内代码在右侧面板打开(MarkdownFileLink)。
 const components: Components = {
   pre: CodeBlock,
   blockquote: Blockquote,
@@ -75,10 +75,11 @@ const components: Components = {
         </a>
       )
     ) : (
-      <ExternalAnchor href={href} {...props}>
+      <MarkdownAnchor href={href} {...props}>
         {children}
-      </ExternalAnchor>
+      </MarkdownAnchor>
     ),
+  code: MarkdownCode,
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
   table: ({ node: _node, ...props }) => (
     <div className="md-table">
