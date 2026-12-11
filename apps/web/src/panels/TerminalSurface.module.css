@@ -1,0 +1,65 @@
+.root {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 分屏:等分的网格,格子之间 1px 的缝露出底下的分隔色 */
+.panes {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  gap: 1px;
+  background: var(--border-subtle);
+}
+
+.panes[data-split="horizontal"] {
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+
+.panes[data-split="vertical"] {
+  grid-auto-rows: minmax(0, 1fr);
+  grid-auto-flow: row;
+}
+
+/* 多格时,不是当前格的稍微压暗,一眼看出键盘在哪一格 */
+.panes[data-multi] > :not([data-active]) {
+  opacity: 0.72;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+/* 浮在右上角的一排按钮(照 Dispatch):平时淡一些,不挡字;悬停终端区时完全显示 */
+.toolbar {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-2);
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--bg-panel) 80%, transparent);
+  opacity: 0.55;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.root:hover .toolbar,
+.toolbar:focus-within {
+  opacity: 1;
+}
+
+.slot {
+  display: flex;
+}

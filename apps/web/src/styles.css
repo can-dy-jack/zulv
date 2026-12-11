@@ -56,6 +56,13 @@
   min-height: 0;
 }
 
+/* 线程页:对话 / 终端 / diff 分栏,外加浮在右上角的面板开关(thread/PanelControls) */
+.thread-workspace {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
 /* 顶部工具行的占位:内容不要钻到浮在上面的标题栏控件底下 */
 .toolbar-spacer {
   height: var(--toolbar-height);

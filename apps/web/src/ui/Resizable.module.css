@@ -4,6 +4,12 @@
   overflow: hidden;
 }
 
+/* 分栏库把 flex-grow 写在面板外层的内联样式上,所以要 !important 才压得住 */
+[data-panel][data-away] {
+  flex-grow: 0 !important;
+  overflow: hidden !important;
+}
+
 .handle {
   position: relative;
   flex: none;
@@ -41,4 +47,8 @@
 .handle:focus-visible {
   outline: none;
   background: var(--accent);
+}
+
+.hidden {
+  display: none;
 }

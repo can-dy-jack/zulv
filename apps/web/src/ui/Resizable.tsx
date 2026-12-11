@@ -65,13 +65,19 @@ interface SplitPanelProps {
   readonly fixedPixels?: boolean;
   readonly panelRef?: Ref<PanelImperativeHandle | null>;
   readonly onSize?: (size: { readonly asPercentage: number; readonly inPixels: number }) => void;
+  /**
+   * 暂时让出全部宽度(右侧面板"最大化"时的对话区):只用 CSS 压成 0 宽,内容不卸载,
+   * 分栏库记的尺寸也不动,取消后原样回来,不会写进记忆的布局。
+   */
+  readonly away?: boolean;
 }
 
 /** 面板内容区是个纵向 flex 容器,子元素用 `flex: 1; min-height: 0` 撑满即可。 */
-export function SplitPanel({ fixedPixels, onSize, ...props }: SplitPanelProps) {
+export function SplitPanel({ fixedPixels, onSize, away = false, ...props }: SplitPanelProps) {
   return (
     <Panel
       {...props}
+      {...{ "data-away": away || undefined }}
       className={styles.panel}
       groupResizeBehavior={fixedPixels === true ? "preserve-pixel-size" : "preserve-relative-size"}
       onResize={onSize}
@@ -80,10 +86,17 @@ export function SplitPanel({ fixedPixels, onSize, ...props }: SplitPanelProps) {
 }
 
 /** 分隔条:视觉上 1px,命中区更宽;声明 no-drag,否则标题栏拖拽区会吃掉它顶部的点击。 */
-export function SplitHandle({ orientation }: { readonly orientation: "horizontal" | "vertical" }) {
+export function SplitHandle({
+  orientation,
+  hidden = false,
+}: {
+  readonly orientation: "horizontal" | "vertical";
+  /** 旁边的面板 `away` 时藏起来(那时拖它没有意义)。 */
+  readonly hidden?: boolean;
+}) {
   return (
     <Separator
-      className={`${styles.handle} ${orientation === "horizontal" ? styles.column : styles.row} no-drag`}
+      className={`${styles.handle} ${orientation === "horizontal" ? styles.column : styles.row} ${hidden ? styles.hidden : ""} no-drag`}
     />
   );
 }

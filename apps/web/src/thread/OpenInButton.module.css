@@ -1,0 +1,37 @@
+/* 左边一半打开、右边的箭头选应用:共用一块浅灰底(半透明前景色),看起来是一个控件;
+   里面的按钮悬停时再叠一层,所以仍然看得出点的是哪一半 */
+.root {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+}
+
+.slot {
+  display: flex;
+}
+
+/* 应用自己的图标(位图):不跟主题变色 */
+.appIcon {
+  display: block;
+  flex: none;
+  object-fit: contain;
+}
+
+/* 打开失败:在按钮下面停几秒 */
+.error {
+  composes: surface from "../ui/Popover.module.css";
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 60;
+  width: max-content;
+  max-width: 320px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}

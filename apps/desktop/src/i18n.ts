@@ -51,6 +51,8 @@ export interface MenuMessages {
   readonly commandPalette: string;
   readonly toggleSidebar: string;
   readonly toggleTerminal: string;
+  readonly toggleRightPanel: string;
+  readonly openInEditor: string;
   readonly focusComposer: string;
   readonly toggleModelPicker: string;
   readonly back: string;
@@ -110,6 +112,8 @@ const zhCN: Messages = {
     commandPalette: "命令面板…",
     toggleSidebar: "收起/展开侧栏",
     toggleTerminal: "打开/隐藏终端",
+    toggleRightPanel: "打开/隐藏右侧面板",
+    openInEditor: "在编辑器中打开",
     focusComposer: "聚焦输入框",
     toggleModelPicker: "切换 Provider 和模型",
     back: "后退",
@@ -170,6 +174,8 @@ const zhTW: Messages = {
     commandPalette: "命令面板…",
     toggleSidebar: "收合/展開側欄",
     toggleTerminal: "開啟/隱藏終端機",
+    toggleRightPanel: "開啟/隱藏右側面板",
+    openInEditor: "在編輯器中開啟",
     focusComposer: "聚焦輸入框",
     toggleModelPicker: "切換 Provider 與模型",
     back: "上一頁",
@@ -231,6 +237,8 @@ const en: Messages = {
     commandPalette: "Command Palette…",
     toggleSidebar: "Toggle Sidebar",
     toggleTerminal: "Toggle Terminal",
+    toggleRightPanel: "Toggle Right Panel",
+    openInEditor: "Open in Editor",
     focusComposer: "Focus Composer",
     toggleModelPicker: "Switch Provider and Model",
     back: "Back",

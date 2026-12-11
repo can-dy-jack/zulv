@@ -90,6 +90,8 @@ describe("ws auth", () => {
       mode: "prod",
       diagnostics: false,
       scopes: ["read", "write", "terminal", "admin"],
+      // 测试客户端从回环地址、带本机 Origin 连上来
+      localClient: true,
     });
   });
 

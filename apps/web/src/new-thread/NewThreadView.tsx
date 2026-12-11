@@ -154,8 +154,6 @@ export function NewThreadView({
         worktree={undefined}
         connection={connectionStatus}
         synced={state.synced}
-        terminalOpen={null}
-        onToggleTerminal={noop}
         onOpenBranchDiff={noop}
       />
       <div className="thread-body">

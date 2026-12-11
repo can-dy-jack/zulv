@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { applyTerminalItem } from "./terminalSession.ts";
+import { applyTerminalItem, chunkInput } from "./terminalSession.ts";
 
 describe("applyTerminalItem", () => {
   it("replaces everything with a snapshot and moves the cursor to its offset", () => {
@@ -31,5 +31,23 @@ describe("applyTerminalItem", () => {
     expect(applyTerminalItem(7, { kind: "exit", exitCode: 0, signal: null })).toEqual({
       offset: 7,
     });
+  });
+});
+
+describe("chunkInput", () => {
+  it("leaves small input alone", () => {
+    expect(chunkInput("ls\n", 8)).toEqual(["ls\n"]);
+  });
+  it("splits large input in order without losing anything", () => {
+    const data = "abcdefghij";
+    const chunks = chunkInput(data, 4);
+    expect(chunks).toEqual(["abcd", "efgh", "ij"]);
+    expect(chunks.join("")).toBe(data);
+  });
+  it("never cuts a surrogate pair in half", () => {
+    const data = "abc😀def";
+    const chunks = chunkInput(data, 4);
+    expect(chunks.join("")).toBe(data);
+    for (const chunk of chunks) expect(chunk).not.toMatch(/[\ud800-\udbff]$/);
   });
 });

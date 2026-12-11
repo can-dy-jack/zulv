@@ -1,9 +1,50 @@
-import type { TerminalInfo, TerminalStreamItem } from "@zulv/contracts";
+import {
+  DEFAULT_TERMINAL_ID,
+  MAX_TERMINALS_PER_THREAD,
+  type TerminalInfo,
+  type TerminalStreamItem,
+} from "@zulv/contracts";
 import * as pty from "@lydell/node-pty";
+import { basename } from "node:path";
 
 const DEFAULT_MAX_BUFFER = 256 * 1024;
 const FLUSH_MS = 16;
 const KILL_AFTER_MS = 2000;
+/** 多久看一次各终端的前台进程(给标签页显示正在跑的命令名)。 */
+const ACTIVITY_POLL_MS = 1000;
+const MAX_LABEL = 128;
+/** 这些在前台就当作"空闲的 shell":标签页显示"终端 N"。 */
+const SHELLS = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "fish",
+  "dash",
+  "ksh",
+  "mksh",
+  "tcsh",
+  "csh",
+  "nu",
+  "xonsh",
+  "elvish",
+  "pwsh",
+  "powershell",
+  "powershell.exe",
+  "pwsh.exe",
+  "cmd.exe",
+  "login",
+]);
+
+/**
+ * pty 前台进程的名字 → 标签页标题:shell 自己(或登录 shell 的 `-zsh` 写法)在前台时是 null。
+ * 纯函数,方便测试。
+ */
+export function foregroundLabel(process: string | undefined, shell: string): string | null {
+  if (process === undefined) return null;
+  const name = basename(process.trim()).replace(/^-/, "");
+  if (name === "" || SHELLS.has(name) || name === basename(shell)) return null;
+  return name.slice(0, MAX_LABEL);
+}
 
 export interface TerminalsOptions {
   /** 每个终端在服务端保留的最近输出(字符数);重连、刷新页面时靠它还原屏幕。 */
@@ -17,7 +58,11 @@ export interface TerminalsOptions {
 type Exited = { exitCode: number | null; signal: number | null };
 
 interface Terminal {
+  readonly terminalId: string;
   readonly pty: pty.IPty;
+  readonly shell: string;
+  /** 前台在跑的命令名;shell 自己在前台时为 null。 */
+  label: string | null;
   readonly pid: number;
   cols: number;
   rows: number;
@@ -35,14 +80,20 @@ interface Terminal {
 }
 
 /**
- * 每个线程最多一个 pty 终端,由服务端拥有:断开浏览器、刷新页面都不会结束它,
+ * 每个线程可以有多个 pty 终端(按 terminalId 区分),由服务端拥有:断开浏览器、刷新页面都不会结束它,
  * 重连时从偏移续传。输出走独立的流,不进事件表。
+ * 下面的方法里 `terminalId` 不传就是 `DEFAULT_TERMINAL_ID`(只有一个终端时的旧用法)。
  */
 export function createTerminals(options: TerminalsOptions = {}) {
   const maxBuffer = options.maxBuffer ?? DEFAULT_MAX_BUFFER;
-  const terminals = new Map<string, Terminal>();
-
+  /** 线程 → (终端 id → 终端)。 */
+  const threads = new Map<string, Map<string, Terminal>>();
+  const find = (threadId: string, terminalId = DEFAULT_TERMINAL_ID) =>
+    threads.get(threadId)?.get(terminalId);
+  const all = () => [...threads.values()].flatMap((map) => [...map.values()]);
   const infoOf = (terminal: Terminal): TerminalInfo => ({
+    terminalId: terminal.terminalId,
+    label: terminal.label,
     pid: terminal.pid,
     cols: terminal.cols,
     rows: terminal.rows,
@@ -110,19 +161,73 @@ export function createTerminals(options: TerminalsOptions = {}) {
     }, KILL_AFTER_MS).unref();
   };
 
+  /** 轮询前台进程:只在有活着的终端时跑,变了就推一条 activity。 */
+  let poll: ReturnType<typeof setInterval> | null = null;
+  const pollActivity = () => {
+    const live = all().filter((terminal) => terminal.exited === null);
+    if (live.length === 0) {
+      if (poll !== null) clearInterval(poll);
+      poll = null;
+      return;
+    }
+    for (const terminal of live) {
+      let foreground: string | undefined;
+      try {
+        foreground = terminal.pty.process;
+      } catch {
+        continue;
+      }
+      const label = foregroundLabel(foreground, terminal.shell);
+      if (label === terminal.label) continue;
+      terminal.label = label;
+      emit(terminal, { kind: "activity", label });
+    }
+  };
+  const remove = (threadId: string, terminalId: string) => {
+    const map = threads.get(threadId);
+    const terminal = map?.get(terminalId);
+    if (map === undefined || terminal === undefined) return;
+    map.delete(terminalId);
+    if (map.size === 0) threads.delete(threadId);
+    if (terminal.timer !== null) clearTimeout(terminal.timer);
+    terminal.timer = null;
+    terminal.listeners.clear();
+    killTree(terminal);
+  };
   return {
-    count: (): number => [...terminals.values()].filter((t) => t.exited === null).length,
-
-    get(threadId: string): TerminalInfo | null {
-      const terminal = terminals.get(threadId);
+    count: (): number => all().filter((t) => t.exited === null).length,
+    get(threadId: string, terminalId?: string): TerminalInfo | null {
+      const terminal = find(threadId, terminalId);
       return terminal === undefined ? null : infoOf(terminal);
     },
-
-    /** 线程已有活着的终端就接回它;否则(没有或已退出)新开一个。 */
-    open(input: { threadId: string; cwd: string; cols: number; rows: number }): TerminalInfo {
-      const existing = terminals.get(input.threadId);
+    /** 线程里还记着的终端(含已退出的),按 id 排。 */
+    list(threadId: string): TerminalInfo[] {
+      return [...(threads.get(threadId)?.values() ?? [])]
+        .map(infoOf)
+        .sort((a, b) => a.terminalId.localeCompare(b.terminalId, "en", { numeric: true }));
+    },
+    /** 线程有没有活着的终端(自动收纳要避开它们)。 */
+    hasLive(threadId: string): boolean {
+      return [...(threads.get(threadId)?.values() ?? [])].some((t) => t.exited === null);
+    },
+    /**
+     * 这个终端还活着就接回它;否则(没有或已退出)新开一个。
+     * 一个线程活着的终端超过 `MAX_TERMINALS_PER_THREAD` 时拒绝新开。
+     */
+    open(input: {
+      threadId: string;
+      terminalId?: string;
+      cwd: string;
+      cols: number;
+      rows: number;
+    }): TerminalInfo {
+      const terminalId = input.terminalId ?? DEFAULT_TERMINAL_ID;
+      const existing = find(input.threadId, terminalId);
       if (existing !== undefined && existing.exited === null) return infoOf(existing);
-
+      const siblings = threads.get(input.threadId) ?? new Map<string, Terminal>();
+      const live = [...siblings.values()].filter((t) => t.exited === null).length;
+      if (live >= MAX_TERMINALS_PER_THREAD)
+        throw new Error(`At most ${MAX_TERMINALS_PER_THREAD} terminals per conversation.`);
       const shell = options.shell ?? process.env.SHELL ?? "/bin/sh";
       const child = pty.spawn(shell, [...(options.shellArgs ?? ["-l"])], {
         name: "xterm-256color",
@@ -137,7 +242,10 @@ export function createTerminals(options: TerminalsOptions = {}) {
         } as Record<string, string>,
       });
       const terminal: Terminal = {
+        terminalId,
         pty: child,
+        shell,
+        label: null,
         pid: child.pid,
         cols: input.cols,
         rows: input.rows,
@@ -153,37 +261,42 @@ export function createTerminals(options: TerminalsOptions = {}) {
       child.onData((data) => append(terminal, data));
       child.onExit(({ exitCode, signal }) => {
         terminal.exited = { exitCode, signal: signal ?? null };
+        terminal.label = null;
         flush(terminal);
         emit(terminal, { kind: "exit", exitCode, signal: signal ?? null });
       });
-      terminals.set(input.threadId, terminal);
+      siblings.set(terminalId, terminal);
+      threads.set(input.threadId, siblings);
+      if (poll === null) {
+        poll = setInterval(pollActivity, ACTIVITY_POLL_MS);
+        poll.unref();
+      }
       return infoOf(terminal);
     },
-
-    write(threadId: string, data: string): void {
-      const terminal = terminals.get(threadId);
+    write(threadId: string, data: string, terminalId?: string): void {
+      const terminal = find(threadId, terminalId);
       if (terminal === undefined || terminal.exited !== null) return;
       terminal.pty.write(data);
     },
-
-    resize(threadId: string, cols: number, rows: number): void {
-      const terminal = terminals.get(threadId);
+    resize(threadId: string, cols: number, rows: number, terminalId?: string): void {
+      const terminal = find(threadId, terminalId);
       if (terminal === undefined || terminal.exited !== null) return;
       terminal.pty.resize(cols, rows);
       terminal.cols = cols;
       terminal.rows = rows;
     },
-
     /**
      * 订阅输出:游标合法就只补发 afterOffset 之后的,否则(第一次、游标太旧或比现在还新)发快照。
-     * 之后是实时输出;终端已退出时会补一条 exit。返回取消函数,没有这个终端返回 null。
+     * 接着是一条 activity(当前前台进程),之后是实时输出;终端已退出时会补一条 exit。
+     * 返回取消函数,没有这个终端返回 null。
      */
     subscribe(
       threadId: string,
       afterOffset: number | undefined,
       send: (item: TerminalStreamItem) => void,
+      terminalId?: string,
     ): (() => void) | null {
-      const terminal = terminals.get(threadId);
+      const terminal = find(threadId, terminalId);
       if (terminal === undefined) return null;
       flush(terminal); // 把还没发出去的合并输出先发给已有订阅者,保证新订阅者的起点是干净的
       const end = terminal.baseOffset + terminal.length;
@@ -192,26 +305,24 @@ export function createTerminals(options: TerminalsOptions = {}) {
         const missed = data.slice(afterOffset - from);
         if (missed !== "") send({ kind: "output", offset: afterOffset, data: missed });
       } else send({ kind: "snapshot", offset: end, data });
+      send({ kind: "activity", label: terminal.label });
       if (terminal.exited !== null) send({ kind: "exit", ...terminal.exited });
       terminal.listeners.add(send);
       return () => terminal.listeners.delete(send);
     },
-
     /** 结束终端(含它起的所有子进程)并忘掉它。没有就什么也不做。 */
-    close(threadId: string): void {
-      const terminal = terminals.get(threadId);
-      if (terminal === undefined) return;
-      terminals.delete(threadId);
-      if (terminal.timer !== null) clearTimeout(terminal.timer);
-      terminal.timer = null;
-      terminal.listeners.clear();
-      killTree(terminal);
+    close(threadId: string, terminalId = DEFAULT_TERMINAL_ID): void {
+      remove(threadId, terminalId);
     },
-
+    /** 结束线程的所有终端(删线程时)。 */
+    closeThread(threadId: string): void {
+      for (const terminalId of threads.get(threadId)?.keys() ?? []) remove(threadId, terminalId);
+    },
     closeAll(): void {
-      for (const threadId of [...terminals.keys()]) this.close(threadId);
+      for (const threadId of threads.keys()) this.closeThread(threadId);
+      if (poll !== null) clearInterval(poll);
+      poll = null;
     },
   };
 }
-
 export type Terminals = ReturnType<typeof createTerminals>;

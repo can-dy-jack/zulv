@@ -54,6 +54,21 @@
 .item:focus-visible {
   outline: none;
 }
+.item[data-danger] {
+  color: var(--danger);
+}
+.item[data-disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.item[data-disabled][data-highlighted] {
+  background: transparent;
+}
+.separator {
+  height: 1px;
+  margin: var(--space-1) calc(var(--space-1) * -1);
+  background: var(--border-subtle);
+}
 
 .text {
   display: flex;
@@ -72,4 +87,13 @@
   flex: none;
   margin-left: auto;
   color: var(--text-2);
+}
+
+.kbd {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--space-3);
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
 }

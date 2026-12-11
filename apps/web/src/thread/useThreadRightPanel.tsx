@@ -1,0 +1,374 @@
+import {
+  DEFAULT_TERMINAL_ID,
+  type Project,
+  type Run,
+  type ThreadProjection,
+  type TurnDiff,
+} from "@zulv/contracts";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { isMacPlatform } from "../commands/shortcuts.ts";
+import { useTranslation } from "../i18n/index.ts";
+import { DiffPanel } from "../panels/DiffPanel.tsx";
+import { RightPanel, type SurfaceOption } from "../panels/RightPanel.tsx";
+import {
+  activate,
+  addTerminal,
+  adoptTerminals,
+  closeSurfaces,
+  focusPane,
+  loadRightPanel,
+  moveSurface,
+  nextTerminalId,
+  openDiff,
+  removeTerminal,
+  saveRightPanel,
+  setDiffScope,
+  setOpen,
+  splitTerminal,
+  terminalNumber,
+  terminalsOf,
+  toggleOpen,
+  toggleTerminal,
+  type DiffScope,
+  type RightPanelState,
+  type SplitDirection,
+  type Surface,
+  type SurfaceKind,
+} from "../panels/rightPanelState.ts";
+import { TerminalSurface } from "../panels/TerminalSurface.tsx";
+import { connection } from "../state/runtime.ts";
+import { Button } from "../ui/Button.tsx";
+import { Dialog } from "../ui/Dialog.tsx";
+import { Select } from "../ui/Select.tsx";
+
+interface Options {
+  readonly threadId: string;
+  readonly projection: ThreadProjection | null;
+  readonly project: Project | undefined;
+  /** 当前连接有没有终端权限。 */
+  readonly canTerminal: boolean;
+  readonly getTurnDiff: (runId: string) => Promise<TurnDiff>;
+}
+
+interface PendingClose {
+  /** 确认后要关的标签页;只关一格时是 null。 */
+  readonly surfaceIds: ReadonlyArray<string> | null;
+  readonly terminalIds: ReadonlyArray<string>;
+  /** 还在跑命令的终端:(显示名, 命令名)。 */
+  readonly busy: ReadonlyArray<{ readonly title: string; readonly label: string }>;
+}
+
+const killTerminal = (threadId: string, terminalId: string) =>
+  void connection.request("closeTerminal", { threadId, terminalId }).catch(() => {});
+
+/**
+ * 线程右侧面板的状态和接线(终端、diff 都是里面的标签页,见 `panels/rightPanelState.ts`):
+ * 状态按线程记在 localStorage;终端标签页对上服务端还活着的终端;关掉还在跑命令的终端前先问。
+ */
+export function useThreadRightPanel({
+  threadId,
+  projection,
+  project,
+  canTerminal,
+  getTurnDiff,
+}: Options) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<RightPanelState>(() => loadRightPanel(threadId));
+  /** 各终端前台在跑的命令名(服务端推的,不存)。 */
+  const [labels, setLabels] = useState<Readonly<Record<string, string | null>>>({});
+  const [pendingClose, setPendingClose] = useState<PendingClose | null>(null);
+  /** 服务端还记着的终端 id:新终端编号要避开它们。 */
+  const serverIds = useRef<string[]>([]);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  useEffect(() => saveRightPanel(threadId, state), [threadId, state]);
+
+  // 对齐服务端:还活着却没有标签页的终端补成标签页(本地记录被清掉、在别的设备上开的)
+  useEffect(() => {
+    if (!canTerminal) return;
+    let live = true;
+    connection.request("listTerminals", { threadId }).then(
+      (terminals) => {
+        if (!live) return;
+        serverIds.current = terminals.map((terminal) => terminal.terminalId);
+        const running = terminals.filter((terminal) => terminal.exited === null);
+        setLabels((current) => ({
+          ...Object.fromEntries(running.map((terminal) => [terminal.terminalId, terminal.label])),
+          ...current,
+        }));
+        setState((current) =>
+          adoptTerminals(
+            current,
+            running.map((terminal) => terminal.terminalId),
+          ),
+        );
+      },
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [threadId, canTerminal]);
+
+  const newTerminalId = () => nextTerminalId(stateRef.current, serverIds.current);
+
+  const titleOfTerminal = useCallback(
+    (terminalId: string) => {
+      const label = labels[terminalId];
+      if (label !== null && label !== undefined) return label;
+      const n = terminalNumber(terminalId) ?? (terminalId === DEFAULT_TERMINAL_ID ? 1 : null);
+      return n === null ? terminalId : t("terminal.numbered", { n });
+    },
+    [labels, t],
+  );
+  /** 终端的编号名("终端 2"),不随正在跑的命令变:确认框和"添加到对话"里用。 */
+  const nameOfTerminal = (terminalId: string) => {
+    const n = terminalNumber(terminalId);
+    return n === null ? terminalId : t("terminal.numbered", { n });
+  };
+  const titleOf = (surface: Surface) =>
+    surface.kind === "terminal"
+      ? titleOfTerminal(surface.activeTerminalId)
+      : t("rightPanel.surface.diff");
+
+  // ---- 可用性 ----
+  const isGit = project?.isGit === true;
+  const worktree = projection?.thread.worktree;
+  const terminalUnavailable = canTerminal ? null : t("thread.panels.terminalUnavailable");
+  const diffUnavailable = isGit ? null : t("thread.panels.diffNotGit");
+  const options: SurfaceOption[] = [
+    { kind: "terminal", unavailable: terminalUnavailable },
+    { kind: "diff", unavailable: diffUnavailable },
+  ];
+  const defaultDiffScope: DiffScope =
+    worktree === undefined ? { kind: "latest" } : { kind: "branch" };
+
+  // ---- 关闭(还在跑命令的先问) ----
+  const finishClose = (pending: PendingClose) => {
+    for (const terminalId of pending.terminalIds) killTerminal(threadId, terminalId);
+    setLabels((current) => {
+      const next = { ...current };
+      for (const terminalId of pending.terminalIds) delete next[terminalId];
+      return next;
+    });
+    setState((current) =>
+      pending.surfaceIds === null
+        ? pending.terminalIds.reduce(removeTerminal, current)
+        : closeSurfaces(current, pending.surfaceIds),
+    );
+  };
+  const requestClose = (surfaceIds: ReadonlyArray<string> | null, terminalIds: string[]) => {
+    const busy = terminalIds.flatMap((terminalId) => {
+      const label = labels[terminalId];
+      return label === null || label === undefined
+        ? []
+        : [{ title: nameOfTerminal(terminalId), label }];
+    });
+    const pending = { surfaceIds, terminalIds, busy };
+    if (busy.length > 0) setPendingClose(pending);
+    else finishClose(pending);
+  };
+  const closeTabs = (surfaceIds: ReadonlyArray<string>) =>
+    requestClose(surfaceIds, terminalsOf(stateRef.current, surfaceIds));
+  const closePane = (terminalId: string) => requestClose(null, [terminalId]);
+
+  // ---- 操作 ----
+  const add = (kind: SurfaceKind) => {
+    if (kind === "terminal") {
+      if (terminalUnavailable === null)
+        setState((current) => addTerminal(current, newTerminalId()));
+    } else if (diffUnavailable === null) setState((current) => openDiff(current, defaultDiffScope));
+  };
+  const actions = {
+    toggle: () => setState(toggleOpen),
+    toggleTerminal: () => {
+      if (terminalUnavailable === null)
+        setState((current) => toggleTerminal(current, newTerminalId()));
+    },
+    newTerminal: () => add("terminal"),
+    openDiff: (scope?: DiffScope) => {
+      if (diffUnavailable === null)
+        setState((current) => openDiff(current, scope ?? defaultDiffScope));
+    },
+    setMaximized: (maximized: boolean) =>
+      setState((current) => (current.open ? { ...current, maximized } : current)),
+    close: () => setState((current) => setOpen(current, false)),
+  };
+
+  // ---- diff 标签页的内容 ----
+  const runs = projection?.runs;
+  const checkpoints = projection?.checkpoints;
+  const changedRuns = useMemo(() => {
+    const changed = new Set(
+      (checkpoints ?? []).filter((c) => c.files.length > 0).map((c) => c.runId),
+    );
+    return (runs ?? []).filter((run) => changed.has(run.id)).sort((a, b) => b.ordinal - a.ordinal);
+  }, [runs, checkpoints]);
+  // 整分支 diff 每结束一轮重新取一次(它看的是工作区的当前状态)
+  const finishedRuns = (runs ?? []).filter((run) => run.completedAt !== null).length;
+
+  const renderDiff = (scope: DiffScope) => (
+    <DiffSurface
+      threadId={threadId}
+      scope={scope}
+      worktree={worktree !== undefined}
+      changedRuns={changedRuns}
+      finishedRuns={finishedRuns}
+      getTurnDiff={getTurnDiff}
+      onScope={(next) => setState((current) => setDiffScope(current, next))}
+    />
+  );
+
+  const mac = isMacPlatform();
+  const renderSurface = (surface: Surface): ReactNode =>
+    surface.kind === "diff" ? (
+      renderDiff(surface.scope)
+    ) : (
+      <TerminalSurface
+        key={surface.id}
+        threadId={threadId}
+        surface={surface}
+        titleOf={titleOfTerminal}
+        splitShortcut={mac ? { horizontal: "⌘D", vertical: "⌘⇧D" } : null}
+        onFocusPane={(terminalId) =>
+          setState((current) => focusPane(current, surface.id, terminalId))
+        }
+        onSplit={(direction: SplitDirection) =>
+          setState((current) => splitTerminal(current, surface.id, newTerminalId(), direction))
+        }
+        onNew={() => add("terminal")}
+        onClosePane={closePane}
+        onLabel={(terminalId, label) =>
+          setLabels((current) =>
+            current[terminalId] === label ? current : { ...current, [terminalId]: label },
+          )
+        }
+        onExit={(terminalId) => {
+          // 进程自己退出了(敲了 exit):照 Dispatch 关掉这一格,并让服务端忘掉它
+          killTerminal(threadId, terminalId);
+          setLabels((current) => {
+            const next = { ...current };
+            delete next[terminalId];
+            return next;
+          });
+          setState((current) => removeTerminal(current, terminalId));
+        }}
+      />
+    );
+
+  const panel = (
+    <RightPanel
+      state={state}
+      options={options}
+      titleOf={titleOf}
+      onActivate={(id) => setState((current) => activate(current, id))}
+      onClose={closeTabs}
+      onMove={(from, to) => setState((current) => moveSurface(current, from, to))}
+      onAdd={add}
+      renderSurface={renderSurface}
+    />
+  );
+
+  const confirmDialog = (
+    <Dialog
+      open={pendingClose !== null}
+      onOpenChange={(open) => !open && setPendingClose(null)}
+      title={t("terminal.confirm.title")}
+      description={
+        pendingClose === null
+          ? ""
+          : pendingClose.busy.length === 1
+            ? t("terminal.confirm.one", pendingClose.busy[0]!)
+            : t("terminal.confirm.many", { count: pendingClose.busy.length })
+      }
+    >
+      <div className="delete-actions">
+        <Button
+          variant="danger"
+          onClick={() => {
+            if (pendingClose !== null) finishClose(pendingClose);
+            setPendingClose(null);
+          }}
+        >
+          {t("terminal.confirm.close")}
+        </Button>
+        <Button onClick={() => setPendingClose(null)}>{t("common.cancel")}</Button>
+      </div>
+    </Dialog>
+  );
+
+  return { state, panel, confirmDialog, actions, diffUnavailable, terminalUnavailable };
+}
+
+const scopeValue = (scope: DiffScope) =>
+  scope.kind === "turn" ? `turn:${scope.runId}` : scope.kind;
+
+function DiffSurface({
+  threadId,
+  scope,
+  worktree,
+  changedRuns,
+  finishedRuns,
+  getTurnDiff,
+  onScope,
+}: {
+  readonly threadId: string;
+  readonly scope: DiffScope;
+  readonly worktree: boolean;
+  readonly changedRuns: ReadonlyArray<Run>;
+  readonly finishedRuns: number;
+  readonly getTurnDiff: (runId: string) => Promise<TurnDiff>;
+  readonly onScope: (scope: DiffScope) => void;
+}) {
+  const { t } = useTranslation();
+  // 指定的那一轮被回退掉了,或者不是 worktree 线程却要看整分支:退回"最近一轮"
+  const effective: DiffScope =
+    (scope.kind === "turn" && !changedRuns.some((run) => run.id === scope.runId)) ||
+    (scope.kind === "branch" && !worktree)
+      ? { kind: "latest" }
+      : scope;
+  const runId =
+    effective.kind === "turn"
+      ? effective.runId
+      : effective.kind === "latest"
+        ? (changedRuns[0]?.id ?? null)
+        : null;
+  const load = useMemo(() => {
+    if (effective.kind === "branch")
+      return async () =>
+        (await connection.request("getWorktreeDiff", { threadId })) ?? {
+          patch: "",
+          truncated: false,
+        };
+    return runId === null ? null : () => getTurnDiff(runId);
+    // finishedRuns:整分支 diff 每结束一轮重取
+  }, [effective.kind, runId, threadId, getTurnDiff, finishedRuns]);
+  const options = [
+    ...(worktree ? [{ value: "branch", label: t("diff.scopeBranch") }] : []),
+    { value: "latest", label: t("diff.scopeLatest") },
+    ...changedRuns.map((run) => ({
+      value: `turn:${run.id}`,
+      label: t("diff.scopeTurn", { n: run.ordinal }),
+    })),
+  ];
+  return (
+    <DiffPanel
+      scope={
+        <Select
+          label={t("diff.scopeLabel")}
+          value={scopeValue(effective)}
+          options={options}
+          onChange={(value) =>
+            onScope(
+              value === "branch" || value === "latest"
+                ? { kind: value }
+                : { kind: "turn", runId: value.slice("turn:".length) },
+            )
+          }
+        />
+      }
+      load={load}
+      empty={t("thread.panels.diffNoChanges")}
+    />
+  );
+}

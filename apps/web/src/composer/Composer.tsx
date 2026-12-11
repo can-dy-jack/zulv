@@ -1,3 +1,4 @@
+import { appendToDraft, useComposerInsert } from "./composerInsert.ts";
 import {
   isCompactRun,
   MAX_ATTACHMENTS,
@@ -86,6 +87,16 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   const [images, setImages] = useState<ComposerImage[]>([]);
   const [imageError, setImageError] = useState<string | null>(null);
+  useComposerInsert((text) => {
+    if (disabled) return;
+    setDraft((current) => appendToDraft(current, text));
+    requestAnimationFrame(() => {
+      const element = textarea.current;
+      if (element === null) return;
+      element.focus();
+      element.setSelectionRange(element.value.length, element.value.length);
+    });
+  });
   const empty = draft.trim() === "";
   const imagesBlocked = imageGate?.blocked === true;
   const imagesPending = images.some((image) => image.status !== "ready");

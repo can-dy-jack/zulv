@@ -8,6 +8,11 @@
   background: var(--bg-panel);
 }
 
+/* 最右边那块顶栏:给浮在窗口右上角的面板开关让位(宽度由 PanelControls 量出来写进变量) */
+.root[data-reserve-controls] {
+  padding-right: calc(var(--space-3) + var(--panel-controls-width, 0px) + var(--space-2));
+}
+
 .title {
   display: flex;
   align-items: center;
@@ -27,6 +32,10 @@
   background: transparent;
   color: var(--text-3);
   font-size: var(--font-size-xs);
+  cursor: default;
+}
+
+.project[data-clickable] {
   cursor: pointer;
 }
 
@@ -73,13 +82,20 @@
   color: var(--text-1);
 }
 
+/* 照 Dispatch:下拉箭头只在悬停、键盘聚焦、菜单开着时出现 */
 .titleButton svg {
   color: var(--text-3);
-  transition: color var(--duration-fast) var(--ease);
+  opacity: 0;
+  transition:
+    color var(--duration-fast) var(--ease),
+    opacity var(--duration-fast) var(--ease);
 }
 
-.titleButton:hover svg {
+.titleButton:hover svg,
+.titleButton:focus-visible svg,
+.titleButton[data-state="open"] svg {
   color: var(--text-2);
+  opacity: 1;
 }
 
 .name[data-generating] {
@@ -170,8 +186,4 @@
   height: 7px;
   border-radius: 50%;
   background: var(--danger);
-}
-
-.status[data-healthy="true"] .dot {
-  background: var(--success);
 }

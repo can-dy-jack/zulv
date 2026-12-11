@@ -11,22 +11,24 @@ import {
   GitBranch,
   Pencil,
   RefreshCw,
-  SquareTerminal,
   TriangleAlert,
 } from "lucide-react";
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type KeyboardEvent, type MouseEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { serverMessage } from "../i18n/messages.ts";
 import { ProjectIcon } from "../icons/ProjectIcon.tsx";
 import { projectLabel } from "../sidebar/sidebarThreads.ts";
 import styles from "./ThreadHeader.module.css";
 import { Button } from "../ui/Button.tsx";
-import { Menu } from "../ui/Menu.tsx";
+import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
 
-/** 标题的操作;没有(只读连接)就只显示标题。 */
+/**
+ * 标题菜单(照 Dispatch 的 thread action menu):点标题打开,右键顶栏也打开,双击标题直接改名。
+ * 没有(只读连接)就只显示标题。
+ */
 interface TitleActions {
   readonly renaming: boolean;
   readonly onStartRename: () => void;
@@ -34,6 +36,8 @@ interface TitleActions {
   readonly onRename: (title: string) => void;
   /** 没有消息可起标题、或已经在生成时没有这一项。 */
   readonly onRegenerate: (() => void) | undefined;
+  /** 排在改名、重新生成标题后面的线程操作(收纳、复制、删除)。 */
+  readonly items: ReadonlyArray<MenuItem>;
 }
 
 interface ThreadHeaderProps {
@@ -49,19 +53,14 @@ interface ThreadHeaderProps {
   readonly worktree: { readonly branch: string; readonly path: string } | undefined;
   readonly connection: ConnectionStatus;
   readonly synced: boolean;
-  /** 有终端权限时才显示终端开关。 */
-  readonly terminalOpen: boolean | null;
-  readonly onToggleTerminal: () => void;
   /** 打开整分支 diff(worktree 线程的分支菜单项)。 */
   readonly onOpenBranchDiff: () => void;
-  /** 右侧的其他操作(删除线程等)。 */
-  readonly children?: ReactNode;
+  /** 点项目名在这个项目里新建对话(照 Dispatch);不传就只是个提示。 */
+  readonly onNewThreadInProject?: (() => void) | undefined;
+  /** 顶栏是最右边那块:右边给浮在窗口右上角的面板开关(`PanelControls`)留出位置。 */
+  readonly reserveControls?: boolean;
 }
 
-/**
- * 线程顶栏:标题和分支在左,右边是状态和操作。
- * 连接、同步都正常时只显示一个绿点,不占文字;出问题才展开成文字。
- */
 /** 就地改名的输入框:回车或失焦提交,Esc 取消;空的或没变的不提交。 */
 function TitleInput({
   title,
@@ -109,6 +108,11 @@ function TitleInput({
   );
 }
 
+/**
+ * 线程顶栏(照 Dispatch 的 ChatHeader):项目 / 标题 / 分支在左,对线程的操作都在标题菜单里。
+ * 右上角的终端、diff 开关不在这里,见 `PanelControls`。
+ * 连接、同步都正常时右边什么都不显示;出问题才显示红点和文字。
+ */
 export function ThreadHeader({
   title,
   projectId,
@@ -119,12 +123,12 @@ export function ThreadHeader({
   worktree,
   connection,
   synced,
-  terminalOpen,
-  onToggleTerminal,
   onOpenBranchDiff,
-  children,
+  onNewThreadInProject,
+  reserveControls = false,
 }: ThreadHeaderProps) {
   const { t } = useTranslation();
+  const [menuOpen, setMenuOpen] = useState(false);
   // 项目列表还没同步到时,"无项目"也要能显示(图标和名称都只看 id)
   const shownProject =
     project ??
@@ -137,11 +141,28 @@ export function ThreadHeader({
     connection: t(`status.connection.${connection}`),
     sync: syncLabel,
   });
-  const terminalLabel = terminalOpen
-    ? t("thread.header.hideTerminal")
-    : t("thread.header.showTerminal");
+  const startRename = () => {
+    setMenuOpen(false);
+    titleActions?.onStartRename();
+  };
+  // 右键顶栏打开同一个标题菜单(改名时不拦,输入框要用系统菜单)
+  const onContextMenu = (event: MouseEvent) => {
+    if (titleActions === null || titleActions.renaming) return;
+    event.preventDefault();
+    setMenuOpen(true);
+  };
+  const onTitleDoubleClick = (event: MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    startRename();
+  };
+  const projectName =
+    shownProject === undefined ? "" : projectLabel(shownProject, t("sidebar.noProject"));
   return (
-    <header className={`thread-header ${styles.root}`}>
+    <header
+      className={`thread-header ${styles.root}`}
+      data-reserve-controls={reserveControls || undefined}
+      onContextMenu={onContextMenu}
+    >
       <div className={styles.title}>
         {shownProject !== undefined && (
           <>
@@ -149,15 +170,25 @@ export function ThreadHeader({
               side="bottom"
               align="start"
               trigger={
-                <button type="button" className={`${styles.project} no-drag`}>
+                <button
+                  type="button"
+                  className={`${styles.project} no-drag`}
+                  aria-label={
+                    onNewThreadInProject === undefined
+                      ? projectName
+                      : t("thread.header.newThreadIn", { project: projectName })
+                  }
+                  data-clickable={onNewThreadInProject !== undefined || undefined}
+                  onClick={onNewThreadInProject}
+                >
                   <ProjectIcon project={shownProject} size={13} />
-                  <span className={styles.projectName}>
-                    {projectLabel(shownProject, t("sidebar.noProject"))}
-                  </span>
+                  <span className={styles.projectName}>{projectName}</span>
                 </button>
               }
             >
-              {projectLabel(shownProject, t("sidebar.noProject"))}
+              {onNewThreadInProject === undefined
+                ? projectName
+                : t("thread.header.newThreadIn", { project: projectName })}
               {shownProject.rootPath === "" ? null : `\n${shownProject.rootPath}`}
             </Tooltip>
             <span className={styles.crumbSep} aria-hidden>
@@ -179,6 +210,9 @@ export function ThreadHeader({
         ) : (
           <Menu
             align="start"
+            modal={false}
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
             trigger={
               <Button
                 variant="ghost"
@@ -186,6 +220,7 @@ export function ThreadHeader({
                 className={styles.titleButton}
                 aria-label={t("thread.header.titleMenu")}
                 data-title-menu
+                onDoubleClick={onTitleDoubleClick}
               >
                 <span
                   className={styles.name}
@@ -201,7 +236,7 @@ export function ThreadHeader({
               {
                 label: t("thread.header.rename"),
                 icon: <Pencil size={14} strokeWidth={1.75} aria-hidden />,
-                onSelect: titleActions.onStartRename,
+                onSelect: startRename,
               },
               ...(titleActions.onRegenerate === undefined
                 ? []
@@ -212,6 +247,7 @@ export function ThreadHeader({
                       onSelect: titleActions.onRegenerate,
                     },
                   ]),
+              ...titleActions.items,
             ]}
           />
         )}
@@ -247,27 +283,14 @@ export function ThreadHeader({
           />
         )}
       </div>
-      <div className={styles.actions}>
-        <span className={styles.status} data-healthy={healthy} title={detail}>
-          <span className={styles.dot} />
-          {!healthy && (
+      {!healthy && (
+        <div className={styles.actions}>
+          <span className={styles.status} title={detail}>
+            <span className={styles.dot} />
             <span>{connection !== "open" ? t(`status.connection.${connection}`) : syncLabel}</span>
-          )}
-        </span>
-        {terminalOpen !== null && (
-          <Button
-            variant="ghost"
-            icon
-            aria-label={terminalLabel}
-            title={terminalLabel}
-            aria-pressed={terminalOpen}
-            onClick={onToggleTerminal}
-          >
-            <SquareTerminal size={16} strokeWidth={1.75} aria-hidden />
-          </Button>
-        )}
-        {children}
-      </div>
+          </span>
+        </div>
+      )}
     </header>
   );
 }

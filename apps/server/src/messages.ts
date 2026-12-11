@@ -36,6 +36,11 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "directory.notFound": (p) => `Not a directory: ${p.path ?? ""}`,
   "directory.unreadable": (p) => `Cannot read the directory: ${p.path ?? ""}`,
   "terminal.openFailed": (p) => `Cannot open the terminal: ${p.detail ?? ""}`,
+  "editor.notLocal": () =>
+    "Apps can only be opened from a browser on the computer that runs the zulv server.",
+  "editor.unavailable": (p) =>
+    `This app is not installed on the server's computer: ${p.editor ?? ""}`,
+  "editor.openFailed": (p) => `Could not open the app: ${p.detail ?? ""}`,
   "worktree.setupFailed": (p) =>
     `The worktree setup command failed; continuing anyway:\n${p.detail ?? ""}`,
   "title.generationFailed": (p) => `Could not generate a title: ${p.detail ?? ""}`,

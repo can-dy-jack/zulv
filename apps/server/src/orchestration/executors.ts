@@ -429,7 +429,7 @@ export function createExecutors({
       discardWorktree: boolean;
     }) => {
       await sessions.closeThread(threadId);
-      terminals.close(threadId);
+      terminals.closeThread(threadId);
       attachments.removeThread(threadId);
       const project = getProject(db, projectId);
       if (project === null || !project.isGit) return;

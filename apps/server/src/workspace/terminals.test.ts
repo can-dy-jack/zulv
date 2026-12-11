@@ -1,7 +1,7 @@
 import type { TerminalStreamItem } from "@zulv/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { tempDir } from "../../test/helpers.ts";
-import { createTerminals, type Terminals } from "./terminals.ts";
+import { createTerminals, foregroundLabel, type Terminals } from "./terminals.ts";
 
 const made: Terminals[] = [];
 afterEach(() => {
@@ -15,15 +15,21 @@ function make(options: Parameters<typeof createTerminals>[0] = {}) {
 }
 
 /** 订阅并收集;`until` 靠订阅回调驱动,不轮询。 */
-function watch(terminals: Terminals, threadId: string, afterOffset?: number) {
+function watch(terminals: Terminals, threadId: string, afterOffset?: number, terminalId?: string) {
   const items: TerminalStreamItem[] = [];
   const waiters = new Set<() => void>();
-  const off = terminals.subscribe(threadId, afterOffset, (item) => {
-    items.push(item);
-    for (const w of [...waiters]) w();
-  });
+  const off = terminals.subscribe(
+    threadId,
+    afterOffset,
+    (item) => {
+      items.push(item);
+      for (const w of [...waiters]) w();
+    },
+    terminalId,
+  );
   if (off === null) throw new Error("no terminal");
-  const text = () => items.map((i) => (i.kind === "exit" ? "" : i.data)).join("");
+  const text = () =>
+    items.map((i) => (i.kind === "exit" || i.kind === "activity" ? "" : i.data)).join("");
   return {
     items,
     text,
@@ -205,5 +211,61 @@ describe("terminals", () => {
       terminals.resize("nope", 10, 10);
       terminals.close("nope");
     }).not.toThrow();
+  });
+
+  it("keeps several terminals per thread apart", async () => {
+    const terminals = make();
+    const one = terminals.open({ threadId: "t", cwd: tempDir(), cols: 80, rows: 24 });
+    const two = terminals.open({
+      threadId: "t",
+      terminalId: "term-2",
+      cwd: tempDir(),
+      cols: 80,
+      rows: 24,
+    });
+    expect(two.pid).not.toBe(one.pid);
+    expect(two.terminalId).toBe("term-2");
+    const a = watch(terminals, "t");
+    const b = watch(terminals, "t", undefined, "term-2");
+    terminals.write("t", "echo only-in-two-$((40+2))\n", "term-2");
+    await b.until(() => b.text().includes("only-in-two-42"));
+    expect(a.text()).not.toContain("only-in-two-42");
+    expect(terminals.list("t").map((info) => info.terminalId)).toEqual(["term-1", "term-2"]);
+
+    terminals.close("t", "term-2");
+    expect(await untilDead(two.pid)).toBe(true);
+    expect(terminals.list("t").map((info) => info.terminalId)).toEqual(["term-1"]);
+    expect(terminals.hasLive("t")).toBe(true);
+
+    terminals.closeThread("t");
+    expect(await untilDead(one.pid)).toBe(true);
+    expect(terminals.hasLive("t")).toBe(false);
+    expect(terminals.list("t")).toEqual([]);
+  });
+
+  it("reports the foreground command as the label", async () => {
+    const terminals = make();
+    terminals.open({ threadId: "t", cwd: tempDir(), cols: 80, rows: 24 });
+    const w = watch(terminals, "t");
+    expect(w.items.find((i) => i.kind === "activity")).toEqual({ kind: "activity", label: null });
+    terminals.write("t", "sleep 30\n");
+    await w.until(() => w.items.some((i) => i.kind === "activity" && i.label === "sleep"));
+    expect(terminals.get("t")?.label).toBe("sleep");
+    terminals.write("t", "\u0003");
+    await w.until(() => w.items.at(-1)?.kind === "activity" && terminals.get("t")?.label === null);
+  });
+});
+
+describe("foregroundLabel", () => {
+  it("treats the shell itself as idle", () => {
+    expect(foregroundLabel("zsh", "/bin/zsh")).toBeNull();
+    expect(foregroundLabel("-zsh", "/bin/zsh")).toBeNull();
+    expect(foregroundLabel("bash", "/bin/zsh")).toBeNull();
+    expect(foregroundLabel("/opt/homebrew/bin/myshell", "/opt/homebrew/bin/myshell")).toBeNull();
+    expect(foregroundLabel(undefined, "/bin/sh")).toBeNull();
+  });
+  it("names a running command", () => {
+    expect(foregroundLabel("vim", "/bin/zsh")).toBe("vim");
+    expect(foregroundLabel("/usr/bin/node", "/bin/zsh")).toBe("node");
   });
 });

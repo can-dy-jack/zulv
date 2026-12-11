@@ -72,6 +72,9 @@ export const ServerMessageKey = Schema.Literals([
   "directory.notFound",
   "directory.unreadable",
   "terminal.openFailed",
+  "editor.notLocal",
+  "editor.unavailable",
+  "editor.openFailed",
   "worktree.setupFailed",
   "title.generationFailed",
 ]);

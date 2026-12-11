@@ -1,0 +1,199 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--bg-panel);
+}
+
+/* 标签栏和线程顶栏同高;右边给浮在右上角的面板开关(thread/PanelControls)让位 */
+.bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  min-height: max(var(--titlebar-height), 41px);
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.bar[data-reserve-controls] {
+  padding-right: calc(var(--space-3) + var(--panel-controls-width, 0px) + var(--space-2));
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.add {
+  flex: none;
+}
+
+/* 标签页(照 Dispatch):24px 高、最宽 144px,当前页用 bg-active */
+.tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 144px;
+  height: calc(24px + var(--control-grow));
+  padding: 0 8px 0 4px;
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  cursor: default;
+  user-select: none;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.tab[aria-selected="true"] {
+  background: var(--bg-active);
+  color: var(--text-1);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.tab[data-dragging] {
+  opacity: 0.5;
+}
+
+.tab[data-drop-target] {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.title {
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 图标位就是关闭按钮:平时是种类图标,悬停这个标签页时换成 × */
+.close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.close > * {
+  grid-area: 1 / 1;
+}
+
+.icon {
+  display: flex;
+}
+
+.x {
+  opacity: 0;
+}
+
+.tab:hover .icon,
+.tab:focus-visible .icon {
+  opacity: 0;
+}
+
+.tab:hover .x,
+.tab:focus-visible .x {
+  opacity: 1;
+}
+
+.close:hover {
+  background: var(--bg-hover);
+}
+
+.content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* 还没有标签页:"打开一个面板"的列表 */
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-4);
+}
+
+.emptyTitle {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+.emptyList {
+  display: flex;
+  flex-direction: column;
+  width: min(280px, 100%);
+}
+
+.emptyRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(32px + var(--control-grow));
+  padding: 0 var(--space-2);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.emptyRow[data-highlighted] {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.emptyRow[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.emptyLabel {
+  flex: 1;
+}
+
+.kbd {
+  color: var(--text-3);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+}

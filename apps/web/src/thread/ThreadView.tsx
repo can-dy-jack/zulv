@@ -7,25 +7,15 @@ import {
   type RuntimeMode,
   type RuntimeRequest,
   type Run,
-  type TurnDiff,
 } from "@zulv/contracts";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import { Archive, ArchiveRestore } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { CircleCheck, Copy, GitBranch, Hash, Trash2, Undo2 } from "lucide-react";
 import { useCommands } from "../commands/registry.ts";
 import { agentOfThread, useAgents } from "../agents/agents.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "../composer/Composer.tsx";
-import { DeleteThread } from "./DeleteThread.tsx";
-import { DiffPanel } from "../panels/DiffPanel.tsx";
+import { useDeleteThread } from "./DeleteThread.tsx";
 import emptyStyles from "../new-thread/EmptyState.module.css";
 import { useTranslation } from "../i18n/index.ts";
 import { newId, useConnectionStatus, useScopes, useStore } from "../state/hooks.ts";
@@ -45,17 +35,18 @@ import { connection, shell } from "../state/runtime.ts";
 import { ContextMeter } from "../composer/ContextMeter.tsx";
 import { parseCompactCommand } from "../composer/compactCommand.ts";
 import { compactState, latestCompaction } from "../composer/contextUsage.ts";
+import { OpenInButton } from "./OpenInButton.tsx";
+import { PanelControls } from "./PanelControls.tsx";
+import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline, type TimelineRewind } from "./Timeline.tsx";
 import type { EditedMessage } from "./UserMessageEditor.tsx";
 import { copyAttachment } from "../composer/attachments.ts";
 import { errorText } from "../i18n/messages.ts";
-import { Button } from "../ui/Button.tsx";
+import type { MenuItem } from "../ui/Menu.tsx";
 import { FadeIn } from "../ui/Motion.tsx";
+import { defaultWorktreeFor, rememberNewThreadProject } from "../new-thread/defaultTarget.ts";
 import { SplitGroup, SplitHandle, SplitPanel } from "../ui/Resizable.tsx";
-
-// xterm 体积较大,点开终端时才加载
-const TerminalPanel = lazy(() => import("../panels/TerminalPanel.tsx"));
 
 export function ThreadView({
   threadId,
@@ -78,11 +69,23 @@ export function ThreadView({
   const agents = useAgents();
   const scopes = useScopes();
   const canWrite = scopes.has("write");
-  const [diffPanel, setDiffPanel] = useState<{
-    title: string;
-    load: () => Promise<TurnDiff>;
-  } | null>(null);
-  const [terminalOpen, setTerminalOpen] = useState(false);
+  const getTurnDiff = useCallback((runId: string) => thread.getTurnDiff(runId), [thread]);
+  const threadProject = projects.find(
+    (project) => project.id === state.projection?.thread.projectId,
+  );
+  // 右侧面板:终端、diff 都是里面的标签页(照 Dispatch)
+  const rightPanel = useThreadRightPanel({
+    threadId,
+    projection: state.projection,
+    project: threadProject,
+    canTerminal: scopes.has("terminal"),
+    getTurnDiff,
+  });
+  const panelOpen = rightPanel.state.open;
+  const maximizedNow = panelOpen && rightPanel.state.maximized;
+  const panelActions = useRef(rightPanel.actions);
+  panelActions.current = rightPanel.actions;
+  const navigate = useNavigate();
   const [renaming, setRenaming] = useState(false);
   useEffect(() => setRenaming(false), [threadId]);
   // 兜底自动压缩的阈值是服务端设置,只有 admin 读得到;读不到就在用量浮层里含糊地说
@@ -100,23 +103,11 @@ export function ThreadView({
     };
   }, [canAdmin]);
   const openDiff = useCallback(
-    (runId: string) =>
-      setDiffPanel({ title: t("diff.title"), load: () => thread.getTurnDiff(runId) }),
-    [thread, t],
+    (runId: string) => panelActions.current.openDiff({ kind: "turn", runId }),
+    [],
   );
   // 整分支 diff:worktree 从项目 HEAD 切出以来的全部改动(仅 worktree 线程有这个入口)
-  const openBranchDiff = useCallback(
-    () =>
-      setDiffPanel({
-        title: t("diff.branchTitle"),
-        load: async () =>
-          (await connection.request("getWorktreeDiff", { threadId })) ?? {
-            patch: "",
-            truncated: false,
-          },
-      }),
-    [threadId, t],
-  );
+  const openBranchDiff = useCallback(() => panelActions.current.openDiff({ kind: "branch" }), []);
 
   const runningRun = state.projection?.runs.find((run) => isActiveRunStatus(run.status));
   const settled = state.projection?.thread.settledAt !== undefined;
@@ -126,6 +117,13 @@ export function ThreadView({
     ) ?? false;
   const toggleSettled = () =>
     void (settled ? shell.unsettleThread(threadId) : shell.settleThread(threadId)).catch(() => {});
+  const deleteThread = (discardWorktree: boolean) =>
+    void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
+  const deletion = useDeleteThread({
+    threadId,
+    worktree: state.projection?.thread.worktree,
+    onDelete: deleteThread,
+  });
   // 还没有任何 run 就没有可起标题的内容;已经在生成就不必再点
   const generatingTitle = state.projection?.thread.titleRegeneration !== undefined;
   const canRegenerateTitle =
@@ -248,7 +246,20 @@ export function ThreadView({
       title: t("shortcuts.toggle-terminal"),
       group: t("groups.thread"),
       enabled: scopes.has("terminal"),
-      run: () => setTerminalOpen((open) => !open),
+      run: rightPanel.actions.toggleTerminal,
+    },
+    {
+      id: "new-terminal",
+      title: t("terminal.new"),
+      group: t("groups.thread"),
+      enabled: scopes.has("terminal"),
+      run: rightPanel.actions.newTerminal,
+    },
+    {
+      id: "toggle-right-panel",
+      title: t("shortcuts.toggle-right-panel"),
+      group: t("groups.thread"),
+      run: rightPanel.actions.toggle,
     },
     {
       id: "focus-composer",
@@ -426,15 +437,68 @@ export function ThreadView({
     else if (modelId !== null)
       void thread.send({ type: "thread.setModel", commandId: newId(), threadId, modelId });
   };
-  const deleteThread = (discardWorktree: boolean) =>
-    void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
-  const showTerminal = terminalOpen && scopes.has("terminal");
   const forkedFrom = projection.thread.forkedFrom;
   const forkSourceId =
     forkedFrom !== undefined &&
     shellThreads.some((entry) => entry.thread.id === forkedFrom.threadId)
       ? forkedFrom.threadId
       : null;
+
+  // 标题菜单里的线程操作(照 Dispatch):收纳、复制、删除
+  const busy = activeRun !== undefined || queuedRuns.length > 0;
+  const worktree = projection.thread.worktree;
+  const copy = (text: string) => void navigator.clipboard?.writeText(text);
+  const threadMenuItems: MenuItem[] = [
+    {
+      label: settled ? t("thread.header.unsettle") : t("thread.header.settle"),
+      icon: settled ? (
+        <Undo2 size={14} strokeWidth={1.75} aria-hidden />
+      ) : (
+        <CircleCheck size={14} strokeWidth={1.75} aria-hidden />
+      ),
+      disabled: !settled && settleBusy,
+      ...(!settled && settleBusy ? { hint: t("thread.header.settleBusy") } : {}),
+      separatorBefore: true,
+      onSelect: toggleSettled,
+    },
+    {
+      label: t("thread.header.copyWorkspacePath"),
+      icon: <Copy size={14} strokeWidth={1.75} aria-hidden />,
+      separatorBefore: true,
+      onSelect: () => copy(worktree?.path ?? projection.thread.cwd),
+    },
+    ...(worktree === undefined
+      ? []
+      : [
+          {
+            label: t("thread.header.copyBranch"),
+            icon: <GitBranch size={14} strokeWidth={1.75} aria-hidden />,
+            onSelect: () => copy(worktree.branch),
+          },
+        ]),
+    {
+      label: t("thread.header.copyThreadId"),
+      icon: <Hash size={14} strokeWidth={1.75} aria-hidden />,
+      onSelect: () => copy(threadId),
+    },
+    {
+      label: t("deleteThread.label"),
+      icon: <Trash2 size={14} strokeWidth={1.75} aria-hidden />,
+      danger: true,
+      disabled: busy || deletion.loading,
+      ...(busy ? { hint: t("deleteThread.busy") } : {}),
+      separatorBefore: true,
+      onSelect: deletion.begin,
+    },
+  ];
+  const projectId = projection.thread.projectId;
+  const newThreadInProject = () => {
+    rememberNewThreadProject(projectId);
+    void navigate({
+      to: "/new",
+      search: { project: projectId, worktree: defaultWorktreeFor(threadProject) },
+    });
+  };
 
   const respond = (request: RuntimeRequest, optionId: string) =>
     thread.send({
@@ -446,244 +510,219 @@ export function ThreadView({
     });
 
   return (
-    <SplitGroup
-      id="thread"
-      orientation="horizontal"
-      panelIds={[
-        "thread",
-        ...(showTerminal ? ["terminal"] : []),
-        ...(diffPanel === null ? [] : ["diff"]),
-      ]}
-      className="fill"
-    >
-      <SplitPanel id="thread" minSize="360px">
-        <main className="thread" data-empty={isEmpty ? "" : undefined}>
-          <ThreadHeader
-            title={projection.thread.title}
-            projectId={projection.thread.projectId}
-            project={projects.find((project) => project.id === projection.thread.projectId)}
-            generating={projection.thread.titleRegeneration !== undefined}
-            titleError={projection.thread.titleError}
-            titleActions={
-              canWrite
-                ? {
-                    renaming,
-                    onStartRename: () => setRenaming(true),
-                    onCancelRename: () => setRenaming(false),
-                    onRename: renameThread,
-                    onRegenerate: canRegenerateTitle ? regenerateTitle : undefined,
+    <div className="thread-workspace fill">
+      <PanelControls
+        panelOpen={panelOpen}
+        onTogglePanel={rightPanel.actions.toggle}
+        openIn={canWrite ? <OpenInButton threadId={threadId} /> : undefined}
+        maximize={
+          panelOpen
+            ? {
+                maximized: maximizedNow,
+                onToggle: () => rightPanel.actions.setMaximized(!maximizedNow),
+              }
+            : null
+        }
+      />
+      <SplitGroup
+        id="thread"
+        orientation="horizontal"
+        panelIds={["thread", ...(panelOpen ? ["panel"] : [])]}
+        className="fill"
+      >
+        <SplitPanel id="thread" minSize="360px" away={maximizedNow}>
+          <main className="thread" data-empty={isEmpty ? "" : undefined} inert={maximizedNow}>
+            <ThreadHeader
+              title={projection.thread.title}
+              projectId={projection.thread.projectId}
+              project={projects.find((project) => project.id === projection.thread.projectId)}
+              generating={projection.thread.titleRegeneration !== undefined}
+              titleError={projection.thread.titleError}
+              titleActions={
+                canWrite
+                  ? {
+                      renaming,
+                      onStartRename: () => setRenaming(true),
+                      onCancelRename: () => setRenaming(false),
+                      onRename: renameThread,
+                      onRegenerate: canRegenerateTitle ? regenerateTitle : undefined,
+                      items: threadMenuItems,
+                    }
+                  : null
+              }
+              worktree={projection.thread.worktree}
+              connection={connectionStatus}
+              synced={state.synced}
+              onOpenBranchDiff={openBranchDiff}
+              onNewThreadInProject={canWrite ? newThreadInProject : undefined}
+              reserveControls={!panelOpen}
+            />
+            {deletion.error !== null && <div className="form-error">{deletion.error}</div>}
+            {deletion.dialog}
+            <div className="thread-body" ref={threadBodyRef}>
+              {isEmpty ? (
+                <NewThreadHero
+                  projectId={projection.thread.projectId}
+                  project={projects.find((project) => project.id === projection.thread.projectId)}
+                  worktree={
+                    projection.thread.worktree === undefined
+                      ? undefined
+                      : { branch: projection.thread.worktree.branch }
                   }
-                : null
-            }
-            worktree={projection.thread.worktree}
-            connection={connectionStatus}
-            synced={state.synced}
-            terminalOpen={scopes.has("terminal") ? terminalOpen : null}
-            onToggleTerminal={() => setTerminalOpen((open) => !open)}
-            onOpenBranchDiff={openBranchDiff}
-          >
-            {canWrite && (settled || !settleBusy) && (
-              <Button
-                variant="ghost"
-                icon
-                aria-label={settled ? t("sidebar.unsettle") : t("sidebar.settle")}
-                title={settled ? t("sidebar.unsettle") : t("sidebar.settle")}
-                onClick={toggleSettled}
-              >
-                {settled ? (
-                  <ArchiveRestore size={15} strokeWidth={1.75} aria-hidden />
-                ) : (
-                  <Archive size={15} strokeWidth={1.75} aria-hidden />
-                )}
-              </Button>
-            )}
-            {canWrite && (
-              <DeleteThread
-                threadId={threadId}
-                worktree={projection.thread.worktree}
-                busy={activeRun !== undefined || queuedRuns.length > 0}
-                onDelete={deleteThread}
-              />
-            )}
-          </ThreadHeader>
-          <div className="thread-body" ref={threadBodyRef}>
-            {isEmpty ? (
-              <NewThreadHero
-                projectId={projection.thread.projectId}
-                project={projects.find((project) => project.id === projection.thread.projectId)}
-                worktree={
-                  projection.thread.worktree === undefined
-                    ? undefined
-                    : { branch: projection.thread.worktree.branch }
-                }
-              />
-            ) : (
-              <Timeline
-                items={projection.turnItems}
-                runs={projection.runs}
-                checkpoints={projection.checkpoints}
-                agentId={currentAgentId}
-                onOpenDiff={openDiff}
-                forkedFrom={forkedFrom}
-                onOpenForkSource={forkSourceId === null ? null : () => onOpenThread(forkSourceId)}
-                rewind={rewind}
-              />
-            )}
-            <div className="dock" ref={dockRef}>
-              {pending.map((request) => (
-                <FadeIn key={request.id} from="up">
-                  <ApprovalCard request={request} onRespond={respond} disabled={!canWrite} />
-                </FadeIn>
-              ))}
-              <Composer
-                activeRun={activeRun}
-                queuedRuns={queuedRuns}
-                onCancelQueued={(run) =>
-                  void thread.send({
-                    type: "run.interrupt",
-                    commandId: newId(),
-                    threadId,
-                    runId: run.id,
-                  })
-                }
-                unconfirmed={state.unconfirmed}
-                commandError={state.commandError ?? forkError}
-                disabled={!canWrite || agentMissing || agentOff}
-                disabledReason={
-                  !canWrite
-                    ? t("thread.readOnly")
-                    : agentMissing
-                      ? t("agent.removed")
-                      : t("agent.disabledInThread")
-                }
-                leading={
-                  <>
-                    <ProviderModelPicker
-                      agents={agents}
-                      value={pickerValue}
-                      canManage={scopes.has("admin")}
-                      canFavorite={canWrite}
-                      disabled={!canWrite}
-                      disabledReason={pickerReason}
-                      hint={activeRun === undefined ? undefined : t("model.nextMessage")}
-                      onChange={pick}
-                      thinking={{
-                        level: currentLevel,
-                        onChange: (thinkingLevel) => {
-                          if (pickerValue !== null)
-                            updateRemembered((remembered) =>
-                              rememberLevel(remembered, pickerValue, thinkingLevel),
-                            );
-                          void thread.send({
-                            type: "thread.setThinkingLevel",
-                            commandId: newId(),
-                            threadId,
-                            thinkingLevel,
-                          });
-                        },
-                      }}
-                      context={{
-                        value: currentContextWindow,
-                        onChange: (contextWindow) => {
-                          if (pickerValue !== null)
-                            updateRemembered((remembered) =>
-                              rememberContext(remembered, pickerValue, contextWindow),
-                            );
-                          void thread.send({
-                            type: "thread.setContextWindow",
-                            commandId: newId(),
-                            threadId,
-                            contextWindow,
-                          });
-                        },
-                      }}
-                    />
-                    <RuntimeModePicker
-                      value={currentRuntimeMode}
-                      unavailable={!approvals}
-                      disabled={!canWrite}
-                      onChange={pickRuntimeMode}
-                    />
-                  </>
-                }
-                trailing={
-                  (compaction !== "empty" || projection.thread.context !== undefined) && (
-                    <ContextMeter
-                      context={projection.thread.context}
-                      windowSize={
-                        currentContextWindow ??
-                        selectedModel(agents, pickerValue)?.capabilities?.contextWindow ??
-                        null
-                      }
-                      state={compaction}
-                      canWrite={canWrite && !agentMissing && !agentOff}
-                      lastCompaction={latestCompaction(projection.turnItems)}
-                      autoCompactPercent={autoCompactPercent}
-                      onCompact={compact}
-                    />
-                  )
-                }
-                images={{
-                  blocked: imagesBlocked(selectedModel(agents, pickerValue)),
-                  reason: t("attach.blocked"),
-                }}
-                onSend={(text, attachments) => {
-                  // `/compact [说明]` 是压缩命令,不当作消息
-                  const instructions = attachments.length === 0 ? parseCompactCommand(text) : null;
-                  if (instructions !== null && compaction !== "empty") return compact(instructions);
-                  void thread.send({
-                    type: "message.dispatch",
-                    commandId: newId(),
-                    threadId,
-                    runId: newId(),
-                    itemId: newId(),
-                    text,
-                    ...(attachments.length === 0 ? {} : { attachments }),
-                  });
-                }}
-                onStop={(run) =>
-                  void thread.send({
-                    type: "run.interrupt",
-                    commandId: newId(),
-                    threadId,
-                    runId: run.id,
-                  })
-                }
-                onRetry={(commandId) => void thread.retry(commandId)}
-              />
+                />
+              ) : (
+                <Timeline
+                  items={projection.turnItems}
+                  runs={projection.runs}
+                  checkpoints={projection.checkpoints}
+                  agentId={currentAgentId}
+                  onOpenDiff={openDiff}
+                  forkedFrom={forkedFrom}
+                  onOpenForkSource={forkSourceId === null ? null : () => onOpenThread(forkSourceId)}
+                  rewind={rewind}
+                />
+              )}
+              <div className="dock" ref={dockRef}>
+                {pending.map((request) => (
+                  <FadeIn key={request.id} from="up">
+                    <ApprovalCard request={request} onRespond={respond} disabled={!canWrite} />
+                  </FadeIn>
+                ))}
+                <Composer
+                  activeRun={activeRun}
+                  queuedRuns={queuedRuns}
+                  onCancelQueued={(run) =>
+                    void thread.send({
+                      type: "run.interrupt",
+                      commandId: newId(),
+                      threadId,
+                      runId: run.id,
+                    })
+                  }
+                  unconfirmed={state.unconfirmed}
+                  commandError={state.commandError ?? forkError}
+                  disabled={!canWrite || agentMissing || agentOff}
+                  disabledReason={
+                    !canWrite
+                      ? t("thread.readOnly")
+                      : agentMissing
+                        ? t("agent.removed")
+                        : t("agent.disabledInThread")
+                  }
+                  leading={
+                    <>
+                      <ProviderModelPicker
+                        agents={agents}
+                        value={pickerValue}
+                        canManage={scopes.has("admin")}
+                        canFavorite={canWrite}
+                        disabled={!canWrite}
+                        disabledReason={pickerReason}
+                        hint={activeRun === undefined ? undefined : t("model.nextMessage")}
+                        onChange={pick}
+                        thinking={{
+                          level: currentLevel,
+                          onChange: (thinkingLevel) => {
+                            if (pickerValue !== null)
+                              updateRemembered((remembered) =>
+                                rememberLevel(remembered, pickerValue, thinkingLevel),
+                              );
+                            void thread.send({
+                              type: "thread.setThinkingLevel",
+                              commandId: newId(),
+                              threadId,
+                              thinkingLevel,
+                            });
+                          },
+                        }}
+                        context={{
+                          value: currentContextWindow,
+                          onChange: (contextWindow) => {
+                            if (pickerValue !== null)
+                              updateRemembered((remembered) =>
+                                rememberContext(remembered, pickerValue, contextWindow),
+                              );
+                            void thread.send({
+                              type: "thread.setContextWindow",
+                              commandId: newId(),
+                              threadId,
+                              contextWindow,
+                            });
+                          },
+                        }}
+                      />
+                      <RuntimeModePicker
+                        value={currentRuntimeMode}
+                        unavailable={!approvals}
+                        disabled={!canWrite}
+                        onChange={pickRuntimeMode}
+                      />
+                    </>
+                  }
+                  trailing={
+                    (compaction !== "empty" || projection.thread.context !== undefined) && (
+                      <ContextMeter
+                        context={projection.thread.context}
+                        windowSize={
+                          currentContextWindow ??
+                          selectedModel(agents, pickerValue)?.capabilities?.contextWindow ??
+                          null
+                        }
+                        state={compaction}
+                        canWrite={canWrite && !agentMissing && !agentOff}
+                        lastCompaction={latestCompaction(projection.turnItems)}
+                        autoCompactPercent={autoCompactPercent}
+                        onCompact={compact}
+                      />
+                    )
+                  }
+                  images={{
+                    blocked: imagesBlocked(selectedModel(agents, pickerValue)),
+                    reason: t("attach.blocked"),
+                  }}
+                  onSend={(text, attachments) => {
+                    // `/compact [说明]` 是压缩命令,不当作消息
+                    const instructions =
+                      attachments.length === 0 ? parseCompactCommand(text) : null;
+                    if (instructions !== null && compaction !== "empty")
+                      return compact(instructions);
+                    void thread.send({
+                      type: "message.dispatch",
+                      commandId: newId(),
+                      threadId,
+                      runId: newId(),
+                      itemId: newId(),
+                      text,
+                      ...(attachments.length === 0 ? {} : { attachments }),
+                    });
+                  }}
+                  onStop={(run) =>
+                    void thread.send({
+                      type: "run.interrupt",
+                      commandId: newId(),
+                      threadId,
+                      runId: run.id,
+                    })
+                  }
+                  onRetry={(commandId) => void thread.retry(commandId)}
+                />
+              </div>
+              {isEmpty && <div className={emptyStyles.spacer} />}
             </div>
-            {isEmpty && <div className={emptyStyles.spacer} />}
-          </div>
-        </main>
-      </SplitPanel>
-      {showTerminal && (
-        <>
-          <SplitHandle orientation="horizontal" />
-          <SplitPanel id="terminal" defaultSize="460px" minSize="280px" maxSize="70%" fixedPixels>
-            <Suspense
-              fallback={<div className="terminal-loading">{t("thread.loadingTerminal")}</div>}
-            >
+          </main>
+        </SplitPanel>
+        {panelOpen && (
+          <>
+            <SplitHandle orientation="horizontal" hidden={maximizedNow} />
+            <SplitPanel id="panel" defaultSize="540px" minSize="320px" maxSize="75%" fixedPixels>
               <FadeIn fill from="right">
-                <TerminalPanel threadId={threadId} onClose={() => setTerminalOpen(false)} />
+                {rightPanel.panel}
               </FadeIn>
-            </Suspense>
-          </SplitPanel>
-        </>
-      )}
-      {diffPanel !== null && (
-        <>
-          <SplitHandle orientation="horizontal" />
-          <SplitPanel id="diff" defaultSize="45%" minSize="280px" maxSize="75%">
-            <FadeIn fill from="right">
-              <DiffPanel
-                title={diffPanel.title}
-                load={diffPanel.load}
-                onClose={() => setDiffPanel(null)}
-              />
-            </FadeIn>
-          </SplitPanel>
-        </>
-      )}
-    </SplitGroup>
+            </SplitPanel>
+          </>
+        )}
+      </SplitGroup>
+      {rightPanel.confirmDialog}
+    </div>
   );
 }

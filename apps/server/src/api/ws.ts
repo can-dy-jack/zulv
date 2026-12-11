@@ -21,7 +21,8 @@ import type { Core } from "../core.ts";
 import { listDirectory } from "../workspace/directories.ts";
 import { RpcError } from "../errors.ts";
 import { ref } from "../messages.ts";
-import { isAllowedOrigin } from "./origin.ts";
+import { isAllowedOrigin, isLocalClient } from "./origin.ts";
+import { UnavailableEditorError } from "../workspace/editors.ts";
 import { getRun, getThread, getToolDetail, listActiveRuns } from "../orchestration/projection.ts";
 import {
   addProject,
@@ -118,6 +119,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   terminalInput: "terminal",
   terminalResize: "terminal",
   closeTerminal: "terminal",
+  listTerminals: "terminal",
+  // 在服务端电脑上开应用:路径由服务端按线程定,应用只能是探测到的那些;另外要求是本机连接
+  listEditors: "write",
+  openInEditor: "write",
   subscribeTerminal: "terminal",
   addProject: "admin",
   // 会暴露服务端的目录结构,和 addProject 同级
@@ -373,6 +378,7 @@ export async function startWsServer(options: WsServerOptions) {
 
   wss.on("connection", (socket, upgrade) => {
     const address = upgrade.socket.remoteAddress ?? "unknown";
+    const localClient = isLocalClient(upgrade.socket.remoteAddress, upgrade.headers.origin);
     let identity: Identity | null = null;
     /** 配对码换会话时,hello 的结果里带上新会话的 token(只此一次)。 */
     let issuedSessionToken: string | undefined;
@@ -407,6 +413,7 @@ export async function startWsServer(options: WsServerOptions) {
             ...(current.sessionId === null ? {} : { sessionId: current.sessionId }),
             ...(issuedSessionToken === undefined ? {} : { sessionToken: issuedSessionToken }),
             ...(options.publicUrl === undefined ? {} : { publicUrl: options.publicUrl }),
+            localClient,
           });
         case "createPairing": {
           if (frame.params.scopes.length === 0)
@@ -544,6 +551,9 @@ export async function startWsServer(options: WsServerOptions) {
               frame.id,
               core.terminals.open({
                 threadId: thread.id,
+                ...(frame.params.terminalId === undefined
+                  ? {}
+                  : { terminalId: frame.params.terminalId }),
                 cwd: thread.cwd,
                 cols: frame.params.cols,
                 rows: frame.params.rows,
@@ -561,20 +571,57 @@ export async function startWsServer(options: WsServerOptions) {
         case "terminalInput":
           if (frame.params.data.length > MAX_TERMINAL_INPUT)
             throw new RpcError("invalid", "Input is too large.");
-          core.terminals.write(frame.params.threadId, frame.params.data);
+          core.terminals.write(frame.params.threadId, frame.params.data, frame.params.terminalId);
           return reply<"terminalInput">(frame.id, {});
         case "terminalResize":
-          core.terminals.resize(frame.params.threadId, frame.params.cols, frame.params.rows);
+          core.terminals.resize(
+            frame.params.threadId,
+            frame.params.cols,
+            frame.params.rows,
+            frame.params.terminalId,
+          );
           return reply<"terminalResize">(frame.id, {});
         case "closeTerminal":
-          core.terminals.close(frame.params.threadId);
+          core.terminals.close(frame.params.threadId, frame.params.terminalId);
           return reply<"closeTerminal">(frame.id, {});
+        case "listEditors":
+          return reply<"listEditors">(
+            frame.id,
+            localClient
+              ? { local: true, editors: await core.editors.list() }
+              : { local: false, editors: [] },
+          );
+        case "openInEditor": {
+          if (!localClient) throw new RpcError("forbidden", ref("editor.notLocal"));
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          try {
+            await ensureThreadCwd(core.db, thread);
+            await core.editors.open(frame.params.editorId, thread.cwd);
+          } catch (error) {
+            if (error instanceof UnavailableEditorError)
+              throw new RpcError(
+                "not_found",
+                ref("editor.unavailable", { editor: error.editorId }),
+              );
+            throw new RpcError(
+              "rejected",
+              ref("editor.openFailed", {
+                detail: error instanceof Error ? error.message : String(error),
+              }),
+            );
+          }
+          return reply<"openInEditor">(frame.id, {});
+        }
+        case "listTerminals":
+          return reply<"listTerminals">(frame.id, core.terminals.list(frame.params.threadId));
         case "subscribeTerminal": {
           if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
           const off = core.terminals.subscribe(
             frame.params.threadId,
             frame.params.afterOffset,
             (item) => send({ sub: frame.id, item }),
+            frame.params.terminalId,
           );
           if (off === null) throw new RpcError("not_found", "No terminal for this thread.");
           subs.set(frame.id, off);

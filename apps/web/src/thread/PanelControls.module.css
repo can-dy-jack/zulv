@@ -1,0 +1,11 @@
+/* 浮在线程区右上角,和各块顶栏同高;下面那块顶栏用 data-reserve-controls 让出这块宽度 */
+.root {
+  position: absolute;
+  top: 0;
+  right: var(--space-3);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: max(var(--titlebar-height), 41px);
+}

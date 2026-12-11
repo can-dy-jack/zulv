@@ -167,6 +167,17 @@ const TerminalSize = Schema.Number.pipe(
   Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 500 })),
 );
 
+/**
+ * 线程里的一个终端。id 由客户端定(`term-1`、`term-2`…),服务端只负责按 (线程, id) 找到或新开 pty;
+ * 不带 id 的请求就是 `DEFAULT_TERMINAL_ID`。
+ */
+export const TerminalId = Schema.String.pipe(
+  Schema.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/)),
+);
+export const DEFAULT_TERMINAL_ID = "term-1";
+/** 一个线程同时最多开着的终端数。 */
+export const MAX_TERMINALS_PER_THREAD = 16;
+
 /** 终端输出流。offset 是已产生的字符总数(UTF-16),断线重连靠它续传,不丢不重。 */
 export const TerminalStreamItem = Schema.Union([
   /** 重连时游标太旧或第一次订阅:客户端清屏后写入 data,之后从 offset 续传。 */
@@ -178,10 +189,30 @@ export const TerminalStreamItem = Schema.Union([
     exitCode: Schema.NullOr(Schema.Number),
     signal: Schema.NullOr(Schema.Number),
   }),
+  /**
+   * 前台进程变了:`label` 是正在跑的命令名(shell 自己在前台时为 null,界面显示"终端 N")。
+   * 订阅时先发一次当前值,之后变了才发。
+   */
+  Schema.Struct({ kind: Schema.Literal("activity"), label: Schema.NullOr(Schema.String) }),
 ]);
 export type TerminalStreamItem = typeof TerminalStreamItem.Type;
 
+/** 服务端这台电脑上能用来打开线程目录的应用(编辑器、文件管理器、终端)。 */
+export const EditorInfo = Schema.Struct({
+  id: Schema.String,
+  /** 产品名(文件管理器为空,界面按 `fileManager` 翻译)。 */
+  label: Schema.String,
+  kind: Schema.Literals(["editor", "file-manager", "terminal"]),
+  /** 应用自己的图标(PNG data URL,macOS 上从 .app 里取);没有就是 null,界面用通用图标。 */
+  icon: Schema.NullOr(Schema.String),
+  fileManager: Schema.optionalKey(Schema.Literals(["finder", "explorer", "files"])),
+});
+export type EditorInfo = typeof EditorInfo.Type;
+
 export const TerminalInfo = Schema.Struct({
+  terminalId: Schema.String,
+  /** 前台在跑的命令名;shell 自己在前台时为 null。 */
+  label: Schema.NullOr(Schema.String),
   pid: Schema.Number,
   cols: Schema.Number,
   rows: Schema.Number,
@@ -487,25 +518,60 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("removeWorktree"),
     params: Schema.Struct({ path: Schema.String }),
   }),
-  // 每个线程最多一个终端:打开已有的就是接回它。输出走独立的流,不进事件表。
+  // 每个线程可以有多个终端(按 terminalId 区分,不带就是 DEFAULT_TERMINAL_ID):打开已有的就是接回它。
+  // 输出走独立的流,不进事件表。
   Schema.Struct({
     id: Id,
     method: Schema.Literal("openTerminal"),
-    params: Schema.Struct({ threadId: Schema.String, cols: TerminalSize, rows: TerminalSize }),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      terminalId: Schema.optionalKey(TerminalId),
+      cols: TerminalSize,
+      rows: TerminalSize,
+    }),
   }),
   Schema.Struct({
     id: Id,
     method: Schema.Literal("terminalInput"),
-    params: Schema.Struct({ threadId: Schema.String, data: Schema.String }),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      terminalId: Schema.optionalKey(TerminalId),
+      data: Schema.String,
+    }),
   }),
   Schema.Struct({
     id: Id,
     method: Schema.Literal("terminalResize"),
-    params: Schema.Struct({ threadId: Schema.String, cols: TerminalSize, rows: TerminalSize }),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      terminalId: Schema.optionalKey(TerminalId),
+      cols: TerminalSize,
+      rows: TerminalSize,
+    }),
   }),
   Schema.Struct({
     id: Id,
     method: Schema.Literal("closeTerminal"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      terminalId: Schema.optionalKey(TerminalId),
+    }),
+  }),
+  /**
+   * 服务端这台电脑上装了哪些编辑器 / 文件管理器 / 终端。只有网页和服务端在同一台电脑上(`localClient`)
+   * 时才有;否则 `local` 为 false、列表为空。
+   */
+  Schema.Struct({ id: Id, method: Schema.Literal("listEditors") }),
+  /** 用指定的应用打开线程的工作目录(worktree 还没建就先建)。只接受 `listEditors` 里的 id。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("openInEditor"),
+    params: Schema.Struct({ threadId: Schema.String, editorId: Schema.String }),
+  }),
+  /** 线程里服务端还记着的终端(含已退出、还没关掉的),客户端用它对齐自己的标签页。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("listTerminals"),
     params: Schema.Struct({ threadId: Schema.String }),
   }),
   Schema.Struct({
@@ -513,6 +579,7 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("subscribeTerminal"),
     params: Schema.Struct({
       threadId: Schema.String,
+      terminalId: Schema.optionalKey(TerminalId),
       afterOffset: Schema.optionalKey(Schema.Number),
     }),
   }),
@@ -876,6 +943,11 @@ export const ServerInfo = Schema.Struct({
   sessionToken: Schema.optionalKey(Schema.String),
   /** 对外地址(`ZULV_PUBLIC_URL`),生成配对链接时用。 */
   publicUrl: Schema.optionalKey(Schema.String),
+  /**
+   * 网页和服务端在同一台电脑上(连接来自回环地址、页面也是本机地址):"在编辑器中打开"这类
+   * 在服务端电脑上开应用的功能只在这时有意义。
+   */
+  localClient: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerInfo = typeof ServerInfo.Type;
 
@@ -1021,6 +1093,12 @@ export interface RpcResults {
   readonly terminalInput: Record<string, never>;
   readonly terminalResize: Record<string, never>;
   readonly closeTerminal: Record<string, never>;
+  readonly listTerminals: ReadonlyArray<TerminalInfo>;
+  readonly listEditors: {
+    readonly local: boolean;
+    readonly editors: ReadonlyArray<EditorInfo>;
+  };
+  readonly openInEditor: Record<string, never>;
   readonly subscribeTerminal: Record<string, never>;
   readonly createPairing: PairingInfo;
   readonly listAuthSessions: ReadonlyArray<AuthSessionInfo>;

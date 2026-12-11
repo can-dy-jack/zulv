@@ -28,6 +28,7 @@ import { createMcp } from "./api/mcp.ts";
 import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
+import { createEditors, type EditorsOptions } from "./workspace/editors.ts";
 import { startWorker } from "./orchestration/worker.ts";
 
 export interface CoreOptions {
@@ -46,6 +47,8 @@ export interface CoreOptions {
   /** 附件(图片)本体的存放目录。 */
   readonly attachmentsRoot?: string;
   readonly terminals?: TerminalsOptions;
+  /** "在编辑器中打开":测试里替换掉真正的探测和启动。 */
+  readonly editors?: EditorsOptions;
   /** 事件表保留的序号窗口;更早的事件被裁剪(投影才是事实来源)。 */
   readonly keepEvents?: number;
   /** 自动收纳的扫描间隔;默认 10 分钟。 */
@@ -82,6 +85,7 @@ export function startCore(options: CoreOptions) {
     autoTitle: options.titleGenerator !== undefined,
   });
   const terminals = createTerminals(options.terminals);
+  const editors = createEditors(options.editors);
   const ingestor = createIngestor({
     db,
     sink,
@@ -134,7 +138,7 @@ export function startCore(options: CoreOptions) {
   const stopAutoSettle = startAutoSettle(
     db,
     sink,
-    (threadId) => terminals.get(threadId)?.exited === null,
+    (threadId) => terminals.hasLive(threadId),
     options.autoSettleIntervalMs,
   );
 
@@ -217,6 +221,7 @@ export function startCore(options: CoreOptions) {
     fetchAgentModels,
     mcp,
     terminals,
+    editors,
     ingestor,
     sessions,
     worker,

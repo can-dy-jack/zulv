@@ -12,6 +12,8 @@ export const SHORTCUTS = {
   "go-back": { keys: "mod+[" },
   "go-forward": { keys: "mod+]" },
   "toggle-terminal": { keys: "mod+j" },
+  "toggle-right-panel": { keys: "mod+shift+b" },
+  "open-in-editor": { keys: "mod+o" },
   "focus-composer": { keys: "mod+l" },
   "toggle-model-picker": { keys: "mod+shift+m" },
 } as const;

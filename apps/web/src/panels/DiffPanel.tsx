@@ -1,17 +1,17 @@
 import type { TurnDiff } from "@zulv/contracts";
-import { ChevronRight, X } from "lucide-react";
-import { memo, useEffect, useMemo, useState } from "react";
+import { ChevronRight, RefreshCw } from "lucide-react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import styles from "./DiffPanel.module.css";
 import { Button } from "../ui/Button.tsx";
 
 interface DiffPanelProps {
-  /** 标题(本轮改动 / 整分支改动)。 */
-  readonly title: string;
-  /** 加载补丁;调用方用 useCallback 固定身份,变了就重新加载。 */
-  readonly load: () => Promise<TurnDiff>;
-  readonly onClose: () => void;
+  /** 顶栏左边:看哪份改动的选择器(照 Dispatch 的 diff scope)。 */
+  readonly scope: ReactNode;
+  /** 加载补丁;调用方用 useCallback 固定身份,变了就重新加载。null:没有可看的,显示 `empty`。 */
+  readonly load: (() => Promise<TurnDiff>) | null;
+  readonly empty: string;
 }
 
 type LineKind = "add" | "del" | "ctx" | "hunk" | "meta";
@@ -115,12 +115,14 @@ type State =
   | { readonly kind: "error"; readonly message: string }
   | { readonly kind: "ready"; readonly diff: TurnDiff };
 
-export function DiffPanel({ title, load, onClose }: DiffPanelProps) {
+/** 右侧面板里的 diff 标签页:顶栏是范围选择、文件数和增删行数、刷新,下面按文件列出。 */
+export function DiffPanel({ scope, load, empty }: DiffPanelProps) {
   const { t } = useTranslation();
   const [state, setState] = useState<State>({ kind: "loading" });
-
+  const [reload, setReload] = useState(0);
   useEffect(() => {
     let cancelled = false;
+    if (load === null) return;
     setState({ kind: "loading" });
     load().then(
       (diff) => !cancelled && setState({ kind: "ready", diff }),
@@ -134,7 +136,7 @@ export function DiffPanel({ title, load, onClose }: DiffPanelProps) {
     return () => {
       cancelled = true;
     };
-  }, [load]);
+  }, [load, reload]);
 
   const files = useMemo(
     () => (state.kind === "ready" ? parsePatch(state.diff.patch) : []),
@@ -144,11 +146,11 @@ export function DiffPanel({ title, load, onClose }: DiffPanelProps) {
   const deletions = files.reduce((sum, file) => sum + file.deletions, 0);
 
   return (
-    <aside className={styles.root}>
+    <section className={styles.root}>
       <header className={styles.header}>
         <span className={styles.title}>
-          {title}
-          {state.kind === "ready" && files.length > 0 && (
+          {scope}
+          {load !== null && state.kind === "ready" && files.length > 0 && (
             <span className={styles.summary}>
               {t("diff.fileCount", { count: files.length })}{" "}
               <span className={styles.add}>+{additions}</span>{" "}
@@ -160,26 +162,33 @@ export function DiffPanel({ title, load, onClose }: DiffPanelProps) {
           variant="ghost"
           size="sm"
           icon
-          aria-label={t("common.close")}
-          title={t("common.close")}
-          onClick={onClose}
+          aria-label={t("diff.refresh")}
+          title={t("diff.refresh")}
+          disabled={load === null}
+          onClick={() => setReload((n) => n + 1)}
         >
-          <X size={16} strokeWidth={1.75} aria-hidden />
+          <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
         </Button>
       </header>
       <div className={styles.body}>
-        {state.kind === "loading" && <div className="empty">{t("common.loading")}</div>}
-        {state.kind === "error" && <div className="form-error">{state.message}</div>}
-        {state.kind === "ready" && (
+        {load === null ? (
+          <div className="empty">{empty}</div>
+        ) : (
           <>
-            {state.diff.truncated && <div className="form-error">{t("diff.truncated")}</div>}
-            {files.length === 0 && <div className="empty">{t("diff.noChanges")}</div>}
-            {files.map((file, index) => (
-              <FileSection key={`${index}:${file.path}`} file={file} />
-            ))}
+            {state.kind === "loading" && <div className="empty">{t("common.loading")}</div>}
+            {state.kind === "error" && <div className="form-error">{state.message}</div>}
+            {state.kind === "ready" && (
+              <>
+                {state.diff.truncated && <div className="form-error">{t("diff.truncated")}</div>}
+                {files.length === 0 && <div className="empty">{t("diff.noChanges")}</div>}
+                {files.map((file, index) => (
+                  <FileSection key={`${index}:${file.path}`} file={file} />
+                ))}
+              </>
+            )}
           </>
         )}
       </div>
-    </aside>
+    </section>
   );
 }

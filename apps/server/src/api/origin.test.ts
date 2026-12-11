@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { allowedOriginsFor, isAllowedOrigin } from "./origin.ts";
+import { allowedOriginsFor, isAllowedOrigin, isLocalClient } from "./origin.ts";
 
 describe("isAllowedOrigin", () => {
   const allowed = allowedOriginsFor([3002]);
@@ -27,5 +27,17 @@ describe("isAllowedOrigin", () => {
     expect(isAllowedOrigin("http://127.0.0.1:5173", withDev)).toBe(true);
     expect(isAllowedOrigin("http://localhost:3002", withDev)).toBe(true);
     expect(isAllowedOrigin("http://localhost:5174", withDev)).toBe(false);
+  });
+});
+
+describe("isLocalClient", () => {
+  it("needs both a loopback peer and a page served from this machine", () => {
+    expect(isLocalClient("127.0.0.1", "http://127.0.0.1:27182")).toBe(true);
+    expect(isLocalClient("::1", "http://localhost:5173")).toBe(true);
+    expect(isLocalClient("::ffff:127.0.0.1", "http://[::1]:27182")).toBe(true);
+    // 经反向代理 / Tailscale 转进来:对端是回环,页面不是本机
+    expect(isLocalClient("127.0.0.1", "https://zulv.example.com")).toBe(false);
+    expect(isLocalClient("192.168.1.5", "http://127.0.0.1:27182")).toBe(false);
+    expect(isLocalClient("127.0.0.1", undefined)).toBe(false);
   });
 });
