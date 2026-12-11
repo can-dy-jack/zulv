@@ -12,6 +12,7 @@ function build(platform: NodeJS.Platform) {
     appName: "zulv",
     messages: messages().menu,
     runCommand: (id) => ran.push(id),
+    openLogs: () => ran.push("open-logs"),
   });
   return { template, ran };
 }
@@ -51,5 +52,15 @@ describe("buildMenuTemplate", () => {
       const items = flatten(build(platform).template).filter((item) => item.type !== "separator");
       for (const item of items) expect(item.label, item.role).toBeTruthy();
     }
+  });
+
+  it("has a Help menu whose only item opens the logs folder", () => {
+    const { template, ran } = build("darwin");
+    const help = template.at(-1)!;
+    expect(help.role).toBe("help");
+    const items = help.submenu as MenuItemConstructorOptions[];
+    expect(items).toHaveLength(1);
+    click(items[0]!);
+    expect(ran).toEqual(["open-logs"]);
   });
 });

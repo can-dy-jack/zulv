@@ -62,6 +62,7 @@ All settings are environment variables. They can also go in a `.env` file (doten
 | `ZULV_PUBLIC_URL`      | first allowed origin | Public URL, used to build pairing links                                    |
 | `ZULV_WEB_DIST`        | `apps/web/dist`      | Directory of the built web UI                                              |
 | `ZULV_DESKTOP_PORT`    | `27183`              | Desktop app port                                                           |
+| `ZULV_LOG_DIR`         | `$ZULV_HOME/logs`    | Log file directory (`server.log`; the desktop app uses the OS logs folder) |
 
 ### Remote access
 

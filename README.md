@@ -53,16 +53,17 @@ vp run desktop                         # 构建网页并启动桌面壳
 
 均为环境变量,也可以写进 `.env` 文件(格式同 dotenv,只读取 `ZULV_` 开头的变量)。server 和桌面版启动时依次读取当前目录、仓库根目录的 `.env` 和 `~/.zulv/.env`;优先级:真正的环境变量 > 当前目录 `.env` > 仓库根目录 `.env` > `~/.zulv/.env`。`~/.zulv/.env` 的位置固定,所以 `ZULV_HOME` 改到别处后也不影响它,桌面版从 Finder 启动时也能读到。
 
-| 变量                   | 默认值          | 说明                                             |
-| ---------------------- | --------------- | ------------------------------------------------ |
-| `ZULV_HOME`            | `~/.zulv`       | 数据目录(SQLite、worktrees、pi 会话)             |
-| `ZULV_PORT`            | `27182`         | server 端口;`0` 表示自动挑选空闲端口             |
-| `ZULV_HOST`            | `127.0.0.1`     | 监听地址;改成非回环地址即开放远程访问            |
-| `ZULV_ALLOWED_ORIGINS` | -               | 逗号分隔的允许来源;设置非回环 `ZULV_HOST` 时必填 |
-| `ZULV_PUBLIC_URL`      | 第一个允许来源  | 对外地址,用于生成配对链接                        |
-| `ZULV_WEB_DIST`        | `apps/web/dist` | 网页构建产物目录                                 |
-| `ZULV_DESKTOP_PORT`    | `27183`         | 桌面版端口                                       |
-| `ZULV_DIAGNOSTICS`     | dev 时开启      | `1`/`0` 开关底部开发信息栏(含未打包的桌面版)     |
+| 变量                   | 默认值            | 说明                                             |
+| ---------------------- | ----------------- | ------------------------------------------------ |
+| `ZULV_HOME`            | `~/.zulv`         | 数据目录(SQLite、worktrees、pi 会话)             |
+| `ZULV_PORT`            | `27182`           | server 端口;`0` 表示自动挑选空闲端口             |
+| `ZULV_HOST`            | `127.0.0.1`       | 监听地址;改成非回环地址即开放远程访问            |
+| `ZULV_ALLOWED_ORIGINS` | -                 | 逗号分隔的允许来源;设置非回环 `ZULV_HOST` 时必填 |
+| `ZULV_PUBLIC_URL`      | 第一个允许来源    | 对外地址,用于生成配对链接                        |
+| `ZULV_WEB_DIST`        | `apps/web/dist`   | 网页构建产物目录                                 |
+| `ZULV_DESKTOP_PORT`    | `27183`           | 桌面版端口                                       |
+| `ZULV_DIAGNOSTICS`     | dev 时开启        | `1`/`0` 开关底部开发信息栏(含未打包的桌面版)     |
+| `ZULV_LOG_DIR`         | `$ZULV_HOME/logs` | 文件日志目录(`server.log`;桌面版是系统日志目录)  |
 
 ### 远程访问
 

@@ -110,3 +110,7 @@ release. Add a tool name to select part of the graph. For example, run
 - 服务端只发 key,不发展示文案:写进时间线或 RPC 错误的提示用 `apps/server/src/messages.ts` 的 `ref(key, params)`,同时附英文兜底 `text`(给 MCP/agent 和旧客户端);新增 `ServerMessageKey`(contracts)要同时补 `messages.ts` 和三份 `server.*` 译文。历史数据里已存的中文不迁移。
 - 桌面主进程的对话框和应用菜单文案在 `apps/desktop/src/i18n.ts`(类型化字典)。启动时跟随系统语言(网页还没加载),网页加载后改用网页的 `<html lang>` 并重建菜单(`did-finish-load`、`did-navigate-in-page` 时读)。
 - `<html lang>` 随语言变化(繁体字体栈靠 `:lang(zh-TW)`),首帧由 `public/theme-boot.js` 读 `zulv.locale.boot` 先设好。
+
+# 日志(apps/server、apps/desktop)
+
+- 本地文件日志,不联网、不上报:`packages/shared/src/node/fileLog.ts`(`createFileLog` 同步追加、超过 5MB 滚动成 `.1`/`.2`、共留 3 份;`teeConsole` 让现有 `console.*` 照常输出并抄进文件,不用改调用处;`logCrashes` 用 `uncaughtExceptionMonitor` 记下未捕获异常和退出码,只旁听、不改变崩溃行为;`redact` 抹掉 `#token=`、`#pair=`、`Bearer …`,写文件前一律过它)。服务端写 `<ZULV_HOME>/logs/server.log`;桌面壳写系统日志目录(`app.getPath("logs")`,macOS 是 `~/Library/Logs/zulv`)的 `desktop.log`,并把 `ZULV_LOG_DIR` 指到同一处让服务端也写在这里,菜单"帮助 → 打开日志目录"打开它。桌面壳另外记渲染进程/子进程崩溃、窗口无响应、页面加载失败、服务端退出;服务端的输出不再抄进 `desktop.log`(`onLog` 直接写 stdout)。新增要记的东西直接用 `console.error/warn`,别另起一套 logger;日志里不要写令牌、凭据、用户消息正文。

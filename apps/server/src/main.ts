@@ -7,6 +7,7 @@ import { startCore } from "./core.ts";
 import { parseNetworkConfig } from "./api/network.ts";
 import { allowedOriginsFor } from "./api/origin.ts";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
+import { createFileLog, logCrashes, teeConsole } from "@zulv/shared/node/fileLog";
 import { onAncestorGone } from "@zulv/shared/node/orphan";
 import { resolvePort } from "./api/network.ts";
 import { createAgentRegistry, type AgentRegistry } from "./agents/agents.ts";
@@ -18,6 +19,19 @@ loadEnvFiles(
   process.env,
   defaultEnvFiles(undefined, undefined, fileURLToPath(new URL("../../..", import.meta.url))),
 );
+
+const home = process.env.ZULV_HOME ?? join(homedir(), ".zulv");
+mkdirSync(home, { recursive: true });
+
+// 控制台输出同时抄进文件日志,崩溃和未捕获的异常也记下来:打包后的桌面版没有终端,出问题只能看这个文件。
+// 桌面壳把 ZULV_LOG_DIR 指到系统日志目录,和它自己的日志放一起。
+const log = createFileLog({
+  dir: process.env.ZULV_LOG_DIR ?? join(home, "logs"),
+  name: "server.log",
+});
+teeConsole(log);
+logCrashes(log);
+log.write("info", `server starting (pid ${process.pid}, node ${process.version}, home ${home})`);
 
 let network;
 try {
@@ -43,9 +57,6 @@ const SHUTDOWN_DEADLINE_MS = 8000;
 const builtWeb =
   process.env.ZULV_WEB_DIST ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
 const webDist = existsSync(join(builtWeb, "index.html")) ? builtWeb : undefined;
-
-const home = process.env.ZULV_HOME ?? join(homedir(), ".zulv");
-mkdirSync(home, { recursive: true });
 
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
 let clientCount = (): number => 0;
@@ -135,6 +146,7 @@ let shuttingDown = false;
 async function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
+  log.write("info", "shutting down");
   // 兜底:优雅退出卡住(例如在等一个起不来的 agent)时也必须退出,否则会一直占着端口
   setTimeout(() => process.exit(1), SHUTDOWN_DEADLINE_MS).unref();
   await server.close();

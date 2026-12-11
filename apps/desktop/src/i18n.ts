@@ -69,6 +69,8 @@ export interface MenuMessages {
   readonly minimize: string;
   readonly zoom: string;
   readonly bringAllToFront: string;
+  readonly help: string;
+  readonly openLogs: string;
 }
 
 const zhCN: Messages = {
@@ -131,6 +133,8 @@ const zhCN: Messages = {
     minimize: "最小化",
     zoom: "缩放",
     bringAllToFront: "前置全部窗口",
+    help: "帮助",
+    openLogs: "打开日志目录",
   },
 };
 
@@ -194,6 +198,8 @@ const zhTW: Messages = {
     minimize: "縮到最小",
     zoom: "縮放",
     bringAllToFront: "將此程式所有視窗移至最前",
+    help: "輔助說明",
+    openLogs: "開啟日誌資料夾",
   },
 };
 
@@ -258,6 +264,8 @@ const en: Messages = {
     minimize: "Minimize",
     zoom: "Zoom",
     bringAllToFront: "Bring All to Front",
+    help: "Help",
+    openLogs: "Open Logs Folder",
   },
 };
 

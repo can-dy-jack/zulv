@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { isLocale, resolveLocale } from "@zulv/shared/i18n";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
+import { createFileLog, logCrashes, teeConsole } from "@zulv/shared/node/fileLog";
 import { MENU_COMMAND_EVENT } from "@zulv/shared/shortcuts";
 import { getLocale, messages, setLocale } from "./i18n.ts";
 import { loadLoginPath } from "./loginShell.ts";
@@ -40,6 +41,30 @@ app.setAboutPanelOptions({
   applicationVersion: app.getVersion(),
   version: `Electron ${process.versions.electron}`,
 });
+
+// 文件日志:打包后没有终端,崩溃只能靠它排查。服务端也写到同一个目录(`ZULV_LOG_DIR`,见 launchServer),菜单"帮助 → 打开日志目录"
+const logDir = app.getPath("logs");
+const log = createFileLog({ dir: logDir, name: "desktop.log" });
+teeConsole(log);
+logCrashes(log);
+log.write(
+  "info",
+  `zulv ${app.getVersion()} starting (electron ${process.versions.electron}, ${process.platform} ${process.arch}, ${app.isPackaged ? "packaged" : "dev"})`,
+);
+// 窗口的渲染进程、GPU 等子进程崩了:页面白屏或卡死,用户什么也看不到,至少留下原因
+app.on("render-process-gone", (_event, contents, details) =>
+  log.write(
+    "error",
+    `renderer gone: ${details.reason} (exit code ${details.exitCode})`,
+    contents.getURL(),
+  ),
+);
+app.on("child-process-gone", (_event, details) =>
+  log.write(
+    "error",
+    `${details.type} process gone: ${details.reason} (exit code ${details.exitCode})`,
+  ),
+);
 
 // 开发时从仓库里直接跑源码;打包后 `scripts/package.mjs` 把编好的服务端和网页放在应用目录里(app.getAppPath())
 const root = resolve(import.meta.dirname, "../../..");
@@ -71,6 +96,7 @@ process.on("exit", () => server?.kill());
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => app.quit());
 
 function fatal(message: string): never {
+  log.write("fatal", message);
   dialog.showErrorBox(messages().startFailedTitle, message);
   app.exit(1);
   throw new Error(message);
@@ -97,10 +123,12 @@ async function launchServer(): Promise<ServerHandle> {
       ZULV_PORT: String(port),
       ZULV_WEB_DIST: webDist,
       ZULV_EXIT_WITH_PARENT: "1",
+      ZULV_LOG_DIR: process.env.ZULV_LOG_DIR ?? logDir,
       // 未打包(`vp run desktop`)时打开诊断面板,和 `vp run dev` 一样能看到底部的开发信息
       ...(app.isPackaged ? {} : { ZULV_DIAGNOSTICS: process.env.ZULV_DIAGNOSTICS ?? "1" }),
     },
-    onLog: (line) => console.log(`[server] ${line}`),
+    // 直接写 stdout:服务端自己已经写了 server.log,别再经 console 抄进 desktop.log 里重复一份
+    onLog: (line) => process.stdout.write(`[server] ${line}\n`),
   }).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     const hint = portInUseHint(message, port);
@@ -116,6 +144,7 @@ function installMenu(): void {
         appName: app.getName(),
         messages: messages().menu,
         runCommand,
+        openLogs: () => void shell.openPath(logDir),
       }),
     ),
   );
@@ -250,6 +279,10 @@ function createWindow(handle: ServerHandle): void {
   const { webContents } = window;
   webContents.on("did-finish-load", () => void syncLocaleFromPage(webContents));
   webContents.on("did-navigate-in-page", () => void syncLocaleFromPage(webContents));
+  webContents.on("unresponsive", () => log.write("warn", "window became unresponsive"));
+  webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
+    if (isMainFrame) log.write("error", `page failed to load: ${description} (${code})`, url);
+  });
   window.on("closed", () => (window = null));
   trackWindowState(window, saved);
   if (maximized) window.maximize();
@@ -286,6 +319,7 @@ else
     server = handle;
     // 服务端意外退出:没有它界面什么也做不了,告诉用户再退出
     void handle.exited.then(({ code, signal }) => {
+      log.write(quitting ? "info" : "error", `server exited (${signal ?? `code ${code}`})`);
       if (quitting) return;
       dialog.showErrorBox(
         messages().serverExitedTitle,

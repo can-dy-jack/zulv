@@ -8,6 +8,8 @@ export interface MenuOptions {
   readonly messages: MenuMessages;
   /** 交给页面执行的命令,id 同网页 `useCommands` 的 id。 */
   readonly runCommand: (id: string) => void;
+  /** 在系统文件管理器里打开日志目录(崩溃排查用)。 */
+  readonly openLogs: () => void;
 }
 
 /**
@@ -20,6 +22,7 @@ export function buildMenuTemplate({
   appName,
   messages: m,
   runCommand,
+  openLogs,
 }: MenuOptions): MenuItemConstructorOptions[] {
   const mac = platform === "darwin";
   const separator: MenuItemConstructorOptions = { type: "separator" };
@@ -132,5 +135,11 @@ export function buildMenuTemplate({
     ],
   };
 
-  return [...(mac ? [appMenu] : []), fileMenu, editMenu, viewMenu, windowMenu];
+  const helpMenu: MenuItemConstructorOptions = {
+    role: "help",
+    label: m.help,
+    submenu: [{ label: m.openLogs, click: openLogs }],
+  };
+
+  return [...(mac ? [appMenu] : []), fileMenu, editMenu, viewMenu, windowMenu, helpMenu];
 }
