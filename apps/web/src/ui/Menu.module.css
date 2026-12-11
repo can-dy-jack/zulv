@@ -42,7 +42,8 @@
   padding: 5px var(--space-2);
   border-radius: var(--radius-md);
   color: var(--text-1);
-  font-size: var(--font-size-base);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
   cursor: pointer;
   outline: none;
 }
