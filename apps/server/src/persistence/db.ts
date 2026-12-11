@@ -12,7 +12,9 @@ CREATE TABLE IF NOT EXISTS projects (
   name TEXT NOT NULL,
   root_path TEXT NOT NULL UNIQUE,
   is_git INTEGER NOT NULL,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  -- 移除项目只打标记(见 workspace/projectRemoval.ts):删线程的善后还要靠它找到仓库
+  removed_at TEXT
 );
 
 -- 每个项目的服务端设置(worktree 创建后命令、默认工作区模式);没有行就用默认值。只有 admin 能改。
@@ -169,6 +171,9 @@ export function openDatabase(path: string): Db {
   const columns = db.prepare("PRAGMA table_info(project_settings)").all() as { name: string }[];
   if (!columns.some((column) => column.name === "icon_path"))
     db.exec("ALTER TABLE project_settings ADD COLUMN icon_path TEXT NOT NULL DEFAULT ''");
+  const projectColumns = db.prepare("PRAGMA table_info(projects)").all() as { name: string }[];
+  if (!projectColumns.some((column) => column.name === "removed_at"))
+    db.exec("ALTER TABLE projects ADD COLUMN removed_at TEXT");
   migrateAgentModels(db);
   migrateAgentInstances(db);
   migrateProviderSessions(db);

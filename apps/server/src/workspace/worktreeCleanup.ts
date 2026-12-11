@@ -1,4 +1,4 @@
-import type { ManagedWorktree, Thread } from "@zulv/contracts";
+import type { ManagedWorktree, Project, Thread } from "@zulv/contracts";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import type { Db } from "../persistence/db.ts";
@@ -88,4 +88,37 @@ export async function removeManagedWorktree(db: Db, root: string, path: string):
     { path: target, branch: `zulv/${threadId.slice(0, 8)}` },
     root,
   );
+}
+
+/**
+ * 移除项目时一并删掉它保留下来的 worktree(线程早就删了、只剩目录和分支的)。
+ * `skip` 里的线程刚被删掉,它们的 worktree 由删线程的善后去删,这里不碰,免得两边同时操作一个仓库。
+ * 删不掉的跳过(返回失败的路径),不挡住移除。
+ */
+export async function removeKeptWorktrees(
+  db: Db,
+  root: string,
+  project: Project,
+  skip: ReadonlySet<string>,
+): Promise<string[]> {
+  const dir = join(root, project.id.slice(0, 8));
+  let entries: string[];
+  try {
+    entries = readdirSync(dir);
+  } catch {
+    return [];
+  }
+  const inUse = worktreePathsInUse(db);
+  const failed: string[] = [];
+  for (const threadId of entries) {
+    const path = join(dir, threadId);
+    if (skip.has(threadId) || inUse.has(path) || !existsSync(join(path, ".git"))) continue;
+    await removeWorktree(
+      project.rootPath,
+      threadId,
+      { path, branch: `zulv/${threadId.slice(0, 8)}` },
+      root,
+    ).catch(() => failed.push(path));
+  }
+  return failed;
 }

@@ -764,6 +764,8 @@ export const zhTW = {
     },
     project: {
       missing: "專案已不存在。",
+      busy: "這個專案裡還有正在執行或排隊中的對話，請先停止。",
+      notRemovable: "「無專案」不能移除。",
       iconInvalid: "不是可用的圖示（svg、png、ico、jpg 或 webp，不超過 256 KB）：{{path}}",
     },
     terminal: {
@@ -787,6 +789,16 @@ export const zhTW = {
       "留空則自動尋找（favicon、index.html 裡宣告的圖示，或專案裡 .zulv/project.json 的 icon 欄位）。可填絕對路徑或相對專案目錄的路徑，支援 svg、png、ico、jpg、webp，不超過 256 KB。",
     iconPlaceholder: "如 assets/logo.svg 或 ~/icons/app.png",
     noProjects: "還沒有專案",
+    remove: "移除專案",
+    removeHint: "從 zulv 移除這個專案和它的所有對話，專案目錄不會被刪除。",
+    removeBusy: "這個專案裡還有正在執行或排隊中的對話，先停止它們才能移除。",
+    removeAction: "移除",
+    removeTitle: "移除專案「{{name}}」？",
+    removeBodyEmpty: "專案目錄 {{path}} 不會被刪除。",
+    removeBody_one: "會刪除這個專案裡的 {{count}} 個對話，專案目錄 {{path}} 不會被刪除。",
+    removeBody_other: "會刪除這個專案裡的 {{count}} 個對話，專案目錄 {{path}} 不會被刪除。",
+    removeDiscard: "移除並刪除 worktree",
+    removeKeep: "移除，保留 worktree",
   },
   threadSettings: {
     autoSettle: "自動收納",

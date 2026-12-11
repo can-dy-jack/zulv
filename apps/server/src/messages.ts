@@ -31,6 +31,9 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "session.compacted": () =>
     "Started a new provider session from the compacted summary and the turns after it.",
   "project.missing": () => "The project no longer exists.",
+  "project.busy": () =>
+    "Some threads in this project are still running or have queued messages; stop them first.",
+  "project.notRemovable": () => '"No project" cannot be removed.',
   "project.iconInvalid": (p) =>
     `Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): ${p.path ?? ""}`,
   "directory.notFound": (p) => `Not a directory: ${p.path ?? ""}`,

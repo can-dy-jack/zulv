@@ -782,6 +782,8 @@ export const en = {
     },
     project: {
       missing: "The project no longer exists.",
+      busy: "Some threads in this project are still running or have queued messages; stop them first.",
+      notRemovable: '"No project" cannot be removed.',
       iconInvalid: "Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): {{path}}",
     },
     terminal: {
@@ -805,6 +807,20 @@ export const en = {
       "Leave empty to detect it (a favicon, an icon declared in index.html, or the icon field of .zulv/project.json in the project). Use an absolute path or one relative to the project; svg, png, ico, jpg or webp, up to 256 KB.",
     iconPlaceholder: "e.g. assets/logo.svg or ~/icons/app.png",
     noProjects: "No projects yet",
+    remove: "Remove project",
+    removeHint:
+      "Remove this project and all of its threads from zulv. The project folder is not deleted.",
+    removeBusy:
+      "Some threads in this project are running or have queued messages. Stop them before removing it.",
+    removeAction: "Remove",
+    removeTitle: "Remove project “{{name}}”?",
+    removeBodyEmpty: "The project folder {{path}} is not deleted.",
+    removeBody_one:
+      "This deletes {{count}} thread in this project. The project folder {{path}} is not deleted.",
+    removeBody_other:
+      "This deletes {{count}} threads in this project. The project folder {{path}} is not deleted.",
+    removeDiscard: "Remove and delete worktrees",
+    removeKeep: "Remove, keep worktrees",
   },
   threadSettings: {
     autoSettle: "Auto-settle",

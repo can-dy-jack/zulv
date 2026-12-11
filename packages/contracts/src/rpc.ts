@@ -438,6 +438,15 @@ export const ClientFrame = Schema.Union([
       iconPath: Schema.optionalKey(Schema.String),
     }),
   }),
+  /**
+   * 从 zulv 里移除项目(目录不动):连同它的线程一起删掉;`discardWorktrees` 时也删掉它的 worktree
+   * (包括此前删线程时保留下来的)和 zulv/ 分支。有线程在运行或排队时拒绝;"无项目"不能移除。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("removeProject"),
+    params: Schema.Struct({ projectId: Schema.String, discardWorktrees: Schema.Boolean }),
+  }),
   /** 列出服务端某个目录下的子目录(添加项目时浏览用);不传 path 就是主目录。 */
   Schema.Struct({
     id: Id,
@@ -1075,6 +1084,7 @@ export interface RpcResults {
   readonly listProjects: ReadonlyArray<Project>;
   readonly addProject: Project;
   readonly updateProject: Project;
+  readonly removeProject: Record<string, never>;
   readonly openScratchProject: Project;
   readonly getServerSettings: ServerSettings;
   readonly updateServerSettings: ServerSettings;

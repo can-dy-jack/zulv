@@ -12,6 +12,7 @@ import {
 } from "../orchestration/eventLog.ts";
 import { RpcError } from "../errors.ts";
 import { loadProjection, loadShell } from "../orchestration/projection.ts";
+import { listProjects } from "../workspace/projects.ts";
 
 /** 要补发的事件超过这个数就直接发快照。 */
 export const MAX_REPLAY_EVENTS = 2000;
@@ -85,7 +86,16 @@ function subscribeStream<Item>(
 }
 
 export function createSubscriptions(db: Db, bus: Bus) {
+  // 项目不走事件日志:列表变了就把整份推给所有侧栏订阅
+  const shellSenders = new Set<(item: ShellStreamItem) => void>();
   return {
+    /** 项目列表变了(添加、改设置、移除):推给所有侧栏订阅。 */
+    notifyProjects(): void {
+      if (shellSenders.size === 0) return;
+      const item: ShellStreamItem = { kind: "projects", projects: listProjects(db) };
+      for (const send of shellSenders) send(item);
+    },
+
     subscribeThread(
       send: (item: ThreadStreamItem) => void,
       input: { threadId: string; afterSequence?: number | undefined },
@@ -118,7 +128,7 @@ export function createSubscriptions(db: Db, bus: Bus) {
       input: { afterSequence?: number | undefined },
     ): () => void {
       const highWater = latestSequence(db);
-      return subscribeStream<ShellStreamItem>(bus, send, {
+      const off = subscribeStream<ShellStreamItem>(bus, send, {
         key: "*",
         highWater,
         after: input.afterSequence,
@@ -131,6 +141,11 @@ export function createSubscriptions(db: Db, bus: Bus) {
         accepts: (stored) => SHELL_EVENT_TYPES.includes(stored.event.type),
         toItem: (stored) => ({ kind: "event", sequence: stored.sequence, event: stored.event }),
       });
+      shellSenders.add(send);
+      return () => {
+        shellSenders.delete(send);
+        off();
+      };
     },
   };
 }

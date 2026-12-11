@@ -20,6 +20,8 @@ export const initialShellState: ShellState = {
 export function applyShellItem(state: ShellState, item: ShellStreamItem): ShellState {
   if (item.kind === "snapshot")
     return { ...state, shell: item.shell, sequence: item.snapshotSequence };
+  if (item.kind === "projects")
+    return { ...state, shell: { ...state.shell, projects: item.projects } };
   if (item.sequence <= state.sequence) return state;
   return { ...state, shell: applyShellEvent(state.shell, item.event), sequence: item.sequence };
 }
@@ -34,6 +36,8 @@ export interface ShellStore {
     defaultThreadMode?: "local" | "worktree";
     iconPath?: string;
   }): Promise<Project>;
+  /** 从 zulv 里移除项目(连同它的线程);`discardWorktrees` 时也删掉它的 worktree。 */
+  removeProject(projectId: string, discardWorktrees: boolean): Promise<void>;
   /** 收纳/取消收纳线程(幂等)。 */
   settleThread(threadId: string): Promise<void>;
   unsettleThread(threadId: string): Promise<void>;
@@ -69,7 +73,7 @@ export function createShellStore(connection: Connection): ShellStore {
         synced: status === "live",
         error: status === "failed" ? (error?.message ?? "Subscription failed.") : null,
       }));
-      // 项目不走事件流:同步上线后拉一次,拿到其他标签页新增的项目
+      // 项目不走事件日志:断线期间的变化靠上线后拉一次补上(在线时服务端会推 "projects")
       if (status === "live") connection.request("listProjects").then(setProjects, () => {});
     },
   };
@@ -111,6 +115,16 @@ export function createShellStore(connection: Connection): ShellStore {
     regenerateThreadTitle: (threadId) => dispatch("thread.regenerateTitle", threadId),
     addProject: async (path) => remember(await connection.request("addProject", { path })),
     updateProject: async (params) => remember(await connection.request("updateProject", params)),
+    removeProject: async (projectId, discardWorktrees) => {
+      await connection.request("removeProject", { projectId, discardWorktrees });
+      store.setState((state) => ({
+        ...state,
+        shell: {
+          ...state.shell,
+          projects: state.shell.projects.filter((project) => project.id !== projectId),
+        },
+      }));
+    },
     openScratchProject: async () => remember(await connection.request("openScratchProject")),
     start: () => connection.subscribe(spec),
   };

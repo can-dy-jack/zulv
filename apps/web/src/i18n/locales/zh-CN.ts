@@ -768,6 +768,8 @@ export const zhCN = {
     },
     project: {
       missing: "项目已不存在。",
+      busy: "这个项目里还有正在运行或排队中的对话，请先停止。",
+      notRemovable: "“无项目”不能移除。",
       iconInvalid: "不是可用的图标（svg、png、ico、jpg 或 webp，不超过 256 KB）：{{path}}",
     },
     terminal: {
@@ -791,6 +793,16 @@ export const zhCN = {
       "留空则自动查找（favicon、index.html 里声明的图标，或项目里的 .zulv/project.json 的 icon 字段）。可填绝对路径或相对项目目录的路径，支持 svg、png、ico、jpg、webp，不超过 256 KB。",
     iconPlaceholder: "如 assets/logo.svg 或 ~/icons/app.png",
     noProjects: "还没有项目",
+    remove: "移除项目",
+    removeHint: "从 zulv 里移除这个项目和它的所有对话，项目目录不会被删除。",
+    removeBusy: "这个项目里还有正在运行或排队中的对话，先停止它们才能移除。",
+    removeAction: "移除",
+    removeTitle: "移除项目“{{name}}”？",
+    removeBodyEmpty: "项目目录 {{path}} 不会被删除。",
+    removeBody_one: "会删除这个项目里的 {{count}} 个对话，项目目录 {{path}} 不会被删除。",
+    removeBody_other: "会删除这个项目里的 {{count}} 个对话，项目目录 {{path}} 不会被删除。",
+    removeDiscard: "移除并删除 worktree",
+    removeKeep: "移除，保留 worktree",
   },
   threadSettings: {
     autoSettle: "自动收纳",

@@ -16,6 +16,7 @@ interface ProjectRow {
   name: string;
   root_path: string;
   is_git: number;
+  removed_at: string | null;
   worktree_setup: string | null;
   default_thread_mode: string | null;
   icon_path: string | null;
@@ -37,19 +38,33 @@ const toProject = (row: ProjectRow): Project => ({
   ...(row.icon_path !== null && row.icon_path !== "" ? { iconPath: row.icon_path } : {}),
 });
 
+/** 项目列表(不含已移除的)。 */
 export function listProjects(db: Db): Project[] {
   return (
     db
-      .prepare(`${SELECT_PROJECT} ORDER BY p.created_at, p.project_id`)
+      .prepare(`${SELECT_PROJECT} WHERE p.removed_at IS NULL ORDER BY p.created_at, p.project_id`)
       .all() as unknown as ProjectRow[]
   ).map(toProject);
 }
 
+/** 一个项目;已移除的当作不存在(不能再在里面建线程、改设置)。 */
 export function getProject(db: Db, projectId: string): Project | null {
+  const project = getProjectRecord(db, projectId);
+  return project === null || project.removed ? null : project.project;
+}
+
+/**
+ * 连已移除的也查:只给删线程的善后(`thread.cleanup`)用——移除项目时一起删掉的线程,
+ * 它们的检查点 ref 和 worktree 要在项目移除之后照样清理干净。
+ */
+export function getProjectRecord(
+  db: Db,
+  projectId: string,
+): { readonly project: Project; readonly removed: boolean } | null {
   const row = db.prepare(`${SELECT_PROJECT} WHERE p.project_id = ?`).get(projectId) as
     | ProjectRow
     | undefined;
-  return row === undefined ? null : toProject(row);
+  return row === undefined ? null : { project: toProject(row), removed: row.removed_at !== null };
 }
 
 function isGitWorkTree(cwd: string): boolean {
@@ -82,7 +97,7 @@ export function gitPrefix(cwd: string): string {
   }
 }
 
-/** 添加本地目录为项目;同一目录重复添加返回已有项目。 */
+/** 添加本地目录为项目;同一目录重复添加返回已有项目,移除过的恢复回来(id 不变,设置已在移除时清掉)。 */
 export function addProject(db: Db, path: string): Project {
   let rootPath: string;
   try {
@@ -94,7 +109,13 @@ export function addProject(db: Db, path: string): Project {
   const existing = db.prepare("SELECT * FROM projects WHERE root_path = ?").get(rootPath) as
     | Omit<ProjectRow, "worktree_setup" | "default_thread_mode" | "icon_path">
     | undefined;
-  if (existing !== undefined) return getProject(db, existing.project_id)!;
+  if (existing !== undefined) {
+    if (existing.removed_at !== null)
+      db.prepare(
+        "UPDATE projects SET removed_at = NULL, name = ?, is_git = ? WHERE project_id = ?",
+      ).run(basename(rootPath), isGitWorkTree(rootPath) ? 1 : 0, existing.project_id);
+    return getProject(db, existing.project_id)!;
+  }
 
   const project: Project = {
     id: randomUUID(),
@@ -155,6 +176,17 @@ export function updateProject(
     input.iconPath?.trim() ?? project.iconPath ?? "",
   );
   return getProject(db, input.projectId)!;
+}
+
+/**
+ * 把项目从列表里移除(只打标记,目录不动):设置一并清掉。线程要先由调用方删掉
+ * (见 workspace/projectRemoval.ts);"无项目"不能移除。
+ */
+export function markProjectRemoved(db: Db, projectId: string): void {
+  if (isScratchProject({ id: projectId }))
+    throw new Error("The scratch project cannot be removed.");
+  db.prepare("UPDATE projects SET removed_at = ? WHERE project_id = ?").run(nowIso(), projectId);
+  db.prepare("DELETE FROM project_settings WHERE project_id = ?").run(projectId);
 }
 
 export interface ThreadCwdReady {

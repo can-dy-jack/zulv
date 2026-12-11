@@ -32,7 +32,7 @@ import {
   loadProjection,
 } from "./projection.ts";
 import { getSyncedRunOrdinal, markSessionSynced } from "../provider/providerSessions.ts";
-import { ensureThreadCwd, getProject } from "../workspace/projects.ts";
+import { ensureThreadCwd, getProjectRecord } from "../workspace/projects.ts";
 import type { Sink } from "./sink.ts";
 import type { Terminals } from "../workspace/terminals.ts";
 import { firstUserText, renderTitleContext, type TitleGenerator } from "../threads/threadTitle.ts";
@@ -431,8 +431,9 @@ export function createExecutors({
       await sessions.closeThread(threadId);
       terminals.closeThread(threadId);
       attachments.removeThread(threadId);
-      const project = getProject(db, projectId);
-      if (project === null || !project.isGit) return;
+      // 项目可能已经移除(连同线程一起):照样要清掉它仓库里的检查点和 worktree
+      const project = getProjectRecord(db, projectId)?.project;
+      if (project === undefined || !project.isGit) return;
       await deleteThreadCheckpointRefs(project.rootPath, threadId);
       if (worktree !== undefined && discardWorktree)
         await removeWorktree(project.rootPath, threadId, worktree, worktreeRoot);

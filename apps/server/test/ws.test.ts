@@ -620,6 +620,46 @@ describe("ws rpc", () => {
     ).rejects.toMatchObject({ code: "invalid" });
   });
 
+  it("removes a project with its threads and pushes the new project list to shell subscribers", async () => {
+    await setup();
+    const admin = await connect();
+    const watcher = await connect();
+    const sub = await watcher.subscribe("subscribeShell", {});
+    const project = await admin.request("addProject", { path: tempDir() });
+    const projectsItem = (has: boolean) =>
+      watcher.until(() =>
+        watcher
+          .items(sub)
+          .find(
+            (i) =>
+              i.kind === "projects" &&
+              i.projects.some((p: { id: string }) => p.id === project.id) === has,
+          ),
+      );
+    await projectsItem(true);
+    const threadId = id("thread");
+    await dispatch(admin, {
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId,
+      projectId: project.id,
+      title: "t",
+    });
+
+    expect(
+      await admin.request("removeProject", { projectId: project.id, discardWorktrees: true }),
+    ).toEqual({});
+
+    await projectsItem(false);
+    await watcher.until(() =>
+      watcher.items(sub).find((i) => i.kind === "event" && i.event.type === "thread.deleted"),
+    );
+    expect(await admin.request("listProjects")).toEqual([]);
+    await expect(
+      admin.request("removeProject", { projectId: project.id, discardWorktrees: true }),
+    ).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("sets, serves and clears a project's icon, and rejects an unusable one", async () => {
     await setup();
     const client = await connect();

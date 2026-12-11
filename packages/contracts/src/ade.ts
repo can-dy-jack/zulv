@@ -69,6 +69,8 @@ export const ServerMessageKey = Schema.Literals([
   "session.compacted",
   "project.missing",
   "project.iconInvalid",
+  "project.busy",
+  "project.notRemovable",
   "directory.notFound",
   "directory.unreadable",
   "terminal.openFailed",
@@ -442,6 +444,11 @@ export const ShellStreamItem = Schema.Union([
     kind: Schema.Literal("event"),
     sequence: Schema.Number,
     event: DomainEvent,
+  }),
+  /** 项目列表变了(添加、改设置、移除):项目不走事件日志,整份推过来,没有序号。 */
+  Schema.Struct({
+    kind: Schema.Literal("projects"),
+    projects: Schema.Array(Project),
   }),
 ]);
 export type ShellStreamItem = typeof ShellStreamItem.Type;

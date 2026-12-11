@@ -1,11 +1,19 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
 import { loadProjection, loadShell } from "../src/orchestration/projection.ts";
 import { getProviderSession } from "../src/provider/providerSessions.ts";
-import { addProject, updateProject } from "../src/workspace/projects.ts";
+import {
+  addProject,
+  ensureScratchProject,
+  getProject,
+  listProjects,
+  updateProject,
+} from "../src/workspace/projects.ts";
+import { removeProject } from "../src/workspace/projectRemoval.ts";
 import { CommandRejected } from "../src/orchestration/sink.ts";
 import { listManagedWorktrees, removeManagedWorktree } from "../src/workspace/worktreeCleanup.ts";
 import {
@@ -48,9 +56,8 @@ function start() {
   return core;
 }
 
-function createThread(core: Core, repo: string, worktree: boolean) {
+function createThread(core: Core, repo: string, worktree: boolean, threadId = id("thread")) {
   const project = addProject(core.db, repo);
-  const threadId = id("thread");
   core.sink.dispatch({
     type: "thread.create",
     commandId: id("cmd"),
@@ -462,5 +469,100 @@ describe("deleting a thread", () => {
 
     expect(existsSync(worktree.path)).toBe(false);
     expect(refs(repo)).toBe("");
+  });
+});
+
+describe("removing a project", () => {
+  // 分支名取线程 id 的前 8 位:同一个仓库里两个 worktree 线程要用前缀不同的 id
+  async function editedWorktreeThread(core: Core, repo: string) {
+    const threadId = createThread(core, repo, true, randomUUID());
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    const projection = await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+    return { threadId, worktree: projection.thread.worktree! };
+  }
+
+  it("deletes its threads, worktrees (kept ones too) and refs, and hides the project", async () => {
+    const repo = makeRepo();
+    const core = start();
+    // 之前删线程时保留下来的 worktree
+    const kept = await editedWorktreeThread(core, repo);
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId: kept.threadId,
+      discardWorktree: false,
+    });
+    await settled(core, "thread.cleanup");
+    const live = await editedWorktreeThread(core, repo);
+    const plain = createThread(core, repo, false);
+    const project = addProject(core.db, repo);
+
+    await removeProject(core, { projectId: project.id, discardWorktrees: true });
+    await settled(core, "thread.cleanup");
+
+    expect(loadProjection(core.db, live.threadId)).toBeNull();
+    expect(loadProjection(core.db, plain)).toBeNull();
+    expect(loadShell(core.db).threads).toEqual([]);
+    expect(listProjects(core.db).map((p) => p.id)).not.toContain(project.id);
+    expect(getProject(core.db, project.id)).toBeNull();
+    for (const { worktree } of [kept, live]) {
+      expect(existsSync(worktree.path)).toBe(false);
+      expect(sh(repo, "branch", "--list", worktree.branch)).toBe("");
+    }
+    expect(refs(repo)).toBe("");
+    expect(sh(repo, "status", "--short")).toBe("");
+  });
+
+  it("can keep the worktrees on disk", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const { threadId, worktree } = await editedWorktreeThread(core, repo);
+    const project = addProject(core.db, repo);
+
+    await removeProject(core, { projectId: project.id, discardWorktrees: false });
+    await settled(core, "thread.cleanup");
+
+    expect(loadProjection(core.db, threadId)).toBeNull();
+    expect(existsSync(join(worktree.path, "created.txt"))).toBe(true);
+    expect(sh(repo, "branch", "--list", worktree.branch)).toContain(worktree.branch);
+    expect(refs(repo)).toBe(`refs/ade/worktree-base/${threadId}`);
+  });
+
+  it("refuses while a thread is running and leaves everything in place", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const threadId = createThread(core, repo, true);
+    const command = messageCommand(threadId, "please write");
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, (p) => runStatus(p, command.runId) === "waiting");
+    const project = addProject(core.db, repo);
+
+    await expect(
+      removeProject(core, { projectId: project.id, discardWorktrees: true }),
+    ).rejects.toThrow("still running");
+    expect(loadProjection(core.db, threadId)).not.toBeNull();
+    expect(getProject(core.db, project.id)).not.toBeNull();
+  });
+
+  it("refuses the scratch project", async () => {
+    const core = start();
+    const scratch = ensureScratchProject(core.db, tempDir("ade-scratch-"));
+    await expect(
+      removeProject(core, { projectId: scratch.id, discardWorktrees: true }),
+    ).rejects.toThrow("cannot be removed");
+  });
+
+  it("comes back with the same id and default settings when the folder is added again", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const project = addProject(core.db, repo);
+    updateProject(core.db, { projectId: project.id, defaultThreadMode: "worktree" });
+
+    await removeProject(core, { projectId: project.id, discardWorktrees: true });
+    const again = addProject(core.db, repo);
+
+    expect(again.id).toBe(project.id);
+    expect(again.defaultThreadMode).toBeUndefined();
+    expect(listProjects(core.db).map((p) => p.id)).toContain(project.id);
   });
 });

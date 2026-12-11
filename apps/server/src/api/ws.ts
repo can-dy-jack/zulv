@@ -33,6 +33,7 @@ import {
   updateProject,
 } from "../workspace/projects.ts";
 import { createProjectIcons, isUsableIconPath } from "../workspace/projectIcon.ts";
+import { removeProject } from "../workspace/projectRemoval.ts";
 import { getServerSettings, updateServerSettings } from "../persistence/settings.ts";
 import { CommandRejected } from "../orchestration/sink.ts";
 import { setModelFavorite, updateAgentModels } from "../agents/agentModels.ts";
@@ -129,6 +130,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 会暴露服务端的目录结构,和 addProject 同级
   listDirectory: "admin",
   updateProject: "admin",
+  removeProject: "admin",
   createPairing: "admin",
   listAuthSessions: "admin",
   revokeAuthSession: "admin",
@@ -439,8 +441,13 @@ export async function startWsServer(options: WsServerOptions) {
           } catch (error) {
             throw new RpcError("invalid", error instanceof Error ? error.message : "Invalid path.");
           }
+          subscriptions.notifyProjects();
           return reply<"addProject">(frame.id, project);
         }
+        case "removeProject":
+          await removeProject(core, frame.params);
+          subscriptions.notifyProjects();
+          return reply<"removeProject">(frame.id, {});
         case "listDirectory":
           return reply<"listDirectory">(frame.id, await listDirectory(frame.params.path));
         case "getProjectIcon": {
@@ -455,14 +462,17 @@ export async function startWsServer(options: WsServerOptions) {
             if (target !== null && !(await isUsableIconPath(target.rootPath, iconPath)))
               throw new RpcError("invalid", ref("project.iconInvalid", { path: iconPath }));
           }
+          let updated;
           try {
-            return reply<"updateProject">(frame.id, updateProject(core.db, frame.params));
+            updated = updateProject(core.db, frame.params);
           } catch (error) {
             throw new RpcError(
               "invalid",
               error instanceof Error ? error.message : "Invalid project settings.",
             );
           }
+          subscriptions.notifyProjects();
+          return reply<"updateProject">(frame.id, updated);
         }
         case "getServerSettings":
           return reply<"getServerSettings">(frame.id, getServerSettings(core.db));
@@ -471,11 +481,11 @@ export async function startWsServer(options: WsServerOptions) {
             frame.id,
             updateServerSettings(core.db, frame.params),
           );
-        case "openScratchProject":
-          return reply<"openScratchProject">(
-            frame.id,
-            ensureScratchProject(core.db, core.scratchRoot),
-          );
+        case "openScratchProject": {
+          const scratch = ensureScratchProject(core.db, core.scratchRoot);
+          subscriptions.notifyProjects();
+          return reply<"openScratchProject">(frame.id, scratch);
+        }
         case "dispatchCommand":
           return reply<"dispatchCommand">(frame.id, core.sink.dispatch(frame.params));
         case "uploadAttachment":
