@@ -9,6 +9,7 @@ import { sendTestNotification } from "@zulv/notifications/notifier";
 import { useEffect, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { SettingsRow, SettingsSection } from "../settings/primitives.tsx";
+import { Alert } from "../ui/Alert.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import { notificationPreferences, useNotificationPreferences } from "./preferences.ts";
@@ -46,6 +47,18 @@ export function NotificationsPage() {
 
   return (
     <>
+      <Alert
+        tone="warning"
+        title={t("notifications.system.title")}
+        description={t("notifications.system.description")}
+        action={
+          systemSettingsUrl !== null && (
+            <Button size="sm" onClick={() => window.open(systemSettingsUrl)}>
+              {t("notifications.system.open")}
+            </Button>
+          )
+        }
+      />
       <SettingsSection>
         <SettingsRow
           title={t("notifications.permission.title")}
@@ -125,17 +138,6 @@ export function NotificationsPage() {
             <Button size="sm" disabled={support !== "granted"} onClick={sendTest}>
               {t("notifications.test.button")}
             </Button>
-          }
-        />
-        <SettingsRow
-          title={t("notifications.system.title")}
-          description={t("notifications.system.description")}
-          control={
-            systemSettingsUrl !== null && (
-              <Button size="sm" onClick={() => window.open(systemSettingsUrl)}>
-                {t("notifications.system.open")}
-              </Button>
-            )
           }
         />
       </SettingsSection>
