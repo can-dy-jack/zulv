@@ -1,3 +1,4 @@
+import { loadDraft, usePersistedDraft } from "./composerDrafts.ts";
 import { appendToDraft, useComposerInsert } from "./composerInsert.ts";
 import {
   isCompactRun,
@@ -63,6 +64,8 @@ interface ComposerProps {
   readonly commandError: string | null;
   readonly disabled: boolean;
   readonly disabledReason?: string;
+  /** 草稿的存放位置(`composerDrafts.ts`):切线程、刷新后还在;不传就不记。 */
+  readonly draftKey?: string;
   readonly onSend: (text: string, attachments: ReadonlyArray<Attachment>) => void;
   /** 能不能附图片:不传就没有附件功能;`blocked` 是当前模型确定不收图片(`reason` 给用户看)。 */
   readonly images?: { readonly blocked: boolean; readonly reason: string };
@@ -107,6 +110,7 @@ export function Composer({
   commandError,
   disabled,
   disabledReason,
+  draftKey,
   onSend,
   onStop,
   onRetry,
@@ -117,7 +121,8 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() => (draftKey === undefined ? "" : loadDraft(draftKey)));
+  usePersistedDraft(draftKey, draft);
   const composerTrigger = useComposerTrigger();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);

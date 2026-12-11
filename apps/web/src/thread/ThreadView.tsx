@@ -15,6 +15,7 @@ import { useCommands } from "../commands/registry.ts";
 import { agentOfThread, useAgents } from "../agents/agents.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { Composer } from "../composer/Composer.tsx";
+import { threadDraftKey } from "../composer/composerDrafts.ts";
 import { useDeleteThread } from "./DeleteThread.tsx";
 import emptyStyles from "../new-thread/EmptyState.module.css";
 import { useTranslation } from "../i18n/index.ts";
@@ -649,6 +650,7 @@ export function ThreadView({
                     </FadeIn>
                   ))}
                   <Composer
+                    draftKey={threadDraftKey(threadId)}
                     activeRun={activeRun}
                     queuedRuns={queuedRuns}
                     onCancelQueued={(run) =>

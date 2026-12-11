@@ -9,6 +9,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { useAgents } from "../agents/agents.ts";
 import { Composer } from "../composer/Composer.tsx";
+import { NEW_THREAD_DRAFT_KEY } from "../composer/composerDrafts.ts";
 import emptyStyles from "./EmptyState.module.css";
 import { newId, useConnectionStatus, useScopes, useStore } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -171,6 +172,7 @@ export function NewThreadView({
         />
         <div className="dock">
           <Composer
+            draftKey={NEW_THREAD_DRAFT_KEY}
             activeRun={undefined}
             queuedRuns={[]}
             onCancelQueued={noop}
