@@ -8,7 +8,7 @@ import { CommandRejected, type Sink } from "../orchestration/sink.ts";
 export const AUTO_SETTLE_INTERVAL_MS = 10 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 该收纳的线程:还没收纳、没有在跑、最近活动早于 `cutoff`、没有活着的终端。排队中的 run 由 decide 把关。 */
+/** 该收纳的线程:还没收纳、没置顶、没有在跑、最近活动早于 `cutoff`、没有活着的终端。排队中的 run 由 decide 把关。 */
 export function pickAutoSettleCandidates(
   threads: ReadonlyArray<ShellThread>,
   cutoff: string,
@@ -17,6 +17,7 @@ export function pickAutoSettleCandidates(
   return threads.filter(
     ({ thread, latestRun }) =>
       thread.settledAt === undefined &&
+      thread.pinnedAt === undefined &&
       (latestRun === null || !isActiveRunStatus(latestRun.status)) &&
       threadActivityAt(thread, latestRun) < cutoff &&
       !hasLiveTerminal(thread.id),

@@ -164,6 +164,8 @@ export const zhTW = {
   commands: {
     settleThread: "收納目前對話",
     unsettleThread: "取消收納目前對話",
+    pinThread: "置頂目前對話",
+    unpinThread: "取消置頂目前對話",
     renameThread: "重新命名目前對話",
     regenerateTitle: "重新產生目前對話的標題",
     newWorktreeThreadIn: "新 worktree 對話（{{project}}）",
@@ -256,6 +258,12 @@ export const zhTW = {
     settled: "已收納",
     settle: "收納",
     unsettle: "取消收納",
+    pinned: "已置頂",
+    menu: {
+      duplicate: "複製對話",
+      duplicateSuffix: "（副本）",
+      busy: "對話正在執行，結束後再試",
+    },
   },
   newThreadDialog: {
     title: "建立對話",
@@ -298,6 +306,8 @@ export const zhTW = {
       copyWorkspacePath: "複製路徑",
       copyBranch: "複製分支名稱",
       copyThreadId: "複製對話 ID",
+      pin: "置頂對話",
+      unpin: "取消置頂",
     },
     panels: {
       maximize: "最大化面板",

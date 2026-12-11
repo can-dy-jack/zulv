@@ -132,14 +132,21 @@ describe("Command", () => {
       { type: "thread.settle", commandId: "c", threadId: "t", ifIdleBefore: now },
       { type: "thread.settle", commandId: "c", threadId: "t" },
       { type: "thread.unsettle", commandId: "c", threadId: "t" },
+      { type: "thread.pin", commandId: "c", threadId: "t" },
+      { type: "thread.unpin", commandId: "c", threadId: "t" },
     ] as const)
       expect(roundTrip(Command, command)).toEqual(command);
-    for (const type of ["thread.settled", "thread.unsettled"] as const) {
+    for (const type of [
+      "thread.settled",
+      "thread.unsettled",
+      "thread.pinned",
+      "thread.unpinned",
+    ] as const) {
       const event: DomainEvent = {
         type,
         threadId: "t",
         occurredAt: now,
-        payload: { ...thread, settledAt: now, unsettledAt: now },
+        payload: { ...thread, settledAt: now, unsettledAt: now, pinnedAt: now },
       };
       expect(roundTrip(DomainEvent, event)).toEqual(event);
     }

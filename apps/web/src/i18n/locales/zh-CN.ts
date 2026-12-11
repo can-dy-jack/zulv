@@ -167,6 +167,8 @@ export const zhCN = {
   commands: {
     settleThread: "收纳当前对话",
     unsettleThread: "取消收纳当前对话",
+    pinThread: "置顶当前对话",
+    unpinThread: "取消置顶当前对话",
     renameThread: "重命名当前对话",
     regenerateTitle: "重新生成当前对话的标题",
     newWorktreeThreadIn: "新 worktree 对话（{{project}}）",
@@ -259,6 +261,12 @@ export const zhCN = {
     settled: "已收纳",
     settle: "收纳",
     unsettle: "取消收纳",
+    pinned: "已置顶",
+    menu: {
+      duplicate: "复制对话",
+      duplicateSuffix: "（副本）",
+      busy: "对话正在运行，结束后再试",
+    },
   },
   newThreadDialog: {
     title: "新建对话",
@@ -301,6 +309,8 @@ export const zhCN = {
       copyWorkspacePath: "复制路径",
       copyBranch: "复制分支名",
       copyThreadId: "复制对话 ID",
+      pin: "置顶对话",
+      unpin: "取消置顶",
     },
     panels: {
       maximize: "最大化面板",

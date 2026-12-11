@@ -1,11 +1,26 @@
 import type { ShellState } from "@zulv/client-runtime/shellStore";
-import type { AgentInfo, AgentList, Project, ShellThread, Thread } from "@zulv/contracts";
+import {
+  MAX_THREAD_TITLE_CHARS,
+  type AgentInfo,
+  type AgentList,
+  type Project,
+  type ShellThread,
+  type Thread,
+} from "@zulv/contracts";
 import {
   Check,
   ChevronDown,
   CircleAlert,
+  CircleCheck,
   CircleDashed,
+  Copy,
+  CopyPlus,
   GitBranch,
+  Hash,
+  Pencil,
+  Pin,
+  PinOff,
+  RefreshCw,
   Search,
   Settings,
   Gauge,
@@ -13,22 +28,29 @@ import {
   PackageCheck,
   ShieldQuestion,
   SquarePen,
+  Trash2,
   Undo2,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { AddProjectDialog } from "./AddProjectDialog.tsx";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { useScopes } from "../state/hooks.ts";
+import { newId, useScopes } from "../state/hooks.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import styles from "./Sidebar.module.css";
 import { useCommands } from "../commands/registry.ts";
 import { formatShortcut, isMacPlatform, SHORTCUTS } from "../commands/shortcuts.ts";
 import { ProjectScopePicker } from "./ProjectScopePicker.tsx";
-import { shell } from "../state/runtime.ts";
+import { connection, shell } from "../state/runtime.ts";
+import { errorText } from "../i18n/messages.ts";
+import { useDeleteThread } from "../thread/DeleteThread.tsx";
+import { TitleInput } from "../thread/TitleInput.tsx";
+import { ContextMenu } from "../ui/ContextMenu.tsx";
+import type { MenuItem } from "../ui/Menu.tsx";
 import {
   canSettle,
+  duplicateTitle,
   filterSidebarThreads,
   partitionSidebarThreads,
   projectLabel,
@@ -68,9 +90,17 @@ interface ThreadRowProps {
   /** 线程用过的 Provider,最早的在前、当前的在最后;还没拿到列表或已被删除的不在里面,为空就不显示图标。 */
   readonly agents: ReadonlyArray<AgentInfo>;
   readonly now: number;
-  /** 没有写权限就没有收纳按钮。 */
+  /** 没有写权限就没有收纳按钮,也没有右键菜单。 */
   readonly canWrite: boolean;
   readonly onSelect: (threadId: string) => void;
+  /** 正在就地改名。 */
+  readonly renaming: boolean;
+  readonly onRename: (title: string) => void;
+  readonly onCancelRename: () => void;
+  /** 右键菜单的项,打开时现算。 */
+  readonly menuItems: () => ReadonlyArray<MenuItem>;
+  /** 右键菜单关上时焦点要不要回到原处(选了"重命名"就不回,交给输入框)。 */
+  readonly restoreFocus: () => boolean;
 }
 
 /** 线程用过的 Provider:此前跑过回合的(最早的在前)加当前的;列表里已找不到的跳过。 */
@@ -94,6 +124,11 @@ function ThreadRow({
   now,
   canWrite,
   onSelect,
+  renaming,
+  onRename,
+  onCancelRename,
+  menuItems,
+  restoreFocus,
 }: ThreadRowProps) {
   const { t } = useTranslation();
   const { formatDateTime, formatRelativeTime } = useDateTimeFormat();
@@ -112,7 +147,16 @@ function ThreadRow({
   useEffect(() => {
     if (selected) button.current?.scrollIntoView({ block: "nearest" });
   }, [selected]);
-  const title = (
+  const pinned = thread.pinnedAt !== undefined;
+  const title = renaming ? (
+    <TitleInput
+      title={thread.title}
+      label={t("thread.header.renameLabel")}
+      className={styles.titleInput}
+      onCommit={onRename}
+      onCancel={onCancelRename}
+    />
+  ) : (
     <span
       className={styles.threadTitle}
       data-generating={thread.titleRegeneration !== undefined || undefined}
@@ -122,6 +166,11 @@ function ThreadRow({
   );
   const StatusIcon = shownStatus === null ? null : STATUS_ICONS[shownStatus];
   // 顶行右侧:有值得点名的状态就显示它,否则是相对时间;悬停时被收纳按钮盖住
+  const pinMark = pinned ? (
+    <span className={styles.pinMark} title={t("sidebar.pinned")}>
+      <Pin {...INLINE_ICON} />
+    </span>
+  ) : null;
   const slot =
     shownStatus !== null && StatusIcon !== null ? (
       <span className={styles.status} data-status={shownStatus}>
@@ -159,69 +208,85 @@ function ThreadRow({
         <ProjectIcon project={project} size={16} />
       </span>
     );
-  return (
-    <div className={styles.row} data-slim={slim}>
-      <button
-        ref={button}
-        type="button"
-        className={styles.thread}
-        data-thread-row
-        data-active={selected}
-        aria-current={selected ? "page" : undefined}
-        onClick={() => onSelect(thread.id)}
-      >
-        {slim ? (
-          <>
-            {projectIcon}
-            {title}
-            <span className={styles.slot}>{slot}</span>
-          </>
-        ) : (
-          <>
-            <span className={styles.topLine}>
-              {projectIcon}
-              <span className={styles.projectName}>{projectName}</span>
-              <span className={styles.slot}>{slot}</span>
-            </span>
-            <span className={styles.titleLine}>
-              {title}
-              {thread.worktree === undefined && agentIcons}
-            </span>
-            {thread.worktree !== undefined && (
-              <span className={styles.meta}>
-                <span className={styles.branch} title={thread.worktree.path}>
-                  <GitBranch {...INLINE_ICON} />
-                  <span>{thread.worktree.branch}</span>
-                </span>
-                {agentIcons}
-              </span>
-            )}
-          </>
-        )}
-      </button>
-      {canWrite && (settled || canSettle(item)) && (
-        <Button
-          variant="ghost"
-          size="sm"
-          icon={settled}
-          className={styles.rowAction}
-          aria-label={toggleLabel}
-          title={toggleLabel}
-          onClick={toggle}
-        >
-          {settled ? (
-            <Undo2 {...ACTION_ICON} />
-          ) : (
-            <>
-              <Check {...ACTION_ICON} />
-              {toggleLabel}
-            </>
-          )}
-        </Button>
+  const content = slim ? (
+    <>
+      {projectIcon}
+      {title}
+      <span className={styles.slot}>{slot}</span>
+    </>
+  ) : (
+    <>
+      <span className={styles.topLine}>
+        {projectIcon}
+        <span className={styles.projectName}>{projectName}</span>
+        <span className={styles.slot}>
+          {pinMark}
+          {slot}
+        </span>
+      </span>
+      <span className={styles.titleLine}>
+        {title}
+        {thread.worktree === undefined && agentIcons}
+      </span>
+      {thread.worktree !== undefined && (
+        <span className={styles.meta}>
+          <span className={styles.branch} title={thread.worktree.path}>
+            <GitBranch {...INLINE_ICON} />
+            <span>{thread.worktree.branch}</span>
+          </span>
+          {agentIcons}
+        </span>
       )}
-    </div>
+    </>
+  );
+  return (
+    <ContextMenu items={menuItems} disabled={!canWrite || renaming} restoreFocus={restoreFocus}>
+      <div className={styles.row} data-slim={slim} data-pinned={pinned || undefined}>
+        {renaming ? (
+          // 改名时外层不能是按钮(按钮里放不了输入框),换成同样外观的 div
+          <div className={styles.thread} data-active={selected} data-renaming>
+            {content}
+          </div>
+        ) : (
+          <button
+            ref={button}
+            type="button"
+            className={styles.thread}
+            data-thread-row
+            data-active={selected}
+            aria-current={selected ? "page" : undefined}
+            onClick={() => onSelect(thread.id)}
+          >
+            {content}
+          </button>
+        )}
+        {canWrite && !renaming && (settled || canSettle(item)) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={settled}
+            className={styles.rowAction}
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            onClick={toggle}
+          >
+            {settled ? (
+              <Undo2 {...ACTION_ICON} />
+            ) : (
+              <>
+                <Check {...ACTION_ICON} />
+                {toggleLabel}
+              </>
+            )}
+          </Button>
+        )}
+      </div>
+    </ContextMenu>
   );
 }
+
+/** 菜单项的图标(行内按钮那一级,14px)。 */
+const menuIcon = (Icon: typeof Pin): ReactNode => <Icon {...ACTION_ICON} />;
 
 interface SidebarProps {
   readonly state: ShellState;
@@ -275,6 +340,144 @@ export function Sidebar({
     },
   ]);
   const closeDialog = (open: boolean) => !open && setDialog(null);
+
+  // 右键菜单(照 Dispatch 的 thread action menu):改名、置顶、收纳、复制对话、复制路径/分支/ID、删除
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const keepFocus = useRef(false);
+  const restoreFocus = () => {
+    const restore = !keepFocus.current;
+    keepFocus.current = false;
+    return restore;
+  };
+  const report = (promise: Promise<unknown>) =>
+    void promise.catch((reason: unknown) => setActionError(errorText(reason)));
+  const deletion = useDeleteThread({
+    onDelete: (target, discardWorktree) =>
+      report(
+        connection.request("dispatchCommand", {
+          type: "thread.delete",
+          commandId: newId(),
+          threadId: target.threadId,
+          discardWorktree,
+        }),
+      ),
+  });
+  const rename = (threadId: string, title: string) => {
+    setRenamingId(null);
+    report(shell.renameThread(threadId, title));
+  };
+  // 复制对话:把整段对话(到最近一个已结束的回合为止)和设置复制成一个新对话,然后打开它
+  const duplicate = ({ thread, latestRun }: ShellThread) => {
+    const threadId = newId();
+    report(
+      connection
+        .request("dispatchCommand", {
+          type: "thread.fork",
+          commandId: newId(),
+          threadId,
+          sourceThreadId: thread.id,
+          throughRunId: latestRun?.id ?? null,
+          title: duplicateTitle(
+            thread.title,
+            t("sidebar.menu.duplicateSuffix"),
+            MAX_THREAD_TITLE_CHARS,
+          ),
+        })
+        .then(() => onSelect(threadId)),
+    );
+  };
+  const copy = (text: string) => report(navigator.clipboard?.writeText(text) ?? Promise.resolve());
+  const menuFor = (item: ShellThread) => (): MenuItem[] => {
+    const { thread, latestRun } = item;
+    const settledNow = thread.settledAt !== undefined;
+    const pinnedNow = thread.pinnedAt !== undefined;
+    // 侧栏只知道最近一个开始了的回合;排队中的由服务端把关(收纳、删除会被拒绝)
+    const idle = canSettle(item);
+    const busyHint = idle ? {} : { hint: t("sidebar.menu.busy") };
+    const worktree = thread.worktree;
+    return [
+      {
+        label: t("thread.header.rename"),
+        icon: menuIcon(Pencil),
+        onSelect: () => {
+          keepFocus.current = true;
+          setRenamingId(thread.id);
+        },
+      },
+      ...(latestRun !== null && thread.titleRegeneration === undefined
+        ? [
+            {
+              label: t("thread.header.regenerateTitle"),
+              icon: menuIcon(RefreshCw),
+              onSelect: () => report(shell.regenerateThreadTitle(thread.id)),
+            },
+          ]
+        : []),
+      {
+        label: pinnedNow ? t("thread.header.unpin") : t("thread.header.pin"),
+        icon: menuIcon(pinnedNow ? PinOff : Pin),
+        separatorBefore: true,
+        onSelect: () =>
+          report(pinnedNow ? shell.unpinThread(thread.id) : shell.pinThread(thread.id)),
+      },
+      {
+        label: settledNow ? t("thread.header.unsettle") : t("thread.header.settle"),
+        icon: menuIcon(settledNow ? Undo2 : CircleCheck),
+        disabled: !settledNow && !idle,
+        ...(settledNow ? {} : busyHint),
+        onSelect: () =>
+          report(settledNow ? shell.unsettleThread(thread.id) : shell.settleThread(thread.id)),
+      },
+      {
+        label: t("sidebar.menu.duplicate"),
+        icon: menuIcon(CopyPlus),
+        disabled: !idle,
+        ...busyHint,
+        onSelect: () => duplicate(item),
+      },
+      {
+        label: t("thread.header.copyWorkspacePath"),
+        icon: menuIcon(Copy),
+        separatorBefore: true,
+        onSelect: () => copy(worktree?.path ?? thread.cwd),
+      },
+      ...(worktree === undefined
+        ? []
+        : [
+            {
+              label: t("thread.header.copyBranch"),
+              icon: menuIcon(GitBranch),
+              onSelect: () => copy(worktree.branch),
+            },
+          ]),
+      {
+        label: t("thread.header.copyThreadId"),
+        icon: menuIcon(Hash),
+        onSelect: () => copy(thread.id),
+      },
+      {
+        label: t("deleteThread.label"),
+        icon: menuIcon(Trash2),
+        danger: true,
+        disabled: !idle || deletion.loading !== null,
+        ...(idle ? {} : { hint: t("deleteThread.busy") }),
+        separatorBefore: true,
+        onSelect: () => {
+          setActionError(null);
+          deletion.begin({ threadId: thread.id, worktree });
+        },
+      },
+    ];
+  };
+  const rowActions = (item: ShellThread) => ({
+    renaming: renamingId === item.thread.id,
+    onRename: (title: string) => rename(item.thread.id, title),
+    onCancelRename: () => setRenamingId(null),
+    menuItems: menuFor(item),
+    restoreFocus,
+  });
+  const shownError = deletion.error ?? actionError;
   const openAddProject = () => setDialog("add-project");
 
   const noProject = t("sidebar.noProject");
@@ -412,6 +615,24 @@ export function Sidebar({
           )}
         </div>
       </div>
+      {shownError !== null && (
+        <div className={styles.error} role="alert">
+          <span>{shownError}</span>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-label={t("common.close")}
+            title={t("common.close")}
+            onClick={() => {
+              setActionError(null);
+              deletion.clearError();
+            }}
+          >
+            <X {...INLINE_ICON} />
+          </Button>
+        </div>
+      )}
       <div className={styles.list} ref={list} onKeyDown={onListKeyDown}>
         {active.map((item) => (
           <ThreadRow
@@ -425,6 +646,7 @@ export function Sidebar({
             now={now}
             canWrite={canWrite}
             onSelect={onSelect}
+            {...rowActions(item)}
           />
         ))}
         {empty}
@@ -459,6 +681,7 @@ export function Sidebar({
                     now={now}
                     canWrite={canWrite}
                     onSelect={onSelect}
+                    {...rowActions(item)}
                   />
                 ))}
               </div>
@@ -555,6 +778,7 @@ export function Sidebar({
           {`${t("sidebar.commandPalette")} (${paletteShortcut})`}
         </Tooltip>
       </footer>
+      {deletion.dialog}
       <AddProjectDialog
         open={dialog === "add-project"}
         onOpenChange={closeDialog}

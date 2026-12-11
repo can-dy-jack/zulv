@@ -40,6 +40,8 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
     case "thread.created":
     case "thread.settled":
     case "thread.unsettled":
+    case "thread.pinned":
+    case "thread.unpinned":
     case "thread.modelChanged":
     case "thread.thinkingLevelChanged":
     case "thread.runtimeModeChanged":
@@ -120,6 +122,8 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
     }
     case "thread.settled":
     case "thread.unsettled":
+    case "thread.pinned":
+    case "thread.unpinned":
     case "thread.modelChanged":
     case "thread.thinkingLevelChanged":
     case "thread.runtimeModeChanged":

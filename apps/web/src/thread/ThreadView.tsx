@@ -10,7 +10,7 @@ import {
 } from "@zulv/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { CircleCheck, Copy, GitBranch, Hash, Trash2, Undo2 } from "lucide-react";
+import { CircleCheck, Copy, GitBranch, Hash, Pin, PinOff, Trash2, Undo2 } from "lucide-react";
 import { useCommands } from "../commands/registry.ts";
 import { agentOfThread, useAgents } from "../agents/agents.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
@@ -117,12 +117,17 @@ export function ThreadView({
     ) ?? false;
   const toggleSettled = () =>
     void (settled ? shell.unsettleThread(threadId) : shell.settleThread(threadId)).catch(() => {});
-  const deleteThread = (discardWorktree: boolean) =>
-    void thread.send({ type: "thread.delete", commandId: newId(), threadId, discardWorktree });
+  const pinned = state.projection?.thread.pinnedAt !== undefined;
+  const togglePinned = () =>
+    void (pinned ? shell.unpinThread(threadId) : shell.pinThread(threadId)).catch(() => {});
   const deletion = useDeleteThread({
-    threadId,
-    worktree: state.projection?.thread.worktree,
-    onDelete: deleteThread,
+    onDelete: (target, discardWorktree) =>
+      void thread.send({
+        type: "thread.delete",
+        commandId: newId(),
+        threadId: target.threadId,
+        discardWorktree,
+      }),
   });
   // 还没有任何 run 就没有可起标题的内容;已经在生成就不必再点
   const generatingTitle = state.projection?.thread.titleRegeneration !== undefined;
@@ -240,6 +245,13 @@ export function ThreadView({
       group: t("groups.thread"),
       enabled: canWrite && state.projection !== null && (settled || !settleBusy),
       run: toggleSettled,
+    },
+    {
+      id: "toggle-pinned",
+      title: pinned ? t("commands.unpinThread") : t("commands.pinThread"),
+      group: t("groups.thread"),
+      enabled: canWrite && state.projection !== null,
+      run: togglePinned,
     },
     {
       id: "toggle-terminal",
@@ -450,6 +462,16 @@ export function ThreadView({
   const copy = (text: string) => void navigator.clipboard?.writeText(text);
   const threadMenuItems: MenuItem[] = [
     {
+      label: pinned ? t("thread.header.unpin") : t("thread.header.pin"),
+      icon: pinned ? (
+        <PinOff size={14} strokeWidth={1.75} aria-hidden />
+      ) : (
+        <Pin size={14} strokeWidth={1.75} aria-hidden />
+      ),
+      separatorBefore: true,
+      onSelect: togglePinned,
+    },
+    {
       label: settled ? t("thread.header.unsettle") : t("thread.header.settle"),
       icon: settled ? (
         <Undo2 size={14} strokeWidth={1.75} aria-hidden />
@@ -458,7 +480,6 @@ export function ThreadView({
       ),
       disabled: !settled && settleBusy,
       ...(!settled && settleBusy ? { hint: t("thread.header.settleBusy") } : {}),
-      separatorBefore: true,
       onSelect: toggleSettled,
     },
     {
@@ -485,10 +506,10 @@ export function ThreadView({
       label: t("deleteThread.label"),
       icon: <Trash2 size={14} strokeWidth={1.75} aria-hidden />,
       danger: true,
-      disabled: busy || deletion.loading,
+      disabled: busy || deletion.loading !== null,
       ...(busy ? { hint: t("deleteThread.busy") } : {}),
       separatorBefore: true,
-      onSelect: deletion.begin,
+      onSelect: () => deletion.begin({ threadId, worktree }),
     },
   ];
   const projectId = projection.thread.projectId;

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   canSettle,
   filterSidebarThreads,
+  duplicateTitle,
   partitionSidebarThreads,
   projectLabel,
   resolveScope,
@@ -92,12 +93,13 @@ describe("partitionSidebarThreads", () => {
   const at = (day: number) => `2026-01-0${day}T00:00:00.000Z`;
   const entry = (
     id: string,
-    options: { created?: string; settledAt?: string; completedAt?: string } = {},
+    options: { created?: string; settledAt?: string; pinnedAt?: string; completedAt?: string } = {},
   ): ShellThread => ({
     thread: {
       ...thread(id, "app", id).thread,
       createdAt: options.created ?? at(1),
       ...(options.settledAt === undefined ? {} : { settledAt: options.settledAt }),
+      ...(options.pinnedAt === undefined ? {} : { pinnedAt: options.pinnedAt }),
     },
     latestRun:
       options.completedAt === undefined
@@ -127,12 +129,28 @@ describe("partitionSidebarThreads", () => {
     expect(ids(settled)).toEqual(["s2", "s1"]);
   });
 
+  it("puts pinned threads first, the latest pin on top", () => {
+    const { active } = partitionSidebarThreads([
+      entry("a", { completedAt: at(5) }),
+      entry("p1", { pinnedAt: at(2) }),
+      entry("b", { created: at(2) }),
+      entry("p2", { pinnedAt: at(3) }),
+    ]);
+    expect(ids(active)).toEqual(["p2", "p1", "a", "b"]);
+  });
   it("breaks ties by id so the order is stable", () => {
     const { active } = partitionSidebarThreads([entry("b"), entry("a")]);
     expect(ids(active)).toEqual(["a", "b"]);
   });
 });
 
+describe("duplicateTitle", () => {
+  it("appends the suffix, clipping the title so the suffix always fits", () => {
+    expect(duplicateTitle("Fix login", " (copy)", 200)).toBe("Fix login (copy)");
+    expect(duplicateTitle("abcdefghij", "（副本）", 8)).toBe("abcd（副本）");
+    expect(duplicateTitle("👍🏽👍🏽👍🏽", "!", 3)).toBe("👍🏽👍🏽!");
+  });
+});
 describe("canSettle", () => {
   it("is false only while a run is active", () => {
     const withStatus = (status: "running" | "completed"): ShellThread => ({

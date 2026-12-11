@@ -693,6 +693,33 @@ describe("decide", () => {
       expect(unsettle(state())).toEqual({ ok: true, events: [], effects: [] });
     });
 
+    it("pins (bringing a settled thread back) and unpins, both idempotent", () => {
+      const ctx = { now: later, project, worktreeRoot };
+      const pin = (projection: ThreadProjection | null) =>
+        decide(projection, { type: "thread.pin", commandId: "c", threadId: "t" }, ctx);
+      const unpin = (projection: ThreadProjection) =>
+        decide(projection, { type: "thread.unpin", commandId: "c", threadId: "t" }, ctx);
+      const pinned = pin(settled());
+      expect(pinned.ok && pinned.events).toMatchObject([
+        { type: "thread.pinned", payload: { id: "t", pinnedAt: later, unsettledAt: later } },
+      ]);
+      const pinnedThread = pinned.ok ? pinned.events[0]?.payload : undefined;
+      expect(pinnedThread).not.toHaveProperty("settledAt");
+      const pinnedState = { ...state(), thread: { ...state().thread, pinnedAt: now } };
+      expect(pin(pinnedState)).toEqual({ ok: true, events: [], effects: [] });
+      const unpinned = unpin(pinnedState);
+      expect(unpinned.ok && unpinned.events[0]).toMatchObject({ type: "thread.unpinned" });
+      expect(unpinned.ok ? unpinned.events[0]?.payload : undefined).not.toHaveProperty("pinnedAt");
+      expect(unpin(state())).toEqual({ ok: true, events: [], effects: [] });
+      expect(pin(null)).toEqual({ ok: false, error: "Unknown thread." });
+    });
+    it("unpins a thread when it is settled", () => {
+      const base = state([run({ status: "completed", completedAt: now })]);
+      const decision = settle({ ...base, thread: { ...base.thread, pinnedAt: now } });
+      const payload = decision.ok ? decision.events[0]?.payload : undefined;
+      expect(payload).toMatchObject({ settledAt: later });
+      expect(payload).not.toHaveProperty("pinnedAt");
+    });
     it("brings a settled thread back before it starts or queues a new message", () => {
       const decision = decide(settled(), message, { now: later, project, worktreeRoot });
       expect(decision.ok && decision.events.map((e) => e.type)).toEqual([

@@ -43,6 +43,7 @@ describe("pickAutoSettleCandidates", () => {
     };
     const threads = [
       { ...entry("settled", old), thread: { ...entry("settled", old).thread, settledAt: old } },
+      { ...entry("pinned", old), thread: { ...entry("pinned", old).thread, pinnedAt: old } },
       entry("running", old, running),
       entry("terminal", old),
     ];

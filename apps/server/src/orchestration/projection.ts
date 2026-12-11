@@ -226,6 +226,8 @@ export function applyEvent(db: Db, event: DomainEvent): void {
     case "thread.created":
     case "thread.settled":
     case "thread.unsettled":
+    case "thread.pinned":
+    case "thread.unpinned":
     case "thread.modelChanged":
     case "thread.thinkingLevelChanged":
     case "thread.runtimeModeChanged":

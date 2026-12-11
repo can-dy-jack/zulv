@@ -166,6 +166,8 @@ export const Thread = Schema.Struct({
   settledAt: Schema.optionalKey(Iso),
   /** 最近一次被取消收纳的时刻:算作一次活动,让线程重新计时,而不是从此免于自动收纳。 */
   unsettledAt: Schema.optionalKey(Iso),
+  /** 置顶的时刻;没有就是没置顶。置顶的线程排在侧栏最上面(后置顶的在前),不会被自动收纳;手动收纳会取消置顶。 */
+  pinnedAt: Schema.optionalKey(Iso),
   /** 从别的线程分支出来的:源线程(可能已被删除)、分支时它的标题、复制过来的最后一轮在本线程里的序号(0 = 没带历史)。 */
   forkedFrom: Schema.optionalKey(ThreadFork),
 });
@@ -370,6 +372,8 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.deleted", Schema.Struct({ id: Id })),
   eventOf("thread.settled", Thread),
   eventOf("thread.unsettled", Thread),
+  eventOf("thread.pinned", Thread),
+  eventOf("thread.unpinned", Thread),
   eventOf("thread.modelChanged", Thread),
   eventOf("thread.thinkingLevelChanged", Thread),
   eventOf("thread.runtimeModeChanged", Thread),
@@ -490,6 +494,9 @@ export const Command = Schema.Union([
     ifIdleBefore: Schema.optionalKey(Iso),
   }),
   Schema.Struct({ type: Schema.Literal("thread.unsettle"), commandId: Id, threadId: Id }),
+  /** 置顶/取消置顶(幂等);置顶已收纳的线程会同时取消收纳。 */
+  Schema.Struct({ type: Schema.Literal("thread.pin"), commandId: Id, threadId: Id }),
+  Schema.Struct({ type: Schema.Literal("thread.unpin"), commandId: Id, threadId: Id }),
   /** 手动改名:此后标题不再被自动生成覆盖(直到用户点"重新生成标题");也会取消正在进行的自动生成。 */
   Schema.Struct({
     type: Schema.Literal("thread.rename"),

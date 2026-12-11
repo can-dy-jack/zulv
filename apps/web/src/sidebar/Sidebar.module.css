@@ -380,6 +380,29 @@
   animation: signal 2s steps(8) infinite;
 }
 
+/* 就地改名:输入框占标题的位置,文字和原标题对齐(4px 内边距 + 1px 边框 = 往外挪的 5px),高度不撑开卡片 */
+.titleInput {
+  flex: 1;
+  min-width: 0;
+  height: calc(var(--leading-base) + 4px);
+  margin: -2px -5px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-weight: 500;
+  outline: none;
+}
+
+.titleInput:focus {
+  border-color: var(--accent);
+}
+
+.thread[data-renaming] {
+  cursor: default;
+}
+
 /* 已收纳的标题进一步退淡,悬停、聚焦或正在看时回到正文色 */
 .row[data-slim="true"] .threadTitle {
   color: color-mix(in srgb, var(--text-3) 82%, transparent);
@@ -406,6 +429,13 @@
 
 .time {
   color: inherit;
+}
+
+/* 置顶的标记:排在状态/时间左边,和它们一起被悬停时的收纳按钮盖住 */
+.pinMark {
+  display: inline-flex;
+  margin-right: 4px;
+  color: var(--text-3);
 }
 
 .status {
@@ -469,6 +499,27 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* 右键菜单里的操作失败(删除被拒、复制失败等):列表上方一行,可关掉 */
+.error {
+  display: flex;
+  flex-shrink: 0;
+  align-items: flex-start;
+  gap: var(--space-1);
+  margin: 0 var(--space-2) var(--space-1);
+  padding: 4px 4px 4px 10px;
+  border-radius: var(--radius-md);
+  background: var(--danger-subtle);
+  color: var(--danger);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
+}
+
+.error > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .empty {

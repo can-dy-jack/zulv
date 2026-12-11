@@ -64,17 +64,35 @@ const byKeyDesc = (key: (item: ShellThread) => string) => (a: ShellThread, b: Sh
   return left === right ? (a.thread.id < b.thread.id ? -1 : 1) : left < right ? 1 : -1;
 };
 
-/** 分成"直接展示"和"已收纳"两组:前者按最近活动倒序,后者按收纳时刻倒序。 */
+/**
+ * 分成"直接展示"和"已收纳"两组:前者置顶的在最上面(后置顶的在前),其余按最近活动倒序;
+ * 后者按收纳时刻倒序。服务端保证收纳的线程不再置顶,万一两者都有,按收纳算。
+ */
 export function partitionSidebarThreads(threads: ReadonlyArray<ShellThread>): {
   readonly active: ShellThread[];
   readonly settled: ShellThread[];
 } {
   const settled = threads.filter(({ thread }) => thread.settledAt !== undefined);
   const active = threads.filter(({ thread }) => thread.settledAt === undefined);
+  const pinned = active.filter(({ thread }) => thread.pinnedAt !== undefined);
+  const rest = active.filter(({ thread }) => thread.pinnedAt === undefined);
   return {
-    active: active.sort(byKeyDesc(sidebarActivityAt)),
+    active: [
+      ...pinned.sort(byKeyDesc(({ thread }) => thread.pinnedAt ?? "")),
+      ...rest.sort(byKeyDesc(sidebarActivityAt)),
+    ],
     settled: settled.sort(byKeyDesc(({ thread }) => thread.settledAt ?? "")),
   };
+}
+
+/** 复制出来的对话的标题:原标题后面加上"副本"的标记,超长时截掉原标题的尾巴。 */
+export function duplicateTitle(title: string, suffix: string, maxChars: number): string {
+  // 按字素数,和服务端的 clipGraphemes 一致
+  const graphemes = (text: string) =>
+    Array.from(new Intl.Segmenter().segment(text), (part) => part.segment);
+  const room = Math.max(0, maxChars - graphemes(suffix).length);
+  const head = graphemes(title).slice(0, room).join("").trimEnd();
+  return `${head}${suffix}`;
 }
 
 /** "已收纳"区是否展开,记在 localStorage 里(默认收起)。 */

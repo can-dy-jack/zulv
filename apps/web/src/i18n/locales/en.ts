@@ -165,6 +165,8 @@ export const en = {
   commands: {
     settleThread: "Settle this conversation",
     unsettleThread: "Unsettle this conversation",
+    pinThread: "Pin this conversation",
+    unpinThread: "Unpin this conversation",
     renameThread: "Rename this conversation",
     regenerateTitle: "Regenerate this conversation’s title",
     newWorktreeThreadIn: "New worktree conversation ({{project}})",
@@ -260,6 +262,12 @@ export const en = {
     settled: "Settled",
     settle: "Settle",
     unsettle: "Unsettle",
+    pinned: "Pinned",
+    menu: {
+      duplicate: "Duplicate conversation",
+      duplicateSuffix: " (copy)",
+      busy: "The conversation is running. Try again when it finishes.",
+    },
   },
   newThreadDialog: {
     title: "New conversation",
@@ -302,6 +310,8 @@ export const en = {
       copyWorkspacePath: "Copy path",
       copyBranch: "Copy branch name",
       copyThreadId: "Copy conversation ID",
+      pin: "Pin conversation",
+      unpin: "Unpin",
     },
     panels: {
       maximize: "Maximize panel",

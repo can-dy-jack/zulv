@@ -1,9 +1,4 @@
-import {
-  isScratchProject,
-  MAX_THREAD_TITLE_CHARS,
-  type MessageRef,
-  type Project,
-} from "@zulv/contracts";
+import { isScratchProject, type MessageRef, type Project } from "@zulv/contracts";
 import {
   ChevronDown,
   Copy,
@@ -13,7 +8,7 @@ import {
   RefreshCw,
   TriangleAlert,
 } from "lucide-react";
-import { useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useState, type MouseEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { serverMessage } from "../i18n/messages.ts";
 import { ProjectIcon } from "../icons/ProjectIcon.tsx";
@@ -22,6 +17,7 @@ import styles from "./ThreadHeader.module.css";
 import { Button } from "../ui/Button.tsx";
 import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
+import { TitleInput } from "./TitleInput.tsx";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
 
@@ -59,53 +55,6 @@ interface ThreadHeaderProps {
   readonly onNewThreadInProject?: (() => void) | undefined;
   /** 顶栏是最右边那块:右边给浮在窗口右上角的面板开关(`PanelControls`)留出位置。 */
   readonly reserveControls?: boolean;
-}
-
-/** 就地改名的输入框:回车或失焦提交,Esc 取消;空的或没变的不提交。 */
-function TitleInput({
-  title,
-  label,
-  onCommit,
-  onCancel,
-}: {
-  readonly title: string;
-  readonly label: string;
-  readonly onCommit: (title: string) => void;
-  readonly onCancel: () => void;
-}) {
-  const [draft, setDraft] = useState(title);
-  const [done, setDone] = useState(false);
-  const finish = (commit: boolean) => {
-    if (done) return;
-    setDone(true);
-    const next = draft.trim();
-    if (commit && next !== "" && next !== title) onCommit(next);
-    else onCancel();
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.nativeEvent.isComposing) return;
-    if (event.key === "Enter") {
-      event.preventDefault();
-      finish(true);
-    } else if (event.key === "Escape") {
-      event.preventDefault();
-      finish(false);
-    }
-  };
-  return (
-    <input
-      className={`${styles.titleInput} no-drag`}
-      value={draft}
-      aria-label={label}
-      maxLength={MAX_THREAD_TITLE_CHARS}
-      spellCheck={false}
-      autoFocus
-      onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) => setDraft(event.target.value)}
-      onKeyDown={onKeyDown}
-      onBlur={() => finish(true)}
-    />
-  );
 }
 
 /**
@@ -200,6 +149,7 @@ export function ThreadHeader({
           <TitleInput
             title={title}
             label={t("thread.header.renameLabel")}
+            className={styles.titleInput}
             onCommit={titleActions.onRename}
             onCancel={titleActions.onCancelRename}
           />

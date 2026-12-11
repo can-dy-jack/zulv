@@ -273,6 +273,12 @@ function unsettledThread(state: ThreadProjection, now: string): Thread {
   return { ...thread, unsettledAt: now };
 }
 
+/** 去掉置顶。 */
+function withoutPin(thread: Thread): Thread {
+  const { pinnedAt: _pinnedAt, ...rest } = thread;
+  return rest;
+}
+
 /** 线程在收纳状态时,产生"取消收纳"事件;否则没有事件。 */
 function unsettleEvents(state: ThreadProjection, now: string): DomainEvent[] {
   if (state.thread.settledAt === undefined) return [];
@@ -726,7 +732,8 @@ export function decide(
             type: "thread.settled",
             threadId: state.thread.id,
             occurredAt: ctx.now,
-            payload: { ...state.thread, settledAt: ctx.now },
+            // 收纳的线程不再置顶(自动收纳会跳过置顶的线程,这里只会是手动收纳)
+            payload: { ...withoutPin(state.thread), settledAt: ctx.now },
           },
         ],
       };
@@ -735,6 +742,40 @@ export function decide(
     case "thread.unsettle": {
       if (state === null) return reject("Unknown thread.");
       return { ok: true, effects: [], events: unsettleEvents(state, ctx.now) };
+    }
+
+    case "thread.pin": {
+      if (state === null) return reject("Unknown thread.");
+      if (state.thread.pinnedAt !== undefined) return { ok: true, events: [], effects: [] };
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.pinned",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...unsettledThread(state, ctx.now), pinnedAt: ctx.now },
+          },
+        ],
+      };
+    }
+
+    case "thread.unpin": {
+      if (state === null) return reject("Unknown thread.");
+      if (state.thread.pinnedAt === undefined) return { ok: true, events: [], effects: [] };
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.unpinned",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: withoutPin(state.thread),
+          },
+        ],
+      };
     }
 
     case "thread.rename": {

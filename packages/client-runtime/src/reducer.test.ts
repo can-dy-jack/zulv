@@ -196,6 +196,13 @@ describe("applyShellEvent", () => {
     });
     expect(shell.threads[0]!.thread).not.toHaveProperty("settledAt");
     expect(shell.threads[0]!.latestRun).toMatchObject({ id: "r1" });
+    shell = applyShellEvent(shell, {
+      type: "thread.pinned",
+      threadId: "t",
+      occurredAt: now,
+      payload: { ...thread, pinnedAt: now },
+    });
+    expect(shell.threads[0]).toMatchObject({ thread: { pinnedAt: now }, latestRun: { id: "r1" } });
   });
 
   it("follows a retitled thread in the thread view and the sidebar", () => {
