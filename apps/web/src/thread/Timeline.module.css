@@ -87,8 +87,26 @@
 /* 按用户消息分段:前面的轮次保持稳定的父节点不重挂;新一轮发出时末轮撑起一整屏高度(扣掉底部输入区留白和
    顶部 16px 余量,加上下面 8px padding-top 刚好停在距视口顶部 24px 处,与首轮位置完全一致)。 */
 .turn {
+  /* 盒子左右各撑出一截(再用内边距收回),免得下面的 paint containment 裁掉伸出正文的东西:
+     气泡尾巴伸进内容列留白 8px,宽屏下 responder 图标悬在正文左边约 30px */
+  --turn-bleed: var(--space-4);
   display: flex;
   flex-direction: column;
+  margin-inline: calc(-1 * var(--turn-bleed));
+  padding-inline: var(--turn-bleed);
+}
+
+@container (width >= 900px) {
+  .turn {
+    --turn-bleed: 40px;
+  }
+}
+
+/* 屏幕外的轮次跳过布局和绘制(长对话滚动、改窗口大小、改字号时不用重排整条时间线);
+   `auto` 记住上次渲染的高度,没渲染过的先按 480px 估。末尾那轮在流式输出、有锚定的最小高度,不加 */
+.turn:not(:last-child) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 480px;
 }
 
 .turn[data-anchored] {
