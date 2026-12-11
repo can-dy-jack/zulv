@@ -442,7 +442,10 @@ export const zhCN = {
     },
   },
   approval: {
-    title: "需要你确认",
+    title: "允许执行这个操作吗？",
+    hintMove: "选择",
+    hintConfirm: "确认",
+    hintReject: "拒绝",
   },
   deleteThread: {
     label: "删除对话",

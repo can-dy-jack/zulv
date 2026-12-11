@@ -438,7 +438,10 @@ export const zhTW = {
     },
   },
   approval: {
-    title: "需要你確認",
+    title: "允許執行這個操作嗎？",
+    hintMove: "選擇",
+    hintConfirm: "確認",
+    hintReject: "拒絕",
   },
   deleteThread: {
     label: "刪除對話",

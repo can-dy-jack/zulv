@@ -444,7 +444,10 @@ export const en = {
     },
   },
   approval: {
-    title: "Your confirmation is needed",
+    title: "Allow this action?",
+    hintMove: "Select",
+    hintConfirm: "Confirm",
+    hintReject: "Reject",
   },
   deleteThread: {
     label: "Delete conversation",

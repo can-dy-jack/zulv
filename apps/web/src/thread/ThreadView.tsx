@@ -627,9 +627,14 @@ export function ThreadView({
                 />
               )}
               <div className="dock" ref={dockRef}>
-                {pending.map((request) => (
+                {pending.map((request, index) => (
                   <FadeIn key={request.id} from="up">
-                    <ApprovalCard request={request} onRespond={respond} disabled={!canWrite} />
+                    <ApprovalCard
+                      request={request}
+                      onRespond={respond}
+                      disabled={!canWrite}
+                      autoFocus={index === 0}
+                    />
                   </FadeIn>
                 ))}
                 <Composer
