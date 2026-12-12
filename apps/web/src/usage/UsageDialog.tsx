@@ -149,7 +149,14 @@ function BudgetNotes({
   );
 }
 
-function QuotaCard({ quota }: { readonly quota: AgentQuotaSnapshot }) {
+function QuotaCard({
+  quota,
+  refreshing = false,
+}: {
+  readonly quota: AgentQuotaSnapshot;
+  /** 已经有上一次的结果,正在重新查。 */
+  readonly refreshing?: boolean;
+}) {
   const { t } = useTranslation();
   const { formatTime } = useDateTimeFormat();
   const agentList = useAgents();
@@ -187,11 +194,21 @@ function QuotaCard({ quota }: { readonly quota: AgentQuotaSnapshot }) {
             {quota.email && <span className={styles.agentSub}>{quota.email}</span>}
           </div>
         </div>
-        {badgeText !== null && (
-          <span className={styles.badge} data-tone={badgeTone}>
-            {badgeText}
-          </span>
-        )}
+        <div className={styles.cardHeadEnd}>
+          {refreshing && (
+            <RefreshCw
+              size={12}
+              strokeWidth={1.75}
+              className={styles.spinning}
+              aria-label={t("common.loading")}
+            />
+          )}
+          {badgeText !== null && (
+            <span className={styles.badge} data-tone={badgeTone}>
+              {badgeText}
+            </span>
+          )}
+        </div>
       </div>
 
       {quota.status === "ok" && quota.accountType === "apiKey" && (
@@ -250,31 +267,105 @@ function QuotaCard({ quota }: { readonly quota: AgentQuotaSnapshot }) {
   );
 }
 
+/** 还没查回来的 agent:先把名字和图标摆出来,查到了再换成真正的卡片。 */
+function PendingCard({
+  agentId,
+  failure,
+}: {
+  readonly agentId: string;
+  readonly failure: string | null;
+}) {
+  const { t } = useTranslation();
+  const agent = useAgents()?.agents.find((item) => item.id === agentId);
+  const name = agent?.name ?? agentId;
+  return (
+    <article className={styles.card}>
+      <div className={styles.cardHead}>
+        <div className={styles.agentIdentity}>
+          <ProviderIcon agent={agent ?? { id: agentId, name, command: [] }} size="lg" />
+          <div className={styles.agentMeta}>
+            <span className={styles.agentName}>{name}</span>
+          </div>
+        </div>
+        {failure === null ? (
+          <RefreshCw size={12} strokeWidth={1.75} className={styles.spinning} aria-hidden />
+        ) : (
+          <span className={styles.badge} data-tone="danger">
+            {t("usagePage.errorStatus")}
+          </span>
+        )}
+      </div>
+      <p className={styles.note} data-tone={failure === null ? undefined : "danger"}>
+        {failure ?? t("common.loading")}
+      </p>
+    </article>
+  );
+}
+
+/** 弹窗里一个 agent 的状态:最近一次的结果(可能还没有)、是不是正在查、这次查失败的原因。 */
+interface QuotaRow {
+  readonly agentId: string;
+  readonly quota: AgentQuotaSnapshot | null;
+  readonly loading: boolean;
+  readonly failure: string | null;
+}
+
 /** 各 agent 的余额/额度弹窗。 */
 export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
   const { t } = useTranslation();
-  const [quotas, setQuotas] = useState<ReadonlyArray<AgentQuotaSnapshot> | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [rows, setRows] = useState<ReadonlyArray<QuotaRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const requestSeq = useRef(0);
+  const rowsRef = useRef<ReadonlyArray<QuotaRow> | null>(null);
+  const loading = rows?.some((row) => row.loading) ?? error === null;
 
+  const patchRow = useCallback((agentId: string, patch: Partial<QuotaRow>) => {
+    setRows((current) => {
+      const next =
+        current?.map((row) => (row.agentId === agentId ? { ...row, ...patch } : row)) ?? null;
+      rowsRef.current = next;
+      return next;
+    });
+  }, []);
+
+  // 先问哪些 agent 能查(不起进程,马上有),再一个个并行去查:谁先回来谁先显示,不用等最慢的
   const loadQuotas = useCallback(
     async (refresh: boolean) => {
       const seq = ++requestSeq.current;
-      setLoading(true);
       setError(null);
       try {
-        const result = await connection.request("getAgentQuotas", { refresh });
+        const { agentIds } = await connection.request("getAgentQuotaTargets", {});
         if (seq !== requestSeq.current) return;
-        setQuotas(result.quotas);
+        const previous = new Map(rowsRef.current?.map((row) => [row.agentId, row.quota]) ?? []);
+        const initial = agentIds.map((agentId): QuotaRow => ({
+          agentId,
+          quota: previous.get(agentId) ?? null,
+          loading: true,
+          failure: null,
+        }));
+        rowsRef.current = initial;
+        setRows(initial);
+        for (const agentId of agentIds) {
+          connection.request("getAgentQuotas", { agentId, refresh }).then(
+            (result) => {
+              if (seq !== requestSeq.current) return;
+              patchRow(agentId, { quota: result.quotas[0] ?? null, loading: false, failure: null });
+            },
+            (reason: unknown) => {
+              if (seq !== requestSeq.current) return;
+              patchRow(agentId, {
+                loading: false,
+                failure: reason instanceof Error ? reason.message : t("usagePage.loadError"),
+              });
+            },
+          );
+        }
       } catch (err) {
         if (seq !== requestSeq.current) return;
         setError(err instanceof Error ? err.message : t("usagePage.loadError"));
-      } finally {
-        if (seq === requestSeq.current) setLoading(false);
       }
     },
-    [t],
+    [patchRow, t],
   );
 
   useEffect(() => {
@@ -311,12 +402,12 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
           </div>
         </header>
         <div className={styles.body}>
-          {error !== null && quotas !== null && (
+          {error !== null && rows !== null && (
             <p className={styles.note} data-tone="danger">
               {error}
             </p>
           )}
-          {error !== null && quotas === null && (
+          {error !== null && rows === null && (
             <div className={styles.emptyState}>
               <span className={styles.emptyIcon} data-tone="danger" aria-hidden>
                 <AlertCircle size={20} strokeWidth={1.6} aria-hidden />
@@ -324,7 +415,7 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
               <p className={styles.emptyText}>{error}</p>
             </div>
           )}
-          {error === null && quotas === null && loading && (
+          {error === null && rows === null && (
             <div className={styles.emptyState}>
               <span className={styles.emptyIcon} aria-hidden>
                 <RefreshCw size={20} strokeWidth={1.6} className={styles.spinning} aria-hidden />
@@ -332,7 +423,7 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
               <p className={styles.emptyText}>{t("common.loading")}</p>
             </div>
           )}
-          {quotas !== null && quotas.length === 0 && (
+          {rows !== null && rows.length === 0 && (
             <div className={styles.emptyState}>
               <span className={styles.emptyIcon} aria-hidden>
                 <Gauge size={20} strokeWidth={1.6} aria-hidden />
@@ -340,11 +431,22 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
               <p className={styles.emptyText}>{t("usagePage.empty")}</p>
             </div>
           )}
-          {quotas !== null && quotas.length > 0 && (
+          {rows !== null && rows.length > 0 && (
             <div className={styles.list}>
-              {quotas.map((quota) => (
-                <QuotaCard key={quota.agentId} quota={quota} />
-              ))}
+              {rows.map((row) =>
+                row.quota === null ? (
+                  <PendingCard key={row.agentId} agentId={row.agentId} failure={row.failure} />
+                ) : (
+                  <div key={row.agentId} className={styles.cardWithNote}>
+                    <QuotaCard quota={row.quota} refreshing={row.loading} />
+                    {row.failure !== null && (
+                      <p className={styles.note} data-tone="danger">
+                        {row.failure}
+                      </p>
+                    )}
+                  </div>
+                ),
+              )}
             </div>
           )}
         </div>

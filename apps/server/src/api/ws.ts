@@ -94,6 +94,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listAgents: "read",
   // 会 spawn agent 进程
   checkAgents: "admin",
+  getAgentQuotaTargets: "read",
   getAgentQuotas: "read",
   // 会联网查 npm 和 ACP Registry;refresh 时还会 spawn agent 进程
   getAgentVersions: "admin",
@@ -674,6 +675,8 @@ export async function startWsServer(options: WsServerOptions) {
           );
           return reply<"checkAgents">(frame.id, core.agents.list());
         }
+        case "getAgentQuotaTargets":
+          return reply<"getAgentQuotaTargets">(frame.id, { agentIds: core.quotas.targets() });
         case "getAgentQuotas":
           return reply<"getAgentQuotas">(frame.id, await core.quotas.list(frame.params));
         case "getAgentVersions":

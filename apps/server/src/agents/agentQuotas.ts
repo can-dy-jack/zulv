@@ -18,6 +18,8 @@ export interface AgentQuotasOptions {
 }
 
 export interface AgentQuotas {
+  /** 能查额度的已启用 agent(不 spawn 进程):界面据此逐个查,不用等最慢的那个。 */
+  targets(): ReadonlyArray<string>;
   list(options?: {
     readonly agentId?: string | undefined;
     readonly refresh?: boolean | undefined;
@@ -64,6 +66,12 @@ export function createAgentQuotas({
   };
 
   return {
+    targets() {
+      return agents
+        .quotaTargets()
+        .filter((target) => registry.supports(target))
+        .map((target) => target.agentId);
+    },
     async list(options) {
       const requestedId = options?.agentId;
       const refresh = options?.refresh === true;

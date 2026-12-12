@@ -299,6 +299,11 @@ export const AgentQuotaSnapshot = Schema.Struct({
 });
 export type AgentQuotaSnapshot = typeof AgentQuotaSnapshot.Type;
 
+export const AgentQuotaTargetList = Schema.Struct({
+  agentIds: Schema.Array(Schema.String),
+});
+export type AgentQuotaTargetList = typeof AgentQuotaTargetList.Type;
+
 export const AgentQuotaList = Schema.Struct({
   quotas: Schema.Array(AgentQuotaSnapshot),
 });
@@ -694,6 +699,12 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("getAgentVersions"),
     params: Schema.Struct({ refresh: Schema.optionalKey(Schema.Boolean) }),
+  }),
+  /** 能查额度的 agent id(不 spawn 进程,立刻返回);界面据此逐个 `getAgentQuotas`,谁先查完谁先显示。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAgentQuotaTargets"),
+    params: Schema.Struct({}),
   }),
   Schema.Struct({
     id: Id,
@@ -1283,6 +1294,7 @@ export interface RpcResults {
   readonly probeAgent: ProbeResult;
   readonly listAgents: AgentList;
   readonly checkAgents: AgentList;
+  readonly getAgentQuotaTargets: AgentQuotaTargetList;
   readonly getAgentQuotas: AgentQuotaList;
   readonly getAgentVersions: AgentVersionList;
   readonly installAgent: AgentList;
