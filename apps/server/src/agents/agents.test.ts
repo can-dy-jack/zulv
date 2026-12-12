@@ -54,6 +54,18 @@ describe("agent registry", () => {
     });
   });
 
+  it("has no demo provider unless a fake agent command is given", () => {
+    const agents = createAgentRegistry({ db: openDatabase(":memory:"), env: { PATH: "" } });
+    const ids = agents.list().agents.map((agent) => agent.id);
+    expect(ids).not.toContain("demo");
+    expect(ids).toContain("devin");
+    expect(agents.get("demo")).toBeNull();
+    expect(agents.defaultId()).toBe("pi");
+    agents.add({ source: "builtin", base: "omp" });
+    for (const id of ids) agents.setEnabled(id, false);
+    expect(agents.defaultId()).toBe("pi");
+  });
+
   it("turns pi, Claude Code, Codex and demo on by default; the rest are opt-in", () => {
     const agents = registry();
     expect(

@@ -401,9 +401,6 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
   },
 ];
 
-const presetOf = (id: string | null | undefined): AgentPreset | undefined =>
-  PRESETS.find((preset) => preset.id === id);
-
 /** 实例 ID:字母开头,字母数字和 `-`、`_`,最长 64。 */
 export const AGENT_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -537,8 +534,8 @@ function parseSnapshot(json: string | null): RegistrySnapshot | null {
 
 export interface AgentRegistryOptions {
   readonly db: Db;
-  /** demo agent 的启动命令(内置 fake agent)。 */
-  readonly fakeAgentCommand: ReadonlyArray<string>;
+  /** demo agent 的启动命令(内置 fake agent,测试夹具);不传就没有 demo(生产环境不带它)。 */
+  readonly fakeAgentCommand?: ReadonlyArray<string>;
   /** pi 的会话文件放在这个目录下,不污染用户自己的 ~/.pi。 */
   readonly piSessionDir?: string;
   /** zulv 替用户装的 agent 放在这里(`<toolsDir>/<agentId>/<version>/`)。 */
@@ -592,6 +589,12 @@ export function createAgentRegistry({
   acpRegistry = createAcpRegistry({ cachePath: join(toolsDir, "..", "acp-registry.json") }),
   modelCatalog,
 }: AgentRegistryOptions): AgentRegistry {
+  const presets =
+    fakeAgentCommand === undefined
+      ? PRESETS.filter((preset) => preset.id !== DEMO_AGENT_ID)
+      : PRESETS;
+  const presetOf = (id: string | null | undefined): AgentPreset | undefined =>
+    presets.find((preset) => preset.id === id);
   const prepared = new Map<string, RegistrySnapshot>();
   const adapters = new Map<string, { key: string; adapter: ProviderAdapter }>();
   const healths = new Map<string, { key: string; health: Health }>();
@@ -668,7 +671,7 @@ export function createAgentRegistry({
     });
 
   const defaults = (): AgentDef[] =>
-    PRESETS.map((preset) => ({
+    presets.map((preset) => ({
       ...preset,
       source: "builtin",
       env: parseEnv(settingsRow(preset.id)?.env_json),
@@ -715,7 +718,7 @@ export function createAgentRegistry({
 
   /** 用户自己装在 PATH 里的优先;没有才用 zulv 装的那份(换成绝对路径,不依赖 PATH)。 */
   const launchCommand = (agent: AgentDef): ReadonlyArray<string> => {
-    if (agent.id === DEMO_AGENT_ID && agent.builtin) return fakeAgentCommand;
+    if (agent.id === DEMO_AGENT_ID && agent.builtin) return fakeAgentCommand ?? agent.command;
     if (agent.managedOnly === true) return agent.command;
     const [command, ...rest] = agent.command;
     if (agent.install === undefined || command === undefined || findExecutable(command, env))
@@ -888,13 +891,14 @@ export function createAgentRegistry({
     return status === "ready" || (status === "warning" && auth !== "unauthenticated");
   };
 
-  /** 开着且好的第一个(demo 只在别的都不行时才用);全都关了就退回 demo,由 decide 拒绝。 */
+  /** 开着且好的第一个(demo 只在别的都不行时才用);全都关了就退回第一个,由 decide 拒绝。 */
   function defaultId(): string {
     const enabled = all().filter((agent) => isEnabled(agent.id));
     return (
       enabled.find((agent) => !isDemo(agent) && usable(agent))?.id ??
       enabled.find(isDemo)?.id ??
       enabled[0]?.id ??
+      all()[0]?.id ??
       DEMO_AGENT_ID
     );
   }

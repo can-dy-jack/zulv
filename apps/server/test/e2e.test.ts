@@ -50,6 +50,7 @@ async function startServer(home: string, port: number): Promise<RunningServer> {
     // 后台检查 Provider 状态会多 spawn 子进程,这里要数的是 agent 的子进程
     ZULV_AGENT_HEALTH: "0",
     ZULV_AUTO_TITLE: "0",
+    ZULV_DEMO_AGENT: "1",
   };
   const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", BIN], {
     env,
@@ -156,6 +157,7 @@ describe("real server process", () => {
         ZULV_PORT: String(port),
         ZULV_AGENT_HEALTH: "0",
         ZULV_AUTO_TITLE: "0",
+        ZULV_DEMO_AGENT: "1",
       };
       const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", BIN], {
         env,
