@@ -71,6 +71,17 @@ export const zhTW = {
     windowMins: "{{mins}} 分鐘視窗",
     updatedAt: "更新於 {{time}}",
     refreshAgent: "重新整理 {{name}}",
+    heavy: {
+      title: "手動取得的用量",
+      hint: "這些 agent 沒有輕量的用量介面，取得成本較高，預設不會自動查詢。按「取得」才會開始。",
+      fetch: "取得",
+      fetching: "取得中…",
+      notFetched: "尚未取得",
+      method: {
+        terminalScreen:
+          "取得方式：在背景啟動 {{name}} 的終端介面，輸入 /usage 並讀取它畫出的面板。約需 10~20 秒，會載入它的外掛與 MCP 服務；不會送出訊息，所以不建立工作階段、不消耗額度。{{name}} 改版後可能讀不出來。",
+      },
+    },
     window: {
       goRolling: "Go · 5 小時",
       goWeekly: "Go · 每週",

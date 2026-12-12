@@ -2,6 +2,9 @@ export type AgentQuotaStatus = "ok" | "unsupported" | "unauthenticated" | "error
 
 export type AgentQuotaAccountType = "subscription" | "apiKey" | "unknown";
 
+/** 取额度的方式里成本高的那几种(界面按它写说明):terminalScreen = 在后台启动 agent 的终端界面、读它显示的用量面板。 */
+export type QuotaMethod = "terminalScreen";
+
 export type QuotaWindowId = "goRolling" | "goWeekly" | "goMonthly" | "budget" | "onDemand";
 
 /** opencode Console 月度预算的口径。 */

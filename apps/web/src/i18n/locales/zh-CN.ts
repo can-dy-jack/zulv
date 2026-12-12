@@ -74,6 +74,17 @@ export const zhCN = {
     windowMins: "{{mins}} 分钟窗口",
     updatedAt: "更新于 {{time}}",
     refreshAgent: "刷新 {{name}}",
+    heavy: {
+      title: "手动获取的用量",
+      hint: "这些 agent 没有轻量的用量接口，取数成本较高，默认不会自动查询。点“获取”才会开始。",
+      fetch: "获取",
+      fetching: "获取中…",
+      notFetched: "尚未获取",
+      method: {
+        terminalScreen:
+          "获取方式：在后台启动 {{name}} 的终端界面，输入 /usage 并读取它画出的面板。约需 10~20 秒，会加载它的插件和 MCP 服务；不会发送消息，所以不创建会话、不消耗额度。{{name}} 改版后可能读不出来。",
+      },
+    },
     window: {
       goRolling: "Go · 5 小时",
       goWeekly: "Go · 每周",

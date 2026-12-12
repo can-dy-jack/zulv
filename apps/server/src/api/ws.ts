@@ -676,7 +676,10 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"checkAgents">(frame.id, core.agents.list());
         }
         case "getAgentQuotaTargets":
-          return reply<"getAgentQuotaTargets">(frame.id, { agentIds: core.quotas.targets() });
+          return reply<"getAgentQuotaTargets">(frame.id, {
+            agentIds: core.quotas.targets(),
+            heavy: core.quotas.heavyTargets(),
+          });
         case "getAgentQuotas":
           return reply<"getAgentQuotas">(frame.id, await core.quotas.list(frame.params));
         case "getAgentVersions":

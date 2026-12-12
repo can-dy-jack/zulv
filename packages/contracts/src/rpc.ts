@@ -305,8 +305,15 @@ export const AgentQuotaSnapshot = Schema.Struct({
 });
 export type AgentQuotaSnapshot = typeof AgentQuotaSnapshot.Type;
 
+/** 成本高的取数方式:terminalScreen = 在后台启动 agent 的终端界面、读它显示的用量面板。 */
+export const QuotaMethod = Schema.Literals(["terminalScreen"]);
+export type QuotaMethod = typeof QuotaMethod.Type;
+
 export const AgentQuotaTargetList = Schema.Struct({
+  /** 轻量的:界面打开时自动逐个查。 */
   agentIds: Schema.Array(Schema.String),
+  /** 成本高的:不自动查,界面单独列出、说明取数方式,用户手动点才查。 */
+  heavy: Schema.Array(Schema.Struct({ agentId: Schema.String, method: QuotaMethod })),
 });
 export type AgentQuotaTargetList = typeof AgentQuotaTargetList.Type;
 

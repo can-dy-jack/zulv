@@ -1,5 +1,10 @@
-import type { AgentQuotaSnapshot, QuotaBudgetInfo, QuotaWindow } from "@zulv/contracts";
-import { AlertCircle, ExternalLink, Gauge, RefreshCw, X } from "lucide-react";
+import type {
+  AgentQuotaSnapshot,
+  QuotaBudgetInfo,
+  QuotaMethod,
+  QuotaWindow,
+} from "@zulv/contracts";
+import { AlertCircle, ChevronRight, ExternalLink, Gauge, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Masonry from "react-responsive-masonry";
 import { useAgents } from "../agents/agents.ts";
@@ -342,9 +347,65 @@ function PendingCard({
   );
 }
 
+/** 手动获取区里的一张卡片:先说明取数方式,点"获取"才开始查;查到了就换成正常的用量卡片(取数方式的说明留在下面)。 */
+function HeavyCard({
+  row,
+  onFetch,
+}: {
+  readonly row: QuotaRow & { readonly method: QuotaMethod };
+  readonly onFetch: () => void;
+}) {
+  const { t } = useTranslation();
+  const agent = useAgents()?.agents.find((item) => item.id === row.agentId);
+  const name = agent?.name ?? row.agentId;
+  const how = (
+    <p className={styles.method}>{t(`usagePage.heavy.method.${row.method}`, { name })}</p>
+  );
+  if (row.quota !== null)
+    return (
+      <>
+        <QuotaCard quota={row.quota} refreshing={row.loading} onRefresh={onFetch} />
+        {row.failure !== null && (
+          <p className={styles.note} data-tone="danger">
+            {row.failure}
+          </p>
+        )}
+        {how}
+      </>
+    );
+  return (
+    <article className={styles.card}>
+      <div className={styles.cardHead}>
+        <div className={styles.agentIdentity}>
+          <ProviderIcon agent={agent ?? { id: row.agentId, name, command: [] }} size="lg" />
+          <div className={styles.agentMeta}>
+            <span className={styles.agentName}>{name}</span>
+          </div>
+        </div>
+        <Button size="sm" variant="outline" disabled={row.loading} onClick={onFetch}>
+          {row.loading ? (
+            <RefreshCw size={12} strokeWidth={1.75} className={styles.spinning} aria-hidden />
+          ) : null}
+          {row.loading ? t("usagePage.heavy.fetching") : t("usagePage.heavy.fetch")}
+        </Button>
+      </div>
+      {how}
+      {row.failure !== null ? (
+        <p className={styles.note} data-tone="danger">
+          {row.failure}
+        </p>
+      ) : (
+        !row.loading && <p className={styles.note}>{t("usagePage.heavy.notFetched")}</p>
+      )}
+    </article>
+  );
+}
+
 /** 弹窗里一个 agent 的状态:最近一次的结果(可能还没有)、是不是正在查、这次查失败的原因。 */
 interface QuotaRow {
   readonly agentId: string;
+  /** 重探测(慢、成本高)的 agent 才有:取数方式。它们不自动查,放在底部折叠的"手动获取"区。 */
+  readonly method: QuotaMethod | null;
   readonly quota: AgentQuotaSnapshot | null;
   readonly loading: boolean;
   readonly failure: string | null;
@@ -358,8 +419,14 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
   const requestSeq = useRef(0);
   const agentSeq = useRef(new Map<string, number>());
   const rowsRef = useRef<ReadonlyArray<QuotaRow> | null>(null);
-  const loading = rows?.some((row) => row.loading) ?? error === null;
+  // 手动获取区里的不算:它们只在用户点"获取"时才查,不该让顶部的"刷新"一直转
+  const loading = rows?.some((row) => row.loading && row.method === null) ?? error === null;
+  const [heavyOpen, setHeavyOpen] = useState(false);
   const [listRef, columns] = useColumnCount();
+  const autoRows = rows?.filter((row) => row.method === null) ?? [];
+  const heavyRows = (rows ?? []).filter(
+    (row): row is QuotaRow & { readonly method: QuotaMethod } => row.method !== null,
+  );
 
   const patchRow = useCallback((agentId: string, patch: Partial<QuotaRow>) => {
     setRows((current) => {
@@ -399,15 +466,26 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
       const seq = ++requestSeq.current;
       setError(null);
       try {
-        const { agentIds } = await connection.request("getAgentQuotaTargets", {});
+        const { agentIds, heavy } = await connection.request("getAgentQuotaTargets", {});
         if (seq !== requestSeq.current) return;
-        const previous = new Map(rowsRef.current?.map((row) => [row.agentId, row.quota]) ?? []);
-        const initial = agentIds.map((agentId): QuotaRow => ({
-          agentId,
-          quota: previous.get(agentId) ?? null,
-          loading: true,
-          failure: null,
-        }));
+        const previous = new Map(rowsRef.current?.map((row) => [row.agentId, row]) ?? []);
+        const initial = [
+          ...agentIds.map((agentId): QuotaRow => ({
+            agentId,
+            method: null,
+            quota: previous.get(agentId)?.quota ?? null,
+            loading: true,
+            failure: null,
+          })),
+          // 重探测不自动查:保留上次手动取到的结果和正在进行的状态
+          ...heavy.map(({ agentId, method }): QuotaRow => ({
+            agentId,
+            method,
+            quota: previous.get(agentId)?.quota ?? null,
+            loading: previous.get(agentId)?.loading ?? false,
+            failure: previous.get(agentId)?.failure ?? null,
+          })),
+        ];
         rowsRef.current = initial;
         setRows(initial);
         for (const agentId of agentIds) queryAgent(agentId, refresh);
@@ -484,38 +562,78 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
           )}
           {rows !== null && rows.length > 0 && (
             <div ref={listRef} className={styles.list}>
-              <Masonry
-                columnsCount={Math.min(columns, rows.length)}
-                gutter="var(--space-3)"
-                style={{
-                  maxWidth: `calc(${Math.min(columns, rows.length)} * ${MAX_CARD_WIDTH}px)`,
-                }}
-              >
-                {rows.map((row) => (
-                  <div key={row.agentId} className={styles.cardWithNote}>
-                    {row.quota === null ? (
-                      <PendingCard
-                        agentId={row.agentId}
-                        failure={row.failure}
-                        onRefresh={() => queryAgent(row.agentId, true)}
-                      />
-                    ) : (
-                      <>
-                        <QuotaCard
-                          quota={row.quota}
-                          refreshing={row.loading}
+              {autoRows.length > 0 && (
+                <Masonry
+                  columnsCount={Math.min(columns, autoRows.length)}
+                  gutter="var(--space-3)"
+                  style={{
+                    maxWidth: `calc(${Math.min(columns, autoRows.length)} * ${MAX_CARD_WIDTH}px)`,
+                  }}
+                >
+                  {autoRows.map((row) => (
+                    <div key={row.agentId} className={styles.cardWithNote}>
+                      {row.quota === null ? (
+                        <PendingCard
+                          agentId={row.agentId}
+                          failure={row.failure}
                           onRefresh={() => queryAgent(row.agentId, true)}
                         />
-                        {row.failure !== null && (
-                          <p className={styles.note} data-tone="danger">
-                            {row.failure}
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                ))}
-              </Masonry>
+                      ) : (
+                        <>
+                          <QuotaCard
+                            quota={row.quota}
+                            refreshing={row.loading}
+                            onRefresh={() => queryAgent(row.agentId, true)}
+                          />
+                          {row.failure !== null && (
+                            <p className={styles.note} data-tone="danger">
+                              {row.failure}
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </Masonry>
+              )}
+              {heavyRows.length > 0 && (
+                <section className={styles.heavy}>
+                  <button
+                    type="button"
+                    className={`${styles.heavyToggle} no-drag`}
+                    aria-expanded={heavyOpen}
+                    data-heavy-toggle
+                    onClick={() => setHeavyOpen((value) => !value)}
+                  >
+                    <ChevronRight
+                      size={14}
+                      strokeWidth={1.75}
+                      aria-hidden
+                      className={heavyOpen ? styles.chevronOpen : undefined}
+                    />
+                    <span>{t("usagePage.heavy.title")}</span>
+                    <span className={styles.heavyCount}>{heavyRows.length}</span>
+                  </button>
+                  {heavyOpen && (
+                    <>
+                      <p className={styles.note}>{t("usagePage.heavy.hint")}</p>
+                      <Masonry
+                        columnsCount={Math.min(columns, heavyRows.length)}
+                        gutter="var(--space-3)"
+                        style={{
+                          maxWidth: `calc(${Math.min(columns, heavyRows.length)} * ${MAX_CARD_WIDTH}px)`,
+                        }}
+                      >
+                        {heavyRows.map((row) => (
+                          <div key={row.agentId} className={styles.cardWithNote}>
+                            <HeavyCard row={row} onFetch={() => queryAgent(row.agentId, true)} />
+                          </div>
+                        ))}
+                      </Masonry>
+                    </>
+                  )}
+                </section>
+              )}
             </div>
           )}
         </div>

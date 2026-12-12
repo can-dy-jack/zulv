@@ -1,13 +1,16 @@
-import type { AgentQuotaList, AgentQuotaSnapshot } from "@zulv/contracts";
+import type { AgentQuotaList, AgentQuotaSnapshot, QuotaMethod } from "@zulv/contracts";
 import {
   codexQuotaProbe,
+  createDevinQuotaProbe,
   createQuotaRegistry,
   grokQuotaProbe,
   kiroQuotaProbe,
   opencodeQuotaProbe,
   type QuotaProbe,
   type QuotaProbeTarget,
+  type SpawnQuotaPty,
 } from "@zulv/usage/server";
+import { defaultSpawnPty } from "./agentAuth.ts";
 import type { AgentRegistry } from "./agents.ts";
 
 const DEFAULT_TTL_MS = 60_000;
@@ -16,11 +19,15 @@ export interface AgentQuotasOptions {
   readonly agents: AgentRegistry;
   readonly probes?: ReadonlyArray<QuotaProbe> | undefined;
   readonly ttlMs?: number | undefined;
+  /** 重探测(读终端界面)用的伪终端;默认 node-pty,测试注入假的。只在没传 `probes` 时用。 */
+  readonly spawnPty?: SpawnQuotaPty | undefined;
 }
 
 export interface AgentQuotas {
-  /** 能查额度的已启用 agent(不 spawn 进程):界面据此逐个查,不用等最慢的那个。 */
+  /** 轻量探测、能查额度的已启用 agent(不 spawn 进程):界面据此逐个自动查,不用等最慢的那个。 */
   targets(): ReadonlyArray<string>;
+  /** 重探测(慢、要起完整的程序)的 agent 和取数方式:不自动查,界面单独列出、由用户手动触发。 */
+  heavyTargets(): ReadonlyArray<{ readonly agentId: string; readonly method: QuotaMethod }>;
   list(options?: {
     readonly agentId?: string | undefined;
     readonly refresh?: boolean | undefined;
@@ -37,7 +44,14 @@ function targetKey(target: QuotaProbeTarget): string {
 
 export function createAgentQuotas({
   agents,
-  probes = [codexQuotaProbe, kiroQuotaProbe, opencodeQuotaProbe, grokQuotaProbe],
+  spawnPty = defaultSpawnPty,
+  probes = [
+    codexQuotaProbe,
+    kiroQuotaProbe,
+    opencodeQuotaProbe,
+    grokQuotaProbe,
+    createDevinQuotaProbe({ spawnPty }),
+  ],
   ttlMs = DEFAULT_TTL_MS,
 }: AgentQuotasOptions): AgentQuotas {
   const registry = createQuotaRegistry(probes);
@@ -47,7 +61,9 @@ export function createAgentQuotas({
   const probeTarget = (target: QuotaProbeTarget, refresh: boolean): Promise<AgentQuotaSnapshot> => {
     const key = targetKey(target);
     const cached = cache.get(key);
-    if (!refresh && cached !== undefined && Date.now() - cached.checkedAt < ttlMs) {
+    // 重探测很贵,结果留得久一些
+    const keepMs = registry.heavy(target)?.cacheMs ?? ttlMs;
+    if (!refresh && cached !== undefined && Date.now() - cached.checkedAt < keepMs) {
       return Promise.resolve(cached);
     }
     const existing = inflight.get(key);
@@ -70,16 +86,25 @@ export function createAgentQuotas({
     targets() {
       return agents
         .quotaTargets()
-        .filter((target) => registry.supports(target))
+        .filter((target) => registry.supports(target) && registry.heavy(target) === null)
         .map((target) => target.agentId);
+    },
+    heavyTargets() {
+      return agents.quotaTargets().flatMap((target) => {
+        const heavy = registry.heavy(target);
+        return heavy === null ? [] : [{ agentId: target.agentId, method: heavy.method }];
+      });
     },
     async list(options) {
       const requestedId = options?.agentId;
       const refresh = options?.refresh === true;
       const allTargets = agents.quotaTargets(requestedId);
+      // 不指定 agent 时只查轻量的;重探测只在被点名(用户手动触发)时才跑
       const targets =
         requestedId === undefined
-          ? allTargets.filter((target) => registry.supports(target))
+          ? allTargets.filter(
+              (target) => registry.supports(target) && registry.heavy(target) === null,
+            )
           : allTargets;
       const quotas = await Promise.all(targets.map((target) => probeTarget(target, refresh)));
       return { quotas };

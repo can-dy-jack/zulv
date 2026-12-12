@@ -72,6 +72,17 @@ export const en = {
     windowMins: "{{mins}}m window",
     updatedAt: "Updated {{time}}",
     refreshAgent: "Refresh {{name}}",
+    heavy: {
+      title: "Fetch on demand",
+      hint: "These agents have no lightweight usage API, so reading their usage is costly. It is not fetched automatically; it starts only when you click Fetch.",
+      fetch: "Fetch",
+      fetching: "Fetching…",
+      notFetched: "Not fetched yet",
+      method: {
+        terminalScreen:
+          "How: starts the {{name}} terminal UI in the background, types /usage and reads the panel it draws. Takes about 10–20 seconds and loads its plugins and MCP servers. No message is sent, so no session is created and no quota is spent. It may stop working if {{name}} changes its screen.",
+      },
+    },
     window: {
       goRolling: "Go · 5 hours",
       goWeekly: "Go · weekly",

@@ -41,7 +41,7 @@ export type SpawnPty = (
   options: { cwd: string; env: Record<string, string>; cols: number; rows: number },
 ) => PtyProcess;
 
-const defaultSpawnPty: SpawnPty = (file, args, { cwd, env, cols, rows }) => {
+export const defaultSpawnPty: SpawnPty = (file, args, { cwd, env, cols, rows }) => {
   const child = nodePty.spawn(file, [...args], { name: "xterm-256color", cols, rows, cwd, env });
   return {
     onData: (listener) => void child.onData(listener),

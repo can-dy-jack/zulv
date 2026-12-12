@@ -57,4 +57,63 @@ describe("agent quotas", () => {
       "slow",
     ]);
   });
+
+  describe("heavy probes", () => {
+    const heavyProbe = (
+      provider: string,
+      counter: { calls: number },
+      cacheMs = 60_000,
+    ): QuotaProbe => ({
+      ...probeFor(provider),
+      heavy: { method: "terminalScreen", cacheMs },
+      probe: async (item) => {
+        counter.calls += 1;
+        return {
+          agentId: item.agentId,
+          provider: item.provider,
+          status: "ok",
+          accountType: "unknown",
+          checkedAt: Date.now(),
+        };
+      },
+    });
+
+    it("keeps heavy agents out of the automatic list and reports them with their method", () => {
+      const quotas = createAgentQuotas({
+        agents: agentsWith([target("codex"), target("devin")]),
+        probes: [probeFor("codex"), heavyProbe("devin", { calls: 0 })],
+      });
+      expect(quotas.targets()).toEqual(["codex"]);
+      expect(quotas.heavyTargets()).toEqual([{ agentId: "devin", method: "terminalScreen" }]);
+    });
+
+    it("never runs a heavy probe unless that agent is asked for by name", async () => {
+      const counter = { calls: 0 };
+      const quotas = createAgentQuotas({
+        agents: agentsWith([target("codex"), target("devin")]),
+        probes: [probeFor("codex"), heavyProbe("devin", counter)],
+      });
+      expect((await quotas.list()).quotas.map((item) => item.agentId)).toEqual(["codex"]);
+      expect(counter.calls).toBe(0);
+      expect((await quotas.list({ agentId: "devin" })).quotas.map((item) => item.agentId)).toEqual([
+        "devin",
+      ]);
+      expect(counter.calls).toBe(1);
+    });
+
+    it("keeps a heavy result for its own, longer cache time unless a refresh is asked for", async () => {
+      const counter = { calls: 0 };
+      const quotas = createAgentQuotas({
+        agents: agentsWith([target("devin")]),
+        probes: [heavyProbe("devin", counter, 60_000)],
+        ttlMs: 1,
+      });
+      await quotas.list({ agentId: "devin" });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await quotas.list({ agentId: "devin" });
+      expect(counter.calls).toBe(1);
+      await quotas.list({ agentId: "devin", refresh: true });
+      expect(counter.calls).toBe(2);
+    });
+  });
 });
