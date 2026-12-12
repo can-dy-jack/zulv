@@ -113,34 +113,12 @@ export function searchRank(agent: RegistryAgent, query: string): number | undefi
   return undefined;
 }
 
-/**
- * 官方 Registry 还没收录、由 zulv 补充的 npx 类 ACP agent(版本取发布满一周的稳定版);
- * 远端索引里已经出现同 id 的条目时以远端为准。
- */
-export const SUPPLEMENTAL_AGENTS: ReadonlyArray<RegistryAgent> = [
-  {
-    id: "command-code",
-    name: "Command Code",
-    version: "1.93.6",
-    description: "Coding agent CLI (cmd) that continuously learns your taste of writing code.",
-    authors: ["Command Code"],
-    website: "https://commandcode.ai",
-    repository: "https://github.com/CommandCodeAI/command-code",
-    package: "command-code",
-    packageVersion: "1.93.6",
-    args: ["acp"],
-    env: {},
-  },
-];
-
 export interface AcpRegistryOptions {
   /** 测试注入;默认全局 `fetch`。 */
   readonly fetch?: (url: string, init: { signal: AbortSignal }) => Promise<Response>;
   /** 拉到的索引存一份在这里,离线时兜底。 */
   readonly cachePath?: string;
   readonly now?: () => number;
-  /** 合并到远端索引后的补充条目(同 id 以远端为准);默认在未注入 `fetch` 时启用 `SUPPLEMENTAL_AGENTS`。 */
-  readonly supplemental?: ReadonlyArray<RegistryAgent>;
 }
 
 export interface AcpRegistry {
@@ -161,20 +139,9 @@ interface RegistryIndex {
 }
 
 export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry {
-  const {
-    fetch: doFetch = (url, init) => fetch(url, init),
-    cachePath,
-    now = Date.now,
-    supplemental = options.fetch === undefined ? SUPPLEMENTAL_AGENTS : [],
-  } = options;
+  const { fetch: doFetch = (url, init) => fetch(url, init), cachePath, now = Date.now } = options;
   let cached: { readonly at: number; readonly index: RegistryIndex } | null = null;
   let inflight: Promise<RegistryIndex> | null = null;
-
-  const merge = (remote: ReadonlyArray<RegistryAgent>): ReadonlyArray<RegistryAgent> => {
-    if (supplemental.length === 0) return remote;
-    const ids = new Set(remote.map((agent) => agent.id));
-    return [...remote, ...supplemental.filter((agent) => !ids.has(agent.id))];
-  };
 
   const decode = (json: string): RegistryIndex => {
     const parsed = JSON.parse(json) as unknown;
@@ -189,8 +156,7 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
       if (id !== null && ID_PATTERN.test(id) && version !== null && AGENT_VERSION.test(version))
         versions.set(id, version);
     }
-    const agents = merge(entries.flatMap((raw) => parseRegistryAgent(raw) ?? []));
-    for (const agent of agents) if (!versions.has(agent.id)) versions.set(agent.id, agent.version);
+    const agents = entries.flatMap((raw) => parseRegistryAgent(raw) ?? []);
     return { agents, versions };
   };
 

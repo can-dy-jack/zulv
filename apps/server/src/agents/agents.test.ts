@@ -42,6 +42,7 @@ describe("agent registry", () => {
       "grok",
       "antigravity",
       "kiro",
+      "commandcode",
       "fx",
       "devin",
       "demo",

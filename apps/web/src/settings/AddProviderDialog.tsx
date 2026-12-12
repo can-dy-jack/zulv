@@ -26,7 +26,7 @@ import { RegistryDialog } from "./RegistryDialog.tsx";
 const COMMAND = ":command";
 const REGISTRY = ":registry";
 /** 收在"显示更多"里的内置预设:不常用的,不占第一屏。 */
-const MORE_PRESETS: ReadonlySet<string> = new Set(["kiro"]);
+const MORE_PRESETS: ReadonlySet<string> = new Set(["kiro", "commandcode"]);
 
 interface AddProviderDialogProps {
   readonly open: boolean;

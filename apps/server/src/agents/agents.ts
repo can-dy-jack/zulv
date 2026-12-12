@@ -385,6 +385,18 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     latest: { registry: "kiro" },
   },
   {
+    id: "commandcode",
+    name: "Command Code",
+    kind: "acp",
+    command: ["cmd", "acp"],
+    registryIds: ["command-code"],
+    builtin: true,
+    enabledByDefault: false,
+    // 官方 Registry 还没收录;zulv 能替用户装(版本取发布满一周的稳定版),命令是包里的 `cmd`
+    install: { package: "command-code", version: "1.93.6", bin: "cmd" },
+    hint: { url: "https://commandcode.ai" },
+  },
+  {
     id: "fx",
     name: "fx",
     kind: "acp",
