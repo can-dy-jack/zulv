@@ -5,7 +5,9 @@ import type {
   AgentAuthState,
   AcpRegistryPrepareResult,
   AcpRegistrySearchResult,
+  AcpRegistrySource,
   AgentEnv,
+  AgentInstallProgress,
   AgentInfo,
   AgentKind,
   AgentList,
@@ -116,8 +118,20 @@ export const searchAcpRegistry = (
   connection.request("searchAcpRegistry", limit === undefined ? { query } : { query, limit });
 
 /** 把 Registry 里的 agent 装到 zulv 自己的目录(服务端跑 npm,要几十秒;装完才返回)。 */
-export const prepareAcpRegistryAgent = (registryId: string): Promise<AcpRegistryPrepareResult> =>
-  connection.request("prepareAcpRegistryAgent", { registryId });
+export const prepareAcpRegistryAgent = (
+  registryId: string,
+  source?: AcpRegistrySource,
+): Promise<AcpRegistryPrepareResult> =>
+  connection.request(
+    "prepareAcpRegistryAgent",
+    source === undefined ? { registryId } : { registryId, source },
+  );
+
+/** `prepareAcpRegistryAgent` 进行中的进度(它要等装完才返回,界面轮询这个);没在装是 null。 */
+export const getAcpRegistryInstallProgress = (
+  registryId: string,
+): Promise<AgentInstallProgress | null> =>
+  connection.request("getAcpRegistryInstallProgress", { registryId });
 
 export type { AcpRegistryAgent };
 

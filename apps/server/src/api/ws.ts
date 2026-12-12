@@ -165,6 +165,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   searchAcpRegistry: "admin",
   // 下载并运行 npm
   prepareAcpRegistryAgent: "admin",
+  getAcpRegistryInstallProgress: "admin",
   addAgent: "admin",
   saveAgent: "admin",
   // 环境变量里常有密钥
@@ -852,7 +853,7 @@ export async function startWsServer(options: WsServerOptions) {
           try {
             return reply<"prepareAcpRegistryAgent">(
               frame.id,
-              await core.agents.prepareRegistryAgent(frame.params.registryId),
+              await core.agents.prepareRegistryAgent(frame.params.registryId, frame.params.source),
             );
           } catch (error) {
             throw new RpcError(
@@ -861,6 +862,11 @@ export async function startWsServer(options: WsServerOptions) {
             );
           }
         }
+        case "getAcpRegistryInstallProgress":
+          return reply<"getAcpRegistryInstallProgress">(
+            frame.id,
+            core.agents.registryInstallProgress(frame.params.registryId),
+          );
         case "addAgent": {
           try {
             const info = core.agents.add(frame.params);

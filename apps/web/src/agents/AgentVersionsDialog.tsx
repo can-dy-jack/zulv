@@ -97,7 +97,18 @@ function VersionRow({
     >
       <ProviderIcon agent={iconAgent} size="lg" />
       <div className={styles.identity}>
-        <span className={styles.name}>{agent?.name ?? entry.agentId}</span>
+        <span className={styles.nameLine}>
+          <span className={styles.name}>{agent?.name ?? entry.agentId}</span>
+          {agent?.origin !== undefined && (
+            <span
+              className={styles.origin}
+              data-origin={agent.origin}
+              title={t(`agentVersions.origin.${agent.origin}Hint`)}
+            >
+              {t(`agentVersions.origin.${agent.origin}`)}
+            </span>
+          )}
+        </span>
         <span className={styles.note} data-tone={noteDanger ? "danger" : undefined} title={note}>
           {note}
         </span>

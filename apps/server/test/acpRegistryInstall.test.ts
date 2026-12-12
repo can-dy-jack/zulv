@@ -128,7 +128,12 @@ describe.skipIf(process.platform === "win32")("ACP Registry providers", () => {
     expect(() => agents.add({ source: "registry", base: "alpha" })).toThrow(/Prepare/);
 
     const prepared = await agents.prepareRegistryAgent("alpha");
-    expect(prepared).toEqual({ registryId: "alpha", version: "1.2.3", package: "@acme/alpha" });
+    expect(prepared).toEqual({
+      registryId: "alpha",
+      version: "1.2.3",
+      source: "download",
+      package: "@acme/alpha",
+    });
     // 安装脚本对 Registry 的包是开着的
     const flag = join(toolsDir, "registry-alpha", "1.2.3");
     expect(readFileSync(join(flag, "scripts-flag"), "utf8").trim()).toBe("no");

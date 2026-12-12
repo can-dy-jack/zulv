@@ -210,6 +210,26 @@
   gap: 2px;
   min-width: 0;
 }
+.nameLine {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.origin {
+  flex: none;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.origin[data-origin="managed"] {
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
 .name {
   overflow: hidden;
   color: var(--text-1);

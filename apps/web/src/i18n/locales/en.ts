@@ -16,6 +16,13 @@ export const en = {
     statusFailed: "Lookup failed",
     noSource: "This provider has no source to look up the latest version.",
     notComparable: "The two version numbers use different formats and cannot be compared.",
+    origin: {
+      local: "Local",
+      localHint:
+        "Runs the program already installed on the server. You manage its version and upgrades.",
+      managed: "zulv download",
+      managedHint: "Runs the copy zulv downloaded. You can upgrade it right here.",
+    },
     sourceNpm: "Source: npm",
     sourceRegistry: "Source: ACP Registry",
     footnote:
@@ -1193,6 +1200,13 @@ export const en = {
         unverifiedHint:
           "These have not been verified yet and may fail to install or start. Unsupported ones will be added one by one.",
         unsupported: "Unsupported",
+        localFound:
+          "{{command}} is already installed on this machine and can be used without downloading",
+        localTitle: "Found {{command}} on this machine",
+        localHint:
+          "Use this program directly (with the ACP launch arguments from the Registry) instead of downloading. You manage its version; one that is too old may not support ACP, so it is started once to check before it is added.",
+        useLocal: "Use the local one",
+        downloadInstead: "Download a zulv-managed copy",
         unsupportedHint: "zulv cannot install this provider yet",
         unavailable: "zulv cannot install Registry providers here: {{reason}}",
         binary: "Prebuilt program, downloaded and run on the server",
@@ -1272,6 +1286,12 @@ export const en = {
       blocked: "zulv can't install it here: {{reason}} Install it yourself instead.",
       button: "Install",
       installing: "Installing {{pkg}}… this can take a minute.",
+      progress: {
+        downloading: "Downloading",
+        extracting: "Extracting",
+        installing: "Installing dependencies",
+        verifying: "Checking that it starts",
+      },
       failed: "Install failed: {{detail}}",
       copy: "Copy",
       docs: "Documentation",

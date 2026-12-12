@@ -138,6 +138,7 @@ export const singleAgent =
       launchSpec: () => null,
       searchRegistry: () => Promise.reject(new Error("Not supported in tests.")),
       prepareRegistryAgent: () => Promise.reject(new Error("Not supported in tests.")),
+      registryInstallProgress: () => null,
       getEnv: () => ({}),
       setEnv: () => {
         throw new Error("Not supported in tests.");

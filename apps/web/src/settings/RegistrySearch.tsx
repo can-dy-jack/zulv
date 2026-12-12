@@ -1,14 +1,25 @@
-import type { AcpRegistryAgent, AgentList } from "@zulv/contracts";
+import type {
+  AcpRegistryAgent,
+  AcpRegistrySource,
+  AgentInstallProgress,
+  AgentList,
+} from "@zulv/contracts";
 import { ChevronRight, ExternalLink, Search } from "lucide-react";
 import { useEffect, useState } from "react";
-import { prepareAcpRegistryAgent, searchAcpRegistry } from "../agents/agents.ts";
+import {
+  getAcpRegistryInstallProgress,
+  prepareAcpRegistryAgent,
+  searchAcpRegistry,
+} from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
+import { InstallProgress } from "./InstallProgress.tsx";
 import styles from "./RegistrySearch.module.css";
 
 const DEBOUNCE_MS = 300;
+const PROGRESS_POLL_MS = 400;
 
 interface RegistrySearchProps {
   readonly list: AgentList;
@@ -31,6 +42,10 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
   const [error, setError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState<string | null>(null);
   const [unverifiedToggled, setUnverifiedOpen] = useState<boolean | null>(null);
+  /** 本机已有同名程序时,正在让用户选用哪份的那一条。 */
+  const [choosing, setChoosing] = useState<string | null>(null);
+  const [progress, setProgress] = useState<AgentInstallProgress | null>(null);
+  const [preparingSource, setPreparingSource] = useState<AcpRegistrySource>("download");
 
   useEffect(() => {
     const timer = setTimeout(() => setSubmitted(query.trim()), query === "" ? 0 : DEBOUNCE_MS);
@@ -57,16 +72,37 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
     };
   }, [submitted]);
 
+  // 装的时候服务端要等装完才回应,这期间隔一会儿问一次进度
+  useEffect(() => {
+    if (preparing === null) {
+      setProgress(null);
+      return;
+    }
+    let current = true;
+    const poll = () =>
+      getAcpRegistryInstallProgress(preparing).then(
+        (next) => current && setProgress(next),
+        () => {},
+      );
+    const timer = setInterval(() => void poll(), PROGRESS_POLL_MS);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [preparing]);
+
   const added = new Set(
     list.agents.filter((agent) => agent.source === "registry").map((agent) => agent.base),
   );
 
-  const pick = async (agent: AcpRegistryAgent) => {
+  const pick = async (agent: AcpRegistryAgent, source?: AcpRegistrySource) => {
     if (agent.id === selectedId) return onPicked(agent);
     setError(null);
+    setChoosing(null);
+    setPreparingSource(source ?? "download");
     setPreparing(agent.id);
     try {
-      await prepareAcpRegistryAgent(agent.id);
+      await prepareAcpRegistryAgent(agent.id, source);
       onPicked(agent);
     } catch (reason) {
       setError(errorText(reason));
@@ -86,66 +122,118 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
 
     const selected = agent.id === selectedId;
     const about = agent.website ?? agent.repository;
+    const working = preparing === agent.id;
     return (
-      <article key={agent.id} className={styles.row} data-registry-agent={agent.id}>
-        <ProviderIcon agent={{ id: agent.id, name: agent.name, command: [] }} size="md" />
-        <div className={styles.text}>
-          <span className={styles.name}>{agent.name}</span>
-          <span className={styles.description} title={agent.description}>
-            {agent.description || agent.package}
-          </span>
-          {agent.supported === false && (
-            <span className={styles.source} data-registry-source="unsupported">
-              {t("agents.wizard.registry.unsupportedHint")}
-            </span>
+      <div key={agent.id} className={styles.item}>
+        <article className={styles.row} data-registry-agent={agent.id}>
+          <ProviderIcon agent={{ id: agent.id, name: agent.name, command: [] }} size="md" />
+          <div className={styles.text}>
+            <span className={styles.name}>{agent.name}</span>
+            {working ? (
+              <InstallProgress
+                progress={
+                  progress ?? {
+                    phase:
+                      preparingSource === "local"
+                        ? "verifying"
+                        : agent.distribution === "binary"
+                          ? "downloading"
+                          : "installing",
+                    received: 0,
+                  }
+                }
+              />
+            ) : (
+              <span className={styles.description} title={agent.description}>
+                {agent.description || agent.package}
+              </span>
+            )}
+            {agent.supported === false && (
+              <span className={styles.source} data-registry-source="unsupported">
+                {t("agents.wizard.registry.unsupportedHint")}
+              </span>
+            )}
+            {!working && agent.supported !== false && agent.local !== undefined && (
+              <span className={styles.source} data-registry-source="local">
+                {t("agents.wizard.registry.localFound", { command: agent.local.command })}
+              </span>
+            )}
+            {!working &&
+              agent.supported !== false &&
+              agent.distribution === "binary" &&
+              agent.local === undefined && (
+                <span className={styles.source} data-registry-source="binary">
+                  {agent.downloadHost === undefined || agent.downloadHost === ""
+                    ? t("agents.wizard.registry.binary")
+                    : t(
+                        agent.noChecksum === true
+                          ? "agents.wizard.registry.binaryFromUnchecked"
+                          : "agents.wizard.registry.binaryFrom",
+                        { host: agent.downloadHost },
+                      )}
+                </span>
+              )}
+          </div>
+          {about !== null && (
+            <a
+              className={styles.about}
+              href={about}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={t("agents.wizard.registry.about", { name: agent.name })}
+              title={t("agents.wizard.registry.about", { name: agent.name })}
+            >
+              <ExternalLink size={13} strokeWidth={1.75} aria-hidden />
+            </a>
           )}
-          {agent.supported !== false && agent.distribution === "binary" && (
-            <span className={styles.source} data-registry-source="binary">
-              {agent.downloadHost === undefined || agent.downloadHost === ""
-                ? t("agents.wizard.registry.binary")
-                : t(
-                    agent.noChecksum === true
-                      ? "agents.wizard.registry.binaryFromUnchecked"
-                      : "agents.wizard.registry.binaryFrom",
-                    { host: agent.downloadHost },
-                  )}
-            </span>
-          )}
-        </div>
-        {about !== null && (
-          <a
-            className={styles.about}
-            href={about}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t("agents.wizard.registry.about", { name: agent.name })}
-            title={t("agents.wizard.registry.about", { name: agent.name })}
+          <Button
+            size="xs"
+            variant={preparing === agent.id ? "primary" : "outline"}
+            disabled={
+              already ||
+              agent.supported === false ||
+              (agent.unavailable ?? unavailable) != null ||
+              (busy && preparing !== agent.id)
+            }
+            onClick={() => {
+              // 本机已经有这个程序:先让用户选用哪份,不直接下载
+              if (agent.local !== undefined && !selected)
+                setChoosing(choosing === agent.id ? null : agent.id);
+              else void pick(agent);
+            }}
           >
-            <ExternalLink size={13} strokeWidth={1.75} aria-hidden />
-          </a>
+            {already
+              ? t("agents.wizard.registry.added")
+              : agent.supported === false
+                ? t("agents.wizard.registry.unsupported")
+                : preparing === agent.id
+                  ? t("agents.wizard.registry.preparing")
+                  : selected
+                    ? t("agents.wizard.registry.selected")
+                    : t("agents.wizard.registry.add")}
+          </Button>
+        </article>
+        {choosing === agent.id && agent.local !== undefined && (
+          <div className={styles.choice} data-registry-local-choice={agent.id}>
+            <div className={styles.choiceTitle}>
+              {t("agents.wizard.registry.localTitle", { command: agent.local.command })}
+            </div>
+            <code className={styles.choicePath}>{agent.local.path}</code>
+            <p className={styles.choiceHint}>{t("agents.wizard.registry.localHint")}</p>
+            <div className={styles.choiceActions}>
+              <Button size="xs" variant="primary" onClick={() => void pick(agent, "local")}>
+                {t("agents.wizard.registry.useLocal")}
+              </Button>
+              <Button size="xs" variant="outline" onClick={() => void pick(agent, "download")}>
+                {t("agents.wizard.registry.downloadInstead")}
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setChoosing(null)}>
+                {t("common.cancel")}
+              </Button>
+            </div>
+          </div>
         )}
-        <Button
-          size="xs"
-          variant={preparing === agent.id ? "primary" : "outline"}
-          disabled={
-            already ||
-            agent.supported === false ||
-            (agent.unavailable ?? unavailable) != null ||
-            (busy && preparing !== agent.id)
-          }
-          onClick={() => void pick(agent)}
-        >
-          {already
-            ? t("agents.wizard.registry.added")
-            : agent.supported === false
-              ? t("agents.wizard.registry.unsupported")
-              : preparing === agent.id
-                ? t("agents.wizard.registry.preparing")
-                : selected
-                  ? t("agents.wizard.registry.selected")
-                  : t("agents.wizard.registry.add")}
-        </Button>
-      </article>
+      </div>
     );
   };
 

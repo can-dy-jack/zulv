@@ -96,7 +96,15 @@ export interface AgentInstallerOptions {
   readonly hasCommand: (command: string) => boolean;
 }
 
+/** 安装进度:下载时有已收到的字节(和总大小,服务端给了才有),npm 装包只有阶段。 */
+export interface InstallProgress {
+  readonly phase: "downloading" | "extracting" | "installing";
+  readonly received: number;
+  readonly total?: number;
+}
+
 interface Job {
+  progress: InstallProgress;
   promise: Promise<void>;
   child: ChildProcess | null;
   abort: AbortController | null;
@@ -129,6 +137,8 @@ export interface AgentInstaller {
   /** 现在装不了的原因(英文兜底);能装是 undefined。不给 `spec` 按 npm 包算。 */
   blocked(spec?: InstallSpec): string | undefined;
   installing(agentId: string): boolean;
+  /** 正在装的进度;没在装是 undefined。 */
+  progress(agentId: string): InstallProgress | undefined;
   /** 上次失败的原因;下次安装开始时清掉。 */
   lastError(agentId: string): string | undefined;
   /** 装好才 resolve;同一个 agent 正在装就加入它。失败 reject,message 给人看。`keepPrevious` 为真时先留着旧版本目录,等调用方验证后再 `prune`。 */
@@ -308,6 +318,12 @@ export function createAgentInstaller({
       );
       if (!response.ok || response.body === null)
         throw new Error(`Download failed (HTTP ${response.status}).`);
+      const length = Number(response.headers.get("content-length"));
+      job.progress = {
+        phase: "downloading",
+        received: 0,
+        ...(Number.isFinite(length) && length > 0 ? { total: length } : {}),
+      };
       const hash = createHash("sha256");
       let size = 0;
       await pipeline(
@@ -317,6 +333,7 @@ export function createAgentInstaller({
             size += chunk.length;
             if (size > MAX_ARCHIVE_BYTES) throw new Error("The download is too large.");
             hash.update(chunk);
+            job.progress = { ...job.progress, received: size };
             yield chunk;
           }
         },
@@ -333,6 +350,7 @@ export function createAgentInstaller({
     } finally {
       clearTimeout(timer);
     }
+    job.progress = { phase: "extracting", received: job.progress.received };
     await new Promise<void>((resolve, reject) => {
       let output = "";
       const [command, ...args] = tool;
@@ -419,6 +437,7 @@ export function createAgentInstaller({
     managedCommand: (agentId, spec) => verified(versionDir(agentId, spec), spec),
     blocked,
     installing: (agentId) => jobs.has(agentId),
+    progress: (agentId) => jobs.get(agentId)?.progress,
     lastError: (agentId) => errors.get(agentId),
     install(agentId, spec, options) {
       const running = jobs.get(agentId);
@@ -427,7 +446,12 @@ export function createAgentInstaller({
       if (reason !== undefined) return Promise.reject(new Error(reason));
       errors.delete(agentId);
       // run 要用到 job(记子进程、看有没有被取消),所以先建 job 再给它 promise
-      const job = { child: null, abort: null, cancelled: false } as unknown as Job;
+      const job = {
+        child: null,
+        abort: null,
+        cancelled: false,
+        progress: { phase: spec.binary === undefined ? "installing" : "downloading", received: 0 },
+      } as unknown as Job;
       job.promise = run(agentId, spec, job, options?.keepPrevious === true)
         .catch((error: unknown) => {
           // 用户自己取消的不算失败

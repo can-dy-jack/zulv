@@ -75,6 +75,14 @@ export type AgentKind = typeof AgentKind.Type;
 export const AgentSource = Schema.Literals(["builtin", "registry", "command"]);
 export type AgentSource = typeof AgentSource.Type;
 
+/** 安装进度:下载时有已收到的字节和(服务端给了才有的)总大小;npm 装包只有阶段。 */
+export const AgentInstallProgress = Schema.Struct({
+  phase: Schema.Literals(["downloading", "extracting", "installing", "verifying"]),
+  received: Schema.Number,
+  total: Schema.optionalKey(Schema.Number),
+});
+export type AgentInstallProgress = typeof AgentInstallProgress.Type;
+
 /** ACP Registry 里的一个 agent(索引里的每一条;zulv 装得了的是 npx 分发或带 sha256 的预编译包,其余 `supported` 为 false)。 */
 export const AcpRegistryAgent = Schema.Struct({
   id: Schema.String,
@@ -87,6 +95,8 @@ export const AcpRegistryAgent = Schema.Struct({
   package: Schema.String,
   /** 分发方式;旧服务端不带,当作 npx。 */
   distribution: Schema.optionalKey(Schema.Literals(["npx", "binary", "uvx"])),
+  /** 预编译分发:服务端的 PATH 里已经有同名命令(Registry 给的启动参数照用);界面添加前让用户选用哪个。 */
+  local: Schema.optionalKey(Schema.Struct({ command: Schema.String, path: Schema.String })),
   /** 预编译包没有 sha256 校验和,装的时候只能信 https 下载。 */
   noChecksum: Schema.optionalKey(Schema.Boolean),
   /** false = 索引里有,但 zulv 现在还装不了(分发方式没适配、没有校验和、没有这个平台的包),只列出来。 */
@@ -109,10 +119,15 @@ export const AcpRegistrySearchResult = Schema.Struct({
 });
 export type AcpRegistrySearchResult = typeof AcpRegistrySearchResult.Type;
 
+/** 添加 Registry agent 用哪份程序:`download` 由 zulv 下载安装(默认),`local` 用服务端 PATH 里已有的(只有预编译分发的条目)。 */
+export const AcpRegistrySource = Schema.Literals(["download", "local"]);
+export type AcpRegistrySource = typeof AcpRegistrySource.Type;
+
 export const AcpRegistryPrepareResult = Schema.Struct({
   registryId: Schema.String,
   version: Schema.String,
   package: Schema.String,
+  source: Schema.optionalKey(AcpRegistrySource),
 });
 export type AcpRegistryPrepareResult = typeof AcpRegistryPrepareResult.Type;
 
@@ -853,6 +868,15 @@ export const ClientFrame = Schema.Union([
   Schema.Struct({
     id: Id,
     method: Schema.Literal("prepareAcpRegistryAgent"),
+    params: Schema.Struct({
+      registryId: Schema.String,
+      source: Schema.optionalKey(AcpRegistrySource),
+    }),
+  }),
+  /** `prepareAcpRegistryAgent` 进行中的进度(它要等装完才返回,界面轮询这个);没在装是 null。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAcpRegistryInstallProgress"),
     params: Schema.Struct({ registryId: Schema.String }),
   }),
   /** 新建(不传 agentId)或修改自定义 agent;命令按空白切分,不经过 shell。内置预设实例只能改名字。 */
@@ -1019,6 +1043,8 @@ export const AgentSetup = Schema.Struct({
   /** 现在就能由 zulv 手动升级:正在用 zulv 装的那份、没在装、服务端条件满足、且有可查的最新版本来源。 */
   canUpgrade: Schema.optionalKey(Schema.Boolean),
   installing: Schema.Boolean,
+  /** 正在装时的进度。 */
+  installProgress: Schema.optionalKey(AgentInstallProgress),
   /** installable 但现在装不了的原因(英文兜底):没有 npm、Windows 等。 */
   installBlocked: Schema.optionalKey(Schema.String),
   /** 上次安装失败的原因(英文兜底);下次安装开始时清掉。 */
@@ -1051,6 +1077,8 @@ export const AgentInfo = Schema.Struct({
   envNames: Schema.Array(Schema.String),
   /** 命令找得到(只在 PATH 里找可执行文件,每次现算,不 spawn):找不到就是没装。 */
   installed: Schema.Boolean,
+  /** 实际启动的是哪一份:`local` 是服务端 PATH 里的程序,`managed` 是 zulv 下载安装的那份;没装(或 demo)没有。 */
+  origin: Schema.optionalKey(Schema.Literals(["local", "managed"])),
   /** 在设置里开着;关掉的不出现在选择器里,也不能用来开新对话。 */
   enabled: Schema.Boolean,
   status: AgentStatus,
@@ -1363,6 +1391,7 @@ export interface RpcResults {
   readonly logoutAgent: AgentAuthState;
   readonly searchAcpRegistry: AcpRegistrySearchResult;
   readonly prepareAcpRegistryAgent: AcpRegistryPrepareResult;
+  readonly getAcpRegistryInstallProgress: AgentInstallProgress | null;
   readonly addAgent: AgentInfo;
   readonly saveAgent: AgentInfo;
   readonly getAgentEnv: AgentEnv;

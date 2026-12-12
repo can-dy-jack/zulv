@@ -13,6 +13,7 @@ import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { Button } from "../ui/Button.tsx";
 import styles from "./AgentsPage.module.css";
+import { InstallProgress } from "./InstallProgress.tsx";
 import { SettingsRow } from "./primitives.tsx";
 
 /**
@@ -66,9 +67,14 @@ export function InstallRow({ agent }: { readonly agent: AgentInfo }) {
     return (
       <SettingsRow
         title={t("agents.install.title")}
-        description={t(upgrading ? "agents.install.upgrading" : "agents.install.installing", {
-          pkg,
-        })}
+        description={
+          <>
+            {t(upgrading ? "agents.install.upgrading" : "agents.install.installing", { pkg })}
+            {setup.installProgress !== undefined && (
+              <InstallProgress progress={setup.installProgress} />
+            )}
+          </>
+        }
         control={
           <Button size="sm" variant="ghost" onClick={() => void cancelAgentInstall(agent.id)}>
             {t("common.cancel")}

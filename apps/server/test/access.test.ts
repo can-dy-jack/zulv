@@ -126,6 +126,7 @@ describe("scoped sessions", () => {
       ["logoutAgent", { agentId: "acp" }],
       ["searchAcpRegistry", { query: "x" }],
       ["prepareAcpRegistryAgent", { registryId: "x" }],
+      ["getAcpRegistryInstallProgress", { registryId: "x" }],
       ["addAgent", { source: "command", name: "x", command: "x" }],
       ["getAgentEnv", { agentId: "x" }],
       ["setAgentEnv", { agentId: "x", env: {} }],
