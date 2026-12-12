@@ -1162,6 +1162,8 @@ export const zhCN = {
         unavailable: "zulv 在这里装不了 Registry 里的提供商：{{reason}}",
         binary: "预编译程序，会从服务端下载并运行",
         binaryFrom: "预编译程序，从 {{host}} 下载（已校验 sha256）并在服务端运行",
+        binaryFromUnchecked:
+          "预编译程序，从 {{host}} 下载并在服务端运行（Registry 没有提供 sha256，无法校验下载内容）",
         about: "关于 {{name}}",
         add: "添加",
         preparing: "安装中…",

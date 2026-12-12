@@ -685,6 +685,13 @@ const VERIFIED_REGISTRY_IDS: ReadonlySet<string> = new Set([
   "codebuddy-code",
 ]);
 
+/** 这台服务端要用的预编译包没有 sha256:装的时候只能信 https 下载。 */
+const lacksChecksum = (agent: RegistryAgent): boolean => {
+  const key = platformTarget();
+  const target = key === null ? undefined : agent.binary?.[key];
+  return target !== undefined && target.sha256 === undefined;
+};
+
 /** 预编译包从哪个域名下载(界面显示给用户判断来源);取当前平台的。 */
 const downloadHostOf = (agent: RegistryAgent): string => {
   const key = platformTarget();
@@ -1329,6 +1336,7 @@ export function createAgentRegistry({
             verified: VERIFIED_REGISTRY_IDS.has(listing.id),
             ...(agent === null ? { supported: false } : {}),
             ...(agent?.binary === undefined ? {} : { downloadHost: downloadHostOf(agent) }),
+            ...(agent !== null && lacksChecksum(agent) ? { noChecksum: true } : {}),
             ...(reasons[index] === undefined ? {} : { unavailable: reasons[index] }),
           };
         }),

@@ -279,14 +279,14 @@ describe.skipIf(process.platform === "win32" || platformTarget() === null)(
         });
       const agents = make();
 
-      // 没有校验和、没有这个平台的包的照样列出,但排在后面并标成暂不支持
+      // 没有校验和的能装(界面会注明);没有这个平台的包的排在后面并标成暂不支持
       const found = await agents.searchRegistry("");
-      expect(found.agents.map((agent) => [agent.id, agent.supported])).toEqual([
-        ["goose", undefined],
-        ["elsewhere", false],
-        ["cursor", false],
+      expect(found.agents.map((agent) => [agent.id, agent.supported, agent.noChecksum])).toEqual([
+        ["cursor", undefined, true],
+        ["goose", undefined, undefined],
+        ["elsewhere", false, undefined],
       ]);
-      expect(found.agents[0]).toMatchObject({
+      expect(found.agents.find((agent) => agent.id === "goose")).toMatchObject({
         distribution: "binary",
         downloadHost: "127.0.0.1",
         package: "goose@1.0.0",
@@ -313,6 +313,58 @@ describe.skipIf(process.platform === "win32" || platformTarget() === null)(
       expect(result).toMatchObject({ upgraded: true, version: "2.0.0" });
       expect(readdirSync(join(toolsDir, "registry-goose"))).toEqual(["2.0.0"]);
       expect(make().launchSpec("goose")?.args).toEqual(["acp", "--v2"]);
+    });
+
+    it("installs a Registry entry that gives no checksum and records the one it downloaded", async () => {
+      const key = platformTarget()!;
+      const src = tempDir("zulv-reg-src-");
+      writeFileSync(join(src, "junie"), `#!/bin/sh\nexec ${process.execPath} ${FAKE_AGENT} "$@"\n`);
+      chmodSync(join(src, "junie"), 0o755);
+      const tarball = join(tempDir("zulv-reg-tar-"), "junie.tar.gz");
+      execFileSync("tar", ["-czf", tarball, "-C", src, "."]);
+      const body = readFileSync(tarball);
+      const server = createServer((_, response) => response.end(body));
+      servers.push(server);
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+      const junie = {
+        id: "junie",
+        name: "Junie",
+        version: "4289.3.0",
+        description: "d",
+        distribution: {
+          binary: {
+            [key]: {
+              archive: `http://127.0.0.1:${port}/junie.tar.gz`,
+              cmd: "./junie",
+              args: ["--acp=true"],
+            },
+          },
+        },
+      };
+      const toolsDir = join(tempDir("zulv-tools-"), "tools");
+      const agents = createAgentRegistry({
+        db: openDatabase(":memory:"),
+        fakeAgentCommand: [process.execPath],
+        toolsDir,
+        env: { PATH: process.env.PATH ?? "" },
+        acpRegistry: createAcpRegistry({
+          fetch: () =>
+            Promise.resolve(new Response(JSON.stringify({ version: "1", agents: [junie] }))),
+        }),
+      });
+
+      const found = await agents.searchRegistry("");
+      expect(found.agents[0]).toMatchObject({ id: "junie", noChecksum: true });
+      expect(found.agents[0]?.supported).toBeUndefined();
+      await agents.prepareRegistryAgent("junie");
+      const added = agents.add({ source: "registry", base: "junie", agentId: "junie" });
+      expect(added).toMatchObject({ installed: true, setup: { managed: true } });
+      expect(added.command.slice(1)).toEqual(["--acp=true"]);
+      const marker = JSON.parse(
+        readFileSync(join(toolsDir, "registry-junie", "4289.3.0", ".zulv-binary.json"), "utf8"),
+      ) as { sha256: string };
+      expect(marker.sha256).toBe(createHash("sha256").update(body).digest("hex"));
     });
   },
 );

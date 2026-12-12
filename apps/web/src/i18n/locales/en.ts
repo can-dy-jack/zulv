@@ -1198,6 +1198,8 @@ export const en = {
         binary: "Prebuilt program, downloaded and run on the server",
         binaryFrom:
           "Prebuilt program, downloaded from {{host}} (sha256 verified) and run on the server",
+        binaryFromUnchecked:
+          "Prebuilt program, downloaded from {{host}} and run on the server (the Registry gives no sha256, so the download cannot be verified)",
         about: "About {{name}}",
         add: "Add",
         preparing: "Installing…",

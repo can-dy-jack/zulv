@@ -87,6 +87,8 @@ export const AcpRegistryAgent = Schema.Struct({
   package: Schema.String,
   /** 分发方式;旧服务端不带,当作 npx。 */
   distribution: Schema.optionalKey(Schema.Literals(["npx", "binary", "uvx"])),
+  /** 预编译包没有 sha256 校验和,装的时候只能信 https 下载。 */
+  noChecksum: Schema.optionalKey(Schema.Boolean),
   /** false = 索引里有,但 zulv 现在还装不了(分发方式没适配、没有校验和、没有这个平台的包),只列出来。 */
   supported: Schema.optionalKey(Schema.Boolean),
   /** 预编译分发:这台服务端要从哪个域名下载,装之前给用户看。 */

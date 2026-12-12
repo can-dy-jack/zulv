@@ -4,7 +4,7 @@ import type { BinaryTarget } from "./agentInstall.ts";
 
 /**
  * ACP 官方 Registry(照 Dispatch 的 AcpRegistrySupport):拉 registry.json、校验、搜索。
- * zulv 支持 npx 分发(装到自己的目录)和带 sha256 的预编译包分发;其余(uvx 等)照样列出,但标成暂不支持。
+ * zulv 支持 npx 分发(装到自己的目录)和预编译包分发(有 sha256 就校验);其余(uvx 等)照样列出,但标成暂不支持。
  */
 const REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 const MAX_REGISTRY_BYTES = 1024 * 1024;
@@ -22,7 +22,7 @@ export interface RegistryAgent {
   readonly authors: ReadonlyArray<string>;
   readonly website: string | null;
   readonly repository: string | null;
-  /** `npx`:装 npm 包;`binary`:下载各平台的预编译包(校验 sha256)。 */
+  /** `npx`:装 npm 包;`binary`:下载各平台的预编译包(有 sha256 就校验)。 */
   readonly distribution: "npx" | "binary";
   /** npm 包名(不含版本);预编译分发时是 Registry id。 */
   readonly package: string;
@@ -31,7 +31,7 @@ export interface RegistryAgent {
   /** npx 分发的启动参数;预编译分发的参数跟着平台走(在 `binary` 的各目标里)。 */
   readonly args: ReadonlyArray<string>;
   readonly env: Readonly<Record<string, string>>;
-  /** 预编译分发:各平台的目标(只含合法、带 sha256、能解压的)。 */
+  /** 预编译分发:各平台的目标(只含合法、能解压的;sha256 可能没有)。 */
   readonly binary?: Readonly<Record<string, BinaryTarget>>;
 }
 
@@ -100,19 +100,25 @@ function binaryArchiveUrl(value: unknown): string | null {
 const ARCHIVE_FORMAT = /\.(zip|tar\.gz|tgz|tar\.bz2)$/i;
 
 /**
- * 逐个平台校验预编译包:要 https 下载地址、sha256、相对的可执行文件路径;
+ * 逐个平台校验预编译包:要 https 下载地址、相对的可执行文件路径,sha256 写了就必须合法(`requireChecksum` 时必须有);
  * 解压不了的格式(裸可执行文件)、带固定环境变量的目标(下载安装没法带上)都跳过。
  */
-export function parseBinaryTargets(rawBinary: unknown): Record<string, BinaryTarget> {
+export function parseBinaryTargets(
+  rawBinary: unknown,
+  { requireChecksum = false }: { readonly requireChecksum?: boolean } = {},
+): Record<string, BinaryTarget> {
   const binary: Record<string, BinaryTarget> = {};
   if (!isRecord(rawBinary)) return binary;
   for (const [platform, entry] of Object.entries(rawBinary)) {
     if (!PLATFORM_KEY.test(platform) || !isRecord(entry)) continue;
     if (isRecord(entry.env) && Object.keys(entry.env).length > 0) continue;
     const archive = binaryArchiveUrl(entry.archive);
-    const sha256 = text(entry.sha256, 128)?.trim();
+    const sha256 = entry.sha256 === undefined ? undefined : text(entry.sha256, 128)?.trim();
     const cmd = text(entry.cmd, 512)?.trim();
-    if (archive === null || sha256 === undefined || !SHA256.test(sha256) || !cmd) continue;
+    if (archive === null || !cmd) continue;
+    // 写了就必须是合法的;没写的(Registry 不少条目没有)只在不要求校验和时放行
+    if (sha256 === undefined ? entry.sha256 !== undefined || requireChecksum : !SHA256.test(sha256))
+      continue;
     if (!ARCHIVE_FORMAT.test(new URL(archive).pathname)) continue;
     if (cmd.startsWith("/") || cmd.includes("..") || cmd.includes("\\")) continue;
     let args: string[] | undefined;
@@ -127,7 +133,7 @@ export function parseBinaryTargets(rawBinary: unknown): Record<string, BinaryTar
     }
     binary[platform] = {
       archive,
-      sha256: sha256.toLowerCase(),
+      ...(sha256 === undefined ? {} : { sha256: sha256.toLowerCase() }),
       cmd,
       ...(args === undefined ? {} : { args }),
     };
@@ -144,7 +150,10 @@ export function parseRegistryBinaryAgent(raw: unknown): RegistryBinaryAgent | nu
   if (id === null || !ID_PATTERN.test(id) || !name || version === null) return null;
   if (!AGENT_VERSION.test(version)) return null;
   const distribution = raw.distribution;
-  const binary = parseBinaryTargets(isRecord(distribution) ? distribution.binary : undefined);
+  // 内置预设的升级只信带校验和的目标
+  const binary = parseBinaryTargets(isRecord(distribution) ? distribution.binary : undefined, {
+    requireChecksum: true,
+  });
   return Object.keys(binary).length === 0 ? null : { id, name, version, binary };
 }
 
@@ -173,8 +182,8 @@ function parseNpx(
 }
 
 /**
- * 一条记录合法且 zulv 装得了才返回:有 npx 分发(优先),或有至少一个平台合法的预编译包(要 sha256);
- * 其余(格式不对、只有 uvx、预编译包都没有校验和)都当没有。
+ * 一条记录合法且 zulv 装得了才返回:有 npx 分发(优先),或有至少一个平台合法的预编译包(sha256 有就校验,没有只靠 https);
+ * 其余(格式不对、只有 uvx、预编译包都不合法)都当没有。
  */
 export function parseRegistryAgent(raw: unknown): RegistryAgent | null {
   if (!isRecord(raw)) return null;

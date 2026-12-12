@@ -84,7 +84,7 @@ describe("parseRegistryAgent with a binary distribution", () => {
     ...extra,
   });
 
-  it("lists agents whose binary targets carry a checksum", () => {
+  it("lists agents with extractable binary targets, keeping a checksum only when one is given", () => {
     const agent = parseRegistryAgent(
       entry("goose", {
         version: "1.63.0",
@@ -107,17 +107,33 @@ describe("parseRegistryAgent with a binary distribution", () => {
       args: [],
       env: {},
     });
-    expect(Object.keys(agent?.binary ?? {}).sort()).toEqual(["darwin-aarch64", "linux-x86_64"]);
+    expect(Object.keys(agent?.binary ?? {}).sort()).toEqual([
+      "darwin-aarch64",
+      "darwin-x86_64",
+      "linux-x86_64",
+    ]);
+    expect(agent?.binary?.["darwin-aarch64"]?.sha256).toBe(sha);
+    expect(agent?.binary?.["darwin-x86_64"]?.sha256).toBeUndefined();
   });
 
-  it("drops binary agents with no checksummed, extractable target", () => {
+  it("accepts a target without a checksum but not one with a malformed checksum", () => {
     expect(
       parseRegistryAgent(
-        entry("cursor", {
+        entry("junie", {
           distribution: { binary: { "darwin-aarch64": target({ sha256: undefined }) } },
         }),
       ),
+    ).toMatchObject({ distribution: "binary" });
+    expect(
+      parseRegistryAgent(
+        entry("bad", {
+          distribution: { binary: { "darwin-aarch64": target({ sha256: "not-a-sha" }) } },
+        }),
+      ),
     ).toBeNull();
+  });
+
+  it("drops binary agents with no extractable target", () => {
     expect(
       parseRegistryAgent(
         entry("raw", {
@@ -160,6 +176,8 @@ describe("parseRegistryBinaryAgent", () => {
               sha256: "not-a-sha",
               cmd: "./a",
             },
+            // 内置预设的升级只信带校验和的目标
+            "no-sha": { archive: "https://example.com/a.tar.gz", cmd: "./a" },
             "bad-cmd": {
               archive: "https://example.com/a.tar.gz",
               sha256: sha,
@@ -323,10 +341,10 @@ describe("parseRegistryListing", () => {
     expect(parseRegistryAgent(uvx)).toBeNull();
     expect(parseRegistryListing(uvx)).toMatchObject({ id: "pyagent", kinds: ["uvx"], agent: null });
 
-    const noChecksum = entry("cursor", {
-      distribution: { binary: { "linux-x86_64": { archive: "https://x.io/a.zip", cmd: "./a" } } },
+    const bareExecutable = entry("muse", {
+      distribution: { binary: { "linux-x86_64": { archive: "https://x.io/muse", cmd: "./muse" } } },
     });
-    expect(parseRegistryListing(noChecksum)).toMatchObject({ kinds: ["binary"], agent: null });
+    expect(parseRegistryListing(bareExecutable)).toMatchObject({ kinds: ["binary"], agent: null });
 
     const npx = parseRegistryListing(entry("alpha"));
     expect(npx).toMatchObject({ id: "alpha", kinds: ["npx"], authors: ["Acme"] });

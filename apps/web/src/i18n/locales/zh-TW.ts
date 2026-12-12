@@ -1158,6 +1158,8 @@ export const zhTW = {
         unavailable: "zulv 在這裡裝不了 Registry 裡的供應商：{{reason}}",
         binary: "預先編譯的程式，會從伺服器下載並執行",
         binaryFrom: "預先編譯的程式，從 {{host}} 下載（已驗證 sha256）並在伺服器執行",
+        binaryFromUnchecked:
+          "預先編譯的程式，從 {{host}} 下載並在伺服器執行（Registry 沒有提供 sha256，無法驗證下載內容）",
         about: "關於 {{name}}",
         add: "新增",
         preparing: "安裝中…",

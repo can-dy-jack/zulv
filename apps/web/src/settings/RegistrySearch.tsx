@@ -103,7 +103,12 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
             <span className={styles.source} data-registry-source="binary">
               {agent.downloadHost === undefined || agent.downloadHost === ""
                 ? t("agents.wizard.registry.binary")
-                : t("agents.wizard.registry.binaryFrom", { host: agent.downloadHost })}
+                : t(
+                    agent.noChecksum === true
+                      ? "agents.wizard.registry.binaryFromUnchecked"
+                      : "agents.wizard.registry.binaryFrom",
+                    { host: agent.downloadHost },
+                  )}
             </span>
           )}
         </div>

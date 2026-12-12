@@ -19,10 +19,13 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { killProcessGroup } from "@zulv/provider-core/server/processGroup";
 
-/** 一个平台上的预编译包:下载地址、sha256(必须)、解压后的可执行文件(相对解压目录)、以及可选的启动参数。 */
+/**
+ * 一个平台上的预编译包:下载地址、sha256、解压后的可执行文件(相对解压目录)、以及可选的启动参数。
+ * 内置预设一定带 sha256;Registry 的条目有的没写,那就只能信 https 下载,装好后记下实际的 sha256。
+ */
 export interface BinaryTarget {
   readonly archive: string;
-  readonly sha256: string;
+  readonly sha256?: string;
   readonly cmd: string;
   readonly args?: ReadonlyArray<string>;
 }
@@ -191,7 +194,7 @@ function verified(root: string, spec: InstallSpec): string | null {
   }
 }
 
-/** 预编译包:记号文件里的版本和 sha256 对得上,可执行文件还在解压目录里并且能执行。 */
+/** 预编译包:记号文件里的版本对得上(给了 sha256 的也要对得上),可执行文件还在解压目录里并且能执行。 */
 function verifiedBinary(root: string, spec: InstallSpec): string | null {
   const target = targetOf(spec);
   if (target === undefined) return null;
@@ -199,7 +202,8 @@ function verifiedBinary(root: string, spec: InstallSpec): string | null {
     version?: unknown;
     sha256?: unknown;
   };
-  if (marker.version !== spec.version || marker.sha256 !== target.sha256) return null;
+  if (marker.version !== spec.version) return null;
+  if (target.sha256 !== undefined && marker.sha256 !== target.sha256) return null;
   const command = join(root, target.cmd);
   const inside = relative(realpathSync(root), realpathSync(command));
   if (inside.startsWith("..") || isAbsolute(inside)) return null;
@@ -282,7 +286,7 @@ export function createAgentInstaller({
     });
   }
 
-  /** 下载 → 边下边算 sha256 → 对不上就丢掉 → 解压 → 确认可执行文件在解压目录里。 */
+  /** 下载 → 边下边算 sha256 → 有给定值而对不上就丢掉 → 解压 → 确认可执行文件在解压目录里。 */
   async function runBinary(dir: string, spec: InstallSpec, job: Job): Promise<void> {
     const target = targetOf(spec);
     if (target === undefined) throw new Error("There is no build for this platform.");
@@ -292,6 +296,7 @@ export function createAgentInstaller({
     job.abort = abort;
     const timer = setTimeout(() => abort.abort(), DOWNLOAD_TIMEOUT_MS);
     const file = join(dir, ".download");
+    let downloaded = "";
     try {
       const response = await fetch(downloadUrl(target.archive), { signal: abort.signal }).catch(
         (error: unknown) => {
@@ -322,7 +327,8 @@ export function createAgentInstaller({
         if (abort.signal.aborted) throw new Error("Install timed out.");
         throw error;
       });
-      if (hash.digest("hex") !== target.sha256.toLowerCase())
+      downloaded = hash.digest("hex");
+      if (target.sha256 !== undefined && downloaded !== target.sha256.toLowerCase())
         throw new Error("The download does not match its checksum.");
     } finally {
       clearTimeout(timer);
@@ -366,7 +372,7 @@ export function createAgentInstaller({
     }
     writeFileSync(
       join(dir, BINARY_MARKER),
-      JSON.stringify({ version: spec.version, sha256: target.sha256 }),
+      JSON.stringify({ version: spec.version, sha256: target.sha256 ?? downloaded }),
     );
   }
 
