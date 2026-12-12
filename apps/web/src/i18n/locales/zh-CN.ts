@@ -1082,6 +1082,8 @@ export const zhCN = {
       loadFailed: "读取登录方式失败。",
       noMethods: "这个提供商没有声明应用内登录方式。请按它的文档完成设置。",
       signInHint: "在运行服务端的那台机器上登录。",
+      checking: "正在确认登录状态…",
+      unknownHint: "还不知道登录状态。点“刷新”检查一下。",
       envHint: "先在下面的“环境变量”里设置 {{names}}，再点验证。",
       starting: "正在开始登录…",
       waitingBrowser: "请在浏览器里完成登录。",

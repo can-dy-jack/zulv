@@ -1114,6 +1114,8 @@ export const en = {
       noMethods:
         "This provider does not advertise an in-app sign-in. Follow its docs to finish setup.",
       signInHint: "Signs in on the machine that runs the server.",
+      checking: "Checking sign-in…",
+      unknownHint: "Sign-in status is not known yet. Use Refresh to check.",
       envHint: "Set {{names}} under Environment variables below, then verify.",
       starting: "Starting sign-in…",
       waitingBrowser: "Finish signing in in your browser.",

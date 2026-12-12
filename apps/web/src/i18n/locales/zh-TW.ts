@@ -1078,6 +1078,8 @@ export const zhTW = {
       loadFailed: "讀取登入方式失敗。",
       noMethods: "這個供應商沒有宣告應用內登入方式。請按它的文件完成設定。",
       signInHint: "在執行伺服端的那台機器上登入。",
+      checking: "正在確認登入狀態…",
+      unknownHint: "還不知道登入狀態。按「重新整理」檢查一下。",
       envHint: "先在下面的「環境變數」裡設定 {{names}}，再按驗證。",
       starting: "正在開始登入…",
       waitingBrowser: "請在瀏覽器裡完成登入。",

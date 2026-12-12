@@ -7,6 +7,7 @@ import type {
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelAgentAuth,
+  checkAgents,
   getAgentAuth,
   logoutAgent,
   refreshAgents,
@@ -84,7 +85,21 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
   const { state, setState, error, setError, load } = useAgentAuth(agent.id, agent.installed);
   const [picked, setPicked] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [checking, setChecking] = useState(false);
   const queue = useRef(Promise.resolve());
+  const checkedFor = useRef<string | null>(null);
+
+  // 登录状态还不知道(只做过浅检查)时先确认一次,否则已登录的也会被当成没登录
+  const unknown = agent.auth === "unknown";
+  useEffect(() => {
+    if (!unknown || !agent.installed || !agent.enabled || agent.kind !== "acp") return;
+    if (checkedFor.current === agent.id) return;
+    checkedFor.current = agent.id;
+    setChecking(true);
+    checkAgents(agent.id)
+      .catch(() => {})
+      .finally(() => setChecking(false));
+  }, [unknown, agent.id, agent.installed, agent.enabled, agent.kind]);
 
   if (agent.kind !== "acp" || state?.supported === false) return null;
 
@@ -105,6 +120,7 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
     methods.find((candidate) => candidate.id === picked) ?? methods[0];
   const active = state !== null && ACTIVE.has(state.phase);
   const signedIn = agent.auth === "authenticated";
+  const signedOut = agent.auth === "unauthenticated";
   const interaction = state?.interaction ?? null;
 
   // 终端输入按顺序一个个送回服务端;走丢了(登录刚结束)就算了
@@ -138,13 +154,17 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
                 : t("agents.auth.waitingBrowser")
         : signedIn
           ? t("agents.auth.signedIn")
-          : methods.length === 0
-            ? t("agents.auth.noMethods")
-            : method?.type === "env_var"
-              ? t("agents.auth.envHint", {
-                  names: (method.envVars ?? []).map((variable) => variable.name).join(", "),
-                })
-              : t("agents.auth.signInHint");
+          : !signedOut
+            ? checking
+              ? t("agents.auth.checking")
+              : t("agents.auth.unknownHint")
+            : methods.length === 0
+              ? t("agents.auth.noMethods")
+              : method?.type === "env_var"
+                ? t("agents.auth.envHint", {
+                    names: (method.envVars ?? []).map((variable) => variable.name).join(", "),
+                  })
+                : t("agents.auth.signInHint");
 
   const failure = state?.phase === "failed" ? state.message : null;
 
@@ -169,7 +189,7 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
           {t("agents.auth.signOut")}
         </Button>
       ) : undefined;
-    } else if (method !== undefined) {
+    } else if (signedOut && method !== undefined) {
       control = (
         <div className={styles.control}>
           {methods.length > 1 && (
@@ -245,12 +265,12 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
             />
           </Suspense>
         )}
-        {!active && method?.type === "env_var" && method.link !== undefined && !signedIn && (
+        {!active && method?.type === "env_var" && method.link !== undefined && signedOut && (
           <a className={styles.link} href={method.link} target="_blank" rel="noreferrer">
             {t("agents.auth.getCredentials")}
           </a>
         )}
-        {!active && !signedIn && agent.installed && methods.length === 0 && docs !== undefined && (
+        {!active && signedOut && agent.installed && methods.length === 0 && docs !== undefined && (
           <a className={styles.link} href={docs} target="_blank" rel="noreferrer">
             {t("agents.install.docs")}
           </a>
