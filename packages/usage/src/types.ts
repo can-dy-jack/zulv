@@ -15,7 +15,10 @@ export type QuotaWindowId =
   | "antigravityGeminiRolling"
   | "antigravityGeminiWeekly"
   | "antigravityThirdPartyRolling"
-  | "antigravityThirdPartyWeekly";
+  | "antigravityThirdPartyWeekly"
+  | "copilotPremium"
+  | "copilotChat"
+  | "copilotCompletions";
 
 /** opencode Console 月度预算的口径。 */
 export interface QuotaBudgetInfo {

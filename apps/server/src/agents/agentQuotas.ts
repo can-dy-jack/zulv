@@ -2,6 +2,7 @@ import type { AgentQuotaList, AgentQuotaSnapshot, QuotaMethod } from "@zulv/cont
 import {
   antigravityQuotaProbe,
   codexQuotaProbe,
+  copilotQuotaProbe,
   createCommandCodeQuotaProbe,
   createDevinQuotaProbe,
   createQuotaRegistry,
@@ -50,6 +51,7 @@ export function createAgentQuotas({
   spawnPty = defaultSpawnPty,
   probes = [
     codexQuotaProbe,
+    copilotQuotaProbe,
     kiroQuotaProbe,
     opencodeQuotaProbe,
     grokQuotaProbe,

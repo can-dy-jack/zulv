@@ -3,6 +3,7 @@ export * from "./probe.ts";
 export * from "./providers/antigravity.ts";
 export * from "./providers/codex.ts";
 export * from "./providers/commandcode.ts";
+export * from "./providers/copilot.ts";
 export * from "./providers/devin.ts";
 export * from "./providers/grok.ts";
 export * from "./providers/junie.ts";
