@@ -1,6 +1,13 @@
 import type { AgentInfo, AgentList } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { FAVORITES_TAB, initialTab, searchRows, sidebarAgents, tabRows } from "./providerPicker.ts";
+import {
+  centeredScrollTop,
+  FAVORITES_TAB,
+  initialTab,
+  searchRows,
+  sidebarAgents,
+  tabRows,
+} from "./providerPicker.ts";
 
 const agent = (id: string, overrides: Partial<AgentInfo> = {}): AgentInfo => ({
   id,
@@ -58,12 +65,13 @@ describe("provider picker", () => {
     expect(tabRows(list, "nope")).toEqual([]);
   });
 
-  it("shows only usable favorites, and opens on them when there are any", () => {
+  it("shows only usable favorites, and opens on the current provider (falling back to default)", () => {
     expect(tabRows(list, FAVORITES_TAB).map((row) => row.modelId)).toEqual(["openai/gpt"]);
-    expect(initialTab(list, "opencode")).toBe(FAVORITES_TAB);
-    const noFavorites = { ...list, agents: list.agents.map((a) => ({ ...a, favoriteModels: [] })) };
-    expect(initialTab(noFavorites, "opencode")).toBe("opencode");
-    expect(initialTab(noFavorites, null)).toBe("pi");
+    // 即使有收藏,打开时也停在当前选中的供应商,不跳去收藏页
+    expect(initialTab(list, "opencode")).toBe("opencode");
+    expect(initialTab(list, "off")).toBe("off");
+    expect(initialTab(list, null)).toBe("pi");
+    expect(initialTab(list, "missing")).toBe("pi");
   });
 
   it("searches usable providers by model name, id and provider name", () => {
@@ -78,5 +86,55 @@ describe("provider picker", () => {
       "pi\u0000",
     ]);
     expect(searchRows(list, "  ", null, "Default")).toEqual([]);
+  });
+
+  it("centers a target item within a scroll container and compensates for popover scale", () => {
+    // 常规 1:1 居中
+    expect(
+      centeredScrollTop({
+        containerTop: 100,
+        containerHeight: 300,
+        clientHeight: 300,
+        scrollHeight: 1200,
+        scrollTop: 0,
+        targetTop: 700,
+        targetHeight: 30,
+      }),
+    ).toBe(465);
+    // 进场缩放 0.96 时算出的 scrollTop 一致
+    expect(
+      centeredScrollTop({
+        containerTop: 100,
+        containerHeight: 300 * 0.96,
+        clientHeight: 300,
+        scrollHeight: 1200,
+        scrollTop: 0,
+        targetTop: 100 + 600 * 0.96,
+        targetHeight: 30 * 0.96,
+      }),
+    ).toBeCloseTo(465, 5);
+    // 顶部和底部夹紧在 [0, scrollHeight - clientHeight]
+    expect(
+      centeredScrollTop({
+        containerTop: 0,
+        containerHeight: 300,
+        clientHeight: 300,
+        scrollHeight: 1200,
+        scrollTop: 0,
+        targetTop: 10,
+        targetHeight: 30,
+      }),
+    ).toBe(0);
+    expect(
+      centeredScrollTop({
+        containerTop: 0,
+        containerHeight: 300,
+        clientHeight: 300,
+        scrollHeight: 1200,
+        scrollTop: 0,
+        targetTop: 1170,
+        targetHeight: 30,
+      }),
+    ).toBe(900);
   });
 });

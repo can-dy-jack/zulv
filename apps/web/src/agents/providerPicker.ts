@@ -90,8 +90,31 @@ export function searchRows(
     });
 }
 
-/** 打开时停在哪一页:有能选的收藏就停在收藏页,否则停在当前 Provider(和 Dispatch 一样)。 */
+/** 打开时停在哪一页:停在当前使用的 Provider(找不到时退回默认 Provider)。 */
 export function initialTab(list: AgentList, currentAgentId: string | null): string {
-  if (tabRows(list, FAVORITES_TAB).length > 0) return FAVORITES_TAB;
-  return currentAgentId ?? list.defaultAgentId;
+  if (currentAgentId !== null && list.agents.some((agent) => agent.id === currentAgentId))
+    return currentAgentId;
+  return list.defaultAgentId;
+}
+
+/**
+ * 把滚动容器里的目标项滚到尽量居中可见的 scrollTop;抵消弹层进场时的 CSS 缩放,并夹在 [0, max] 内。
+ */
+export function centeredScrollTop(input: {
+  readonly containerTop: number;
+  readonly containerHeight: number;
+  readonly clientHeight: number;
+  readonly scrollHeight: number;
+  readonly scrollTop: number;
+  readonly targetTop: number;
+  readonly targetHeight: number;
+}): number {
+  if (input.clientHeight <= 0 || input.containerHeight <= 0 || input.targetHeight <= 0)
+    return input.scrollTop;
+  const scale = input.containerHeight / input.clientHeight;
+  const top = (input.targetTop - input.containerTop) / scale + input.scrollTop;
+  const targetHeight = input.targetHeight / scale;
+  const centered = top - (input.clientHeight - targetHeight) / 2;
+  const max = Math.max(0, input.scrollHeight - input.clientHeight);
+  return Math.min(max, Math.max(0, centered));
 }

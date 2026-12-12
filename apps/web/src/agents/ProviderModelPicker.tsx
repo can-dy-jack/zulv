@@ -1,7 +1,7 @@
 import type { AgentList } from "@zulv/contracts";
 import { Command } from "cmdk";
 import { Check, ChevronDown, Search, Settings2, Star } from "lucide-react";
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { agentProblem, isPickable } from "./agentChoice.ts";
 import { refreshAgents, setModelFavorite } from "./agents.ts";
 import { useCommands } from "../commands/registry.ts";
@@ -19,6 +19,7 @@ import {
 import { ThinkingColumn } from "./ThinkingColumn.tsx";
 import styles from "./ProviderModelPicker.module.css";
 import {
+  centeredScrollTop,
   FAVORITES_TAB,
   initialTab,
   rowKey,
@@ -75,6 +76,21 @@ const PROBLEM_TOOLTIP = {
   failed: "agent.failedTooltip",
 } as const;
 
+/** 把滚动容器里的目标项滚到居中可见位置;只改容器自身的 scrollTop,不连带滚外层。 */
+function scrollChildIntoView(container: HTMLElement, target: HTMLElement): void {
+  const cRect = container.getBoundingClientRect();
+  const tRect = target.getBoundingClientRect();
+  container.scrollTop = centeredScrollTop({
+    containerTop: cRect.top,
+    containerHeight: cRect.height,
+    clientHeight: container.clientHeight,
+    scrollHeight: container.scrollHeight,
+    scrollTop: container.scrollTop,
+    targetTop: tRect.top,
+    targetHeight: tRect.height,
+  });
+}
+
 export function ProviderModelPicker({
   agents,
   value,
@@ -95,6 +111,8 @@ export function ProviderModelPicker({
   // 刚点了某个模型、`value` 还没跟上(要等服务端回来)时,右边那列已经按新模型显示
   const [picked, setPicked] = useState<PickerSelection | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
   const currentAgentId = value?.agentId ?? null;
   const currentAgent = agents?.agents.find((agent) => agent.id === currentAgentId);
@@ -141,6 +159,7 @@ export function ProviderModelPicker({
     setPicked(null);
     if (!next || agents === null) return;
     setQuery("");
+    setHighlight("");
     setTab(initialTab(agents, currentAgentId));
     void refreshAgents();
   };
@@ -156,6 +175,38 @@ export function ProviderModelPicker({
   ]);
 
   const searching = query.trim() !== "";
+
+  // 打开浮层(或清掉搜索词恢复左列)时,把当前选中的供应商滚进左列可见区
+  useLayoutEffect(() => {
+    if (!open || searching) return;
+    const sync = () => {
+      const sidebarEl = sidebarRef.current;
+      const activeTab = sidebarEl?.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (sidebarEl != null && activeTab != null) scrollChildIntoView(sidebarEl, activeTab);
+    };
+    sync();
+    const frame = window.requestAnimationFrame(sync);
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, searching]);
+
+  // 打开浮层或切换标签时,把当前选中的模型滚进列表可见区(这一页没有当前模型就回到顶部)
+  useLayoutEffect(() => {
+    if (!open) return;
+    const sync = () => {
+      const listEl = listRef.current;
+      if (listEl == null) return;
+      if (searching) {
+        listEl.scrollTop = 0;
+        return;
+      }
+      const currentRow = listEl.querySelector<HTMLElement>("[data-current-model]");
+      if (currentRow != null) scrollChildIntoView(listEl, currentRow);
+      else listEl.scrollTop = 0;
+    };
+    sync();
+    const frame = window.requestAnimationFrame(sync);
+    return () => window.cancelAnimationFrame(frame);
+  }, [open, tab, searching]);
   const rows =
     agents === null
       ? []
@@ -236,7 +287,12 @@ export function ProviderModelPicker({
         data-thinking={thinking !== undefined || undefined}
       >
         {!searching && sidebar.length > 0 && (
-          <div className={styles.sidebar} role="toolbar" aria-orientation="vertical">
+          <div
+            ref={sidebarRef}
+            className={styles.sidebar}
+            role="toolbar"
+            aria-orientation="vertical"
+          >
             <Tooltip
               side="left"
               sideOffset={8}
@@ -320,7 +376,7 @@ export function ProviderModelPicker({
               }}
             />
           </div>
-          <Command.List className={styles.list}>
+          <Command.List ref={listRef} className={styles.list}>
             <Command.Empty className={styles.empty}>
               {searching
                 ? t("model.noMatch")
@@ -337,6 +393,7 @@ export function ProviderModelPicker({
                   value={row.key}
                   className={styles.row}
                   disabled={reason !== null && !selected}
+                  data-current-model={selected || undefined}
                   data-disabled-row={(reason !== null && !selected) || undefined}
                   title={
                     reason ??
