@@ -86,6 +86,7 @@ export const zhTW = {
       goRolling: "Go · 5 小時",
       goWeekly: "Go · 每週",
       goMonthly: "Go · 每月",
+      monthly: "月度額度",
       budget: "每月預算",
       onDemand: "按需用量",
     },

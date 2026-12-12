@@ -87,6 +87,7 @@ export const en = {
       goRolling: "Go · 5 hours",
       goWeekly: "Go · weekly",
       goMonthly: "Go · monthly",
+      monthly: "Monthly",
       budget: "Monthly budget",
       onDemand: "On-demand usage",
     },

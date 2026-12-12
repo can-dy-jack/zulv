@@ -89,6 +89,7 @@ export const zhCN = {
       goRolling: "Go · 5 小时",
       goWeekly: "Go · 每周",
       goMonthly: "Go · 每月",
+      monthly: "月度额度",
       budget: "月度预算",
       onDemand: "按需用量",
     },
