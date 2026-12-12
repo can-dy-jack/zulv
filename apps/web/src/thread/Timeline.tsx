@@ -1462,15 +1462,18 @@ export function Timeline({
     return () => observer.disconnect();
   }, [scrollRef]);
   // 新轮次置顶(策略 B):多轮对话里新发出的轮次(或切进来时正在跑的末轮)撑满一屏,让提问停在顶部、
-  // 第一屏内流式输出不抖动,超出第一屏后再由 useFollowEnd 无缝接管贴底跟随;已结束的历史短对话不留白,
-  // 跑完的当次轮次锁在集合里避免完成瞬间高度回缩跳动。只在挂着对话末尾时才有。
+  // 第一屏内流式输出不抖动,超出第一屏后再由 useFollowEnd 无缝接管贴底跟随;已结束的历史短对话不留白。
+  // 回合结束后撤掉最小高度,但不是一刀切:CSS 把 min-height 过渡到 0(见 .turn),回合内容收起造成的
+  // 回缩和短对话末尾的留白一起平滑收掉,不会在完成瞬间跳一下,也不会留下多余的滚动。只在挂着对话末尾时才有。
   const [anchoredTurns] = useState(() => new Set<string>());
   const lastTurn = turns.at(-1);
+  let lastTurnSettled = false;
   if (!detached && lastTurn !== undefined && turns.length > 1 && lastTurn.startsWithUser) {
     const userRow = lastTurn.rows[0]!;
-    const active =
-      userRow.kind === "user" &&
-      runs.some((run) => run.id === userRow.item.runId && isActiveRunStatus(run.status));
+    const run =
+      userRow.kind === "user" ? runs.find((entry) => entry.id === userRow.item.runId) : undefined;
+    const active = run !== undefined && isActiveRunStatus(run.status);
+    lastTurnSettled = run !== undefined && !active && run.status !== "queued";
     if (!initialKeys.has(userRow.key) || active) anchoredTurns.add(lastTurn.key);
   }
   // 发了新消息(时间线上多了一条用户消息):不管之前翻到哪、展开了什么,都回到底部接着跟随
@@ -1510,7 +1513,10 @@ export function Timeline({
                       key={turn.key}
                       turn={turn}
                       anchored={
-                        !detached && turnIndex === turns.length - 1 && anchoredTurns.has(turn.key)
+                        !detached &&
+                        turnIndex === turns.length - 1 &&
+                        anchoredTurns.has(turn.key) &&
+                        !lastTurnSettled
                       }
                       initialKeys={initialKeys}
                     />

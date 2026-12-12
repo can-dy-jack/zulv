@@ -110,8 +110,27 @@
   contain-intrinsic-size: auto 480px;
 }
 
+/* 末轮回合结束后撤掉 data-anchored,min-height 从一整屏过渡到 0:内容短时底部留白连同滚动范围平滑收掉
+   (滚动位置被浏览器逐帧夹住,看起来是内容顺势落下),不会一帧跳变。两端都得是长度值才能插值,所以基础值写 0 不写 auto。
+   过渡只写在"没锚定"这一侧:新一轮刚发出时要立刻撑满一屏,不能慢慢长出来。
+   缓动必须匀速:能看见的只有 min-height 从一整屏降到内容自然高度的那一段,低于内容高度的部分没有视觉变化;
+   用起步很陡的 --ease 时这一段在前 ~80ms 就走完,看上去和没过渡一样。匀速下看到的时长约为总时长乘(一整屏与自然高度之差占一整屏的比例)。 */
+.turn {
+  min-height: 0;
+}
+
+.turn:not([data-anchored]) {
+  transition: min-height 700ms linear;
+}
+
 .turn[data-anchored] {
   min-height: max(0px, calc(var(--timeline-height, 0px) - var(--dock-height, 112px) - 48px));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .turn:not([data-anchored]) {
+    transition: none;
+  }
 }
 
 /* 新一轮从用户消息开始,上面多留点空 */
