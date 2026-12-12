@@ -10,6 +10,7 @@ describe("provider brand", () => {
     expect(brandKeyOf(agent("omp", "omp", ["omp", "acp"]))).toBe("omp");
     expect(brandKeyOf(agent("opencode", "opencode", ["opencode", "acp"]))).toBe("opencode");
     expect(brandKeyOf(agent("fx", "fx", ["fx", "acp"]))).toBe("fx");
+    expect(brandKeyOf(agent("devin", "Devin", ["devin", "acp"]))).toBe("devin");
     expect(brandKeyOf(agent("gemini", "Gemini CLI", ["gemini", "--experimental-acp"]))).toBe(
       "gemini",
     );

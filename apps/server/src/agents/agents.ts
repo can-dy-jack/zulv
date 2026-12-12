@@ -378,6 +378,20 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     hint: { command: "curl -fsSL https://fx.sh/setup.sh | bash", url: "https://fx.sh" },
   },
   {
+    id: "devin",
+    name: "Devin",
+    kind: "acp",
+    command: ["devin", "acp"],
+    registryIds: ["devin"],
+    builtin: true,
+    enabledByDefault: false,
+    // Cognition 的原生二进制(ACP Registry 里只有二进制分发,没有 npm 包),只能用户自己装;登录走 `devin auth login`(终端)
+    hint: {
+      command: "curl -fsSL https://cli.devin.ai/install.sh | bash",
+      url: "https://docs.devin.ai/cli",
+    },
+  },
+  {
     id: DEMO_AGENT_ID,
     name: "Demo",
     kind: "acp",
