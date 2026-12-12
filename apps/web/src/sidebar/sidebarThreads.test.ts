@@ -1,6 +1,13 @@
-import { SCRATCH_PROJECT_ID, type Project, type ShellThread } from "@zulv/contracts";
+import {
+  SCRATCH_PROJECT_ID,
+  type AgentInfo,
+  type AgentList,
+  type Project,
+  type ShellThread,
+} from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  agentsOfThread,
   canSettle,
   filterSidebarThreads,
   duplicateTitle,
@@ -170,5 +177,58 @@ describe("canSettle", () => {
     expect(canSettle(thread("1", "app", "x"))).toBe(true);
     expect(canSettle(withStatus("completed"))).toBe(true);
     expect(canSettle(withStatus("running"))).toBe(false);
+  });
+});
+
+describe("agentsOfThread", () => {
+  const agent = (id: string): AgentInfo => ({
+    id,
+    name: id,
+    kind: "acp",
+    command: [id],
+    builtin: true,
+    source: "builtin",
+    listed: true,
+    envNames: [],
+    installed: true,
+    enabled: true,
+    status: "ready",
+    auth: "unknown",
+    version: null,
+    checkedAt: null,
+    capabilities: { approvals: true },
+    models: [],
+    favoriteModels: [],
+  });
+  const list: AgentList = {
+    defaultAgentId: "a",
+    agents: [agent("a"), agent("b"), agent("c")],
+  };
+
+  it("falls back to the selected agent when no turn has run yet", () => {
+    const empty: ShellThread = {
+      ...thread("1", "app", "x"),
+      thread: { ...thread("1", "app", "x").thread, agentId: "b" },
+    };
+    expect(agentsOfThread(list, empty).map((a) => a.id)).toEqual(["b"]);
+    expect(agentsOfThread(list, thread("1", "app", "x")).map((a) => a.id)).toEqual(["a"]);
+    expect(agentsOfThread(null, empty)).toEqual([]);
+  });
+
+  it("shows only agents that actually ran even after switching to another agent without sending", () => {
+    // 用 a 发过消息,切到 b 但还没发消息:只显示 a,不显示两个图标
+    const switchedWithoutSend: ShellThread = {
+      ...thread("1", "app", "x"),
+      thread: { ...thread("1", "app", "x").thread, agentId: "b" },
+      usedAgentIds: ["a"],
+    };
+    expect(agentsOfThread(list, switchedWithoutSend).map((a) => a.id)).toEqual(["a"]);
+
+    // 用 b 真正跑过之后才显示 a 和 b
+    const ranWithBoth: ShellThread = {
+      ...switchedWithoutSend,
+      usedAgentIds: ["a", "b"],
+    };
+    expect(agentsOfThread(list, ranWithBoth).map((a) => a.id)).toEqual(["a", "b"]);
   });
 });

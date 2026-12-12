@@ -173,7 +173,7 @@ describe("decide", () => {
     });
   });
 
-  it("remembers the agents that actually ran turns when switching", () => {
+  it("records remaining usedAgentIds on thread.rewound", () => {
     const thread = {
       id: "t",
       projectId: "p",
@@ -181,53 +181,71 @@ describe("decide", () => {
       cwd: "/work",
       createdAt: now,
       updatedAt: now,
+      agentId: "b",
     };
-    const run = (agentId?: string) => ({
-      id: "r",
+    const makeRun = (id: string, ordinal: number, agentId: string) => ({
+      id,
       threadId: "t",
-      ordinal: 1,
+      ordinal,
       status: "completed" as const,
-      userItemId: "i",
+      userItemId: `u${ordinal}`,
       stopRequested: false,
       startedAt: now,
       completedAt: now,
       error: null,
-      ...(agentId === undefined ? {} : { agentId }),
+      agentId,
     });
-    const base = {
-      thread: { ...thread, agentId: "a" },
-      runs: [run("a")],
-      turnItems: [],
+    const makeItem = (ordinal: number) => ({
+      id: `u${ordinal}`,
+      threadId: "t",
+      runId: `r${ordinal}`,
+      ordinal,
+      type: "user_message" as const,
+      status: "completed" as const,
+      text: `msg ${ordinal}`,
+      tool: null,
+      updatedAt: now,
+    });
+    const state = {
+      thread,
+      runs: [makeRun("r1", 1, "a"), makeRun("r2", 2, "b")],
+      turnItems: [makeItem(1), makeItem(2)],
       runtimeRequests: [],
       checkpoints: [],
     };
-    const set = (from: typeof base, agentId: string) =>
-      decide(
-        from,
-        { type: "thread.setAgent", commandId: "c", threadId: "t", agentId },
-        { now, project, worktreeRoot, agentId },
-      );
-    const payloadOf = (decision: ReturnType<typeof decide>) =>
-      decision.ok ? (decision.events[0]!.payload as any) : null;
-    // a 跑过回合,换到 b:a 记下来
-    const toB = payloadOf(set(base, "b"));
-    expect(toB.previousAgentIds).toEqual(["a"]);
-    // b 没跑过就又换到 c:b 不算
-    const viaB = { ...base, thread: toB };
-    expect(payloadOf(set(viaB, "c")).previousAgentIds).toEqual(["a"]);
-    // b 跑过之后换到 c:a、b 都在
-    const ranB = { ...viaB, runs: [run("a"), { ...run("b"), id: "r2", ordinal: 2 }] };
-    const toC = payloadOf(set(ranB, "c"));
-    expect(toC.previousAgentIds).toEqual(["a", "b"]);
-    // 换回 a:a 不再算"此前",c 排在最后
-    const ranC = {
-      ...ranB,
-      thread: toC,
-      runs: [...ranB.runs, { ...run("c"), id: "r3", ordinal: 3 }],
-    };
-    expect(payloadOf(set(ranC, "a")).previousAgentIds).toEqual(["b", "c"]);
-    // 一次回合都没跑过:没有这个字段
-    expect("previousAgentIds" in payloadOf(set({ ...base, runs: [] }, "b"))).toBe(false);
+    // 回退第 2 轮:只剩第 1 轮(a)
+    const fromSecond = decide(
+      state,
+      {
+        type: "thread.rewind",
+        commandId: "c1",
+        threadId: "t",
+        fromRunId: "r2",
+        runId: "r3",
+        itemId: "u3",
+      },
+      { now, project, worktreeRoot },
+    );
+    expect(fromSecond.ok && fromSecond.events[0]).toMatchObject({
+      type: "thread.rewound",
+      payload: { runIds: ["r2"], usedAgentIds: ["a"] },
+    });
+    // 回退第 1 轮:一轮都不剩,不带 usedAgentIds
+    const fromFirst = decide(
+      state,
+      {
+        type: "thread.rewind",
+        commandId: "c2",
+        threadId: "t",
+        fromRunId: "r1",
+        runId: "r3",
+        itemId: "u3",
+      },
+      { now, project, worktreeRoot },
+    );
+    expect(fromFirst.ok).toBe(true);
+    if (fromFirst.ok && fromFirst.events[0]?.type === "thread.rewound")
+      expect("usedAgentIds" in fromFirst.events[0].payload).toBe(false);
   });
 
   it("creates a thread inside the project root", () => {

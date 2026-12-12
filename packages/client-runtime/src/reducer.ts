@@ -1,4 +1,4 @@
-import { isShellVisibleRun } from "@zulv/contracts";
+import { isShellVisibleRun, recordUsedAgent } from "@zulv/contracts";
 import type {
   DomainEvent,
   Run,
@@ -137,10 +137,22 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
       const existing = shell.threads.find((t) => t.thread.id === event.threadId);
       if (existing === undefined) return shell;
       const latestRun = latest(existing.latestRun, event.payload);
-      if (latestRun === existing.latestRun) return shell;
+      const usedAgentIds =
+        existing.latestRun !== null && event.payload.ordinal < existing.latestRun.ordinal
+          ? existing.usedAgentIds
+          : recordUsedAgent(existing.usedAgentIds, event.payload);
+      if (latestRun === existing.latestRun && usedAgentIds === existing.usedAgentIds) return shell;
       return {
         ...shell,
-        threads: upsert<ShellThread>(shell.threads, { ...existing, latestRun }, (t) => t.thread.id),
+        threads: upsert<ShellThread>(
+          shell.threads,
+          {
+            ...existing,
+            latestRun,
+            ...(usedAgentIds === undefined ? {} : { usedAgentIds }),
+          },
+          (t) => t.thread.id,
+        ),
       };
     }
     case "thread.settled":
@@ -172,11 +184,16 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
         existing.latestRun !== null && event.payload.runIds.includes(existing.latestRun.id)
           ? null
           : existing.latestRun;
+      const usedAgentIds = event.payload.usedAgentIds;
       return {
         ...shell,
         threads: upsert<ShellThread>(
           shell.threads,
-          { thread: event.payload.thread, latestRun },
+          {
+            thread: event.payload.thread,
+            latestRun,
+            ...(usedAgentIds === undefined || usedAgentIds.length === 0 ? {} : { usedAgentIds }),
+          },
           (t) => t.thread.id,
         ),
       };

@@ -229,6 +229,52 @@ describe("applyShellEvent", () => {
     expect(shell.threads[0]).toMatchObject({ thread: retitled, latestRun: { id: "r1" } });
   });
 
+  it("tracks usedAgentIds only when runs actually start with an agent, not on agent switch", () => {
+    let shell = applyShellEvent(
+      { projects: [], threads: [] },
+      {
+        type: "thread.created",
+        threadId: "t",
+        occurredAt: now,
+        payload: { ...thread, agentId: "a" },
+      },
+    );
+    expect(shell.threads[0]!.usedAgentIds).toBeUndefined();
+    // a 真正跑了一轮
+    shell = applyShellEvent(shell, {
+      type: "run.updated",
+      threadId: "t",
+      occurredAt: now,
+      payload: run({ id: "r1", ordinal: 1, status: "running", agentId: "a" }),
+    });
+    expect(shell.threads[0]!.usedAgentIds).toEqual(["a"]);
+    // 切到 b 但没发消息:usedAgentIds 不变
+    shell = applyShellEvent(shell, {
+      type: "thread.agentChanged",
+      threadId: "t",
+      occurredAt: now,
+      payload: { ...thread, agentId: "b" },
+    });
+    expect(shell.threads[0]!.thread.agentId).toBe("b");
+    expect(shell.threads[0]!.usedAgentIds).toEqual(["a"]);
+    // 压缩 run 和排队/取消的 run 不计入
+    shell = applyShellEvent(shell, {
+      type: "run.updated",
+      threadId: "t",
+      occurredAt: now,
+      payload: run({ id: "r2", ordinal: 2, status: "running", kind: "compact", agentId: "b" }),
+    });
+    expect(shell.threads[0]!.usedAgentIds).toEqual(["a"]);
+    // b 真正跑了一轮后才出现两个
+    shell = applyShellEvent(shell, {
+      type: "run.updated",
+      threadId: "t",
+      occurredAt: now,
+      payload: run({ id: "r3", ordinal: 3, status: "running", agentId: "b" }),
+    });
+    expect(shell.threads[0]!.usedAgentIds).toEqual(["a", "b"]);
+  });
+
   it("ignores events for unknown threads and unrelated event types", () => {
     const shell = { projects: [], threads: [] };
     expect(
@@ -277,13 +323,26 @@ describe("thread.rewound", () => {
     expect(next.checkpoints).toEqual([]);
   });
 
-  it("forgets the sidebar's latest run when it was rewound", () => {
+  it("forgets the sidebar's latest run and updates usedAgentIds when rewound", () => {
     const shell = {
       projects: [],
-      threads: [{ thread, latestRun: run({ id: "r2", ordinal: 2, status: "completed" }) }],
+      threads: [
+        {
+          thread,
+          latestRun: run({ id: "r2", ordinal: 2, status: "completed", agentId: "b" }),
+          usedAgentIds: ["a", "b"],
+        },
+      ],
     };
-    const next = applyShellEvent(shell, rewound);
-    expect(next.threads[0]).toMatchObject({ thread: { title: "after" }, latestRun: null });
+    const next = applyShellEvent(shell, {
+      ...rewound,
+      payload: { ...rewound.payload, usedAgentIds: ["a"] },
+    });
+    expect(next.threads[0]).toMatchObject({
+      thread: { title: "after" },
+      latestRun: null,
+      usedAgentIds: ["a"],
+    });
     const created = applyShellEvent(next, {
       type: "run.created",
       threadId: "t",
@@ -291,5 +350,6 @@ describe("thread.rewound", () => {
       payload: run({ id: "r3", ordinal: 2, status: "starting" }),
     });
     expect(created.threads[0]!.latestRun?.id).toBe("r3");
+    expect(created.threads[0]!.usedAgentIds).toEqual(["a"]);
   });
 });

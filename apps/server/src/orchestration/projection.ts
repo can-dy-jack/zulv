@@ -2,6 +2,7 @@ import {
   Checkpoint,
   isActiveRunStatus,
   isCompactRun,
+  MAX_USED_AGENTS,
   Run,
   RUN_DIGEST_LEAD_MAX,
   RUN_DIGEST_REPLY_MAX,
@@ -333,10 +334,48 @@ export function loadShell(db: Db): ShellSnapshot {
       .all(),
     decodeThread,
   );
+  const usedByThread = usedAgentsByThread(db);
   return {
     projects: listProjects(db),
-    threads: threads.map((thread) => ({ thread, latestRun: latestRun(db, thread.id) })),
+    threads: threads.map((thread) => {
+      const usedAgentIds = usedByThread.get(thread.id);
+      return {
+        thread,
+        latestRun: latestRun(db, thread.id),
+        ...(usedAgentIds === undefined || usedAgentIds.length === 0 ? {} : { usedAgentIds }),
+      };
+    }),
   };
+}
+
+/** 每个线程里真正跑过回合的 agent(去重,最早的在前、最近用的在后,最多 MAX_USED_AGENTS 个),与 recordUsedAgent 一致。 */
+function usedAgentsByThread(db: Db): Map<string, string[]> {
+  const rows = db
+    .prepare(
+      `SELECT thread_id, json_extract(payload_json, '$.agentId') AS agent_id
+       FROM projection_runs
+       WHERE status NOT IN ('queued', 'cancelled')
+         AND json_extract(payload_json, '$.agentId') IS NOT NULL
+         AND COALESCE(json_extract(payload_json, '$.kind'), '') != 'compact'
+       ORDER BY thread_id, ordinal ASC`,
+    )
+    .all() as { thread_id: string; agent_id: string }[];
+  const byThread = new Map<string, string[]>();
+  for (const row of rows) {
+    let list = byThread.get(row.thread_id);
+    if (list === undefined) {
+      list = [];
+      byThread.set(row.thread_id, list);
+    }
+    if (list.at(-1) === row.agent_id) continue;
+    const at = list.indexOf(row.agent_id);
+    if (at !== -1) list.splice(at, 1);
+    list.push(row.agent_id);
+  }
+  for (const [threadId, list] of byThread) {
+    if (list.length > MAX_USED_AGENTS) byThread.set(threadId, list.slice(-MAX_USED_AGENTS));
+  }
+  return byThread;
 }
 
 function latestRun(db: Db, threadId: string): Run | null {

@@ -2,6 +2,8 @@ import {
   isActiveRunStatus,
   isScratchProject,
   threadActivityAt,
+  type AgentInfo,
+  type AgentList,
   type Project,
   type ShellThread,
 } from "@zulv/contracts";
@@ -49,6 +51,23 @@ export function filterSidebarThreads(
       (text) => text.toLowerCase().includes(query),
     );
   });
+}
+
+/**
+ * 线程在侧栏显示的 Provider 图标:真正跑过回合的 agent(最早的在前、最近用的在后);
+ * 还没跑过回合(或旧 run 没记 agent)时退回线程当前选的 agent。列表里已找不到的跳过。
+ */
+export function agentsOfThread(list: AgentList | null, item: ShellThread): AgentInfo[] {
+  if (list === null) return [];
+  const used = (item.usedAgentIds ?? []).flatMap((id) => {
+    const agent = list.agents.find((candidate) => candidate.id === id);
+    return agent === undefined ? [] : [agent];
+  });
+  if (used.length > 0) return used;
+  const current = list.agents.find(
+    (candidate) => candidate.id === (item.thread.agentId ?? list.defaultAgentId),
+  );
+  return current === undefined ? [] : [current];
 }
 
 /** 侧栏里这条线程的活动时刻(相对时间和排序都用它;`thread.updatedAt` 只在创建时写一次)。 */

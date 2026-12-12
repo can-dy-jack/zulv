@@ -2,13 +2,25 @@ import type { Run, RunStatus, TurnItem } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { createCore, createThread } from "../../test/helpers.ts";
 import { searchThread } from "../threads/search.ts";
-import { applyEvent, loadProjection, loadRunItems, loadThreadSnapshot } from "./projection.ts";
+import {
+  applyEvent,
+  loadProjection,
+  loadRunItems,
+  loadShell,
+  loadThreadSnapshot,
+} from "./projection.ts";
 
 const now = "2026-01-01T00:00:00.000Z";
 
 /** 造一段历史:每轮一条用户消息、一段思考、一条回复(回复长 `size` 字)。 */
 function seed(
-  turns: ReadonlyArray<{ size?: number; status?: RunStatus; kind?: "compact"; reply?: string }>,
+  turns: ReadonlyArray<{
+    size?: number;
+    status?: RunStatus;
+    kind?: "compact";
+    reply?: string;
+    agentId?: string;
+  }>,
 ) {
   const core = createCore();
   const { threadId } = createThread(core);
@@ -26,6 +38,7 @@ function seed(
       completedAt: now,
       error: null,
       ...(turn.kind === undefined ? {} : { kind: turn.kind }),
+      ...(turn.agentId === undefined ? {} : { agentId: turn.agentId }),
     };
     applyEvent(core.db, { type: "run.created", threadId, occurredAt: now, payload: run });
     const item = (id: string, type: TurnItem["type"], text: string): TurnItem => ({
@@ -158,5 +171,28 @@ describe("searchThread", () => {
       ],
       truncated: true,
     });
+  });
+});
+
+describe("loadShell usedAgentIds", () => {
+  it("derives usedAgentIds only from non-compact visible runs in recency order", () => {
+    const { db, threadId } = seed([
+      { agentId: "a" },
+      { agentId: "b", kind: "compact" },
+      { agentId: "c", status: "cancelled" },
+      { agentId: "b" },
+      { agentId: "a" },
+    ]);
+    // 即使线程当前选了 d,没跑过回合不算进去
+    const current = loadProjection(db, threadId)!.thread;
+    applyEvent(db, {
+      type: "thread.agentChanged",
+      threadId,
+      occurredAt: now,
+      payload: { ...current, agentId: "d" },
+    });
+    const entry = loadShell(db).threads.find((t) => t.thread.id === threadId)!;
+    expect(entry.thread.agentId).toBe("d");
+    expect(entry.usedAgentIds).toEqual(["b", "a"]);
   });
 });

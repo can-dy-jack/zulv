@@ -2,10 +2,8 @@ import type { ShellState } from "@zulv/client-runtime/shellStore";
 import {
   MAX_THREAD_TITLE_CHARS,
   type AgentInfo,
-  type AgentList,
   type Project,
   type ShellThread,
-  type Thread,
 } from "@zulv/contracts";
 import {
   Check,
@@ -49,6 +47,7 @@ import { TitleInput } from "../thread/TitleInput.tsx";
 import { ContextMenu } from "../ui/ContextMenu.tsx";
 import type { MenuItem } from "../ui/Menu.tsx";
 import {
+  agentsOfThread,
   canSettle,
   duplicateTitle,
   filterSidebarThreads,
@@ -58,7 +57,7 @@ import {
   useMinuteClock,
   useSettledOpen,
 } from "./sidebarThreads.ts";
-import { agentOfThread, useAgents } from "../agents/agents.ts";
+import { useAgents } from "../agents/agents.ts";
 import { ProjectIcon } from "../icons/ProjectIcon.tsx";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -101,17 +100,6 @@ interface ThreadRowProps {
   readonly menuItems: () => ReadonlyArray<MenuItem>;
   /** 右键菜单关上时焦点要不要回到原处(选了"重命名"就不回,交给输入框)。 */
   readonly restoreFocus: () => boolean;
-}
-
-/** 线程用过的 Provider:此前跑过回合的(最早的在前)加当前的;列表里已找不到的跳过。 */
-function agentsOfThread(list: AgentList | null, thread: Thread): AgentInfo[] {
-  if (list === null) return [];
-  const current = agentOfThread(list, thread.agentId);
-  const previous = (thread.previousAgentIds ?? []).flatMap((id) => {
-    const agent = list.agents.find((candidate) => candidate.id === id);
-    return agent === undefined || agent.id === current?.id ? [] : [agent];
-  });
-  return current === undefined ? previous : [...previous, current];
 }
 
 function ThreadRow({
@@ -642,7 +630,7 @@ export function Sidebar({
             slim={false}
             project={projectById.get(item.thread.projectId)}
             projectName={labelOf(item.thread.projectId)}
-            agents={agentsOfThread(agentList, item.thread)}
+            agents={agentsOfThread(agentList, item)}
             now={now}
             canWrite={canWrite}
             onSelect={onSelect}

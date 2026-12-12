@@ -152,8 +152,6 @@ export const Thread = Schema.Struct({
   worktree: Schema.optionalKey(ThreadWorktree),
   /** 线程用的 agent(创建时选,之后可以用 thread.setAgent 换,换了之后带着此前的对话开新会话)。旧线程没有,运行时当作服务端默认 agent。 */
   agentId: Schema.optionalKey(Id),
-  /** 中途换过 Provider 时,此前真正跑过回合的 agent,最早的在前,不含当前的;侧栏据此把它们淡淡地排在当前 Provider 图标前面。没换过就没有。 */
-  previousAgentIds: Schema.optionalKey(Schema.Array(Id)),
   /** 线程用的模型;id 来自 agent 自己的模型列表,原样交还给它。没有就是 agent 的默认。创建时选,之后可以用 thread.setModel 换(下一回合起生效)。 */
   modelId: Schema.optionalKey(Id),
   /** 线程用的思考强度;id 来自模型的强度列表,原样交给 agent。没有就是 agent 的默认。可以用 thread.setThinkingLevel 换(下一回合起生效);模型不支持这一档时当作默认。 */
@@ -388,8 +386,16 @@ export const DomainEvent = Schema.Union([
   /**
    * 回退:`runIds` 这些 run(连同它们的条目、请求、检查点)从投影里删掉,线程换成 `thread`。
    * 被删的总是线程末尾连续的一段 run;事件日志里的历史保留。
+   * `usedAgentIds` 是回退后剩余回合里真正跑过的 agent(按最近使用排序),供侧栏同步图标。
    */
-  eventOf("thread.rewound", Schema.Struct({ thread: Thread, runIds: Schema.Array(Id) })),
+  eventOf(
+    "thread.rewound",
+    Schema.Struct({
+      thread: Thread,
+      runIds: Schema.Array(Id),
+      usedAgentIds: Schema.optionalKey(Schema.Array(Id)),
+    }),
+  ),
   eventOf("run.created", Run),
   eventOf("run.updated", Run),
   eventOf("turn-item.updated", TurnItem),
@@ -442,6 +448,8 @@ export type ThreadStreamItem = typeof ThreadStreamItem.Type;
 export const ShellThread = Schema.Struct({
   thread: Thread,
   latestRun: Schema.NullOr(Run),
+  /** 这个线程里真正跑过回合的 agent(按最近使用排序,最早的在前、最近用的在后,最多 5 个);还没跑过回合时省略。 */
+  usedAgentIds: Schema.optionalKey(Schema.Array(Id)),
 });
 export type ShellThread = typeof ShellThread.Type;
 
@@ -694,8 +702,32 @@ export const MAX_COMPACT_INSTRUCTIONS_CHARS = 2000;
 /** 线程里最多同时排队的消息数。 */
 export const MAX_QUEUED_RUNS = 20;
 /** 侧栏显示的"最近一次 run":排队中和排队时被取消的不算。 */
-export const isShellVisibleRun = (run: Run): boolean =>
+export const isShellVisibleRun = (run: Pick<Run, "status">): boolean =>
   run.status !== "queued" && run.status !== "cancelled";
+/** 侧栏里最多并排显示的 Provider 图标个数(1 个最近用过的 + 最多 4 个更早用过的)。 */
+export const MAX_USED_AGENTS = 5;
+
+/** 把一次实际跑起来的 run 用到的 agent 并进"已用过的 agent"列表(最早的在前、最近用的在后,最多 5 个)。 */
+export function recordUsedAgent(
+  existing: ReadonlyArray<string> | undefined,
+  run: Pick<Run, "agentId" | "kind" | "status">,
+): ReadonlyArray<string> | undefined {
+  if (run.agentId === undefined || isCompactRun(run) || !isShellVisibleRun(run)) return existing;
+  const list = existing ?? [];
+  if (list.at(-1) === run.agentId) return existing;
+  const next = list.filter((id) => id !== run.agentId);
+  next.push(run.agentId);
+  return next.slice(-MAX_USED_AGENTS);
+}
+
+/** 按 run 顺序算出线程里真正跑过回合的 agent(去重,最早的在前、最近用的在后,最多 5 个)。 */
+export function usedAgentsFromRuns(
+  runs: ReadonlyArray<Pick<Run, "agentId" | "kind" | "status">>,
+): string[] {
+  let used: ReadonlyArray<string> | undefined;
+  for (const run of runs) used = recordUsedAgent(used, run);
+  return used === undefined ? [] : [...used];
+}
 
 /**
  * 线程最近一次活动的时刻:创建、取消收纳、最近一个 run 的开始/结束里最晚的一个。

@@ -2,7 +2,9 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 import { AutoCompactPercent } from "./rpc.ts";
 import {
+  recordUsedAgent,
   threadActivityAt,
+  usedAgentsFromRuns,
   Command,
   Run,
   Thread,
@@ -313,5 +315,45 @@ describe("context management", () => {
     const decode = Schema.decodeUnknownOption(AutoCompactPercent);
     expect([0, 50, 85, 95].map((n) => decode(n)._tag)).toEqual(["Some", "Some", "Some", "Some"]);
     expect([30, 96, 85.5, -1].map((n) => decode(n)._tag)).toEqual(["None", "None", "None", "None"]);
+  });
+
+  it("decodes legacy thread payloads that still contain previousAgentIds", () => {
+    const decoded = Schema.decodeUnknownSync(Thread)({
+      ...thread,
+      agentId: "b",
+      previousAgentIds: ["a"],
+    });
+    expect(decoded).toEqual({ ...thread, agentId: "b" });
+  });
+});
+
+describe("usedAgentsFromRuns / recordUsedAgent", () => {
+  it("tracks distinct non-compact visible runs in recency order, capped at 5", () => {
+    const r = (
+      agentId: string | undefined,
+      extra: Partial<Pick<Run, "kind" | "status">> = {},
+    ): Pick<Run, "agentId" | "kind" | "status"> => ({
+      status: "completed",
+      ...(agentId === undefined ? {} : { agentId }),
+      ...extra,
+    });
+    expect(
+      usedAgentsFromRuns([
+        r(undefined),
+        r("a"),
+        r("b", { status: "queued" }),
+        r("c", { status: "cancelled" }),
+        r("d", { kind: "compact" }),
+        r("b"),
+        r("a"),
+        r("c"),
+        r("d"),
+        r("e"),
+        r("f"),
+      ]),
+    ).toEqual(["a", "c", "d", "e", "f"]);
+    // 已经是最后一个时返回原引用
+    const existing = ["a", "b"] as const;
+    expect(recordUsedAgent(existing, r("b"))).toBe(existing);
   });
 });
