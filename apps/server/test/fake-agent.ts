@@ -26,6 +26,8 @@ import { createInterface } from "node:readline";
 // 登录(测试应用内登录):设了 FAKE_AUTH_FILE,"已登录"= 这个文件存在或设了 FAKE_TOKEN,没登录时 session/new 报 -32000;
 //   FAKE_AUTH_METHODS 是 initialize 里的 authMethods(JSON);authenticate 写文件(FAKE_AUTH_ELICIT 时先发 elicitation/create
 //   要用户同意打开链接,拒绝则报错;FAKE_AUTH_FAIL 直接报错);FAKE_AUTH_LOGOUT 声明并支持 logout。
+//   --auth-status=authenticated|unauthenticated|unknown 声明 auth.status 并实现 auth/status(authenticated 时带一个账号
+//   "Fake account"/"FAKE_ACCOUNT"),不管 session/new 的登录判断,模拟"没登录也建得起会话"的 agent。
 //   --login-terminal 不说 ACP:打印提示,读一行(fail 退出 1),写文件后退出 0,模拟终端登录命令。
 // 接回旧会话(session/load)后,回复前缀变成 "echo[resumed]:"。
 // 上下文:每个会话建好后发 available_commands_update(--compact 时列出 compact,带参数;
@@ -84,6 +86,9 @@ const signedIn = (): boolean =>
   authFile === undefined
     ? !authRequired
     : existsSync(authFile) || process.env.FAKE_TOKEN !== undefined;
+const authStatusFlag = process.argv
+  .find((arg) => arg.startsWith("--auth-status="))
+  ?.slice("--auth-status=".length);
 const noInit = process.argv.includes("--no-init");
 const noModels = process.argv.includes("--no-models");
 const legacyModels = process.argv.includes("--legacy-models");
@@ -515,7 +520,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
             ? { authMethods: [{ id: "fake-login", name: "Fake login" }] }
             : {}),
         agentCapabilities: {
-          ...(process.env.FAKE_AUTH_LOGOUT !== undefined ? { auth: { logout: {} } } : {}),
+          ...(authStatusFlag !== undefined
+            ? {
+                auth: {
+                  status: {},
+                  ...(process.env.FAKE_AUTH_LOGOUT !== undefined ? { logout: {} } : {}),
+                },
+              }
+            : process.env.FAKE_AUTH_LOGOUT !== undefined
+              ? { auth: { logout: {} } }
+              : {}),
           loadSession: !noLoad,
           ...(process.argv.includes("--images") ? { promptCapabilities: { image: true } } : {}),
           mcpCapabilities: { http: mcpHttp },
@@ -536,6 +550,18 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       announceCommands(String(request.params?.sessionId));
       if (usageFlag) reportUsage(String(request.params?.sessionId));
     }
+  } else if (request.method === "auth/status" && authStatusFlag !== undefined) {
+    send({
+      jsonrpc: "2.0",
+      id: request.id,
+      result:
+        authStatusFlag === "authenticated"
+          ? {
+              state: "authenticated",
+              accounts: [{ label: "Fake account", description: "FAKE_ACCOUNT", active: true }],
+            }
+          : { state: authStatusFlag },
+    });
   } else if (request.method === "authenticate") {
     void authenticate(request.id as number);
   } else if (request.method === "logout") {

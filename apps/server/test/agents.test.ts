@@ -722,6 +722,66 @@ describe("agent status", () => {
     expect(core.agents.defaultId()).toBe("demo");
   });
 
+  it("asks an agent that implements auth/status instead of guessing from a new session", async () => {
+    const core = start();
+    // 这个 agent 没登录也建得起会话:只看会话会误报"已登录"
+    const out = acp(core, "--auth-status=unauthenticated");
+    const { info } = await core.agents.refresh(out);
+    expect(info).toMatchObject({ status: "warning", auth: "unauthenticated" });
+    expect(core.agents.defaultId()).toBe("demo");
+
+    const inn = acp(core, "--auth-status=authenticated");
+    expect((await core.agents.refresh(inn)).info).toMatchObject({
+      status: "ready",
+      auth: "authenticated",
+      account: { label: "Fake account", detail: "FAKE_ACCOUNT" },
+    });
+
+    // 问不出来(unknown)就退回:浅检查不知道,深检查靠建会话
+    const unknown = acp(core, "--auth-status=unknown");
+    expect((await core.agents.refresh(unknown)).info.auth).toBe("unknown");
+    expect((await core.agents.refresh(unknown, { deep: true })).info.auth).toBe("authenticated");
+  });
+
+  it("asks the agent's own CLI when it cannot report sign-in itself (devin)", async () => {
+    const bin = tempDir("zulv-devin-bin-");
+    const script = (output: string) => {
+      writeFileSync(
+        join(bin, "devin"),
+        `#!/bin/sh\nif [ "$1" = "auth" ]; then echo "${output}"; exit 0; fi\nexec ${process.execPath} ${FAKE_AGENT}\n`,
+      );
+      chmodSync(join(bin, "devin"), 0o755);
+    };
+    const core = startCore({
+      dbPath: ":memory:",
+      agents: (db) =>
+        createAgentRegistry({
+          db,
+          fakeAgentCommand: [process.execPath, FAKE_AGENT],
+          env: { PATH: bin },
+        }),
+    });
+    cores.push(core);
+    core.agents.add({ source: "builtin", base: "devin" });
+
+    script("Not logged in.");
+    // 建会话成功,但 CLI 说没登录:以 CLI 为准,并提示登录命令
+    const out = (await core.agents.refresh("devin", { deep: true })).info;
+    expect(out).toMatchObject({ status: "warning", auth: "unauthenticated" });
+    expect(out.message).toContain("devin auth login");
+
+    script("Logged in (via Devin).");
+    expect((await core.agents.refresh("devin")).info).toMatchObject({
+      status: "ready",
+      auth: "authenticated",
+      account: { label: "Devin" },
+    });
+
+    // 认不出输出:保持握手得到的结论
+    script("something unexpected");
+    expect((await core.agents.refresh("devin")).info.auth).toBe("unknown");
+  });
+
   it("reports an agent that cannot start as an error with a short reason", async () => {
     const core = start();
     const agentId = savedAgent(core, "acp", `${process.execPath} -e process.exit(1)`);

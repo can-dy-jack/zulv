@@ -1108,6 +1108,7 @@ export const en = {
       signOut: "Sign out",
       verify: "Verify",
       signedIn: "Signed in.",
+      signedInAs: "Signed in as {{account}}.",
       notInstalled: "Install this provider first, then sign in.",
       discovering: "Reading sign-in methods…",
       loadFailed: "Could not read the sign-in methods.",

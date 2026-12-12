@@ -1077,6 +1077,7 @@ export const zhCN = {
       signOut: "登出",
       verify: "验证",
       signedIn: "已登录。",
+      signedInAs: "已登录：{{account}}。",
       notInstalled: "先安装这个提供商，再登录。",
       discovering: "正在读取登录方式…",
       loadFailed: "读取登录方式失败。",

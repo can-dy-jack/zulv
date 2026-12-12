@@ -243,6 +243,8 @@ export interface ModelCatalog {
 export interface ProviderInspection {
   readonly version: string | null;
   readonly auth: "authenticated" | "unauthenticated" | "unknown";
+  /** 已登录时 agent 报告的账号(标签、补充说明);agent 不报告就没有。 */
+  readonly account?: { readonly label: string; readonly detail?: string };
   /** 没登录时说明怎么办(英文兜底)。 */
   readonly message?: string;
 }

@@ -94,6 +94,8 @@ interface InitializeResult {
   readonly agentInfo?: { readonly name?: string; readonly version?: string } | null;
   readonly authMethods?: ReadonlyArray<{ readonly name?: string }> | null;
   readonly agentCapabilities?: {
+    /** `status` 有值:agent 实现了 `auth/status`(ACP 的账号状态查询)。 */
+    readonly auth?: { readonly status?: unknown } | null;
     readonly loadSession?: boolean;
     readonly promptCapabilities?: { readonly image?: boolean };
     readonly mcpCapabilities?: { readonly http?: boolean };
@@ -352,6 +354,56 @@ async function switchModel(
   });
 }
 
+interface AuthStatusResult {
+  readonly state?: string;
+  readonly accounts?: ReadonlyArray<{
+    readonly label?: string;
+    readonly description?: string;
+    readonly email?: string;
+    readonly active?: boolean;
+  }> | null;
+}
+
+/** 没登录的说明:列出 agent 声明的登录方式。 */
+const notSignedIn = (init: InitializeResult | null): string => {
+  const methods = (init?.authMethods ?? []).flatMap((method) =>
+    method.name?.trim() ? [method.name.trim()] : [],
+  );
+  return methods.length === 0
+    ? "The agent is not signed in."
+    : `The agent is not signed in (${methods.join(", ")}).`;
+};
+
+/**
+ * agent 实现了 `auth/status` 时直接问它(不用开会话,后台检查也能用):
+ * 有些 agent 没登录也照样建得起会话(例如凭据只在发第一条消息时才用到),只靠建会话会误报"已登录"。
+ * `unknown` 或问不出来返回 null,由调用方退回别的办法。
+ */
+async function readAuthStatus(
+  connection: AcpConnection,
+  init: InitializeResult | null,
+): Promise<Pick<ProviderInspection, "auth" | "account" | "message"> | null> {
+  if (init?.agentCapabilities?.auth?.status == null) return null;
+  let result: AuthStatusResult | null;
+  try {
+    result = await connection.request<AuthStatusResult | null>("auth/status", {});
+  } catch {
+    return null;
+  }
+  if (result?.state === "unauthenticated")
+    return { auth: "unauthenticated", message: notSignedIn(init) };
+  if (result?.state !== "authenticated") return null;
+  const accounts = result.accounts ?? [];
+  const account = accounts.find((candidate) => candidate.active === true) ?? accounts[0];
+  const label = account?.label?.trim();
+  if (label === undefined || label === "") return { auth: "authenticated" };
+  const detail = (account?.description?.trim() || account?.email?.trim()) ?? "";
+  return {
+    auth: "authenticated",
+    account: { label, ...(detail === "" ? {} : { detail }) },
+  };
+}
+
 async function initialize(connection: AcpConnection): Promise<InitializeResult | null> {
   return connection.request<InitializeResult | null>("initialize", {
     protocolVersion: 1,
@@ -586,6 +638,8 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       try {
         const init = await initialize(connection);
         const version = init?.agentInfo?.version?.trim() || null;
+        const reported = await readAuthStatus(connection, init);
+        if (reported !== null) return { version, ...reported };
         if (!deep) return { version, auth: "unknown" };
         try {
           const created = await connection.request<{ sessionId: string }>("session/new", {
@@ -596,17 +650,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           return { version, auth: "authenticated" };
         } catch (error) {
           if (timedOut || !isAuthError(error)) throw error;
-          const methods = (init?.authMethods ?? []).flatMap((method) =>
-            method.name?.trim() ? [method.name.trim()] : [],
-          );
-          return {
-            version,
-            auth: "unauthenticated",
-            message:
-              methods.length === 0
-                ? "The agent is not signed in."
-                : `The agent is not signed in (${methods.join(", ")}).`,
-          };
+          return { version, auth: "unauthenticated", message: notSignedIn(init) };
         }
       } catch (error) {
         throw timedOut ? new Error(`Checking timed out after ${INSPECT_TIMEOUT_MS}ms.`) : error;

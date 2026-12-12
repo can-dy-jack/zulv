@@ -153,7 +153,14 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
                 ? t("agents.auth.waitingConsent")
                 : t("agents.auth.waitingBrowser")
         : signedIn
-          ? t("agents.auth.signedIn")
+          ? agent.account === undefined
+            ? t("agents.auth.signedIn")
+            : t("agents.auth.signedInAs", {
+                account:
+                  agent.account.detail === undefined
+                    ? agent.account.label
+                    : `${agent.account.label} (${agent.account.detail})`,
+              })
           : !signedOut
             ? checking
               ? t("agents.auth.checking")

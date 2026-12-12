@@ -1073,6 +1073,7 @@ export const zhTW = {
       signOut: "登出",
       verify: "驗證",
       signedIn: "已登入。",
+      signedInAs: "已登入：{{account}}。",
       notInstalled: "先安裝這個供應商，再登入。",
       discovering: "正在讀取登入方式…",
       loadFailed: "讀取登入方式失敗。",

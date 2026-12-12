@@ -915,6 +915,14 @@ export type AgentStatus = typeof AgentStatus.Type;
 export const AgentAuthStatus = Schema.Literals(["authenticated", "unauthenticated", "unknown"]);
 export type AgentAuthStatus = typeof AgentAuthStatus.Type;
 
+/** 当前用的账号(agent 自己报告):例如 "Claude subscription"(OAuth token)、"Anthropic API key"(ANTHROPIC_API_KEY)。 */
+export const AgentAccount = Schema.Struct({
+  label: Schema.String,
+  /** 补充说明:凭据来自哪里、登录邮箱等。 */
+  detail: Schema.optionalKey(Schema.String),
+});
+export type AgentAccount = typeof AgentAccount.Type;
+
 /** 怎么装(照 Dispatch 的 setup):zulv 能不能替用户装、装没装、装的进度,以及用户自己装时的提示。 */
 export const AgentSetup = Schema.Struct({
   /** 有固定的包可以由 zulv 装到自己的目录里。 */
@@ -960,6 +968,8 @@ export const AgentInfo = Schema.Struct({
   enabled: Schema.Boolean,
   status: AgentStatus,
   auth: AgentAuthStatus,
+  /** 已登录时 agent 报告的账号;agent 不报告就没有。 */
+  account: Schema.optionalKey(AgentAccount),
   /** agent 自己报告的版本;不知道就是 null。 */
   version: Schema.NullOr(Schema.String),
   /** 状态的英文说明(没装、起不来、没登录等);一切正常时没有。 */

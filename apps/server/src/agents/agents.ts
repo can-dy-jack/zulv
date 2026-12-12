@@ -6,6 +6,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 import type {
   AcpRegistryPrepareResult,
   AcpRegistrySearchResult,
+  AgentAccount,
   AgentAuthStatus,
   AgentEnv,
   AgentInfo,
@@ -15,7 +16,7 @@ import type {
   AgentSetup,
   AgentSource,
 } from "@zulv/contracts";
-import type { ProviderAdapter } from "@zulv/provider-core/server/adapter";
+import type { ProviderAdapter, ProviderInspection } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
 import type { QuotaProbeTarget } from "@zulv/usage/server";
@@ -54,6 +55,20 @@ export interface UnderlyingSpec {
   /** 这个程序的最新版本去哪里问。 */
   readonly latest: LatestSource;
 }
+/**
+ * 有些 agent 没登录也照样建得起会话(凭据到发第一条消息才用),握手和建会话都分辨不出登录状态,
+ * 又没有实现 ACP 的 `auth/status`。这时用它自己的 CLI 问:`<命令> <args>` 的输出交给 `parse`。
+ */
+export interface AuthProbe {
+  readonly args: ReadonlyArray<string>;
+  /** 没登录时给用户看的登录命令(在终端里跑)。 */
+  readonly login: string;
+  /** 认不出来就返回 null(保持握手得到的结论)。 */
+  readonly parse: (output: string) => {
+    readonly auth: "authenticated" | "unauthenticated";
+    readonly account?: AgentAccount;
+  } | null;
+}
 export interface AgentDef {
   readonly id: string;
   readonly name: string;
@@ -82,6 +97,8 @@ export interface AgentDef {
   readonly hint?: SetupHint;
   /** 适配器背后的程序;写了就比它的版本,不比适配器的。 */
   readonly underlying?: UnderlyingSpec;
+  /** agent 自己没法可靠报告登录状态时,用它自己的 CLI 查(见 `AuthProbe`)。 */
+  readonly authProbe?: AuthProbe;
   /** 查最新版本的来源;不写时,有 npm 安装包的用那个包,其余查不了。必须和已装的是同一条版本线,否则比出来的结论没有意义。 */
   readonly latest?: LatestSource | LatestResolver;
 }
@@ -390,6 +407,18 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       command: "curl -fsSL https://cli.devin.ai/install.sh | bash",
       url: "https://docs.devin.ai/cli",
     },
+    // 没登录也建得起会话,又没有 auth/status:问 `devin auth status`("Logged in (via Devin)." / "Not logged in.")
+    authProbe: {
+      args: ["auth", "status"],
+      login: "devin auth login",
+      parse: (output) => {
+        if (/\bnot logged in\b/i.test(output)) return { auth: "unauthenticated" };
+        const logged = /\blogged in(?:\s*\(via ([^)]+)\))?/i.exec(output);
+        return logged === null
+          ? null
+          : { auth: "authenticated", account: { label: logged[1] ?? "Devin" } };
+      },
+    },
   },
   {
     id: DEMO_AGENT_ID,
@@ -469,6 +498,7 @@ export const findExecutable = (command: string, env: NodeJS.ProcessEnv = process
 interface Health {
   readonly status: "ready" | "warning" | "error";
   readonly auth: AgentAuthStatus;
+  readonly account: AgentAccount | undefined;
   readonly version: string | null;
   readonly message: string | undefined;
   readonly checkedAt: string;
@@ -477,6 +507,7 @@ interface Health {
 /** 对外的状态部分(AgentInfo 里和检查有关的字段)。 */
 type HealthView = Pick<AgentInfo, "status" | "auth" | "version" | "checkedAt"> & {
   readonly message?: string;
+  readonly account?: AgentAccount;
 };
 
 const MAX_MESSAGE_CHARS = 300;
@@ -505,6 +536,29 @@ function readVersion(
           error === null
             ? (`${stdout}\n${stderr}`.match(/\bv?(\d+\.\d+\.\d+\S*)/)?.[1] ?? null)
             : null,
+        ),
+    );
+  });
+}
+
+/** 跑 agent 自己的 CLI 问登录状态:非零退出也要输出(没登录常常就是非零);起不来、超时是 null。 */
+function readOutput(
+  file: string,
+  args: ReadonlyArray<string>,
+  env: NodeJS.ProcessEnv,
+): Promise<string | null> {
+  return new Promise((resolve) => {
+    execFile(
+      file,
+      [...args],
+      { cwd: tmpdir(), env, timeout: VERSION_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 },
+      (error, stdout, stderr) =>
+        resolve(
+          error !== null && (error as NodeJS.ErrnoException).code === "ENOENT"
+            ? null
+            : error !== null && error.killed === true
+              ? null
+              : `${stdout}\n${stderr}`,
         ),
     );
   });
@@ -836,6 +890,7 @@ export function createAgentRegistry({
     const last = cached?.key === keyOf(agent) ? cached.health : undefined;
     const base = {
       auth: last?.auth ?? ("unknown" as const),
+      ...(last?.account === undefined ? {} : { account: last.account }),
       version: last?.version ?? null,
       checkedAt: last?.checkedAt ?? null,
     };
@@ -903,6 +958,32 @@ export function createAgentRegistry({
     );
   }
 
+  /** 握手没能确定登录状态、或建得起会话却可能没登录时,用 agent 自己的 CLI 再问一次(没配 `authProbe` 就原样返回)。 */
+  async function withProbe(
+    agent: AgentDef,
+    result: ProviderInspection,
+  ): Promise<ProviderInspection> {
+    const probe = agent.authProbe;
+    if (probe === undefined || result.auth === "unauthenticated" || result.account !== undefined)
+      return result;
+    const [file] = launchCommand(agent);
+    if (file === undefined) return result;
+    const output = await readOutput(file, probe.args, { ...env, ...launchEnv(agent) });
+    const parsed = output === null ? null : probe.parse(output);
+    if (parsed === null) return result;
+    return parsed.auth === "unauthenticated"
+      ? {
+          ...result,
+          auth: "unauthenticated",
+          message: `The agent is not signed in. Run \`${probe.login}\` in a terminal.`,
+        }
+      : {
+          ...result,
+          auth: "authenticated",
+          ...(parsed.account === undefined ? {} : { account: parsed.account }),
+        };
+  }
+
   async function check(
     agent: AgentDef,
     deep: boolean,
@@ -914,10 +995,12 @@ export function createAgentRegistry({
     const before = healths.get(agent.id);
     let health: Health;
     try {
-      const result = await adapterFor(agent).inspect({ cwd: tmpdir(), deep });
+      const inspected = await adapterFor(agent).inspect({ cwd: tmpdir(), deep });
+      const result = await withProbe(agent, inspected);
       health = {
         status: result.auth === "unauthenticated" ? "warning" : "ready",
         auth: result.auth,
+        account: result.account,
         version: result.version,
         message: result.message,
         checkedAt: nowIso(),
@@ -929,6 +1012,7 @@ export function createAgentRegistry({
       health = {
         status: "error",
         auth: "unknown",
+        account: undefined,
         version: null,
         message: brief(error),
         checkedAt: nowIso(),
