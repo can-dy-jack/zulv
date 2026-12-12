@@ -157,31 +157,101 @@
   font-size: var(--font-size-xs);
 }
 
+.windowRemaining[data-level="warn"] {
+  color: var(--warning);
+}
+
+.windowRemaining[data-level="high"] {
+  color: var(--danger);
+}
+
 .windowRemaining {
   color: var(--text-1);
   font-weight: 500;
 }
 
+/*
+ * 进度条:8px 的胶囊轨道(内嵌描边环 + 顶部暗影,像凹槽),填充是同色系渐变加顶部内高光,
+ * 轨道上 25% / 50% / 75% 处各有一条淡刻度线,读数时有参照。颜色跟着用量档位走(正常 / 偏高 / 将用尽),
+ * 都来自语义 token,深浅主题自动适配;只有填充会动(进场从 0 长出来,数值变了平滑过渡)。
+ */
 .barTrack {
-  height: 6px;
+  position: relative;
+  height: 8px;
   overflow: hidden;
-  border-radius: var(--radius-sm);
+  border-radius: 999px;
   background: var(--bg-inset);
+  box-shadow:
+    inset 0 0 0 1px var(--border-subtle),
+    inset 0 1px 2px color-mix(in srgb, var(--text-1) 10%, transparent);
+}
+
+.barTrack::after {
+  --tick: color-mix(in srgb, var(--bg-panel) 70%, transparent);
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      transparent calc(25% - 0.5px),
+      var(--tick) calc(25% - 0.5px) calc(25% + 0.5px),
+      transparent calc(25% + 0.5px)
+    ),
+    linear-gradient(
+      90deg,
+      transparent calc(50% - 0.5px),
+      var(--tick) calc(50% - 0.5px) calc(50% + 0.5px),
+      transparent calc(50% + 0.5px)
+    ),
+    linear-gradient(
+      90deg,
+      transparent calc(75% - 0.5px),
+      var(--tick) calc(75% - 0.5px) calc(75% + 0.5px),
+      transparent calc(75% + 0.5px)
+    );
+  content: "";
+  pointer-events: none;
 }
 
 .barFill {
+  --meter: var(--accent);
   height: 100%;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  transition: width var(--duration-fast) var(--ease);
+  min-width: 8px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--meter) 58%, var(--bg-inset)),
+    var(--meter)
+  );
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent-fg) 30%, transparent);
+  transition: width var(--duration-slow) var(--ease-out-strong);
+  animation: meter-grow var(--duration-slow) var(--ease-out-strong) both;
+}
+
+.barFill[data-empty] {
+  min-width: 0;
+  box-shadow: none;
 }
 
 .barFill[data-level="warn"] {
-  background: var(--warning);
+  --meter: var(--warning);
 }
 
 .barFill[data-level="high"] {
-  background: var(--danger);
+  --meter: var(--danger);
+}
+
+@keyframes meter-grow {
+  from {
+    width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barFill {
+    transition: none;
+    animation: none;
+  }
 }
 
 .windowReset {

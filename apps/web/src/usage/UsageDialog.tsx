@@ -73,7 +73,7 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
         </span>
         {amounts !== null ? (
           <span className={styles.windowMetrics}>
-            <span className={styles.windowRemaining}>
+            <span className={styles.windowRemaining} data-level={barLevel(used)}>
               {t("usagePage.creditsRemaining", {
                 amount: amount.format(Math.max(0, amounts.limit - amounts.used)),
               })}
@@ -89,7 +89,7 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
           </span>
         ) : (
           <span className={styles.windowMetrics}>
-            <span className={styles.windowRemaining}>
+            <span className={styles.windowRemaining} data-level={barLevel(used)}>
               {t("usagePage.remainingPercent", { percent: remaining })}
             </span>
             <span>({t("usagePage.usedPercent", { percent: used })})</span>
@@ -97,7 +97,12 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
         )}
       </div>
       <div className={styles.barTrack} aria-hidden>
-        <div className={styles.barFill} data-level={barLevel(used)} style={{ width: `${used}%` }} />
+        <div
+          className={styles.barFill}
+          data-level={barLevel(used)}
+          data-empty={used === 0 || undefined}
+          style={{ width: `${used}%` }}
+        />
       </div>
       {window.resetsAt !== null && (
         <span className={styles.windowReset}>
