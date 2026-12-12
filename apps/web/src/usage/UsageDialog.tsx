@@ -55,6 +55,8 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
   const mins = window.windowDurationMins;
   if (window.id !== undefined) {
     label = t(`usagePage.window.${window.id}`);
+  } else if (window.label !== undefined && window.label !== null && window.label.trim() !== "") {
+    label = window.label;
   } else if (amounts !== null) {
     label = t("usagePage.planCredits");
   } else if (mins === null || mins <= 0) {

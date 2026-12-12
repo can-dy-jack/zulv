@@ -1,5 +1,6 @@
 import type { AgentQuotaList, AgentQuotaSnapshot, QuotaMethod } from "@zulv/contracts";
 import {
+  antigravityQuotaProbe,
   codexQuotaProbe,
   createCommandCodeQuotaProbe,
   createDevinQuotaProbe,
@@ -51,6 +52,7 @@ export function createAgentQuotas({
     kiroQuotaProbe,
     opencodeQuotaProbe,
     grokQuotaProbe,
+    antigravityQuotaProbe,
     createDevinQuotaProbe({ spawnPty }),
     createCommandCodeQuotaProbe({ spawnPty }),
   ],

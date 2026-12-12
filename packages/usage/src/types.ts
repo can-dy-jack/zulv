@@ -11,7 +11,11 @@ export type QuotaWindowId =
   | "goMonthly"
   | "monthly"
   | "budget"
-  | "onDemand";
+  | "onDemand"
+  | "antigravityGeminiRolling"
+  | "antigravityGeminiWeekly"
+  | "antigravityThirdPartyRolling"
+  | "antigravityThirdPartyWeekly";
 
 /** opencode Console 月度预算的口径。 */
 export interface QuotaBudgetInfo {
