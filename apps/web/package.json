@@ -37,6 +37,7 @@
     "react-i18next": "18.0.3",
     "react-markdown": "10.1.0",
     "react-resizable-panels": "4.25.1",
+    "react-responsive-masonry": "2.9.0",
     "rehype-highlight": "7.0.2",
     "rehype-katex": "7.0.1",
     "remark-gfm": "4.0.1",

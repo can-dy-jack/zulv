@@ -50,10 +50,7 @@
 }
 
 .list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 340px));
-  gap: var(--space-3);
-  align-items: start;
+  min-width: 0;
 }
 
 .card {
@@ -138,12 +135,14 @@
 
 .windowHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
 }
 
 .windowLabel {
+  white-space: nowrap;
   color: var(--text-2);
   font-size: var(--font-size-sm);
   font-weight: 500;
@@ -151,6 +150,7 @@
 
 .windowMetrics {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-2);
   color: var(--text-2);
@@ -220,8 +220,10 @@
 
 .cardWithNote {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .cardHeadEnd {

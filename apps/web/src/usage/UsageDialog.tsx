@@ -1,6 +1,7 @@
 import type { AgentQuotaSnapshot, QuotaBudgetInfo, QuotaWindow } from "@zulv/contracts";
 import { AlertCircle, ExternalLink, Gauge, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import Masonry from "react-responsive-masonry";
 import { useAgents } from "../agents/agents.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { i18n, useTranslation } from "../i18n/index.ts";
@@ -9,6 +10,10 @@ import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import styles from "./UsageDialog.module.css";
+import { useColumnCount } from "./useColumnCount.ts";
+
+/** 卡片再宽也不超过这个:只有一两个 agent 时不会被拉成整行那么宽。 */
+const MAX_CARD_WIDTH = 560;
 
 interface UsageDialogProps {
   readonly open: boolean;
@@ -349,6 +354,7 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
   const agentSeq = useRef(new Map<string, number>());
   const rowsRef = useRef<ReadonlyArray<QuotaRow> | null>(null);
   const loading = rows?.some((row) => row.loading) ?? error === null;
+  const [listRef, columns] = useColumnCount();
 
   const patchRow = useCallback((agentId: string, patch: Partial<QuotaRow>) => {
     setRows((current) => {
@@ -472,30 +478,39 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
             </div>
           )}
           {rows !== null && rows.length > 0 && (
-            <div className={styles.list}>
-              {rows.map((row) =>
-                row.quota === null ? (
-                  <PendingCard
-                    key={row.agentId}
-                    agentId={row.agentId}
-                    failure={row.failure}
-                    onRefresh={() => queryAgent(row.agentId, true)}
-                  />
-                ) : (
+            <div ref={listRef} className={styles.list}>
+              <Masonry
+                columnsCount={Math.min(columns, rows.length)}
+                gutter="var(--space-3)"
+                style={{
+                  maxWidth: `calc(${Math.min(columns, rows.length)} * ${MAX_CARD_WIDTH}px)`,
+                }}
+              >
+                {rows.map((row) => (
                   <div key={row.agentId} className={styles.cardWithNote}>
-                    <QuotaCard
-                      quota={row.quota}
-                      refreshing={row.loading}
-                      onRefresh={() => queryAgent(row.agentId, true)}
-                    />
-                    {row.failure !== null && (
-                      <p className={styles.note} data-tone="danger">
-                        {row.failure}
-                      </p>
+                    {row.quota === null ? (
+                      <PendingCard
+                        agentId={row.agentId}
+                        failure={row.failure}
+                        onRefresh={() => queryAgent(row.agentId, true)}
+                      />
+                    ) : (
+                      <>
+                        <QuotaCard
+                          quota={row.quota}
+                          refreshing={row.loading}
+                          onRefresh={() => queryAgent(row.agentId, true)}
+                        />
+                        {row.failure !== null && (
+                          <p className={styles.note} data-tone="danger">
+                            {row.failure}
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
-                ),
-              )}
+                ))}
+              </Masonry>
             </div>
           )}
         </div>
