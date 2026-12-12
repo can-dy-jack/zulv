@@ -751,6 +751,12 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("removeAgentInstall"),
     params: Schema.Struct({ agentId: Schema.String }),
   }),
+  /** 把 zulv 管理的 Provider 手动升级到最新版本(npm 的 latest 或 ACP Registry 最新版);已是最新时直接返回。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("upgradeAgent"),
+    params: Schema.Struct({ agentId: Schema.String }),
+  }),
   /** 开启/关闭 Provider:关掉的不出现在选择器里,新对话和切换都会被拒绝,用它的对话发不出消息。 */
   Schema.Struct({
     id: Id,
@@ -994,6 +1000,8 @@ export const AgentSetup = Schema.Struct({
   canInstall: Schema.Boolean,
   /** zulv 装过一份(不代表正在用它:用户自己装的在 PATH 里就优先用那个)。 */
   managed: Schema.Boolean,
+  /** 现在就能由 zulv 手动升级:正在用 zulv 装的那份、没在装、服务端条件满足、且有可查的最新版本来源。 */
+  canUpgrade: Schema.optionalKey(Schema.Boolean),
   installing: Schema.Boolean,
   /** installable 但现在装不了的原因(英文兜底):没有 npm、Windows 等。 */
   installBlocked: Schema.optionalKey(Schema.String),
@@ -1254,6 +1262,15 @@ export interface ThreadSearchResult {
 }
 
 /** 各方法 result 的形状(线上的 result 字段是 unknown,调用方按方法收窄)。 */
+export const AgentUpgradeResult = Schema.Struct({
+  agents: AgentList,
+  /** 是否真的装了更新的版本;已是最新时为 false。 */
+  upgraded: Schema.Boolean,
+  /** 升级后(或原本已是最新)的版本号。 */
+  version: Schema.String,
+});
+export type AgentUpgradeResult = typeof AgentUpgradeResult.Type;
+
 export interface RpcResults {
   readonly hello: ServerInfo;
   readonly listProjects: ReadonlyArray<Project>;
@@ -1316,6 +1333,7 @@ export interface RpcResults {
   readonly installAgent: AgentList;
   readonly cancelAgentInstall: AgentList;
   readonly removeAgentInstall: AgentList;
+  readonly upgradeAgent: AgentUpgradeResult;
   readonly getAgentModels: AgentModelState;
   readonly fetchAgentModels: AgentModelState;
   readonly updateAgentModels: AgentModelState;

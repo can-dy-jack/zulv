@@ -21,7 +21,13 @@ import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
 import type { QuotaProbeTarget } from "@zulv/usage/server";
 import { createAcpRegistry, type AcpRegistry, type RegistryAgent } from "./acpRegistry.ts";
-import { createAgentInstaller, type InstallSpec, type SetupHint } from "./agentInstall.ts";
+import {
+  createAgentInstaller,
+  platformTarget,
+  type InstallSpec,
+  type SetupHint,
+} from "./agentInstall.ts";
+import { compareVersions, resolveNpmLatest } from "./agentVersions.ts";
 import {
   deleteAgentModels,
   getAgentModelState,
@@ -189,6 +195,12 @@ export interface AgentRegistry extends AgentResolver {
   cancelInstall(agentId: string): AgentInfo;
   /** 删掉 zulv 装的那份(不碰用户自己装的)。 */
   removeInstall(agentId: string): AgentInfo;
+  /** 把 zulv 管理的 Provider 手动升级到最新版本(npm 的 latest 或 ACP Registry 最新版);已是最新时不重装。 */
+  upgrade(agentId: string): Promise<{
+    readonly info: AgentInfo;
+    readonly upgraded: boolean;
+    readonly version: string;
+  }>;
   /**
    * 重新检查开着且装了的 agent 的状态(spawn 进程:握手、读版本和登录状态)并更新缓存。
    * `deep` 才会为 ACP agent 开一个临时会话确认登录状态,只在用户主动刷新时用;
@@ -305,39 +317,39 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     id: "antigravity",
     name: "Antigravity",
     kind: "acp",
-    command: ["agy-acp-server", ...(process.platform === "linux" ? ["--uid="] : [])],
+    command: ["antigravity", "acp", "--process-per-session"],
     registryIds: ["antigravity-acp"],
     builtin: true,
     enabledByDefault: false,
-    catalogProviders: ["google"],
-    // Google 只发预编译包(没有 npm 包):固定版本和各平台的 sha256,下载后校验再解压
+    catalogProviders: ["google", "anthropic"],
+    // Google 只发预编译包(没有 npm 包):固定版本和各平台的 sha256(来自 ACP Registry),下载后校验再解压
     install: {
       package: "antigravity-acp",
-      version: "1.5.2",
+      version: "1.5.29",
       binary: {
         "darwin-aarch64": {
           archive:
-            "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-1.5.2-darwin-arm64.zip",
-          sha256: "123a16d5c40a8ac99e20f01a62b68dd860fd96b1c528dfb8eaa37ca8733d4845",
-          cmd: "./agy_acp_server.par",
+            "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/darwin-arm/cli_mac_arm64.tar.gz",
+          sha256: "66fd36a9d337ab7328d1c5fc617724c2bc1e4cd42918c4cb59dcaa8e4c26e664",
+          cmd: "./antigravity",
         },
         "darwin-x86_64": {
           archive:
-            "https://dl.google.com/agy-extensions/releases/macos/agy-acp-server-1.5.2-darwin-x86_64.zip",
-          sha256: "92addb5580577b5356d35484d72d1a113d9c5312ad766bcb304983aa8e3fbb06",
-          cmd: "./agy_acp_server.par",
+            "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/darwin-x64/cli_mac_x64.tar.gz",
+          sha256: "3a7daf4897fca675e52cba96a81a94feb8f62d78812b22c27d80621f3acecf5d",
+          cmd: "./antigravity",
         },
         "linux-x86_64": {
           archive:
-            "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.5.2-linux-x86_64.zip",
-          sha256: "99dd8612450805011619d7b8447ce374c289e00549d8557f36790e1dd6256852",
-          cmd: "./agy_acp_server.par",
+            "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-x64/cli_linux_x64.tar.gz",
+          sha256: "617ab53be8c77ad6c496ca9d3d108f569612b82785d639c69c45b0075b263555",
+          cmd: "./antigravity",
         },
         "linux-aarch64": {
           archive:
-            "https://dl.google.com/agy-extensions/releases/linux/agy-acp-server-1.5.2-linux-arm64.zip",
-          sha256: "e729e05ef54ef0763e48900032466b47fa7c9939cde257f93ba49410ab577acb",
-          cmd: "./agy_acp_server.par",
+            "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-arm/cli_linux_arm64.tar.gz",
+          sha256: "b9669b72775e0fe604ae71389b2b4fd34bf4a0dc8ed4edae7806349a677a6a20",
+          cmd: "./antigravity",
         },
       },
     },
@@ -598,6 +610,31 @@ function parseSnapshot(json: string | null): RegistrySnapshot | null {
   }
 }
 
+function parseInstallOverride(
+  json: string | null | undefined,
+  base: InstallSpec,
+): InstallSpec | null {
+  try {
+    const value = JSON.parse(json ?? "null") as Partial<InstallSpec> | null;
+    if (value === null || typeof value !== "object") return null;
+    if (
+      value.package !== base.package ||
+      typeof value.version !== "string" ||
+      value.version.trim() === ""
+    )
+      return null;
+    if (base.binary !== undefined) {
+      if (value.binary === undefined || typeof value.binary !== "object" || value.binary === null)
+        return null;
+      return { ...base, version: value.version, binary: value.binary };
+    }
+    if (value.binary !== undefined) return null;
+    return { ...base, version: value.version };
+  } catch {
+    return null;
+  }
+}
+
 export interface AgentRegistryOptions {
   readonly db: Db;
   /** demo agent 的启动命令(内置 fake agent,测试夹具);不传就没有 demo(生产环境不带它)。 */
@@ -611,6 +648,8 @@ export interface AgentRegistryOptions {
   readonly acpRegistry?: AcpRegistry;
   /** models.dev 的能力补全;不传就只用 agent 自己上报的和用过之后学到的。 */
   readonly modelCatalog?: ModelCatalog;
+  /** 查 npm 包最新版本的函数(测试注入用;默认走 `resolveNpmLatest`)。 */
+  readonly resolveNpmLatest?: (pkg: string) => Promise<string>;
 }
 
 /** 添加 Registry agent 时记下的快照:之后启动不依赖网络。 */
@@ -654,6 +693,7 @@ export function createAgentRegistry({
   env = process.env,
   acpRegistry = createAcpRegistry({ cachePath: join(toolsDir, "..", "acp-registry.json") }),
   modelCatalog,
+  resolveNpmLatest: lookupNpmLatest = (pkg) => resolveNpmLatest(pkg, { env }),
 }: AgentRegistryOptions): AgentRegistry {
   const presets =
     fakeAgentCommand === undefined
@@ -665,11 +705,35 @@ export function createAgentRegistry({
   const adapters = new Map<string, { key: string; adapter: ProviderAdapter }>();
   const healths = new Map<string, { key: string; health: Health }>();
   const checks = new Map<string, Promise<{ info: AgentInfo; deferred: boolean }>>();
+  const upgrades = new Map<
+    string,
+    {
+      readonly promise: Promise<{
+        readonly info: AgentInfo;
+        readonly upgraded: boolean;
+        readonly version: string;
+      }>;
+      cancelled: boolean;
+    }
+  >();
   const installer = createAgentInstaller({
     toolsDir,
     env,
     hasCommand: (command) => findExecutable(command, env),
   });
+
+  const effectiveInstall = (preset: AgentPreset): InstallSpec | undefined => {
+    const base = preset.install;
+    if (base === undefined) return undefined;
+    const saved = db
+      .prepare("SELECT spec_json FROM agent_installs WHERE install_key = ?")
+      .get(preset.id) as { spec_json: string } | undefined;
+    const override = parseInstallOverride(saved?.spec_json, base);
+    if (override === null) return base;
+    const order = compareVersions(override.version, base.version);
+    if (order === null || order <= 0) return base;
+    return installer.managedCommand(preset.id, override) !== null ? override : base;
+  };
 
   const settingsRow = (agentId: string) =>
     db.prepare("SELECT enabled, env_json FROM agent_settings WHERE agent_id = ?").get(agentId) as
@@ -686,9 +750,11 @@ export function createAgentRegistry({
       if (row.source === "builtin") {
         const preset = presetOf(row.base);
         if (preset === undefined) return [];
+        const install = effectiveInstall(preset);
         return [
           {
             ...preset,
+            ...(install === undefined ? {} : { install }),
             id: row.agent_id,
             name: row.name,
             builtin: false,
@@ -737,11 +803,15 @@ export function createAgentRegistry({
     });
 
   const defaults = (): AgentDef[] =>
-    presets.map((preset) => ({
-      ...preset,
-      source: "builtin",
-      env: parseEnv(settingsRow(preset.id)?.env_json),
-    }));
+    presets.map((preset) => {
+      const install = effectiveInstall(preset);
+      return {
+        ...preset,
+        ...(install === undefined ? {} : { install }),
+        source: "builtin",
+        env: parseEnv(settingsRow(preset.id)?.env_json),
+      };
+    });
 
   const ORDER_KEY = "agent_order";
   const savedOrder = (): string[] => {
@@ -790,7 +860,30 @@ export function createAgentRegistry({
     if (agent.install === undefined || command === undefined || findExecutable(command, env))
       return agent.command;
     const managed = installer.managedCommand(installKeyOf(agent), agent.install);
-    return managed === null ? agent.command : [managed, ...rest];
+    if (managed === null) return agent.command;
+    const targetKey = platformTarget();
+    const binaryArgs = targetKey === null ? undefined : agent.install.binary?.[targetKey]?.args;
+    return [managed, ...(binaryArgs ?? rest)];
+  };
+
+  const registryIdOf = (agent: AgentDef): string | null =>
+    agent.latest !== undefined && typeof agent.latest === "object" && "registry" in agent.latest
+      ? agent.latest.registry
+      : null;
+
+  const canUpgradeSource = (agent: AgentDef): boolean => {
+    if (agent.source === "registry") return agent.base !== undefined;
+    if (agent.install === undefined) return false;
+    if (agent.install.binary === undefined) return true;
+    return registryIdOf(agent) !== null;
+  };
+
+  const usingManaged = (agent: AgentDef): boolean => {
+    if (agent.install === undefined) return false;
+    if (installer.managedCommand(installKeyOf(agent), agent.install) === null) return false;
+    if (agent.managedOnly === true) return true;
+    const [command] = agent.command;
+    return command !== undefined && !findExecutable(command, env);
   };
 
   /** 显式写了来源的用它;否则有 npm 安装包的(不是预编译包)查那个包。 */
@@ -842,13 +935,21 @@ export function createAgentRegistry({
     const { install, hint } = agent;
     if (install === undefined && hint === undefined) return undefined;
     const key = installKeyOf(agent);
-    const installing = installer.installing(key);
+    const installing = installer.installing(key) || upgrades.has(key);
     const blocked = install === undefined ? undefined : installer.blocked(install);
     const error = installer.lastError(key);
+    const managed = install !== undefined && installer.managedCommand(key, install) !== null;
+    const canUpgrade =
+      managed &&
+      usingManaged(agent) &&
+      blocked === undefined &&
+      !installing &&
+      canUpgradeSource(agent);
     return {
       installable: install !== undefined,
       canInstall: install !== undefined && blocked === undefined && !installing,
-      managed: install !== undefined && installer.managedCommand(key, install) !== null,
+      managed,
+      canUpgrade,
       installing,
       ...(blocked === undefined ? {} : { installBlocked: blocked }),
       ...(error === undefined ? {} : { installError: error }),
@@ -1349,6 +1450,7 @@ export function createAgentRegistry({
       if (agent === undefined) throw new Error("Unknown agent.");
       if (agent.install === undefined) throw new Error("zulv cannot install this provider.");
       const key = installKeyOf(agent);
+      if (upgrades.has(key)) throw new Error("An upgrade is running; cancel it first.");
       await installer.install(key, agent.install);
       // 装好后马上检查一次:拿版本,确认能起来
       let { info } = await check(agent, false, false);
@@ -1363,17 +1465,206 @@ export function createAgentRegistry({
     cancelInstall(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);
       if (agent === undefined) throw new Error("Unknown agent.");
-      installer.cancel(installKeyOf(agent));
+      const key = installKeyOf(agent);
+      const running = upgrades.get(key);
+      if (running !== undefined) running.cancelled = true;
+      installer.cancel(key);
       return infoOf(agent);
     },
     removeInstall(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);
       if (agent === undefined) throw new Error("Unknown agent.");
       if (agent.install === undefined) throw new Error("zulv did not install this provider.");
-      installer.remove(installKeyOf(agent));
+      const key = installKeyOf(agent);
+      if (upgrades.has(key)) throw new Error("An upgrade is running; cancel it first.");
+      installer.remove(key);
+      if (agent.source === "builtin")
+        db.prepare("DELETE FROM agent_installs WHERE install_key = ?").run(key);
       for (const sibling of all())
-        if (installKeyOf(sibling) === installKeyOf(agent)) healths.delete(sibling.id);
-      return infoOf(agent);
+        if (installKeyOf(sibling) === key) {
+          adapters.delete(sibling.id);
+          healths.delete(sibling.id);
+        }
+      return infoOf(all().find((candidate) => candidate.id === agentId) ?? agent);
+    },
+    upgrade(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) return Promise.reject(new Error("Unknown agent."));
+      if (agent.install === undefined)
+        return Promise.reject(new Error("zulv cannot upgrade this provider."));
+      if (!usingManaged(agent))
+        return Promise.reject(new Error("This provider is not managed by zulv."));
+      if (!canUpgradeSource(agent))
+        return Promise.reject(new Error("This provider has no upgrade source."));
+      const key = installKeyOf(agent);
+      const running = upgrades.get(key);
+      if (running !== undefined) return running.promise;
+
+      const entry = {
+        promise: undefined as unknown as Promise<{
+          readonly info: AgentInfo;
+          readonly upgraded: boolean;
+          readonly version: string;
+        }>,
+        cancelled: false,
+      };
+      const checkCancelled = () => {
+        if (entry.cancelled) throw new Error("Install cancelled.");
+      };
+      const sameOrOlder = (nextVersion: string, currentVersion: string): boolean => {
+        if (nextVersion === currentVersion) return true;
+        const order = compareVersions(nextVersion, currentVersion);
+        return order !== null && order <= 0;
+      };
+
+      const verifyAcpLaunch = async (
+        command: string,
+        args: ReadonlyArray<string>,
+        spawnEnv: AgentEnv,
+      ) => {
+        await createAcpAdapter({
+          connect: (cwd) => ({
+            command,
+            args,
+            cwd,
+            ...(Object.keys(spawnEnv).length === 0 ? {} : { env: spawnEnv }),
+          }),
+        }).inspect({ cwd: tmpdir(), deep: false });
+      };
+
+      const invalidateSiblings = () => {
+        for (const sibling of all())
+          if (installKeyOf(sibling) === key) {
+            adapters.delete(sibling.id);
+            healths.delete(sibling.id);
+          }
+      };
+
+      const runUpgrade = async (): Promise<{
+        readonly info: AgentInfo;
+        readonly upgraded: boolean;
+        readonly version: string;
+      }> => {
+        const currentInstall = agent.install!;
+        const spawnEnv = launchEnv(agent);
+
+        if (agent.source === "registry") {
+          const registryId = agent.base!;
+          const latest = await acpRegistry.find(registryId, { fresh: true });
+          if (latest === null)
+            throw new Error(
+              "This agent is no longer available in the ACP Registry (or has no npx distribution).",
+            );
+          const nextSnapshot = snapshotOf(latest);
+          if (sameOrOlder(nextSnapshot.version, currentInstall.version)) {
+            upgrades.delete(key);
+            return { info: infoOf(agent), upgraded: false, version: currentInstall.version };
+          }
+          checkCancelled();
+          const nextSpec = specOf(nextSnapshot);
+          let failure: unknown = null;
+          for (let attempt = 0; attempt < 2; attempt += 1) {
+            checkCancelled();
+            await installer.install(key, nextSpec, { keepPrevious: true });
+            const command = installer.managedCommand(key, nextSpec);
+            if (command === null)
+              throw new Error("The package was installed, but zulv could not find its command.");
+            try {
+              await verifyAcpLaunch(command, nextSnapshot.args, {
+                ...nextSnapshot.env,
+                ...agent.env,
+              });
+              failure = null;
+              break;
+            } catch (error) {
+              failure = error;
+              installer.removeVersion(key, nextSpec.version);
+            }
+          }
+          if (failure !== null)
+            throw new Error(
+              `The upgraded agent could not start: ${(failure instanceof Error ? failure.message : String(failure)).replace(/\s+/g, " ").trim().slice(-400)}`,
+            );
+          db.prepare(
+            "UPDATE agents SET install_json = ? WHERE source = 'registry' AND base = ?",
+          ).run(JSON.stringify(nextSnapshot), registryId);
+          installer.prune(key, nextSpec.version);
+          invalidateSiblings();
+          upgrades.delete(key);
+          const refreshed = all().find((candidate) => candidate.id === agentId)!;
+          const { info } = await check(refreshed, false, false);
+          return { info, upgraded: true, version: nextSpec.version };
+        }
+
+        // 内置预设:二进制包走 ACP Registry,npm 包走 npm latest
+        const preset = presetOf(agent.base ?? agent.id);
+        const baseInstall = preset?.install ?? currentInstall;
+        let nextSpec: InstallSpec;
+        let launchArgs: ReadonlyArray<string> = agent.command.slice(1);
+
+        if (currentInstall.binary !== undefined) {
+          const registryId = registryIdOf(agent);
+          if (registryId === null) throw new Error("This provider has no upgrade source.");
+          const latest = await acpRegistry.findBinary(registryId, { fresh: true });
+          if (latest === null)
+            throw new Error(`The ACP Registry has no binary distribution for ${registryId}.`);
+          const targetKey = platformTarget();
+          const target = targetKey === null ? undefined : latest.binary[targetKey];
+          if (target === undefined)
+            throw new Error(`There is no build for ${targetKey ?? process.platform}.`);
+          if (sameOrOlder(latest.version, currentInstall.version)) {
+            upgrades.delete(key);
+            return { info: infoOf(agent), upgraded: false, version: currentInstall.version };
+          }
+          nextSpec = { ...baseInstall, version: latest.version, binary: latest.binary };
+          if (target.args !== undefined) launchArgs = target.args;
+        } else {
+          const latestVersion = await lookupNpmLatest(currentInstall.package);
+          if (sameOrOlder(latestVersion, currentInstall.version)) {
+            upgrades.delete(key);
+            return { info: infoOf(agent), upgraded: false, version: currentInstall.version };
+          }
+          nextSpec = { ...baseInstall, version: latestVersion };
+        }
+
+        const attempts = nextSpec.binary === undefined ? 2 : 1;
+        let failure: unknown = null;
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
+          checkCancelled();
+          await installer.install(key, nextSpec, { keepPrevious: true });
+          const command = installer.managedCommand(key, nextSpec);
+          if (command === null)
+            throw new Error("The package was installed, but zulv could not find its command.");
+          try {
+            await verifyAcpLaunch(command, launchArgs, spawnEnv);
+            failure = null;
+            break;
+          } catch (error) {
+            failure = error;
+            installer.removeVersion(key, nextSpec.version);
+          }
+        }
+        if (failure !== null)
+          throw new Error(
+            `The upgraded agent could not start: ${(failure instanceof Error ? failure.message : String(failure)).replace(/\s+/g, " ").trim().slice(-400)}`,
+          );
+
+        db.prepare(
+          `INSERT INTO agent_installs (install_key, spec_json, updated_at) VALUES (?, ?, ?)
+           ON CONFLICT(install_key) DO UPDATE SET spec_json = excluded.spec_json, updated_at = excluded.updated_at`,
+        ).run(key, JSON.stringify(nextSpec), nowIso());
+        installer.prune(key, nextSpec.version);
+        invalidateSiblings();
+        upgrades.delete(key);
+        const refreshed = all().find((candidate) => candidate.id === agentId)!;
+        const { info } = await check(refreshed, false, false);
+        return { info, upgraded: true, version: nextSpec.version };
+      };
+
+      const task = runUpgrade().finally(() => upgrades.delete(key));
+      (entry as { promise: typeof task }).promise = task;
+      upgrades.set(key, entry);
+      return task;
     },
     setEnabled(agentId, enabled) {
       const agent = all().find((candidate) => candidate.id === agentId);

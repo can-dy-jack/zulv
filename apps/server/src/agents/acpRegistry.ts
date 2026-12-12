@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import type { BinaryTarget } from "./agentInstall.ts";
 
 /**
  * ACP 官方 Registry(照 Dispatch 的 AcpRegistrySupport):拉 registry.json、校验、搜索。
@@ -29,10 +30,20 @@ export interface RegistryAgent {
   readonly env: Readonly<Record<string, string>>;
 }
 
+/** Registry 里带预编译二进制分发的条目(供内置预设手动升级用,不出现在搜索列表)。 */
+export interface RegistryBinaryAgent {
+  readonly id: string;
+  readonly name: string;
+  readonly version: string;
+  readonly binary: Readonly<Record<string, BinaryTarget>>;
+}
+
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 const VERSION = "v?[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?";
 const NPX_PACKAGE = new RegExp(`^(@[^/@\\s]+/[^@\\s]+|[a-z0-9][a-z0-9._-]*)@(${VERSION})$`, "i");
 const AGENT_VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
+const SHA256 = /^[0-9a-f]{64}$/i;
+const PLATFORM_KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
 const compare = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -51,6 +62,58 @@ function httpsUrl(value: unknown): string | null {
   } catch {
     return null;
   }
+}
+
+/** 只接受 https(本机回环 http 给测试)、没有内嵌凭据的下载链接。 */
+function binaryArchiveUrl(value: unknown): string | null {
+  if (typeof value !== "string" || value.length > 2048) return null;
+  try {
+    const url = new URL(value);
+    if (url.username !== "" || url.password !== "") return null;
+    const local = url.hostname === "127.0.0.1" || url.hostname === "localhost";
+    return url.protocol === "https:" || (url.protocol === "http:" && local) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 一条记录合法且有预编译二进制分发(每个平台都要带合法 sha256)才返回。 */
+export function parseRegistryBinaryAgent(raw: unknown): RegistryBinaryAgent | null {
+  if (!isRecord(raw)) return null;
+  const id = text(raw.id, 128);
+  const name = text(raw.name, 160)?.trim();
+  const version = text(raw.version, 128);
+  if (id === null || !ID_PATTERN.test(id) || !name || version === null) return null;
+  if (!AGENT_VERSION.test(version)) return null;
+  const distribution = raw.distribution;
+  const rawBinary = isRecord(distribution) ? distribution.binary : undefined;
+  if (!isRecord(rawBinary)) return null;
+  const binary: Record<string, BinaryTarget> = {};
+  for (const [platform, entry] of Object.entries(rawBinary)) {
+    if (!PLATFORM_KEY.test(platform) || !isRecord(entry)) continue;
+    const archive = binaryArchiveUrl(entry.archive);
+    const sha256 = text(entry.sha256, 128)?.trim();
+    const cmd = text(entry.cmd, 512)?.trim();
+    if (archive === null || sha256 === undefined || !SHA256.test(sha256) || !cmd) continue;
+    if (cmd.startsWith("/") || cmd.includes("..") || cmd.includes("\\")) continue;
+    let args: string[] | undefined;
+    if (entry.args !== undefined) {
+      if (
+        !Array.isArray(entry.args) ||
+        entry.args.length > 64 ||
+        !entry.args.every((arg) => typeof arg === "string" && arg.length <= 1024)
+      )
+        continue;
+      args = entry.args as string[];
+    }
+    binary[platform] = {
+      archive,
+      sha256: sha256.toLowerCase(),
+      cmd,
+      ...(args === undefined ? {} : { args }),
+    };
+  }
+  return Object.keys(binary).length === 0 ? null : { id, name, version, binary };
 }
 
 /** 一条记录合法且有 npx 分发才返回;其余(格式不对、只有 binary/uvx)都当没有。 */
@@ -129,11 +192,17 @@ export interface AcpRegistry {
     options?: { readonly limit?: number; readonly exclude?: ReadonlySet<string> },
   ): Promise<ReadonlyArray<RegistryAgent>>;
   find(id: string, options?: { readonly fresh?: boolean }): Promise<RegistryAgent | null>;
+  /** 索引里带预编译二进制分发的条目(供内置预设手动升级);没有或无合法 binary 分发就是 null。 */
+  findBinary(
+    id: string,
+    options?: { readonly fresh?: boolean },
+  ): Promise<RegistryBinaryAgent | null>;
   /** 索引里某个条目的版本(不限分发方式,binary / uvx 的也有);没有这个条目就是 null。 */
   version(id: string, options?: { readonly fresh?: boolean }): Promise<string | null>;
 }
 interface RegistryIndex {
   readonly agents: ReadonlyArray<RegistryAgent>;
+  readonly binaries: ReadonlyMap<string, RegistryBinaryAgent>;
   /** 所有合法条目的 id → 版本,包括 zulv 不支持安装的 binary / uvx 分发。 */
   readonly versions: ReadonlyMap<string, string>;
 }
@@ -149,15 +218,18 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
       throw new Error("The ACP Registry has an unexpected format.");
     const entries = parsed.agents.slice(0, MAX_AGENTS);
     const versions = new Map<string, string>();
+    const binaries = new Map<string, RegistryBinaryAgent>();
     for (const raw of entries) {
       if (!isRecord(raw)) continue;
       const id = text(raw.id, 128);
       const version = text(raw.version, 128);
       if (id !== null && ID_PATTERN.test(id) && version !== null && AGENT_VERSION.test(version))
         versions.set(id, version);
+      const binary = parseRegistryBinaryAgent(raw);
+      if (binary !== null) binaries.set(binary.id, binary);
     }
     const agents = entries.flatMap((raw) => parseRegistryAgent(raw) ?? []);
-    return { agents, versions };
+    return { agents, binaries, versions };
   };
 
   const download = async (): Promise<RegistryIndex> => {
@@ -218,6 +290,9 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
     },
     async find(id, { fresh = false } = {}) {
       return (await load(fresh)).agents.find((agent) => agent.id === id) ?? null;
+    },
+    async findBinary(id, { fresh = false } = {}) {
+      return (await load(fresh)).binaries.get(id) ?? null;
     },
     async version(id, { fresh = false } = {}) {
       return (await load(fresh)).versions.get(id) ?? null;

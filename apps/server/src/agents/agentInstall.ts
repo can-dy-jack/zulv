@@ -19,11 +19,12 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { killProcessGroup } from "@zulv/provider-core/server/processGroup";
 
-/** 一个平台上的预编译包:下载地址、sha256(必须)、解压后的可执行文件(相对解压目录)。 */
+/** 一个平台上的预编译包:下载地址、sha256(必须)、解压后的可执行文件(相对解压目录)、以及可选的启动参数。 */
 export interface BinaryTarget {
   readonly archive: string;
   readonly sha256: string;
   readonly cmd: string;
+  readonly args?: ReadonlyArray<string>;
 }
 
 const ARCHIVE_KINDS: ReadonlyArray<readonly [RegExp, ReadonlyArray<string>]> = [
@@ -127,12 +128,20 @@ export interface AgentInstaller {
   installing(agentId: string): boolean;
   /** 上次失败的原因;下次安装开始时清掉。 */
   lastError(agentId: string): string | undefined;
-  /** 装好才 resolve;同一个 agent 正在装就加入它。失败 reject,message 给人看。 */
-  install(agentId: string, spec: InstallSpec): Promise<void>;
+  /** 装好才 resolve;同一个 agent 正在装就加入它。失败 reject,message 给人看。`keepPrevious` 为真时先留着旧版本目录,等调用方验证后再 `prune`。 */
+  install(
+    agentId: string,
+    spec: InstallSpec,
+    options?: { readonly keepPrevious?: boolean },
+  ): Promise<void>;
   /** 取消正在进行的安装;返回有没有在装。 */
   cancel(agentId: string): boolean;
   /** 删掉装的那份;安装还在进行时抛错。 */
   remove(agentId: string): void;
+  /** 删掉某个指定版本目录(升级验证失败时回滚用,不动旧版本)。 */
+  removeVersion(agentId: string, version: string): void;
+  /** 清理掉除 `keepVersion` 以外的旧版本和临时目录。 */
+  prune(agentId: string, keepVersion: string): void;
 }
 
 /** 只留最后几行,截短:npm 的报错在最后。 */
@@ -361,7 +370,22 @@ export function createAgentInstaller({
     );
   }
 
-  async function run(agentId: string, spec: InstallSpec, job: Job): Promise<void> {
+  function prune(agentId: string, keepVersion: string): void {
+    const root = join(toolsDir, agentId);
+    try {
+      for (const entry of readdirSync(root))
+        if (entry !== keepVersion) rmSync(join(root, entry), { recursive: true, force: true });
+    } catch {
+      // 目录不存在就不用清理
+    }
+  }
+
+  async function run(
+    agentId: string,
+    spec: InstallSpec,
+    job: Job,
+    keepPrevious: boolean,
+  ): Promise<void> {
     const root = join(toolsDir, agentId);
     // 先装到临时目录,核对没问题再改名:半截装的东西不会被当成装好了
     const staging = join(root, `.installing-${randomUUID()}`);
@@ -378,9 +402,7 @@ export function createAgentInstaller({
       const target = versionDir(agentId, spec);
       rmSync(target, { recursive: true, force: true });
       renameSync(staging, target);
-      // 旧版本和以前失败留下的临时目录
-      for (const entry of readdirSync(root))
-        if (entry !== spec.version) rmSync(join(root, entry), { recursive: true, force: true });
+      if (!keepPrevious) prune(agentId, spec.version);
     } catch (error) {
       rmSync(staging, { recursive: true, force: true });
       throw error;
@@ -392,7 +414,7 @@ export function createAgentInstaller({
     blocked,
     installing: (agentId) => jobs.has(agentId),
     lastError: (agentId) => errors.get(agentId),
-    install(agentId, spec) {
+    install(agentId, spec, options) {
       const running = jobs.get(agentId);
       if (running !== undefined) return running.promise;
       const reason = blocked(spec);
@@ -400,7 +422,7 @@ export function createAgentInstaller({
       errors.delete(agentId);
       // run 要用到 job(记子进程、看有没有被取消),所以先建 job 再给它 promise
       const job = { child: null, abort: null, cancelled: false } as unknown as Job;
-      job.promise = run(agentId, spec, job)
+      job.promise = run(agentId, spec, job, options?.keepPrevious === true)
         .catch((error: unknown) => {
           // 用户自己取消的不算失败
           if (!job.cancelled)
@@ -424,5 +446,10 @@ export function createAgentInstaller({
       rmSync(join(toolsDir, agentId), { recursive: true, force: true });
       errors.delete(agentId);
     },
+    removeVersion(agentId, version) {
+      if (jobs.has(agentId)) throw new Error("An install is running; cancel it first.");
+      rmSync(join(toolsDir, agentId, version), { recursive: true, force: true });
+    },
+    prune,
   };
 }

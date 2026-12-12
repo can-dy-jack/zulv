@@ -128,6 +128,7 @@ export const singleAgent =
       removeInstall: () => {
         throw new Error("Not supported in tests.");
       },
+      upgrade: () => Promise.reject(new Error("Not supported in tests.")),
       add: () => {
         throw new Error("Not supported in tests.");
       },

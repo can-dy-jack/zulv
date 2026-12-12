@@ -25,7 +25,7 @@ printf '#!/bin/sh\\nexec %s "$@"\\n' "$FAKE_BIN_EXEC" > "$prefix/node_modules/.b
 chmod +x "$prefix/node_modules/.bin/claude-agent-acp"
 `;
 
-function setup(behavior?: string, withNpm = true) {
+function setup(behavior?: string, withNpm = true, options?: { readonly latestVersion?: string }) {
   const bin = tempDir("zulv-fake-bin-");
   if (withNpm) {
     for (const [name, body] of [
@@ -36,19 +36,24 @@ function setup(behavior?: string, withNpm = true) {
       chmodSync(join(bin, name), 0o755);
     }
   }
+  const db = openDatabase(":memory:");
   const toolsDir = join(tempDir("zulv-tools-"), "tools");
-  const agents = createAgentRegistry({
-    db: openDatabase(":memory:"),
-    fakeAgentCommand: [process.execPath],
-    toolsDir,
-    env: {
-      PATH: bin,
-      FAKE_BIN_EXEC: `${process.execPath} ${FAKE_AGENT}`,
-      ...(behavior === undefined ? {} : { FAKE_NPM: behavior }),
-    },
-  });
+  const env: NodeJS.ProcessEnv = {
+    PATH: bin,
+    FAKE_BIN_EXEC: `${process.execPath} ${FAKE_AGENT}`,
+    ...(behavior === undefined ? {} : { FAKE_NPM: behavior }),
+  };
+  const makeRegistry = (overrideEnv: NodeJS.ProcessEnv = env, latest = options?.latestVersion) =>
+    createAgentRegistry({
+      db,
+      fakeAgentCommand: [process.execPath],
+      toolsDir,
+      env: overrideEnv,
+      ...(latest === undefined ? {} : { resolveNpmLatest: () => Promise.resolve(latest) }),
+    });
+  const agents = makeRegistry();
   const claude = () => agents.list().agents.find((agent) => agent.id === "claude")!;
-  return { agents, toolsDir, claude, claudeDir: join(toolsDir, "claude") };
+  return { agents, db, env, toolsDir, claude, claudeDir: join(toolsDir, "claude"), makeRegistry };
 }
 
 describe.skipIf(process.platform === "win32")("installing a provider from zulv", () => {
@@ -179,5 +184,67 @@ describe.skipIf(process.platform === "win32")("installing a provider from zulv",
       process.env.PATH = savedPath;
     }
     expect(claude().setup?.managed).toBe(true);
+  });
+
+  it("upgrades a managed provider to latest, persists across restarts, and skips when up to date", async () => {
+    const { agents, claude, claudeDir, makeRegistry } = setup(undefined, true, {
+      latestVersion: "9.0.0",
+    });
+    agents.setEnabled("claude", true);
+    const initial = await agents.install("claude");
+    const pinnedVersion = initial.setup!.version!;
+    expect(initial.setup).toMatchObject({ managed: true, canUpgrade: true });
+
+    const upgraded = await agents.upgrade("claude");
+    expect(upgraded).toMatchObject({ upgraded: true, version: "9.0.0" });
+    expect(upgraded.info.setup).toMatchObject({
+      managed: true,
+      canUpgrade: true,
+      version: "9.0.0",
+    });
+    expect(readdirSync(claudeDir)).toEqual(["9.0.0"]);
+
+    // 已经最新时不重复安装
+    const noop = await agents.upgrade("claude");
+    expect(noop).toMatchObject({ upgraded: false, version: "9.0.0" });
+
+    // 重启后仍记住升级后的版本
+    const restarted = makeRegistry();
+    expect(restarted.list().agents.find((agent) => agent.id === "claude")?.setup).toMatchObject({
+      managed: true,
+      canUpgrade: true,
+      version: "9.0.0",
+    });
+
+    // 移除安装会同时清掉升级记录,回到内置默认版本
+    restarted.removeInstall("claude");
+    expect(restarted.list().agents.find((agent) => agent.id === "claude")?.setup).toMatchObject({
+      managed: false,
+      canUpgrade: false,
+      version: pinnedVersion,
+    });
+    expect(claude().setup?.managed).toBe(false);
+  });
+
+  it("keeps the previous working version intact when an upgrade fails to start", async () => {
+    const { agents, env, claudeDir, makeRegistry } = setup(undefined, true, {
+      latestVersion: "9.0.0",
+    });
+    agents.setEnabled("claude", true);
+    const initial = await agents.install("claude");
+    const pinnedVersion = initial.setup!.version!;
+
+    // 模拟升级后的新版本启动失败
+    const broken = makeRegistry(
+      { ...env, FAKE_BIN_EXEC: "sh -c 'echo broken >&2; exit 1'" },
+      "9.0.0",
+    );
+    await expect(broken.upgrade("claude")).rejects.toThrow(/could not start/);
+    // 旧版本目录完好无损,升级记录也没有被写入
+    expect(readdirSync(claudeDir)).toEqual([pinnedVersion]);
+    expect(broken.list().agents.find((agent) => agent.id === "claude")?.setup).toMatchObject({
+      managed: true,
+      version: pinnedVersion,
+    });
   });
 });

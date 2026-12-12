@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import type { AgentRegistry, LatestResolver, LatestSource } from "./agents.ts";
 /**
  * 各 Provider 当前版本(agent 自己报告的)和最新版本(npm 的 `latest` 标签,或 ACP Registry 里的条目)。
- * 只做检查:zulv 替用户装的版本是固定的,升级要改代码;用户自己装的,界面只提示有新版本。
+ * 由 zulv 管理的 Provider 可以通过 `upgradeAgent` 手动升级到最新版本;用户自己装的,界面只提示有新版本。
  *
  * 照 Dispatch:
  * - 只查开着、装了、读得到当前版本的 Provider(其余没有可比的东西,也不该白发请求);
@@ -103,7 +103,50 @@ const npmErrorText = (stderr: string, fallback: string): string => {
     300,
   );
 };
-const runNpm: NpmRunner = (args, { signal }) =>
+/** 查某个 npm 包的 `latest` 版本:先问 `npm view`(用户的 registry、代理、认证都生效),服务端没有 npm 才直连公共 registry。 */
+export async function resolveNpmLatest(
+  name: string,
+  options: {
+    readonly fetch?: (url: string, init: { signal: AbortSignal }) => Promise<Response>;
+    readonly npm?: NpmRunner | null;
+    readonly env?: NodeJS.ProcessEnv;
+  } = {},
+): Promise<string> {
+  if (!NPM_PACKAGE.test(name)) throw new Error(`Invalid npm package name: ${name}`);
+  const doFetch = options.fetch ?? ((url, init) => fetch(url, init));
+  const npm =
+    options.npm === undefined
+      ? (args: ReadonlyArray<string>, init: { signal: AbortSignal }) =>
+          runNpmWithEnv(args, init, options.env ?? process.env)
+      : options.npm;
+  if (npm !== null) {
+    try {
+      const stdout = await npm(["view", `${name}@latest`, "version", "--json"], {
+        signal: AbortSignal.timeout(NPM_TIMEOUT_MS),
+      });
+      return npmViewVersion(stdout, name);
+    } catch (error) {
+      if (!(error instanceof NpmUnavailableError)) throw error;
+    }
+  }
+  const response = await doFetch(`${NPM_REGISTRY}/${name.replace("/", "%2F")}/latest`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
+  if (!response.ok) throw new Error(`npm answered ${response.status} for ${name}.`);
+  const body = await response.text();
+  if (body.length > MAX_RESPONSE_BYTES)
+    throw new Error(`The npm response for ${name} is too large.`);
+  const version = (JSON.parse(body) as { version?: unknown }).version;
+  if (typeof version !== "string" || version === "")
+    throw new Error(`npm has no latest version for ${name}.`);
+  return version;
+}
+
+const runNpmWithEnv = (
+  args: ReadonlyArray<string>,
+  { signal }: { signal: AbortSignal },
+  env: NodeJS.ProcessEnv,
+): Promise<string> =>
   new Promise((resolve, reject) => {
     execFile(
       "npm",
@@ -114,7 +157,7 @@ const runNpm: NpmRunner = (args, { signal }) =>
         signal,
         maxBuffer: NPM_MAX_BUFFER,
         windowsHide: true,
-        env: { ...process.env, npm_config_update_notifier: "false", npm_config_fund: "false" },
+        env: { ...env, npm_config_update_notifier: "false", npm_config_fund: "false" },
       },
       (error, stdout, stderr) => {
         if (error === null) return resolve(stdout);
@@ -124,6 +167,8 @@ const runNpm: NpmRunner = (args, { signal }) =>
       },
     );
   });
+
+const runNpm: NpmRunner = (args, init) => runNpmWithEnv(args, init, process.env);
 export interface AgentVersionsOptions {
   readonly agents: AgentRegistry;
   /** 测试注入;默认全局 `fetch`。 */
@@ -177,34 +222,8 @@ export function createAgentVersions({
 }: AgentVersionsOptions): AgentVersions {
   const cache = new Map<string, Cached>();
   const inflight = new Map<string, Promise<string>>();
-  async function fetchNpmLatest(name: string): Promise<string> {
-    const response = await doFetch(`${NPM_REGISTRY}/${name.replace("/", "%2F")}/latest`, {
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`npm answered ${response.status} for ${name}.`);
-    const body = await response.text();
-    if (body.length > MAX_RESPONSE_BYTES)
-      throw new Error(`The npm response for ${name} is too large.`);
-    const version = (JSON.parse(body) as { version?: unknown }).version;
-    if (typeof version !== "string" || version === "")
-      throw new Error(`npm has no latest version for ${name}.`);
-    return version;
-  }
-  /** 先问 npm(用户的 registry、代理、认证配置都生效);npm 跑起来了但失败就如实报错,不绕开配置去连公共 registry。 */
-  async function npmLatest(name: string): Promise<string> {
-    if (!NPM_PACKAGE.test(name)) throw new Error(`Invalid npm package name: ${name}`);
-    if (npm !== null) {
-      try {
-        const stdout = await npm(["view", `${name}@latest`, "version", "--json"], {
-          signal: AbortSignal.timeout(NPM_TIMEOUT_MS),
-        });
-        return npmViewVersion(stdout, name);
-      } catch (error) {
-        if (!(error instanceof NpmUnavailableError)) throw error;
-      }
-    }
-    return fetchNpmLatest(name);
-  }
+  const npmLatest = (name: string): Promise<string> =>
+    resolveNpmLatest(name, { fetch: doFetch, npm });
   async function registryLatest(id: string, fresh: boolean): Promise<string> {
     const version = await agents.registryVersion(id, { fresh });
     if (version === null) throw new Error(`The ACP Registry has no entry ${id}.`);

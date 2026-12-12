@@ -12,12 +12,15 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
+import { createAcpRegistry } from "../src/agents/acpRegistry.ts";
 import {
   createAgentInstaller,
   platformTarget,
   type InstallSpec,
 } from "../src/agents/agentInstall.ts";
-import { tempDir } from "./helpers.ts";
+import { createAgentRegistry } from "../src/agents/agents.ts";
+import { openDatabase } from "../src/persistence/db.ts";
+import { FAKE_AGENT, tempDir } from "./helpers.ts";
 
 const servers: Server[] = [];
 afterEach(() => {
@@ -112,6 +115,105 @@ describe.skipIf(process.platform === "win32" || platformTarget() === null)(
     it("only downloads over https (loopback http is for tests)", async () => {
       const { installer, spec } = await setup({ archive: "http://example.com/agent.tar.gz" });
       await expect(installer.install("agent", spec)).rejects.toThrow(/https/);
+    });
+
+    it("upgrades a binary preset from the ACP Registry, persists args, and prunes the old copy", async () => {
+      const key = platformTarget()!;
+      const src = tempDir("zulv-agy-src-");
+      writeFileSync(
+        join(src, "antigravity"),
+        `#!/bin/sh\nexec ${process.execPath} ${FAKE_AGENT} "$@"\n`,
+      );
+      chmodSync(join(src, "antigravity"), 0o755);
+      const tarball = join(tempDir("zulv-agy-tar-"), "antigravity.tar.gz");
+      execFileSync("tar", ["-czf", tarball, "-C", src, "."]);
+      const body = readFileSync(tarball);
+      const sha256 = createHash("sha256").update(body).digest("hex");
+      const server = createServer((_, response) => response.end(body));
+      servers.push(server);
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const { port } = server.address() as AddressInfo;
+
+      const db = openDatabase(":memory:");
+      const toolsDir = join(tempDir("zulv-tools-"), "tools");
+      // 先在磁盘上放一份当前预设版本的已安装二进制(模拟用户已通过 zulv 安装过)
+      const baseRegistry = createAgentRegistry({
+        db,
+        fakeAgentCommand: [process.execPath],
+        toolsDir,
+        env: { PATH: process.env.PATH ?? "" },
+      });
+      const currentVersion = baseRegistry.list().agents.find((agent) => agent.id === "antigravity")!
+        .setup!.version!;
+      const oldDir = join(toolsDir, "antigravity", currentVersion);
+      mkdirSync(oldDir, { recursive: true });
+      writeFileSync(
+        join(oldDir, "antigravity"),
+        `#!/bin/sh\nexec ${process.execPath} ${FAKE_AGENT} "$@"\n`,
+      );
+      chmodSync(join(oldDir, "antigravity"), 0o755);
+      // 写入和预设一致的 sha256 记号(从 registry 上取不到的话直接走升级前的预设测试)
+      const presetSha = (
+        baseRegistry.get("antigravity")!.agent.install!.binary![key] as { sha256: string }
+      ).sha256;
+      writeFileSync(
+        join(oldDir, ".zulv-binary.json"),
+        JSON.stringify({ version: currentVersion, sha256: presetSha }),
+      );
+
+      const acpRegistry = createAcpRegistry({
+        fetch: () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                version: "1",
+                agents: [
+                  {
+                    id: "antigravity-acp",
+                    name: "Google Antigravity",
+                    version: "9.0.0",
+                    distribution: {
+                      binary: {
+                        [key]: {
+                          archive: `http://127.0.0.1:${port}/antigravity.tar.gz`,
+                          sha256,
+                          cmd: "./antigravity",
+                          args: ["acp", "--custom-flag"],
+                        },
+                      },
+                    },
+                  },
+                ],
+              }),
+            ),
+          ),
+      });
+      const makeRegistry = () =>
+        createAgentRegistry({
+          db,
+          fakeAgentCommand: [process.execPath],
+          toolsDir,
+          env: { PATH: process.env.PATH ?? "" },
+          acpRegistry,
+        });
+
+      const agents = makeRegistry();
+      agents.setEnabled("antigravity", true);
+      expect(agents.list().agents.find((agent) => agent.id === "antigravity")?.setup).toMatchObject(
+        { managed: true, canUpgrade: true, version: currentVersion },
+      );
+
+      const result = await agents.upgrade("antigravity");
+      expect(result).toMatchObject({ upgraded: true, version: "9.0.0" });
+      expect(result.info.setup).toMatchObject({
+        managed: true,
+        canUpgrade: true,
+        version: "9.0.0",
+      });
+      expect(readdirSync(join(toolsDir, "antigravity"))).toEqual(["9.0.0"]);
+      // 启动参数跟着新版本的 binary.args 走,重启后保持生效
+      const restarted = makeRegistry();
+      expect(restarted.launchSpec("antigravity")?.args).toEqual(["acp", "--custom-flag"]);
     });
   },
 );

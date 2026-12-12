@@ -306,6 +306,10 @@
   background: var(--danger-subtle);
   color: var(--danger);
 }
+.upgradeButton {
+  flex: none;
+  min-width: 84px;
+}
 .emptyInline {
   margin: 0;
   padding: var(--space-5) var(--space-4);

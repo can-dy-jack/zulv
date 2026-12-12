@@ -1,16 +1,25 @@
 import type { AgentInfo, AgentVersionEntry } from "@zulv/contracts";
-import { AlertCircle, ArrowRight, CircleCheck, PackageCheck, RefreshCw, X } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  ArrowUpCircle,
+  CircleCheck,
+  PackageCheck,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
+import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
-import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
-import { useAgents } from "./agents.ts";
+import { loadAgentVersions, upgradeAgent, useAgentVersions, useAgents } from "./agents.ts";
 import {
   agentLineOutdated,
+  canUpgradeVersionEntry,
   filterVersionEntries,
   sortVersionEntries,
   summarizeVersions,
@@ -23,17 +32,19 @@ interface AgentVersionsDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
 }
-interface Loaded {
-  readonly versions: ReadonlyArray<AgentVersionEntry>;
-  readonly checkedAt: number;
-}
 type Tone = "success" | "warning" | "danger" | "neutral";
 function VersionRow({
   entry,
   agent,
+  upgrading,
+  upgradeError,
+  onUpgrade,
 }: {
   readonly entry: AgentVersionEntry;
   readonly agent: AgentInfo | undefined;
+  readonly upgrading: boolean;
+  readonly upgradeError: string | undefined;
+  readonly onUpgrade: () => void;
 }) {
   const { t } = useTranslation();
   const verdict = versionVerdict(entry, agent);
@@ -59,9 +70,12 @@ function VersionRow({
       : entry.source === "registry"
         ? t("agentVersions.sourceRegistry")
         : undefined;
-  // 名字下面那一行:能说明状态的原因优先,其次是来源
+  const isUpgrading = upgrading || agent?.setup?.installing === true;
+  const showUpgrade = isUpgrading || canUpgradeVersionEntry(entry, agent);
+  // 名字下面那一行:升级报错优先,其次能说明状态的原因,最后是来源
   let note: string | undefined;
-  if (verdict.kind === "failed") note = entry.message ?? t("agentVersions.loadError");
+  if (upgradeError !== undefined) note = upgradeError;
+  else if (verdict.kind === "failed") note = entry.message ?? t("agentVersions.loadError");
   else if (verdict.kind === "not-installed") note = t("agentVersions.notInstalledHint");
   else if (verdict.kind === "disabled") note = t("agentVersions.disabledHint");
   else if (verdict.kind === "unknown")
@@ -72,6 +86,7 @@ function VersionRow({
           ? t("agentVersions.noCurrent")
           : t("agentVersions.notComparable");
   else note = source;
+  const noteDanger = upgradeError !== undefined || verdict.kind === "failed";
   const iconAgent = agent ?? { id: entry.agentId, name: entry.agentId, command: [entry.agentId] };
   return (
     <article
@@ -83,7 +98,7 @@ function VersionRow({
       <ProviderIcon agent={iconAgent} size="lg" />
       <div className={styles.identity}>
         <span className={styles.name}>{agent?.name ?? entry.agentId}</span>
-        <span className={styles.note} data-tone={verdict.kind === "failed" ? "danger" : undefined}>
+        <span className={styles.note} data-tone={noteDanger ? "danger" : undefined} title={note}>
           {note}
         </span>
       </div>
@@ -106,10 +121,28 @@ function VersionRow({
           />
         )}
       </div>
-      <span className={styles.badge} data-tone={tone}>
-        <span className={styles.dot} aria-hidden />
-        {badge}
-      </span>
+      {showUpgrade ? (
+        <Button
+          size="xs"
+          variant="primary"
+          className={styles.upgradeButton}
+          disabled={isUpgrading}
+          data-agent-upgrade={entry.agentId}
+          onClick={onUpgrade}
+        >
+          {isUpgrading ? (
+            <RefreshCw size={12} strokeWidth={1.75} className={styles.spinning} aria-hidden />
+          ) : (
+            <ArrowUpCircle size={12} strokeWidth={1.75} aria-hidden />
+          )}
+          {isUpgrading ? t("agentVersions.upgrading") : t("agentVersions.upgrade")}
+        </Button>
+      ) : (
+        <span className={styles.badge} data-tone={tone}>
+          <span className={styles.dot} aria-hidden />
+          {badge}
+        </span>
+      )}
     </article>
   );
 }
@@ -164,10 +197,12 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
   const { t } = useTranslation();
   const { formatTime } = useDateTimeFormat();
   const agentList = useAgents();
-  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const loaded = useAgentVersions();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<VersionFilter>("all");
+  const [upgradingIds, setUpgradingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [upgradeErrors, setUpgradeErrors] = useState<Readonly<Record<string, string>>>({});
   const requestSeq = useRef(0);
   const load = useCallback(
     async (refresh: boolean) => {
@@ -175,9 +210,7 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
       setLoading(true);
       setError(null);
       try {
-        const result = await connection.request("getAgentVersions", { refresh });
-        if (seq !== requestSeq.current) return;
-        setLoaded({ versions: result.versions, checkedAt: result.checkedAt });
+        await loadAgentVersions(refresh);
       } catch (err) {
         if (seq !== requestSeq.current) return;
         setError(err instanceof Error ? err.message : t("agentVersions.loadError"));
@@ -187,9 +220,36 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
     },
     [t],
   );
+  const handleUpgrade = useCallback(
+    async (agentId: string) => {
+      setUpgradeErrors((prev) => {
+        if (!(agentId in prev)) return prev;
+        const { [agentId]: _, ...rest } = prev;
+        return rest;
+      });
+      setUpgradingIds((prev) => new Set(prev).add(agentId));
+      try {
+        await upgradeAgent(agentId);
+        await load(false);
+      } catch (err) {
+        setUpgradeErrors((prev) => ({
+          ...prev,
+          [agentId]: t("agentVersions.upgradeFailed", { detail: errorText(err) }),
+        }));
+      } finally {
+        setUpgradingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(agentId);
+          return next;
+        });
+      }
+    },
+    [load, t],
+  );
   useEffect(() => {
     if (!open) return;
     setFilter("all");
+    setUpgradeErrors({});
     void load(false);
   }, [open, load]);
   const agents = useMemo(
@@ -340,7 +400,14 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
                 <p className={styles.emptyInline}>{t("agentVersions.emptyFilter")}</p>
               ) : (
                 visible.map((entry) => (
-                  <VersionRow key={entry.agentId} entry={entry} agent={agents.get(entry.agentId)} />
+                  <VersionRow
+                    key={entry.agentId}
+                    entry={entry}
+                    agent={agents.get(entry.agentId)}
+                    upgrading={upgradingIds.has(entry.agentId)}
+                    upgradeError={upgradeErrors[entry.agentId]}
+                    onUpgrade={() => void handleUpgrade(entry.agentId)}
+                  />
                 ))
               )}
             </div>

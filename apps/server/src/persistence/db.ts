@@ -105,6 +105,13 @@ CREATE TABLE IF NOT EXISTS agent_settings (
   enabled INTEGER NOT NULL DEFAULT 1
 );
 
+-- 内置预设手动升级后的安装规格快照(高于代码写死的默认版本时生效;移除安装时删掉)。
+CREATE TABLE IF NOT EXISTS agent_installs (
+  install_key TEXT PRIMARY KEY,
+  spec_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 -- 各 agent 在各项目里的斜杠命令(整份,已清理),updated_at 是读到的时间:输入框的 / 列表用,只是缓存,过期了重读。
 CREATE TABLE IF NOT EXISTS agent_commands (
   agent_id TEXT NOT NULL,

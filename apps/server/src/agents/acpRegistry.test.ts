@@ -1,7 +1,12 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { createAcpRegistry, parseRegistryAgent, searchRank } from "./acpRegistry.ts";
+import {
+  createAcpRegistry,
+  parseRegistryAgent,
+  parseRegistryBinaryAgent,
+  searchRank,
+} from "./acpRegistry.ts";
 import { tempDir } from "../../test/helpers.ts";
 
 const entry = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -65,6 +70,80 @@ describe("parseRegistryAgent", () => {
       entry("a", { website: "http://example.com", repository: "https://u:p@example.com/x" }),
     );
     expect(agent).toMatchObject({ website: null, repository: null });
+  });
+});
+
+describe("parseRegistryBinaryAgent", () => {
+  const sha = "a".repeat(64);
+  it("keeps binary targets with valid sha256, safe cmd, and optional args", () => {
+    const parsed = parseRegistryBinaryAgent(
+      entry("antigravity-acp", {
+        version: "1.5.29",
+        distribution: {
+          binary: {
+            "darwin-aarch64": {
+              archive: "https://storage.googleapis.com/example/cli.tar.gz",
+              sha256: sha.toUpperCase(),
+              cmd: "./antigravity",
+              args: ["acp", "--process-per-session"],
+            },
+            "bad-sha": {
+              archive: "https://example.com/a.tar.gz",
+              sha256: "not-a-sha",
+              cmd: "./a",
+            },
+            "bad-cmd": {
+              archive: "https://example.com/a.tar.gz",
+              sha256: sha,
+              cmd: "../escape",
+            },
+            "bad-url": {
+              archive: "http://example.com/a.tar.gz",
+              sha256: sha,
+              cmd: "./a",
+            },
+          },
+        },
+      }),
+    );
+    expect(parsed).toEqual({
+      id: "antigravity-acp",
+      name: "ANTIGRAVITY-ACP",
+      version: "1.5.29",
+      binary: {
+        "darwin-aarch64": {
+          archive: "https://storage.googleapis.com/example/cli.tar.gz",
+          sha256: sha,
+          cmd: "./antigravity",
+          args: ["acp", "--process-per-session"],
+        },
+      },
+    });
+  });
+
+  it("exposes binary entries through findBinary without listing them in search", async () => {
+    const body = index(
+      entry("antigravity-acp", {
+        version: "1.5.29",
+        distribution: {
+          binary: {
+            "darwin-aarch64": {
+              archive: "https://storage.googleapis.com/example/cli.tar.gz",
+              sha256: sha,
+              cmd: "./antigravity",
+              args: ["acp"],
+            },
+          },
+        },
+      }),
+    );
+    const registry = createAcpRegistry({ fetch: respond(body) });
+    expect(await registry.search("")).toEqual([]);
+    expect(await registry.findBinary("antigravity-acp")).toMatchObject({
+      id: "antigravity-acp",
+      version: "1.5.29",
+    });
+    expect(await registry.findBinary("missing")).toBeNull();
   });
 });
 

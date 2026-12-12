@@ -180,4 +180,43 @@ describe.skipIf(process.platform === "win32")("ACP Registry providers", () => {
     });
     expect(saved).toMatchObject({ name: "Renamed", command: added.command });
   });
+
+  it("upgrades a registry provider to the latest version and prunes the previous one", async () => {
+    let version = "1.2.3";
+    const bin = tempDir("zulv-fake-bin-");
+    for (const [name, body] of [
+      ["npm", FAKE_NPM],
+      ["node", "#!/bin/sh\n"],
+    ] as const) {
+      writeFileSync(join(bin, name), body);
+      chmodSync(join(bin, name), 0o755);
+    }
+    const db = openDatabase(":memory:");
+    const toolsDir = join(tempDir("zulv-tools-"), "tools");
+    const agents = createAgentRegistry({
+      db,
+      fakeAgentCommand: [process.execPath],
+      toolsDir,
+      env: { PATH: bin, FAKE_BIN_EXEC: `${process.execPath} ${FAKE_AGENT}` },
+      acpRegistry: createAcpRegistry({
+        fetch: () =>
+          Promise.resolve(
+            new Response(JSON.stringify({ version: "1", agents: [entry("alpha", version)] })),
+          ),
+      }),
+    });
+    await agents.prepareRegistryAgent("alpha");
+    const added = agents.add({ source: "registry", base: "alpha", agentId: "alpha" });
+    expect(added.setup).toMatchObject({ managed: true, canUpgrade: true, version: "1.2.3" });
+
+    version = "1.3.0";
+    const result = await agents.upgrade("alpha");
+    expect(result).toMatchObject({ upgraded: true, version: "1.3.0" });
+    expect(result.info.setup).toMatchObject({ managed: true, canUpgrade: true, version: "1.3.0" });
+    expect(existsSync(join(toolsDir, "registry-alpha", "1.3.0"))).toBe(true);
+    expect(existsSync(join(toolsDir, "registry-alpha", "1.2.3"))).toBe(false);
+
+    // 已经是最新版时不再重装
+    expect(await agents.upgrade("alpha")).toMatchObject({ upgraded: false, version: "1.3.0" });
+  });
 });

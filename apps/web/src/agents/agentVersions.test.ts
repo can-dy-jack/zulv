@@ -2,6 +2,7 @@ import type { AgentVersionEntry } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   agentLineOutdated,
+  canUpgradeVersionEntry,
   filterVersionEntries,
   sortVersionEntries,
   summarizeVersions,
@@ -126,5 +127,62 @@ describe("agentLineOutdated", () => {
         }),
       ),
     ).toBe(false);
+  });
+});
+
+describe("canUpgradeVersionEntry", () => {
+  const managed = {
+    installed: true,
+    enabled: true,
+    setup: {
+      installable: true,
+      canInstall: true,
+      managed: true,
+      canUpgrade: true,
+      installing: false,
+    },
+  };
+  const unmanaged = {
+    installed: true,
+    enabled: true,
+    setup: {
+      installable: false,
+      canInstall: false,
+      managed: false,
+      canUpgrade: false,
+      installing: false,
+    },
+  };
+  it("allows upgrading outdated managed providers without an adapter", () => {
+    expect(canUpgradeVersionEntry(entry("a", { status: "outdated" }), managed)).toBe(true);
+    expect(canUpgradeVersionEntry(entry("a", { status: "latest" }), managed)).toBe(false);
+    expect(canUpgradeVersionEntry(entry("a", { status: "outdated" }), unmanaged)).toBe(false);
+    expect(
+      canUpgradeVersionEntry(entry("a", { status: "outdated" }), { ...managed, enabled: false }),
+    ).toBe(false);
+  });
+  it("checks adapter status when the provider uses a managed ACP adapter", () => {
+    const adapterOutdated = entry("claude", {
+      status: "outdated",
+      adapter: {
+        package: "@agentclientprotocol/claude-agent-acp",
+        current: "0.113.0",
+        latest: "0.117.1",
+        status: "outdated",
+      },
+    });
+    const onlyUnderlyingOutdated = entry("claude", {
+      current: "2.1.331",
+      latest: "2.1.337",
+      status: "outdated",
+      adapter: {
+        package: "@agentclientprotocol/claude-agent-acp",
+        current: "0.117.1",
+        latest: "0.117.1",
+        status: "latest",
+      },
+    });
+    expect(canUpgradeVersionEntry(adapterOutdated, managed)).toBe(true);
+    expect(canUpgradeVersionEntry(onlyUnderlyingOutdated, managed)).toBe(false);
   });
 });

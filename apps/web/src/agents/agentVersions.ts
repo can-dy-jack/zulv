@@ -112,3 +112,18 @@ export function agentLineOutdated(entry: AgentVersionEntry): boolean {
   if (entry.adapter?.status !== "outdated") return true;
   return entry.current !== null && entry.latest !== null && entry.current !== entry.latest;
 }
+
+/**
+ * 这一行能不能在弹窗里直接点"升级":必须是 zulv 管理的安装且有可升级的新版本。
+ * 走 ACP 适配器(Claude Code、Codex)时,zulv 装的是适配器包,所以看适配器本身有没有新版本。
+ */
+export function canUpgradeVersionEntry(
+  entry: AgentVersionEntry,
+  agent: (VersionAgent & Pick<AgentInfo, "setup">) | undefined,
+): boolean {
+  if (agent?.installed === false || agent?.enabled === false) return false;
+  if (agent?.setup?.canUpgrade !== true) return false;
+  return entry.adapter !== undefined
+    ? entry.adapter.status === "outdated"
+    : entry.status === "outdated";
+}

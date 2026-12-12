@@ -98,10 +98,11 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getAgentQuotas: "read",
   // 会联网查 npm 和 ACP Registry;refresh 时还会 spawn agent 进程
   getAgentVersions: "admin",
-  // 下载并运行 npm
+  // 下载并运行 npm / 预编译包
   installAgent: "admin",
   cancelAgentInstall: "admin",
   removeAgentInstall: "admin",
+  upgradeAgent: "admin",
   getAgentModels: "admin",
   // 会 spawn agent 进程
   fetchAgentModels: "admin",
@@ -716,6 +717,21 @@ export async function startWsServer(options: WsServerOptions) {
             );
           }
           return reply<"removeAgentInstall">(frame.id, core.agents.list());
+        }
+        case "upgradeAgent": {
+          try {
+            const result = await core.agents.upgrade(frame.params.agentId);
+            return reply<"upgradeAgent">(frame.id, {
+              agents: core.agents.list(),
+              upgraded: result.upgraded,
+              version: result.version,
+            });
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot upgrade the provider.",
+            );
+          }
         }
         case "getAgentModels":
           return reply<"getAgentModels">(frame.id, core.agents.modelState(frame.params.agentId));

@@ -109,6 +109,7 @@ describe("scoped sessions", () => {
       ["probeAgent", { agentId: "acp" }],
       ["checkAgents", {}],
       ["getAgentVersions", {}],
+      ["upgradeAgent", { agentId: "acp" }],
       ["saveAgent", { name: "x", kind: "acp", command: "x" }],
       ["getAgentAuth", { agentId: "acp" }],
       ["startAgentAuth", { agentId: "acp", methodId: "x" }],

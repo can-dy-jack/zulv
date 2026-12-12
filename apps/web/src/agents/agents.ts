@@ -12,6 +12,7 @@ import type {
   AgentModel,
   AgentModelState,
   AgentSource,
+  AgentVersionList,
   ProbeResult,
 } from "@zulv/contracts";
 import { useSyncExternalStore } from "react";
@@ -19,6 +20,29 @@ import { connection } from "../state/runtime.ts";
 import { sortByIds } from "./agentOrder.ts";
 
 const store = createStore<AgentList | null>(null);
+const versionsStore = createStore<AgentVersionList | null>(null);
+let versionsInflight: Promise<AgentVersionList> | null = null;
+
+/** 拉取各 Provider 当前版本与最新版本(服务端对最新版本有 1 小时缓存);非强刷的并发调用共享同一次请求。 */
+export function loadAgentVersions(refresh = false): Promise<AgentVersionList> {
+  if (!refresh && versionsInflight !== null) return versionsInflight;
+  const task = connection.request("getAgentVersions", { refresh }).then((result) => {
+    versionsStore.setState(result);
+    return result;
+  });
+  if (!refresh) {
+    const tracked = task.finally(() => {
+      if (versionsInflight === tracked) versionsInflight = null;
+    });
+    versionsInflight = tracked;
+    return tracked;
+  }
+  return task;
+}
+
+/** 已查到的 Provider 版本列表;还没查过时为 null。 */
+export const useAgentVersions = (): AgentVersionList | null =>
+  useSyncExternalStore(versionsStore.subscribe, versionsStore.getState);
 
 /** 重新向服务端要一份 agent 列表(状态是服务端缓存的上次检查结果,命令在不在 PATH 里是每次现算的)。 */
 export function refreshAgents(): Promise<void> {
@@ -59,6 +83,7 @@ setInterval(() => {
 /** 让服务端重新检查 Provider 的状态(版本、能否启动、登录状态);不传 id 就检查全部。会 spawn 进程,只有 admin 能调。 */
 export async function checkAgents(agentId?: string): Promise<void> {
   store.setState(await connection.request("checkAgents", agentId === undefined ? {} : { agentId }));
+  if (versionsStore.getState() !== null) void loadAgentVersions(false).catch(() => {});
 }
 
 /** 服务端的 agent 列表;还没拿到时为 null。 */
@@ -164,6 +189,7 @@ export async function setModelFavorite(
 export async function setAgentEnabled(agentId: string, enabled: boolean): Promise<void> {
   await connection.request("setAgentEnabled", { agentId, enabled });
   await refreshAgents();
+  if (versionsStore.getState() !== null) void loadAgentVersions(false).catch(() => {});
 }
 
 /** 拖拽排序:先按新顺序本地显示,服务端存好后以它返回的列表为准;失败就拉回原样。 */
@@ -181,6 +207,7 @@ export async function reorderAgents(agentIds: ReadonlyArray<string>): Promise<vo
 export async function installAgent(agentId: string): Promise<void> {
   try {
     store.setState(await connection.request("installAgent", { agentId }));
+    if (versionsStore.getState() !== null) void loadAgentVersions(false).catch(() => {});
   } catch (error) {
     await refreshAgents();
     throw error;
@@ -194,6 +221,22 @@ export async function cancelAgentInstall(agentId: string): Promise<void> {
 /** 删掉 zulv 装的那份(不碰用户自己装的)。 */
 export async function removeAgentInstall(agentId: string): Promise<void> {
   store.setState(await connection.request("removeAgentInstall", { agentId }));
+  if (versionsStore.getState() !== null) void loadAgentVersions(false).catch(() => {});
+}
+
+/** 把 zulv 管理的 Provider 手动升级到最新版本;失败也刷新一次列表,好看到状态。 */
+export async function upgradeAgent(
+  agentId: string,
+): Promise<{ readonly upgraded: boolean; readonly version: string }> {
+  try {
+    const result = await connection.request("upgradeAgent", { agentId });
+    store.setState(result.agents);
+    if (versionsStore.getState() !== null) await loadAgentVersions(false).catch(() => {});
+    return { upgraded: result.upgraded, version: result.version };
+  } catch (error) {
+    await refreshAgents();
+    throw error;
+  }
 }
 
 /** 某个 Provider 的登录状态和方式(服务端按需 spawn 它读 authMethods);登录进行中靠轮询它拿进度。 */
