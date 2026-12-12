@@ -702,6 +702,7 @@ const VERIFIED_REGISTRY_IDS: ReadonlySet<string> = new Set([
   "factory-droid",
   "github-copilot-cli",
   "codebuddy-code",
+  "junie",
 ]);
 
 /** 这台服务端要用的预编译包没有 sha256:装的时候只能信 https 下载。 */
