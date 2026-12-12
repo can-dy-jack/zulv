@@ -2,6 +2,24 @@ export type AgentQuotaStatus = "ok" | "unsupported" | "unauthenticated" | "error
 
 export type AgentQuotaAccountType = "subscription" | "apiKey" | "unknown";
 
+export type QuotaWindowId = "goRolling" | "goWeekly" | "goMonthly" | "budget";
+
+/** opencode Console 月度预算的口径。 */
+export interface QuotaBudgetInfo {
+  /** each:每位成员各自一份上限;combined:所有人的花费合在一起算一份。 */
+  readonly scope: "each" | "combined";
+  /** set:所列模型的花费合计;model:每个模型单独限额。 */
+  readonly per: "set" | "model";
+  /** all:所有模型和计费服务;models:只算 `models`、供应商或价格筛出来的。 */
+  readonly coverage: "all" | "models";
+  readonly shared: boolean;
+  readonly picked: boolean;
+  readonly vendors: ReadonlyArray<string>;
+  /** 输入价(美元 / 百万 token)不低于它的模型才算。 */
+  readonly inputPriceAtLeast: number | null;
+  readonly models: ReadonlyArray<{ readonly name: string; readonly spent: number | null }>;
+}
+
 export interface QuotaWindow {
   readonly usedPercent: number;
   readonly windowDurationMins: number | null;
@@ -11,6 +29,11 @@ export interface QuotaWindow {
   /** Credit-based quotas (e.g. Kiro): amount used and total allowance in this window. */
   readonly used?: number | null;
   readonly limit?: number | null;
+  readonly id?: QuotaWindowId;
+  /** `used` / `limit` 的单位:usd 是美元;不写是点数。 */
+  readonly unit?: "usd";
+  readonly limited?: boolean;
+  readonly budget?: QuotaBudgetInfo;
 }
 
 export interface QuotaCredits {
@@ -28,6 +51,9 @@ export interface AgentQuotaSnapshot {
   readonly email?: string | null;
   readonly primary?: QuotaWindow | null;
   readonly secondary?: QuotaWindow | null;
+  /** 主、次窗口之外的其他窗口(opencode 的月度窗口和各条预算)。 */
+  readonly extra?: ReadonlyArray<QuotaWindow>;
+  readonly workspace?: { readonly name: string | null; readonly url: string } | null;
   readonly credits?: QuotaCredits | null;
   readonly ordinaryUsageAllowed?: boolean | null;
   /** Unix epoch milliseconds when this snapshot was collected. */

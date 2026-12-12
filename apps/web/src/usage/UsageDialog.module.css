@@ -218,7 +218,53 @@
   color: var(--danger);
 }
 
+.limited {
+  margin-left: var(--space-2);
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.budgetNotes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.budgetModels {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.budgetModels li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.workspaceLink {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-3);
+}
+
+.workspaceLink:hover {
+  color: var(--text-1);
+}
+
 .cardFoot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
   color: var(--text-3);
   font-size: var(--font-size-xs);
 }

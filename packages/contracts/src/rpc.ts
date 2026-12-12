@@ -229,14 +229,44 @@ export type AgentQuotaStatus = typeof AgentQuotaStatus.Type;
 export const AgentQuotaAccountType = Schema.Literals(["subscription", "apiKey", "unknown"]);
 export type AgentQuotaAccountType = typeof AgentQuotaAccountType.Type;
 
+/** 窗口的含义(界面按它选名字,不靠时长猜):opencode 的 Go 订阅三个窗口和 Console 预算。 */
+export const QuotaWindowId = Schema.Literals(["goRolling", "goWeekly", "goMonthly", "budget"]);
+export type QuotaWindowId = typeof QuotaWindowId.Type;
+
+/** 预算的口径(opencode Console 的月度花费上限)。 */
+export const QuotaBudgetInfo = Schema.Struct({
+  /** each:每位成员各自一份上限;combined:所有人的花费合在一起算一份。 */
+  scope: Schema.Literals(["each", "combined"]),
+  /** set:所列模型的花费合计;model:每个模型单独限额。 */
+  per: Schema.Literals(["set", "model"]),
+  /** all:所有模型和计费服务;models:只算下面列出的(模型、供应商或价格筛出来的)。 */
+  coverage: Schema.Literals(["all", "models"]),
+  /** 工作区里所有人共用,用完所有人都暂停。 */
+  shared: Schema.Boolean,
+  /** 模型是逐个按名字挑的(不是按供应商或价格筛的)。 */
+  picked: Schema.Boolean,
+  vendors: Schema.Array(Schema.String),
+  /** 输入价(美元 / 百万 token)不低于这个的模型才算;没有这条筛选就是 null。 */
+  inputPriceAtLeast: Schema.NullOr(Schema.Number),
+  /** 预算覆盖的模型和各自的花费(美元;不知道是 null)。 */
+  models: Schema.Array(Schema.Struct({ name: Schema.String, spent: Schema.NullOr(Schema.Number) })),
+});
+export type QuotaBudgetInfo = typeof QuotaBudgetInfo.Type;
+
 export const QuotaWindow = Schema.Struct({
   usedPercent: Schema.Number,
   windowDurationMins: Schema.NullOr(Schema.Number),
   resetsAt: Schema.NullOr(Schema.Number),
   label: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  // 按点数计的额度(如 Kiro 的 credits):已用和总量;只给百分比的(Codex)不写
+  // 按数量计的额度(如 Kiro 的 credits、opencode 的美元预算):已用和总量;只给百分比的(Codex)不写
   used: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   limit: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+  id: Schema.optionalKey(QuotaWindowId),
+  /** `used` / `limit` 的单位:usd 是美元;不写是"点数"。 */
+  unit: Schema.optionalKey(Schema.Literal("usd")),
+  /** 已经被限流(用到上限)。 */
+  limited: Schema.optionalKey(Schema.Boolean),
+  budget: Schema.optionalKey(QuotaBudgetInfo),
 });
 export type QuotaWindow = typeof QuotaWindow.Type;
 
@@ -256,6 +286,12 @@ export const AgentQuotaSnapshot = Schema.Struct({
   email: Schema.optionalKey(Schema.NullOr(Schema.String)),
   primary: Schema.optionalKey(Schema.NullOr(QuotaWindow)),
   secondary: Schema.optionalKey(Schema.NullOr(QuotaWindow)),
+  /** 主、次窗口之外的其他窗口(opencode 的月度窗口和各条预算)。 */
+  extra: Schema.optionalKey(Schema.Array(QuotaWindow)),
+  /** 额度所属的工作区(opencode Console):名字和用量页面的地址。 */
+  workspace: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ name: Schema.NullOr(Schema.String), url: Schema.String })),
+  ),
   credits: Schema.optionalKey(Schema.NullOr(QuotaCredits)),
   ordinaryUsageAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
   checkedAt: Schema.Number,

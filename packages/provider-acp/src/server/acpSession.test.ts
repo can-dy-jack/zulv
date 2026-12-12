@@ -165,4 +165,90 @@ describe("AcpSession context management", () => {
     expect(sent.filter((m) => m.method === "session/set_config_option")).toHaveLength(1);
     await session.close();
   });
+
+  it("synthesizes usage from the end-of-turn _meta when the agent sends no usage_update (grok)", async () => {
+    const { adapter } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return {
+            sessionId: "s1",
+            configOptions: [
+              {
+                id: "model",
+                name: "Model",
+                category: "model",
+                type: "select",
+                currentValue: "grok-4.7",
+                options: [{ value: "grok-4.7", name: "Grok 4.7" }],
+              },
+            ],
+            models: {
+              currentModelId: "grok-4.7",
+              availableModels: [
+                { modelId: "grok-4.7", name: "Grok 4.7", _meta: { totalContextTokens: 256_000 } },
+              ],
+            },
+          };
+        case "session/prompt":
+          return {
+            stopReason: "end_turn",
+            _meta: {
+              totalTokens: 22_936,
+              usage: {
+                inputTokens: 22_901,
+                outputTokens: 28,
+                totalTokens: 22_929,
+                cachedReadTokens: 1_664,
+                cacheCreationTokens: 0,
+                costUsdTicks: 434_740_000,
+              },
+            },
+          };
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    await flush();
+    expect(events.filter((event) => event.type === "context.updated")).toEqual([
+      {
+        type: "context.updated",
+        used: 22_929,
+        size: 256_000,
+        cost: { amount: 0.043474, currency: "USD" },
+        cache: { input: 22_901, read: 1_664, write: 0 },
+      },
+    ]);
+    await session.close();
+  });
+
+  it("does not synthesize usage without the _meta extension", async () => {
+    const { adapter } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          // 标准草案的 End-Turn Token Usage:只有 token 构成,不足以报上下文用量
+          return { stopReason: "end_turn", usage: { inputTokens: 10, cachedReadTokens: 4 } };
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    await flush();
+    expect(events.some((event) => event.type === "context.updated")).toBe(false);
+    await session.close();
+  });
 });

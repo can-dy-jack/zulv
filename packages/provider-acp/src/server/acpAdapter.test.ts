@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { acpModelCatalog, parseCacheUsage, parseTokenCount } from "./acpAdapter.ts";
+import { acpContextSize, acpModelCatalog, parseCacheUsage, parseTokenCount } from "./acpAdapter.ts";
 
 describe("parseTokenCount", () => {
   it("reads the usual ways of writing a context size", () => {
@@ -90,6 +90,53 @@ describe("acpModelCatalog", () => {
       ],
     });
     expect(catalog.models.every((entry) => entry.capabilities === undefined)).toBe(true);
+  });
+});
+
+describe("acpContextSize", () => {
+  it("reads the current model's size from the _meta extension (grok)", () => {
+    expect(
+      acpContextSize({
+        models: {
+          currentModelId: "b",
+          availableModels: [
+            { modelId: "a", _meta: { totalContextTokens: 128_000 } },
+            { modelId: "b", _meta: { totalContextTokens: 256_000 } },
+          ],
+        },
+      }),
+    ).toBe(256_000);
+  });
+
+  it("takes the first size that reports one when the current model is unknown", () => {
+    expect(
+      acpContextSize({
+        models: {
+          availableModels: [
+            { modelId: "a" },
+            { modelId: "b", _meta: { totalContextTokens: 256_000 } },
+          ],
+        },
+      }),
+    ).toBe(256_000);
+  });
+
+  it("is null without models or without the extension", () => {
+    expect(acpContextSize(null)).toBeNull();
+    expect(acpContextSize({ configOptions: [model] })).toBeNull();
+    expect(
+      acpContextSize({
+        models: { currentModelId: "a", availableModels: [{ modelId: "a" }] },
+      }),
+    ).toBeNull();
+    expect(
+      acpContextSize({
+        models: {
+          currentModelId: "a",
+          availableModels: [{ modelId: "a", _meta: { totalContextTokens: 0 } }],
+        },
+      }),
+    ).toBeNull();
   });
 });
 

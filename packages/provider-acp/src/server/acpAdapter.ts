@@ -138,6 +138,11 @@ interface SessionSetup {
       readonly modelId: string;
       readonly name?: string;
       readonly description?: string | null;
+      /**
+       * 模型自己的能力(grok 的扩展,别的 agent 不带):`totalContextTokens` 是它当前的上下文大小。
+       * grok 没有 context 的 model_config 选项,窗口大小只在这里报。
+       */
+      readonly _meta?: { readonly totalContextTokens?: unknown } | null;
     }>;
   } | null;
 }
@@ -150,6 +155,8 @@ const COMMANDS_GRACE_MS = 500;
 const COMPACT_COMMAND = "compact";
 
 type CacheUsage = NonNullable<Extract<AdapterEvent, { type: "context.updated" }>["cache"]>;
+const isRecordValue = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 /** `inputTokens` 按 Anthropic 口径不含缓存部分(Claude Code 就是这样报的);缺 `inputTokens` 或 `cachedReadTokens` 返回 undefined。 */
 export function parseCacheUsage(usage: unknown): CacheUsage | undefined {
   if (typeof usage !== "object" || usage === null) return undefined;
@@ -157,7 +164,8 @@ export function parseCacheUsage(usage: unknown): CacheUsage | undefined {
   const input = count(record["inputTokens"]);
   const read = count(record["cachedReadTokens"]);
   if (input === undefined || read === undefined) return undefined;
-  const write = count(record["cachedWriteTokens"]);
+  // 缓存写:Claude Code 叫 cachedWriteTokens,grok 叫 cacheCreationTokens
+  const write = count(record["cachedWriteTokens"] ?? record["cacheCreationTokens"]);
   return { input, read, ...(write === undefined ? {} : { write }) };
 }
 const count = (value: unknown): number | undefined =>
@@ -335,6 +343,22 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
 const hasModelInfo = (setup: SessionSetup | null | undefined): boolean =>
   modelOptionOf(setup) !== undefined || (setup?.models?.availableModels?.length ?? 0) > 0;
 
+/**
+ * 当前模型的上下文大小(grok 在模型列表 `_meta.totalContextTokens` 里报的扩展;没报是 null)。
+ * 只是大小、没有选项:不能像 `model_config` 那样切换窗口,只给用量圆环当分母和合成回合末用量用。
+ */
+export function acpContextSize(setup: SessionSetup | null | undefined): number | null {
+  const models = setup?.models;
+  if (models === null || models === undefined) return null;
+  const current = typeof models.currentModelId === "string" ? models.currentModelId : null;
+  for (const model of models.availableModels ?? []) {
+    const tokens = finiteNumber(model._meta?.totalContextTokens);
+    if (tokens === undefined || tokens === 0) continue;
+    if (current === null || model.modelId === current) return tokens;
+  }
+  return null;
+}
+
 /** 把会话切到指定模型:有 model 配置项就改它,否则用旧的 `session/set_model`。agent 不认识会报错,由调用方处理。 */
 async function switchModel(
   connection: AcpConnection,
@@ -471,7 +495,9 @@ async function withModel(
   let latest = setup;
   if (model !== undefined && model !== current) {
     const after = await switchModel(connection, sessionId, configId, model);
-    if (after?.configOptions) latest = after;
+    // 响应是完整的新 configOptions,但不一定带模型列表:留着旧的,免得丢掉 `_meta` 里的上下文大小
+    if (after?.configOptions)
+      latest = { ...setup, ...after, models: after.models ?? setup?.models ?? null };
     current = model;
   }
   return new AcpSession(connection, sessionId, resumed, configId, current, latest, discard, early);
@@ -699,6 +725,8 @@ class AcpSession implements ProviderSession {
   private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
   /** 最近一次 `session/prompt` 返回的 token 构成;后面的 `usage_update` 沿用它,免得命中率在回合中间消失。 */
   private lastCache: CacheUsage | undefined;
+  /** 当前模型的上下文大小(grok 在模型 `_meta.totalContextTokens` 里报的;没报是 null)。 */
+  private contextSize: number | null = null;
   /** 当前回合里每次压缩(compactionId)已经拼出来的摘要。 */
   private readonly compactions = new Map<string, { summary: string; status: string }>();
   private compactRun = false;
@@ -728,6 +756,7 @@ class AcpSession implements ProviderSession {
     this.discard = discard;
     this.modelConfigId = modelConfigId;
     this.currentModel = currentModel;
+    this.contextSize = acpContextSize(setup);
     this.applyThought(setup);
     this.applyModes(setup);
     this.modeBase = this.modeCurrent;
@@ -780,7 +809,7 @@ class AcpSession implements ProviderSession {
     if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
       return this.finishTurn("failed", "The provider does not accept images.");
     this.connection
-      .request<{ stopReason?: string; usage?: unknown }>("session/prompt", {
+      .request<{ stopReason?: string; usage?: unknown; _meta?: unknown }>("session/prompt", {
         sessionId: this.sessionId,
         prompt: [
           { type: "text", text: input.text },
@@ -795,7 +824,7 @@ class AcpSession implements ProviderSession {
       })
       .then(
         (result) => {
-          this.recordCache(result.usage);
+          this.recordTurnUsage(result);
           switch (result.stopReason) {
             case "cancelled":
               return this.finishTurn("interrupted", null);
@@ -809,6 +838,31 @@ class AcpSession implements ProviderSession {
         (error: unknown) =>
           this.finishTurn("failed", error instanceof Error ? error.message : String(error)),
       );
+  }
+
+  /**
+   * 回合结束时 agent 带回的用量。标准草案的 `usage` 只有 token 构成,走 `recordCache`;
+   * grok 不发 `usage_update`,另在结果 `_meta.usage` 里带完整用量(`totalTokens` 是现在窗口里的
+   * token 数,`costUsdTicks` 是 10¹⁰ ticks/美元的会话累计费用):有 `totalTokens` 才合成
+   * `context.updated`,没报过用量的 agent(grok)靠它才有数;报过的也拿它刷新回合末的准确值。
+   */
+  private recordTurnUsage(result: { readonly usage?: unknown; readonly _meta?: unknown }): void {
+    this.recordCache(result.usage);
+    const meta = isRecordValue(result._meta) ? result._meta : null;
+    const usage = isRecordValue(meta?.usage) ? meta.usage : null;
+    if (usage === null) return;
+    this.recordCache(usage);
+    const used = finiteNumber(usage.totalTokens);
+    if (used === undefined) return;
+    const ticks = finiteNumber(usage.costUsdTicks);
+    this.lastUsage = {
+      type: "context.updated",
+      used,
+      size: this.contextSize,
+      ...(ticks === undefined ? {} : { cost: { amount: ticks / 1e10, currency: "USD" } }),
+      ...(this.lastCache === undefined ? {} : { cache: this.lastCache }),
+    };
+    this.emit(this.lastUsage);
   }
 
   /**

@@ -1,5 +1,5 @@
-import type { AgentQuotaSnapshot, QuotaWindow } from "@zulv/contracts";
-import { AlertCircle, Gauge, RefreshCw, X } from "lucide-react";
+import type { AgentQuotaSnapshot, QuotaBudgetInfo, QuotaWindow } from "@zulv/contracts";
+import { AlertCircle, ExternalLink, Gauge, RefreshCw, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useAgents } from "../agents/agents.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
@@ -34,11 +34,18 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
     window.limit !== null
       ? { used: window.used, limit: window.limit }
       : null;
-  const amount = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 2 });
+  const amount = new Intl.NumberFormat(
+    i18n.language,
+    window.unit === "usd"
+      ? { style: "currency", currency: "USD", maximumFractionDigits: 2 }
+      : { maximumFractionDigits: 2 },
+  );
 
   let label: string;
   const mins = window.windowDurationMins;
-  if (amounts !== null) {
+  if (window.id !== undefined) {
+    label = t(`usagePage.window.${window.id}`);
+  } else if (amounts !== null) {
     label = t("usagePage.planCredits");
   } else if (mins === null || mins <= 0) {
     label = t("usagePage.windowDefault");
@@ -53,7 +60,12 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
   return (
     <div className={styles.windowRow}>
       <div className={styles.windowHead}>
-        <span className={styles.windowLabel}>{label}</span>
+        <span className={styles.windowLabel}>
+          {label}
+          {window.limited === true && (
+            <span className={styles.limited}>{t("usagePage.limited")}</span>
+          )}
+        </span>
         {amounts !== null ? (
           <span className={styles.windowMetrics}>
             <span className={styles.windowRemaining}>
@@ -87,6 +99,52 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
           {t("usagePage.resetsAt", { time: formatDateTime(window.resetsAt * 1000) })}
         </span>
       )}
+      {window.budget !== undefined && <BudgetNotes budget={window.budget} money={amount} />}
+    </div>
+  );
+}
+
+/** 预算的口径:算谁的、算哪些模型、各花了多少。 */
+function BudgetNotes({
+  budget,
+  money,
+}: {
+  readonly budget: QuotaBudgetInfo;
+  readonly money: Intl.NumberFormat;
+}) {
+  const { t } = useTranslation();
+  const notes = [
+    t(budget.scope === "each" ? "usagePage.budget.each" : "usagePage.budget.combined"),
+    ...(budget.shared ? [t("usagePage.budget.shared")] : []),
+    ...(budget.coverage === "all"
+      ? [t("usagePage.budget.all")]
+      : [
+          t(budget.per === "model" ? "usagePage.budget.perModel" : "usagePage.budget.perSet"),
+          ...(budget.vendors.length === 0
+            ? []
+            : [t("usagePage.budget.vendors", { vendors: budget.vendors.join(", ") })]),
+          ...(budget.inputPriceAtLeast === null
+            ? []
+            : [
+                t("usagePage.budget.price", {
+                  price: money.format(budget.inputPriceAtLeast),
+                }),
+              ]),
+        ]),
+  ];
+  return (
+    <div className={styles.budgetNotes}>
+      <span>{notes.join(" · ")}</span>
+      {budget.models.length > 0 && (
+        <ul className={styles.budgetModels}>
+          {budget.models.map((model) => (
+            <li key={model.name}>
+              <span>{model.name}</span>
+              {model.spent !== null && <span>{money.format(model.spent)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
@@ -115,7 +173,7 @@ function QuotaCard({ quota }: { readonly quota: AgentQuotaSnapshot }) {
     badgeText = quota.planType;
   }
 
-  const windows = [quota.primary, quota.secondary].filter(
+  const windows = [quota.primary, quota.secondary, ...(quota.extra ?? [])].filter(
     (item): item is QuotaWindow => item !== undefined && item !== null,
   );
 
@@ -153,7 +211,10 @@ function QuotaCard({ quota }: { readonly quota: AgentQuotaSnapshot }) {
       {quota.status === "ok" && windows.length > 0 && (
         <div className={styles.windows}>
           {windows.map((win, index) => (
-            <WindowMeter key={`${win.windowDurationMins ?? index}`} window={win} />
+            <WindowMeter
+              key={`${win.id ?? win.windowDurationMins ?? index}-${index}`}
+              window={win}
+            />
           ))}
         </div>
       )}
@@ -170,7 +231,20 @@ function QuotaCard({ quota }: { readonly quota: AgentQuotaSnapshot }) {
       )}
 
       <div className={styles.cardFoot}>
-        {t("usagePage.updatedAt", { time: formatTime(quota.checkedAt) })}
+        {quota.workspace != null && (
+          <a
+            className={styles.workspaceLink}
+            href={quota.workspace.url}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {quota.workspace.name === null
+              ? t("usagePage.workspaceUsage")
+              : t("usagePage.workspaceNamed", { name: quota.workspace.name })}
+            <ExternalLink size={11} strokeWidth={1.75} aria-hidden />
+          </a>
+        )}
+        <span>{t("usagePage.updatedAt", { time: formatTime(quota.checkedAt) })}</span>
       </div>
     </article>
   );
