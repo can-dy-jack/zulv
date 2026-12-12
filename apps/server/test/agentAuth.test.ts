@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { AgentAuthState } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { createAgentAuth, normalizeAuthMethods } from "../src/agents/agentAuth.ts";
+import { createAgentAuth, loginLinkIn, normalizeAuthMethods } from "../src/agents/agentAuth.ts";
 import { createAgentRegistry } from "../src/agents/agents.ts";
 import { openDatabase } from "../src/persistence/db.ts";
 import { FAKE_AGENT, tempDir } from "./helpers.ts";
@@ -84,7 +84,41 @@ describe("normalizeAuthMethods", () => {
   });
 });
 
+describe("loginLinkIn", () => {
+  it("finds the latest https link and trims trailing punctuation", () => {
+    expect(loginLinkIn("nothing here")).toBeUndefined();
+    expect(loginLinkIn("visit \u001b[1mhttps://a.example/x?y=1\u001b[0m.")).toBe(
+      "https://a.example/x?y=1",
+    );
+    expect(loginLinkIn("http://plain.example https://one.example https://two.example/ok")).toBe(
+      "https://two.example/ok",
+    );
+  });
+});
+
 describe.skipIf(process.platform === "win32")("signing in to a provider", () => {
+  it("offers a link the agent only printed on stderr", async () => {
+    const { auth } = setup({
+      FAKE_AUTH_METHODS: METHODS,
+      FAKE_AUTH_STDERR_LINK: "https://example.com/stderr-login",
+    });
+    await auth.start("fake", "login");
+    const waiting = await until(auth, (state) => state.interaction?.type === "browser");
+    expect(waiting.interaction).toMatchObject({
+      type: "browser",
+      url: "https://example.com/stderr-login",
+    });
+    const done = await until(auth, (state) => state.phase === "succeeded");
+    expect(done.interaction).toBeNull();
+  });
+
+  it("treats -32603 with an auth message in error.data as signed out", async () => {
+    const { agents } = setup({ FAKE_AUTH_METHODS: METHODS, FAKE_AUTH_ERROR_DATA: "1" });
+    await agents.refresh("fake", { deep: true });
+    const info = agents.list().agents.find((agent) => agent.id === "fake");
+    expect(info).toMatchObject({ auth: "unauthenticated", status: "warning" });
+  });
+
   it("reads the sign-in methods the agent advertises", async () => {
     const { auth } = setup({ FAKE_AUTH_METHODS: METHODS, FAKE_AUTH_LOGOUT: "1" });
     const state = await auth.state("fake");

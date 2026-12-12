@@ -206,13 +206,28 @@ interface InitializeResult {
   };
 }
 
-const connect = (spec: LaunchSpec): AcpConnection =>
+const connect = (spec: LaunchSpec, onStderr?: (chunk: string) => void): AcpConnection =>
   new AcpConnection({
     command: spec.command,
     args: spec.args,
     cwd: tmpdir(),
     ...(Object.keys(spec.env).length === 0 ? {} : { env: spec.env }),
+    ...(onStderr === undefined ? {} : { onStderr }),
   });
+
+const ANSI_PATTERN = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+const URL_PATTERN = /https:\/\/[^\s"'<>`\])}]+/g;
+const MAX_STDERR_SCAN = 8192;
+
+/** 从 agent 的 stderr 里找登录链接(有的 agent 自己开浏览器,失败时只把链接打在 stderr 上)。 */
+export function loginLinkIn(text: string): string | undefined {
+  const matches = text.replace(ANSI_PATTERN, "").match(URL_PATTERN) ?? [];
+  for (const candidate of matches.reverse()) {
+    const link = httpsLink(candidate.replace(/[.,;:]+$/, ""));
+    if (link !== undefined) return link;
+  }
+  return undefined;
+}
 
 const initialize = (connection: AcpConnection): Promise<InitializeResult> =>
   connection
@@ -354,7 +369,23 @@ export function createAgentAuth({
   };
 
   async function runAgentMethod(flow: Flow, spec: LaunchSpec, methodId: string): Promise<void> {
-    const connection = connect(spec);
+    let scanned = "";
+    let offered: string | undefined;
+    const connection = connect(spec, (chunk) => {
+      // 链接可能被拆在两块里,留尾巴再扫;agent 自己的 elicitation 优先,已经有交互就不覆盖
+      scanned = (scanned + chunk).slice(-MAX_STDERR_SCAN);
+      const link = loginLinkIn(scanned);
+      if (link === undefined || link === offered || flow.interaction !== null) return;
+      if (flow.phase !== "waiting") return;
+      offered = link;
+      const id = `stderr-link-${randomUUID()}`;
+      flow.interaction = { type: "browser", id, url: link, message: "" };
+      flow.respond = (response) => {
+        if (response.type !== "browser") return;
+        flow.interaction = null;
+        flow.respond = null;
+      };
+    });
     flow.cleanups.push(() => connection.close());
     connection.onRequest(async (message, reply) => {
       const params = message.params ?? {};
@@ -364,6 +395,7 @@ export function createAgentAuth({
       const elicitationId = typeof params.elicitationId === "string" ? params.elicitationId : "";
       if (!/^https?:\/\//i.test(url) || elicitationId === "" || elicitationId.length > 128)
         return reply({ action: "decline" });
+      offered = url;
       const consent = await new Promise<boolean>((resolve) => {
         flow.cleanups.push(() => resolve(false));
         flow.interaction = {

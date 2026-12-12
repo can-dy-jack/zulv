@@ -92,63 +92,36 @@ export function envFromRows(
 /** Registry 预览图标的上限;超过的用 `+N` 展示。 */
 export const REGISTRY_PREVIEW_COUNT = 5;
 
-/** 还没拿到 Registry 索引(加载中或离线)时的兜底展示图标:知名度高且不在内置预设里。 */
-export const REGISTRY_PREVIEW_FALLBACK: ReadonlyArray<BrandAgent> = [
-  { id: "gemini", name: "Gemini CLI", command: [] },
-  { id: "copilot", name: "GitHub Copilot", command: [] },
-  { id: "qwen", name: "Qwen Code", command: [] },
-  { id: "cline", name: "Cline", command: [] },
-  { id: "codebuddy", name: "CodeBuddy", command: [] },
-];
-
-const PREFERRED_REGISTRY_BRANDS: ReadonlyArray<string> = [
-  "gemini",
-  "copilot",
-  "qwen",
-  "cline",
-  "codebuddy",
-  "cursor",
-  "kilo",
-  "goose",
-  "auggie",
-  "amp",
-  "junie",
-];
-
 export interface RegistryPreview {
   readonly icons: ReadonlyArray<BrandAgent>;
+  /** 已验证的个数。 */
   readonly total: number;
+  /** 索引里的全部个数(含未验证和暂不支持的)。 */
+  readonly all: number;
   readonly overflow: number;
 }
 
-/** 从 Registry 列表里挑带已知品牌图标的代表项(按品牌去重,优先挑知名的),用于入口卡图标串。 */
+/** 入口卡右侧的图标串:取已验证、能装的条目(服务端已排在前面),按品牌去重,不够品牌图标的也照列(显示首字母)。 */
 export function pickRegistryPreview(
-  agents: ReadonlyArray<Pick<AcpRegistryAgent, "id" | "name">>,
-  total = agents.length,
+  agents: ReadonlyArray<Pick<AcpRegistryAgent, "id" | "name" | "verified" | "supported">>,
+  all = agents.length,
   max = REGISTRY_PREVIEW_COUNT,
 ): RegistryPreview {
-  const withBrand = agents.flatMap((agent) => {
-    const brandAgent: BrandAgent = { id: agent.id, name: agent.name, command: [] };
-    const key = brandKeyOf(brandAgent);
-    return key === null ? [] : [{ agent: brandAgent, key }];
-  });
-  const rank = (key: string) => {
-    const idx = PREFERRED_REGISTRY_BRANDS.indexOf(key);
-    return idx === -1 ? PREFERRED_REGISTRY_BRANDS.length : idx;
-  };
-  withBrand.sort((a, b) => rank(a.key) - rank(b.key));
+  const verified = agents.filter((agent) => agent.verified !== false && agent.supported !== false);
   const icons: BrandAgent[] = [];
   const seen = new Set<string>();
-  for (const entry of withBrand) {
+  for (const agent of verified) {
     if (icons.length >= max) break;
-    if (seen.has(entry.key)) continue;
-    seen.add(entry.key);
-    icons.push(entry.agent);
+    const brandAgent: BrandAgent = { id: agent.id, name: agent.name, command: [] };
+    const key = brandKeyOf(brandAgent) ?? `id:${agent.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    icons.push(brandAgent);
   }
-  const count = Math.max(total, agents.length);
   return {
     icons,
-    total: count,
-    overflow: Math.max(0, count - icons.length),
+    total: verified.length,
+    all: Math.max(all, agents.length),
+    overflow: Math.max(0, verified.length - icons.length),
   };
 }

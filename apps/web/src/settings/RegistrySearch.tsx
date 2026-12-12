@@ -1,5 +1,5 @@
 import type { AcpRegistryAgent, AgentList } from "@zulv/contracts";
-import { ExternalLink, Search } from "lucide-react";
+import { ChevronRight, ExternalLink, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { prepareAcpRegistryAgent, searchAcpRegistry } from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -30,6 +30,7 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
   const [unavailable, setUnavailable] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [preparing, setPreparing] = useState<string | null>(null);
+  const [unverifiedToggled, setUnverifiedOpen] = useState<boolean | null>(null);
 
   useEffect(() => {
     const timer = setTimeout(() => setSubmitted(query.trim()), query === "" ? 0 : DEBOUNCE_MS);
@@ -38,7 +39,7 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
 
   useEffect(() => {
     let current = true;
-    searchAcpRegistry(submitted).then(
+    searchAcpRegistry(submitted, 200).then(
       (result) => {
         if (!current) return;
         setAgents(result.agents);
@@ -75,6 +76,74 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
   };
 
   const busy = preparing !== null;
+  const verified = (agents ?? []).filter((agent) => agent.verified !== false);
+  const unverified = (agents ?? []).filter((agent) => agent.verified === false);
+  // 没有已验证的命中又在搜东西时,直接展开,免得把用户搜到的结果藏起来
+  const unverifiedOpen = unverifiedToggled ?? (submitted !== "" && verified.length === 0);
+
+  const renderRow = (agent: AcpRegistryAgent) => {
+    const already = added.has(agent.id);
+
+    const selected = agent.id === selectedId;
+    const about = agent.website ?? agent.repository;
+    return (
+      <article key={agent.id} className={styles.row} data-registry-agent={agent.id}>
+        <ProviderIcon agent={{ id: agent.id, name: agent.name, command: [] }} size="md" />
+        <div className={styles.text}>
+          <span className={styles.name}>{agent.name}</span>
+          <span className={styles.description} title={agent.description}>
+            {agent.description || agent.package}
+          </span>
+          {agent.supported === false && (
+            <span className={styles.source} data-registry-source="unsupported">
+              {t("agents.wizard.registry.unsupportedHint")}
+            </span>
+          )}
+          {agent.supported !== false && agent.distribution === "binary" && (
+            <span className={styles.source} data-registry-source="binary">
+              {agent.downloadHost === undefined || agent.downloadHost === ""
+                ? t("agents.wizard.registry.binary")
+                : t("agents.wizard.registry.binaryFrom", { host: agent.downloadHost })}
+            </span>
+          )}
+        </div>
+        {about !== null && (
+          <a
+            className={styles.about}
+            href={about}
+            target="_blank"
+            rel="noreferrer"
+            aria-label={t("agents.wizard.registry.about", { name: agent.name })}
+            title={t("agents.wizard.registry.about", { name: agent.name })}
+          >
+            <ExternalLink size={13} strokeWidth={1.75} aria-hidden />
+          </a>
+        )}
+        <Button
+          size="xs"
+          variant={preparing === agent.id ? "primary" : "outline"}
+          disabled={
+            already ||
+            agent.supported === false ||
+            (agent.unavailable ?? unavailable) != null ||
+            (busy && preparing !== agent.id)
+          }
+          onClick={() => void pick(agent)}
+        >
+          {already
+            ? t("agents.wizard.registry.added")
+            : agent.supported === false
+              ? t("agents.wizard.registry.unsupported")
+              : preparing === agent.id
+                ? t("agents.wizard.registry.preparing")
+                : selected
+                  ? t("agents.wizard.registry.selected")
+                  : t("agents.wizard.registry.add")}
+        </Button>
+      </article>
+    );
+  };
+
   return (
     <section className={styles.root} data-registry-search>
       <label className={styles.search}>
@@ -105,48 +174,39 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
         ) : agents.length === 0 ? (
           <div className={styles.empty}>{t("agents.wizard.registry.empty")}</div>
         ) : (
-          agents.map((agent) => {
-            const already = added.has(agent.id);
-            const selected = agent.id === selectedId;
-            const about = agent.website ?? agent.repository;
-            return (
-              <article key={agent.id} className={styles.row} data-registry-agent={agent.id}>
-                <ProviderIcon agent={{ id: agent.id, name: agent.name, command: [] }} size="md" />
-                <div className={styles.text}>
-                  <span className={styles.name}>{agent.name}</span>
-                  <span className={styles.description} title={agent.description}>
-                    {agent.description || agent.package}
-                  </span>
-                </div>
-                {about !== null && (
-                  <a
-                    className={styles.about}
-                    href={about}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={t("agents.wizard.registry.about", { name: agent.name })}
-                    title={t("agents.wizard.registry.about", { name: agent.name })}
-                  >
-                    <ExternalLink size={13} strokeWidth={1.75} aria-hidden />
-                  </a>
-                )}
-                <Button
-                  size="xs"
-                  variant={preparing === agent.id ? "primary" : "outline"}
-                  disabled={already || unavailable !== null || (busy && preparing !== agent.id)}
-                  onClick={() => void pick(agent)}
+          <>
+            {verified.length === 0 ? (
+              <div className={styles.empty}>{t("agents.wizard.registry.noVerified")}</div>
+            ) : (
+              verified.map(renderRow)
+            )}
+            {unverified.length > 0 && (
+              <section className={styles.unverified} data-registry-unverified>
+                <button
+                  type="button"
+                  className={styles.unverifiedToggle}
+                  aria-expanded={unverifiedOpen}
+                  onClick={() => setUnverifiedOpen(!unverifiedOpen)}
                 >
-                  {already
-                    ? t("agents.wizard.registry.added")
-                    : preparing === agent.id
-                      ? t("agents.wizard.registry.preparing")
-                      : selected
-                        ? t("agents.wizard.registry.selected")
-                        : t("agents.wizard.registry.add")}
-                </Button>
-              </article>
-            );
-          })
+                  <ChevronRight
+                    size={13}
+                    strokeWidth={1.75}
+                    className={styles.chevron}
+                    aria-hidden
+                  />
+                  {t("agents.wizard.registry.unverified", { count: unverified.length })}
+                </button>
+                {unverifiedOpen && (
+                  <>
+                    <p className={styles.unverifiedHint}>
+                      {t("agents.wizard.registry.unverifiedHint")}
+                    </p>
+                    {unverified.map(renderRow)}
+                  </>
+                )}
+              </section>
+            )}
+          </>
         )}
       </div>
     </section>

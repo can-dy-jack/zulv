@@ -75,7 +75,7 @@ export type AgentKind = typeof AgentKind.Type;
 export const AgentSource = Schema.Literals(["builtin", "registry", "command"]);
 export type AgentSource = typeof AgentSource.Type;
 
-/** ACP Registry 里的一个 agent(只含 zulv 能装的 npx 分发)。 */
+/** ACP Registry 里的一个 agent(索引里的每一条;zulv 装得了的是 npx 分发或带 sha256 的预编译包,其余 `supported` 为 false)。 */
 export const AcpRegistryAgent = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
@@ -83,8 +83,18 @@ export const AcpRegistryAgent = Schema.Struct({
   description: Schema.String,
   website: Schema.NullOr(Schema.String),
   repository: Schema.NullOr(Schema.String),
-  /** npm 包名和版本,装之前给用户看。 */
+  /** npm 包名和版本,装之前给用户看(预编译分发是 Registry id 和版本)。 */
   package: Schema.String,
+  /** 分发方式;旧服务端不带,当作 npx。 */
+  distribution: Schema.optionalKey(Schema.Literals(["npx", "binary", "uvx"])),
+  /** false = 索引里有,但 zulv 现在还装不了(分发方式没适配、没有校验和、没有这个平台的包),只列出来。 */
+  supported: Schema.optionalKey(Schema.Boolean),
+  /** 预编译分发:这台服务端要从哪个域名下载,装之前给用户看。 */
+  downloadHost: Schema.optionalKey(Schema.String),
+  /** 这一个现在装不了的原因(英文兜底);能装是没有这个字段。 */
+  unavailable: Schema.optionalKey(Schema.String),
+  /** 亲自验证过能加进来;false 的界面默认折叠。旧服务端不带,当作已验证。 */
+  verified: Schema.optionalKey(Schema.Boolean),
 });
 export type AcpRegistryAgent = typeof AcpRegistryAgent.Type;
 
@@ -825,7 +835,7 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("logoutAgent"),
     params: Schema.Struct({ agentId: Schema.String }),
   }),
-  /** 在 ACP 官方 Registry 里搜索(只列 zulv 能装的 npx 类 agent);会联网。 */
+  /** 在 ACP 官方 Registry 里搜索(索引里的每一条;zulv 装不了的 `supported` 为 false);会联网。 */
   Schema.Struct({
     id: Id,
     method: Schema.Literal("searchAcpRegistry"),

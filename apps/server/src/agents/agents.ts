@@ -20,10 +20,17 @@ import type { ProviderAdapter, ProviderInspection } from "@zulv/provider-core/se
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
 import type { QuotaProbeTarget } from "@zulv/usage/server";
-import { createAcpRegistry, type AcpRegistry, type RegistryAgent } from "./acpRegistry.ts";
+import {
+  createAcpRegistry,
+  parseBinaryTargets,
+  type AcpRegistry,
+  type RegistryAgent,
+  type RegistryListing,
+} from "./acpRegistry.ts";
 import {
   createAgentInstaller,
   platformTarget,
+  type BinaryTarget,
   type InstallSpec,
   type SetupHint,
 } from "./agentInstall.ts";
@@ -602,9 +609,12 @@ interface AgentRow {
 function parseSnapshot(json: string | null): RegistrySnapshot | null {
   try {
     const value = JSON.parse(json ?? "null") as RegistrySnapshot | null;
-    return value !== null && typeof value.package === "string" && typeof value.version === "string"
-      ? value
-      : null;
+    if (value === null || typeof value.package !== "string" || typeof value.version !== "string")
+      return null;
+    if (value.binary === undefined) return value;
+    // 预编译分发:下载地址和校验和是以后要拿去下载、执行的,读出来时再校验一遍
+    const binary = parseBinaryTargets(value.binary);
+    return Object.keys(binary).length === 0 ? null : { ...value, binary };
   } catch {
     return null;
   }
@@ -661,9 +671,30 @@ interface RegistrySnapshot {
   readonly env: AgentEnv;
   readonly website: string | null;
   readonly candidates: ReadonlyArray<string>;
+  /** 预编译分发:各平台的下载包(启动参数在各目标里);没有就是 npx 分发。 */
+  readonly binary?: Readonly<Record<string, BinaryTarget>>;
 }
 
 const registryInstallKey = (registryId: string): string => `registry-${registryId}`;
+
+// 官方索引里很多包实际装不起来:亲自验证过能加进来的排在前面并标记 verified,其余照样列出,
+// 界面默认折叠。验证通过一个再往里加。
+const VERIFIED_REGISTRY_IDS: ReadonlySet<string> = new Set([
+  "factory-droid",
+  "github-copilot-cli",
+  "codebuddy-code",
+]);
+
+/** 预编译包从哪个域名下载(界面显示给用户判断来源);取当前平台的。 */
+const downloadHostOf = (agent: RegistryAgent): string => {
+  const key = platformTarget();
+  const target = key === null ? undefined : agent.binary?.[key];
+  try {
+    return target === undefined ? "" : new URL(target.archive).hostname;
+  } catch {
+    return "";
+  }
+};
 
 const snapshotOf = (agent: RegistryAgent): RegistrySnapshot => {
   const unscoped = agent.package.split("/").pop() ?? agent.package;
@@ -675,15 +706,33 @@ const snapshotOf = (agent: RegistryAgent): RegistrySnapshot => {
     env: agent.env,
     website: agent.website,
     candidates: [...new Set([agent.id, unscoped, unscoped.replace(/-acp$/, "")])],
+    ...(agent.binary === undefined ? {} : { binary: agent.binary }),
   };
 };
 
-const specOf = (snapshot: RegistrySnapshot): InstallSpec => ({
-  package: snapshot.package,
-  version: snapshot.version,
-  binCandidates: snapshot.candidates,
-  scripts: true,
-});
+const specOf = (snapshot: RegistrySnapshot): InstallSpec =>
+  snapshot.binary === undefined
+    ? {
+        package: snapshot.package,
+        version: snapshot.version,
+        binCandidates: snapshot.candidates,
+        scripts: true,
+      }
+    : { package: snapshot.package, version: snapshot.version, binary: snapshot.binary };
+
+/** 启动参数:npx 分发是快照里的;预编译分发跟着平台走(这台机器没有对应的包就是空)。 */
+const launchArgsOf = (snapshot: RegistrySnapshot): ReadonlyArray<string> => {
+  if (snapshot.binary === undefined) return snapshot.args;
+  const key = platformTarget();
+  return (key === null ? undefined : snapshot.binary[key]?.args) ?? [];
+};
+
+/** 这台机器能不能用这个条目(预编译分发要有当前平台的包)。 */
+const runsHere = (agent: RegistryAgent): boolean => {
+  if (agent.binary === undefined) return true;
+  const key = platformTarget();
+  return key !== null && agent.binary[key] !== undefined;
+};
 
 export function createAgentRegistry({
   db,
@@ -775,7 +824,7 @@ export function createAgentRegistry({
             id: row.agent_id,
             name: row.name,
             kind: "acp",
-            command: [managed ?? snapshot.candidates[0] ?? row.agent_id, ...snapshot.args],
+            command: [managed ?? snapshot.candidates[0] ?? row.agent_id, ...launchArgsOf(snapshot)],
             builtin: false,
             source: "registry",
             base: row.base,
@@ -903,6 +952,12 @@ export function createAgentRegistry({
     const underlying = underlyingOf(agent);
     if (underlying !== undefined) return underlying.latest;
     if (agent.latest !== undefined) return agent.latest;
+    if (
+      agent.source === "registry" &&
+      agent.base !== undefined &&
+      agent.install?.binary !== undefined
+    )
+      return { registry: agent.base };
     const { install } = agent;
     return install !== undefined && install.binary === undefined ? { npm: install.package } : null;
   };
@@ -1227,20 +1282,56 @@ export function createAgentRegistry({
       return running;
     },
     async searchRegistry(query, limit) {
-      const unavailable = installer.blocked();
       const exclude = new Set(PRESETS.flatMap((preset) => preset.registryIds ?? []));
       const cap = limit === undefined ? 20 : Math.min(Math.max(1, Math.floor(limit)), 512);
-      const matched = await acpRegistry.search(query, { exclude, limit: 512 });
+      const found = await acpRegistry.searchListings(query, { exclude, limit: 512 });
+      // zulv 装得了(含这个平台有包)的才有 agent;其余照样列出,标成暂不支持
+      const installable = (listing: RegistryListing): RegistryAgent | null =>
+        listing.agent !== null && runsHere(listing.agent) ? listing.agent : null;
+      // 已验证的在前,其次是未验证但装得了的,最后是暂不支持的;各组内部保持搜索排序
+      const tier = (listing: RegistryListing) =>
+        VERIFIED_REGISTRY_IDS.has(listing.id) ? 0 : installable(listing) !== null ? 1 : 2;
+      const matched = found
+        .map((listing, index) => ({ listing, index }))
+        .sort((a, b) => tier(a.listing) - tier(b.listing) || a.index - b.index)
+        .map(({ listing }) => listing);
+      const blockedOf = (agent: RegistryAgent) => installer.blocked(specOf(snapshotOf(agent)));
+      // 整体的提示只在一个都装不了时出(npm 缺失只挡 npx 的,预编译的另有各自的要求)
+      const reasons = matched.map((listing) => {
+        const agent = installable(listing);
+        return agent === null ? undefined : blockedOf(agent);
+      });
+      const usable = matched.flatMap((listing, index) =>
+        installable(listing) === null ? [] : [reasons[index]],
+      );
+      const unavailable =
+        usable.length === 0
+          ? installer.blocked()
+          : usable.every((reason) => reason !== undefined)
+            ? usable[0]
+            : undefined;
       return {
-        agents: matched.slice(0, cap).map((agent) => ({
-          id: agent.id,
-          name: agent.name,
-          version: agent.version,
-          description: agent.description,
-          website: agent.website,
-          repository: agent.repository,
-          package: `${agent.package}@${agent.packageVersion}`,
-        })),
+        agents: matched.slice(0, cap).map((listing, index) => {
+          const agent = installable(listing);
+          const distribution = agent?.distribution ?? listing.kinds[0];
+          return {
+            id: listing.id,
+            name: listing.name,
+            version: listing.version,
+            description: listing.description,
+            website: listing.website,
+            repository: listing.repository,
+            package:
+              agent === null
+                ? `${listing.id}@${listing.version}`
+                : `${agent.package}@${agent.packageVersion}`,
+            ...(distribution === undefined ? {} : { distribution }),
+            verified: VERIFIED_REGISTRY_IDS.has(listing.id),
+            ...(agent === null ? { supported: false } : {}),
+            ...(agent?.binary === undefined ? {} : { downloadHost: downloadHostOf(agent) }),
+            ...(reasons[index] === undefined ? {} : { unavailable: reasons[index] }),
+          };
+        }),
         total: matched.length,
         ...(unavailable === undefined ? {} : { unavailable }),
       };
@@ -1248,14 +1339,18 @@ export function createAgentRegistry({
     async prepareRegistryAgent(registryId) {
       const agent = await acpRegistry.find(registryId, { fresh: true });
       if (agent === null)
-        throw new Error("This agent is not in the ACP Registry (or has no npx distribution).");
+        throw new Error(
+          "This agent is not in the ACP Registry (or has no distribution zulv can install).",
+        );
+      if (!runsHere(agent))
+        throw new Error(`There is no build for ${platformTarget() ?? process.platform}.`);
       const snapshot = snapshotOf(agent);
       const key = registryInstallKey(registryId);
       const spec = specOf(snapshot);
       // npm 会悄悄跳过装失败的可选依赖(例如 codex 的平台二进制包),装完就起一次确认真的能启动;
       // 起不来先清掉重装一次(多半是下载中途断了),还不行才报错,不留一份坏的安装
       let failure: unknown = null;
-      for (let attempt = 0; attempt < 2; attempt += 1) {
+      for (let attempt = 0; attempt < (snapshot.binary === undefined ? 2 : 1); attempt += 1) {
         await installer.install(key, spec);
         const command = installer.managedCommand(key, spec);
         if (command === null)
@@ -1264,7 +1359,7 @@ export function createAgentRegistry({
           await createAcpAdapter({
             connect: (cwd) => ({
               command,
-              args: snapshot.args,
+              args: launchArgsOf(snapshot),
               cwd,
               ...(Object.keys(snapshot.env).length === 0 ? {} : { env: snapshot.env }),
             }),
@@ -1553,8 +1648,10 @@ export function createAgentRegistry({
           const latest = await acpRegistry.find(registryId, { fresh: true });
           if (latest === null)
             throw new Error(
-              "This agent is no longer available in the ACP Registry (or has no npx distribution).",
+              "This agent is no longer available in the ACP Registry (or has no distribution zulv can install).",
             );
+          if (!runsHere(latest))
+            throw new Error(`There is no build for ${platformTarget() ?? process.platform}.`);
           const nextSnapshot = snapshotOf(latest);
           if (sameOrOlder(nextSnapshot.version, currentInstall.version)) {
             upgrades.delete(key);
@@ -1563,14 +1660,14 @@ export function createAgentRegistry({
           checkCancelled();
           const nextSpec = specOf(nextSnapshot);
           let failure: unknown = null;
-          for (let attempt = 0; attempt < 2; attempt += 1) {
+          for (let attempt = 0; attempt < (nextSpec.binary === undefined ? 2 : 1); attempt += 1) {
             checkCancelled();
             await installer.install(key, nextSpec, { keepPrevious: true });
             const command = installer.managedCommand(key, nextSpec);
             if (command === null)
               throw new Error("The package was installed, but zulv could not find its command.");
             try {
-              await verifyAcpLaunch(command, nextSnapshot.args, {
+              await verifyAcpLaunch(command, launchArgsOf(nextSnapshot), {
                 ...nextSnapshot.env,
                 ...agent.env,
               });

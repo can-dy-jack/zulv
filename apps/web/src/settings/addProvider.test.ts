@@ -123,34 +123,27 @@ describe("envFromRows", () => {
 });
 
 describe("pickRegistryPreview", () => {
-  it("prioritizes known brands, deduplicates by brand, and computes overflow from total", () => {
+  it("takes the verified, installable entries in order and deduplicates by brand", () => {
     const preview = pickRegistryPreview(
       [
-        { id: "unknown-tool", name: "Unknown Tool" },
-        { id: "auggie", name: "Auggie" },
-        { id: "gemini-cli", name: "Gemini CLI" },
-        { id: "gemini-alt", name: "Gemini Alt" },
-        { id: "cline-acp", name: "Cline" },
-        { id: "github-copilot", name: "GitHub Copilot" },
-        { id: "qwen-code", name: "Qwen Code" },
+        { id: "gemini-cli", name: "Gemini CLI", verified: true },
+        { id: "gemini-alt", name: "Gemini Alt", verified: true },
+        { id: "unknown-tool", name: "Unknown Tool", verified: true },
+        { id: "github-copilot", name: "GitHub Copilot", verified: true },
+        { id: "qwen-code", name: "Qwen Code", verified: false },
+        { id: "cline-acp", name: "Cline", verified: true, supported: false },
       ],
-      23,
-      4,
+      9,
+      2,
     );
-    expect(preview.icons.map((agent) => agent.id)).toEqual([
-      "gemini-cli",
-      "github-copilot",
-      "qwen-code",
-      "cline-acp",
-    ]);
-    expect(preview.total).toBe(23);
-    expect(preview.overflow).toBe(19);
+    expect(preview.icons.map((agent) => agent.id)).toEqual(["gemini-cli", "unknown-tool"]);
+    expect(preview.total).toBe(4);
+    expect(preview.all).toBe(9);
+    expect(preview.overflow).toBe(2);
   });
 
-  it("handles lists with no recognized brand icons", () => {
-    const preview = pickRegistryPreview([{ id: "alpha", name: "Alpha" }], 3);
-    expect(preview.icons).toEqual([]);
-    expect(preview.total).toBe(3);
-    expect(preview.overflow).toBe(3);
+  it("is empty when nothing is verified", () => {
+    const preview = pickRegistryPreview([{ id: "alpha", name: "Alpha", verified: false }]);
+    expect(preview).toEqual({ icons: [], total: 0, all: 1, overflow: 0 });
   });
 });

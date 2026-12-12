@@ -4,7 +4,7 @@ import type { BinaryTarget } from "./agentInstall.ts";
 
 /**
  * ACP 官方 Registry(照 Dispatch 的 AcpRegistrySupport):拉 registry.json、校验、搜索。
- * zulv 只支持 npx 分发的 agent(装到自己的目录);binary / uvx 的搜索时直接跳过。
+ * zulv 支持 npx 分发(装到自己的目录)和带 sha256 的预编译包分发;其余(uvx 等)照样列出,但标成暂不支持。
  */
 const REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
 const MAX_REGISTRY_BYTES = 1024 * 1024;
@@ -22,12 +22,17 @@ export interface RegistryAgent {
   readonly authors: ReadonlyArray<string>;
   readonly website: string | null;
   readonly repository: string | null;
-  /** npm 包名(不含版本)。 */
+  /** `npx`:装 npm 包;`binary`:下载各平台的预编译包(校验 sha256)。 */
+  readonly distribution: "npx" | "binary";
+  /** npm 包名(不含版本);预编译分发时是 Registry id。 */
   readonly package: string;
-  /** 精确版本(registry 里 `name@x.y.z` 的版本,去掉前缀 v)。 */
+  /** 精确版本(registry 里 `name@x.y.z` 的版本,去掉前缀 v);预编译分发时是条目的版本。 */
   readonly packageVersion: string;
+  /** npx 分发的启动参数;预编译分发的参数跟着平台走(在 `binary` 的各目标里)。 */
   readonly args: ReadonlyArray<string>;
   readonly env: Readonly<Record<string, string>>;
+  /** 预编译分发:各平台的目标(只含合法、带 sha256、能解压的)。 */
+  readonly binary?: Readonly<Record<string, BinaryTarget>>;
 }
 
 /** Registry 里带预编译二进制分发的条目(供内置预设手动升级用,不出现在搜索列表)。 */
@@ -36,6 +41,21 @@ export interface RegistryBinaryAgent {
   readonly name: string;
   readonly version: string;
   readonly binary: Readonly<Record<string, BinaryTarget>>;
+}
+
+/** 索引里的一条记录(不论 zulv 装不装得了):不支持的也要列出来,以后一个个适配。 */
+export interface RegistryListing {
+  readonly id: string;
+  readonly name: string;
+  readonly version: string;
+  readonly description: string;
+  readonly authors: ReadonlyArray<string>;
+  readonly website: string | null;
+  readonly repository: string | null;
+  /** 记录里写了哪些分发方式(按 npx、binary、uvx 的顺序)。 */
+  readonly kinds: ReadonlyArray<"npx" | "binary" | "uvx">;
+  /** zulv 装得了才有。 */
+  readonly agent: RegistryAgent | null;
 }
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
@@ -77,24 +97,23 @@ function binaryArchiveUrl(value: unknown): string | null {
   }
 }
 
-/** 一条记录合法且有预编译二进制分发(每个平台都要带合法 sha256)才返回。 */
-export function parseRegistryBinaryAgent(raw: unknown): RegistryBinaryAgent | null {
-  if (!isRecord(raw)) return null;
-  const id = text(raw.id, 128);
-  const name = text(raw.name, 160)?.trim();
-  const version = text(raw.version, 128);
-  if (id === null || !ID_PATTERN.test(id) || !name || version === null) return null;
-  if (!AGENT_VERSION.test(version)) return null;
-  const distribution = raw.distribution;
-  const rawBinary = isRecord(distribution) ? distribution.binary : undefined;
-  if (!isRecord(rawBinary)) return null;
+const ARCHIVE_FORMAT = /\.(zip|tar\.gz|tgz|tar\.bz2)$/i;
+
+/**
+ * 逐个平台校验预编译包:要 https 下载地址、sha256、相对的可执行文件路径;
+ * 解压不了的格式(裸可执行文件)、带固定环境变量的目标(下载安装没法带上)都跳过。
+ */
+export function parseBinaryTargets(rawBinary: unknown): Record<string, BinaryTarget> {
   const binary: Record<string, BinaryTarget> = {};
+  if (!isRecord(rawBinary)) return binary;
   for (const [platform, entry] of Object.entries(rawBinary)) {
     if (!PLATFORM_KEY.test(platform) || !isRecord(entry)) continue;
+    if (isRecord(entry.env) && Object.keys(entry.env).length > 0) continue;
     const archive = binaryArchiveUrl(entry.archive);
     const sha256 = text(entry.sha256, 128)?.trim();
     const cmd = text(entry.cmd, 512)?.trim();
     if (archive === null || sha256 === undefined || !SHA256.test(sha256) || !cmd) continue;
+    if (!ARCHIVE_FORMAT.test(new URL(archive).pathname)) continue;
     if (cmd.startsWith("/") || cmd.includes("..") || cmd.includes("\\")) continue;
     let args: string[] | undefined;
     if (entry.args !== undefined) {
@@ -113,20 +132,26 @@ export function parseRegistryBinaryAgent(raw: unknown): RegistryBinaryAgent | nu
       ...(args === undefined ? {} : { args }),
     };
   }
-  return Object.keys(binary).length === 0 ? null : { id, name, version, binary };
+  return binary;
 }
 
-/** 一条记录合法且有 npx 分发才返回;其余(格式不对、只有 binary/uvx)都当没有。 */
-export function parseRegistryAgent(raw: unknown): RegistryAgent | null {
+/** 一条记录合法且有预编译二进制分发(至少一个平台合法)才返回。 */
+export function parseRegistryBinaryAgent(raw: unknown): RegistryBinaryAgent | null {
   if (!isRecord(raw)) return null;
   const id = text(raw.id, 128);
   const name = text(raw.name, 160)?.trim();
   const version = text(raw.version, 128);
-  const description = text(raw.description, 1024) ?? "";
   if (id === null || !ID_PATTERN.test(id) || !name || version === null) return null;
   if (!AGENT_VERSION.test(version)) return null;
   const distribution = raw.distribution;
-  const npx = isRecord(distribution) ? distribution.npx : undefined;
+  const binary = parseBinaryTargets(isRecord(distribution) ? distribution.binary : undefined);
+  return Object.keys(binary).length === 0 ? null : { id, name, version, binary };
+}
+
+/** npx 分发:包写成 `name@精确版本`、参数和环境变量合法才返回。 */
+function parseNpx(
+  npx: unknown,
+): Pick<RegistryAgent, "package" | "packageVersion" | "args" | "env"> | null {
   if (!isRecord(npx) || typeof npx.package !== "string" || npx.package.length > 256) return null;
   const match = NPX_PACKAGE.exec(npx.package);
   if (match === null) return null;
@@ -139,17 +164,7 @@ export function parseRegistryAgent(raw: unknown): RegistryAgent | null {
       if (key.length > 256 || typeof value !== "string" || value.length > 1024) return null;
       env[key] = value;
     }
-  const authors = Array.isArray(raw.authors)
-    ? raw.authors.filter((author): author is string => typeof author === "string").slice(0, 16)
-    : [];
   return {
-    id,
-    name,
-    version,
-    description,
-    authors,
-    website: httpsUrl(raw.website),
-    repository: httpsUrl(raw.repository),
     package: match[1]!,
     packageVersion: match[2]!.replace(/^v/i, ""),
     args: args as string[],
@@ -157,8 +172,77 @@ export function parseRegistryAgent(raw: unknown): RegistryAgent | null {
   };
 }
 
+/**
+ * 一条记录合法且 zulv 装得了才返回:有 npx 分发(优先),或有至少一个平台合法的预编译包(要 sha256);
+ * 其余(格式不对、只有 uvx、预编译包都没有校验和)都当没有。
+ */
+export function parseRegistryAgent(raw: unknown): RegistryAgent | null {
+  if (!isRecord(raw)) return null;
+  const id = text(raw.id, 128);
+  const name = text(raw.name, 160)?.trim();
+  const version = text(raw.version, 128);
+  const description = text(raw.description, 1024) ?? "";
+  if (id === null || !ID_PATTERN.test(id) || !name || version === null) return null;
+  if (!AGENT_VERSION.test(version)) return null;
+  const distribution = isRecord(raw.distribution) ? raw.distribution : {};
+  const npx = parseNpx(distribution.npx);
+  const binary = npx === null ? parseBinaryTargets(distribution.binary) : {};
+  if (npx === null && Object.keys(binary).length === 0) return null;
+  const authors = Array.isArray(raw.authors)
+    ? raw.authors.filter((author): author is string => typeof author === "string").slice(0, 16)
+    : [];
+  const common = {
+    id,
+    name,
+    version,
+    description,
+    authors,
+    website: httpsUrl(raw.website),
+    repository: httpsUrl(raw.repository),
+  };
+  return npx === null
+    ? {
+        ...common,
+        distribution: "binary",
+        package: id,
+        packageVersion: version,
+        args: [],
+        env: {},
+        binary,
+      }
+    : { ...common, distribution: "npx", ...npx };
+}
+
+/** 记录合法(有 id、名字、版本)就返回,装不装得了另看 `agent`。 */
+export function parseRegistryListing(raw: unknown): RegistryListing | null {
+  if (!isRecord(raw)) return null;
+  const id = text(raw.id, 128);
+  const name = text(raw.name, 160)?.trim();
+  const version = text(raw.version, 128);
+  if (id === null || !ID_PATTERN.test(id) || !name || version === null) return null;
+  if (!AGENT_VERSION.test(version)) return null;
+  const distribution = isRecord(raw.distribution) ? raw.distribution : {};
+  const agent = parseRegistryAgent(raw);
+  return {
+    id,
+    name,
+    version,
+    description: text(raw.description, 1024) ?? "",
+    authors: Array.isArray(raw.authors)
+      ? raw.authors.filter((author): author is string => typeof author === "string").slice(0, 16)
+      : [],
+    website: httpsUrl(raw.website),
+    repository: httpsUrl(raw.repository),
+    kinds: (["npx", "binary", "uvx"] as const).filter((kind) => isRecord(distribution[kind])),
+    agent,
+  };
+}
+
 /** 搜索排名,越小越靠前;不匹配返回 undefined(照 Dispatch 的 searchRank)。 */
-export function searchRank(agent: RegistryAgent, query: string): number | undefined {
+export function searchRank(
+  agent: Pick<RegistryAgent, "id" | "name" | "authors" | "description">,
+  query: string,
+): number | undefined {
   const normalized = query.trim().toLowerCase();
   if (normalized.length === 0) return 100;
   const id = agent.id.toLowerCase();
@@ -191,6 +275,11 @@ export interface AcpRegistry {
     query: string,
     options?: { readonly limit?: number; readonly exclude?: ReadonlySet<string> },
   ): Promise<ReadonlyArray<RegistryAgent>>;
+  /** 同 `search`,但索引里的每一条都算(含 zulv 暂时装不了的),`agent` 为 null 的就是装不了的。 */
+  searchListings(
+    query: string,
+    options?: { readonly limit?: number; readonly exclude?: ReadonlySet<string> },
+  ): Promise<ReadonlyArray<RegistryListing>>;
   find(id: string, options?: { readonly fresh?: boolean }): Promise<RegistryAgent | null>;
   /** 索引里带预编译二进制分发的条目(供内置预设手动升级);没有或无合法 binary 分发就是 null。 */
   findBinary(
@@ -202,6 +291,7 @@ export interface AcpRegistry {
 }
 interface RegistryIndex {
   readonly agents: ReadonlyArray<RegistryAgent>;
+  readonly listings: ReadonlyArray<RegistryListing>;
   readonly binaries: ReadonlyMap<string, RegistryBinaryAgent>;
   /** 所有合法条目的 id → 版本,包括 zulv 不支持安装的 binary / uvx 分发。 */
   readonly versions: ReadonlyMap<string, string>;
@@ -229,7 +319,8 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
       if (binary !== null) binaries.set(binary.id, binary);
     }
     const agents = entries.flatMap((raw) => parseRegistryAgent(raw) ?? []);
-    return { agents, binaries, versions };
+    const listings = entries.flatMap((raw) => parseRegistryListing(raw) ?? []);
+    return { agents, listings, binaries, versions };
   };
 
   const download = async (): Promise<RegistryIndex> => {
@@ -287,6 +378,19 @@ export function createAcpRegistry(options: AcpRegistryOptions = {}): AcpRegistry
           compare(a.agent.id, b.agent.id),
       );
       return ranked.slice(0, limit).map(({ agent }) => agent);
+    },
+    async searchListings(query, { limit = DEFAULT_SEARCH_LIMIT, exclude = new Set() } = {}) {
+      const ranked = (await load(false)).listings.flatMap((listing) => {
+        const rank = exclude.has(listing.id) ? undefined : searchRank(listing, query);
+        return rank === undefined ? [] : [{ listing, rank }];
+      });
+      ranked.sort(
+        (a, b) =>
+          a.rank - b.rank ||
+          compare(a.listing.name.toLowerCase(), b.listing.name.toLowerCase()) ||
+          compare(a.listing.id, b.listing.id),
+      );
+      return ranked.slice(0, limit).map(({ listing }) => listing);
     },
     async find(id, { fresh = false } = {}) {
       return (await load(fresh)).agents.find((agent) => agent.id === id) ?? null;

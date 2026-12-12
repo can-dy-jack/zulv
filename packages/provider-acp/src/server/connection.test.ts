@@ -1,7 +1,7 @@
 import { once } from "node:events";
 import { PassThrough } from "node:stream";
 import { describe, expect, it } from "vite-plus/test";
-import { AcpConnection } from "./connection.ts";
+import { AcpConnection, errorDetail } from "./connection.ts";
 
 function createConnection() {
   const inbound = new PassThrough();
@@ -17,6 +17,16 @@ function createConnection() {
 
   return { connection, inbound, outbound };
 }
+
+describe("errorDetail", () => {
+  it("reads strings and common fields, else a JSON prefix", () => {
+    expect(errorDetail(undefined)).toBe("");
+    expect(errorDetail("boom")).toBe("boom");
+    expect(errorDetail({ reason: "no creds" })).toBe("no creds");
+    expect(errorDetail({ code: 1 })).toBe('{"code":1}');
+    expect(errorDetail("x".repeat(400))).toHaveLength(301);
+  });
+});
 
 describe("AcpConnection", () => {
   it("matches responses by id even when they arrive out of order", async () => {
@@ -64,6 +74,29 @@ describe("AcpConnection", () => {
       );
 
       await expect(request).rejects.toThrow("-32600: bad request");
+    } finally {
+      connection.close();
+    }
+  });
+
+  it("appends error.data to the error message", async () => {
+    const { connection, inbound } = createConnection();
+
+    try {
+      const request = connection.request("fail");
+      inbound.write(
+        `${JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          error: {
+            code: -32603,
+            message: "Internal error",
+            data: { details: "Authentication required" },
+          },
+        })}\n`,
+      );
+
+      await expect(request).rejects.toThrow("-32603: Internal error (Authentication required)");
     } finally {
       connection.close();
     }

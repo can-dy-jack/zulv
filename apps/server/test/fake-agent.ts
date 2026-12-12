@@ -24,6 +24,8 @@ import { createInterface } from "node:readline";
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
 // 登录(测试应用内登录):设了 FAKE_AUTH_FILE,"已登录"= 这个文件存在或设了 FAKE_TOKEN,没登录时 session/new 报 -32000;
+//   FAKE_AUTH_ERROR_DATA 让没登录的 session/new 回 -32603 + data.details 而不是 -32000;
+//   FAKE_AUTH_STDERR_LINK 让 authenticate 先在 stderr 上打印这个登录链接并停 1.2 秒;
 //   FAKE_AUTH_METHODS 是 initialize 里的 authMethods(JSON);authenticate 写文件(FAKE_AUTH_ELICIT 时先发 elicitation/create
 //   要用户同意打开链接,拒绝则报错;FAKE_AUTH_FAIL 直接报错);FAKE_AUTH_LOGOUT 声明并支持 logout。
 //   --auth-status=authenticated|unauthenticated|unknown 声明 auth.status 并实现 auth/status(authenticated 时带一个账号
@@ -481,6 +483,10 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
 async function authenticate(id: number) {
   const fail = (message: string) => send({ jsonrpc: "2.0", id, error: { code: -32603, message } });
   if (process.env.FAKE_AUTH_FAIL !== undefined) return fail("Sign-in rejected");
+  if (process.env.FAKE_AUTH_STDERR_LINK !== undefined) {
+    process.stderr.write(`Open this URL to sign in: ${process.env.FAKE_AUTH_STDERR_LINK}\n`);
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+  }
   if (process.env.FAKE_AUTH_ELICIT !== undefined) {
     const requestId = nextId++;
     const response = await new Promise<any>((resolve) => {
@@ -571,7 +577,14 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({
       jsonrpc: "2.0",
       id: request.id,
-      error: { code: -32000, message: "Authentication required" },
+      error:
+        process.env.FAKE_AUTH_ERROR_DATA === undefined
+          ? { code: -32000, message: "Authentication required" }
+          : {
+              code: -32603,
+              message: "Internal error",
+              data: { details: "Authentication required" },
+            },
     });
   } else if (request.method === "session/new") {
     cwd = String(request.params?.cwd ?? cwd);

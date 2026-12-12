@@ -5,6 +5,7 @@ import {
   createAcpRegistry,
   parseRegistryAgent,
   parseRegistryBinaryAgent,
+  parseRegistryListing,
   searchRank,
 } from "./acpRegistry.ts";
 import { tempDir } from "../../test/helpers.ts";
@@ -47,7 +48,7 @@ describe("parseRegistryAgent", () => {
     expect(agent).toMatchObject({ package: "tool", packageVersion: "2.0.0", args: [], env: {} });
   });
 
-  it("drops binary / uvx only agents and unpinned or malformed packages", () => {
+  it("drops uvx only agents, binary agents without a usable target, and unpinned or malformed packages", () => {
     expect(parseRegistryAgent(entry("a", { distribution: { binary: {} } }))).toBeNull();
     expect(
       parseRegistryAgent(entry("a", { distribution: { uvx: { package: "x==1.0.0" } } })),
@@ -70,6 +71,73 @@ describe("parseRegistryAgent", () => {
       entry("a", { website: "http://example.com", repository: "https://u:p@example.com/x" }),
     );
     expect(agent).toMatchObject({ website: null, repository: null });
+  });
+});
+
+describe("parseRegistryAgent with a binary distribution", () => {
+  const sha = "b".repeat(64);
+  const target = (extra: Record<string, unknown> = {}) => ({
+    archive: "https://example.com/tool.tar.gz",
+    sha256: sha,
+    cmd: "./tool",
+    args: ["acp"],
+    ...extra,
+  });
+
+  it("lists agents whose binary targets carry a checksum", () => {
+    const agent = parseRegistryAgent(
+      entry("goose", {
+        version: "1.63.0",
+        distribution: {
+          binary: {
+            "darwin-aarch64": target(),
+            "linux-x86_64": target({ archive: "https://example.com/tool.zip" }),
+            "darwin-x86_64": target({ sha256: undefined }),
+            "linux-aarch64": target({ archive: "https://example.com/tool.exe" }),
+            "windows-x86_64": target({ env: { A: "1" } }),
+          },
+        },
+      }),
+    );
+    expect(agent).toMatchObject({
+      id: "goose",
+      distribution: "binary",
+      package: "goose",
+      packageVersion: "1.63.0",
+      args: [],
+      env: {},
+    });
+    expect(Object.keys(agent?.binary ?? {}).sort()).toEqual(["darwin-aarch64", "linux-x86_64"]);
+  });
+
+  it("drops binary agents with no checksummed, extractable target", () => {
+    expect(
+      parseRegistryAgent(
+        entry("cursor", {
+          distribution: { binary: { "darwin-aarch64": target({ sha256: undefined }) } },
+        }),
+      ),
+    ).toBeNull();
+    expect(
+      parseRegistryAgent(
+        entry("raw", {
+          distribution: { binary: { "darwin-aarch64": target({ archive: "https://x.io/raw" }) } },
+        }),
+      ),
+    ).toBeNull();
+  });
+
+  it("prefers npx when both are offered", () => {
+    expect(
+      parseRegistryAgent(
+        entry("both", {
+          distribution: {
+            npx: { package: "both@2.0.0" },
+            binary: { "darwin-aarch64": target() },
+          },
+        }),
+      ),
+    ).toMatchObject({ distribution: "npx", package: "both", packageVersion: "2.0.0" });
   });
 });
 
@@ -121,7 +189,7 @@ describe("parseRegistryBinaryAgent", () => {
     });
   });
 
-  it("exposes binary entries through findBinary without listing them in search", async () => {
+  it("exposes binary entries through findBinary and lists them in search", async () => {
     const body = index(
       entry("antigravity-acp", {
         version: "1.5.29",
@@ -138,7 +206,9 @@ describe("parseRegistryBinaryAgent", () => {
       }),
     );
     const registry = createAcpRegistry({ fetch: respond(body) });
-    expect(await registry.search("")).toEqual([]);
+    expect(await registry.search("")).toMatchObject([
+      { id: "antigravity-acp", distribution: "binary" },
+    ]);
     expect(await registry.findBinary("antigravity-acp")).toMatchObject({
       id: "antigravity-acp",
       version: "1.5.29",
@@ -244,5 +314,29 @@ describe("registry client", () => {
     await expect(
       createAcpRegistry({ fetch: respond("x", 503), cachePath }).search(""),
     ).rejects.toThrow(/503/);
+  });
+});
+
+describe("parseRegistryListing", () => {
+  it("keeps entries zulv cannot install, with the distribution kinds they declare", () => {
+    const uvx = entry("pyagent", { distribution: { uvx: { package: "pyagent==1.0.0" } } });
+    expect(parseRegistryAgent(uvx)).toBeNull();
+    expect(parseRegistryListing(uvx)).toMatchObject({ id: "pyagent", kinds: ["uvx"], agent: null });
+
+    const noChecksum = entry("cursor", {
+      distribution: { binary: { "linux-x86_64": { archive: "https://x.io/a.zip", cmd: "./a" } } },
+    });
+    expect(parseRegistryListing(noChecksum)).toMatchObject({ kinds: ["binary"], agent: null });
+
+    const npx = parseRegistryListing(entry("alpha"));
+    expect(npx).toMatchObject({ id: "alpha", kinds: ["npx"], authors: ["Acme"] });
+    expect(npx?.agent?.package).toBe("@acme/alpha");
+  });
+
+  it("drops records without a valid id, name or version", () => {
+    expect(parseRegistryListing(entry("Bad Id"))).toBeNull();
+    expect(parseRegistryListing({ ...entry("a"), name: "" })).toBeNull();
+    expect(parseRegistryListing({ ...entry("a"), version: "../x" })).toBeNull();
+    expect(parseRegistryListing(null)).toBeNull();
   });
 });

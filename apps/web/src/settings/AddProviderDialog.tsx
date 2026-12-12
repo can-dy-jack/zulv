@@ -12,7 +12,6 @@ import {
   deriveAgentId,
   envFromRows,
   pickRegistryPreview,
-  REGISTRY_PREVIEW_FALLBACK,
   registryBase,
   takenIds,
   validateAgentId,
@@ -67,12 +66,10 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   useEffect(() => {
     if (!open) return;
     let active = true;
-    searchAcpRegistry("", 50).then(
+    searchAcpRegistry("", 200).then(
       (result) => {
         if (!active) return;
-        setRegistryPreview(
-          pickRegistryPreview(result.agents, result.total ?? result.agents.length),
-        );
+        setRegistryPreview(pickRegistryPreview(result.agents, result.total));
       },
       () => {
         // 离线或拉不到索引时退回静态兜底图标
@@ -83,13 +80,11 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
     };
   }, [open]);
 
-  const previewIcons = registryPreview === null ? REGISTRY_PREVIEW_FALLBACK : registryPreview.icons;
+  const previewIcons = registryPreview?.icons ?? [];
   const previewOverflow =
-    registryPreview === null
-      ? "+"
-      : registryPreview.overflow > 0
-        ? `+${registryPreview.overflow}`
-        : null;
+    registryPreview !== null && registryPreview.overflow > 0
+      ? `+${registryPreview.overflow}`
+      : null;
 
   const isCommand = choice === COMMAND;
   const isRegistry = registryAgent !== null && choice === REGISTRY;
@@ -289,10 +284,11 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
                       <span className={styles.registryPicked}>{registryAgent.name}</span>
                     ) : (
                       registryPreview !== null &&
-                      registryPreview.total > 0 && (
+                      registryPreview.all > 0 && (
                         <span className={styles.registryCount}>
                           {t("agents.wizard.registry.availableCount", {
-                            count: registryPreview.total,
+                            count: registryPreview.all,
+                            verified: registryPreview.total,
                           })}
                         </span>
                       )

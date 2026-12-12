@@ -80,6 +80,37 @@ describe.skipIf(process.platform === "win32")("ACP Registry providers", () => {
     expect(result.unavailable).toBeUndefined();
   });
 
+  it("lists every provider but puts the verified ones first and marks them", async () => {
+    const { agents } = setup([entry("alpha"), entry("factory-droid"), entry("codebuddy-code")]);
+    const result = await agents.searchRegistry("");
+    expect(result.total).toBe(3);
+    expect(result.agents.map((agent) => [agent.id, agent.verified])).toEqual([
+      ["codebuddy-code", true],
+      ["factory-droid", true],
+      ["alpha", false],
+    ]);
+  });
+
+  it("lists entries zulv cannot install yet as unsupported, after the installable ones", async () => {
+    const uvx = { ...entry("aaa-uvx"), distribution: { uvx: { package: "aaa==1.0.0" } } };
+    const unpinned = {
+      ...entry("bbb-unpinned"),
+      distribution: { npx: { package: "@acme/bbb@latest" } },
+    };
+    const { agents } = setup([uvx, unpinned, entry("zzz")]);
+    const result = await agents.searchRegistry("");
+    expect(result.total).toBe(3);
+    expect(
+      result.agents.map((agent) => [agent.id, agent.distribution, agent.supported, agent.verified]),
+    ).toEqual([
+      ["zzz", "npx", undefined, false],
+      ["aaa-uvx", "uvx", false, false],
+      ["bbb-unpinned", "npx", false, false],
+    ]);
+    expect(result.unavailable).toBeUndefined();
+    await expect(agents.prepareRegistryAgent("aaa-uvx")).rejects.toThrow(/not in the ACP Registry/);
+  });
+
   it("reports when zulv cannot install here", async () => {
     const agents = createAgentRegistry({
       db: openDatabase(":memory:"),

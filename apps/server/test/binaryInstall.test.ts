@@ -215,5 +215,104 @@ describe.skipIf(process.platform === "win32" || platformTarget() === null)(
       const restarted = makeRegistry();
       expect(restarted.launchSpec("antigravity")?.args).toEqual(["acp", "--custom-flag"]);
     });
+
+    it("lists, installs, runs and upgrades a prebuilt Registry provider", async () => {
+      const key = platformTarget()!;
+      const serve = async (name: string) => {
+        const src = tempDir("zulv-reg-src-");
+        writeFileSync(
+          join(src, "goose"),
+          `#!/bin/sh\nexec ${process.execPath} ${FAKE_AGENT} "$@" # ${name}\n`,
+        );
+        chmodSync(join(src, "goose"), 0o755);
+        const tarball = join(tempDir("zulv-reg-tar-"), `${name}.tar.gz`);
+        execFileSync("tar", ["-czf", tarball, "-C", src, "."]);
+        const body = readFileSync(tarball);
+        const server = createServer((_, response) => response.end(body));
+        servers.push(server);
+        await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const { port } = server.address() as AddressInfo;
+        return {
+          archive: `http://127.0.0.1:${port}/${name}.tar.gz`,
+          sha256: createHash("sha256").update(body).digest("hex"),
+          cmd: "./goose",
+          args: ["acp"],
+        };
+      };
+      const entry = (version: string, target: unknown) => ({
+        id: "goose",
+        name: "goose",
+        version,
+        description: "d",
+        distribution: { binary: { [key]: target } },
+      });
+      const other = {
+        id: "elsewhere",
+        name: "Elsewhere",
+        version: "1.0.0",
+        description: "d",
+        distribution: {
+          binary: {
+            "plan9-mips": { archive: "https://x.io/a.zip", sha256: "c".repeat(64), cmd: "./a" },
+          },
+        },
+      };
+      const nochecksum = entry("1.0.0", { archive: "https://x.io/a.zip", cmd: "./a" });
+      let agentsBody: unknown[] = [
+        entry("1.0.0", await serve("v1")),
+        other,
+        { ...nochecksum, id: "cursor" },
+      ];
+
+      const db = openDatabase(":memory:");
+      const toolsDir = join(tempDir("zulv-tools-"), "tools");
+      const make = () =>
+        createAgentRegistry({
+          db,
+          fakeAgentCommand: [process.execPath],
+          toolsDir,
+          env: { PATH: process.env.PATH ?? "" },
+          acpRegistry: createAcpRegistry({
+            fetch: () =>
+              Promise.resolve(new Response(JSON.stringify({ version: "1", agents: agentsBody }))),
+          }),
+        });
+      const agents = make();
+
+      // 没有校验和、没有这个平台的包的照样列出,但排在后面并标成暂不支持
+      const found = await agents.searchRegistry("");
+      expect(found.agents.map((agent) => [agent.id, agent.supported])).toEqual([
+        ["goose", undefined],
+        ["elsewhere", false],
+        ["cursor", false],
+      ]);
+      expect(found.agents[0]).toMatchObject({
+        distribution: "binary",
+        downloadHost: "127.0.0.1",
+        package: "goose@1.0.0",
+      });
+      expect(found.unavailable).toBeUndefined();
+      await expect(agents.prepareRegistryAgent("elsewhere")).rejects.toThrow(/no build/);
+
+      expect(await agents.prepareRegistryAgent("goose")).toEqual({
+        registryId: "goose",
+        version: "1.0.0",
+        package: "goose",
+      });
+      const added = agents.add({ source: "registry", base: "goose", agentId: "goose" });
+      expect(added).toMatchObject({ installed: true, setup: { managed: true, version: "1.0.0" } });
+      expect(added.command[0]).toBe(join(toolsDir, "registry-goose", "1.0.0", "goose"));
+      expect(added.command.slice(1)).toEqual(["acp"]);
+      expect(agents.launchSpec("goose")?.args).toEqual(["acp"]);
+
+      // 重启后只靠库里的快照还能启动
+      expect(make().launchSpec("goose")?.args).toEqual(["acp"]);
+
+      agentsBody = [entry("2.0.0", { ...(await serve("v2")), args: ["acp", "--v2"] })];
+      const result = await agents.upgrade("goose");
+      expect(result).toMatchObject({ upgraded: true, version: "2.0.0" });
+      expect(readdirSync(join(toolsDir, "registry-goose"))).toEqual(["2.0.0"]);
+      expect(make().launchSpec("goose")?.args).toEqual(["acp", "--v2"]);
+    });
   },
 );

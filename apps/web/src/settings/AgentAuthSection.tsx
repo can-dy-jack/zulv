@@ -164,7 +164,9 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
           : !signedOut
             ? checking
               ? t("agents.auth.checking")
-              : t("agents.auth.unknownHint")
+              : methods.length > 0
+                ? t("agents.auth.unknownSignInHint")
+                : t("agents.auth.unknownHint")
             : methods.length === 0
               ? t("agents.auth.noMethods")
               : method?.type === "env_var"
@@ -174,6 +176,13 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
                 : t("agents.auth.signInHint");
 
   const failure = state?.phase === "failed" ? state.message : null;
+  const terminalMethod = methods.find((candidate) => candidate.type === "terminal");
+  // 有的 Provider 自己去开浏览器,开不出来时界面什么都看不到;有终端方式就给个出路
+  const canSwitchToTerminal =
+    state !== null &&
+    state.phase === "waiting" &&
+    interaction?.type !== "terminal" &&
+    terminalMethod !== undefined;
 
   let control = null;
   if (agent.installed) {
@@ -186,9 +195,24 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
         );
     } else if (active) {
       control = (
-        <Button size="sm" variant="ghost" onClick={() => void run(cancelAgentAuth(agent.id))}>
-          {t("common.cancel")}
-        </Button>
+        <div className={styles.control}>
+          {canSwitchToTerminal && (
+            <Button
+              size="sm"
+              disabled={pending}
+              onClick={() =>
+                void run(
+                  cancelAgentAuth(agent.id).then(() => startAgentAuth(agent.id, terminalMethod.id)),
+                )
+              }
+            >
+              {t("agents.auth.useTerminal")}
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" onClick={() => void run(cancelAgentAuth(agent.id))}>
+            {t("common.cancel")}
+          </Button>
+        </div>
       );
     } else if (signedIn) {
       control = state.canLogout ? (
@@ -196,7 +220,7 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
           {t("agents.auth.signOut")}
         </Button>
       ) : undefined;
-    } else if (signedOut && method !== undefined) {
+    } else if (method !== undefined) {
       control = (
         <div className={styles.control}>
           {methods.length > 1 && (
@@ -210,7 +234,7 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
           <Button
             size="sm"
             variant="primary"
-            disabled={pending}
+            disabled={pending || checking}
             onClick={() => void run(startAgentAuth(agent.id, method.id))}
           >
             {method.type === "env_var" ? t("agents.auth.verify") : t("agents.auth.signIn")}
@@ -272,7 +296,7 @@ export function AgentAuthSection({ agent }: AgentAuthSectionProps) {
             />
           </Suspense>
         )}
-        {!active && method?.type === "env_var" && method.link !== undefined && signedOut && (
+        {!active && method?.type === "env_var" && method.link !== undefined && !signedIn && (
           <a className={styles.link} href={method.link} target="_blank" rel="noreferrer">
             {t("agents.auth.getCredentials")}
           </a>

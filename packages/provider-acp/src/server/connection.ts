@@ -11,7 +11,39 @@ interface JsonRpcMessage {
   readonly error?: {
     code: number;
     message: string;
+    data?: unknown;
   };
+}
+
+const ERROR_DETAIL_CHARS = 300;
+
+/**
+ * agent 常把真正的原因放在 error.data 里(-32603 的 message 只有 "Internal error"),
+ * 取出来接在 message 后面;字符串、{details|message|error|reason} 字段,否则取 JSON 的开头。
+ */
+export function errorDetail(data: unknown): string {
+  if (data === undefined || data === null) return "";
+  let text = "";
+  if (typeof data === "string") text = data;
+  else if (typeof data === "object") {
+    const record = data as Record<string, unknown>;
+    for (const key of ["details", "message", "error", "reason"]) {
+      const value = record[key];
+      if (typeof value === "string" && value.trim() !== "") {
+        text = value;
+        break;
+      }
+    }
+    if (text === "") {
+      try {
+        text = JSON.stringify(data) ?? "";
+      } catch {
+        text = "";
+      }
+    }
+  } else text = JSON.stringify(data) ?? "";
+  text = text.trim();
+  return text.length > ERROR_DETAIL_CHARS ? `${text.slice(0, ERROR_DETAIL_CHARS)}…` : text;
 }
 
 type JsonRpcNotification = JsonRpcMessage & { readonly method: string };
@@ -44,6 +76,8 @@ export interface AcpSpawnOptions {
   readonly cwd?: string;
   /** 在当前进程环境之上追加的环境变量。 */
   readonly env?: NodeJS.ProcessEnv;
+  /** 想看 agent 的 stderr 时给(stderr 总会原样转到本进程的 stderr)。 */
+  readonly onStderr?: (chunk: string) => void;
 }
 
 export interface AcpExitInfo {
@@ -79,8 +113,14 @@ export class AcpConnection {
       const agent = spawn(spec.command, [...(spec.args ?? [])], {
         ...(spec.cwd === undefined ? {} : { cwd: spec.cwd }),
         ...(spec.env === undefined ? {} : { env: { ...process.env, ...spec.env } }),
-        stdio: ["pipe", "pipe", "inherit"],
+        stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
+      });
+      const onStderr = spec.onStderr;
+      // 原样转到本进程的 stderr(和以前继承时一样),需要的话再给调用方看一份
+      agent.stderr.on("data", (chunk: Buffer) => {
+        process.stderr.write(chunk);
+        onStderr?.(chunk.toString("utf8"));
       });
 
       this.input = agent.stdout;
@@ -217,7 +257,12 @@ export class AcpConnection {
     this.pending.delete(id);
 
     if (message.error !== undefined) {
-      waiting.reject(new Error(`${message.error.code}: ${message.error.message}`));
+      const detail = errorDetail(message.error.data);
+      waiting.reject(
+        new Error(
+          `${message.error.code}: ${message.error.message}${detail === "" || message.error.message.includes(detail) ? "" : ` (${detail})`}`,
+        ),
+      );
     } else {
       waiting.resolve(message.result);
     }

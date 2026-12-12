@@ -85,6 +85,48 @@
   white-space: nowrap;
 }
 
+.source {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.unverified {
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-2);
+}
+
+.unverifiedToggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  padding: var(--space-1) 0;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+.unverifiedToggle:hover {
+  color: var(--text-1);
+}
+
+.chevron {
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.unverifiedToggle[aria-expanded="true"] .chevron {
+  transform: rotate(90deg);
+}
+
+.unverifiedHint {
+  margin: 0 0 var(--space-1);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
 .about {
   display: grid;
   flex: none;
