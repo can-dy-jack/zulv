@@ -1,5 +1,5 @@
 import type { AcpRegistryAgent, AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
-import { ChevronDown, Terminal } from "lucide-react";
+import { ChevronDown, Search, Terminal } from "lucide-react";
 import { useState } from "react";
 import { addAgent } from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -7,7 +7,6 @@ import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
-import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { WizardSteps } from "../ui/WizardSteps.tsx";
 import {
   deriveAgentId,
@@ -19,9 +18,10 @@ import {
 } from "./addProvider.ts";
 import styles from "./AddProviderDialog.module.css";
 import { AgentAuthSection } from "./AgentAuthSection.tsx";
+import { CommandDialog } from "./CommandDialog.tsx";
 import { EnvEditor } from "./EnvEditor.tsx";
 import { InstallRow } from "./InstallRow.tsx";
-import { RegistrySearch } from "./RegistrySearch.tsx";
+import { RegistryDialog } from "./RegistryDialog.tsx";
 
 const COMMAND = ":command";
 const REGISTRY = ":registry";
@@ -51,6 +51,8 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   const morePresets = presets.filter((agent) => MORE_PRESETS.has(agent.id));
   const [step, setStep] = useState(0);
   const [showMore, setShowMore] = useState(false);
+  const [registryOpen, setRegistryOpen] = useState(false);
+  const [commandOpen, setCommandOpen] = useState(false);
   const [choice, setChoice] = useState<string>(mainPresets[0]?.id ?? COMMAND);
   const [name, setName] = useState<string | null>(null);
   const [idOverride, setIdOverride] = useState<string | null>(null);
@@ -95,12 +97,18 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   };
 
   const pickRegistry = (agent: AcpRegistryAgent) => {
-    setShowMore(true);
+    setRegistryOpen(false);
     if (!(choice === REGISTRY && registryAgent?.id === agent.id)) {
       setChoice(REGISTRY);
       setRegistryAgent(agent);
       reset();
     }
+    setStep(1);
+  };
+
+  const confirmCommand = () => {
+    setCommandOpen(false);
+    pick(COMMAND);
     setStep(1);
   };
 
@@ -176,13 +184,9 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   );
 
   const steps = [
-    {
-      id: "provider",
-      label: t("agents.wizard.stepProvider"),
-      summary: isCommand ? t("agents.wizard.localCommand") : defaultName,
-    },
-    { id: "identity", label: t("agents.wizard.stepIdentity"), summary: step > 0 ? label : null },
-    ...(hasAuth ? [{ id: "signin", label: t("agents.wizard.stepSignIn"), summary: null }] : []),
+    { id: "provider", label: t("agents.wizard.stepProvider") },
+    { id: "identity", label: t("agents.wizard.stepIdentity") },
+    ...(hasAuth ? [{ id: "signin", label: t("agents.wizard.stepSignIn") }] : []),
   ];
 
   return (
@@ -193,15 +197,18 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
       description={t("agents.wizard.description")}
       variant="wide"
       nested
+      opaque
     >
       <div className={styles.root}>
-        <WizardSteps
-          label={t("agents.wizard.steps")}
-          steps={steps}
-          current={step}
-          onSelect={goto}
-          disabled={busy || createdId !== null}
-        />
+        {step > 0 && (
+          <WizardSteps
+            label={t("agents.wizard.steps")}
+            steps={steps}
+            current={step}
+            onSelect={goto}
+            disabled={busy || createdId !== null}
+          />
+        )}
 
         {step === 0 && (
           <div className={styles.panel}>
@@ -230,53 +237,36 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
               </Button>
             </div>
             {showMore && (
-              <>
+              <div className={styles.grid}>
                 <div
-                  className={styles.grid}
                   role="radiogroup"
-                  aria-label={t("agents.wizard.localCommand")}
+                  aria-label={t("agents.wizard.stepProvider")}
+                  className={styles.contents}
                 >
                   {morePresets.map(presetCard)}
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={isCommand}
-                    className={`${styles.card} no-drag`}
-                    data-preset={COMMAND}
-                    onClick={() => pick(COMMAND)}
-                  >
-                    <Terminal size={16} strokeWidth={1.75} aria-hidden />
-                    <span className={styles.cardName}>{t("agents.wizard.localCommand")}</span>
-                  </button>
                 </div>
-                <RegistrySearch
-                  list={list}
-                  selectedId={isRegistry ? registryAgent.id : null}
-                  onPicked={pickRegistry}
-                />
-              </>
-            )}
-            {isCommand && (
-              <div className={styles.form}>
-                <p className={styles.hint}>{t("agents.commandHint")}</p>
-                <SegmentedControl
-                  label={t("agents.kind")}
-                  value={kind}
-                  options={[
-                    { value: "acp", label: t("agents.kindAcp") },
-                    { value: "pi", label: t("agents.kindPi") },
-                  ]}
-                  onChange={setKind}
-                />
-                <input
-                  aria-label={t("agents.command")}
-                  placeholder={t(
-                    kind === "pi" ? "agents.commandPlaceholderPi" : "agents.commandPlaceholder",
-                  )}
-                  value={command}
-                  autoFocus
-                  onChange={(event) => setCommand(event.target.value)}
-                />
+                <button
+                  type="button"
+                  className={`${styles.card} no-drag`}
+                  aria-haspopup="dialog"
+                  data-registry-entry
+                  onClick={() => setRegistryOpen(true)}
+                >
+                  <Search size={16} strokeWidth={1.75} aria-hidden />
+                  <span className={styles.cardName}>{t("agents.wizard.registry.title")}</span>
+                  {isRegistry && <span className={styles.cardTag}>{registryAgent.name}</span>}
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.card} no-drag`}
+                  aria-haspopup="dialog"
+                  data-preset={COMMAND}
+                  onClick={() => setCommandOpen(true)}
+                >
+                  <Terminal size={16} strokeWidth={1.75} aria-hidden />
+                  <span className={styles.cardName}>{t("agents.wizard.localCommand")}</span>
+                  {isCommand && <span className={styles.cardTag}>{command.trim()}</span>}
+                </button>
               </div>
             )}
           </div>
@@ -374,6 +364,22 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
           )}
         </div>
       </div>
+      <RegistryDialog
+        open={registryOpen}
+        onOpenChange={setRegistryOpen}
+        list={list}
+        selectedId={isRegistry ? registryAgent.id : null}
+        onPicked={pickRegistry}
+      />
+      <CommandDialog
+        open={commandOpen}
+        onOpenChange={setCommandOpen}
+        kind={kind}
+        onKindChange={setKind}
+        command={command}
+        onCommandChange={setCommand}
+        onConfirm={confirmCommand}
+      />
     </Dialog>
   );
 }

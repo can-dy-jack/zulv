@@ -10,16 +10,23 @@ interface DialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly title: string;
   readonly description?: string;
+  /** 标题后面紧跟着的内容(例如一个说明链接)。 */
+  readonly titleExtra?: ReactNode;
   readonly children: ReactNode;
   /**
    * `settings`:大尺寸,没有内置标题栏和内边距,内容自己排版;
    * `palette`:靠上居中的窄条,同样内容自己排版(命令面板)。标题只给读屏用;
    * `panel`:中等大小,同样没有内置标题栏和内边距(带列表和侧栏的工具面板);
-   * `wide`:和默认一样带标题栏,只是更宽(多步向导)。
+   * `wide`:和默认一样带标题栏,只是更宽(多步向导);
+   * `tall`:同 `wide`,再高一些,正文撑满剩下的高度、自己不滚动(里面放长列表,列表自己滚)。
    */
-  readonly variant?: "default" | "wide" | "panel" | "settings" | "palette";
+  readonly variant?: "default" | "wide" | "tall" | "panel" | "settings" | "palette";
   /** 开在另一个对话框之上(例如设置里的"添加 Provider"):遮罩和内容要盖住下面那个对话框。 */
   readonly nested?: boolean;
+  /** 开在另一个 `nested` 对话框之上(两层嵌套):遮罩和内容再高一层。 */
+  readonly above?: boolean;
+  /** 实底:用主题的面板底色(不是毛玻璃),描边是灰色边框。 */
+  readonly opaque?: boolean;
 }
 
 /** 配合 `settings` 对话框,自己摆放的关闭按钮。 */
@@ -33,9 +40,12 @@ export function Dialog({
   onOpenChange,
   title,
   description,
+  titleExtra,
   children,
   variant = "default",
   nested = false,
+  above = false,
+  opaque = false,
 }: DialogProps) {
   const { t } = useTranslation();
   const bare = variant === "settings" || variant === "palette" || variant === "panel";
@@ -43,10 +53,10 @@ export function Dialog({
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay
-          className={`${styles.overlay} ${nested ? styles.nestedOverlay : ""} no-drag`}
+          className={`${styles.overlay} ${nested ? styles.nestedOverlay : ""} ${above ? styles.aboveOverlay : ""} no-drag`}
         />
         <DialogPrimitive.Content
-          className={`${styles.content} ${variant === "default" ? "" : styles[variant]} ${nested ? styles.nestedContent : ""} no-drag`}
+          className={`${styles.content} ${variant === "default" ? "" : styles[variant]} ${nested ? styles.nestedContent : ""} ${above ? styles.aboveContent : ""} ${opaque ? styles.opaque : ""} no-drag`}
           onOpenAutoFocus={
             variant === "settings" || variant === "panel"
               ? (event) => {
@@ -67,7 +77,10 @@ export function Dialog({
           ) : (
             <>
               <header className={styles.header}>
-                <DialogPrimitive.Title className={styles.title}>{title}</DialogPrimitive.Title>
+                <div className={styles.titleGroup}>
+                  <DialogPrimitive.Title className={styles.title}>{title}</DialogPrimitive.Title>
+                  {titleExtra}
+                </div>
                 <DialogPrimitive.Close asChild>
                   <Button variant="ghost" icon aria-label={t("common.close")}>
                     <X size={16} strokeWidth={1.75} aria-hidden />

@@ -56,8 +56,16 @@
 
 .cardTag {
   flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--text-3);
   font-size: var(--font-size-xs);
+}
+
+.contents {
+  display: contents;
 }
 
 .form {

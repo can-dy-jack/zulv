@@ -1105,7 +1105,7 @@ export const zhCN = {
       done: "完成",
       skipSignIn: "暂时跳过",
       registry: {
-        divider: "或从 ACP Registry 选择",
+        title: "ACP Registry",
         docs: "什么是 ACP Registry？",
         search: "搜索 ACP Registry",
         searching: "正在搜索…",

@@ -48,6 +48,13 @@
   padding: var(--space-3) var(--space-4);
 }
 
+.titleGroup {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .title {
   margin: 0;
   font-size: var(--font-size-lg);
@@ -71,9 +78,32 @@
   overflow-y: auto;
 }
 
+/* 实底:盖过毛玻璃表面(.content 组合了 Popover 的 .surface),轮廓用灰色边框代替描边环 */
+.content.opaque {
+  border: 1px solid var(--border);
+  background: var(--bg-panel);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
 .wide {
   width: min(680px, calc(100vw - 32px));
   max-height: min(760px, calc(100vh - 64px));
+}
+
+.tall {
+  width: min(680px, calc(100vw - 32px));
+  height: min(720px, calc(100vh - 96px));
+  max-height: none;
+}
+
+.tall .body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding-top: 0;
+  overflow: hidden;
 }
 
 .panel {
@@ -112,6 +142,15 @@
 
 .nestedContent {
   z-index: 56;
+}
+
+/* 嵌套里再嵌套:盖住第一层嵌套的内容(56) */
+.aboveOverlay {
+  z-index: 57;
+}
+
+.aboveContent {
+  z-index: 58;
 }
 
 @keyframes fade-in {

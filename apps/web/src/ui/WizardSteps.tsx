@@ -3,8 +3,6 @@ import styles from "./WizardSteps.module.css";
 export interface WizardStep {
   readonly id: string;
   readonly label: string;
-  /** 这一步已经选好的内容,显示在名字下面。 */
-  readonly summary?: string | null;
 }
 
 interface WizardStepsProps {
@@ -38,10 +36,7 @@ export function WizardSteps({
             onClick={() => onSelect(index)}
           >
             <span className={styles.index}>{index + 1}</span>
-            <span className={styles.text}>
-              <span className={styles.label}>{step.label}</span>
-              {step.summary ? <span className={styles.summary}>{step.summary}</span> : null}
-            </span>
+            <span className={styles.label}>{step.label}</span>
           </button>
         </li>
       ))}

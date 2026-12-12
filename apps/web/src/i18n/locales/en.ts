@@ -1138,7 +1138,7 @@ export const en = {
       done: "Done",
       skipSignIn: "Skip for now",
       registry: {
-        divider: "Or choose from the ACP Registry",
+        title: "ACP Registry",
         docs: "What is the ACP Registry?",
         search: "Search the ACP Registry",
         searching: "Searching…",

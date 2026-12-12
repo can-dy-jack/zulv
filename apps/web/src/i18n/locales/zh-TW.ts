@@ -1101,7 +1101,7 @@ export const zhTW = {
       done: "完成",
       skipSignIn: "暫時略過",
       registry: {
-        divider: "或從 ACP Registry 選擇",
+        title: "ACP Registry",
         docs: "什麼是 ACP Registry？",
         search: "搜尋 ACP Registry",
         searching: "正在搜尋…",
