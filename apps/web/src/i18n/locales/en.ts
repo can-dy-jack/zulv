@@ -77,6 +77,7 @@ export const en = {
       goWeekly: "Go · weekly",
       goMonthly: "Go · monthly",
       budget: "Monthly budget",
+      onDemand: "On-demand usage",
     },
     limited: "Limit reached",
     workspaceUsage: "View usage in Console",

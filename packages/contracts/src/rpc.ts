@@ -229,8 +229,14 @@ export type AgentQuotaStatus = typeof AgentQuotaStatus.Type;
 export const AgentQuotaAccountType = Schema.Literals(["subscription", "apiKey", "unknown"]);
 export type AgentQuotaAccountType = typeof AgentQuotaAccountType.Type;
 
-/** 窗口的含义(界面按它选名字,不靠时长猜):opencode 的 Go 订阅三个窗口和 Console 预算。 */
-export const QuotaWindowId = Schema.Literals(["goRolling", "goWeekly", "goMonthly", "budget"]);
+/** 窗口的含义(界面按它选名字,不靠时长猜):opencode 的 Go 订阅三个窗口和 Console 预算、Grok 的按需用量。 */
+export const QuotaWindowId = Schema.Literals([
+  "goRolling",
+  "goWeekly",
+  "goMonthly",
+  "budget",
+  "onDemand",
+]);
 export type QuotaWindowId = typeof QuotaWindowId.Type;
 
 /** 预算的口径(opencode Console 的月度花费上限)。 */

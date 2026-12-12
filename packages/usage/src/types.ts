@@ -2,7 +2,7 @@ export type AgentQuotaStatus = "ok" | "unsupported" | "unauthenticated" | "error
 
 export type AgentQuotaAccountType = "subscription" | "apiKey" | "unknown";
 
-export type QuotaWindowId = "goRolling" | "goWeekly" | "goMonthly" | "budget";
+export type QuotaWindowId = "goRolling" | "goWeekly" | "goMonthly" | "budget" | "onDemand";
 
 /** opencode Console 月度预算的口径。 */
 export interface QuotaBudgetInfo {

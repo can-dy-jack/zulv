@@ -76,6 +76,7 @@ export const zhTW = {
       goWeekly: "Go · 每週",
       goMonthly: "Go · 每月",
       budget: "每月預算",
+      onDemand: "按需用量",
     },
     limited: "已達上限",
     workspaceUsage: "在主控台查看用量",

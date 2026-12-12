@@ -79,6 +79,7 @@ export const zhCN = {
       goWeekly: "Go · 每周",
       goMonthly: "Go · 每月",
       budget: "月度预算",
+      onDemand: "按需用量",
     },
     limited: "已达上限",
     workspaceUsage: "在控制台查看用量",

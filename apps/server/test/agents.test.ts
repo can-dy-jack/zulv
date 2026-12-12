@@ -1,7 +1,7 @@
 import { chmodSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished } from "vite-plus/test";
 import {
   getAgentModelState,
   setModelFavorite,
@@ -752,6 +752,13 @@ describe("agent status", () => {
       );
       chmodSync(join(bin, "devin"), 0o755);
     };
+    // 启动 agent 的子进程按进程自己的 PATH 找命令(注册表的 env 只用来查"装没装"):不改的话,
+    // 装了真 devin 的机器上这条测试会跑到真的上去
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${bin}${delimiter}${savedPath ?? ""}`;
+    onTestFinished(() => {
+      process.env.PATH = savedPath;
+    });
     const core = startCore({
       dbPath: ":memory:",
       agents: (db) =>
