@@ -149,13 +149,47 @@ function BudgetNotes({
   );
 }
 
+/** 卡片右上角的单独刷新:只重查这一个 agent,查询中转圈并禁用。 */
+function RefreshAgentButton({
+  name,
+  refreshing,
+  onRefresh,
+}: {
+  readonly name: string;
+  readonly refreshing: boolean;
+  readonly onRefresh: () => void;
+}) {
+  const { t } = useTranslation();
+  const label = t("usagePage.refreshAgent", { name });
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      icon
+      disabled={refreshing}
+      aria-label={label}
+      title={label}
+      onClick={onRefresh}
+    >
+      <RefreshCw
+        size={12}
+        strokeWidth={1.75}
+        className={refreshing ? styles.spinning : undefined}
+        aria-hidden
+      />
+    </Button>
+  );
+}
+
 function QuotaCard({
   quota,
   refreshing = false,
+  onRefresh,
 }: {
   readonly quota: AgentQuotaSnapshot;
   /** 已经有上一次的结果,正在重新查。 */
   readonly refreshing?: boolean;
+  readonly onRefresh: () => void;
 }) {
   const { t } = useTranslation();
   const { formatTime } = useDateTimeFormat();
@@ -195,19 +229,12 @@ function QuotaCard({
           </div>
         </div>
         <div className={styles.cardHeadEnd}>
-          {refreshing && (
-            <RefreshCw
-              size={12}
-              strokeWidth={1.75}
-              className={styles.spinning}
-              aria-label={t("common.loading")}
-            />
-          )}
           {badgeText !== null && (
             <span className={styles.badge} data-tone={badgeTone}>
               {badgeText}
             </span>
           )}
+          <RefreshAgentButton name={displayName} refreshing={refreshing} onRefresh={onRefresh} />
         </div>
       </div>
 
@@ -271,9 +298,11 @@ function QuotaCard({
 function PendingCard({
   agentId,
   failure,
+  onRefresh,
 }: {
   readonly agentId: string;
   readonly failure: string | null;
+  readonly onRefresh: () => void;
 }) {
   const { t } = useTranslation();
   const agent = useAgents()?.agents.find((item) => item.id === agentId);
@@ -287,13 +316,14 @@ function PendingCard({
             <span className={styles.agentName}>{name}</span>
           </div>
         </div>
-        {failure === null ? (
-          <RefreshCw size={12} strokeWidth={1.75} className={styles.spinning} aria-hidden />
-        ) : (
-          <span className={styles.badge} data-tone="danger">
-            {t("usagePage.errorStatus")}
-          </span>
-        )}
+        <div className={styles.cardHeadEnd}>
+          {failure !== null && (
+            <span className={styles.badge} data-tone="danger">
+              {t("usagePage.errorStatus")}
+            </span>
+          )}
+          <RefreshAgentButton name={name} refreshing={failure === null} onRefresh={onRefresh} />
+        </div>
       </div>
       <p className={styles.note} data-tone={failure === null ? undefined : "danger"}>
         {failure ?? t("common.loading")}
@@ -316,6 +346,7 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
   const [rows, setRows] = useState<ReadonlyArray<QuotaRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const requestSeq = useRef(0);
+  const agentSeq = useRef(new Map<string, number>());
   const rowsRef = useRef<ReadonlyArray<QuotaRow> | null>(null);
   const loading = rows?.some((row) => row.loading) ?? error === null;
 
@@ -327,6 +358,29 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
       return next;
     });
   }, []);
+
+  // 查一个 agent:每个 agent 各有自己的序号,单独刷新和全部刷新同时进行时,旧结果不会盖掉新结果
+  const queryAgent = useCallback(
+    (agentId: string, refresh: boolean) => {
+      const seq = (agentSeq.current.get(agentId) ?? 0) + 1;
+      agentSeq.current.set(agentId, seq);
+      patchRow(agentId, { loading: true, failure: null });
+      connection.request("getAgentQuotas", { agentId, refresh }).then(
+        (result) => {
+          if (agentSeq.current.get(agentId) !== seq) return;
+          patchRow(agentId, { quota: result.quotas[0] ?? null, loading: false, failure: null });
+        },
+        (reason: unknown) => {
+          if (agentSeq.current.get(agentId) !== seq) return;
+          patchRow(agentId, {
+            loading: false,
+            failure: reason instanceof Error ? reason.message : t("usagePage.loadError"),
+          });
+        },
+      );
+    },
+    [patchRow, t],
+  );
 
   // 先问哪些 agent 能查(不起进程,马上有),再一个个并行去查:谁先回来谁先显示,不用等最慢的
   const loadQuotas = useCallback(
@@ -345,27 +399,13 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
         }));
         rowsRef.current = initial;
         setRows(initial);
-        for (const agentId of agentIds) {
-          connection.request("getAgentQuotas", { agentId, refresh }).then(
-            (result) => {
-              if (seq !== requestSeq.current) return;
-              patchRow(agentId, { quota: result.quotas[0] ?? null, loading: false, failure: null });
-            },
-            (reason: unknown) => {
-              if (seq !== requestSeq.current) return;
-              patchRow(agentId, {
-                loading: false,
-                failure: reason instanceof Error ? reason.message : t("usagePage.loadError"),
-              });
-            },
-          );
-        }
+        for (const agentId of agentIds) queryAgent(agentId, refresh);
       } catch (err) {
         if (seq !== requestSeq.current) return;
         setError(err instanceof Error ? err.message : t("usagePage.loadError"));
       }
     },
-    [patchRow, t],
+    [queryAgent, t],
   );
 
   useEffect(() => {
@@ -435,10 +475,19 @@ export function UsageDialog({ open, onOpenChange }: UsageDialogProps) {
             <div className={styles.list}>
               {rows.map((row) =>
                 row.quota === null ? (
-                  <PendingCard key={row.agentId} agentId={row.agentId} failure={row.failure} />
+                  <PendingCard
+                    key={row.agentId}
+                    agentId={row.agentId}
+                    failure={row.failure}
+                    onRefresh={() => queryAgent(row.agentId, true)}
+                  />
                 ) : (
                   <div key={row.agentId} className={styles.cardWithNote}>
-                    <QuotaCard quota={row.quota} refreshing={row.loading} />
+                    <QuotaCard
+                      quota={row.quota}
+                      refreshing={row.loading}
+                      onRefresh={() => queryAgent(row.agentId, true)}
+                    />
                     {row.failure !== null && (
                       <p className={styles.note} data-tone="danger">
                         {row.failure}

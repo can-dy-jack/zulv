@@ -73,6 +73,7 @@ export const zhCN = {
     windowDays: "{{days}} 天窗口",
     windowMins: "{{mins}} 分钟窗口",
     updatedAt: "更新于 {{time}}",
+    refreshAgent: "刷新 {{name}}",
     window: {
       goRolling: "Go · 5 小时",
       goWeekly: "Go · 每周",

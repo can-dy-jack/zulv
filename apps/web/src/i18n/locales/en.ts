@@ -71,6 +71,7 @@ export const en = {
     windowDays: "{{days}}d window",
     windowMins: "{{mins}}m window",
     updatedAt: "Updated {{time}}",
+    refreshAgent: "Refresh {{name}}",
     window: {
       goRolling: "Go · 5 hours",
       goWeekly: "Go · weekly",

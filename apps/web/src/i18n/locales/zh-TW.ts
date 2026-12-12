@@ -70,6 +70,7 @@ export const zhTW = {
     windowDays: "{{days}} 天視窗",
     windowMins: "{{mins}} 分鐘視窗",
     updatedAt: "更新於 {{time}}",
+    refreshAgent: "重新整理 {{name}}",
     window: {
       goRolling: "Go · 5 小時",
       goWeekly: "Go · 每週",
