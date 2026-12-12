@@ -34,7 +34,8 @@
   background: var(--bg-hover);
 }
 
-.card[aria-checked="true"] {
+.card[aria-checked="true"],
+.card[data-selected="true"] {
   background: var(--bg-active);
   box-shadow: inset 0 0 0 1px var(--accent);
   color: var(--text-1);
@@ -43,6 +44,168 @@
 .card:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.registryCard {
+  --chip-ring: var(--bg-raised);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--text-2);
+  text-align: left;
+}
+
+.registryCard:hover {
+  --chip-ring: var(--bg-hover);
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.registryCard[data-selected="true"] {
+  --chip-ring: var(--bg-active);
+  background: var(--bg-active);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text-1);
+}
+
+.registryCard:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.registryLead {
+  display: flex;
+  flex: 1 1 14rem;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.registryIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.registryCard:hover .registryIcon {
+  background: var(--bg-active);
+}
+
+.registryText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.registryHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.registryTitle {
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  line-height: calc(var(--font-size-base) + 4px);
+}
+
+.registryCount {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.registryPicked {
+  max-width: 12rem;
+  overflow: hidden;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-1);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.registrySubtitle {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 5px);
+}
+
+.registryTrail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+}
+
+.iconStack {
+  display: inline-flex;
+  align-items: center;
+}
+
+.iconChip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  box-shadow:
+    0 0 0 1.5px var(--chip-ring),
+    inset 0 0 0 1px var(--border-subtle);
+}
+
+.iconChip + .iconChip {
+  margin-left: -6px;
+}
+
+.countChip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  margin-left: -4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  box-shadow:
+    0 0 0 1.5px var(--chip-ring),
+    inset 0 0 0 1px var(--border-subtle);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  line-height: 1;
+}
+
+.chevronRight {
+  flex: none;
+  color: var(--text-3);
 }
 
 .cardName {
@@ -112,8 +275,4 @@
 .rows {
   border-top: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
-}
-
-.chevronOpen {
-  transform: rotate(180deg);
 }

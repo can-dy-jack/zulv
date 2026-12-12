@@ -72,9 +72,10 @@ describe("pickBin", () => {
 
 describe.skipIf(process.platform === "win32")("ACP Registry providers", () => {
   it("searches without the presets' own registry entries", async () => {
-    const { agents } = setup();
-    const result = await agents.searchRegistry("");
+    const { agents } = setup([entry("alpha"), entry("beta"), entry("claude-acp")]);
+    const result = await agents.searchRegistry("", 1);
     expect(result.agents.map((agent) => agent.id)).toEqual(["alpha"]);
+    expect(result.total).toBe(2);
     expect(result.agents[0]).toMatchObject({ package: "@acme/alpha@1.2.3", name: "Agent alpha" });
     expect(result.unavailable).toBeUndefined();
   });

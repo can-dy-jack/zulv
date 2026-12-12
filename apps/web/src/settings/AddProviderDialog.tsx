@@ -1,7 +1,7 @@
 import type { AcpRegistryAgent, AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
-import { ChevronDown, Search, Terminal } from "lucide-react";
-import { useState } from "react";
-import { addAgent } from "../agents/agents.ts";
+import { ChevronRight, Search, Terminal } from "lucide-react";
+import { useEffect, useState } from "react";
+import { addAgent, searchAcpRegistry } from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
@@ -10,11 +10,14 @@ import { Dialog } from "../ui/Dialog.tsx";
 import { WizardSteps } from "../ui/WizardSteps.tsx";
 import {
   deriveAgentId,
-  registryBase,
   envFromRows,
+  pickRegistryPreview,
+  REGISTRY_PREVIEW_FALLBACK,
+  registryBase,
   takenIds,
   validateAgentId,
   type EnvRow,
+  type RegistryPreview,
 } from "./addProvider.ts";
 import styles from "./AddProviderDialog.module.css";
 import { AgentAuthSection } from "./AgentAuthSection.tsx";
@@ -25,8 +28,6 @@ import { RegistryDialog } from "./RegistryDialog.tsx";
 
 const COMMAND = ":command";
 const REGISTRY = ":registry";
-/** 收在"显示更多"里的内置预设:不常用的,不占第一屏。 */
-const MORE_PRESETS: ReadonlySet<string> = new Set(["kiro", "commandcode"]);
 
 interface AddProviderDialogProps {
   readonly open: boolean;
@@ -47,23 +48,48 @@ const presetsOf = (list: AgentList): AgentInfo[] =>
 export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddProviderDialogProps) {
   const { t } = useTranslation();
   const presets = presetsOf(list);
-  const mainPresets = presets.filter((agent) => !MORE_PRESETS.has(agent.id));
-  const morePresets = presets.filter((agent) => MORE_PRESETS.has(agent.id));
   const [step, setStep] = useState(0);
-  const [showMore, setShowMore] = useState(false);
   const [registryOpen, setRegistryOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
-  const [choice, setChoice] = useState<string>(mainPresets[0]?.id ?? COMMAND);
+  const [choice, setChoice] = useState<string>(presets[0]?.id ?? COMMAND);
   const [name, setName] = useState<string | null>(null);
   const [idOverride, setIdOverride] = useState<string | null>(null);
   const [env, setEnv] = useState<ReadonlyArray<EnvRow>>([]);
   const [registryAgent, setRegistryAgent] = useState<AcpRegistryAgent | null>(null);
+  const [registryPreview, setRegistryPreview] = useState<RegistryPreview | null>(null);
   const [kind, setKind] = useState<AgentKind>("acp");
   const [command, setCommand] = useState("");
   const [createdId, setCreatedId] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    searchAcpRegistry("", 50).then(
+      (result) => {
+        if (!active) return;
+        setRegistryPreview(
+          pickRegistryPreview(result.agents, result.total ?? result.agents.length),
+        );
+      },
+      () => {
+        // 离线或拉不到索引时退回静态兜底图标
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [open]);
+
+  const previewIcons = registryPreview === null ? REGISTRY_PREVIEW_FALLBACK : registryPreview.icons;
+  const previewOverflow =
+    registryPreview === null
+      ? "+"
+      : registryPreview.overflow > 0
+        ? `+${registryPreview.overflow}`
+        : null;
 
   const isCommand = choice === COMMAND;
   const isRegistry = registryAgent !== null && choice === REGISTRY;
@@ -212,63 +238,87 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
 
         {step === 0 && (
           <div className={styles.panel}>
-            <div
-              className={styles.grid}
-              role="radiogroup"
-              aria-label={t("agents.wizard.stepProvider")}
-            >
-              {mainPresets.map(presetCard)}
-            </div>
-            <div>
-              <Button
-                size="xs"
-                variant="ghost"
-                aria-expanded={showMore}
-                data-show-more
-                onClick={() => setShowMore((open) => !open)}
+            <div className={styles.grid}>
+              <div
+                role="radiogroup"
+                aria-label={t("agents.wizard.stepProvider")}
+                className={styles.contents}
               >
-                {showMore ? t("agents.wizard.showLess") : t("agents.wizard.showMore")}
-                <ChevronDown
-                  size={12}
-                  strokeWidth={1.75}
-                  aria-hidden
-                  className={showMore ? styles.chevronOpen : undefined}
-                />
-              </Button>
-            </div>
-            {showMore && (
-              <div className={styles.grid}>
-                <div
-                  role="radiogroup"
-                  aria-label={t("agents.wizard.stepProvider")}
-                  className={styles.contents}
-                >
-                  {morePresets.map(presetCard)}
-                </div>
-                <button
-                  type="button"
-                  className={`${styles.card} no-drag`}
-                  aria-haspopup="dialog"
-                  data-registry-entry
-                  onClick={() => setRegistryOpen(true)}
-                >
-                  <Search size={16} strokeWidth={1.75} aria-hidden />
-                  <span className={styles.cardName}>{t("agents.wizard.registry.title")}</span>
-                  {isRegistry && <span className={styles.cardTag}>{registryAgent.name}</span>}
-                </button>
-                <button
-                  type="button"
-                  className={`${styles.card} no-drag`}
-                  aria-haspopup="dialog"
-                  data-preset={COMMAND}
-                  onClick={() => setCommandOpen(true)}
-                >
-                  <Terminal size={16} strokeWidth={1.75} aria-hidden />
-                  <span className={styles.cardName}>{t("agents.wizard.localCommand")}</span>
-                  {isCommand && <span className={styles.cardTag}>{command.trim()}</span>}
-                </button>
+                {presets.map(presetCard)}
               </div>
-            )}
+              <button
+                type="button"
+                className={`${styles.card} no-drag`}
+                aria-haspopup="dialog"
+                data-selected={isCommand || undefined}
+                data-preset={COMMAND}
+                onClick={() => setCommandOpen(true)}
+              >
+                <Terminal size={16} strokeWidth={1.75} aria-hidden />
+                <span className={styles.cardName}>{t("agents.wizard.localCommand")}</span>
+                {isCommand ? (
+                  <span className={styles.cardTag}>{command.trim()}</span>
+                ) : (
+                  <ChevronRight
+                    size={14}
+                    strokeWidth={1.75}
+                    aria-hidden
+                    className={styles.chevronRight}
+                  />
+                )}
+              </button>
+            </div>
+            <button
+              type="button"
+              className={`${styles.registryCard} no-drag`}
+              aria-haspopup="dialog"
+              data-selected={isRegistry || undefined}
+              data-registry-entry
+              onClick={() => setRegistryOpen(true)}
+            >
+              <span className={styles.registryLead}>
+                <span className={styles.registryIcon} aria-hidden>
+                  <Search size={16} strokeWidth={1.75} />
+                </span>
+                <span className={styles.registryText}>
+                  <span className={styles.registryHead}>
+                    <span className={styles.registryTitle}>
+                      {t("agents.wizard.registry.title")}
+                    </span>
+                    {isRegistry ? (
+                      <span className={styles.registryPicked}>{registryAgent.name}</span>
+                    ) : (
+                      registryPreview !== null &&
+                      registryPreview.total > 0 && (
+                        <span className={styles.registryCount}>
+                          {t("agents.wizard.registry.availableCount", {
+                            count: registryPreview.total,
+                          })}
+                        </span>
+                      )
+                    )}
+                  </span>
+                  <span className={styles.registrySubtitle}>
+                    {t("agents.wizard.registry.subtitle")}
+                  </span>
+                </span>
+              </span>
+              <span className={styles.registryTrail} aria-hidden>
+                {previewIcons.length > 0 && (
+                  <span className={styles.iconStack}>
+                    {previewIcons.map((agent) => (
+                      <span key={agent.id} className={styles.iconChip}>
+                        <ProviderIcon agent={agent} size="xs" />
+                      </span>
+                    ))}
+                    {previewOverflow !== null && (
+                      <span className={styles.countChip}>{previewOverflow}</span>
+                    )}
+                  </span>
+                )}
+                <ChevronRight size={15} strokeWidth={1.75} className={styles.chevronRight} />
+              </span>
+            </button>
           </div>
         )}
 

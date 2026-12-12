@@ -90,6 +90,8 @@ export type AcpRegistryAgent = typeof AcpRegistryAgent.Type;
 
 export const AcpRegistrySearchResult = Schema.Struct({
   agents: Schema.Array(AcpRegistryAgent),
+  /** 本次搜索(去掉内置预设后)匹配到的总数,不受 `limit` 截断。 */
+  total: Schema.optionalKey(Schema.Number),
   /** 现在装不了的原因(英文兜底):服务端没有 npm、Windows 等。能装是没有这个字段。 */
   unavailable: Schema.optionalKey(Schema.String),
 });

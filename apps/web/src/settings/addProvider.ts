@@ -1,4 +1,5 @@
-import type { AgentEnv, AgentList } from "@zulv/contracts";
+import type { AcpRegistryAgent, AgentEnv, AgentList } from "@zulv/contracts";
+import { brandKeyOf, type BrandAgent } from "../icons/providerBrand.ts";
 
 /** 实例 ID 的格式(和服务端 `AGENT_ID_PATTERN` 一致):字母开头,字母数字和 `-`、`_`,最长 64。 */
 export const AGENT_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
@@ -86,4 +87,68 @@ export function envFromRows(
     env[name] = row.value;
   }
   return { env, problem: null };
+}
+
+/** Registry 预览图标的上限;超过的用 `+N` 展示。 */
+export const REGISTRY_PREVIEW_COUNT = 5;
+
+/** 还没拿到 Registry 索引(加载中或离线)时的兜底展示图标:知名度高且不在内置预设里。 */
+export const REGISTRY_PREVIEW_FALLBACK: ReadonlyArray<BrandAgent> = [
+  { id: "gemini", name: "Gemini CLI", command: [] },
+  { id: "copilot", name: "GitHub Copilot", command: [] },
+  { id: "qwen", name: "Qwen Code", command: [] },
+  { id: "cline", name: "Cline", command: [] },
+  { id: "codebuddy", name: "CodeBuddy", command: [] },
+];
+
+const PREFERRED_REGISTRY_BRANDS: ReadonlyArray<string> = [
+  "gemini",
+  "copilot",
+  "qwen",
+  "cline",
+  "codebuddy",
+  "cursor",
+  "kilo",
+  "goose",
+  "auggie",
+  "amp",
+  "junie",
+];
+
+export interface RegistryPreview {
+  readonly icons: ReadonlyArray<BrandAgent>;
+  readonly total: number;
+  readonly overflow: number;
+}
+
+/** 从 Registry 列表里挑带已知品牌图标的代表项(按品牌去重,优先挑知名的),用于入口卡图标串。 */
+export function pickRegistryPreview(
+  agents: ReadonlyArray<Pick<AcpRegistryAgent, "id" | "name">>,
+  total = agents.length,
+  max = REGISTRY_PREVIEW_COUNT,
+): RegistryPreview {
+  const withBrand = agents.flatMap((agent) => {
+    const brandAgent: BrandAgent = { id: agent.id, name: agent.name, command: [] };
+    const key = brandKeyOf(brandAgent);
+    return key === null ? [] : [{ agent: brandAgent, key }];
+  });
+  const rank = (key: string) => {
+    const idx = PREFERRED_REGISTRY_BRANDS.indexOf(key);
+    return idx === -1 ? PREFERRED_REGISTRY_BRANDS.length : idx;
+  };
+  withBrand.sort((a, b) => rank(a.key) - rank(b.key));
+  const icons: BrandAgent[] = [];
+  const seen = new Set<string>();
+  for (const entry of withBrand) {
+    if (icons.length >= max) break;
+    if (seen.has(entry.key)) continue;
+    seen.add(entry.key);
+    icons.push(entry.agent);
+  }
+  const count = Math.max(total, agents.length);
+  return {
+    icons,
+    total: count,
+    overflow: Math.max(0, count - icons.length),
+  };
 }

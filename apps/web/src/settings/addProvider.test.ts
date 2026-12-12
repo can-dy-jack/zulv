@@ -4,6 +4,7 @@ import {
   deriveAgentId,
   envFromRows,
   newEnvRow,
+  pickRegistryPreview,
   registryBase,
   slugOf,
   takenIds,
@@ -118,5 +119,38 @@ describe("envFromRows", () => {
     expect(envFromRows([newEnvRow("A", "1"), newEnvRow("A", "2")])).toEqual({
       problem: "duplicate",
     });
+  });
+});
+
+describe("pickRegistryPreview", () => {
+  it("prioritizes known brands, deduplicates by brand, and computes overflow from total", () => {
+    const preview = pickRegistryPreview(
+      [
+        { id: "unknown-tool", name: "Unknown Tool" },
+        { id: "auggie", name: "Auggie" },
+        { id: "gemini-cli", name: "Gemini CLI" },
+        { id: "gemini-alt", name: "Gemini Alt" },
+        { id: "cline-acp", name: "Cline" },
+        { id: "github-copilot", name: "GitHub Copilot" },
+        { id: "qwen-code", name: "Qwen Code" },
+      ],
+      23,
+      4,
+    );
+    expect(preview.icons.map((agent) => agent.id)).toEqual([
+      "gemini-cli",
+      "github-copilot",
+      "qwen-code",
+      "cline-acp",
+    ]);
+    expect(preview.total).toBe(23);
+    expect(preview.overflow).toBe(19);
+  });
+
+  it("handles lists with no recognized brand icons", () => {
+    const preview = pickRegistryPreview([{ id: "alpha", name: "Alpha" }], 3);
+    expect(preview.icons).toEqual([]);
+    expect(preview.total).toBe(3);
+    expect(preview.overflow).toBe(3);
   });
 });

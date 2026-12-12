@@ -1172,6 +1172,8 @@ export const en = {
       skipSignIn: "Skip for now",
       registry: {
         title: "ACP Registry",
+        subtitle: "Browse and install more ACP-compatible providers",
+        availableCount: "· {{count}} available",
         docs: "What is the ACP Registry?",
         search: "Search the ACP Registry",
         searching: "Searching…",
@@ -1183,8 +1185,6 @@ export const en = {
         added: "Added",
         selected: "Selected",
       },
-      showMore: "Show more",
-      showLess: "Show less",
       localCommand: "Local command",
       added: "Added",
       nameRequired: "Enter a name.",

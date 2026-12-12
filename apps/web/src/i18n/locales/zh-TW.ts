@@ -1135,6 +1135,8 @@ export const zhTW = {
       skipSignIn: "暫時略過",
       registry: {
         title: "ACP Registry",
+        subtitle: "瀏覽並一鍵安裝更多支援 ACP 協定的供應商",
+        availableCount: "· {{count}} 個可安裝",
         docs: "什麼是 ACP Registry？",
         search: "搜尋 ACP Registry",
         searching: "正在搜尋…",
@@ -1146,8 +1148,6 @@ export const zhTW = {
         added: "已新增",
         selected: "已選擇",
       },
-      showMore: "顯示更多",
-      showLess: "收起",
       localCommand: "本機指令",
       added: "已新增",
       nameRequired: "請填寫名稱。",

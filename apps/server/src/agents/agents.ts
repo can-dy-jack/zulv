@@ -1128,12 +1128,10 @@ export function createAgentRegistry({
     async searchRegistry(query, limit) {
       const unavailable = installer.blocked();
       const exclude = new Set(PRESETS.flatMap((preset) => preset.registryIds ?? []));
-      const agents = await acpRegistry.search(query, {
-        exclude,
-        ...(limit === undefined ? {} : { limit: Math.min(Math.max(1, Math.floor(limit)), 512) }),
-      });
+      const cap = limit === undefined ? 20 : Math.min(Math.max(1, Math.floor(limit)), 512);
+      const matched = await acpRegistry.search(query, { exclude, limit: 512 });
       return {
-        agents: agents.map((agent) => ({
+        agents: matched.slice(0, cap).map((agent) => ({
           id: agent.id,
           name: agent.name,
           version: agent.version,
@@ -1142,6 +1140,7 @@ export function createAgentRegistry({
           repository: agent.repository,
           package: `${agent.package}@${agent.packageVersion}`,
         })),
+        total: matched.length,
         ...(unavailable === undefined ? {} : { unavailable }),
       };
     },
