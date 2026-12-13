@@ -91,6 +91,15 @@ describe.skipIf(process.platform === "win32")("ACP Registry providers", () => {
     ]);
   });
 
+  it("marks cline as verified too", async () => {
+    const { agents } = setup([entry("alpha"), entry("cline")]);
+    const result = await agents.searchRegistry("");
+    expect(result.agents.map((agent) => [agent.id, agent.verified])).toEqual([
+      ["cline", true],
+      ["alpha", false],
+    ]);
+  });
+
   it("lists entries zulv cannot install yet as unsupported, after the installable ones", async () => {
     const uvx = { ...entry("aaa-uvx"), distribution: { uvx: { package: "aaa==1.0.0" } } };
     const unpinned = {
