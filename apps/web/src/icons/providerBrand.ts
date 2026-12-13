@@ -35,6 +35,7 @@ const BRANDS: ReadonlyArray<Brand> = [
   { key: "mistral", words: ["mistral", "vibe"] },
   { key: "qoder", words: ["qoder"] },
   { key: "codebuddy", words: ["codebuddy"] },
+  { key: "deepseek", words: ["deepseek", "dsh"], color: "#4d6bfe" },
   { key: "deepagents", words: ["deepagents"] },
   { key: "minimax", words: ["minimax"] },
   { key: "glm", words: ["glm", "zai"] },

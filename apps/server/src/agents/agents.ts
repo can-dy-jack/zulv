@@ -48,6 +48,7 @@ import {
   profileViewOf,
   removeManagedProfileDir,
 } from "./agentProfile.ts";
+import { credentialVerdict, type CredentialCheck } from "./agentCredentials.ts";
 import { compareVersions, resolveNpmLatest } from "./agentVersions.ts";
 import {
   deleteAgentModels,
@@ -130,6 +131,11 @@ export interface AgentDef {
   readonly underlying?: UnderlyingSpec;
   /** agent 自己没法可靠报告登录状态时,用它自己的 CLI 查(见 `AuthProbe`)。 */
   readonly authProbe?: AuthProbe;
+  /**
+   * 没有 `auth/status`、缺凭据也建得起会话的 agent(凭据到发第一个消息才用)按它自己存的凭据判断:
+   * 命中任意一条算已登录,一条都没有就是没登录(见 `CredentialCheck`)。
+   */
+  readonly credentials?: CredentialCheck;
   /** 查最新版本的来源;不写时,有 npm 安装包的用那个包,其余查不了。必须和已装的是同一条版本线,否则比出来的结论没有意义。 */
   readonly latest?: LatestSource | LatestResolver;
 }
@@ -523,6 +529,28 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     },
     hint: { url: "https://mistral.ai/products/vibe" },
     latest: { registry: "mistral-vibe" },
+  },
+  {
+    id: "deepseek",
+    name: "DeepSeek Harness",
+    kind: "acp",
+    // DeepSeek 的 Harness(dsh)自己不说 ACP,靠它的编辑器适配器 deepseek-acp;zulv 能替用户装(版本取发布满一周的稳定版)
+    command: ["deepseek-acp"],
+    builtin: true,
+    enabledByDefault: false,
+    catalogProviders: ["deepseek"],
+    install: { package: "deepseek-acp", version: "0.13.0", bin: "deepseek-acp" },
+    // 登录走它声明的 authMethod(终端里跑 `deepseek-acp --setup` 把 API Key 存进 $DSH_HOME/.credentials.yaml),也能用 DEEPSEEK_API_KEY
+    hint: { url: "https://github.com/xintaofei/deepseek-acp" },
+    // 它没有 auth/status,而且没 key 也建得起会话(到第一个消息才报 MISSING_CREDENTIAL):看它自己存的凭据。
+    // DSH 0.2 起凭据文件压过环境变量,所以两处都认、文件和它的顺序一致。
+    credentials: {
+      env: ["DEEPSEEK_API_KEY"],
+      file: "${DSH_HOME:-~/.dsh}/.credentials.yaml",
+      keys: ["DEEPSEEK_API_KEY"],
+      login: "deepseek-acp --setup",
+    },
+    latest: { npm: "deepseek-acp" },
   },
   {
     id: DEMO_AGENT_ID,
@@ -1362,11 +1390,29 @@ export function createAgentRegistry({
     );
   }
 
+  /**
+   * 按 agent 自己存的凭据判断登录状态(见 `CredentialCheck`)。它比"建得起会话"准:很多 agent
+   * 没登录也能建会话,只有到第一个消息才报缺凭据;这类 agent 配了 `credentials` 就以它为准。
+   */
+  function withCredentials(agent: AgentDef, result: ProviderInspection): ProviderInspection {
+    if (agent.credentials === undefined) return result;
+    ensureProfile(agent);
+    const verdict = credentialVerdict(agent.credentials, { ...env, ...launchEnv(agent) });
+    if (verdict === null) return result;
+    if (verdict.auth === "authenticated") return { ...result, auth: "authenticated" };
+    return {
+      ...result,
+      auth: "unauthenticated",
+      message: verdict.message ?? "The agent is not signed in.",
+    };
+  }
+
   /** 握手没能确定登录状态或账号信息时,用 agent 自己的 CLI 补问一次(Devin 的 authProbe、Codex/Kiro/Copilot 的轻量账号探测)。 */
   async function withProbe(
     agent: AgentDef,
-    result: ProviderInspection,
+    inspected: ProviderInspection,
   ): Promise<ProviderInspection> {
+    const result = withCredentials(agent, inspected);
     if (result.auth === "unauthenticated" || result.account !== undefined) return result;
     const command = launchCommand(agent);
     const [file] = command;

@@ -10,12 +10,13 @@ const isRecord = (value: unknown): value is Json =>
  * 权限模式 → agent 自己的 session mode(只认几个约定俗成、含义明确的 id;认不出就不碰,权限请求仍由客户端策略处理)。
  * approval-required 对应 Claude 的 `default`、Mistral Vibe 的 `ask`;
  * auto-accept-edits 对应 `acceptEdits` / `accept-edits`;
- * full-access 对应 `bypassPermissions` / `full-access` / `yolo` / `auto-approve`。
+ * full-access 对应 `bypassPermissions` / `full-access` / `danger-full-access` / `yolo` / `auto-approve`
+ * (最后那个是 DeepSeek Harness 的沙箱档位,另外两档 read-only / workspace-write 不映射)。
  */
 const NATIVE_MODES: Record<RuntimeMode, ReadonlyArray<string>> = {
   "approval-required": ["default", "ask"],
   "auto-accept-edits": ["acceptEdits", "accept-edits"],
-  "full-access": ["bypassPermissions", "full-access", "yolo", "auto-approve"],
+  "full-access": ["bypassPermissions", "full-access", "danger-full-access", "yolo", "auto-approve"],
 };
 
 /** agent 提供的模式里对应这个权限模式的那个;没有就是 undefined。 */

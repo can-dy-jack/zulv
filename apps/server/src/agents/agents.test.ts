@@ -46,6 +46,7 @@ describe("agent registry", () => {
       "fx",
       "devin",
       "vibe",
+      "deepseek",
       "demo",
     ]);
     expect(agents.filter((agent) => agent.installed).map((agent) => agent.id)).toEqual(["demo"]);

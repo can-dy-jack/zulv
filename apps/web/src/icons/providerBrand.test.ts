@@ -11,6 +11,7 @@ describe("provider brand", () => {
     expect(brandKeyOf(agent("opencode", "opencode", ["opencode", "acp"]))).toBe("opencode");
     expect(brandKeyOf(agent("fx", "fx", ["fx", "acp"]))).toBe("fx");
     expect(brandKeyOf(agent("devin", "Devin", ["devin", "acp"]))).toBe("devin");
+    expect(brandKeyOf(agent("deepseek", "DeepSeek Harness", ["deepseek-acp"]))).toBe("deepseek");
     expect(brandKeyOf(agent("gemini", "Gemini CLI", ["gemini", "--experimental-acp"]))).toBe(
       "gemini",
     );
@@ -26,6 +27,7 @@ describe("provider brand", () => {
     expect(brandKeyOf(agent("command-code", "Command Code"))).toBe("commandcode");
     expect(brandKeyOf(agent("u8", "My Agent", ["cmd", "acp"]))).toBe("commandcode");
     expect(brandKeyOf(agent("u9", "x", ["npx", "-y", "command-code", "acp"]))).toBe("commandcode");
+    expect(brandKeyOf(agent("u11", "x", ["npx", "-y", "deepseek-acp@0.13.0"]))).toBe("deepseek");
   });
 
   it("matches whole words only, and ignores option arguments and directories", () => {
@@ -38,6 +40,7 @@ describe("provider brand", () => {
 
   it("knows the colour of brands that have one", () => {
     expect(brandColorOf("claude")).toBe("#d97757");
+    expect(brandColorOf("deepseek")).toBe("#4d6bfe");
     expect(brandColorOf("codex")).toBeUndefined();
   });
 });

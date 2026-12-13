@@ -40,6 +40,16 @@ describe("nativeModeId", () => {
     ).toBe("auto-approve");
     expect(nativeModeId("approval-required", ["read-only", "auto", "full-access"])).toBeUndefined();
     expect(nativeModeId("auto-accept-edits", ["auto"])).toBeUndefined();
+    // DeepSeek Harness 的沙箱档位:只有"完全访问"有对应的一档,另外两档不猜
+    expect(
+      nativeModeId("full-access", ["read-only", "workspace-write", "danger-full-access"]),
+    ).toBe("danger-full-access");
+    expect(
+      nativeModeId("approval-required", ["read-only", "workspace-write", "danger-full-access"]),
+    ).toBeUndefined();
+    expect(
+      nativeModeId("auto-accept-edits", ["read-only", "workspace-write", "danger-full-access"]),
+    ).toBeUndefined();
   });
 });
 
