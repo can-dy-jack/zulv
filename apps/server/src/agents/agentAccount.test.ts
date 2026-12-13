@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseCodexAccountRead, parseGithubUser } from "./agentAccount.ts";
+import { parseCodexAccountRead, parseGithubUser, parseVibeAccount } from "./agentAccount.ts";
 
 describe("parseCodexAccountRead", () => {
   it("extracts email and planType for ChatGPT subscription accounts", () => {
@@ -48,5 +48,57 @@ describe("parseGithubUser", () => {
       account: { label: "octocat" },
     });
     expect(parseGithubUser("not json")).toBeNull();
+  });
+});
+
+describe("parseVibeAccount", () => {
+  it("extracts email and plan title for authenticated Mistral Vibe accounts", () => {
+    expect(
+      parseVibeAccount({
+        authStatus: { authenticated: true },
+        account: { status: "ready", plan: { kind: "chat", name: "pro", title: "Vibe Pro" } },
+        identity: { email: "dev@example.com", workspace: { name: "Acme" } },
+        accountError: null,
+      }),
+    ).toEqual({
+      auth: "authenticated",
+      account: { label: "dev@example.com", detail: "Vibe Pro" },
+    });
+  });
+
+  it("handles API key, name-only, and unauthenticated states", () => {
+    expect(
+      parseVibeAccount({
+        authStatus: { authenticated: true },
+        account: { status: "ready", plan: { kind: "api", name: "api" } },
+        identity: null,
+        accountError: null,
+      }),
+    ).toEqual({
+      auth: "authenticated",
+      account: { label: "API Key", detail: "api" },
+    });
+    expect(
+      parseVibeAccount({
+        authStatus: { authenticated: true },
+        account: null,
+        identity: { first_name: "Ada", last_name: "Lovelace" },
+        accountError: null,
+      }),
+    ).toEqual({
+      auth: "authenticated",
+      account: { label: "Ada Lovelace" },
+    });
+    expect(
+      parseVibeAccount({
+        authStatus: { authenticated: false },
+        account: null,
+        identity: null,
+        accountError: null,
+      }),
+    ).toEqual({
+      auth: "unauthenticated",
+      login: "vibe-acp --setup",
+    });
   });
 });

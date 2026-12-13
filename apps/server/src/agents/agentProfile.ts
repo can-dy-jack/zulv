@@ -47,6 +47,15 @@ interface CopilotIsolationSpec {
 
 export type IsolationSpec = DirIsolationSpec | XdgIsolationSpec | CopilotIsolationSpec;
 
+const VIBE_ISOLATION: IsolationSpec = {
+  kind: "dir",
+  envVar: "VIBE_HOME",
+  defaultSubpath: [".vibe"],
+  defaultDir: "~/.vibe",
+  // `.env`、`oidc_tokens.json`、`auth_mechanism.json`、`mcp_oauth_tokens.json`、logs/ 等留在独立目录里
+  sharedEntries: ["config.toml", "agents", "skills", "prompts"],
+};
+
 const ISOLATION_SPECS: Readonly<Record<string, IsolationSpec>> = {
   claude: {
     kind: "dir",
@@ -85,6 +94,8 @@ const ISOLATION_SPECS: Readonly<Record<string, IsolationSpec>> = {
     defaultDir: "~/.grok",
     sharedEntries: ["config.toml"],
   },
+  vibe: VIBE_ISOLATION,
+  "mistral-vibe": VIBE_ISOLATION,
   "github-copilot-cli": {
     kind: "copilot",
     envVar: "COPILOT_HOME",

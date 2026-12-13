@@ -482,6 +482,49 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     },
   },
   {
+    id: "vibe",
+    name: "Mistral Vibe",
+    kind: "acp",
+    command: ["vibe-acp"],
+    registryIds: ["mistral-vibe"],
+    builtin: true,
+    enabledByDefault: false,
+    catalogProviders: ["mistral"],
+    // Mistral 官方预编译包(含 sha256,来自 ACP Registry):下载校验解压即用,登录走浏览器 OIDC 或 `vibe-acp --setup`
+    install: {
+      package: "mistral-vibe",
+      version: "3.2.1",
+      binary: {
+        "darwin-aarch64": {
+          archive:
+            "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.1/vibe-acp-darwin-aarch64-3.2.1.tar.gz",
+          sha256: "7be49464557dd0390843b55b325a6825beba91e0f55d103b89512f8def58a9d9",
+          cmd: "./vibe-acp",
+        },
+        "darwin-x86_64": {
+          archive:
+            "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.1/vibe-acp-darwin-x86_64-3.2.1.tar.gz",
+          sha256: "2fe832a77db44904eef8954d8b999078a751a3efd87a7056f68bdaecc1d76a54",
+          cmd: "./vibe-acp",
+        },
+        "linux-x86_64": {
+          archive:
+            "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.1/vibe-acp-linux-x86_64-3.2.1.tar.gz",
+          sha256: "fceedafb68d3ada5825ff87641ec633237914c6374a2282a594d2b6af29823a1",
+          cmd: "./vibe-acp",
+        },
+        "linux-aarch64": {
+          archive:
+            "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.1/vibe-acp-linux-aarch64-3.2.1.tar.gz",
+          sha256: "b5568283e688df7f08a29e40d467a0203e49d61217ea4b74a7941f745f1cca1c",
+          cmd: "./vibe-acp",
+        },
+      },
+    },
+    hint: { url: "https://mistral.ai/products/vibe" },
+    latest: { registry: "mistral-vibe" },
+  },
+  {
     id: DEMO_AGENT_ID,
     name: "Demo",
     kind: "acp",

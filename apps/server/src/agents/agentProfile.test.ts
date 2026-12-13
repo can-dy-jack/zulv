@@ -49,6 +49,18 @@ describe("isolationInfoOf", () => {
       envVar: "COPILOT_HOME",
       defaultDir: "~/.copilot",
     });
+    expect(isolationInfoOf("vibe")).toEqual({
+      supported: true,
+      canShareConfig: true,
+      envVar: "VIBE_HOME",
+      defaultDir: "~/.vibe",
+    });
+    expect(isolationInfoOf("mistral-vibe")).toEqual({
+      supported: true,
+      canShareConfig: true,
+      envVar: "VIBE_HOME",
+      defaultDir: "~/.vibe",
+    });
     expect(isolationInfoOf("kiro")).toEqual({ supported: false, canShareConfig: false });
     expect(isolationInfoOf(undefined)).toEqual({ supported: false, canShareConfig: false });
   });
@@ -202,6 +214,31 @@ describe("materializeProfile", () => {
     });
     expect(existsSync(join(dir, "copilot"))).toBe(true);
     expect(existsSync(join(dir, "gh"))).toBe(true);
+  });
+
+  it("isolates Mistral Vibe via VIBE_HOME and symlinks only allowlisted config entries", () => {
+    const { home, profilesDir } = tempRoot();
+    const baseVibe = join(home, ".vibe");
+    mkdirSync(join(baseVibe, "skills"), { recursive: true });
+    mkdirSync(join(baseVibe, "logs"), { recursive: true });
+    writeFileSync(join(baseVibe, "config.toml"), 'active_model = "devstral-2"\n');
+    writeFileSync(join(baseVibe, ".env"), "MISTRAL_API_KEY=secret\n");
+    writeFileSync(join(baseVibe, "oidc_tokens.json"), '{"access_token":"t"}\n');
+    writeFileSync(join(baseVibe, "auth_mechanism.json"), '{"mechanism":"oidc"}\n');
+
+    const env = materializeProfile(
+      "vibe",
+      { mode: "managed", shareConfig: true },
+      { agentId: "vibe_work", profilesDir, home },
+    );
+    const dir = join(profilesDir, "vibe_work");
+    expect(env).toEqual({ VIBE_HOME: dir });
+    expect(lstatSync(join(dir, "config.toml")).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(dir, "skills")).isSymbolicLink()).toBe(true);
+    expect(existsSync(join(dir, ".env"))).toBe(false);
+    expect(existsSync(join(dir, "oidc_tokens.json"))).toBe(false);
+    expect(existsSync(join(dir, "auth_mechanism.json"))).toBe(false);
+    expect(existsSync(join(dir, "logs"))).toBe(false);
   });
 
   it("exposes resolvedPath in profileViewOf and safely removes only managed dirs", () => {

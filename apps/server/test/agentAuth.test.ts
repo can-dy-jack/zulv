@@ -208,7 +208,14 @@ describe.skipIf(process.platform === "win32")("signing in to a provider", () => 
   });
 
   it("runs a terminal login in a pty the user can type into", async () => {
-    const { auth, authFile } = setup({ FAKE_AUTH_METHODS: METHODS });
+    const { auth, authFile } = setup({
+      FAKE_AUTH_METHODS: METHODS,
+      FAKE_AUTH_REQUIRE_TERMINAL_META: "1",
+    });
+    const discovered = await auth.state("fake");
+    expect(
+      discovered.methods.some((method) => method.id === "term" && method.type === "terminal"),
+    ).toBe(true);
     await auth.start("fake", "term");
     const waiting = await until(
       auth,

@@ -28,6 +28,16 @@ describe("nativeModeId", () => {
     expect(nativeModeId("auto-accept-edits", ["default", "acceptEdits"])).toBe("acceptEdits");
     expect(nativeModeId("full-access", ["default", "bypassPermissions"])).toBe("bypassPermissions");
     expect(nativeModeId("full-access", ["read-only", "auto", "full-access"])).toBe("full-access");
+    // Mistral Vibe 3.1.4+ 的审批策略模式
+    expect(
+      nativeModeId("approval-required", ["ask", "accept-edits", "smart-approve", "auto-approve"]),
+    ).toBe("ask");
+    expect(
+      nativeModeId("auto-accept-edits", ["ask", "accept-edits", "smart-approve", "auto-approve"]),
+    ).toBe("accept-edits");
+    expect(
+      nativeModeId("full-access", ["ask", "accept-edits", "smart-approve", "auto-approve"]),
+    ).toBe("auto-approve");
     expect(nativeModeId("approval-required", ["read-only", "auto", "full-access"])).toBeUndefined();
     expect(nativeModeId("auto-accept-edits", ["auto"])).toBeUndefined();
   });

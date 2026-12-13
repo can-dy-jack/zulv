@@ -9,3 +9,4 @@ export * from "./providers/grok.ts";
 export * from "./providers/junie.ts";
 export * from "./providers/kiro.ts";
 export * from "./providers/opencode.ts";
+export * from "./providers/vibe.ts";

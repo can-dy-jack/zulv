@@ -514,14 +514,27 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (request.method === "initialize") {
     if (noInit) return;
     clientCompaction = request.params?.clientCapabilities?.session?.compaction != null;
+    const rawMethods =
+      process.env.FAKE_AUTH_METHODS !== undefined
+        ? (JSON.parse(process.env.FAKE_AUTH_METHODS) as Array<{ type?: string }>)
+        : null;
+    const clientMeta = request.params?.clientCapabilities?._meta as
+      | Record<string, unknown>
+      | undefined;
+    const filteredMethods =
+      rawMethods !== null && process.env.FAKE_AUTH_REQUIRE_TERMINAL_META === "1"
+        ? rawMethods.filter(
+            (method) => method.type !== "terminal" || clientMeta?.["terminal-auth"] === true,
+          )
+        : rawMethods;
     send({
       jsonrpc: "2.0",
       id: request.id,
       result: {
         protocolVersion: 1,
         agentInfo: { name: "fake-agent", version: "9.9.9" },
-        ...(process.env.FAKE_AUTH_METHODS !== undefined
-          ? { authMethods: JSON.parse(process.env.FAKE_AUTH_METHODS) }
+        ...(filteredMethods !== null
+          ? { authMethods: filteredMethods }
           : authRequired
             ? { authMethods: [{ id: "fake-login", name: "Fake login" }] }
             : {}),

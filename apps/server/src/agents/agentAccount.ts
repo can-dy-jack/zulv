@@ -1,7 +1,13 @@
 import { execFile, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import type { AgentAccount } from "@zulv/contracts";
-import { parseKiroWhoami, resolveCodexAppServerCommand } from "@zulv/usage/server";
+import {
+  parseKiroWhoami,
+  queryVibeAcp,
+  resolveCodexAppServerCommand,
+  VibeRpcError,
+  type VibeAcpAccountData,
+} from "@zulv/usage/server";
 
 /**
  * 轻量账号探测:部分 ACP agent(如 Codex、Kiro、GitHub Copilot CLI)没有实现 ACP 的 `auth/status`,
@@ -69,6 +75,43 @@ export function parseGithubUser(raw: string): AccountProbeResult | null {
   } catch {
     return null;
   }
+}
+
+/** 解析 Mistral Vibe(`vibe-acp`)的 `_auth/status` + `_identity/read` + `_account/read` 结果。 */
+export function parseVibeAccount(data: VibeAcpAccountData): AccountProbeResult | null {
+  if (data.authStatus?.["authenticated"] === false) {
+    return { auth: "unauthenticated", login: "vibe-acp --setup" };
+  }
+  const accountStatus = asString(data.account?.["status"])?.toLowerCase() ?? "";
+  if (accountStatus === "missing_key" || accountStatus === "unauthorized") {
+    return { auth: "unauthenticated", login: "vibe-acp --setup" };
+  }
+  const identity = data.identity;
+  const email = asString(identity?.["email"]);
+  const first = asString(identity?.["first_name"] ?? identity?.["firstName"]);
+  const last = asString(identity?.["last_name"] ?? identity?.["lastName"]);
+  const fullName = first !== null && last !== null ? `${first} ${last}` : first;
+  const workspace = isRecord(identity?.["workspace"]) ? identity["workspace"] : null;
+  const org = isRecord(identity?.["organization"]) ? identity["organization"] : null;
+  const workspaceName = asString(workspace?.["name"]) ?? asString(org?.["name"]);
+
+  const plan = isRecord(data.account?.["plan"]) ? data.account["plan"] : null;
+  const planKind = asString(plan?.["kind"])?.toLowerCase() ?? null;
+  const planTitle = asString(plan?.["title"]) ?? asString(plan?.["name"]);
+
+  const label = email ?? fullName ?? (planKind === "api" ? "API Key" : workspaceName);
+  const detail = planTitle ?? workspaceName;
+  if (label !== null) {
+    return {
+      auth: "authenticated",
+      account: {
+        label,
+        ...(detail !== null && detail !== label ? { detail } : {}),
+      },
+    };
+  }
+  if (data.authStatus?.["authenticated"] === true) return { auth: "authenticated" };
+  return null;
 }
 
 function runCodexAccountRead(
@@ -194,6 +237,17 @@ export async function probeProviderAccount(
     });
     if (res === null || res.code !== 0) return null;
     return parseGithubUser(res.output);
+  }
+  if (providerKey === "vibe" || providerKey === "mistral-vibe") {
+    try {
+      const data = await queryVibeAcp(command, { ...env, NO_COLOR: "1" }, PROBE_TIMEOUT_MS);
+      return parseVibeAccount(data);
+    } catch (error) {
+      if (error instanceof VibeRpcError && error.code === -32000) {
+        return { auth: "unauthenticated", login: "vibe-acp --setup" };
+      }
+      return null;
+    }
   }
   return null;
 }

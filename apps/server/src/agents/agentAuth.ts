@@ -196,6 +196,8 @@ const CLIENT_CAPABILITIES = {
   terminal: false,
   auth: { terminal: true },
   elicitation: { url: {} },
+  // 兼容沿用 ACP `_meta["terminal-auth"]` 约定的 agent(如 Mistral Vibe 的 `vibe-setup`)
+  _meta: { "terminal-auth": true },
 };
 
 interface InitializeResult {

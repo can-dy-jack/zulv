@@ -45,6 +45,7 @@ describe("agent registry", () => {
       "commandcode",
       "fx",
       "devin",
+      "vibe",
       "demo",
     ]);
     expect(agents.filter((agent) => agent.installed).map((agent) => agent.id)).toEqual(["demo"]);
