@@ -24,12 +24,62 @@ export const FAVORITES_TAB = ":favorites";
 export const rowKey = ({ agentId, modelId }: PickerSelection): string =>
   `${agentId}\u0000${modelId ?? ""}`;
 
+/** 同品牌/同来源的归组键:内置预设和 ACP Registry 按 `base ?? id` 归组,本地命令各自独立。 */
+export function providerGroupKey(agent: Pick<AgentInfo, "id" | "source" | "base">): string {
+  return agent.source === "command"
+    ? `command:${agent.id}`
+    : `${agent.source}:${agent.base ?? agent.id}`;
+}
+
+export interface SidebarGroup {
+  readonly key: string;
+  /** 该组排在最前的实例(决定图标和分组位置)。 */
+  readonly primary: AgentInfo;
+  readonly agents: ReadonlyArray<AgentInfo>;
+}
+
 /**
  * 侧栏里的 Provider(和 Dispatch 一样):开着的都列出,没装的灰掉;关掉的不列,
  * 但对话正在用的那个即使关了也列出(灰掉),好让人看出来它在用什么。
  */
 export function sidebarAgents(list: AgentList, currentAgentId: string | null): AgentInfo[] {
   return list.agents.filter((agent) => agent.enabled || agent.id === currentAgentId);
+}
+
+/** 把侧栏的实例按供应商归组(保持首次出现的顺序):同品牌多账号在左侧只占一个图标,展开后在顶部切账号。 */
+export function groupSidebarAgents(list: AgentList, currentAgentId: string | null): SidebarGroup[] {
+  const groups: Array<{ key: string; primary: AgentInfo; agents: AgentInfo[] }> = [];
+  const byKey = new Map<string, { key: string; primary: AgentInfo; agents: AgentInfo[] }>();
+  for (const agent of sidebarAgents(list, currentAgentId)) {
+    const key = providerGroupKey(agent);
+    let group = byKey.get(key);
+    if (group === undefined) {
+      group = { key, primary: agent, agents: [] };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.agents.push(agent);
+  }
+  return groups;
+}
+
+/** 点左侧某个品牌图标时落到该组的哪个账号:当前对话在用的优先,其次第一个可用的,最后第一个。 */
+export function pickGroupAgent(group: SidebarGroup, currentAgentId: string | null): AgentInfo {
+  if (currentAgentId !== null) {
+    const current = group.agents.find((agent) => agent.id === currentAgentId);
+    if (current !== undefined) return current;
+  }
+  return group.agents.find(isPickable) ?? group.primary;
+}
+
+/**
+ * 紧凑位置(触发器、搜索行)区分同品牌多账号用的短标签:
+ * 若同组里有重名实例(例如用户保留了默认名 "Codex"),优先用账号邮箱/用户名或实例 ID 区分。
+ */
+export function compactAccountLabel(agent: AgentInfo, siblings: ReadonlyArray<AgentInfo>): string {
+  const duplicateName = siblings.filter((item) => item.name === agent.name).length > 1;
+  if (duplicateName) return agent.account?.label ?? agent.id;
+  return agent.name;
 }
 
 const rowsOf = (agent: AgentInfo): PickerRow[] => {
@@ -83,7 +133,13 @@ export function searchRows(
     .filter((agent) => isPickable(agent) || agent.id === currentAgentId)
     .flatMap(rowsOf)
     .filter((row) => {
-      const haystack = [row.name ?? defaultLabel, row.modelId ?? "", row.agent.name]
+      const haystack = [
+        row.name ?? defaultLabel,
+        row.modelId ?? "",
+        row.agent.name,
+        row.agent.account?.label ?? "",
+        row.agent.account?.detail ?? "",
+      ]
         .join(" ")
         .toLowerCase();
       return words.every((word) => haystack.includes(word));

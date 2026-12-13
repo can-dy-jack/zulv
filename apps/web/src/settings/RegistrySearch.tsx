@@ -91,9 +91,11 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
     };
   }, [preparing]);
 
-  const added = new Set(
-    list.agents.filter((agent) => agent.source === "registry").map((agent) => agent.base),
-  );
+  const addedCounts = new Map<string, number>();
+  for (const agent of list.agents) {
+    if (agent.source === "registry" && agent.base !== undefined)
+      addedCounts.set(agent.base, (addedCounts.get(agent.base) ?? 0) + 1);
+  }
 
   const pick = async (agent: AcpRegistryAgent, source?: AcpRegistrySource) => {
     if (agent.id === selectedId) return onPicked(agent);
@@ -118,7 +120,8 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
   const unverifiedOpen = unverifiedToggled ?? (submitted !== "" && verified.length === 0);
 
   const renderRow = (agent: AcpRegistryAgent) => {
-    const already = added.has(agent.id);
+    const count = addedCounts.get(agent.id) ?? 0;
+    const already = count > 0;
 
     const selected = agent.id === selectedId;
     const about = agent.website ?? agent.repository;
@@ -128,7 +131,16 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
         <article className={styles.row} data-registry-agent={agent.id}>
           <ProviderIcon agent={{ id: agent.id, name: agent.name, command: [] }} size="md" />
           <div className={styles.text}>
-            <span className={styles.name}>{agent.name}</span>
+            <span className={styles.nameRow}>
+              <span className={styles.name}>{agent.name}</span>
+              {already && (
+                <span className={styles.addedTag}>
+                  {count > 1
+                    ? t("agents.wizard.registry.addedCount", { count })
+                    : t("agents.wizard.registry.added")}
+                </span>
+              )}
+            </span>
             {working ? (
               <InstallProgress
                 progress={
@@ -190,26 +202,25 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
             size="xs"
             variant={preparing === agent.id ? "primary" : "outline"}
             disabled={
-              already ||
               agent.supported === false ||
               (agent.unavailable ?? unavailable) != null ||
               (busy && preparing !== agent.id)
             }
             onClick={() => {
-              // 本机已经有这个程序:先让用户选用哪份,不直接下载
-              if (agent.local !== undefined && !selected)
+              // 已有实例时直接复用现有安装快照,不再弹本机/下载二选一;首次添加且本机有程序时才让用户选
+              if (!already && agent.local !== undefined && !selected)
                 setChoosing(choosing === agent.id ? null : agent.id);
               else void pick(agent);
             }}
           >
-            {already
-              ? t("agents.wizard.registry.added")
-              : agent.supported === false
-                ? t("agents.wizard.registry.unsupported")
-                : preparing === agent.id
-                  ? t("agents.wizard.registry.preparing")
-                  : selected
-                    ? t("agents.wizard.registry.selected")
+            {agent.supported === false
+              ? t("agents.wizard.registry.unsupported")
+              : preparing === agent.id
+                ? t("agents.wizard.registry.preparing")
+                : selected
+                  ? t("agents.wizard.registry.selected")
+                  : already
+                    ? t("agents.wizard.registry.addAnother")
                     : t("agents.wizard.registry.add")}
           </Button>
         </article>

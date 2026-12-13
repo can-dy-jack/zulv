@@ -1,4 +1,10 @@
-import type { AcpRegistryAgent, AgentEnv, AgentList } from "@zulv/contracts";
+import type {
+  AcpRegistryAgent,
+  AgentEnv,
+  AgentIsolationInfo,
+  AgentList,
+  AgentProfile,
+} from "@zulv/contracts";
 import { brandKeyOf, type BrandAgent } from "../icons/providerBrand.ts";
 
 /** 实例 ID 的格式(和服务端 `AGENT_ID_PATTERN` 一致):字母开头,字母数字和 `-`、`_`,最长 64。 */
@@ -6,6 +12,95 @@ export const AGENT_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const MAX_ID = 64;
 
 export type IdProblem = "required" | "format" | "taken";
+export type ProfileProblem = "pathRequired" | "pathAbsolute";
+
+const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
+
+/** 为向导推算默认的账号目录隔离配置:支持自动隔离的额外实例默认独立账号并共享配置,其余默认不隔离。 */
+export function defaultProfileFor(options: {
+  readonly isolation: AgentIsolationInfo | undefined;
+  readonly isExtraInstance: boolean;
+}): AgentProfile {
+  const { isolation, isExtraInstance } = options;
+  if (isolation?.supported === true && isExtraInstance) {
+    return {
+      mode: "managed",
+      ...(isolation.canShareConfig ? { shareConfig: true } : {}),
+    };
+  }
+  return { mode: "default" };
+}
+
+/** 校验 `AgentProfile` 的用户输入(主要是 `custom` 目录路径)。 */
+export function validateProfile(profile: AgentProfile): ProfileProblem | null {
+  if (profile.mode !== "custom") return null;
+  const raw = profile.path?.trim() ?? "";
+  if (raw === "") return "pathRequired";
+  const ok =
+    raw === "~" ||
+    raw.startsWith("~/") ||
+    raw.startsWith("~\\") ||
+    raw.startsWith("/") ||
+    WINDOWS_DRIVE.test(raw);
+  return ok ? null : "pathAbsolute";
+}
+
+/** 比较两份 `AgentProfile` 是否有实质变化(控制详情页保存按钮可用态)。 */
+export function profileEquals(a: AgentProfile | undefined, b: AgentProfile | undefined): boolean {
+  const modeA = a?.mode ?? "default";
+  const modeB = b?.mode ?? "default";
+  if (modeA !== modeB) return false;
+  if (modeA === "default") return true;
+  if (modeA === "custom" && (a?.path?.trim() ?? "") !== (b?.path?.trim() ?? "")) return false;
+  return Boolean(a?.shareConfig) === Boolean(b?.shareConfig);
+}
+
+/** 与服务端 `INSTANCE_COLORS` 一致的自动辨识色顺序(高对比度优先)。 */
+export const INSTANCE_COLOR_ORDER: ReadonlyArray<string> = [
+  "#3d8bff",
+  "#3fb36b",
+  "#f0913a",
+  "#8b6cf0",
+  "#ec5f9a",
+  "#2fc4a8",
+  "#d9a516",
+  "#ee5d5d",
+];
+
+/** 为新添加的额外实例推算下一个未用过的颜色(避免和已有同品牌实例撞色)。 */
+export function pickNextInstanceColor(existingColors: ReadonlyArray<string | undefined>): string {
+  const used = new Set<string>();
+  for (const color of existingColors) {
+    if (color !== undefined && color !== "") used.add(color.toLowerCase());
+  }
+  // 如果已有首份实例还没颜色,服务端会给它配第一个颜色,所以先占位
+  const uncoloredCount = existingColors.filter((c) => c === undefined || c === "").length;
+  for (let i = 0; i < uncoloredCount; i += 1) {
+    const reserved =
+      INSTANCE_COLOR_ORDER.find((c) => !used.has(c)) ??
+      INSTANCE_COLOR_ORDER[used.size % INSTANCE_COLOR_ORDER.length]!;
+    used.add(reserved);
+  }
+  return (
+    INSTANCE_COLOR_ORDER.find((color) => !used.has(color)) ??
+    INSTANCE_COLOR_ORDER[used.size % INSTANCE_COLOR_ORDER.length]!
+  );
+}
+
+/** 为额外实例建议一个不重名的默认名称(例如 `Codex 2`、`Codex 3`)。 */
+export function suggestedExtraName(
+  defaultName: string,
+  existingNames: ReadonlyArray<string>,
+): string {
+  const base = defaultName.trim();
+  if (base === "") return "";
+  const taken = new Set(existingNames.map((name) => name.trim().toLowerCase()));
+  if (!taken.has(base.toLowerCase())) return base;
+  for (let n = 2; ; n += 1) {
+    const candidate = `${base} ${n}`;
+    if (!taken.has(candidate.toLowerCase())) return candidate;
+  }
+}
 
 /** 名字转成能放进 ID 里的片段;全是非字母数字(例如纯中文)就是空串。 */
 export function slugOf(label: string): string {

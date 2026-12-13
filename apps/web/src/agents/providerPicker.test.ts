@@ -2,8 +2,11 @@ import type { AgentInfo, AgentList } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   centeredScrollTop,
+  compactAccountLabel,
   FAVORITES_TAB,
+  groupSidebarAgents,
   initialTab,
+  pickGroupAgent,
   searchRows,
   sidebarAgents,
   tabRows,
@@ -86,6 +89,50 @@ describe("provider picker", () => {
       "pi\u0000",
     ]);
     expect(searchRows(list, "  ", null, "Default")).toEqual([]);
+  });
+
+  it("groups multi-account providers, picks active/usable member, and searches by account email", () => {
+    const multi: AgentList = {
+      agents: [
+        agent("codex", {
+          name: "Codex",
+          source: "builtin",
+          builtin: true,
+          account: { label: "personal@gmail.com", detail: "plus" },
+          models: [{ id: "gpt-5", name: "GPT-5" }],
+        }),
+        agent("pi", { name: "pi", source: "builtin", builtin: true }),
+        agent("codex_work", {
+          name: "Codex",
+          source: "builtin",
+          base: "codex",
+          account: { label: "work@corp.com", detail: "team" },
+          models: [{ id: "gpt-5", name: "GPT-5" }],
+        }),
+      ],
+      defaultAgentId: "codex",
+    };
+
+    const groups = groupSidebarAgents(multi, "codex_work");
+    expect(groups.map((g) => g.key)).toEqual(["builtin:codex", "builtin:pi"]);
+    expect(groups[0]!.agents.map((a) => a.id)).toEqual(["codex", "codex_work"]);
+    expect(pickGroupAgent(groups[0]!, "codex_work").id).toBe("codex_work");
+    expect(pickGroupAgent(groups[0]!, "pi").id).toBe("codex");
+
+    // 两个实例同名时自动用账号邮箱区分
+    expect(compactAccountLabel(groups[0]!.agents[0]!, groups[0]!.agents)).toBe(
+      "personal@gmail.com",
+    );
+    expect(compactAccountLabel(groups[0]!.agents[1]!, groups[0]!.agents)).toBe("work@corp.com");
+
+    // 搜索支持按账号邮箱和套餐筛选
+    expect(searchRows(multi, "corp.com gpt", null, "Default").map((r) => r.agentId)).toEqual([
+      "codex_work",
+    ]);
+    expect(searchRows(multi, "team", null, "Default").map((r) => r.agentId)).toEqual([
+      "codex_work",
+      "codex_work",
+    ]);
   });
 
   it("centers a target item within a scroll container and compensates for popover scale", () => {

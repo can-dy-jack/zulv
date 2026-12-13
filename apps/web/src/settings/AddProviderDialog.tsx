@@ -1,4 +1,11 @@
-import type { AcpRegistryAgent, AgentInfo, AgentKind, AgentList } from "@zulv/contracts";
+import type {
+  AcpRegistryAgent,
+  AgentInfo,
+  AgentIsolationInfo,
+  AgentKind,
+  AgentList,
+  AgentProfile,
+} from "@zulv/contracts";
 import { ChevronRight, Search, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { addAgent, searchAcpRegistry } from "../agents/agents.ts";
@@ -9,12 +16,16 @@ import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { WizardSteps } from "../ui/WizardSteps.tsx";
 import {
+  defaultProfileFor,
   deriveAgentId,
   envFromRows,
+  pickNextInstanceColor,
   pickRegistryPreview,
   registryBase,
+  suggestedExtraName,
   takenIds,
   validateAgentId,
+  validateProfile,
   type EnvRow,
   type RegistryPreview,
 } from "./addProvider.ts";
@@ -23,15 +34,34 @@ import { AgentAuthSection } from "./AgentAuthSection.tsx";
 import { CommandDialog } from "./CommandDialog.tsx";
 import { EnvEditor } from "./EnvEditor.tsx";
 import { InstallRow } from "./InstallRow.tsx";
+import { InstanceColorPicker } from "./InstanceColorPicker.tsx";
+import { ProfileEditor } from "./ProfileEditor.tsx";
 import { RegistryDialog } from "./RegistryDialog.tsx";
 
 const COMMAND = ":command";
 const REGISTRY = ":registry";
 
+export type AddProviderTarget =
+  | { readonly source: "builtin"; readonly base: string }
+  | {
+      readonly source: "registry";
+      readonly base: string;
+      readonly name: string;
+      readonly isolation?: AgentIsolationInfo;
+    };
+
+interface RegistryTarget {
+  readonly id: string;
+  readonly name: string;
+  readonly isolation?: AgentIsolationInfo;
+}
+
 interface AddProviderDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly list: AgentList;
+  /** 从详情页点"添加账号"进入时预选目标并直达名称/隔离步骤。 */
+  readonly initialTarget?: AddProviderTarget;
   /** 添加成功后调用,参数是新实例的 id。 */
   readonly onCreated: (agentId: string) => void;
 }
@@ -44,17 +74,40 @@ const presetsOf = (list: AgentList): AgentInfo[] =>
  * 添加 Provider 向导(照 Dispatch 的 AddProviderInstanceDialog):第一步选 Provider
  * (内置预设或本地命令),第二步设名称、实例 ID 和环境变量。同一种 Provider 可以加多份。
  */
-export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddProviderDialogProps) {
+export function AddProviderDialog({
+  open,
+  onOpenChange,
+  list,
+  initialTarget,
+  onCreated,
+}: AddProviderDialogProps) {
   const { t } = useTranslation();
   const presets = presetsOf(list);
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState(initialTarget === undefined ? 0 : 1);
   const [registryOpen, setRegistryOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
-  const [choice, setChoice] = useState<string>(presets[0]?.id ?? COMMAND);
+  const [choice, setChoice] = useState<string>(
+    initialTarget === undefined
+      ? (presets[0]?.id ?? COMMAND)
+      : initialTarget.source === "registry"
+        ? REGISTRY
+        : initialTarget.base,
+  );
   const [name, setName] = useState<string | null>(null);
   const [idOverride, setIdOverride] = useState<string | null>(null);
+  const [profileOverride, setProfileOverride] = useState<AgentProfile | null>(null);
+  const [colorOverride, setColorOverride] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [env, setEnv] = useState<ReadonlyArray<EnvRow>>([]);
-  const [registryAgent, setRegistryAgent] = useState<AcpRegistryAgent | null>(null);
+  const [registryAgent, setRegistryAgent] = useState<RegistryTarget | null>(
+    initialTarget?.source === "registry"
+      ? {
+          id: initialTarget.base,
+          name: initialTarget.name,
+          ...(initialTarget.isolation === undefined ? {} : { isolation: initialTarget.isolation }),
+        }
+      : null,
+  );
   const [registryPreview, setRegistryPreview] = useState<RegistryPreview | null>(null);
   const [kind, setKind] = useState<AgentKind>("acp");
   const [command, setCommand] = useState("");
@@ -90,21 +143,68 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   const isRegistry = registryAgent !== null && choice === REGISTRY;
   const preset = presets.find((agent) => agent.id === choice);
   const defaultName = isRegistry ? registryAgent.name : (preset?.name ?? "");
-  const label = name ?? defaultName;
+  const siblings = isCommand
+    ? []
+    : isRegistry
+      ? list.agents.filter(
+          (agent) => agent.source === "registry" && agent.base === registryAgent.id,
+        )
+      : list.agents.filter(
+          (agent) =>
+            agent.listed &&
+            agent.source === "builtin" &&
+            (agent.id === choice || agent.base === choice),
+        );
+  // 同品牌已有实例时,预填不重名的默认名称(例如 "Codex 2"),避免建出两个同名的实例
+  const suggestedName =
+    !isCommand && siblings.length > 0
+      ? suggestedExtraName(
+          defaultName,
+          siblings.map((agent) => agent.name),
+        )
+      : defaultName;
+  const label = name ?? suggestedName;
   const taken = takenIds(list, isCommand || isRegistry ? null : choice);
   const idBase = isRegistry ? registryBase(registryAgent.id) : isCommand ? "custom" : choice;
   const id = idOverride ?? deriveAgentId(idBase, label, defaultName, taken);
   const idProblem = validateAgentId(id, taken);
+  const isolation = isCommand
+    ? undefined
+    : isRegistry
+      ? registryAgent.isolation
+      : preset?.isolation;
+  const isEnablingDefaultSlot =
+    !isCommand && !isRegistry && preset !== undefined && id === preset.id;
+  const isExtraInstance = !isCommand && (isRegistry ? siblings.length > 0 : !isEnablingDefaultSlot);
+  const suggestedColor = isExtraInstance
+    ? pickNextInstanceColor(siblings.map((agent) => agent.color))
+    : null;
+  const effectiveColor = colorOverride ?? suggestedColor;
+  const profile = profileOverride ?? defaultProfileFor({ isolation, isExtraInstance });
+  const effectiveProfile =
+    isEnablingDefaultSlot && profile.mode === "managed" ? { mode: "default" as const } : profile;
+  const profileProblem = validateProfile(effectiveProfile);
   // 能在应用内登录的(ACP)才有第三步;pi 之类的添加完就结束
   const hasAuth = isRegistry || (isCommand ? kind === "acp" : preset?.kind === "acp");
   const created =
     createdId === null ? undefined : list.agents.find((agent) => agent.id === createdId);
   const commandMissing = isCommand && command.trim() === "";
   const nameMissing = isCommand && label.trim() === "";
+  // 支持自动隔离的 Provider 默认把实例 ID 和环境变量收进"高级设置",聚焦"起名 → 隔离方式 → 登录"
+  const collapseAdvanced = isolation?.supported === true;
+  const showAdvanced =
+    !collapseAdvanced ||
+    advancedOpen ||
+    env.length > 0 ||
+    idOverride !== null ||
+    (attempted && idProblem !== null);
 
   const reset = () => {
     setName(null);
     setIdOverride(null);
+    setProfileOverride(null);
+    setColorOverride(null);
+    setAdvancedOpen(false);
     setEnv([]);
     setAttempted(false);
     setError(null);
@@ -121,7 +221,11 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
     setRegistryOpen(false);
     if (!(choice === REGISTRY && registryAgent?.id === agent.id)) {
       setChoice(REGISTRY);
-      setRegistryAgent(agent);
+      setRegistryAgent({
+        id: agent.id,
+        name: agent.name,
+        ...(agent.isolation === undefined ? {} : { isolation: agent.isolation }),
+      });
       reset();
     }
     setStep(1);
@@ -142,12 +246,18 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
   const submit = async () => {
     setAttempted(true);
     setError(null);
-    if (idProblem !== null || nameMissing) return;
+    if (idProblem !== null || nameMissing || profileProblem !== null) return;
     const parsed = envFromRows(env);
     if (parsed.problem !== null) {
+      setAdvancedOpen(true);
       setError(t(parsed.problem === "name" ? "agents.env.invalidName" : "agents.env.duplicate"));
       return;
     }
+    const profileParam =
+      isolation?.supported === true && effectiveProfile.mode !== "default"
+        ? { profile: effectiveProfile }
+        : {};
+    const colorParam = effectiveColor === null ? {} : { color: effectiveColor };
     setBusy(true);
     try {
       const added = await addAgent(
@@ -159,21 +269,26 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
               kind,
               command,
               env: parsed.env,
+              ...colorParam,
             }
           : isRegistry
             ? {
                 source: "registry",
                 base: registryAgent.id,
                 agentId: id,
-                name: label.trim() === "" ? defaultName : label.trim(),
+                name: label.trim() === "" ? suggestedName : label.trim(),
                 env: parsed.env,
+                ...profileParam,
+                ...colorParam,
               }
             : {
                 source: "builtin",
                 base: choice,
                 agentId: id,
-                name: label.trim() === "" ? defaultName : label.trim(),
+                name: label.trim() === "" ? suggestedName : label.trim(),
                 env: parsed.env,
+                ...profileParam,
+                ...colorParam,
               },
       );
       onCreated(added.id);
@@ -188,21 +303,38 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
     }
   };
 
-  const presetCard = (agent: AgentInfo) => (
-    <button
-      key={agent.id}
-      type="button"
-      role="radio"
-      aria-checked={choice === agent.id}
-      className={`${styles.card} no-drag`}
-      data-preset={agent.id}
-      onClick={() => pick(agent.id)}
-    >
-      <ProviderIcon agent={agent} size="md" />
-      <span className={styles.cardName}>{agent.name}</span>
-      {agent.listed && <span className={styles.cardTag}>{t("agents.wizard.added")}</span>}
-    </button>
-  );
+  const presetCountOf = (presetId: string) =>
+    list.agents.filter(
+      (candidate) =>
+        candidate.listed &&
+        candidate.source === "builtin" &&
+        (candidate.id === presetId || candidate.base === presetId),
+    ).length;
+
+  const presetCard = (agent: AgentInfo) => {
+    const count = presetCountOf(agent.id);
+    return (
+      <button
+        key={agent.id}
+        type="button"
+        role="radio"
+        aria-checked={choice === agent.id}
+        className={`${styles.card} no-drag`}
+        data-preset={agent.id}
+        onClick={() => pick(agent.id)}
+      >
+        <ProviderIcon agent={agent} size="md" />
+        <span className={styles.cardName}>{agent.name}</span>
+        {count > 0 && (
+          <span className={styles.cardTag}>
+            {count > 1
+              ? t("agents.wizard.registry.addedCount", { count })
+              : t("agents.wizard.added")}
+          </span>
+        )}
+      </button>
+    );
+  };
 
   const steps = [
     { id: "provider", label: t("agents.wizard.stepProvider") },
@@ -324,7 +456,11 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
               <span className={styles.fieldLabel}>{t("agents.name")}</span>
               <input
                 value={label}
-                placeholder={t("agents.namePlaceholder")}
+                placeholder={
+                  isExtraInstance && defaultName !== ""
+                    ? t("agents.wizard.extraNamePlaceholder", { name: defaultName })
+                    : t("agents.namePlaceholder")
+                }
                 autoFocus
                 onChange={(event) => setName(event.target.value)}
               />
@@ -332,27 +468,80 @@ export function AddProviderDialog({ open, onOpenChange, list, onCreated }: AddPr
                 <span className="form-error">{t("agents.wizard.nameRequired")}</span>
               )}
             </label>
-            <label className={styles.field}>
-              <span className={styles.fieldLabel}>{t("agents.wizard.instanceId")}</span>
-              <input
-                className={styles.mono}
-                value={id}
-                spellCheck={false}
-                aria-invalid={idProblem !== null || undefined}
-                onChange={(event) => setIdOverride(event.target.value)}
-              />
-              <span className={styles.hint}>{t("agents.wizard.instanceIdHint")}</span>
-              {idProblem !== null && (idOverride !== null || attempted) && (
-                <span className="form-error" role="alert">
-                  {t(`agents.wizard.id.${idProblem}`)}
-                </span>
-              )}
-            </label>
-            <div className={styles.field}>
-              <span className={styles.fieldLabel}>{t("agents.env.title")}</span>
-              <span className={styles.hint}>{t("agents.env.hint")}</span>
-              <EnvEditor rows={env} onChange={setEnv} disabled={busy} />
-            </div>
+
+            {isExtraInstance && (
+              <div className={styles.field}>
+                <span className={styles.fieldLabel}>{t("agents.color.title")}</span>
+                <span className={styles.hint}>{t("agents.color.wizardHint")}</span>
+                <div>
+                  <InstanceColorPicker
+                    value={effectiveColor}
+                    align="start"
+                    onChange={setColorOverride}
+                    disabled={busy}
+                  />
+                </div>
+              </div>
+            )}
+
+            {!isCommand && (isolation?.supported === true || isExtraInstance) && (
+              <div className={styles.field}>
+                <span className={styles.fieldLabel}>{t("agents.profile.title")}</span>
+                <ProfileEditor
+                  isolation={isolation}
+                  value={effectiveProfile}
+                  onChange={setProfileOverride}
+                  allowManaged={!isEnablingDefaultSlot}
+                  isExtraInstance={isExtraInstance}
+                  problem={profileProblem}
+                  showProblem={attempted}
+                  disabled={busy}
+                />
+              </div>
+            )}
+
+            {collapseAdvanced && (
+              <button
+                type="button"
+                className={`${styles.advancedToggle} no-drag`}
+                aria-expanded={showAdvanced}
+                onClick={() => setAdvancedOpen(!showAdvanced)}
+              >
+                <ChevronRight
+                  size={13}
+                  strokeWidth={1.75}
+                  className={styles.advancedChevron}
+                  aria-hidden
+                />
+                {t("agents.wizard.advanced")}
+              </button>
+            )}
+
+            {showAdvanced && (
+              <>
+                <label className={styles.field}>
+                  <span className={styles.fieldLabel}>{t("agents.wizard.instanceId")}</span>
+                  <input
+                    className={styles.mono}
+                    value={id}
+                    spellCheck={false}
+                    aria-invalid={idProblem !== null || undefined}
+                    onChange={(event) => setIdOverride(event.target.value)}
+                  />
+                  <span className={styles.hint}>{t("agents.wizard.instanceIdHint")}</span>
+                  {idProblem !== null && (idOverride !== null || attempted) && (
+                    <span className="form-error" role="alert">
+                      {t(`agents.wizard.id.${idProblem}`)}
+                    </span>
+                  )}
+                </label>
+                <div className={styles.field}>
+                  <span className={styles.fieldLabel}>{t("agents.env.title")}</span>
+                  <span className={styles.hint}>{t("agents.env.hint")}</span>
+                  <EnvEditor rows={env} onChange={setEnv} disabled={busy} />
+                </div>
+              </>
+            )}
           </div>
         )}
 

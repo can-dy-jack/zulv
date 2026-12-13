@@ -3,10 +3,11 @@ import type {
   AgentKind,
   AgentModel,
   AgentModelState,
+  AgentProfile,
   ProbeResult,
 } from "@zulv/contracts";
 import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Star, Trash2, X } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   checkAgents,
   fetchAgentModels,
@@ -16,8 +17,10 @@ import {
   removeAgent,
   reorderAgents,
   saveAgent,
+  setAgentColor,
   setAgentEnabled,
   setAgentEnv,
+  setAgentProfile,
   setModelFavorite,
   updateAgentModels,
   useAgents,
@@ -33,11 +36,19 @@ import { Button } from "../ui/Button.tsx";
 import { SortableItem, SortableList } from "../ui/Sortable.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import styles from "./AgentsPage.module.css";
-import { AddProviderDialog } from "./AddProviderDialog.tsx";
+import { AddProviderDialog, type AddProviderTarget } from "./AddProviderDialog.tsx";
 import { AgentAuthSection } from "./AgentAuthSection.tsx";
-import { envFromRows, envRows, type EnvRow } from "./addProvider.ts";
+import {
+  envFromRows,
+  envRows,
+  profileEquals,
+  validateProfile,
+  type EnvRow,
+} from "./addProvider.ts";
 import { EnvEditor } from "./EnvEditor.tsx";
 import { InstallRow } from "./InstallRow.tsx";
+import { InstanceColorPicker } from "./InstanceColorPicker.tsx";
+import { ProfileEditor } from "./ProfileEditor.tsx";
 import { SettingsRow } from "./primitives.tsx";
 
 interface AgentFormProps {
@@ -550,17 +561,38 @@ interface ListRowProps {
   readonly onSelect: () => void;
 }
 
+const formatAccount = (agent: AgentInfo): string | null =>
+  agent.account === undefined
+    ? null
+    : agent.account.detail === undefined
+      ? agent.account.label
+      : `${agent.account.label} (${agent.account.detail})`;
+
 /** 左侧列表的一行:点击看详情,右边的开关启用/关闭(照 Dispatch)。 */
 function ListRow({ agent, isDefault, selected, onSelect }: ListRowProps) {
   const { t } = useTranslation();
   const status = useStatus(agent);
   const [error, setError] = useState<string | null>(null);
+  const accountFull = formatAccount(agent);
+  // 正常已登录时直接把账号邮箱/用户名放在状态行(不拼冗长的"可用 · "),窄侧栏也能一眼认出是哪个号
+  const statusLine =
+    error ??
+    (status.tone === "ok" && agent.account !== undefined ? agent.account.label : status.text);
+  const statusTitle =
+    error ??
+    (status.tone === "ok" && accountFull !== null
+      ? `${accountFull} · ${status.text}`
+      : status.text);
   return (
     <div
       className={styles.listRow}
       data-selected={selected || undefined}
       data-off={!agent.enabled || undefined}
+      data-colored={agent.color !== undefined || undefined}
       data-agent-row={agent.id}
+      style={
+        agent.color === undefined ? undefined : ({ "--row-color": agent.color } as CSSProperties)
+      }
     >
       <button
         type="button"
@@ -574,12 +606,12 @@ function ListRow({ agent, isDefault, selected, onSelect }: ListRowProps) {
       </span>
       <span className={styles.listText}>
         <span className={styles.listName}>
-          {agent.name}
+          <span className={styles.listNameText}>{agent.name}</span>
           {isDefault && <span className={styles.badge}>{t("agents.default")}</span>}
         </span>
-        <span className={styles.listStatus} title={error ?? status.text}>
+        <span className={styles.listStatus} title={statusTitle}>
           <StatusDot tone={status.tone} />
-          {error ?? status.text}
+          {statusLine}
         </span>
       </span>
       <Switch
@@ -593,6 +625,125 @@ function ListRow({ agent, isDefault, selected, onSelect }: ListRowProps) {
         }}
       />
     </div>
+  );
+}
+
+/** 账号配置目录隔离:支持自动隔离的 Provider 可直接切换目录策略,不需要手填底层环境变量。 */
+function ProfileSection({ agent }: { readonly agent: AgentInfo }) {
+  const { t } = useTranslation();
+  const isExtra = !agent.builtin && agent.source !== "command";
+  const supported = agent.isolation?.supported === true;
+  const savedProfile: AgentProfile = {
+    mode: agent.profile?.mode ?? "default",
+    ...(agent.profile?.path === undefined ? {} : { path: agent.profile.path }),
+    ...(agent.profile?.shareConfig === undefined ? {} : { shareConfig: agent.profile.shareConfig }),
+  };
+  const [draft, setDraft] = useState<AgentProfile>(savedProfile);
+  const [attempted, setAttempted] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraft(savedProfile);
+    setAttempted(false);
+    setSaved(false);
+    setError(null);
+  }, [agent.id, agent.profile?.mode, agent.profile?.path, agent.profile?.shareConfig]);
+
+  if (!supported && !isExtra) return null;
+
+  const problem = validateProfile(draft);
+  const dirty = !profileEquals(draft, savedProfile);
+
+  const save = async () => {
+    setAttempted(true);
+    setError(null);
+    if (problem !== null) return;
+    setBusy(true);
+    try {
+      await setAgentProfile(agent.id, draft);
+      setSaved(true);
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsRow title={t("agents.profile.title")} description={t("agents.profile.hint")}>
+      <div className={styles.envBody}>
+        <ProfileEditor
+          isolation={agent.isolation}
+          value={draft}
+          onChange={(next) => {
+            setDraft(next);
+            setSaved(false);
+            setError(null);
+          }}
+          allowManaged={!agent.builtin}
+          isExtraInstance={isExtra}
+          {...(agent.profile?.resolvedPath === undefined
+            ? {}
+            : { resolvedPath: agent.profile.resolvedPath })}
+          problem={problem}
+          showProblem={attempted}
+          disabled={busy}
+        />
+        {supported && (
+          <div className={styles.actions}>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy || !dirty}
+              onClick={() => void save()}
+            >
+              {t("agents.save")}
+            </Button>
+            {saved && <span className={styles.modelsStatus}>{t("agents.profile.saved")}</span>}
+          </div>
+        )}
+        {error !== null && <div className="form-error">{error}</div>}
+      </div>
+    </SettingsRow>
+  );
+}
+
+/** 实例标识颜色:自动为多实例分配不同颜色,用户可随时改成任意颜色。 */
+function ColorSection({ agent }: { readonly agent: AgentInfo }) {
+  const { t } = useTranslation();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  if (agent.id === "demo") return null;
+
+  const update = async (color: string | null) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await setAgentColor(agent.id, color);
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <SettingsRow
+      title={t("agents.color.title")}
+      description={t("agents.color.hint")}
+      control={
+        <InstanceColorPicker
+          value={agent.color ?? null}
+          disabled={busy}
+          onChange={(color) => void update(color)}
+          onClear={() => void update(null)}
+        />
+      }
+    >
+      {error !== null && <div className="form-error">{error}</div>}
+    </SettingsRow>
   );
 }
 
@@ -666,6 +817,7 @@ interface DetailProps {
   readonly agent: AgentInfo;
   readonly isDefault: boolean;
   readonly onRemoved: () => void;
+  readonly onAddAccount?: () => void;
   /** 刚通过向导添加的 Provider:模型清单自动读一次。 */
   readonly autoFetchModels: boolean;
   readonly onModelsAutoFetched: () => void;
@@ -676,6 +828,7 @@ function Detail({
   agent,
   isDefault,
   onRemoved,
+  onAddAccount,
   autoFetchModels,
   onModelsAutoFetched,
 }: DetailProps) {
@@ -745,7 +898,14 @@ function Detail({
           </span>
           <span className={styles.statusLine}>
             <StatusDot tone={status.tone} />
-            {[status.text, probeText].filter(Boolean).join(" · ")}
+            {[
+              status.tone === "ok" && formatAccount(agent) !== null
+                ? formatAccount(agent)
+                : status.text,
+              probeText,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </span>
         </div>
         <div className={styles.detailActions}>
@@ -760,6 +920,14 @@ function Detail({
           <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.installed}>
             {t("agents.test")}
           </Button>
+          {onAddAccount !== undefined && (
+            <Button size="sm" variant="outline" data-add-account onClick={onAddAccount}>
+              <Plus size={13} strokeWidth={1.75} aria-hidden />
+              {agent.isolation?.supported === true
+                ? t("agents.addAccount")
+                : t("agents.addAnotherInstance")}
+            </Button>
+          )}
           {agent.id !== "demo" && (
             <Button
               size="sm"
@@ -770,7 +938,13 @@ function Detail({
                   ? t("agents.resetNamed", { name: agent.name })
                   : t("agents.removeNamed", { name: agent.name })
               }
-              title={agent.builtin ? t("agents.reset") : t("common.delete")}
+              title={
+                agent.builtin
+                  ? t("agents.reset")
+                  : agent.profile?.mode === "managed"
+                    ? t("agents.removeManagedTitle")
+                    : t("common.delete")
+              }
               onClick={() => (confirming ? void remove() : setConfirming(true))}
               onBlur={() => setConfirming(false)}
             >
@@ -797,7 +971,9 @@ function Detail({
               {[
                 agent.version === null ? null : t("agents.version", { version: agent.version }),
                 agent.auth === "authenticated"
-                  ? t("agents.authYes")
+                  ? formatAccount(agent) === null
+                    ? t("agents.authYes")
+                    : `${t("agents.authYes")} (${formatAccount(agent)})`
                   : agent.auth === "unauthenticated"
                     ? t("agents.authNo")
                     : t("agents.authUnknown"),
@@ -818,6 +994,8 @@ function Detail({
         </SettingsRow>
         <InstallRow agent={agent} />
         <AgentAuthSection agent={agent} />
+        <ProfileSection agent={agent} />
+        <ColorSection agent={agent} />
         <SettingsRow
           title={t("agents.command")}
           description={
@@ -860,11 +1038,12 @@ export function AgentsPage() {
   /** 刚通过向导添加、还没自动读过模型的 Provider。 */
   const [fresh, setFresh] = useState<string | null>(null);
   const [checkingAll, setCheckingAll] = useState(false);
-  const [adding, setAdding] = useState(false);
+  const [addTarget, setAddTarget] = useState<AddProviderTarget | "any" | null>(null);
   const [orderError, setOrderError] = useState<string | null>(null);
   if (info === null || !info.scopes.includes("admin")) return null;
   if (list === null) return <div className={styles.loading}>{t("common.loading")}</div>;
 
+  const adding = addTarget !== null;
   const listed = list.agents.filter((agent) => agent.listed);
   const selected = listed.find((agent) => agent.id === picked) ?? listed[0];
   const listedIds = listed.map((agent) => agent.id);
@@ -872,6 +1051,19 @@ export function AgentsPage() {
     setOrderError(null);
     reorderAgents(ids).catch((reason: unknown) => setOrderError(errorText(reason)));
   };
+  const addAccountFor = (agent: AgentInfo): AddProviderTarget | undefined => {
+    if (agent.id === "demo") return undefined;
+    if (agent.source === "builtin") return { source: "builtin", base: agent.base ?? agent.id };
+    if (agent.source === "registry" && agent.base !== undefined)
+      return {
+        source: "registry",
+        base: agent.base,
+        name: agent.name,
+        ...(agent.isolation === undefined ? {} : { isolation: agent.isolation }),
+      };
+    return undefined;
+  };
+  const selectedAddTarget = selected === undefined ? undefined : addAccountFor(selected);
 
   return (
     <div className={styles.host}>
@@ -887,7 +1079,7 @@ export function AgentsPage() {
                 aria-label={t("agents.addSection")}
                 title={t("agents.addSection")}
                 data-add-provider
-                onClick={() => setAdding(true)}
+                onClick={() => setAddTarget("any")}
               >
                 <Plus size={13} strokeWidth={1.75} aria-hidden />
               </Button>
@@ -922,7 +1114,7 @@ export function AgentsPage() {
             ))}
           </SortableList>
           {orderError !== null && <div className={styles.orderError}>{orderError}</div>}
-          <button type="button" className={styles.addRow} onClick={() => setAdding(true)}>
+          <button type="button" className={styles.addRow} onClick={() => setAddTarget("any")}>
             <Plus size={16} strokeWidth={1.75} aria-hidden />
             {t("agents.addSection")}
           </button>
@@ -934,6 +1126,9 @@ export function AgentsPage() {
               agent={selected}
               isDefault={selected.id === list.defaultAgentId}
               onRemoved={() => setPicked(null)}
+              {...(selectedAddTarget === undefined
+                ? {}
+                : { onAddAccount: () => setAddTarget(selectedAddTarget) })}
               autoFetchModels={fresh === selected.id && !adding}
               onModelsAutoFetched={() => setFresh(null)}
             />
@@ -943,8 +1138,11 @@ export function AgentsPage() {
       {adding && (
         <AddProviderDialog
           open
-          onOpenChange={setAdding}
+          onOpenChange={(next) => {
+            if (!next) setAddTarget(null);
+          }}
           list={list}
+          {...(addTarget === "any" ? {} : { initialTarget: addTarget })}
           onCreated={(agentId) => {
             setPicked(agentId);
             setFresh(agentId);

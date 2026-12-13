@@ -130,6 +130,8 @@ describe("scoped sessions", () => {
       ["addAgent", { source: "command", name: "x", command: "x" }],
       ["getAgentEnv", { agentId: "x" }],
       ["setAgentEnv", { agentId: "x", env: {} }],
+      ["setAgentProfile", { agentId: "x", profile: { mode: "default" } }],
+      ["setAgentColor", { agentId: "x", color: "#3d8bff" }],
       ["removeAgent", { agentId: "x" }],
       ["getAgentModels", { agentId: "acp" }],
       ["fetchAgentModels", { agentId: "acp" }],

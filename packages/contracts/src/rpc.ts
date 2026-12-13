@@ -75,6 +75,45 @@ export type AgentKind = typeof AgentKind.Type;
 export const AgentSource = Schema.Literals(["builtin", "registry", "command"]);
 export type AgentSource = typeof AgentSource.Type;
 
+/**
+ * 账号配置目录的隔离方式:
+ * - `default`: 沿用系统默认配置目录(不注入隔离环境变量);
+ * - `managed`: 由 zulv 在 `<ZULV_HOME>/profiles/<agentId>` 下自动管理隔离目录(删实例时一并清理);
+ * - `custom`:  指向用户已有的独立目录(如 `~/.claude-work`),删实例时不动目录。
+ */
+export const AgentProfileMode = Schema.Literals(["default", "managed", "custom"]);
+export type AgentProfileMode = typeof AgentProfileMode.Type;
+
+export const AgentProfile = Schema.Struct({
+  mode: AgentProfileMode,
+  /** `mode === "custom"` 时的目录路径(可含 `~`);其余模式不写。 */
+  path: Schema.optionalKey(Schema.String),
+  /** 是否从系统默认配置目录共享白名单配置(如 skills、规则、设置),仅隔离账号凭据。 */
+  shareConfig: Schema.optionalKey(Schema.Boolean),
+});
+export type AgentProfile = typeof AgentProfile.Type;
+
+export const AgentProfileView = Schema.Struct({
+  mode: AgentProfileMode,
+  path: Schema.optionalKey(Schema.String),
+  /** 实际生效的绝对目录路径(`managed` 或 `custom` 才有),供设置页展示。 */
+  resolvedPath: Schema.optionalKey(Schema.String),
+  shareConfig: Schema.optionalKey(Schema.Boolean),
+});
+export type AgentProfileView = typeof AgentProfileView.Type;
+
+/** 这个 Provider 是否支持由 zulv 自动做账号目录隔离(由服务端按预设/Registry 声明)。 */
+export const AgentIsolationInfo = Schema.Struct({
+  supported: Schema.Boolean,
+  /** 是否支持"共享默认配置、仅隔离账号"模式。 */
+  canShareConfig: Schema.Boolean,
+  /** 主隔离环境变量名(如 `CLAUDE_CONFIG_DIR`、`CODEX_HOME`),便于展示与排查。 */
+  envVar: Schema.optionalKey(Schema.String),
+  /** 系统默认配置目录展示(如 `~/.claude`、`~/.codex`)。 */
+  defaultDir: Schema.optionalKey(Schema.String),
+});
+export type AgentIsolationInfo = typeof AgentIsolationInfo.Type;
+
 /** 安装进度:下载时有已收到的字节和(服务端给了才有的)总大小;npm 装包只有阶段。 */
 export const AgentInstallProgress = Schema.Struct({
   phase: Schema.Literals(["downloading", "extracting", "installing", "verifying"]),
@@ -107,6 +146,8 @@ export const AcpRegistryAgent = Schema.Struct({
   unavailable: Schema.optionalKey(Schema.String),
   /** 亲自验证过能加进来;false 的界面默认折叠。旧服务端不带,当作已验证。 */
   verified: Schema.optionalKey(Schema.Boolean),
+  /** 是否支持自动账号目录隔离(例如 github-copilot-cli 支持 COPILOT_HOME + GH_CONFIG_DIR)。 */
+  isolation: Schema.optionalKey(AgentIsolationInfo),
 });
 export type AcpRegistryAgent = typeof AcpRegistryAgent.Type;
 
@@ -819,6 +860,9 @@ export const ClientFrame = Schema.Union([
       kind: Schema.optionalKey(AgentKind),
       command: Schema.optionalKey(Schema.String),
       env: Schema.optionalKey(AgentEnv),
+      profile: Schema.optionalKey(AgentProfile),
+      /** 实例标识色(`#rrggbb`);未传时同供应商添加多份实例由服务端自动分配不同颜色。 */
+      color: Schema.optionalKey(Schema.String),
     }),
   }),
   /** 某个 Provider 的登录状态和可用的登录方式(会按需 spawn 它来读 authMethods)。 */
@@ -904,6 +948,18 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("setAgentEnv"),
     params: Schema.Struct({ agentId: Schema.String, env: AgentEnv }),
+  }),
+  /** 更新某个 Provider 实例的账号目录隔离配置(内置默认槽只能设为 default 或 custom)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setAgentProfile"),
+    params: Schema.Struct({ agentId: Schema.String, profile: AgentProfile }),
+  }),
+  /** 设置或清除某个 Provider 实例的标识颜色(`#rrggbb`,传 null 清除回自动/无色)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setAgentColor"),
+    params: Schema.Struct({ agentId: Schema.String, color: Schema.NullOr(Schema.String) }),
   }),
   /** 删除 Provider 实例;内置默认槽是"重置"(回到出厂的显示和开关,清掉环境变量)。 */
   Schema.Struct({
@@ -1078,6 +1134,12 @@ export const AgentInfo = Schema.Struct({
   listed: Schema.Boolean,
   /** 设了哪些环境变量(只给名字,值只有 admin 通过 getAgentEnv 能读)。 */
   envNames: Schema.Array(Schema.String),
+  /** 账号目录隔离配置;未配置或旧服务端不带时等同 `{ mode: "default" }`。 */
+  profile: Schema.optionalKey(AgentProfileView),
+  /** 实例标识颜色(`#rrggbb`),用于在多账号场景下区分不同实例。 */
+  color: Schema.optionalKey(Schema.String),
+  /** 这个 Provider 支持怎样的自动账号目录隔离。 */
+  isolation: Schema.optionalKey(AgentIsolationInfo),
   /** 命令找得到(只在 PATH 里找可执行文件,每次现算,不 spawn):找不到就是没装。 */
   installed: Schema.Boolean,
   /** 实际启动的是哪一份:`local` 是服务端 PATH 里的程序,`managed` 是 zulv 下载安装的那份;没装(或 demo)没有。 */
@@ -1399,6 +1461,8 @@ export interface RpcResults {
   readonly saveAgent: AgentInfo;
   readonly getAgentEnv: AgentEnv;
   readonly setAgentEnv: AgentInfo;
+  readonly setAgentProfile: AgentInfo;
+  readonly setAgentColor: AgentInfo;
   readonly removeAgent: Record<string, never>;
 }
 

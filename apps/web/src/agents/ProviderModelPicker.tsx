@@ -1,7 +1,7 @@
-import type { AgentList } from "@zulv/contracts";
+import type { AgentInfo, AgentList } from "@zulv/contracts";
 import { Command } from "cmdk";
 import { Check, ChevronDown, Search, Settings2, Star } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { agentProblem, isPickable } from "./agentChoice.ts";
 import { refreshAgents, setModelFavorite } from "./agents.ts";
 import { useCommands } from "../commands/registry.ts";
@@ -20,11 +20,14 @@ import { ThinkingColumn } from "./ThinkingColumn.tsx";
 import styles from "./ProviderModelPicker.module.css";
 import {
   centeredScrollTop,
+  compactAccountLabel,
   FAVORITES_TAB,
+  groupSidebarAgents,
   initialTab,
+  pickGroupAgent,
+  providerGroupKey,
   rowKey,
   searchRows,
-  sidebarAgents,
   tabRows,
   type PickerRow,
   type PickerSelection,
@@ -112,6 +115,7 @@ export function ProviderModelPicker({
   const [picked, setPicked] = useState<PickerSelection | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const sidebarRef = useRef<HTMLDivElement>(null);
+  const accountBarRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const columnRef = useRef<HTMLDivElement>(null);
   const currentAgentId = value?.agentId ?? null;
@@ -149,7 +153,13 @@ export function ProviderModelPicker({
     context?.value ?? null,
   );
   const contextSuffix = activeContext === null ? null : formatTokens(activeContext);
-  const triggerTitle = [currentAgent?.name, modelLabel, levelSuffix, contextSuffix]
+  const triggerTitle = [
+    currentAgent?.name,
+    currentAgent?.account?.label,
+    modelLabel,
+    levelSuffix,
+    contextSuffix,
+  ]
     .filter(Boolean)
     .join(" · ");
 
@@ -189,6 +199,18 @@ export function ProviderModelPicker({
     return () => window.cancelAnimationFrame(frame);
   }, [open, searching]);
 
+  // 打开浮层或切换账号时,把横向账号切换栏滚到当前选中的账号
+  useLayoutEffect(() => {
+    if (!open || searching) return;
+    const bar = accountBarRef.current;
+    const activeChip = bar?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (bar == null || activeChip == null) return;
+    const bRect = bar.getBoundingClientRect();
+    const cRect = activeChip.getBoundingClientRect();
+    if (cRect.left < bRect.left) bar.scrollLeft -= bRect.left - cRect.left + 8;
+    else if (cRect.right > bRect.right) bar.scrollLeft += cRect.right - bRect.right + 8;
+  }, [open, tab, searching]);
+
   // 打开浮层或切换标签时,把当前选中的模型滚进列表可见区(这一页没有当前模型就回到顶部)
   useLayoutEffect(() => {
     if (!open) return;
@@ -213,7 +235,15 @@ export function ProviderModelPicker({
       : searching
         ? searchRows(agents, query, currentAgentId, t("model.default"))
         : tabRows(agents, tab);
-  const sidebar = agents === null ? [] : sidebarAgents(agents, currentAgentId);
+  const groups = agents === null ? [] : groupSidebarAgents(agents, currentAgentId);
+  const groupByKey = new Map(groups.map((group) => [group.key, group]));
+  const siblingsOf = (agent: AgentInfo) => groupByKey.get(providerGroupKey(agent))?.agents ?? [];
+  const hasMultipleInstances = (agent: AgentInfo) => siblingsOf(agent).length > 1;
+  const activeGroup =
+    !searching && tab !== FAVORITES_TAB
+      ? groups.find((group) => group.agents.some((agent) => agent.id === tab))
+      : undefined;
+  const activeTabAgent = activeGroup?.agents.find((agent) => agent.id === tab);
   const selectedKey = value === null ? null : rowKey(value);
   // 换了标签或搜索之后,高亮落在当前选中的那项(没有就第一项),方便直接用 ↑↓ ↵
   const activeKey = rows.some((row) => row.key === highlight)
@@ -266,6 +296,22 @@ export function ProviderModelPicker({
           data-model-picker
         >
           {currentAgent !== undefined && <ProviderIcon agent={currentAgent} />}
+          {currentAgent !== undefined && hasMultipleInstances(currentAgent) && (
+            <span
+              className={styles.triggerAccount}
+              data-picker-account
+              style={
+                currentAgent.color === undefined
+                  ? undefined
+                  : ({ "--chip-color": currentAgent.color } as CSSProperties)
+              }
+            >
+              {currentAgent.color !== undefined && <span className={styles.colorDot} aria-hidden />}
+              <span className={styles.triggerAccountText}>
+                {compactAccountLabel(currentAgent, siblingsOf(currentAgent))}
+              </span>
+            </span>
+          )}
           <span className={styles.triggerLabel}>{modelLabel}</span>
           {levelSuffix !== null && (
             <span className={styles.triggerLevel} data-thinking-suffix>
@@ -286,7 +332,7 @@ export function ProviderModelPicker({
         data-model-picker-content
         data-thinking={thinking !== undefined || undefined}
       >
-        {!searching && sidebar.length > 0 && (
+        {!searching && groups.length > 0 && (
           <div
             ref={sidebarRef}
             className={styles.sidebar}
@@ -314,14 +360,24 @@ export function ProviderModelPicker({
               {t("model.favorites")}
             </Tooltip>
             <div className={styles.divider} aria-hidden />
-            {sidebar.map((agent) => {
-              const usable = isPickable(agent) || agent.id === currentAgentId;
-              const problem = agentProblem(agent);
-              const tooltip =
-                problem === null ? agent.name : t(PROBLEM_TOOLTIP[problem], { name: agent.name });
+            {groups.map((group) => {
+              const target = pickGroupAgent(group, currentAgentId);
+              const usable = group.agents.some(
+                (agent) => isPickable(agent) || agent.id === currentAgentId,
+              );
+              const active = activeGroup?.key === group.key;
+              const multi = group.agents.length > 1;
+              const problem = agentProblem(target);
+              const tooltip = multi
+                ? `${group.primary.name} (${t("model.accountCount", { count: group.agents.length })})`
+                : problem === null
+                  ? target.account === undefined
+                    ? target.name
+                    : `${target.name} · ${target.account.label}`
+                  : t(PROBLEM_TOOLTIP[problem], { name: target.name });
               return (
                 <Tooltip
-                  key={agent.id}
+                  key={group.key}
                   side="left"
                   sideOffset={8}
                   delayDuration={150}
@@ -330,13 +386,20 @@ export function ProviderModelPicker({
                       <button
                         type="button"
                         className={styles.tab}
-                        aria-pressed={tab === agent.id}
+                        aria-pressed={active}
                         aria-label={tooltip}
                         disabled={!usable}
-                        data-provider-tab={agent.id}
-                        onClick={() => setTab(agent.id)}
+                        data-provider-tab={group.primary.id}
+                        onClick={() => {
+                          if (!active) setTab(target.id);
+                        }}
                       >
-                        <ProviderIcon agent={agent} size="md" />
+                        <ProviderIcon agent={group.primary} size="md" />
+                        {multi && (
+                          <span className={styles.tabCount} aria-hidden>
+                            {group.agents.length}
+                          </span>
+                        )}
                       </button>
                     </span>
                   }
@@ -376,6 +439,93 @@ export function ProviderModelPicker({
               }}
             />
           </div>
+          {activeGroup !== undefined && activeGroup.agents.length > 1 ? (
+            <div
+              ref={accountBarRef}
+              className={styles.accountBar}
+              role="tablist"
+              aria-label={t("model.accounts")}
+              data-account-switcher
+              onWheel={(event) => {
+                // 滚轮上下滚动转为横向滚动,方便账号多时直接浏览
+                if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+                const el = event.currentTarget;
+                if (el.scrollWidth <= el.clientWidth) return;
+                event.preventDefault();
+                el.scrollLeft += event.deltaY;
+              }}
+            >
+              {activeGroup.agents.map((agent) => {
+                const problem = agentProblem(agent);
+                const usable = isPickable(agent) || agent.id === currentAgentId;
+                const duplicateName =
+                  activeGroup.agents.filter((candidate) => candidate.name === agent.name).length >
+                  1;
+                // 优先显示实例名;如果多个实例同名(如都叫 Codex),退回账号邮箱或实例 ID,绝不重复显示相同的名字
+                const primaryLabel = duplicateName
+                  ? (agent.account?.label ?? agent.id)
+                  : agent.name;
+                const subLabel =
+                  agent.account !== undefined && agent.account.label !== primaryLabel
+                    ? agent.account.label
+                    : undefined;
+                const planLabel = agent.account?.detail;
+                const tone = problem === "disabled" ? "off" : problem === null ? "ok" : "warn";
+                const chipTitle =
+                  problem !== null
+                    ? t(PROBLEM_TOOLTIP[problem], { name: agent.name })
+                    : [agent.name, agent.account?.label, planLabel].filter(Boolean).join(" · ");
+                return (
+                  <button
+                    key={agent.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === agent.id}
+                    disabled={!usable}
+                    className={styles.accountChip}
+                    style={
+                      agent.color === undefined
+                        ? undefined
+                        : ({ "--chip-color": agent.color } as CSSProperties)
+                    }
+                    title={chipTitle}
+                    data-account-chip={agent.id}
+                    onClick={() => setTab(agent.id)}
+                  >
+                    <span
+                      className={styles.accountDot}
+                      data-tone={tone}
+                      data-colored={(tone === "ok" && agent.color !== undefined) || undefined}
+                      aria-hidden
+                    />
+                    <span className={styles.accountChipBody}>
+                      <span className={styles.accountChipTop}>
+                        <span className={styles.accountChipName}>{primaryLabel}</span>
+                        {planLabel !== undefined && (
+                          <span className={styles.accountChipPlan}>{planLabel}</span>
+                        )}
+                      </span>
+                      {subLabel !== undefined && (
+                        <span className={styles.accountChipSub}>{subLabel}</span>
+                      )}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            activeTabAgent !== undefined &&
+            activeTabAgent.account !== undefined && (
+              <div className={styles.tabHeader}>
+                <span className={styles.tabHeaderName}>{activeTabAgent.name}</span>
+                <span className={styles.tabHeaderAccount}>
+                  {activeTabAgent.account.detail === undefined
+                    ? activeTabAgent.account.label
+                    : `${activeTabAgent.account.label} (${activeTabAgent.account.detail})`}
+                </span>
+              </div>
+            )
+          )}
           <Command.List ref={listRef} className={styles.list}>
             <Command.Empty className={styles.empty}>
               {searching
@@ -417,6 +567,24 @@ export function ProviderModelPicker({
                   )}
                   {row.name === null && (
                     <span className={styles.detail}>{t("model.defaultDetail")}</span>
+                  )}
+                  {(searching || tab === FAVORITES_TAB) && hasMultipleInstances(row.agent) && (
+                    <span
+                      className={styles.accountTag}
+                      style={
+                        row.agent.color === undefined
+                          ? undefined
+                          : ({ "--chip-color": row.agent.color } as CSSProperties)
+                      }
+                      title={[row.agent.name, row.agent.account?.label].filter(Boolean).join(" · ")}
+                    >
+                      {row.agent.color !== undefined && (
+                        <span className={styles.colorDot} aria-hidden />
+                      )}
+                      <span className={styles.accountTagText}>
+                        {compactAccountLabel(row.agent, siblingsOf(row.agent))}
+                      </span>
+                    </span>
                   )}
                   <ModelBadges model={row.model} compact />
                   {canFavorite && row.modelId !== null && (

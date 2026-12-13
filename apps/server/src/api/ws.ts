@@ -171,6 +171,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 环境变量里常有密钥
   getAgentEnv: "admin",
   setAgentEnv: "admin",
+  setAgentProfile: "admin",
+  setAgentColor: "admin",
   removeAgent: "admin",
 };
 
@@ -898,6 +900,31 @@ export async function startWsServer(options: WsServerOptions) {
             throw new RpcError(
               "invalid",
               error instanceof Error ? error.message : "Invalid environment.",
+            );
+          }
+        }
+        case "setAgentProfile": {
+          try {
+            const info = core.agents.setProfile(frame.params.agentId, frame.params.profile);
+            void core.agents.refresh(info.id, { deep: true }).catch(() => {});
+            return reply<"setAgentProfile">(frame.id, info);
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid profile.",
+            );
+          }
+        }
+        case "setAgentColor": {
+          try {
+            return reply<"setAgentColor">(
+              frame.id,
+              core.agents.setColor(frame.params.agentId, frame.params.color),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid color.",
             );
           }
         }

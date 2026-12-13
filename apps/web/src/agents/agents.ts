@@ -13,6 +13,7 @@ import type {
   AgentList,
   AgentModel,
   AgentModelState,
+  AgentProfile,
   AgentSource,
   AgentVersionList,
   ProbeResult,
@@ -144,6 +145,8 @@ export async function addAgent(params: {
   kind?: AgentKind;
   command?: string;
   env?: AgentEnv;
+  profile?: AgentProfile;
+  color?: string;
 }): Promise<AgentInfo> {
   const added = await connection.request("addAgent", params);
   await refreshAgents();
@@ -155,6 +158,18 @@ export const getAgentEnv = (agentId: string): Promise<AgentEnv> =>
 
 export async function setAgentEnv(agentId: string, env: AgentEnv): Promise<AgentInfo> {
   const info = await connection.request("setAgentEnv", { agentId, env });
+  await refreshAgents();
+  return info;
+}
+
+export async function setAgentProfile(agentId: string, profile: AgentProfile): Promise<AgentInfo> {
+  const info = await connection.request("setAgentProfile", { agentId, profile });
+  await refreshAgents();
+  return info;
+}
+
+export async function setAgentColor(agentId: string, color: string | null): Promise<AgentInfo> {
+  const info = await connection.request("setAgentColor", { agentId, color });
   await refreshAgents();
   return info;
 }

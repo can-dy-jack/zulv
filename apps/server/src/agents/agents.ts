@@ -15,6 +15,7 @@ import type {
   AgentKind,
   AgentList,
   AgentModelState,
+  AgentProfile,
   AgentSetup,
   AgentSource,
 } from "@zulv/contracts";
@@ -29,6 +30,7 @@ import {
   type RegistryAgent,
   type RegistryListing,
 } from "./acpRegistry.ts";
+import { probeProviderAccount } from "./agentAccount.ts";
 import {
   createAgentInstaller,
   platformTarget,
@@ -36,6 +38,16 @@ import {
   type InstallSpec,
   type SetupHint,
 } from "./agentInstall.ts";
+import {
+  DEFAULT_PROFILE,
+  isolationInfoOf,
+  materializeProfile,
+  normalizeProfile,
+  parseProfile,
+  profileEnvOf,
+  profileViewOf,
+  removeManagedProfileDir,
+} from "./agentProfile.ts";
 import { compareVersions, resolveNpmLatest } from "./agentVersions.ts";
 import {
   deleteAgentModels,
@@ -96,6 +108,10 @@ export interface AgentDef {
   readonly base?: string;
   /** 用户设的环境变量(启动时追加)。 */
   readonly env: AgentEnv;
+  /** 账号目录隔离配置(默认 / zulv 托管目录 / 用户已有目录);省略等同 `{ mode: "default" }`。 */
+  readonly profile?: AgentProfile;
+  /** 实例标识颜色(`#rrggbb`,数据库存的值);未设置时多实例会在列表里按顺序自动分配。 */
+  readonly color?: string;
   /** 来自 Registry 的固定环境变量,先于用户的 `env`。 */
   readonly baseEnv?: AgentEnv;
   /** 只用 zulv 装的那份,不看 PATH(Registry 来的 agent)。 */
@@ -138,6 +154,8 @@ export interface AddAgentInput {
   readonly kind?: AgentKind;
   readonly command?: string;
   readonly env?: AgentEnv;
+  readonly profile?: AgentProfile;
+  readonly color?: string;
 }
 
 /** 启动一个 Provider 进程要用的东西(登录流程自己 spawn,不经过适配器)。 */
@@ -195,6 +213,8 @@ export interface AgentRegistry extends AgentResolver {
   save(input: { agentId?: string; name: string; kind: AgentKind; command: string }): AgentInfo;
   getEnv(agentId: string): AgentEnv;
   setEnv(agentId: string, env: AgentEnv): AgentInfo;
+  setProfile(agentId: string, profile: AgentProfile): AgentInfo;
+  setColor(agentId: string, color: string | null): AgentInfo;
   /** 删除额外实例;内置默认槽是重置(回到出厂的显示和开关、清掉环境变量)。 */
   remove(agentId: string): void;
   setEnabled(agentId: string, enabled: boolean): AgentInfo;
@@ -226,7 +246,10 @@ export interface AgentRegistry extends AgentResolver {
   ): Promise<{ readonly info: AgentInfo; readonly deferred: boolean }>;
 }
 
-type AgentPreset = Omit<AgentDef, "source" | "base" | "env" | "baseEnv" | "managedOnly"> & {
+type AgentPreset = Omit<
+  AgentDef,
+  "source" | "base" | "env" | "profile" | "color" | "baseEnv" | "managedOnly"
+> & {
   /** 这个预设对应的 ACP Registry agent id:Registry 搜索里不再列出它们。 */
   readonly registryIds?: ReadonlyArray<string>;
 };
@@ -471,6 +494,36 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
 /** 实例 ID:字母开头,字母数字和 `-`、`_`,最长 64。 */
 export const AGENT_ID_PATTERN = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
 const ENV_NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const HEX_COLOR_PATTERN = /^#[0-9a-f]{6}$/i;
+/** 多实例自动分配的辨识色板(与前端 ACCENT_PRESETS 一致,按高对比度排序)。 */
+export const INSTANCE_COLORS: ReadonlyArray<string> = [
+  "#3d8bff",
+  "#3fb36b",
+  "#f0913a",
+  "#8b6cf0",
+  "#ec5f9a",
+  "#2fc4a8",
+  "#d9a516",
+  "#ee5d5d",
+];
+
+function parseStoredColor(raw: string | null | undefined): string | undefined {
+  return typeof raw === "string" && HEX_COLOR_PATTERN.test(raw) ? raw.toLowerCase() : undefined;
+}
+
+function normalizeColorInput(raw: string | null | undefined): string | null {
+  if (raw === undefined || raw === null || raw.trim() === "") return null;
+  const trimmed = raw.trim();
+  if (!HEX_COLOR_PATTERN.test(trimmed)) throw new Error("Invalid color (expected #rrggbb).");
+  return trimmed.toLowerCase();
+}
+
+function pickUnusedColor(used: ReadonlySet<string>): string {
+  return (
+    INSTANCE_COLORS.find((color) => !used.has(color)) ??
+    INSTANCE_COLORS[used.size % INSTANCE_COLORS.length]!
+  );
+}
 const MAX_ENV_ENTRIES = 64;
 const MAX_ENV_VALUE = 8192;
 
@@ -610,6 +663,8 @@ interface AgentRow {
   source: string;
   base: string | null;
   env_json: string;
+  profile_json: string | null;
+  color: string | null;
   install_json: string | null;
 }
 
@@ -668,6 +723,8 @@ export interface AgentRegistryOptions {
   readonly piSessionDir?: string;
   /** zulv 替用户装的 agent 放在这里(`<toolsDir>/<agentId>/<version>/`)。 */
   readonly toolsDir?: string;
+  /** zulv 托管的账号隔离目录根路径(`<profilesDir>/<agentId>`)。 */
+  readonly profilesDir?: string;
   readonly env?: NodeJS.ProcessEnv;
   /** ACP Registry 客户端;测试注入固定索引,默认读官方的。 */
   readonly acpRegistry?: AcpRegistry;
@@ -777,6 +834,7 @@ export function createAgentRegistry({
   fakeAgentCommand,
   piSessionDir = join(tmpdir(), "zulv-pi-sessions"),
   toolsDir = join(tmpdir(), "zulv-tools"),
+  profilesDir = join(toolsDir, "..", "profiles"),
   env = process.env,
   acpRegistry = createAcpRegistry({ cachePath: join(toolsDir, "..", "acp-registry.json") }),
   modelCatalog,
@@ -827,8 +885,12 @@ export function createAgentRegistry({
   };
 
   const settingsRow = (agentId: string) =>
-    db.prepare("SELECT enabled, env_json FROM agent_settings WHERE agent_id = ?").get(agentId) as
-      | { enabled: number; env_json: string }
+    db
+      .prepare(
+        "SELECT enabled, env_json, profile_json, color FROM agent_settings WHERE agent_id = ?",
+      )
+      .get(agentId) as
+      | { enabled: number; env_json: string; profile_json: string | null; color: string | null }
       | undefined;
 
   const custom = (): AgentDef[] =>
@@ -838,6 +900,8 @@ export function createAgentRegistry({
         .all() as unknown as AgentRow[]
     ).flatMap((row): AgentDef[] => {
       const env = parseEnv(row.env_json);
+      const profile = parseProfile(row.profile_json);
+      const color = parseStoredColor(row.color);
       if (row.source === "builtin") {
         const preset = presetOf(row.base);
         if (preset === undefined) return [];
@@ -853,6 +917,8 @@ export function createAgentRegistry({
             source: "builtin",
             base: preset.id,
             env,
+            profile,
+            ...(color === undefined ? {} : { color }),
           },
         ];
       }
@@ -876,6 +942,8 @@ export function createAgentRegistry({
             source: "registry",
             base: row.base,
             env,
+            profile,
+            ...(color === undefined ? {} : { color }),
             baseEnv: snapshot.env,
             ...(local === undefined ? { managedOnly: true } : {}),
             enabledByDefault: true,
@@ -893,6 +961,8 @@ export function createAgentRegistry({
           builtin: false,
           source: "command",
           env,
+          profile: DEFAULT_PROFILE,
+          ...(color === undefined ? {} : { color }),
           enabledByDefault: true,
         },
       ];
@@ -901,11 +971,15 @@ export function createAgentRegistry({
   const defaults = (): AgentDef[] =>
     presets.map((preset) => {
       const install = effectiveInstall(preset);
+      const row = settingsRow(preset.id);
+      const color = parseStoredColor(row?.color);
       return {
         ...preset,
         ...(install === undefined ? {} : { install }),
         source: "builtin",
-        env: parseEnv(settingsRow(preset.id)?.env_json),
+        env: parseEnv(row?.env_json),
+        profile: parseProfile(row?.profile_json),
+        ...(color === undefined ? {} : { color }),
       };
     });
 
@@ -945,8 +1019,26 @@ export function createAgentRegistry({
       ? registryInstallKey(agent.base ?? agent.id)
       : (agent.base ?? agent.id);
 
-  /** 启动用的环境变量:Registry 给的固定值在前,用户设的覆盖它。 */
-  const launchEnv = (agent: AgentDef): AgentEnv => ({ ...agent.baseEnv, ...agent.env });
+  const providerKeyOf = (agent: Pick<AgentDef, "source" | "base" | "id">): string | null =>
+    agent.source === "command" ? null : (agent.base ?? agent.id);
+
+  const profileCtx = (agentId: string) => ({ agentId, profilesDir });
+
+  /** 启动用的环境变量:Registry 固定值 < 账号隔离目录变量 < 用户手填环境变量(纯计算,不碰磁盘)。 */
+  const launchEnv = (agent: AgentDef): AgentEnv => ({
+    ...agent.baseEnv,
+    ...profileEnvOf(providerKeyOf(agent), agent.profile ?? DEFAULT_PROFILE, profileCtx(agent.id)),
+    ...agent.env,
+  });
+
+  /** 真正启动进程前确保托管/共享配置目录已物化就绪。 */
+  const ensureProfile = (agent: AgentDef): void => {
+    materializeProfile(
+      providerKeyOf(agent),
+      agent.profile ?? DEFAULT_PROFILE,
+      profileCtx(agent.id),
+    );
+  };
 
   /** 用户自己装在 PATH 里的优先;没有才用 zulv 装的那份(换成绝对路径,不依赖 PATH)。 */
   const launchCommand = (agent: AgentDef): ReadonlyArray<string> => {
@@ -1074,22 +1166,33 @@ export function createAgentRegistry({
     const adapter =
       agent.kind === "pi"
         ? createPiAdapter({
-            readVersion: (cwd) => readVersion(file, args, cwd, { ...env, ...spawnEnv }),
-            spawn: (cwd, sessionId, ephemeral) => ({
-              command: file,
-              args: [
-                ...args,
-                "--mode",
-                "rpc",
-                ...(ephemeral
-                  ? ["--no-session", "--no-tools", "--no-context-files"]
-                  : ["--session-dir", piSessionDir, "--session-id", sessionId]),
-              ],
-              cwd,
-              ...extraEnv,
-            }),
+            readVersion: (cwd) => {
+              ensureProfile(agent);
+              return readVersion(file, args, cwd, { ...env, ...spawnEnv });
+            },
+            spawn: (cwd, sessionId, ephemeral) => {
+              ensureProfile(agent);
+              return {
+                command: file,
+                args: [
+                  ...args,
+                  "--mode",
+                  "rpc",
+                  ...(ephemeral
+                    ? ["--no-session", "--no-tools", "--no-context-files"]
+                    : ["--session-dir", piSessionDir, "--session-id", sessionId]),
+                ],
+                cwd,
+                ...extraEnv,
+              };
+            },
           })
-        : createAcpAdapter({ connect: (cwd) => ({ command: file, args, cwd, ...extraEnv }) });
+        : createAcpAdapter({
+            connect: (cwd) => {
+              ensureProfile(agent);
+              return { command: file, args, cwd, ...extraEnv };
+            },
+          });
     adapters.set(agent.id, { key, adapter });
     return adapter;
   }
@@ -1129,13 +1232,43 @@ export function createAgentRegistry({
       ? undefined
       : { catalog: modelCatalog, providers: agent.catalogProviders };
 
-  const infoOf = (agent: AgentDef): AgentInfo => {
+  /** 同供应商家族下存在多个已列出实例时,为尚未保存颜色的实例按顺序分配互不重复的兜底辨识色。 */
+  const resolvedColors = (agentsList: ReadonlyArray<AgentDef>): Map<string, string> => {
+    const out = new Map<string, string>();
+    const groups = new Map<string, AgentDef[]>();
+    for (const agent of agentsList) {
+      if (agent.color !== undefined) out.set(agent.id, agent.color);
+      if (!listedOf(agent) || agent.source === "command") continue;
+      const key = `${agent.source}:${agent.base ?? agent.id}`;
+      let list = groups.get(key);
+      if (list === undefined) {
+        list = [];
+        groups.set(key, list);
+      }
+      list.push(agent);
+    }
+    for (const members of groups.values()) {
+      if (members.length < 2) continue;
+      const used = new Set<string>();
+      for (const member of members) if (member.color !== undefined) used.add(member.color);
+      for (const member of members) {
+        if (member.color !== undefined) continue;
+        const picked = pickUnusedColor(used);
+        used.add(picked);
+        out.set(member.id, picked);
+      }
+    }
+    return out;
+  };
+
+  const infoOf = (agent: AgentDef, colors?: ReadonlyMap<string, string>): AgentInfo => {
     const state = getAgentModelState(db, agent.id, enrichmentOf(agent));
     const { models, favorites } = pickerModels(state);
     const defaultModel = state.fetched?.models.find(
       (model) => model.id === state.fetched?.currentId,
     );
     const setup = setupOf(agent);
+    const color = colors?.get(agent.id) ?? agent.color ?? resolvedColors(all()).get(agent.id);
     return {
       id: agent.id,
       name: agent.name,
@@ -1146,6 +1279,13 @@ export function createAgentRegistry({
       ...(agent.base === undefined ? {} : { base: agent.base }),
       listed: listedOf(agent),
       envNames: Object.keys(agent.env),
+      profile: profileViewOf(
+        providerKeyOf(agent),
+        agent.profile ?? DEFAULT_PROFILE,
+        profileCtx(agent.id),
+      ),
+      ...(color === undefined ? {} : { color }),
+      isolation: isolationInfoOf(providerKeyOf(agent)),
       installed: availableOf(agent),
       ...(isDemo(agent) || !availableOf(agent)
         ? {}
@@ -1178,29 +1318,41 @@ export function createAgentRegistry({
     );
   }
 
-  /** 握手没能确定登录状态、或建得起会话却可能没登录时,用 agent 自己的 CLI 再问一次(没配 `authProbe` 就原样返回)。 */
+  /** 握手没能确定登录状态或账号信息时,用 agent 自己的 CLI 补问一次(Devin 的 authProbe、Codex/Kiro/Copilot 的轻量账号探测)。 */
   async function withProbe(
     agent: AgentDef,
     result: ProviderInspection,
   ): Promise<ProviderInspection> {
-    const probe = agent.authProbe;
-    if (probe === undefined || result.auth === "unauthenticated" || result.account !== undefined)
-      return result;
-    const [file] = launchCommand(agent);
+    if (result.auth === "unauthenticated" || result.account !== undefined) return result;
+    const command = launchCommand(agent);
+    const [file] = command;
     if (file === undefined) return result;
-    const output = await readOutput(file, probe.args, { ...env, ...launchEnv(agent) });
-    const parsed = output === null ? null : probe.parse(output);
-    if (parsed === null) return result;
-    return parsed.auth === "unauthenticated"
+    const probe = agent.authProbe;
+    ensureProfile(agent);
+    const probeEnv = { ...env, ...launchEnv(agent) };
+    const parsed =
+      probe !== undefined
+        ? (() =>
+            readOutput(file, probe.args, probeEnv).then((output) => {
+              const hit = output === null ? null : probe.parse(output);
+              return hit === null ? null : { ...hit, login: probe.login };
+            }))()
+        : probeProviderAccount(providerKeyOf(agent), command, probeEnv);
+    const resolved = await parsed;
+    if (resolved === null) return result;
+    return resolved.auth === "unauthenticated"
       ? {
           ...result,
           auth: "unauthenticated",
-          message: `The agent is not signed in. Run \`${probe.login}\` in a terminal.`,
+          message:
+            resolved.login !== undefined
+              ? `The agent is not signed in. Run \`${resolved.login}\` in a terminal.`
+              : (result.message ?? "The agent is not signed in."),
         }
       : {
           ...result,
           auth: "authenticated",
-          ...(parsed.account === undefined ? {} : { account: parsed.account }),
+          ...(resolved.account === undefined ? {} : { account: resolved.account }),
         };
   }
 
@@ -1272,9 +1424,17 @@ export function createAgentRegistry({
       if (agent === undefined || !availableOf(agent)) return null;
       const [command, ...args] = launchCommand(agent);
       if (command === undefined) return null;
+      ensureProfile(agent);
       return { kind: agent.kind, command, args, env: launchEnv(agent), key: keyOf(agent) };
     },
-    list: () => ({ agents: all().map(infoOf), defaultAgentId: defaultId() }),
+    list: () => {
+      const agentsList = all();
+      const colors = resolvedColors(agentsList);
+      return {
+        agents: agentsList.map((agent) => infoOf(agent, colors)),
+        defaultAgentId: defaultId(),
+      };
+    },
     versionTargets: () =>
       all()
         .filter((agent) => listedOf(agent) && !isDemo(agent))
@@ -1385,6 +1545,7 @@ export function createAgentRegistry({
                 : `${agent.package}@${agent.packageVersion}`,
             ...(distribution === undefined ? {} : { distribution }),
             verified: VERIFIED_REGISTRY_IDS.has(listing.id),
+            isolation: isolationInfoOf(listing.id),
             ...(agent === null ? { supported: false } : {}),
             ...(agent?.binary === undefined ? {} : { downloadHost: downloadHostOf(agent) }),
             ...(agent !== null && lacksChecksum(agent) ? { noChecksum: true } : {}),
@@ -1402,7 +1563,32 @@ export function createAgentRegistry({
       if (progress !== undefined) return progress;
       return verifying.has(key) ? { phase: "verifying", received: 0 } : null;
     },
-    async prepareRegistryAgent(registryId, source = "download") {
+    async prepareRegistryAgent(registryId, source) {
+      // 同一个 Registry agent 已存在可用实例且调用方未指定重装来源:直接复用现有安装快照,零等待进入下一步
+      if (source === undefined) {
+        const existingRow = db
+          .prepare(
+            "SELECT install_json FROM agents WHERE source = 'registry' AND base = ? ORDER BY created_at LIMIT 1",
+          )
+          .get(registryId) as { install_json: string | null } | undefined;
+        const existing = parseSnapshot(existingRow?.install_json ?? null);
+        if (existing !== null) {
+          const usable =
+            existing.localCommand !== undefined
+              ? findExecutable(existing.localCommand, hostEnv)
+              : installer.managedCommand(registryInstallKey(registryId), specOf(existing)) !== null;
+          if (usable) {
+            prepared.set(registryId, existing);
+            return {
+              registryId,
+              version: existing.version,
+              package: existing.package,
+              source: existing.localCommand !== undefined ? "local" : "download",
+            };
+          }
+        }
+      }
+      const effectiveSource = source ?? "download";
       const agent = await acpRegistry.find(registryId, { fresh: true });
       if (agent === null)
         throw new Error(
@@ -1411,7 +1597,7 @@ export function createAgentRegistry({
       if (!runsHere(agent))
         throw new Error(`There is no build for ${platformTarget() ?? process.platform}.`);
       const key = registryInstallKey(registryId);
-      if (source === "local") {
+      if (effectiveSource === "local") {
         // 不下载:用服务端 PATH 里已有的程序加 Registry 给的启动参数,先握手确认它真的会说 ACP
         const name = localCommandOf(agent);
         const path = name === null ? null : resolveExecutable(name, env);
@@ -1481,8 +1667,39 @@ export function createAgentRegistry({
     },
     add(input) {
       const env = cleanEnv(input.env);
+      const explicitColor = normalizeColorInput(input.color);
       const name = input.name?.trim() ?? "";
       const requested = input.agentId?.trim();
+      /** 为同供应商家族的新增实例挑选未用过的颜色,并顺便给还没有颜色的首份已列出实例补上起始色。 */
+      const assignFamilyColor = (source: "builtin" | "registry", base: string): string | null => {
+        const siblings = all().filter(
+          (candidate) =>
+            listedOf(candidate) &&
+            candidate.source === source &&
+            (candidate.base ?? candidate.id) === base,
+        );
+        if (explicitColor !== null) return explicitColor;
+        if (siblings.length === 0) return null;
+        const used = new Set<string>();
+        for (const sibling of siblings) if (sibling.color !== undefined) used.add(sibling.color);
+        for (const sibling of siblings) {
+          if (sibling.color !== undefined) continue;
+          const firstColor = pickUnusedColor(used);
+          used.add(firstColor);
+          if (sibling.builtin) {
+            db.prepare(
+              `INSERT INTO agent_settings (agent_id, enabled, color) VALUES (?, ?, ?)
+               ON CONFLICT(agent_id) DO UPDATE SET color = excluded.color`,
+            ).run(sibling.id, isEnabled(sibling.id) ? 1 : 0, firstColor);
+          } else {
+            db.prepare("UPDATE agents SET color = ? WHERE agent_id = ?").run(
+              firstColor,
+              sibling.id,
+            );
+          }
+        }
+        return pickUnusedColor(used);
+      };
       const taken = (id: string) =>
         presetOf(id) !== undefined || custom().some((agent) => agent.id === id);
       /** 没给 ID 时按 Registry id 推一个能用的。 */
@@ -1506,19 +1723,34 @@ export function createAgentRegistry({
       if (input.source === "builtin") {
         const preset = presetOf(input.base);
         if (preset === undefined) throw new Error("Unknown built-in provider.");
-        // 启用默认槽:不新建行,只开启并记下环境变量
+        // 启用默认槽:不新建行,只开启并记下环境变量、隔离配置与颜色
         if (requested === undefined || requested === preset.id) {
+          const profile = normalizeProfile(input.profile, {
+            providerKey: preset.id,
+            builtin: true,
+          });
+          const profileJson = profile.mode === "default" ? null : JSON.stringify(profile);
           db.prepare(
-            `INSERT INTO agent_settings (agent_id, enabled, env_json) VALUES (?, 1, ?)
-             ON CONFLICT(agent_id) DO UPDATE SET enabled = 1, env_json = excluded.env_json`,
-          ).run(preset.id, JSON.stringify(env));
+            `INSERT INTO agent_settings (agent_id, enabled, env_json, profile_json, color) VALUES (?, 1, ?, ?, ?)
+             ON CONFLICT(agent_id) DO UPDATE SET enabled = 1, env_json = excluded.env_json, profile_json = excluded.profile_json, color = COALESCE(excluded.color, agent_settings.color)`,
+          ).run(preset.id, JSON.stringify(env), profileJson, explicitColor);
+          if (profile.mode !== "default")
+            materializeProfile(preset.id, profile, profileCtx(preset.id));
+          adapters.delete(preset.id);
+          healths.delete(preset.id);
           return infoOf(all().find((agent) => agent.id === preset.id)!);
         }
         if (preset.id === DEMO_AGENT_ID) throw new Error("The demo provider cannot be duplicated.");
         checkId(requested);
+        const profile = normalizeProfile(input.profile, {
+          providerKey: preset.id,
+          builtin: false,
+        });
+        const profileJson = profile.mode === "default" ? null : JSON.stringify(profile);
+        const color = assignFamilyColor("builtin", preset.id);
         db.prepare(
-          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, base, env_json)
-           VALUES (?, ?, ?, '[]', ?, 'builtin', ?, ?)`,
+          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, base, env_json, profile_json, color)
+           VALUES (?, ?, ?, '[]', ?, 'builtin', ?, ?, ?, ?)`,
         ).run(
           requested,
           name === "" ? preset.name : name,
@@ -1526,25 +1758,40 @@ export function createAgentRegistry({
           nowIso(),
           preset.id,
           JSON.stringify(env),
+          profileJson,
+          color,
         );
+        if (profile.mode !== "default")
+          materializeProfile(preset.id, profile, profileCtx(requested));
         return infoOf(custom().find((agent) => agent.id === requested)!);
       }
       if (input.source === "registry") {
         const registryId = input.base ?? "";
-        const snapshot = prepared.get(registryId);
-        if (snapshot === undefined) throw new Error("Prepare this agent before adding it.");
+        const existingRow = db
+          .prepare(
+            "SELECT install_json FROM agents WHERE source = 'registry' AND base = ? ORDER BY created_at LIMIT 1",
+          )
+          .get(registryId) as { install_json: string | null } | undefined;
+        const snapshot =
+          prepared.get(registryId) ?? parseSnapshot(existingRow?.install_json ?? null);
+        if (snapshot === null || snapshot === undefined)
+          throw new Error("Prepare this agent before adding it.");
         const available =
           snapshot.localCommand !== undefined
             ? findExecutable(snapshot.localCommand, hostEnv)
             : installer.managedCommand(registryInstallKey(registryId), specOf(snapshot)) !== null;
         if (!available) throw new Error("The agent is not installed; prepare it again.");
-        if (custom().some((agent) => agent.source === "registry" && agent.base === registryId))
-          throw new Error("This agent was already added.");
         const id = requested ?? deriveId(registryId);
         checkId(id);
+        const profile = normalizeProfile(input.profile, {
+          providerKey: registryId,
+          builtin: false,
+        });
+        const profileJson = profile.mode === "default" ? null : JSON.stringify(profile);
+        const color = assignFamilyColor("registry", registryId);
         db.prepare(
-          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, base, install_json, env_json)
-           VALUES (?, ?, 'acp', '[]', ?, 'registry', ?, ?, ?)`,
+          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, base, install_json, env_json, profile_json, color)
+           VALUES (?, ?, 'acp', '[]', ?, 'registry', ?, ?, ?, ?, ?)`,
         ).run(
           id,
           name === "" ? snapshot.name : name,
@@ -1552,19 +1799,31 @@ export function createAgentRegistry({
           registryId,
           JSON.stringify(snapshot),
           JSON.stringify(env),
+          profileJson,
+          color,
         );
+        if (profile.mode !== "default") materializeProfile(registryId, profile, profileCtx(id));
         return infoOf(custom().find((agent) => agent.id === id)!);
       }
       if (input.source === "command") {
+        normalizeProfile(input.profile, { providerKey: null, builtin: false });
         const parts = splitCommand(input.command);
         if (name === "") throw new Error("The agent needs a name.");
         if (parts.length === 0) throw new Error("The agent needs a command.");
         const id = requested ?? randomUUID();
         if (requested !== undefined) checkId(id);
         db.prepare(
-          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, env_json)
-           VALUES (?, ?, ?, ?, ?, 'command', ?)`,
-        ).run(id, name, input.kind ?? "acp", JSON.stringify(parts), nowIso(), JSON.stringify(env));
+          `INSERT INTO agents (agent_id, name, kind, command_json, created_at, source, env_json, color)
+           VALUES (?, ?, ?, ?, ?, 'command', ?, ?)`,
+        ).run(
+          id,
+          name,
+          input.kind ?? "acp",
+          JSON.stringify(parts),
+          nowIso(),
+          JSON.stringify(env),
+          explicitColor,
+        );
         return infoOf(custom().find((agent) => agent.id === id)!);
       }
       throw new Error("Unsupported provider source.");
@@ -1616,18 +1875,51 @@ export function createAgentRegistry({
            ON CONFLICT(agent_id) DO UPDATE SET env_json = excluded.env_json`,
         ).run(agentId, isEnabled(agentId) ? 1 : 0, json);
       else db.prepare("UPDATE agents SET env_json = ? WHERE agent_id = ?").run(json, agentId);
+      adapters.delete(agentId);
+      healths.delete(agentId);
+      return infoOf(all().find((candidate) => candidate.id === agentId)!);
+    },
+    setProfile(agentId, rawProfile) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      const providerKey = providerKeyOf(agent);
+      const profile = normalizeProfile(rawProfile, { providerKey, builtin: agent.builtin });
+      const json = profile.mode === "default" ? null : JSON.stringify(profile);
+      if (agent.builtin)
+        db.prepare(
+          `INSERT INTO agent_settings (agent_id, enabled, profile_json) VALUES (?, ?, ?)
+           ON CONFLICT(agent_id) DO UPDATE SET profile_json = excluded.profile_json`,
+        ).run(agentId, isEnabled(agentId) ? 1 : 0, json);
+      else db.prepare("UPDATE agents SET profile_json = ? WHERE agent_id = ?").run(json, agentId);
+      if (profile.mode !== "default") materializeProfile(providerKey, profile, profileCtx(agentId));
+      adapters.delete(agentId);
+      healths.delete(agentId);
+      return infoOf(all().find((candidate) => candidate.id === agentId)!);
+    },
+    setColor(agentId, rawColor) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      const color = normalizeColorInput(rawColor);
+      if (agent.builtin)
+        db.prepare(
+          `INSERT INTO agent_settings (agent_id, enabled, color) VALUES (?, ?, ?)
+           ON CONFLICT(agent_id) DO UPDATE SET color = excluded.color`,
+        ).run(agentId, isEnabled(agentId) ? 1 : 0, color);
+      else db.prepare("UPDATE agents SET color = ? WHERE agent_id = ?").run(color, agentId);
       return infoOf(all().find((candidate) => candidate.id === agentId)!);
     },
     remove(agentId) {
       if (presetOf(agentId) !== undefined) {
-        // 默认槽:重置到出厂状态(开关、环境变量),模型设置保留
+        // 默认槽:重置到出厂状态(开关、环境变量、目录配置),模型设置保留
         db.prepare("DELETE FROM agent_settings WHERE agent_id = ?").run(agentId);
+        adapters.delete(agentId);
         healths.delete(agentId);
         return;
       }
       const removed = custom().find((agent) => agent.id === agentId);
       if (db.prepare("DELETE FROM agents WHERE agent_id = ?").run(agentId).changes === 0)
         throw new Error("Unknown agent.");
+      if (removed?.profile?.mode === "managed") removeManagedProfileDir(agentId, profilesDir);
       // Registry agent 没有别的实例在用了,就把装的那份一起删掉
       if (
         removed?.source === "registry" &&
@@ -1888,7 +2180,12 @@ export function createAgentRegistry({
         `INSERT INTO meta (key, value) VALUES (?, ?)
          ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       ).run(ORDER_KEY, JSON.stringify([...agentIds, ...rest]));
-      return { agents: all().map(infoOf), defaultAgentId: defaultId() };
+      const agentsList = all();
+      const colors = resolvedColors(agentsList);
+      return {
+        agents: agentsList.map((agent) => infoOf(agent, colors)),
+        defaultAgentId: defaultId(),
+      };
     },
   };
 }

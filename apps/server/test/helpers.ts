@@ -143,6 +143,12 @@ export const singleAgent =
       setEnv: () => {
         throw new Error("Not supported in tests.");
       },
+      setProfile: () => {
+        throw new Error("Not supported in tests.");
+      },
+      setColor: () => {
+        throw new Error("Not supported in tests.");
+      },
       remove: () => {
         throw new Error("Not supported in tests.");
       },

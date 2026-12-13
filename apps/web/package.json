@@ -33,6 +33,7 @@
     "motion": "14.14.0",
     "radix-ui": "1.8.1",
     "react": "catalog:",
+    "react-colorful": "^5.9.0",
     "react-dom": "catalog:",
     "react-i18next": "18.0.3",
     "react-markdown": "10.1.0",

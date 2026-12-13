@@ -168,9 +168,21 @@ describe.skipIf(process.platform === "win32")("ACP Registry providers", () => {
     const checked = await agents.refresh("alpha", { deep: false });
     expect(checked.info).toMatchObject({ status: "ready", version: "9.9.9" });
 
-    expect(() => agents.add({ source: "registry", base: "alpha", agentId: "alpha_2" })).toThrow(
-      /already/,
-    );
+    // 同一 Registry 条目支持添加多份实例(如第二个账号),共用同一份安装
+    const second = agents.add({
+      source: "registry",
+      base: "alpha",
+      agentId: "alpha_2",
+      name: "Alpha Work",
+    });
+    expect(second).toMatchObject({
+      id: "alpha_2",
+      name: "Alpha Work",
+      source: "registry",
+      base: "alpha",
+      installed: true,
+    });
+    expect(second.command).toEqual(added.command);
   });
 
   it("does not keep an install that cannot start, and reports why", async () => {
@@ -198,9 +210,15 @@ describe.skipIf(process.platform === "win32")("ACP Registry providers", () => {
     const { agents, toolsDir } = setup();
     await agents.prepareRegistryAgent("alpha");
     agents.add({ source: "registry", base: "alpha", agentId: "alpha" });
+    agents.add({ source: "registry", base: "alpha", agentId: "alpha_2", name: "Alpha 2" });
     expect(existsSync(join(toolsDir, "registry-alpha"))).toBe(true);
+    // 删掉第一份时还有另一份在用:保留安装目录
     agents.remove("alpha");
     expect(agents.get("alpha")).toBeNull();
+    expect(existsSync(join(toolsDir, "registry-alpha"))).toBe(true);
+    // 删掉最后一份才清理安装目录
+    agents.remove("alpha_2");
+    expect(agents.get("alpha_2")).toBeNull();
     expect(existsSync(join(toolsDir, "registry-alpha"))).toBe(false);
   });
 

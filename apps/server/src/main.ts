@@ -79,6 +79,7 @@ const core = startCore({
         : {}),
       piSessionDir: join(home, "pi-sessions"),
       toolsDir: join(home, "tools"),
+      profilesDir: join(home, "profiles"),
       // 用 models.dev 补全模型的上下文、输出、模态等 agent 没说的信息。ZULV_MODEL_CATALOG=0 关掉(不联网)
       ...(process.env.ZULV_MODEL_CATALOG === "0"
         ? {}

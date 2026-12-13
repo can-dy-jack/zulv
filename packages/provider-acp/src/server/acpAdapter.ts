@@ -419,9 +419,14 @@ async function readAuthStatus(
   if (result?.state !== "authenticated") return null;
   const accounts = result.accounts ?? [];
   const account = accounts.find((candidate) => candidate.active === true) ?? accounts[0];
-  const label = account?.label?.trim();
-  if (label === undefined || label === "") return { auth: "authenticated" };
-  const detail = (account?.description?.trim() || account?.email?.trim()) ?? "";
+  const email = account?.email?.trim() ?? "";
+  const rawLabel = account?.label?.trim() ?? "";
+  const description = account?.description?.trim() ?? "";
+  const label = email !== "" ? email : rawLabel;
+  if (label === "") return { auth: "authenticated" };
+  const detail = [description, rawLabel !== "" && rawLabel !== label ? rawLabel : ""]
+    .filter(Boolean)
+    .join(" · ");
   return {
     auth: "authenticated",
     account: { label, ...(detail === "" ? {} : { detail }) },

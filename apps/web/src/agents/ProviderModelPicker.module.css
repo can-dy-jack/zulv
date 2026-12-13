@@ -8,6 +8,34 @@
   white-space: nowrap;
 }
 
+.triggerAccount {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 132px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--chip-color, var(--text-3)) 14%, var(--bg-hover));
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+
+.triggerAccountText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.colorDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--chip-color, var(--accent));
+}
+
 .triggerChevron {
   color: var(--text-3);
   transition:
@@ -123,6 +151,25 @@ button[data-state="open"] .triggerChevron {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
+.tabCount {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--bg-panel);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+
 .divider {
   flex: none;
   margin: 0 var(--space-1);
@@ -152,6 +199,177 @@ button[data-state="open"] .triggerChevron {
 .inputRow:focus-within {
   border-bottom-color: var(--accent);
   color: var(--text-2);
+}
+
+.tabHeader {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-hover) 30%, transparent);
+}
+
+.accountBar {
+  display: flex;
+  flex: none;
+  flex-wrap: nowrap;
+  gap: var(--space-1);
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-hover) 28%, transparent);
+  scrollbar-width: none;
+}
+
+.accountBar::-webkit-scrollbar {
+  display: none;
+}
+
+.accountChip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  max-width: 176px;
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.accountChip:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.accountChip[aria-selected="true"] {
+  background: color-mix(in srgb, var(--chip-color, var(--accent)) 14%, var(--bg-active));
+  box-shadow: inset 0 0 0 1px var(--chip-color, var(--accent));
+  color: var(--text-1);
+}
+
+.accountChip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.accountChip:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--chip-color, var(--accent));
+}
+
+.accountDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--text-3);
+}
+
+.accountDot[data-tone="ok"] {
+  background: var(--success);
+}
+
+.accountDot[data-colored] {
+  background: var(--chip-color);
+}
+
+.accountDot[data-tone="warn"] {
+  background: var(--warning);
+}
+
+.accountChipBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.accountChipTop {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.accountChipName {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  line-height: calc(var(--font-size-xs) + 4px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountChipPlan {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 4px);
+  text-transform: capitalize;
+}
+
+.accountChipSub {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 3px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.accountTag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 124px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--chip-color, var(--text-3)) 14%, var(--bg-hover));
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 4px);
+}
+
+.accountTagText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabHeaderName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabHeaderAccount {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .input {

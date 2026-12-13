@@ -276,3 +276,26 @@
   border-top: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
 }
+
+.advancedToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  align-self: flex-start;
+  padding: var(--space-1) 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 5px);
+}
+
+.advancedToggle:hover {
+  color: var(--text-1);
+}
+
+.advancedChevron {
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.advancedToggle[aria-expanded="true"] .advancedChevron {
+  transform: rotate(90deg);
+}

@@ -1,14 +1,19 @@
 import type { AgentInfo, AgentList } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  defaultProfileFor,
   deriveAgentId,
   envFromRows,
   newEnvRow,
+  pickNextInstanceColor,
   pickRegistryPreview,
+  profileEquals,
   registryBase,
   slugOf,
+  suggestedExtraName,
   takenIds,
   validateAgentId,
+  validateProfile,
 } from "./addProvider.ts";
 
 const agent = (id: string, patch: Partial<AgentInfo> = {}): AgentInfo => ({
@@ -145,5 +150,72 @@ describe("pickRegistryPreview", () => {
   it("is empty when nothing is verified", () => {
     const preview = pickRegistryPreview([{ id: "alpha", name: "Alpha", verified: false }]);
     expect(preview).toEqual({ icons: [], total: 0, all: 1, overflow: 0 });
+  });
+});
+
+describe("profile helpers", () => {
+  it("defaults extra instances of supported providers to managed with shared config", () => {
+    const claude = {
+      supported: true,
+      canShareConfig: true,
+      envVar: "CLAUDE_CONFIG_DIR",
+      defaultDir: "~/.claude",
+    };
+    const copilot = {
+      supported: true,
+      canShareConfig: false,
+      envVar: "COPILOT_HOME",
+      defaultDir: "~/.copilot",
+    };
+    expect(defaultProfileFor({ isolation: claude, isExtraInstance: true })).toEqual({
+      mode: "managed",
+      shareConfig: true,
+    });
+    expect(defaultProfileFor({ isolation: claude, isExtraInstance: false })).toEqual({
+      mode: "default",
+    });
+    expect(defaultProfileFor({ isolation: copilot, isExtraInstance: true })).toEqual({
+      mode: "managed",
+    });
+    expect(
+      defaultProfileFor({
+        isolation: { supported: false, canShareConfig: false },
+        isExtraInstance: true,
+      }),
+    ).toEqual({ mode: "default" });
+  });
+
+  it("validates custom profile paths and compares equality", () => {
+    expect(validateProfile({ mode: "default" })).toBeNull();
+    expect(validateProfile({ mode: "managed" })).toBeNull();
+    expect(validateProfile({ mode: "custom", path: "   " })).toBe("pathRequired");
+    expect(validateProfile({ mode: "custom", path: "relative/dir" })).toBe("pathAbsolute");
+    expect(validateProfile({ mode: "custom", path: "~/.claude-work" })).toBeNull();
+    expect(validateProfile({ mode: "custom", path: "/var/claude-work" })).toBeNull();
+    expect(validateProfile({ mode: "custom", path: "C:\\claude-work" })).toBeNull();
+
+    expect(profileEquals({ mode: "default" }, undefined)).toBe(true);
+    expect(
+      profileEquals(
+        { mode: "managed", shareConfig: true },
+        { mode: "managed", shareConfig: false },
+      ),
+    ).toBe(false);
+    expect(
+      profileEquals(
+        { mode: "custom", path: "~/.claude-work" },
+        { mode: "custom", path: " ~/.claude-work " },
+      ),
+    ).toBe(true);
+  });
+
+  it("suggests non-clashing extra instance names and next unused colors", () => {
+    expect(suggestedExtraName("Codex", ["Codex"])).toBe("Codex 2");
+    expect(suggestedExtraName("Codex", ["Codex", "Codex 2"])).toBe("Codex 3");
+    expect(suggestedExtraName("Codex", [])).toBe("Codex");
+
+    // 已有 1 份未上色默认实例时,跳过第 1 个颜色(留给首份),给第 2 份分配第 2 个颜色
+    expect(pickNextInstanceColor([undefined])).toBe("#3fb36b");
+    expect(pickNextInstanceColor(["#3d8bff", "#3fb36b"])).toBe("#f0913a");
   });
 });
