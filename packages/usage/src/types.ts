@@ -18,7 +18,10 @@ export type QuotaWindowId =
   | "antigravityThirdPartyWeekly"
   | "copilotPremium"
   | "copilotChat"
-  | "copilotCompletions";
+  | "copilotCompletions"
+  | "clineFiveHour"
+  | "clineWeekly"
+  | "clineMonthly";
 
 /** opencode Console 月度预算的口径。 */
 export interface QuotaBudgetInfo {
@@ -55,7 +58,10 @@ export interface QuotaWindow {
 export interface QuotaCredits {
   readonly hasCredits: boolean;
   readonly unlimited: boolean;
+  /** 已经格式化好的数字(`$0.4679`、`¥110.00`、`9.85 credits`),界面原样显示。 */
   readonly balance: string | null;
+  /** `balance` 是钱还是点数:money 记「余额」,不写(点数/credits)记「点数」。 */
+  readonly kind?: "money" | "credits";
 }
 
 export interface AgentQuotaSnapshot {

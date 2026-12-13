@@ -260,7 +260,7 @@ function QuotaCard({
       )}
 
       {quota.status === "unauthenticated" && (
-        <p className={styles.note}>{t("usagePage.unauthenticatedHint")}</p>
+        <p className={styles.note}>{quota.message ?? t("usagePage.unauthenticatedHint")}</p>
       )}
 
       {quota.status === "error" && (
@@ -282,7 +282,9 @@ function QuotaCard({
 
       {quota.status === "ok" && quota.credits?.hasCredits && (
         <div className={styles.creditsRow}>
-          <span className={styles.creditsLabel}>{t("usagePage.credits")}</span>
+          <span className={styles.creditsLabel}>
+            {quota.credits.kind === "money" ? t("usagePage.balance") : t("usagePage.credits")}
+          </span>
           <span className={styles.creditsValue}>
             {quota.credits.unlimited
               ? t("usagePage.creditsUnlimited")

@@ -274,6 +274,7 @@ export function commandCodeQuotaFromReport(
           hasCredits: report.extraCredits > 0,
           unlimited: false,
           balance: `$${report.extraCredits.toFixed(2)}`,
+          kind: "money" as const,
         };
 
   return {

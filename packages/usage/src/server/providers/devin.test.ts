@@ -94,7 +94,7 @@ describe("devinQuotaFromReport", () => {
       planType: "Max",
       primary: { usedPercent: 95, windowDurationMins: 10080, resetsAt: at(24 * 60 + 23) },
       secondary: null,
-      credits: { hasCredits: true, unlimited: false, balance: "$9.31" },
+      credits: { hasCredits: true, unlimited: false, balance: "$9.31", kind: "money" },
     });
   });
 
@@ -123,6 +123,7 @@ describe("devinQuotaFromReport", () => {
       hasCredits: false,
       unlimited: false,
       balance: "$0.00",
+      kind: "money",
     });
   });
 });

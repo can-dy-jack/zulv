@@ -161,6 +161,7 @@ export function devinQuotaFromReport(
           hasCredits: report.extraBalance > 0,
           unlimited: false,
           balance: `$${report.extraBalance.toFixed(2)}`,
+          kind: "money" as const,
         };
   return {
     agentId,

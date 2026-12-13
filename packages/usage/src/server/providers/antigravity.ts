@@ -34,6 +34,9 @@ const WINDOW_ORDER: Readonly<Record<QuotaWindowId, number>> = {
   copilotPremium: 16,
   copilotChat: 17,
   copilotCompletions: 18,
+  clineFiveHour: 19,
+  clineWeekly: 20,
+  clineMonthly: 21,
 };
 
 function baseNameLower(filePath: string): string {

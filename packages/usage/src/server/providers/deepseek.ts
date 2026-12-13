@@ -146,6 +146,7 @@ export function parseDeepSeekQuota(
     hasCredits: true,
     unlimited: false,
     balance: parts.join(" / "),
+    kind: "money",
   };
   return {
     ...base,

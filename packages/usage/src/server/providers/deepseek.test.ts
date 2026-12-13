@@ -97,7 +97,12 @@ describe("parseDeepSeekQuota", () => {
     const snapshot = parseDeepSeekQuota("deepseek", "deepseek", balance, 1);
     expect(snapshot.status).toBe("ok");
     expect(snapshot.accountType).toBe("apiKey");
-    expect(snapshot.credits).toEqual({ hasCredits: true, unlimited: false, balance: "¥110.00" });
+    expect(snapshot.credits).toEqual({
+      hasCredits: true,
+      unlimited: false,
+      balance: "¥110.00",
+      kind: "money",
+    });
     expect(snapshot.primary ?? null).toBeNull();
     expect(snapshot.workspace?.url).toBe("https://platform.deepseek.com/usage");
     expect(snapshot.message).toBeUndefined();

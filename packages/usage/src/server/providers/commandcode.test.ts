@@ -202,7 +202,7 @@ describe("commandCodeQuotaFromReport", () => {
         },
       ],
       workspace: { name: null, url: "https://commandcode.ai/alice/settings/usage" },
-      credits: { hasCredits: true, unlimited: false, balance: "$12.50" },
+      credits: { hasCredits: true, unlimited: false, balance: "$12.50", kind: "money" },
     });
   });
 });
