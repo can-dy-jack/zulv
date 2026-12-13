@@ -263,6 +263,14 @@ export const zhCN = {
     modEnter: "始终用 {{mod}}+Enter 发送",
     restoreDefault: "恢复默认",
   },
+  threadView: {
+    section: "对话界面",
+    outline: "对话目录",
+    outlineDescription:
+      "对话左侧每个提问画一条短横线，悬停可以预览，点击跳过去；消息少于 4 条时不显示，窗口太窄时也自动隐藏。",
+    scrollToBottom: "回到底部按钮",
+    scrollToBottomDescription: "往上翻看历史时，输入框上方浮出的按钮，点一下回到最新的回复。",
+  },
   palette: {
     title: "命令面板",
     placeholder: "输入命令或对话名…",

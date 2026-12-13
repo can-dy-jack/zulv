@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vite-plus/test";
+import {
+  createThreadViewPrefsController,
+  DEFAULT_THREAD_VIEW_PREFERENCE,
+  parseThreadViewPreference,
+  THREAD_VIEW_PREFERENCE_KEY,
+} from "./threadViewPrefs.ts";
+
+const memoryStorage = () => {
+  const map = new Map<string, string>();
+  return {
+    map,
+    storage: {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => void map.set(key, value),
+    },
+  };
+};
+
+describe("parseThreadViewPreference", () => {
+  it("默认两个都开启", () => {
+    expect(DEFAULT_THREAD_VIEW_PREFERENCE).toEqual({ outline: true, scrollToBottom: true });
+    expect(parseThreadViewPreference(null)).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
+    expect(parseThreadViewPreference("yes")).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
+    expect(parseThreadViewPreference({})).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
+    expect(parseThreadViewPreference({ outline: "no" })).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
+  });
+
+  it("接受明确的布尔值,缺的字段回退默认", () => {
+    expect(parseThreadViewPreference({ outline: false })).toEqual({
+      outline: false,
+      scrollToBottom: true,
+    });
+    expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
+      outline: true,
+      scrollToBottom: false,
+    });
+  });
+});
+
+describe("threadViewPrefsController", () => {
+  it("默认开启并记住改动", () => {
+    const { map, storage } = memoryStorage();
+    const controller = createThreadViewPrefsController({ storage });
+    expect(controller.store.getState()).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
+
+    controller.setOutline(false);
+    expect(controller.store.getState()).toEqual({ outline: false, scrollToBottom: true });
+    expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
+      outline: false,
+      scrollToBottom: true,
+    });
+
+    controller.setScrollToBottom(false);
+    const again = createThreadViewPrefsController({ storage });
+    expect(again.store.getState()).toEqual({ outline: false, scrollToBottom: false });
+  });
+
+  it("坏数据当作没设过", () => {
+    const { map, storage } = memoryStorage();
+    map.set(THREAD_VIEW_PREFERENCE_KEY, "{not json");
+    expect(createThreadViewPrefsController({ storage }).store.getState()).toEqual(
+      DEFAULT_THREAD_VIEW_PREFERENCE,
+    );
+  });
+
+  it("值没变时不通知", () => {
+    const { storage } = memoryStorage();
+    const controller = createThreadViewPrefsController({ storage });
+    let calls = 0;
+    const unsubscribe = controller.store.subscribe(() => calls++);
+    controller.setOutline(true);
+    expect(calls).toBe(0);
+    controller.setOutline(false);
+    controller.setOutline(false);
+    expect(calls).toBe(1);
+    unsubscribe();
+  });
+});

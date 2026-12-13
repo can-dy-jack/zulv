@@ -12,22 +12,62 @@ import {
   useSendKey,
   type SendKey,
 } from "../composer/sendKey.ts";
+import { useThreadViewPrefs, threadViewPrefsController } from "../thread/threadViewPrefs.ts";
 import { Button } from "../ui/Button.tsx";
 import { Select } from "../ui/Select.tsx";
+import { Switch } from "../ui/Switch.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
 const PRESET_DAYS = [0, 1, 3, 7, 14, 30, 90];
 const RESPONSE_STREAMINGS: ReadonlyArray<ResponseStreaming> = ["realtime", "paragraph"];
 const PRESET_COMPACT_PERCENTS = [0, 70, 80, 85, 90, 95];
 
-/** 对话:输入框的发送键(本机偏好,人人可改),以及自动收纳的天数、回复的推送方式(这两项只有 admin 看得到)。 */
+/**
+ * 对话:输入框的发送键、界面上两个浮层(对话目录、回到底部按钮)的开关(本机偏好,人人可改),
+ * 以及自动收纳的天数、回复的推送方式(这几项只有 admin 看得到)。
+ */
 export function ThreadsPage() {
   const info = useServerInfo();
   return (
     <>
       <SendKeySection />
+      <ThreadViewSection />
       {info !== null && info.scopes.includes("admin") && <AutoSettleSection />}
     </>
+  );
+}
+
+/** 对话界面上的两个浮层,默认都开启。 */
+function ThreadViewSection() {
+  const { t } = useTranslation();
+  const prefs = useThreadViewPrefs();
+  return (
+    <SettingsSection title={t("threadView.section")}>
+      <SettingsRow
+        title={t("threadView.outline")}
+        description={t("threadView.outlineDescription")}
+        control={
+          <Switch
+            checked={prefs.outline}
+            onCheckedChange={(checked) => threadViewPrefsController.setOutline(checked)}
+            aria-label={t("threadView.outline")}
+            title={t("threadView.outline")}
+          />
+        }
+      />
+      <SettingsRow
+        title={t("threadView.scrollToBottom")}
+        description={t("threadView.scrollToBottomDescription")}
+        control={
+          <Switch
+            checked={prefs.scrollToBottom}
+            onCheckedChange={(checked) => threadViewPrefsController.setScrollToBottom(checked)}
+            aria-label={t("threadView.scrollToBottom")}
+            title={t("threadView.scrollToBottom")}
+          />
+        }
+      />
+    </SettingsSection>
   );
 }
 

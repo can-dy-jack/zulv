@@ -260,6 +260,14 @@ export const zhTW = {
     modEnter: "一律用 {{mod}}+Enter 傳送",
     restoreDefault: "還原預設",
   },
+  threadView: {
+    section: "對話介面",
+    outline: "對話目錄",
+    outlineDescription:
+      "對話左側每個提問畫一條短橫線，懸停可以預覽，點擊跳過去；訊息少於 4 條時不顯示，視窗太窄時也自動隱藏。",
+    scrollToBottom: "回到底部按鈕",
+    scrollToBottomDescription: "往上翻看歷史時，輸入框上方浮出的按鈕，點一下回到最新的回覆。",
+  },
   palette: {
     title: "命令面板",
     placeholder: "輸入命令或對話名稱…",

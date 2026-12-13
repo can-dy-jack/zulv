@@ -1,0 +1,86 @@
+import { useSyncExternalStore } from "react";
+import { createStore, type Store } from "@zulv/client-runtime/store";
+
+/** 对话界面上那两个浮层的显示偏好,都存在本机(每台设备自己决定)。 */
+export interface ThreadViewPreference {
+  /** 时间线左侧的对话目录,默认开启。 */
+  readonly outline: boolean;
+  /** 往上翻看历史时浮出的「回到底部」按钮,默认开启。 */
+  readonly scrollToBottom: boolean;
+}
+
+export const THREAD_VIEW_PREFERENCE_KEY = "zulv.thread-view";
+
+export const DEFAULT_THREAD_VIEW_PREFERENCE: ThreadViewPreference = {
+  outline: true,
+  scrollToBottom: true,
+};
+
+const pick = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
+
+/** 解析存过的偏好;坏数据、缺字段都回退默认(两个都默认开启)。 */
+export function parseThreadViewPreference(value: unknown): ThreadViewPreference {
+  if (typeof value !== "object" || value === null) return DEFAULT_THREAD_VIEW_PREFERENCE;
+  const raw = value as { outline?: unknown; scrollToBottom?: unknown };
+  return {
+    outline: pick(raw.outline, DEFAULT_THREAD_VIEW_PREFERENCE.outline),
+    scrollToBottom: pick(raw.scrollToBottom, DEFAULT_THREAD_VIEW_PREFERENCE.scrollToBottom),
+  };
+}
+
+export interface ThreadViewPrefsController {
+  readonly store: Store<ThreadViewPreference>;
+  setOutline(value: boolean): void;
+  setScrollToBottom(value: boolean): void;
+}
+
+export function createThreadViewPrefsController(env: {
+  readonly storage: Pick<Storage, "getItem" | "setItem">;
+}): ThreadViewPrefsController {
+  let initial = DEFAULT_THREAD_VIEW_PREFERENCE;
+  try {
+    initial = parseThreadViewPreference(
+      JSON.parse(env.storage.getItem(THREAD_VIEW_PREFERENCE_KEY) ?? "null"),
+    );
+  } catch {
+    // 坏数据当作没设过
+  }
+  const store = createStore<ThreadViewPreference>(initial);
+  const update = (patch: Partial<ThreadViewPreference>) => {
+    const current = store.getState();
+    const next: ThreadViewPreference = { ...current, ...patch };
+    if (next.outline === current.outline && next.scrollToBottom === current.scrollToBottom) return;
+    try {
+      env.storage.setItem(THREAD_VIEW_PREFERENCE_KEY, JSON.stringify(next));
+    } catch {
+      // 存储不可用时只是不记住
+    }
+    store.setState(next);
+  };
+  return {
+    store,
+    setOutline: (value) => update({ outline: value }),
+    setScrollToBottom: (value) => update({ scrollToBottom: value }),
+  };
+}
+
+// 没有 DOM 的环境(单元测试)里组件模块也会被 import:用内存存储,固定默认偏好。
+const memoryStorage: Pick<Storage, "getItem" | "setItem"> = (() => {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => void map.set(key, value),
+  };
+})();
+
+export const threadViewPrefsController = createThreadViewPrefsController({
+  storage: typeof window === "undefined" ? memoryStorage : localStorage,
+});
+
+const subscribe = (listener: () => void) => threadViewPrefsController.store.subscribe(listener);
+const getSnapshot = () => threadViewPrefsController.store.getState();
+
+export function useThreadViewPrefs(): ThreadViewPreference {
+  // 第三个参数是服务端渲染(测试里的 renderToStaticMarkup)用的快照
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}

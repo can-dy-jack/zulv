@@ -69,6 +69,7 @@ import { FileLinkContext, mentionSegments, toolTarget } from "../panels/fileLink
 import { RewindDialog, type RestorePreview } from "./RewindDialog.tsx";
 import { UserMessageEditor, type EditedMessage } from "./UserMessageEditor.tsx";
 import { OutlineRail } from "./OutlineRail.tsx";
+import { useThreadViewPrefs } from "./threadViewPrefs.ts";
 import { buildOutline, OUTLINE_MIN_ENTRIES } from "./outline.ts";
 import {
   buildTimelineRows,
@@ -1162,6 +1163,7 @@ export function Timeline({
   const atHistoryStart = resolved === null || resolved.start === 0;
   // 挂着的那段没到对话末尾(跳到了早期回合):不跟随到底部
   const detached = hi !== null;
+  const viewPrefs = useThreadViewPrefs();
   const { scrollRef, contentRef, away, scrollToEnd, release, jumpTo } = useFollowEnd<
     HTMLDivElement,
     HTMLDivElement
@@ -1527,7 +1529,7 @@ export function Timeline({
                   {detached && <div ref={bottomSentinel} className={styles.sentinel} aria-hidden />}
                 </div>
               </div>
-              {outline.length >= OUTLINE_MIN_ENTRIES && (
+              {viewPrefs.outline && outline.length >= OUTLINE_MIN_ENTRIES && (
                 <OutlineRail
                   entries={outline}
                   scrollRef={scrollRef}
@@ -1547,7 +1549,7 @@ export function Timeline({
                   remote={remoteFind}
                 />
               )}
-              {away && (
+              {viewPrefs.scrollToBottom && away && (
                 <div className={styles.toBottomWrap}>
                   <FadeIn from="up">
                     <Button

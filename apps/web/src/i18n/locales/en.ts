@@ -264,6 +264,15 @@ export const en = {
     modEnter: "{{mod}}+Enter always",
     restoreDefault: "Restore default",
   },
+  threadView: {
+    section: "Conversation view",
+    outline: "Message outline",
+    outlineDescription:
+      "A short line for each of your messages along the left side: hover to preview one, click to jump to it. Hidden for short conversations and in narrow windows.",
+    scrollToBottom: "Scroll-to-bottom button",
+    scrollToBottomDescription:
+      "The button that floats above the composer while you read back through the history; it takes you to the latest reply.",
+  },
   palette: {
     title: "Command palette",
     placeholder: "Type a command or conversation name…",
