@@ -26,6 +26,26 @@ interface GroupSubject {
   readonly command: ReadonlyArray<string>;
 }
 
+// Devin 的模型名里有的带着默认思考强度(`SWE-2.1 Medium`、`SWE-2 High`、`GLM-5.2 High 1M`),
+// 其实强度由会话里的 `thought_level` 单独选,改了强度名字还叫 Medium 会误导;显示时去掉这个词。
+// Fusion 的名字是"主模型 + 副模型"的组合配置,强度是组合的一部分,不动。
+const DEVIN_EFFORT_WORD = /\s+(?:low|medium|high|xhigh|max)\b/gi;
+
+export function devinModelName(name: string): string | undefined {
+  if (/^fusion\b/i.test(name)) return undefined;
+  const stripped = name.replace(DEVIN_EFFORT_WORD, "").trim();
+  return stripped === "" || stripped === name ? undefined : stripped;
+}
+
+const isDevinTarget = ({ id, base, command }: GroupSubject): boolean =>
+  (base ?? id) === "devin" || /^devin(?:\.exe)?$/i.test(command[0]?.split(/[\\/]/).pop() ?? "");
+
+/** 这个 Provider 的显示名规则;没有规则就是 undefined(用 agent 报的名字)。 */
+export function modelNamerOf(agent: GroupSubject): ModelEnrichment["nameOf"] {
+  if (!isDevinTarget(agent)) return undefined;
+  return (model: AgentModel) => devinModelName(model.name);
+}
+
 /** 这个 Provider 的分组规则;没有规则就是 undefined(agent 自己没分组的模型保持平铺)。 */
 export function modelGrouperOf(agent: GroupSubject): ModelEnrichment["groupOf"] {
   const provider = agent.base ?? agent.id;

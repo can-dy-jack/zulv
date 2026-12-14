@@ -187,6 +187,8 @@ export interface ModelEnrichment {
   readonly providers?: ReadonlyArray<string> | undefined;
   /** agent 自己没分组的模型归到哪组(`custom` 是用户手动添加的);返回 undefined 就不分组。 */
   readonly groupOf?: ((model: AgentModel, custom: boolean) => string | undefined) | undefined;
+  /** 界面上显示的名字(只改显示,id 和 models.dev 匹配仍用 agent 报的原名);返回 undefined 就用原名。用户手动添加的不改。 */
+  readonly nameOf?: ((model: AgentModel) => string | undefined) | undefined;
 }
 
 function enrichModel(
@@ -202,6 +204,7 @@ function enrichModel(
     ...rest
   } = model;
   const group = rest.group ?? enrichment?.groupOf?.(model, custom);
+  const name = custom ? undefined : enrichment?.nameOf?.(model);
   const entry = enrichment?.catalog?.lookup({
     id: model.id,
     name: model.name,
@@ -213,7 +216,12 @@ function enrichModel(
     learned[model.id],
     entry === null || entry === undefined ? undefined : catalogCapabilities(entry),
   );
-  return { ...rest, ...(group === undefined ? {} : { group }), ...merged };
+  return {
+    ...rest,
+    ...(name === undefined ? {} : { name }),
+    ...(group === undefined ? {} : { group }),
+    ...merged,
+  };
 }
 
 /** 去掉空 id、重复 id,裁掉过长的字段;`strict` 时遇到不合规的直接抛(用户提交的),否则悄悄丢掉。 */
