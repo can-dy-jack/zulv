@@ -6,7 +6,17 @@ import type {
   AgentProfile,
   ProbeResult,
 } from "@zulv/contracts";
-import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Star, Trash2, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   checkAgents,
@@ -38,6 +48,8 @@ import { Switch } from "../ui/Switch.tsx";
 import styles from "./AgentsPage.module.css";
 import { AddProviderDialog, type AddProviderTarget } from "./AddProviderDialog.tsx";
 import { AgentAuthSection } from "./AgentAuthSection.tsx";
+import { CustomModelForm } from "./CustomModelForm.tsx";
+import { ownModel } from "./customModel.ts";
 import {
   envFromRows,
   envRows,
@@ -135,6 +147,7 @@ interface ModelRowProps {
   readonly onMove: (direction: -1 | 1) => void;
   readonly onToggleFavorite: () => void;
   readonly onSetHidden: (hidden: boolean) => void;
+  readonly onEdit: () => void;
   readonly onRemove: () => void;
 }
 
@@ -148,6 +161,7 @@ function ModelRow({
   onMove,
   onToggleFavorite,
   onSetHidden,
+  onEdit,
   onRemove,
 }: ModelRowProps) {
   const { t } = useTranslation();
@@ -208,16 +222,29 @@ function ModelRow({
         </>
       )}
       {custom && (
-        <Button
-          variant="ghost"
-          size="xs"
-          icon
-          aria-label={t("agents.models.removeNamed", { name: model.id })}
-          title={t("agents.models.remove")}
-          onClick={onRemove}
-        >
-          <X size={12} strokeWidth={1.75} aria-hidden />
-        </Button>
+        <>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            data-edit-model
+            aria-label={t("agents.models.editNamed", { name: model.id })}
+            title={t("agents.models.edit")}
+            onClick={onEdit}
+          >
+            <Pencil size={12} strokeWidth={1.75} aria-hidden />
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-label={t("agents.models.removeNamed", { name: model.id })}
+            title={t("agents.models.remove")}
+            onClick={onRemove}
+          >
+            <X size={12} strokeWidth={1.75} aria-hidden />
+          </Button>
+        </>
       )}
       <Switch
         size="sm"
@@ -259,11 +286,13 @@ function ModelsSection({
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [adding, setAdding] = useState(false);
-  const [custom, setCustom] = useState("");
+  const [editing, setEditing] = useState<string | null>(null);
 
   useEffect(() => {
     let current = true;
     setState(null);
+    setEditing(null);
+    setAdding(false);
     getAgentModels(agent.id).then(
       (next) => current && setState(next),
       (reason: unknown) => current && setError(errorText(reason)),
@@ -345,16 +374,20 @@ function ModelsSection({
           : [...new Set([...hidden, ...reported.map((model) => model.id)])],
       }),
     );
-  const addCustom = () => {
-    const id = custom.trim();
-    if (id === "") return;
-    if (reportedIds.has(id) || customIds.has(id)) {
+  // 存回去的是手动填的部分:别把 models.dev 估算出来的字段当成用户填的固化下来
+  const saveCustom = (next: ReadonlyArray<AgentModel>) =>
+    run(updateAgentModels(agent.id, { custom: next.map(ownModel) }));
+  const addCustom = (model: AgentModel) => {
+    if (reportedIds.has(model.id) || customIds.has(model.id)) {
       setError(t("agents.models.duplicate"));
       return;
     }
-    setCustom("");
     setAdding(false);
-    run(updateAgentModels(agent.id, { custom: [...customModels, { id, name: id }] }));
+    saveCustom([...customModels, model]);
+  };
+  const editCustom = (model: AgentModel) => {
+    setEditing(null);
+    saveCustom(customModels.map((entry) => (entry.id === model.id ? model : entry)));
   };
   const fetchModels = () => {
     setFetching(true);
@@ -436,7 +469,14 @@ function ModelsSection({
             </Button>
           )}
           {!adding && (
-            <Button size="xs" variant="ghost" onClick={() => setAdding(true)}>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => {
+                setEditing(null);
+                setAdding(true);
+              }}
+            >
               <Plus size={12} strokeWidth={1.75} aria-hidden />
               {t("agents.models.addCustom")}
             </Button>
@@ -458,74 +498,46 @@ function ModelsSection({
                   {(index === 0 || display[index - 1]!.group !== group) && groupsShown > 1 && (
                     <div className={styles.groupLabel}>{groupLabel[group]}</div>
                   )}
-                  <ModelRow
-                    model={model}
-                    custom={customIds.has(model.id)}
-                    hidden={!customIds.has(model.id) && hidden.has(model.id)}
-                    favorite={favorites.has(model.id)}
-                    move={
-                      needle !== "" || group === "hidden"
-                        ? null
-                        : { up: at > 0, down: at < peers.length - 1 }
-                    }
-                    onMove={(direction) => move(model.id, direction)}
-                    onToggleFavorite={() =>
-                      run(setModelFavorite(agent.id, model.id, !favorites.has(model.id)))
-                    }
-                    onSetHidden={(hide) => setHidden(model.id, hide)}
-                    onRemove={() =>
-                      run(
-                        updateAgentModels(agent.id, {
-                          custom: customModels.filter((entry) => entry.id !== model.id),
-                        }),
-                      )
-                    }
-                  />
+                  {editing === model.id && customIds.has(model.id) ? (
+                    <div className={styles.modelEdit}>
+                      <CustomModelForm
+                        initial={model}
+                        onSubmit={editCustom}
+                        onCancel={() => setEditing(null)}
+                      />
+                    </div>
+                  ) : (
+                    <ModelRow
+                      model={model}
+                      custom={customIds.has(model.id)}
+                      hidden={!customIds.has(model.id) && hidden.has(model.id)}
+                      favorite={favorites.has(model.id)}
+                      move={
+                        needle !== "" || group === "hidden"
+                          ? null
+                          : { up: at > 0, down: at < peers.length - 1 }
+                      }
+                      onMove={(direction) => move(model.id, direction)}
+                      onToggleFavorite={() =>
+                        run(setModelFavorite(agent.id, model.id, !favorites.has(model.id)))
+                      }
+                      onSetHidden={(hide) => setHidden(model.id, hide)}
+                      onEdit={() => {
+                        setAdding(false);
+                        setError(null);
+                        setEditing(model.id);
+                      }}
+                      onRemove={() =>
+                        saveCustom(customModels.filter((entry) => entry.id !== model.id))
+                      }
+                    />
+                  )}
                 </div>
               );
             })
           )}
         </div>
-        {adding && (
-          <form
-            className={styles.modelCustom}
-            onSubmit={(event) => {
-              event.preventDefault();
-              addCustom();
-            }}
-          >
-            <input
-              autoFocus
-              aria-label={t("agents.models.customLabel")}
-              placeholder={t("agents.models.customPlaceholder")}
-              value={custom}
-              onChange={(event) => {
-                setCustom(event.target.value);
-                setError(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.stopPropagation();
-                  setAdding(false);
-                  setCustom("");
-                }
-              }}
-            />
-            <Button type="submit" size="sm" disabled={custom.trim() === ""}>
-              {t("agents.models.customAdd")}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => {
-                setAdding(false);
-                setCustom("");
-              }}
-            >
-              {t("common.cancel")}
-            </Button>
-          </form>
-        )}
+        {adding && <CustomModelForm onSubmit={addCustom} onCancel={() => setAdding(false)} />}
         {error !== null && <div className="form-error">{error}</div>}
       </div>
     </section>

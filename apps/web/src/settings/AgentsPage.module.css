@@ -394,8 +394,7 @@
 }
 
 .modelsFetch,
-.modelsTools,
-.modelCustom {
+.modelsTools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -415,11 +414,6 @@
   white-space: nowrap;
 }
 
-.modelCustom input {
-  flex: 1;
-  min-width: 10rem;
-}
-
 .modelList {
   display: flex;
   flex-direction: column;
@@ -428,6 +422,10 @@
 
 .modelsEmpty {
   padding: var(--space-2);
+}
+
+.modelEdit {
+  padding: var(--space-1) var(--space-2);
 }
 
 .groupLabel {
