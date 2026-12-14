@@ -83,6 +83,15 @@ export const en = {
     windowMins: "{{mins}}m window",
     updatedAt: "Updated {{time}}",
     refreshAgent: "Refresh {{name}}",
+    checkin: {
+      label: "Daily check-in",
+      pending: "Not checked in today",
+      done: "Checked in today (+{{credit}})",
+      streak: "{{days}}-day streak",
+      claim: "Check in",
+      claiming: "Checking in…",
+      failed: "Check-in failed.",
+    },
     heavy: {
       title: "Fetch on demand",
       hint: "These agents have no lightweight usage API, so reading their usage is costly. It is not fetched automatically; it starts only when you click Fetch.",

@@ -383,6 +383,17 @@ export const QuotaCredits = Schema.Struct({
 });
 export type QuotaCredits = typeof QuotaCredits.Type;
 
+/** 每日签到(CodeBuddy 国内版):签到活动开着才有。 */
+export const QuotaCheckin = Schema.Struct({
+  checkedInToday: Schema.Boolean,
+  streakDays: Schema.Number,
+  /** 每次签到的基础点数。 */
+  dailyCredit: Schema.Number,
+  /** 今天已经领到的点数。 */
+  todayCredit: Schema.Number,
+});
+export type QuotaCheckin = typeof QuotaCheckin.Type;
+
 export const AgentQuotaSnapshot = Schema.Struct({
   agentId: Schema.String,
   provider: Schema.String,
@@ -400,6 +411,7 @@ export const AgentQuotaSnapshot = Schema.Struct({
   ),
   credits: Schema.optionalKey(Schema.NullOr(QuotaCredits)),
   ordinaryUsageAllowed: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+  checkin: Schema.optionalKey(QuotaCheckin),
   checkedAt: Schema.Number,
   message: Schema.optionalKey(Schema.String),
 });
@@ -416,6 +428,15 @@ export const AgentQuotaTargetList = Schema.Struct({
   heavy: Schema.Array(Schema.Struct({ agentId: Schema.String, method: QuotaMethod })),
 });
 export type AgentQuotaTargetList = typeof AgentQuotaTargetList.Type;
+
+/** 一次签到的结果:claimed = 这次领到了;already = 今天已经签过(正常结果,接口幂等)。失败走 RPC 错误。 */
+export const AgentCheckinResult = Schema.Struct({
+  agentId: Schema.String,
+  outcome: Schema.Literals(["claimed", "already"]),
+  /** 这次领到的点数;已签过是 0。 */
+  credit: Schema.Number,
+});
+export type AgentCheckinResult = typeof AgentCheckinResult.Type;
 
 export const AgentQuotaList = Schema.Struct({
   quotas: Schema.Array(AgentQuotaSnapshot),
@@ -828,6 +849,12 @@ export const ClientFrame = Schema.Union([
       agentId: Schema.optionalKey(Schema.String),
       refresh: Schema.optionalKey(Schema.Boolean),
     }),
+  }),
+  /** 领取今天的签到点数(CodeBuddy 国内版):会改账号状态,幂等,今天签过就不再请求领取。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("claimAgentCheckin"),
+    params: Schema.Struct({ agentId: Schema.String }),
   }),
   /**
    * 把 Provider 装到 zulv 自己的目录里(固定的包和版本,不装到全局;需要服务端有 npm 和 Node)。会下载并运行 npm,所以是 admin。
@@ -1462,6 +1489,7 @@ export interface RpcResults {
   readonly checkAgents: AgentList;
   readonly getAgentQuotaTargets: AgentQuotaTargetList;
   readonly getAgentQuotas: AgentQuotaList;
+  readonly claimAgentCheckin: AgentCheckinResult;
   readonly getAgentVersions: AgentVersionList;
   readonly installAgent: AgentList;
   readonly cancelAgentInstall: AgentList;

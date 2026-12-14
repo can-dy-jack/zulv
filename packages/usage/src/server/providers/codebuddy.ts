@@ -1,8 +1,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AgentQuotaSnapshot, QuotaCredits, QuotaWindow } from "../../types.ts";
-import type { QuotaProbe, QuotaProbeTarget } from "../probe.ts";
+import type { AgentQuotaSnapshot, QuotaCheckin, QuotaCredits, QuotaWindow } from "../../types.ts";
+import type { QuotaCheckinResult, QuotaProbe, QuotaProbeTarget } from "../probe.ts";
 
 // CodeBuddy Code(腾讯云,ACP Registry 条目 `codebuddy-code`,npm 包 `@tencent-ai/codebuddy-code`)
 // 没有程序化的额度命令:ACP 会话里的 `cost` 只报本轮消耗,账户余额在它自己的 billing 接口上。
@@ -30,6 +30,14 @@ const INTL_BACKEND = "https://www.workbuddy.ai";
 /** 拼进 User-Agent 的 CLI 版本(上游只做形态校验)。 */
 const CLI_VERSION = "2.177.1";
 const RESOURCE_PATH = "/v2/billing/meter/get-user-resource";
+// 每日签到不在官方 CLI 里,是桌面端(WorkBuddy)的接口,国内版账号才有活动(国际版 `active: false`):
+// - `checkin-activity-status` 只读:`data: { active, today_checked_in, streak_days, daily_credit, today_credit… }`;
+// - `daily-checkin` 会改账号状态(发点数),幂等:今天已签返回业务码 10001(HTTP 400)或空响应体,同一笔处理中返回 HTTP 429。
+//   这个接口只对照了第三方脚本的描述,没在国内版账号上实测过。
+const CHECKIN_STATUS_PATH = "/v2/billing/meter/checkin-activity-status";
+const CHECKIN_PATH = "/v2/billing/meter/daily-checkin";
+const ALREADY_CHECKED_IN_CODES: ReadonlySet<string> = new Set(["10001", "1001"]);
+const AUTH_EXPIRED_MESSAGE = "CodeBuddy 登录态已失效,请在终端重新登录。";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -366,6 +374,90 @@ export function parseCodebuddyQuota(
   };
 }
 
+interface CodebuddyRequestContext {
+  readonly fetchImpl: typeof fetch;
+  readonly timeoutMs: number;
+  readonly signal?: AbortSignal | undefined;
+}
+
+async function postBilling(
+  path: string,
+  auth: CodebuddyAuth,
+  { fetchImpl, timeoutMs, signal }: CodebuddyRequestContext,
+): Promise<{ readonly status: number; readonly body: unknown }> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    const response = await fetchImpl(`${codebuddyBackend(auth.domain)}${path}`, {
+      method: "POST",
+      headers: codebuddyBillingHeaders(auth),
+      body: "{}",
+      signal: controller.signal,
+    });
+    const text = (await response.text().catch(() => "")).slice(0, MAX_BODY_CHARS);
+    try {
+      return { status: response.status, body: text === "" ? null : JSON.parse(text) };
+    } catch {
+      return { status: response.status, body: null };
+    }
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
+}
+
+/** `{ data: {…} }` 信封里的 data(没有信封就是整个响应体)。 */
+const dataOf = (body: unknown): Record<string, unknown> =>
+  !isRecord(body) ? {} : isRecord(body["data"]) ? body["data"] : body;
+
+/** 签到状态;活动没开(国际版)是 null。 */
+export function parseCodebuddyCheckin(body: unknown): QuotaCheckin | null {
+  const data = dataOf(body);
+  if (data["active"] !== true) return null;
+  return {
+    checkedInToday: data["today_checked_in"] === true,
+    streakDays: asNumber(data["streak_days"]) ?? 0,
+    dailyCredit: asNumber(data["daily_credit"]) ?? 0,
+    todayCredit: asNumber(data["today_credit"]) ?? 0,
+  };
+}
+
+async function requestCheckinStatus(
+  auth: CodebuddyAuth,
+  context: CodebuddyRequestContext,
+): Promise<QuotaCheckin | null> {
+  const { status, body } = await postBilling(CHECKIN_STATUS_PATH, auth, context);
+  if (status === 401 || status === 403) throw new Error(AUTH_EXPIRED_MESSAGE);
+  if (status < 200 || status >= 300)
+    throw new Error(`CodeBuddy check-in status request failed (HTTP ${status}).`);
+  return parseCodebuddyCheckin(body);
+}
+
+/** 领取今天的签到点数:先查状态,活动没开或今天已签就不发领取请求。 */
+export async function claimCodebuddyCheckin(
+  auth: CodebuddyAuth,
+  context: CodebuddyRequestContext,
+): Promise<QuotaCheckinResult> {
+  const status = await requestCheckinStatus(auth, context);
+  if (status === null) throw new Error("签到活动未开启(目前只有国内版账号有每日签到)。");
+  if (status.checkedInToday) return { outcome: "already", credit: 0 };
+  const { status: http, body } = await postBilling(CHECKIN_PATH, auth, context);
+  if (http === 401 || http === 403) throw new Error(AUTH_EXPIRED_MESSAGE);
+  if (http === 429) throw new Error("签到请求正在处理,请稍后再查看。");
+  const rawCode = isRecord(body) ? body["code"] : undefined;
+  const code = typeof rawCode === "number" || typeof rawCode === "string" ? String(rawCode) : null;
+  if (code !== null && ALREADY_CHECKED_IN_CODES.has(code)) return { outcome: "already", credit: 0 };
+  const failed = code !== null && code !== "0";
+  if (http < 200 || http >= 300 || failed) {
+    const message = isRecord(body) ? (asString(body["msg"]) ?? asString(body["message"])) : null;
+    throw new Error(message ?? `CodeBuddy check-in failed (HTTP ${http}).`);
+  }
+  if (body === null) return { outcome: "already", credit: 0 };
+  return { outcome: "claimed", credit: asNumber(dataOf(body)["credit"]) ?? 0 };
+}
+
 export interface CreateCodebuddyQuotaProbeOptions {
   readonly timeoutMs?: number | undefined;
   /** 换成别的实现(测试用);默认全局 fetch。 */
@@ -377,9 +469,15 @@ export interface CreateCodebuddyQuotaProbeOptions {
 export function createCodebuddyQuotaProbe(options?: CreateCodebuddyQuotaProbeOptions): QuotaProbe {
   const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const fetchImpl = options?.fetchImpl ?? fetch;
+  const authDirs = () => options?.authDirs ?? codebuddyAuthDirs();
   return {
     id: "codebuddy",
     matches: isCodebuddyTarget,
+    checkin: async (_target, signal) => {
+      const authRead = readCodebuddyAuth(authDirs());
+      if (!authRead.ok) throw new Error(authRead.reason);
+      return claimCodebuddyCheckin(authRead.auth, { fetchImpl, timeoutMs, signal });
+    },
     probe: async (target, signal): Promise<AgentQuotaSnapshot> => {
       const fields = { agentId: target.agentId, provider: target.provider };
       const fail = (status: AgentQuotaSnapshot["status"], message: string): AgentQuotaSnapshot => ({
@@ -390,9 +488,13 @@ export function createCodebuddyQuotaProbe(options?: CreateCodebuddyQuotaProbeOpt
         message,
       });
       if (signal?.aborted === true) return fail("error", "Quota probe aborted.");
-      const authRead = readCodebuddyAuth(options?.authDirs ?? codebuddyAuthDirs());
+      const authRead = readCodebuddyAuth(authDirs());
       if (!authRead.ok) return fail("unauthenticated", authRead.reason);
       const auth = authRead.auth;
+      // 签到状态是只读查询,和额度并行查;查不到(国际版没有、网络错)就不显示,不影响额度
+      const checkinTask = requestCheckinStatus(auth, { fetchImpl, timeoutMs, signal }).catch(
+        () => null,
+      );
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -434,12 +536,14 @@ export function createCodebuddyQuotaProbe(options?: CreateCodebuddyQuotaProbeOpt
         const packages = codebuddyAccountsOf(body).map((row) =>
           readCodebuddyPackage(row, Math.floor(Date.now() / 1000)),
         );
-        return parseCodebuddyQuota(
+        const snapshot = parseCodebuddyQuota(
           target.agentId,
           target.provider,
           { packages, nickname: auth.nickname, domain: auth.domain },
           Date.now(),
         );
+        const checkin = await checkinTask;
+        return checkin === null ? snapshot : { ...snapshot, checkin };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         return fail("error", message);

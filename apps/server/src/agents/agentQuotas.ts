@@ -1,4 +1,9 @@
-import type { AgentQuotaList, AgentQuotaSnapshot, QuotaMethod } from "@zulv/contracts";
+import type {
+  AgentCheckinResult,
+  AgentQuotaList,
+  AgentQuotaSnapshot,
+  QuotaMethod,
+} from "@zulv/contracts";
 import {
   antigravityQuotaProbe,
   clineQuotaProbe,
@@ -46,6 +51,8 @@ export interface AgentQuotas {
     readonly agentId?: string | undefined;
     readonly refresh?: boolean | undefined;
   }): Promise<AgentQuotaList>;
+  /** 领取这个 agent 今天的签到点数(会改账号状态);不支持签到或领取失败时抛错。 */
+  claimCheckin(agentId: string): Promise<AgentCheckinResult>;
 }
 
 function targetKey(target: QuotaProbeTarget): string {
@@ -136,6 +143,16 @@ export function createAgentQuotas({
           : allTargets;
       const quotas = await Promise.all(targets.map((target) => probeTarget(target, refresh)));
       return { quotas };
+    },
+    async claimCheckin(agentId) {
+      const [target] = agents.quotaTargets(agentId);
+      const claim = target === undefined ? null : registry.checkin(target);
+      if (target === undefined || claim === null)
+        throw new Error("This agent does not support daily check-in.");
+      const result = await claim;
+      // 签到状态变了:丢掉缓存的额度快照,下一次查询拿到新的
+      cache.delete(targetKey(target));
+      return { agentId, ...result };
     },
   };
 }

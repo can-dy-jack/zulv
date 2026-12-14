@@ -78,6 +78,16 @@ export interface QuotaCredits {
   readonly kind?: "money" | "credits";
 }
 
+/** 每日签到(CodeBuddy 国内版):签到活动开着才有。 */
+export interface QuotaCheckin {
+  readonly checkedInToday: boolean;
+  readonly streakDays: number;
+  /** 每次签到的基础点数。 */
+  readonly dailyCredit: number;
+  /** 今天已经领到的点数。 */
+  readonly todayCredit: number;
+}
+
 export interface AgentQuotaSnapshot {
   readonly agentId: string;
   readonly provider: string;
@@ -92,6 +102,7 @@ export interface AgentQuotaSnapshot {
   readonly workspace?: { readonly name: string | null; readonly url: string } | null;
   readonly credits?: QuotaCredits | null;
   readonly ordinaryUsageAllowed?: boolean | null;
+  readonly checkin?: QuotaCheckin;
   /** Unix epoch milliseconds when this snapshot was collected. */
   readonly checkedAt: number;
   readonly message?: string;

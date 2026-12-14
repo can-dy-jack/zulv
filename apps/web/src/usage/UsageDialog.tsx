@@ -1,6 +1,7 @@
 import type {
   AgentQuotaSnapshot,
   QuotaBudgetInfo,
+  QuotaCheckin,
   QuotaMethod,
   QuotaWindow,
 } from "@zulv/contracts";
@@ -11,6 +12,7 @@ import { useAgents } from "../agents/agents.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { i18n, useTranslation } from "../i18n/index.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
+import { useScopes } from "../state/hooks.ts";
 import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
@@ -199,6 +201,67 @@ function RefreshAgentButton({
   );
 }
 
+/** 每日签到:今天签过显示结果,没签显示"签到"按钮;领完重新查这个 agent 的额度。 */
+function CheckinRow({
+  agentId,
+  checkin,
+  onDone,
+}: {
+  readonly agentId: string;
+  readonly checkin: QuotaCheckin;
+  readonly onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const canWrite = useScopes().has("write");
+  const [claiming, setClaiming] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const claim = () => {
+    setClaiming(true);
+    setError(null);
+    connection.request("claimAgentCheckin", { agentId }).then(
+      () => {
+        setClaiming(false);
+        onDone();
+      },
+      (reason: unknown) => {
+        setClaiming(false);
+        setError(reason instanceof Error ? reason.message : t("usagePage.checkin.failed"));
+      },
+    );
+  };
+  const streak =
+    checkin.streakDays > 0
+      ? ` · ${t("usagePage.checkin.streak", { days: checkin.streakDays })}`
+      : "";
+  return (
+    <>
+      <div className={styles.creditsRow}>
+        <span className={styles.creditsLabel}>{t("usagePage.checkin.label")}</span>
+        <span className={styles.checkinEnd}>
+          <span className={styles.creditsValue}>
+            {(checkin.checkedInToday
+              ? t("usagePage.checkin.done", { credit: checkin.todayCredit })
+              : t("usagePage.checkin.pending")) + streak}
+          </span>
+          {!checkin.checkedInToday && canWrite && (
+            <Button size="xs" variant="outline" disabled={claiming} onClick={claim}>
+              {claiming ? (
+                <RefreshCw size={12} strokeWidth={1.75} className={styles.spinning} aria-hidden />
+              ) : null}
+              {claiming ? t("usagePage.checkin.claiming") : t("usagePage.checkin.claim")}
+            </Button>
+          )}
+        </span>
+      </div>
+      {error !== null && (
+        <p className={styles.note} data-tone="danger">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
 function QuotaCard({
   quota,
   refreshing = false,
@@ -300,6 +363,10 @@ function QuotaCard({
               : (quota.credits.balance ?? "—")}
           </span>
         </div>
+      )}
+
+      {quota.status === "ok" && quota.checkin !== undefined && (
+        <CheckinRow agentId={quota.agentId} checkin={quota.checkin} onDone={onRefresh} />
       )}
 
       <div className={styles.cardFoot}>

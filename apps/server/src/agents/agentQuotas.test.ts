@@ -58,6 +58,50 @@ describe("agent quotas", () => {
     ]);
   });
 
+  describe("check-in", () => {
+    it("claims through the matching probe and drops the cached snapshot", async () => {
+      let probed = 0;
+      const quotas = createAgentQuotas({
+        agents: agentsWith([target("work", "buddy")]),
+        probes: [
+          {
+            ...probeFor("buddy"),
+            probe: async (item) => {
+              probed += 1;
+              return {
+                agentId: item.agentId,
+                provider: item.provider,
+                status: "ok",
+                accountType: "unknown",
+                checkedAt: Date.now(),
+              };
+            },
+            checkin: async () => ({ outcome: "claimed", credit: 100 }),
+          },
+        ],
+      });
+      await quotas.list({ agentId: "work" });
+      await quotas.list({ agentId: "work" });
+      expect(probed).toBe(1);
+      expect(await quotas.claimCheckin("work")).toEqual({
+        agentId: "work",
+        outcome: "claimed",
+        credit: 100,
+      });
+      await quotas.list({ agentId: "work" });
+      expect(probed).toBe(2);
+    });
+
+    it("rejects agents without a check-in and unknown agents", async () => {
+      const quotas = createAgentQuotas({
+        agents: agentsWith([target("codex")]),
+        probes: [probeFor("codex")],
+      });
+      await expect(quotas.claimCheckin("codex")).rejects.toThrow("does not support");
+      await expect(quotas.claimCheckin("nope")).rejects.toThrow("does not support");
+    });
+  });
+
   describe("heavy probes", () => {
     const heavyProbe = (
       provider: string,

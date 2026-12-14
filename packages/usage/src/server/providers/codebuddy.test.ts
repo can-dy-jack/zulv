@@ -289,9 +289,12 @@ describe("createCodebuddyQuotaProbe", () => {
       workspace: { name: "me@example.com", url: "https://www.codebuddy.cn/profile/usage" },
     });
     expect(quota.extra).toHaveLength(3);
-    // 只读 POST,带 CLI 指纹头,打到账号域对应的网关
-    expect(captured).toHaveLength(1);
-    const request = captured[0];
+    // 只读 POST(额度 + 签到状态),带 CLI 指纹头,打到账号域对应的网关
+    expect(captured.map((item) => item.url).sort()).toEqual([
+      "https://copilot.tencent.com/v2/billing/meter/checkin-activity-status",
+      "https://copilot.tencent.com/v2/billing/meter/get-user-resource",
+    ]);
+    const request = captured.find((item) => item.url.endsWith("/get-user-resource"));
     if (request === undefined) throw new Error("no request captured");
     expect(request.url).toBe("https://copilot.tencent.com/v2/billing/meter/get-user-resource");
     expect(request.init.method).toBe("POST");
@@ -310,7 +313,9 @@ describe("createCodebuddyQuotaProbe", () => {
     const probe = createCodebuddyQuotaProbe({ fetchImpl: impl, authDirs: [authDir] });
     const quota = await probe.probe(target);
     expect(quota.status).toBe("ok");
-    expect(captured[0]?.url).toBe("https://www.workbuddy.ai/v2/billing/meter/get-user-resource");
+    expect(captured.map((item) => item.url)).toContain(
+      "https://www.workbuddy.ai/v2/billing/meter/get-user-resource",
+    );
     expect(quota.workspace?.url).toBe("https://www.workbuddy.ai/profile/usage");
   });
 
@@ -352,5 +357,111 @@ describe("createCodebuddyQuotaProbe", () => {
     const quota2 = await probe2.probe(target);
     expect(quota2.status).toBe("error");
     expect(quota2.message).toContain("rate limited");
+  });
+
+  describe("daily check-in", () => {
+    const STATUS = (patch: Record<string, unknown> = {}) => ({
+      code: 0,
+      msg: "OK",
+      data: {
+        active: true,
+        today_checked_in: false,
+        streak_days: 3,
+        daily_credit: 100,
+        today_credit: 0,
+        ...patch,
+      },
+    });
+    const route =
+      (status: unknown, claim: { status: number; body: unknown } = { status: 200, body: null }) =>
+      (url: string) =>
+        url.endsWith("/checkin-activity-status")
+          ? { status: 200, body: status }
+          : url.endsWith("/daily-checkin")
+            ? claim
+            : { status: 200, body: ENVELOPE };
+    const setup = (handler: ReturnType<typeof route>) => {
+      const authDir = authDirWith(PLAIN_AUTH_FILE);
+      dirs.push(path.dirname(authDir));
+      const fake = fakeFetch(handler);
+      return {
+        ...fake,
+        probe: createCodebuddyQuotaProbe({ fetchImpl: fake.impl, authDirs: [authDir] }),
+      };
+    };
+    const claimed = (captured: Array<{ url: string }>) =>
+      captured.filter((item) => item.url.endsWith("/daily-checkin"));
+
+    it("shows the status in the snapshot when the activity is on", async () => {
+      const { probe } = setup(route(STATUS({ today_checked_in: true, today_credit: 100 })));
+      expect((await probe.probe(target)).checkin).toEqual({
+        checkedInToday: true,
+        streakDays: 3,
+        dailyCredit: 100,
+        todayCredit: 100,
+      });
+    });
+
+    it("has no check-in when the activity is off, and never claims while probing", async () => {
+      const { probe, captured } = setup(route(STATUS({ active: false })));
+      const quota = await probe.probe(target);
+      expect(quota.status).toBe("ok");
+      expect(quota.checkin).toBeUndefined();
+      expect(claimed(captured)).toHaveLength(0);
+    });
+
+    it("keeps the quota when the status request fails", async () => {
+      const { probe } = setup((url) =>
+        url.endsWith("/checkin-activity-status")
+          ? { status: 500, body: "oops" }
+          : { status: 200, body: ENVELOPE },
+      );
+      const quota = await probe.probe(target);
+      expect(quota.status).toBe("ok");
+      expect(quota.checkin).toBeUndefined();
+    });
+
+    it("claims when not checked in yet and reads the credit", async () => {
+      const { probe, captured } = setup(
+        route(STATUS(), { status: 200, body: { code: 0, data: { credit: 100 } } }),
+      );
+      expect(await probe.checkin?.(target)).toEqual({ outcome: "claimed", credit: 100 });
+      expect(claimed(captured)).toHaveLength(1);
+    });
+
+    it("does not send the claim when today is already checked in", async () => {
+      const { probe, captured } = setup(route(STATUS({ today_checked_in: true })));
+      expect(await probe.checkin?.(target)).toEqual({ outcome: "already", credit: 0 });
+      expect(claimed(captured)).toHaveLength(0);
+    });
+
+    it("treats the already-checked-in business code and an empty body as already", async () => {
+      const code = setup(
+        route(STATUS(), { status: 400, body: { code: 10001, msg: "今天已签到,请明天再来" } }),
+      );
+      expect(await code.probe.checkin?.(target)).toEqual({ outcome: "already", credit: 0 });
+      const empty = setup(route(STATUS(), { status: 200, body: null }));
+      expect(await empty.probe.checkin?.(target)).toEqual({ outcome: "already", credit: 0 });
+    });
+
+    it("rejects when the activity is off, the claim is still processing, or it fails", async () => {
+      const off = setup(route(STATUS({ active: false })));
+      await expect(off.probe.checkin?.(target)).rejects.toThrow("签到活动未开启");
+      expect(claimed(off.captured)).toHaveLength(0);
+      const busy = setup(route(STATUS(), { status: 429, body: { code: 10001, msg: "busy" } }));
+      await expect(busy.probe.checkin?.(target)).rejects.toThrow("处理");
+      const failed = setup(route(STATUS(), { status: 200, body: { code: 5001, msg: "boom" } }));
+      await expect(failed.probe.checkin?.(target)).rejects.toThrow("boom");
+    });
+
+    it("rejects without a login state or with an expired token", async () => {
+      const missing = createCodebuddyQuotaProbe({
+        fetchImpl: fakeFetch(route(STATUS())).impl,
+        authDirs: [path.join(os.tmpdir(), "zulv-codebuddy-no-auth")],
+      });
+      await expect(missing.checkin?.(target)).rejects.toThrow("登录态");
+      const expired = setup(() => ({ status: 401, body: "no" }));
+      await expect(expired.probe.checkin?.(target)).rejects.toThrow("登录态已失效");
+    });
   });
 });

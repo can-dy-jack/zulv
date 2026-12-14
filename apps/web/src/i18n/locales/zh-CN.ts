@@ -83,6 +83,15 @@ export const zhCN = {
     windowMins: "{{mins}} 分钟窗口",
     updatedAt: "更新于 {{time}}",
     refreshAgent: "刷新 {{name}}",
+    checkin: {
+      label: "每日签到",
+      pending: "今天还没签到",
+      done: "今天已签到(+{{credit}})",
+      streak: "连签 {{days}} 天",
+      claim: "签到",
+      claiming: "签到中…",
+      failed: "签到失败。",
+    },
     heavy: {
       title: "手动获取的用量",
       hint: "这些 agent 没有轻量的用量接口，取数成本较高，默认不会自动查询。点“获取”才会开始。",

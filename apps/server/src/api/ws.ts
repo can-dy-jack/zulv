@@ -96,6 +96,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   checkAgents: "admin",
   getAgentQuotaTargets: "read",
   getAgentQuotas: "read",
+  // 用服务端那台机器上的登录态给账号领点数
+  claimAgentCheckin: "write",
   // 会联网查 npm 和 ACP Registry;refresh 时还会 spawn agent 进程
   getAgentVersions: "admin",
   // 下载并运行 npm / 预编译包
@@ -686,6 +688,19 @@ export async function startWsServer(options: WsServerOptions) {
           });
         case "getAgentQuotas":
           return reply<"getAgentQuotas">(frame.id, await core.quotas.list(frame.params));
+        case "claimAgentCheckin": {
+          try {
+            return reply<"claimAgentCheckin">(
+              frame.id,
+              await core.quotas.claimCheckin(frame.params.agentId),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Check-in failed.",
+            );
+          }
+        }
         case "getAgentVersions":
           return reply<"getAgentVersions">(frame.id, await core.agentVersions.list(frame.params));
         case "installAgent": {

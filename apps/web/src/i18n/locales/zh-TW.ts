@@ -80,6 +80,15 @@ export const zhTW = {
     windowMins: "{{mins}} 分鐘視窗",
     updatedAt: "更新於 {{time}}",
     refreshAgent: "重新整理 {{name}}",
+    checkin: {
+      label: "每日簽到",
+      pending: "今天還沒簽到",
+      done: "今天已簽到(+{{credit}})",
+      streak: "連簽 {{days}} 天",
+      claim: "簽到",
+      claiming: "簽到中…",
+      failed: "簽到失敗。",
+    },
     heavy: {
       title: "手動取得的用量",
       hint: "這些 agent 沒有輕量的用量介面，取得成本較高，預設不會自動查詢。按「取得」才會開始。",
