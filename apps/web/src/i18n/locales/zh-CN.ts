@@ -695,6 +695,7 @@ export const zhCN = {
       agent: "智能体",
       code: "代码",
       connection: "连接",
+      lab: "测试",
       diagnostics: "诊断",
     },
     pages: {
@@ -707,6 +708,7 @@ export const zhCN = {
       projects: "项目",
       threads: "对话",
       worktrees: "Worktree",
+      effortLab: "思考强度预览",
       codeIcons: "代码图标",
       markdownPreview: "Markdown 预览",
     },
@@ -784,6 +786,64 @@ export const zhCN = {
     count_one: "{{count}} 种语言",
     count_other: "{{count}} 种语言",
     mono: "单色",
+  },
+  effortLab: {
+    controlsTitle: "测试参数",
+    presetTitle: "档位预设",
+    presetDescription: "切换不同提供商常见的思考强度档位数量，观察各控件在疏密档位下的表现。",
+    presets: {
+      compact3: "3 档",
+      claude4: "4 档",
+      codex5: "5 档",
+      full7: "7 档",
+    },
+    accentTitle: "强调色预览",
+    accentDescription: "模拟后续按提供商品牌色染色后的观感，默认跟随当前主题强调色。",
+    accents: {
+      theme: "主题色",
+      claude: "Claude",
+      deepseek: "DeepSeek",
+      kiro: "Kiro",
+      antigravity: "Antigravity",
+    },
+    syncTitle: "联动对比",
+    syncDescription: "开启后，拖动任意一款控件时其余方案同步切换，方便横向对比手感和视觉反馈。",
+    galleryTitle: "6 款拖拽式思考强度方案",
+    galleryHint:
+      "每款都支持鼠标 / 触控直接拖拽、点击刻度跳选与键盘方向键微调；确定偏好后可按右侧编号分别分配给不同提供商。",
+    currentValue: "当前：{{label}} ({{id}})",
+    previewInPicker: "放进选择器预览",
+    inPickerActive: "已在选择器预览",
+    variants: {
+      claudeRail: {
+        name: "触感刻度轨",
+        description: "Claude Code 风格凹槽轨道，带磁吸落槽、呼吸光晕与拖拽悬浮读数气泡。",
+      },
+      codexDial: {
+        name: "精密游标标尺",
+        description: "Codex 仪器标尺风格，拖拽时游标附近刻度呈高斯波纹抬升点亮。",
+      },
+      equalizer: {
+        name: "能量声波阶梯",
+        description: "渐高柱状均衡器，按住横向涂抹点亮，强度高低一眼可读。",
+      },
+      plasmaBar: {
+        name: "流体磁吸光带",
+        description: "毛玻璃胶囊滑块，随拖拽速度微幅弹性拉伸，星芒轨道随强度提速。",
+      },
+      orbitalArc: {
+        name: "引擎弧形油门",
+        description: "220° 弧形仪表盘，沿弧拖拽控制推力，外圈放射刻度逐格点亮。",
+      },
+      verticalFader: {
+        name: "混音台垂直推子",
+        description: "向上推高强度的垂直推子与水平对齐光束，天然适配模型选择器右侧窄栏。",
+      },
+    },
+    pickerSectionTitle: "模型选择器实景预览",
+    pickerTitle: "右栏紧凑嵌入效果",
+    pickerDescription: "模拟放进输入框模型选择器浮层右侧栏（紧凑密度 + 毛玻璃表面）的实际观感。",
+    pickerMockSearch: "搜索模型…",
   },
   appearance: {
     themeSection: "主题",

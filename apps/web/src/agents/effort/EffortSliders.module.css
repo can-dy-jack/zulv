@@ -1,0 +1,1042 @@
+/* 所有思考强度拖拽控件共用语义 token 派生,禁止写死 hex 或字号 px(fontScale.test.ts 会校验) */
+.sliderRoot {
+  --ef-accent: var(--effort-accent, var(--accent));
+  --ef-subtle: color-mix(in srgb, var(--ef-accent) 16%, transparent);
+  --ef-soft: color-mix(in srgb, var(--ef-accent) 30%, transparent);
+  --ef-glow: color-mix(in srgb, var(--ef-accent) 46%, transparent);
+  --ef-track: color-mix(in srgb, var(--text-1) 9%, var(--bg-inset));
+  --ef-surface: color-mix(in srgb, var(--bg-inset) 78%, var(--bg-raised));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+  user-select: none;
+}
+
+.sliderRoot[data-disabled] {
+  opacity: 0.52;
+}
+
+.metaRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.activeGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.activeLabel {
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepPill {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.tickLabels {
+  position: relative;
+  height: calc(var(--font-size-xs) + 10px);
+  margin: 0 var(--tick-inset, 10px);
+}
+
+.tickButton {
+  position: absolute;
+  top: 0;
+  padding: 2px 4px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+  text-align: center;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  transition:
+    color var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+.tickButton[data-edge="start"] {
+  margin-left: -4px;
+  transform: translateX(0);
+}
+
+.tickButton[data-edge="end"] {
+  margin-left: 4px;
+  transform: translateX(-100%);
+}
+
+.tickButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.tickButton[data-active] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* ============================================================
+   1. ClaudeRail: 触感刻度轨
+   ============================================================ */
+.claudeOrb {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--ef-accent);
+  box-shadow: 0 0 10px 2px var(--ef-glow);
+  transition:
+    opacity var(--duration-base) var(--ease),
+    box-shadow var(--duration-base) var(--ease);
+}
+
+.claudeRoot[data-dragging] .claudeOrb {
+  box-shadow: 0 0 14px 4px var(--ef-glow);
+}
+
+.claudeTrackHit {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-md);
+  cursor: grab;
+  touch-action: none;
+}
+
+.claudeRoot[data-dragging] .claudeTrackHit {
+  cursor: grabbing;
+}
+
+.claudeTrackHit:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--ef-accent);
+}
+
+.claudeTrack {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--ef-track);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--bg-inset) 70%, transparent);
+}
+
+.claudeFill {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: -1px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ef-accent) 52%, var(--bg-raised)),
+    var(--ef-accent)
+  );
+  box-shadow: 0 0 12px -2px var(--ef-glow);
+  transition: width var(--duration-base) var(--ease-out-strong);
+}
+
+.claudeRoot[data-dragging] .claudeFill {
+  transition: none;
+}
+
+.claudeDetent {
+  position: absolute;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-3) 55%, transparent);
+  transform: translate(-50%, -50%);
+  transition:
+    transform var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+.claudeDetent[data-passed] {
+  background: color-mix(in srgb, var(--accent-fg) 75%, var(--ef-accent));
+}
+
+.claudeDetent[data-active] {
+  transform: translate(-50%, -50%) scale(1.35);
+}
+
+.claudeThumbAnchor {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  margin-left: calc(11px - 22px * var(--effort-progress, 0));
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition: left var(--duration-base) var(--ease-out-strong);
+}
+
+.claudeRoot[data-dragging] .claudeThumbAnchor {
+  transition: none;
+}
+
+.claudeThumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--ef-accent);
+  border-radius: 999px;
+  background: var(--bg-overlay);
+  box-shadow:
+    var(--shadow-control),
+    0 0 0 3px var(--ef-subtle);
+  transition:
+    transform var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.claudeTrackHit:hover .claudeThumb {
+  transform: scale(1.08);
+  box-shadow:
+    var(--shadow-control),
+    0 0 0 5px var(--ef-subtle);
+}
+
+.claudeRoot[data-dragging] .claudeThumb {
+  transform: scale(1.16);
+  box-shadow:
+    var(--shadow-control),
+    0 0 0 6px var(--ef-soft),
+    0 0 18px 0 var(--ef-glow);
+}
+
+.claudeGrip {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--ef-accent);
+}
+
+.claudeBubble {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--ef-accent) 45%, var(--border));
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-1);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+/* ============================================================
+   2. CodexDial: 游标标尺
+   ============================================================ */
+.codexBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--ef-accent) 40%, var(--border));
+  border-radius: var(--radius-sm);
+  background: var(--ef-subtle);
+  color: var(--ef-accent);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.codexTelemetry {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+
+.codexRuler {
+  position: relative;
+  height: 44px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--ef-surface);
+  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--bg-inset) 65%, transparent);
+  cursor: ew-resize;
+  touch-action: none;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.compact .codexRuler {
+  height: 36px;
+}
+
+.codexRuler:hover,
+.codexRoot[data-dragging] .codexRuler {
+  border-color: color-mix(in srgb, var(--ef-accent) 55%, var(--border));
+}
+
+.codexRuler:focus-visible {
+  outline: none;
+  border-color: var(--ef-accent);
+  box-shadow: inset 0 0 0 1px var(--ef-accent);
+}
+
+.codexSweep {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--effort-progress, 0) * (100% - 20px) + 10px);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ef-accent) 5%, transparent),
+    color-mix(in srgb, var(--ef-accent) 22%, transparent)
+  );
+  transition: width var(--duration-base) var(--ease-out-strong);
+}
+
+.codexRoot[data-dragging] .codexSweep {
+  transition: none;
+}
+
+.codexTicks {
+  position: absolute;
+  inset: 5px 10px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.codexTick {
+  width: 1.5px;
+  border-radius: 999px;
+  background: var(--text-3);
+  transition:
+    height var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+.codexTick[data-major] {
+  width: 2px;
+  background: var(--text-2);
+}
+
+.codexTick[data-lit] {
+  background: var(--ef-accent);
+}
+
+.codexRoot[data-dragging] .codexTick {
+  transition: none;
+}
+
+.codexCarriage {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  width: 14px;
+  margin-left: calc(10px - 20px * var(--effort-progress, 0));
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition: left var(--duration-base) var(--ease-out-strong);
+}
+
+.codexRoot[data-dragging] .codexCarriage {
+  transition: none;
+}
+
+.codexCapTop,
+.codexCapBottom {
+  width: 12px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--ef-accent);
+  box-shadow: 0 0 10px var(--ef-glow);
+}
+
+.codexHairline {
+  flex: 1;
+  width: 2px;
+  background: linear-gradient(180deg, var(--ef-accent), var(--text-1), var(--ef-accent));
+  box-shadow: 0 0 10px 1px var(--ef-glow);
+}
+
+.codexTickBtn {
+  font-family: var(--font-mono);
+}
+
+/* ============================================================
+   3. Equalizer: 能量声波阶梯
+   ============================================================ */
+.eqStage {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  padding: var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--ef-surface);
+  cursor: ew-resize;
+  touch-action: none;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.compact .eqStage {
+  gap: 4px;
+  padding: 6px;
+}
+
+.eqStage:hover,
+.eqRoot[data-dragging] .eqStage {
+  border-color: color-mix(in srgb, var(--ef-accent) 45%, var(--border));
+}
+
+.eqStage:focus-visible {
+  outline: none;
+  border-color: var(--ef-accent);
+  box-shadow: inset 0 0 0 1px var(--ef-accent);
+}
+
+.eqColumn {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.eqBarSlot {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 56px;
+}
+
+.compact .eqBarSlot {
+  height: 44px;
+}
+
+.eqBar {
+  position: relative;
+  width: 100%;
+  max-width: 28px;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--ef-track);
+  transition:
+    transform var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.eqColumn[data-lit] .eqBar {
+  border-color: color-mix(in srgb, var(--ef-accent) 55%, transparent);
+  background: linear-gradient(
+    180deg,
+    var(--ef-accent) 0%,
+    color-mix(in srgb, var(--ef-accent) 42%, var(--bg-raised)) 100%
+  );
+  box-shadow: 0 4px 14px -4px var(--ef-glow);
+}
+
+.eqColumn[data-active] .eqBar {
+  transform: translateY(-2px);
+  box-shadow:
+    0 6px 18px -3px var(--ef-glow),
+    0 0 0 1px color-mix(in srgb, var(--ef-accent) 70%, transparent);
+}
+
+.eqCap {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  background: transparent;
+}
+
+.eqColumn[data-lit] .eqCap {
+  background: color-mix(in srgb, var(--accent-fg) 80%, var(--ef-accent));
+}
+
+.eqLabel {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--duration-fast) var(--ease);
+}
+
+.eqColumn[data-active] .eqLabel {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* ============================================================
+   4. PlasmaBar: 流体磁吸光带
+   ============================================================ */
+.plasmaSpark {
+  flex: none;
+  overflow: visible;
+}
+
+.plasmaOrbit {
+  fill: none;
+  stroke: var(--ef-accent);
+  stroke-width: 1.4;
+  stroke-dasharray: 5 3.5;
+  stroke-linecap: round;
+  transform-origin: center;
+  animation: effortSpin var(--spark-duration, 4s) linear infinite;
+}
+
+.plasmaSpark[data-idle] .plasmaOrbit {
+  opacity: 0.35;
+  animation: none;
+}
+
+.plasmaCore {
+  fill: var(--ef-accent);
+  transition: r var(--duration-base) var(--ease);
+}
+
+.plasmaSpark[data-idle] .plasmaCore {
+  fill: var(--text-3);
+}
+
+@keyframes effortSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.plasmaBed {
+  position: relative;
+  height: calc(36px + var(--control-grow));
+  overflow: hidden;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--ef-surface);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--bg-inset) 65%, transparent);
+  cursor: grab;
+  touch-action: none;
+}
+
+.compact .plasmaBed {
+  height: calc(30px + var(--control-grow));
+}
+
+.plasmaRoot[data-dragging] .plasmaBed {
+  border-color: color-mix(in srgb, var(--ef-accent) 55%, var(--border));
+  cursor: grabbing;
+}
+
+.plasmaBed:focus-visible {
+  outline: none;
+  border-color: var(--ef-accent);
+  box-shadow: inset 0 0 0 1px var(--ef-accent);
+}
+
+.plasmaInner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.plasmaTrail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--ef-accent) 6%, transparent),
+    color-mix(in srgb, var(--ef-accent) 26%, transparent)
+  );
+  pointer-events: none;
+  transition: width var(--duration-base) var(--ease-out-strong);
+}
+
+.plasmaRoot[data-dragging] .plasmaTrail {
+  transition: none;
+}
+
+.plasmaThumb {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border: 1px solid color-mix(in srgb, var(--ef-accent) 65%, transparent);
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--ef-accent) 34%, var(--bg-overlay)),
+    color-mix(in srgb, var(--ef-accent) 20%, var(--bg-raised))
+  );
+  box-shadow:
+    var(--shadow-control),
+    0 0 16px -3px var(--ef-glow),
+    inset 0 1px 0 color-mix(in srgb, var(--accent-fg) 26%, transparent);
+  pointer-events: none;
+  transition:
+    left var(--duration-base) var(--ease-out-strong),
+    transform var(--duration-fast) var(--ease);
+}
+
+.plasmaRoot[data-dragging] .plasmaThumb {
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.plasmaSlots {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  align-items: center;
+  height: 100%;
+  pointer-events: none;
+}
+
+.plasmaSlotLabel {
+  overflow: hidden;
+  padding: 0 4px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--duration-fast) var(--ease);
+}
+
+.plasmaSlotLabel[data-active] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* ============================================================
+   5. OrbitalArc: 弧形引擎油门
+   ============================================================ */
+.arcRoot {
+  align-items: center;
+}
+
+.arcCanvas {
+  position: relative;
+  width: 100%;
+  max-width: 240px;
+  aspect-ratio: 220 / 134;
+  border-radius: var(--radius-md);
+  cursor: grab;
+  touch-action: none;
+}
+
+.compact .arcCanvas {
+  max-width: 156px;
+}
+
+.arcRoot[data-dragging] .arcCanvas {
+  cursor: grabbing;
+}
+
+.arcCanvas:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--ef-accent);
+}
+
+.arcSvg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.arcTrack {
+  fill: none;
+  stroke: var(--ef-track);
+  stroke-width: 10;
+  stroke-linecap: round;
+}
+
+.arcFill {
+  fill: none;
+  stroke: var(--ef-accent);
+  stroke-width: 10;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px var(--ef-glow));
+  transition: stroke-dashoffset var(--duration-base) var(--ease-out-strong);
+}
+
+.arcRoot[data-dragging] .arcFill {
+  transition: none;
+}
+
+.arcTick {
+  stroke: var(--border-strong);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke var(--duration-fast) var(--ease);
+}
+
+.arcTick[data-lit] {
+  stroke: var(--ef-accent);
+}
+
+.arcTick[data-active] {
+  stroke-width: 2.8;
+}
+
+.arcHalo {
+  fill: var(--ef-subtle);
+  transition: r var(--duration-fast) var(--ease);
+}
+
+.arcPuck {
+  fill: var(--bg-overlay);
+  stroke: var(--ef-accent);
+  stroke-width: 2.5;
+}
+
+.arcPuckCore {
+  fill: var(--ef-accent);
+}
+
+.arcReadout {
+  position: absolute;
+  right: 0;
+  bottom: 18%;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.arcValue {
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.compact .arcValue {
+  font-size: var(--font-size-sm);
+}
+
+.arcSub {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.arcChips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.arcChip {
+  padding: 2px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.arcChip:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.arcChip[data-active] {
+  border-color: color-mix(in srgb, var(--ef-accent) 55%, transparent);
+  background: var(--ef-subtle);
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* ============================================================
+   6. VerticalFader: 混音台垂直推子(天然契合模型选择器右侧窄栏)
+   ============================================================ */
+.faderRoot {
+  flex-direction: row;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+
+.faderChannel {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  min-height: 164px;
+  padding: 14px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--ef-surface);
+  box-shadow: inset 0 1px 3px color-mix(in srgb, var(--bg-inset) 65%, transparent);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.compact .faderChannel {
+  width: 32px;
+  min-height: 148px;
+}
+
+.faderRoot[data-dragging] .faderChannel {
+  border-color: color-mix(in srgb, var(--ef-accent) 55%, var(--border));
+}
+
+.faderChannel:focus-visible {
+  outline: none;
+  border-color: var(--ef-accent);
+  box-shadow: inset 0 0 0 1px var(--ef-accent);
+}
+
+.faderGroove {
+  position: relative;
+  width: 6px;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ef-track);
+}
+
+.faderFill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 999px;
+  background: linear-gradient(
+    0deg,
+    color-mix(in srgb, var(--ef-accent) 45%, var(--bg-raised)),
+    var(--ef-accent)
+  );
+  box-shadow: 0 0 12px var(--ef-glow);
+  transition: height var(--duration-base) var(--ease-out-strong);
+}
+
+.faderRoot[data-dragging] .faderFill {
+  transition: none;
+}
+
+.faderMarks {
+  position: absolute;
+  inset: 14px 5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.faderMark {
+  width: 100%;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    var(--border-strong) 0 24%,
+    transparent 24% 76%,
+    var(--border-strong) 76% 100%
+  );
+}
+
+.faderMark[data-lit] {
+  background: linear-gradient(
+    90deg,
+    var(--ef-accent) 0 28%,
+    transparent 28% 72%,
+    var(--ef-accent) 72% 100%
+  );
+}
+
+.faderCapAnchor {
+  position: absolute;
+  left: 50%;
+  margin-bottom: calc(14px - 28px * var(--effort-progress, 0));
+  transform: translate(-50%, 50%);
+  pointer-events: none;
+  transition: bottom var(--duration-base) var(--ease-out-strong);
+}
+
+.faderRoot[data-dragging] .faderCapAnchor {
+  transition: none;
+}
+
+.faderCap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 18px;
+  border: 1px solid color-mix(in srgb, var(--ef-accent) 60%, var(--border-strong));
+  border-radius: var(--radius-sm);
+  background: linear-gradient(180deg, var(--bg-overlay), var(--bg-raised));
+  box-shadow:
+    var(--shadow-control),
+    0 0 12px -2px var(--ef-glow);
+  transition:
+    transform var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.compact .faderCap {
+  width: 24px;
+  height: 16px;
+}
+
+.faderRoot[data-dragging] .faderCap {
+  transform: scale(1.08);
+  box-shadow:
+    var(--shadow-control),
+    0 0 16px 0 var(--ef-glow);
+}
+
+.faderLed {
+  width: 14px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--ef-accent);
+  box-shadow: 0 0 8px var(--ef-glow);
+}
+
+.faderLabels {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 0;
+}
+
+.faderRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(26px + var(--control-grow));
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 1.3;
+  text-align: left;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.faderRow:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.faderRow[data-lit] {
+  color: var(--text-2);
+}
+
+.faderRow[data-active] {
+  background: var(--ef-subtle);
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.faderBeam {
+  flex: none;
+  width: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--border);
+  transition:
+    width var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.faderRow[data-active] .faderBeam {
+  width: 14px;
+  background: var(--ef-accent);
+  box-shadow: 0 0 8px var(--ef-glow);
+}
+
+.faderRowText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.faderRowIdx {
+  flex: none;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .plasmaOrbit {
+    animation: none;
+  }
+}

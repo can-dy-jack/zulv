@@ -691,6 +691,7 @@ export const zhTW = {
       agent: "智慧代理",
       code: "程式碼",
       connection: "連線",
+      lab: "測試",
       diagnostics: "診斷",
     },
     pages: {
@@ -703,6 +704,7 @@ export const zhTW = {
       projects: "專案",
       threads: "對話",
       worktrees: "Worktree",
+      effortLab: "思考強度預覽",
       codeIcons: "程式圖示",
       markdownPreview: "Markdown 預覽",
     },
@@ -780,6 +782,64 @@ export const zhTW = {
     count_one: "{{count}} 種語言",
     count_other: "{{count}} 種語言",
     mono: "單色",
+  },
+  effortLab: {
+    controlsTitle: "測試參數",
+    presetTitle: "檔位預設",
+    presetDescription: "切換不同供應商常見的思考強度檔位數量，觀察各控制項在疏密檔位下的表現。",
+    presets: {
+      compact3: "3 檔",
+      claude4: "4 檔",
+      codex5: "5 檔",
+      full7: "7 檔",
+    },
+    accentTitle: "強調色預覽",
+    accentDescription: "模擬後續依供應商品牌色染色後的觀感，預設跟隨目前主題強調色。",
+    accents: {
+      theme: "主題色",
+      claude: "Claude",
+      deepseek: "DeepSeek",
+      kiro: "Kiro",
+      antigravity: "Antigravity",
+    },
+    syncTitle: "連動對比",
+    syncDescription: "開啟後，拖曳任一款控制項時其餘方案同步切換，方便橫向對比手感與視覺回饋。",
+    galleryTitle: "6 款拖曳式思考強度方案",
+    galleryHint:
+      "每款皆支援滑鼠 / 觸控直接拖曳、點擊刻度跳選與鍵盤方向鍵微調；確定偏好後可依右側編號分別指派給不同供應商。",
+    currentValue: "目前：{{label}} ({{id}})",
+    previewInPicker: "放進選擇器預覽",
+    inPickerActive: "已在選擇器預覽",
+    variants: {
+      claudeRail: {
+        name: "觸感刻度軌",
+        description: "Claude Code 風格凹槽軌道，具磁吸落槽、呼吸光暈與拖曳懸浮讀數氣泡。",
+      },
+      codexDial: {
+        name: "精密游標標尺",
+        description: "Codex 儀器標尺風格，拖曳時游標附近刻度呈高斯波紋抬升點亮。",
+      },
+      equalizer: {
+        name: "能量聲波階梯",
+        description: "漸高柱狀等化器，按住橫向塗抹點亮，強度高低一目了然。",
+      },
+      plasmaBar: {
+        name: "流體磁吸光帶",
+        description: "毛玻璃膠囊滑塊，隨拖曳速度微幅彈性拉伸，星芒軌道隨強度提速。",
+      },
+      orbitalArc: {
+        name: "引擎弧形油門",
+        description: "220° 弧形儀表板，沿弧拖曳控制推力，外圈放射刻度逐格點亮。",
+      },
+      verticalFader: {
+        name: "混音台垂直推桿",
+        description: "向上推高強度的垂直推桿與水平對齊光束，天然契合模型選擇器右側窄欄。",
+      },
+    },
+    pickerSectionTitle: "模型選擇器實景預覽",
+    pickerTitle: "右欄緊湊嵌入效果",
+    pickerDescription: "模擬放進輸入框模型選擇器浮層右側欄（緊湊密度 + 毛玻璃表面）的實際觀感。",
+    pickerMockSearch: "搜尋模型…",
   },
   appearance: {
     themeSection: "主題",

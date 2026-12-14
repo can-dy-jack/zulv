@@ -700,6 +700,7 @@ export const en = {
       agent: "Agent",
       code: "Code",
       connection: "Connection",
+      lab: "Lab",
       diagnostics: "Diagnostics",
     },
     pages: {
@@ -712,6 +713,7 @@ export const en = {
       projects: "Projects",
       threads: "Conversations",
       worktrees: "Worktrees",
+      effortLab: "Effort sliders",
       codeIcons: "Code icons",
       markdownPreview: "Markdown preview",
     },
@@ -797,6 +799,74 @@ export const en = {
     count_one: "{{count}} language",
     count_other: "{{count}} languages",
     mono: "mono",
+  },
+  effortLab: {
+    controlsTitle: "Test controls",
+    presetTitle: "Level count",
+    presetDescription:
+      "Switch between common provider thinking-level presets to see how each slider handles sparse or dense scales.",
+    presets: {
+      compact3: "3 levels",
+      claude4: "4 levels",
+      codex5: "5 levels",
+      full7: "7 levels",
+    },
+    accentTitle: "Accent preview",
+    accentDescription:
+      "Preview how each slider looks tinted with a provider brand colour, or follow the active theme accent.",
+    accents: {
+      theme: "Theme",
+      claude: "Claude",
+      deepseek: "DeepSeek",
+      kiro: "Kiro",
+      antigravity: "Antigravity",
+    },
+    syncTitle: "Sync all sliders",
+    syncDescription:
+      "When enabled, dragging any slider updates all six designs together for side-by-side comparison.",
+    galleryTitle: "6 draggable effort slider designs",
+    galleryHint:
+      "Every design supports pointer dragging, click-to-jump, and keyboard arrows. Pick your favourites by ID to assign to different providers later.",
+    currentValue: "Selected: {{label}} ({{id}})",
+    previewInPicker: "Preview in picker",
+    inPickerActive: "In picker preview",
+    variants: {
+      claudeRail: {
+        name: "Tactile Rail",
+        description:
+          "Claude Code-inspired recessed rail with magnetic detents, ambient glow, and a floating drag bubble.",
+      },
+      codexDial: {
+        name: "Vernier Caliper",
+        description:
+          "Codex precision ruler with Gaussian proximity tick waves and monospace telemetry readout.",
+      },
+      equalizer: {
+        name: "Signal Equalizer",
+        description:
+          "Ascending sculpted energy bars you can scrub across to paint thinking depth at a glance.",
+      },
+      plasmaBar: {
+        name: "Fluid Capsule",
+        description:
+          "Glassmorphic draggable thumb with velocity-driven stretch, luminous trail, and an accelerating orbit spark.",
+      },
+      orbitalArc: {
+        name: "Orbital Throttle",
+        description:
+          "220° radial arc gauge with curved puck dragging and illuminated outer radial detents.",
+      },
+      verticalFader: {
+        name: "Studio Fader",
+        description:
+          "Vertical console fader with an alignment beam, purpose-built for the narrow model picker side column.",
+      },
+    },
+    pickerSectionTitle: "Model picker live mockup",
+    pickerTitle: "Compact side-column fit",
+    pickerDescription:
+      "Preview how the selected style looks inside the compact frosted-glass model picker column.",
+    pickerMockSearch: "Search models…",
   },
   appearance: {
     themeSection: "Theme",

@@ -3,6 +3,7 @@ import {
   Bot,
   Code2,
   FileText,
+  FlaskConical,
   Folder,
   FolderGit2,
   Keyboard,
@@ -23,6 +24,7 @@ import { CodeIconsPage } from "./CodeIconsPage.tsx";
 import { MarkdownPreviewPage } from "./MarkdownPreviewPage.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
+import { EffortLabPage } from "./EffortLabPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
 import { NotificationsPage } from "../notifications/NotificationsPage.tsx";
 import { ShortcutsPage } from "./ShortcutsPage.tsx";
@@ -42,7 +44,7 @@ interface PageDef {
 }
 
 interface GroupDef {
-  readonly id: "general" | "agent" | "code" | "connection" | "diagnostics";
+  readonly id: "general" | "agent" | "code" | "connection" | "lab" | "diagnostics";
   /** 只在服务端开放诊断时出现(dev,或 ZULV_DIAGNOSTICS=1)。 */
   readonly devOnly?: true;
   /** 标题只给读屏用,屏幕上靠留白与上一组分开。 */
@@ -119,6 +121,16 @@ const GROUPS: ReadonlyArray<GroupDef> = [
         icon: <Smartphone size={16} strokeWidth={1.75} aria-hidden />,
         adminOnly: true,
         render: () => <DevicesPage />,
+      },
+    ],
+  },
+  {
+    id: "lab",
+    pages: [
+      {
+        id: "effortLab",
+        icon: <FlaskConical size={16} strokeWidth={1.75} aria-hidden />,
+        render: () => <EffortLabPage />,
       },
     ],
   },
