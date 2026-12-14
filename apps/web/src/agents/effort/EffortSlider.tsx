@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { Check } from "lucide-react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from "react";
 import { indexToProgress } from "./dragMath.ts";
 import styles from "./EffortSliders.module.css";
 import {
@@ -1812,6 +1820,102 @@ export function VerticalFaderSlider({
   );
 }
 
+/**
+ * 风格 12:极简文本列表
+ * 回归经典的纯文本单选列表:点击即生效,克制清晰,适合偏好简单交互的场景。
+ */
+export function PlainListSlider({
+  options,
+  value,
+  onChange,
+  disabled = false,
+  accentColor,
+  compact = false,
+  ariaLabel,
+}: EffortSliderProps) {
+  const count = options.length;
+  if (count === 0) return null;
+
+  const foundIndex = options.findIndex((item) => item.id === value);
+  const unset = foundIndex < 0;
+  const progress = unset ? 0 : indexToProgress(foundIndex, count);
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    if (
+      event.key !== "ArrowDown" &&
+      event.key !== "ArrowUp" &&
+      event.key !== "Home" &&
+      event.key !== "End"
+    ) {
+      return;
+    }
+    const radios = Array.from(
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]:not(:disabled)'),
+    );
+    if (radios.length === 0) return;
+    const currentIndex = radios.findIndex((item) => item === document.activeElement);
+    const nextIndex =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? radios.length - 1
+          : Math.min(
+              radios.length - 1,
+              Math.max(
+                0,
+                (currentIndex < 0 ? 0 : currentIndex) + (event.key === "ArrowDown" ? 1 : -1),
+              ),
+            );
+    const next = radios[nextIndex];
+    if (next === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    next.focus();
+  };
+
+  return (
+    <div
+      className={`${styles.sliderRoot} ${styles.plainListRoot} ${compact ? styles.compact : ""}`}
+      style={rootStyle(accentColor, progress)}
+      data-effort-variant="plainList"
+      data-unset={unset || undefined}
+      data-disabled={disabled || undefined}
+    >
+      <div
+        role="radiogroup"
+        aria-label={ariaLabel}
+        className={styles.plainList}
+        onKeyDown={handleKeyDown}
+      >
+        {options.map((option, index) => {
+          const isCurrent = index === foundIndex;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={isCurrent}
+              disabled={disabled}
+              tabIndex={isCurrent || (unset && index === 0) ? 0 : -1}
+              data-thinking-level={option.id}
+              data-active={isCurrent || undefined}
+              className={styles.plainListRow}
+              title={option.description}
+              onClick={() => !disabled && onChange(option.id)}
+            >
+              <span className={styles.plainListLabel}>{option.label}</span>
+              {isCurrent && (
+                <Check size={14} strokeWidth={2} className={styles.plainListCheck} aria-hidden />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /** 统一分发入口:后续按 Provider 绑定 `variant` 时只需切换这一个 prop。 */
 export function EffortSlider({
   variant,
@@ -1840,5 +1944,7 @@ export function EffortSlider({
       return <OrbitalArcSlider {...props} />;
     case "verticalFader":
       return <VerticalFaderSlider {...props} />;
+    case "plainList":
+      return <PlainListSlider {...props} />;
   }
 }

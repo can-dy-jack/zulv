@@ -31,6 +31,7 @@ describe("effortPreferences", () => {
     expect(DEFAULT_EFFORT_VARIANT).toBe("verticalFader");
     expect(isEffortSliderVariant("verticalFader")).toBe(true);
     expect(isEffortSliderVariant("capsulePill")).toBe(true);
+    expect(isEffortSliderVariant("plainList")).toBe(true);
     expect(isEffortSliderVariant("unknownStyle")).toBe(false);
     expect(isEffortSliderVariant(null)).toBe(false);
   });

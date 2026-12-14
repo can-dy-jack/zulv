@@ -5,7 +5,7 @@ export interface EffortOption {
   readonly description?: string | undefined;
 }
 
-/** 十一种可拖拽思考强度控件风格,后续可按 Provider 分别分配。 */
+/** 十二种思考强度控件风格,后续可按 Provider 分别分配。 */
 export type EffortSliderVariant =
   | "capsulePill"
   | "nebulaDrift"
@@ -17,7 +17,8 @@ export type EffortSliderVariant =
   | "equalizer"
   | "plasmaBar"
   | "orbitalArc"
-  | "verticalFader";
+  | "verticalFader"
+  | "plainList";
 
 export interface EffortSliderProps {
   readonly options: ReadonlyArray<EffortOption>;
@@ -52,4 +53,5 @@ export const EFFORT_VARIANTS: ReadonlyArray<EffortVariantMeta> = [
   { id: "plasmaBar", orientation: "horizontal", suggestedBrand: "deepseek" },
   { id: "orbitalArc", orientation: "horizontal", suggestedBrand: "grok" },
   { id: "verticalFader", orientation: "vertical", suggestedBrand: "kiro" },
+  { id: "plainList", orientation: "vertical", suggestedBrand: "default" },
 ] as const;

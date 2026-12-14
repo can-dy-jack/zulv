@@ -67,6 +67,7 @@ export function EffortLabPage() {
     plasmaBar: "xhigh",
     orbitalArc: "medium",
     verticalFader: "high",
+    plainList: "high",
   });
   const [pickerVariant, setPickerVariant] = useState<EffortSliderVariant>("cutCrystal");
   const [mockModelId, setMockModelId] = useState<string>(MOCK_MODELS[0].id);

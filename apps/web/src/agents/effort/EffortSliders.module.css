@@ -1893,6 +1893,67 @@
   box-shadow: none;
 }
 
+.plainListRoot {
+  gap: 0;
+}
+
+.plainList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.plainListRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  height: calc(28px + var(--control-grow));
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.plainListRow:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.plainListRow:focus-visible {
+  outline: 1.5px solid var(--ef-accent);
+  outline-offset: -1.5px;
+}
+
+.plainListRow[data-active] {
+  background: var(--bg-hover);
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+.plainListRow:disabled {
+  cursor: not-allowed;
+}
+
+.plainListLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plainListCheck {
+  flex: none;
+  color: var(--ef-accent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .plasmaOrbit,
   .cosmicSheen,

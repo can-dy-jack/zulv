@@ -806,7 +806,7 @@ export const zhTW = {
     },
     syncTitle: "連動對比",
     syncDescription: "開啟後，拖曳任一款控制項時其餘方案同步切換，方便橫向對比手感與視覺回饋。",
-    galleryTitle: "11 款拖曳式思考強度方案",
+    galleryTitle: "12 款思考強度選擇方案",
     galleryHint:
       "每款皆支援滑鼠 / 觸控直接拖曳、點擊刻度跳選與鍵盤方向鍵微調；確定偏好後可依右側編號分別指派給不同供應商。",
     currentValue: "目前：{{label}} ({{id}})",
@@ -857,6 +857,10 @@ export const zhTW = {
       verticalFader: {
         name: "混音台垂直推桿",
         description: "向上推高強度的垂直推桿與水平對齊光束，天然契合模型選擇器右側窄欄。",
+      },
+      plainList: {
+        name: "極簡文字清單",
+        description: "回歸經典的純文字單選清單，點擊即生效，克制清爽無多餘動效。",
       },
     },
     pickerSectionTitle: "模型選擇器實景預覽",
@@ -1265,7 +1269,7 @@ export const zhTW = {
       hint: "為目前供應商單獨指定模型選擇器裡的思考強度控制項；未指定時預設使用混音台垂直推子。",
       selectLabel: "思考強度控制項樣式",
       defaultOption: "預設（{{name}}）",
-      openLab: "在預覽頁對比全部 11 款",
+      openLab: "在預覽頁對比全部 12 款",
       colorSource: {
         instance: "目前配色優先級：多實例顏色",
         brand: "目前配色優先級：供應商主題色",

@@ -25,12 +25,19 @@ describe("EffortSlider", () => {
         />,
       );
       expect(html).toContain(`data-effort-variant="${id}"`);
-      expect(html).toContain('role="slider"');
-      expect(html).toContain('aria-valuemin="0"');
-      expect(html).toContain('aria-valuemax="4"');
-      expect(html).toContain('aria-valuenow="3"');
-      expect(html).toContain('aria-valuetext="高"');
-      if (orientation === "vertical") expect(html).toContain('aria-orientation="vertical"');
+      if (id === "plainList") {
+        expect(html).toContain('role="radiogroup"');
+        expect(html).toContain('role="radio"');
+        expect(html).toContain('aria-checked="true"');
+        expect(html).toContain('data-active="true"');
+      } else {
+        expect(html).toContain('role="slider"');
+        expect(html).toContain('aria-valuemin="0"');
+        expect(html).toContain('aria-valuemax="4"');
+        expect(html).toContain('aria-valuenow="3"');
+        expect(html).toContain('aria-valuetext="高"');
+        if (orientation === "vertical") expect(html).toContain('aria-orientation="vertical"');
+      }
     },
   );
 

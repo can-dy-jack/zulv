@@ -810,7 +810,7 @@ export const zhCN = {
     },
     syncTitle: "联动对比",
     syncDescription: "开启后，拖动任意一款控件时其余方案同步切换，方便横向对比手感和视觉反馈。",
-    galleryTitle: "11 款拖拽式思考强度方案",
+    galleryTitle: "12 款思考强度选择方案",
     galleryHint:
       "每款都支持鼠标 / 触控直接拖拽、点击刻度跳选与键盘方向键微调；确定偏好后可按右侧编号分别分配给不同提供商。",
     currentValue: "当前：{{label}} ({{id}})",
@@ -861,6 +861,10 @@ export const zhCN = {
       verticalFader: {
         name: "混音台垂直推子",
         description: "向上推高强度的垂直推子与水平对齐光束，天然适配模型选择器右侧窄栏。",
+      },
+      plainList: {
+        name: "极简文本列表",
+        description: "回归经典的纯文本单选列表，点击即生效，克制清爽无多余动效。",
       },
     },
     pickerSectionTitle: "模型选择器实景预览",
@@ -1269,7 +1273,7 @@ export const zhCN = {
       hint: "为当前提供商单独指定模型选择器里的思考强度控件；未指定时默认使用混音台垂直推子。",
       selectLabel: "思考强度控件样式",
       defaultOption: "默认（{{name}}）",
-      openLab: "在预览页对比全部 11 款",
+      openLab: "在预览页对比全部 12 款",
       colorSource: {
         instance: "当前配色优先级：多实例颜色",
         brand: "当前配色优先级：供应商主题色",

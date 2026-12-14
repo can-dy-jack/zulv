@@ -57,6 +57,17 @@ describe("ThinkingColumn", () => {
     });
     expect(html).toContain('data-effort-variant="capsulePill"');
     expect(html).toContain("--effort-accent:#d97757");
+
+    const plainHtml = render({
+      model: levels,
+      level: "high",
+      variant: "plainList",
+      accentColor: "#9046ff",
+    });
+    expect(plainHtml).toContain('data-effort-variant="plainList"');
+    expect(plainHtml).toContain('role="radiogroup"');
+    expect(plainHtml).toContain('aria-checked="true"');
+    expect(plainHtml).toContain("--effort-accent:#9046ff");
   });
 
   it("explains why there is nothing to choose instead of disappearing", () => {

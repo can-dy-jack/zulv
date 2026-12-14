@@ -826,7 +826,7 @@ export const en = {
     syncTitle: "Sync all sliders",
     syncDescription:
       "When enabled, dragging any slider updates all six designs together for side-by-side comparison.",
-    galleryTitle: "11 draggable effort slider designs",
+    galleryTitle: "12 reasoning effort control designs",
     galleryHint:
       "Every design supports pointer dragging, click-to-jump, and keyboard arrows. Pick your favourites by ID to assign to different providers later.",
     currentValue: "Selected: {{label}} ({{id}})",
@@ -887,6 +887,11 @@ export const en = {
         name: "Studio Fader",
         description:
           "Vertical console fader with an alignment beam, purpose-built for the narrow model picker side column.",
+      },
+      plainList: {
+        name: "Minimal text list",
+        description:
+          "Classic click-to-select plain text list with a crisp checkmark and zero visual clutter.",
       },
     },
     pickerSectionTitle: "Model picker live mockup",
@@ -1323,7 +1328,7 @@ export const en = {
       hint: "Choose the draggable reasoning effort control shown in the model picker for this provider; defaults to the vertical fader.",
       selectLabel: "Reasoning effort style",
       defaultOption: "Default ({{name}})",
-      openLab: "Compare all 11 in preview",
+      openLab: "Compare all 12 in preview",
       colorSource: {
         instance: "Active accent priority: Instance color",
         brand: "Active accent priority: Provider brand color",
