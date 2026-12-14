@@ -170,6 +170,20 @@ function piResultTexts(result: unknown): string[] {
   });
 }
 
+/** pi 工具结果里的图片块(读图片文件、截图、生图扩展的输出);pi 的助手消息里没有图片,图片只会出现在这里。 */
+export function piResultImages(
+  result: unknown,
+): Array<{ readonly mimeType: string; readonly data: string }> {
+  const content = rec(result)?.["content"];
+  return (Array.isArray(content) ? content : []).flatMap((block) => {
+    const data = str(rec(block)?.["data"]);
+    const mimeType = str(rec(block)?.["mimeType"]);
+    return rec(block)?.["type"] === "image" && data !== undefined && mimeType !== undefined
+      ? [{ mimeType, data }]
+      : [];
+  });
+}
+
 /**
  * pi 工具调用的详情:bash 的命令;edit / write 按参数算出 diff(edit 的 oldText/newText 只是片段,
  * 新版的 `edits` 是多段);其余工具给参数的 JSON。输出是结果里的文字。
@@ -760,5 +774,17 @@ class PiSession implements ProviderSession {
         ...(detail === undefined ? {} : { detail }),
       },
     });
+    // 工具返回的图片:结束时才有完整结果,每张单独一条,前后的文字各自成段
+    if (status !== "running")
+      piResultImages(result).forEach((image, index) => {
+        this.segment += 1;
+        this.emit({
+          type: "item.image",
+          runId,
+          nativeKey: `i:${this.segment}:${index}`,
+          mimeType: image.mimeType,
+          data: image.data,
+        });
+      });
   }
 }

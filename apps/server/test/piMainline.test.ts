@@ -88,6 +88,25 @@ describe("pi provider (fake pi --mode rpc)", () => {
     expect(existsSync(join(cwd, "pi-created.txt"))).toBe(true);
   });
 
+  it("shows an image a tool returned as its own assistant message with the picture attached", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    send(core, threadId, "use a toolimage");
+
+    const projection = await waitForProjection(core, threadId, ended);
+
+    expect(projection.turnItems.map((i) => [i.type, i.status])).toEqual([
+      ["user_message", "completed"],
+      ["assistant_message", "completed"],
+      ["tool_call", "completed"],
+      ["assistant_message", "completed"],
+    ]);
+    expect(projection.turnItems[3]).toMatchObject({
+      text: "",
+      attachments: [{ mimeType: "image/png" }],
+    });
+  });
+
   it("marks a failing tool call as failed without failing the run", async () => {
     const core = start();
     const { threadId } = createThread(core);

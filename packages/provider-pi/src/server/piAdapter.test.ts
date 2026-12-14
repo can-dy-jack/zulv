@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   piModelCatalog,
   piThinkingLevels,
+  piResultImages,
   piToolDetail,
   piToolKind,
   piToolTitle,
@@ -24,6 +25,24 @@ describe("piToolTitle", () => {
 
   it("clips very long titles", () => {
     expect(piToolTitle("bash", { command: "x".repeat(500) }).length).toBeLessThan(130);
+  });
+});
+
+describe("piResultImages", () => {
+  it("picks the image blocks out of a tool result", () => {
+    expect(
+      piResultImages({
+        content: [
+          { type: "text", text: "Read image file [image/png]" },
+          { type: "image", data: "QUJD", mimeType: "image/png" },
+          { type: "image", data: "REVG" },
+        ],
+      }),
+    ).toEqual([{ mimeType: "image/png", data: "QUJD" }]);
+  });
+
+  it("is empty without content", () => {
+    expect([piResultImages(undefined), piResultImages({ content: "x" })]).toEqual([[], []]);
   });
 });
 

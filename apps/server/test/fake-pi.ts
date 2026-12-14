@@ -6,6 +6,7 @@ import { StringDecoder } from "node:string_decoder";
 // 按提示词里的关键字触发场景:
 //   think    先流式输出思考再输出正文
 //   tool     运行一次写文件的工具(成功);toolfail 同上但工具报错
+//   toolimage 运行一次读图片的工具:结果里带一张图片
 //   error    模型报错(stopReason: error)
 //   ui       先发一个扩展 UI 的 confirm 请求,等到回答再继续
 //   hang     回合不结束,也不响应 abort
@@ -82,6 +83,9 @@ let justCompacted = false;
 let busy = false;
 let aborted = false;
 let hangs = false;
+// 1x1 的 PNG
+const PNG_BASE64 =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const uiAnswers = new Map<string, (answer: Rec) => void>();
 
 const update = (assistantMessageEvent: Rec) =>
@@ -161,7 +165,23 @@ async function runPrompt(message: string, images = 0) {
 
   if (hangs) return new Promise<void>(() => {});
 
-  if (!aborted && (lower.includes("tool") || lower.includes("toolfail"))) {
+  if (!aborted && lower.includes("toolimage")) {
+    const toolCallId = "call_img";
+    const args = { path: join(process.cwd(), "shot.png") };
+    send({ type: "tool_execution_start", toolCallId, toolName: "read", args });
+    send({
+      type: "tool_execution_end",
+      toolCallId,
+      toolName: "read",
+      result: {
+        content: [
+          { type: "text", text: "Read image file [image/png]" },
+          { type: "image", data: PNG_BASE64, mimeType: "image/png" },
+        ],
+      },
+      isError: false,
+    });
+  } else if (!aborted && (lower.includes("tool") || lower.includes("toolfail"))) {
     const toolCallId = "call_1";
     const args = { path: join(process.cwd(), "pi-created.txt"), content: "hi\n" };
     update({ type: "toolcall_start", contentIndex: index, id: toolCallId, toolName: "write" });
