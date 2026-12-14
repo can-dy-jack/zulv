@@ -37,7 +37,7 @@ describe("EffortSlider", () => {
   it("supports custom accent color, compact mode, and disabled state", () => {
     const html = renderToStaticMarkup(
       <EffortSlider
-        variant="claudeRail"
+        variant="capsulePill"
         options={OPTIONS}
         value="medium"
         accentColor="#d97757"
@@ -53,7 +53,7 @@ describe("EffortSlider", () => {
 
   it("renders nothing when options are empty", () => {
     const html = renderToStaticMarkup(
-      <EffortSlider variant="codexDial" options={[]} value="" onChange={() => {}} />,
+      <EffortSlider variant="nebulaDrift" options={[]} value="" onChange={() => {}} />,
     );
     expect(html).toBe("");
   });

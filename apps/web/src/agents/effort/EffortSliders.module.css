@@ -99,7 +99,844 @@
 }
 
 /* ============================================================
-   1. ClaudeRail: 触感刻度轨
+   1. ClaudePill: Claude 胶囊推杆(厚实圆角胶囊 + 同心包裹圆形滑块 + 内嵌档位点)
+   ============================================================ */
+.claudePillRoot {
+  --pill-h: 36px;
+  --pill-pad: 3px;
+  --pill-d: calc(var(--pill-h) - var(--pill-pad) * 2);
+}
+
+.claudePillRoot.compact {
+  --pill-h: 30px;
+  --pill-pad: 3px;
+}
+
+.claudePillWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(100%, calc(var(--pill-h) + max(1, var(--pill-stops, 5) - 1) * 38px));
+  margin: 0 auto;
+}
+
+.compact .claudePillWrap {
+  width: 100%;
+}
+
+.claudePillTrack {
+  position: relative;
+  width: 100%;
+  height: var(--pill-h);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-1) 15%, var(--bg-inset));
+  cursor: grab;
+  touch-action: none;
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.claudePillTrack:hover {
+  background: color-mix(in srgb, var(--text-1) 19%, var(--bg-inset));
+}
+
+.claudePillRoot[data-dragging] .claudePillTrack {
+  cursor: grabbing;
+}
+
+.claudePillTrack:focus-visible {
+  outline: 2px solid var(--ef-accent);
+  outline-offset: 2px;
+}
+
+.claudePillFill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--pill-h) + var(--effort-progress, 0) * (100% - var(--pill-h)));
+  border-radius: 999px;
+  background: var(--ef-accent);
+  transition: width var(--duration-base) var(--ease-out-strong);
+}
+
+.claudePillRoot[data-dragging] .claudePillFill {
+  transition: none;
+}
+
+.claudePillDot {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--pill-h) / 2 + var(--dot-pos, 0) * (100% - var(--pill-h)));
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-1) 24%, transparent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    opacity var(--duration-fast) var(--ease);
+}
+
+.compact .claudePillDot {
+  width: 5px;
+  height: 5px;
+}
+
+.claudePillDot[data-passed] {
+  background: color-mix(in srgb, var(--accent-fg) 34%, transparent);
+}
+
+.claudePillDot[data-active] {
+  opacity: 0;
+}
+
+.claudePillThumb {
+  position: absolute;
+  top: var(--pill-pad);
+  left: calc(var(--pill-h) / 2 + var(--effort-progress, 0) * (100% - var(--pill-h)));
+  width: var(--pill-d);
+  height: var(--pill-d);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-fg) 84%, var(--bg-overlay));
+  box-shadow:
+    0 1px 4px color-mix(in srgb, var(--bg-inset) 62%, transparent),
+    0 0 0 0.5px color-mix(in srgb, var(--text-1) 8%, transparent);
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition:
+    left var(--duration-base) var(--ease-out-strong),
+    transform var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.claudePillTrack:hover .claudePillThumb {
+  transform: translateX(-50%) scale(1.04);
+}
+
+.claudePillRoot[data-dragging] .claudePillThumb {
+  transform: translateX(-50%) scale(1.07);
+  box-shadow:
+    0 2px 8px color-mix(in srgb, var(--bg-inset) 70%, transparent),
+    0 0 0 0.5px color-mix(in srgb, var(--text-1) 12%, transparent);
+  transition:
+    transform var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.claudePillLabels {
+  position: relative;
+  height: calc(var(--font-size-xs) + 8px);
+}
+
+.claudePillTickBtn {
+  position: absolute;
+  top: 0;
+  left: calc(var(--pill-h) / 2 + var(--dot-pos, 0) * (100% - var(--pill-h)));
+  padding: 1px 3px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+  text-align: center;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  transition:
+    color var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+.claudePillTickBtn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.claudePillTickBtn[data-active] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+/* ============================================================
+   2. CodexCosmic: Codex 星云流光滑条(深钴蓝 -> 深紫星云 + 漂浮闪烁星尘 + 光波扫过)
+   ============================================================ */
+.cosmicRoot {
+  --cx-h: 32px;
+  --cx-pad: 2px;
+  --cx-d: calc(var(--cx-h) - var(--cx-pad) * 2);
+  /* 浅色主题下用 --text-1 作为深邃宇宙暗底,深色主题下用 --bg-inset */
+  --cx-dark: var(--text-1);
+  /* 复用主题 --syntax-keyword(色相 ~260°)与 --ef-accent 派生宇宙星云色带,不写死 hex */
+  --cx-violet-deep: hsl(from var(--syntax-keyword) calc(h + 6) 68% 20%);
+  --cx-violet-mid: hsl(from var(--syntax-keyword) calc(h + 6) 86% 56%);
+  --cx-violet-bright: hsl(from var(--syntax-keyword) calc(h + 10) 88% 72%);
+  --cx-blue-deep: hsl(from var(--ef-accent) calc(h + 14) 76% 34%);
+  --cx-blue-mid: hsl(from var(--ef-accent) calc(h + 10) 86% 52%);
+  --cx-blue-bright: hsl(from var(--ef-accent) calc(h + 12) 90% 66%);
+  --cx-aura: color-mix(
+    in srgb,
+    var(--cx-violet-mid) calc(var(--cosmic-purple, 0) * 100%),
+    var(--cx-blue-mid)
+  );
+}
+
+:global(html[data-color-scheme="dark"]) .cosmicRoot {
+  --cx-dark: var(--bg-inset);
+}
+
+.cosmicRoot[data-custom-accent] {
+  --cx-violet-deep: hsl(from var(--ef-accent) h 68% 22%);
+  --cx-violet-mid: hsl(from var(--ef-accent) h 84% 54%);
+  --cx-violet-bright: hsl(from var(--ef-accent) h 88% 72%);
+}
+
+.cosmicRoot.compact {
+  --cx-h: 26px;
+  --cx-pad: 2px;
+}
+
+.cosmicDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--cx-aura);
+  opacity: calc(0.28 + var(--cosmic-active, 0) * 0.72);
+  box-shadow: 0 0 calc(4px + var(--cosmic-purple, 0) * 10px)
+    color-mix(in srgb, var(--cx-aura) 65%, transparent);
+  transition:
+    background-color var(--duration-base) var(--ease),
+    opacity var(--duration-base) var(--ease),
+    box-shadow var(--duration-base) var(--ease);
+}
+
+.cosmicTrack {
+  position: relative;
+  width: 100%;
+  height: var(--cx-h);
+  border: 1px solid
+    color-mix(in srgb, var(--cx-aura) calc(14% + var(--cosmic-active, 0) * 28%), var(--border));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-1) 11%, var(--bg-inset));
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--bg-inset) 50%, transparent),
+    0 0 calc(2px + var(--cosmic-active, 0) * 14px) calc(var(--cosmic-purple, 0) * 2px)
+      color-mix(
+        in srgb,
+        var(--cx-aura) calc(var(--cosmic-active, 0) * (16% + var(--cosmic-purple, 0) * 24%)),
+        transparent
+      );
+  cursor: grab;
+  touch-action: none;
+  transition:
+    border-color var(--duration-base) var(--ease),
+    box-shadow var(--duration-base) var(--ease);
+}
+
+.cosmicRoot[data-dragging] .cosmicTrack {
+  cursor: grabbing;
+}
+
+.cosmicTrack:focus-visible {
+  outline: 2px solid var(--cx-aura);
+  outline-offset: 2px;
+}
+
+.cosmicDetent {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--cx-h) / 2 + var(--dot-pos, 0) * (100% - var(--cx-h)));
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-1) 20%, transparent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.cosmicNebulaClip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 999px;
+  opacity: var(--cosmic-active, 0);
+  /* 只裁剪右侧到滑块圆心处,星尘粒子固定在整条轨道空间里不随宽度变形 */
+  clip-path: inset(0 calc((1 - var(--effort-progress, 0)) * (100% - var(--cx-h))) 0 0 round 999px);
+  pointer-events: none;
+  transition:
+    clip-path var(--duration-base) var(--ease-out-strong),
+    opacity var(--duration-fast) var(--ease);
+}
+
+.cosmicRoot[data-dragging] .cosmicNebulaClip {
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.cosmicGradBlue,
+.cosmicGradViolet {
+  position: absolute;
+  inset: 0;
+}
+
+.cosmicGradBlue {
+  background: linear-gradient(
+    90deg,
+    var(--cx-blue-deep) 0%,
+    var(--cx-blue-mid) 58%,
+    var(--cx-blue-bright) 100%
+  );
+}
+
+.cosmicGradViolet {
+  background: linear-gradient(
+    90deg,
+    var(--cx-violet-deep) 0%,
+    var(--cx-violet-mid) 56%,
+    var(--cx-violet-bright) 100%
+  );
+  opacity: var(--cosmic-purple, 0);
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+.cosmicRoot[data-dragging] .cosmicGradViolet {
+  transition: none;
+}
+
+/* 右向左缓缓扫过的星云极光波 */
+.cosmicSheen {
+  position: absolute;
+  top: -40%;
+  bottom: -40%;
+  left: 0;
+  width: 56%;
+  background: radial-gradient(
+    ellipse at center,
+    color-mix(in srgb, var(--accent-fg) 42%, transparent) 0%,
+    color-mix(in srgb, var(--accent-fg) 16%, transparent) 44%,
+    transparent 74%
+  );
+  opacity: calc(0.35 + var(--cosmic-purple, 0) * 0.55);
+  animation: cosmicSheenSweep var(--cosmic-shimmer-dur, 3.4s) ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes cosmicSheenSweep {
+  0% {
+    transform: translateX(220%) skewX(-18deg);
+  }
+  100% {
+    transform: translateX(-140%) skewX(-18deg);
+  }
+}
+
+.cosmicStarfield {
+  position: absolute;
+  inset: 0;
+}
+
+.cosmicStar {
+  position: absolute;
+  border-radius: 999px;
+  background: var(--accent-fg);
+  opacity: var(--star-opacity, 0.8);
+  animation:
+    cosmicTwinkle var(--star-dur, 3s) ease-in-out var(--star-delay, 0s) infinite,
+    cosmicDrift var(--cosmic-drift-dur, 7s) linear var(--star-delay, 0s) infinite;
+  will-change: transform, opacity;
+}
+
+.cosmicStar[data-bright] {
+  box-shadow: 0 0 5px 1px color-mix(in srgb, var(--accent-fg) 75%, transparent);
+}
+
+@keyframes cosmicTwinkle {
+  0%,
+  100% {
+    opacity: calc(var(--star-opacity, 0.8) * 0.22);
+    transform: scale(0.72);
+  }
+  50% {
+    opacity: var(--star-opacity, 0.8);
+    transform: scale(1.15);
+  }
+}
+
+@keyframes cosmicDrift {
+  0% {
+    translate: 0 5px;
+  }
+  100% {
+    translate: -10px -6px;
+  }
+}
+
+.cosmicThumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--cx-h) / 2 + var(--effort-progress, 0) * (100% - var(--cx-h)));
+  width: var(--cx-d);
+  height: var(--cx-d);
+  border: 1px solid color-mix(in srgb, var(--text-1) 12%, transparent);
+  border-radius: 999px;
+  background: var(--accent-fg);
+  box-shadow:
+    0 1px 4px color-mix(in srgb, var(--cx-dark) 36%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--accent-fg) 55%, transparent);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition:
+    left var(--duration-base) var(--ease-out-strong),
+    transform var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.cosmicTrack:hover .cosmicThumb {
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.cosmicRoot[data-dragging] .cosmicThumb {
+  transform: translate(-50%, -50%) scale(1.1);
+  box-shadow:
+    0 2px 10px color-mix(in srgb, var(--cx-dark) 48%, transparent),
+    0 0 12px color-mix(in srgb, var(--cx-aura) 55%, transparent);
+  transition:
+    transform var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+/* ============================================================
+   3. PrismStarfield & PrismDither (Obsidian Prism 星空滑块 & 像素矩阵)
+   ============================================================ */
+.prismRoot {
+  --pr-h: 28px;
+  --pr-r: 14px;
+  --pr-d: 28px;
+  --pr-violet: hsl(from var(--syntax-keyword) calc(h + 6) 84% 56%);
+  --pr-violet-deep: hsl(from var(--syntax-keyword) calc(h + 6) 72% 26%);
+  --pr-violet-soft: hsl(from var(--syntax-keyword) calc(h + 8) 88% 72%);
+  --pr-blue: var(--ef-accent);
+  --pr-aura: color-mix(in srgb, var(--pr-violet) 72%, var(--pr-blue));
+}
+
+.prismRoot[data-custom-accent] {
+  --pr-violet: var(--ef-accent);
+  --pr-violet-deep: hsl(from var(--ef-accent) h 68% 28%);
+  --pr-violet-soft: hsl(from var(--ef-accent) h 88% 74%);
+}
+
+.prismRoot.compact {
+  --pr-h: 24px;
+  --pr-r: 12px;
+  --pr-d: 24px;
+}
+
+.prismDot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pr-aura);
+  opacity: calc(0.28 + var(--prism-energy, 0) * 0.72);
+  box-shadow: 0 0 calc(2px + var(--prism-energy, 0) * 10px)
+    color-mix(in srgb, var(--pr-aura) 65%, transparent);
+  transition:
+    opacity var(--duration-base) var(--ease),
+    box-shadow var(--duration-base) var(--ease);
+}
+
+@keyframes prismValueRise {
+  0% {
+    opacity: 0.18;
+    transform: translateY(20%) scale(0.98);
+  }
+  65% {
+    opacity: 1;
+  }
+  85% {
+    transform: translateY(-2%) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.prismValueRise {
+  animation: prismValueRise 0.24s cubic-bezier(0.2, 0.85, 0.25, 1);
+}
+
+.prismTrack {
+  position: relative;
+  width: 100%;
+  height: var(--pr-h);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-1) 14%, var(--bg-inset));
+  box-shadow:
+    inset 0 1px 2px color-mix(in srgb, var(--bg-inset) 55%, transparent),
+    inset 0 0 0 1px var(--border-subtle);
+  cursor: pointer;
+  touch-action: none;
+  transition:
+    opacity var(--duration-fast) var(--ease),
+    box-shadow var(--duration-base) var(--ease);
+}
+
+.prismRoot[data-energy="1"] .prismTrack {
+  box-shadow:
+    0 0 calc(var(--prism-energy, 0) * 16px) color-mix(in srgb, var(--pr-aura) 48%, transparent),
+    inset 0 1px 2px color-mix(in srgb, var(--bg-inset) 55%, transparent),
+    inset 0 0 0 1px var(--border-subtle);
+}
+
+.prismRoot[data-dragging] .prismTrack {
+  cursor: grabbing;
+}
+
+.prismTrack:focus-visible {
+  outline: 2px solid var(--pr-aura);
+  outline-offset: 2px;
+}
+
+.prismFill,
+.prismEnergy,
+.prismStars {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--pr-r) + (100% - var(--pr-h)) * var(--effort-progress, 0));
+  border-radius: var(--pr-r) 0 0 var(--pr-r);
+  pointer-events: none;
+  transition: width var(--duration-base) var(--ease-out-strong);
+}
+
+.prismRoot[data-dragging] .prismFill,
+.prismRoot[data-dragging] .prismEnergy,
+.prismRoot[data-dragging] .prismStars {
+  transition: none;
+}
+
+.prismFill {
+  overflow: hidden;
+  background: linear-gradient(90deg, var(--pr-blue) 0%, var(--pr-violet) 100%);
+}
+
+.prismEnergy {
+  overflow: hidden;
+  background: linear-gradient(
+    90deg,
+    var(--pr-violet-deep) 0%,
+    var(--pr-violet) 52%,
+    var(--pr-violet-soft) 100%
+  );
+  opacity: var(--prism-energy, 0);
+  transition:
+    width var(--duration-base) var(--ease-out-strong),
+    opacity var(--duration-base) var(--ease);
+}
+
+.prismRoot[data-dragging] .prismEnergy {
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+@keyframes prismBeamSweep {
+  0% {
+    transform: translateX(100%);
+  }
+  100% {
+    transform: translateX(-100%);
+  }
+}
+
+.prismEnergySweep {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 18%,
+    color-mix(in srgb, var(--accent-fg) 32%, transparent) 50%,
+    transparent 82%
+  );
+  transform: translateX(100%);
+  animation: prismBeamSweep 2.4s linear infinite;
+  pointer-events: none;
+}
+
+.prismRoot[data-energy="0"] .prismEnergySweep,
+.prismRoot[data-energy="0"] .prismStar {
+  animation-play-state: paused;
+}
+
+.prismStars {
+  overflow: hidden;
+  opacity: var(--prism-star-opacity, 0);
+  transition:
+    width var(--duration-base) var(--ease-out-strong),
+    opacity var(--duration-base) var(--ease);
+}
+
+.prismRoot[data-dragging] .prismStars {
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+@keyframes prismStarSweep {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  6%,
+  94% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-100%, 0, 0);
+  }
+}
+
+.prismStar {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 3px;
+  margin-top: -1.5px;
+  pointer-events: none;
+  animation: prismStarSweep linear infinite;
+}
+
+.prismStarDot {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: 3px;
+  height: 3px;
+  margin-left: -1.5px;
+  border-radius: 999px;
+  background: var(--accent-fg);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--pr-violet-soft) 95%, transparent);
+  opacity: var(--prism-b, 1);
+  transform: scale(var(--prism-b, 1));
+}
+
+.prismTicks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.prismTick {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--pr-r) + (100% - var(--pr-h)) * var(--dot-pos, 0));
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-1) 28%, transparent);
+  transform: translate(-50%, -50%);
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.prismTick[data-on] {
+  background: color-mix(in srgb, var(--accent-fg) 68%, transparent);
+}
+
+.prismKnob {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--pr-r) + (100% - var(--pr-h)) * var(--effort-progress, 0));
+  width: var(--pr-d);
+  height: var(--pr-d);
+  border-radius: 999px;
+  background: var(--accent-fg);
+  box-shadow:
+    0 1px 5px color-mix(in srgb, var(--bg-inset) 55%, transparent),
+    0 0 0 0.5px var(--border-subtle);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition:
+    left var(--duration-base) var(--ease-out-strong),
+    transform var(--duration-fast) var(--ease);
+}
+
+.prismTrack:hover .prismKnob {
+  transform: translate(-50%, -50%) scale(1.05);
+}
+
+.prismRoot[data-dragging] .prismKnob {
+  transform: translate(-50%, -50%) scale(1.08);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+/* --- PrismDither 像素矩阵专用样式 --- */
+.prismDitherWash {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--pr-r) + (100% - var(--pr-h)) * var(--effort-progress, 0));
+  border-radius: var(--pr-r) 0 0 var(--pr-r);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--pr-aura) 20%, transparent) 0%,
+    color-mix(in srgb, var(--pr-aura) 46%, transparent) 100%
+  );
+  opacity: calc(0.25 + var(--prism-energy, 0) * 0.75);
+  pointer-events: none;
+  transition: width var(--duration-base) var(--ease-out-strong);
+}
+
+.prismDitherRoot[data-dragging] .prismDitherWash {
+  transition: none;
+}
+
+.prismDitherCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.prismDitherKnob {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--pr-r) + (100% - var(--pr-h)) * var(--effort-progress, 0));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 30px;
+  border-radius: var(--radius-md);
+  background: var(--accent-fg);
+  box-shadow:
+    0 2px 6px color-mix(in srgb, var(--bg-inset) 60%, transparent),
+    0 0 0 0.5px var(--border);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition:
+    left var(--duration-base) var(--ease-out-strong),
+    transform var(--duration-fast) var(--ease);
+}
+
+.compact .prismDitherKnob {
+  width: 20px;
+  height: 26px;
+}
+
+.prismDitherRoot[data-dragging] .prismDitherKnob {
+  transform: translate(-50%, -50%) scale(1.06);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.prismDitherNotch {
+  width: 2px;
+  height: 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-inset) 36%, var(--text-3));
+}
+
+/* ============================================================
+   4. PrismCrystal: 切工白水晶棱镜条 (WebGL2 Voronoi + 2D fallback)
+   ============================================================ */
+.prismCrystalRoot {
+  --pr-h: 28px;
+  --pr-r: 14px;
+  --pr-d: 28px;
+}
+
+.prismCrystalRoot.compact {
+  --pr-h: 24px;
+  --pr-r: 12px;
+  --pr-d: 24px;
+}
+
+.prismCrystalGem {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid color-mix(in srgb, var(--accent-fg) 65%, var(--ef-accent));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent-fg) 80%, var(--ef-accent)),
+    var(--ef-accent)
+  );
+  transform: rotate(45deg);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ef-accent) 55%, transparent);
+}
+
+.prismCrystalTrack {
+  position: relative;
+  width: 100%;
+  height: var(--pr-h);
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--bg-inset) 42%, transparent);
+}
+
+.prismCrystalRoot[data-dragging] .prismCrystalTrack {
+  cursor: grabbing;
+}
+
+.prismCrystalTrack:focus-visible {
+  outline: 2px solid var(--ef-accent);
+  outline-offset: 2px;
+}
+
+.prismCrystalHost,
+.prismCrystalCanvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  pointer-events: none;
+}
+
+.prismCrystalKnob {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--pr-r) + (100% - var(--pr-h)) * var(--effort-progress, 0));
+  width: var(--pr-d);
+  height: var(--pr-d);
+  border-radius: 999px;
+  background:
+    radial-gradient(
+      22px circle at var(--knob-px, -9999px) var(--knob-py, -9999px),
+      color-mix(in srgb, var(--accent-fg) 94%, transparent) 0%,
+      color-mix(in srgb, var(--accent-fg) 22%, transparent) 55%,
+      transparent 100%
+    ),
+    radial-gradient(
+      circle at 32% 24%,
+      color-mix(in srgb, var(--accent-fg) 88%, transparent) 0%,
+      color-mix(in srgb, var(--accent-fg) 42%, var(--bg-overlay)) 56%,
+      color-mix(in srgb, var(--bg-inset) 30%, var(--bg-overlay)) 100%
+    );
+  box-shadow:
+    inset 0 1px 1px color-mix(in srgb, var(--accent-fg) 70%, transparent),
+    inset 0 -1px 2px color-mix(in srgb, var(--bg-inset) 38%, transparent),
+    0 2px 7px color-mix(in srgb, var(--bg-inset) 56%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--accent-fg) 38%, var(--border));
+  backdrop-filter: blur(4px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  transition:
+    left var(--duration-base) var(--ease-out-strong),
+    transform var(--duration-fast) var(--ease);
+}
+
+.prismCrystalTrack:hover .prismCrystalKnob {
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.prismCrystalRoot[data-dragging] .prismCrystalKnob {
+  transform: translate(-50%, -50%) scale(1.09);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+/* ============================================================
+   5. TactileRail: 触感刻度轨
    ============================================================ */
 .claudeOrb {
   position: relative;
@@ -114,7 +951,7 @@
     box-shadow var(--duration-base) var(--ease);
 }
 
-.claudeRoot[data-dragging] .claudeOrb {
+.tactileRoot[data-dragging] .claudeOrb {
   box-shadow: 0 0 14px 4px var(--ef-glow);
 }
 
@@ -129,7 +966,7 @@
   touch-action: none;
 }
 
-.claudeRoot[data-dragging] .claudeTrackHit {
+.tactileRoot[data-dragging] .claudeTrackHit {
   cursor: grabbing;
 }
 
@@ -163,7 +1000,7 @@
   transition: width var(--duration-base) var(--ease-out-strong);
 }
 
-.claudeRoot[data-dragging] .claudeFill {
+.tactileRoot[data-dragging] .claudeFill {
   transition: none;
 }
 
@@ -198,7 +1035,7 @@
   transition: left var(--duration-base) var(--ease-out-strong);
 }
 
-.claudeRoot[data-dragging] .claudeThumbAnchor {
+.tactileRoot[data-dragging] .claudeThumbAnchor {
   transition: none;
 }
 
@@ -226,7 +1063,7 @@
     0 0 0 5px var(--ef-subtle);
 }
 
-.claudeRoot[data-dragging] .claudeThumb {
+.tactileRoot[data-dragging] .claudeThumb {
   transform: scale(1.16);
   box-shadow:
     var(--shadow-control),
@@ -1036,7 +1873,12 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .plasmaOrbit {
+  .plasmaOrbit,
+  .cosmicSheen,
+  .cosmicStar,
+  .prismEnergySweep,
+  .prismStar,
+  .prismValueRise {
     animation: none;
   }
 }

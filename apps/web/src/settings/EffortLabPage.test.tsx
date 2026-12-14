@@ -5,7 +5,7 @@ import { EFFORT_VARIANTS } from "../agents/effort/types.ts";
 import { EffortLabPage } from "./EffortLabPage.tsx";
 
 describe("EffortLabPage", () => {
-  it("renders all six effort slider designs and the model picker preview", () => {
+  it("renders all effort slider designs and the model picker preview", () => {
     const html = renderToStaticMarkup(<EffortLabPage />);
     for (const variant of EFFORT_VARIANTS) {
       expect(html).toContain(`data-effort-card="${variant.id}"`);

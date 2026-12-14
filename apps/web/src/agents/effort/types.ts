@@ -5,10 +5,15 @@ export interface EffortOption {
   readonly description?: string | undefined;
 }
 
-/** 六种可拖拽思考强度控件风格,后续可按 Provider 分别分配。 */
+/** 十一种可拖拽思考强度控件风格,后续可按 Provider 分别分配。 */
 export type EffortSliderVariant =
-  | "claudeRail"
-  | "codexDial"
+  | "capsulePill"
+  | "nebulaDrift"
+  | "starStream"
+  | "pixelMatrix"
+  | "cutCrystal"
+  | "vernierDial"
+  | "tactileRail"
   | "equalizer"
   | "plasmaBar"
   | "orbitalArc"
@@ -36,8 +41,13 @@ export interface EffortVariantMeta {
 
 /** 所有已设计的思考强度控件清单(文案按 id 从 i18n 读取)。 */
 export const EFFORT_VARIANTS: ReadonlyArray<EffortVariantMeta> = [
-  { id: "claudeRail", orientation: "horizontal", suggestedBrand: "claude" },
-  { id: "codexDial", orientation: "horizontal", suggestedBrand: "codex" },
+  { id: "capsulePill", orientation: "horizontal", suggestedBrand: "claude" },
+  { id: "nebulaDrift", orientation: "horizontal", suggestedBrand: "codex" },
+  { id: "starStream", orientation: "horizontal", suggestedBrand: "codex" },
+  { id: "pixelMatrix", orientation: "horizontal", suggestedBrand: "claude" },
+  { id: "cutCrystal", orientation: "horizontal", suggestedBrand: "antigravity" },
+  { id: "vernierDial", orientation: "horizontal", suggestedBrand: "openai" },
+  { id: "tactileRail", orientation: "horizontal", suggestedBrand: "cursor" },
   { id: "equalizer", orientation: "horizontal", suggestedBrand: "gemini" },
   { id: "plasmaBar", orientation: "horizontal", suggestedBrand: "deepseek" },
   { id: "orbitalArc", orientation: "horizontal", suggestedBrand: "grok" },

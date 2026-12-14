@@ -1,6 +1,12 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { indexToProgress } from "./dragMath.ts";
 import styles from "./EffortSliders.module.css";
+import {
+  mountPrismCrystal,
+  type PrismCrystalController,
+  type PrismCrystalState,
+} from "./prismCrystalCanvas.ts";
+import { paintPrismDither, parseHexColorRgb } from "./prismDitherCanvas.ts";
 import type { EffortSliderProps, EffortSliderVariant } from "./types.ts";
 import { useEffortDrag } from "./useEffortDrag.ts";
 
@@ -18,11 +24,1040 @@ function rootStyle(
 
 const percentText = (progress: number): string => `${Math.round(progress * 100)}%`;
 
+/** 在客户端监听 `<html data-color-scheme>` 变化,避免在模块顶层读取 DOM/localStorage 破坏 SSR 与 Node 测试。 */
+function useSurfaceDark(): boolean {
+  const [dark, setDark] = useState(true);
+  useEffect(() => {
+    const root = document.documentElement;
+    const sync = () => setDark(root.dataset.colorScheme !== "light");
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-color-scheme"] });
+    return () => observer.disconnect();
+  }, []);
+  return dark;
+}
+
+/** 在客户端监听系统减少动画偏好。 */
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReduced(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  return reduced;
+}
+
+interface PrismParticle {
+  readonly id: number;
+  readonly y: number;
+  readonly phase: number;
+  readonly brightness: number;
+  readonly delayFrac: number;
+  readonly durScale: number;
+}
+
+/** Obsidian Prism 22 颗黄金比例交错星尘粒子表(移植自 upstream-client.js)。 */
+const PRISM_PARTICLES: ReadonlyArray<PrismParticle> = (() => {
+  const count = 22;
+  const goldenRatio = 0.6180339887498949;
+  const starHash01 = (index: number, salt: number) => {
+    const value = ((index + 1) * salt * 2654435761) % 4294967296;
+    return ((value >>> 8) % 1000) / 1000;
+  };
+  const slots = [10, 21, 1, 8, 19, 6, 17, 4, 15, 2, 13, 20, 0, 11, 18, 9, 16, 7, 14, 5, 12, 3];
+  const items = Array.from({ length: count }, (_, i) => ({
+    id: i,
+    y: 0,
+    phase: ((i + 1) * goldenRatio) % 1,
+    brightness: Math.round((0.5 + 0.5 * starHash01(i, 61)) * 1000) / 1000,
+    delayFrac: 0,
+    durScale: 1 - 0.08 + 2 * 0.08 * starHash01(i, 29),
+  }));
+  const byPhase = items.map((_, i) => i).sort((a, b) => items[a]!.phase - items[b]!.phase);
+  return items.map((item, idx) => {
+    const rank = byPhase.indexOf(idx);
+    const y = Math.round((8 + (slots[rank]! / (count - 1)) * 84) * 100) / 100;
+    const delayFrac = (item.phase + starHash01(idx, 53) * 0.03) % 1;
+    return { ...item, y, delayFrac };
+  });
+})();
+
+/** 计算剔除首档 `off` 后的能量进度 [0, 1]。 */
+function computePrismEnergy(progress: number, hasOffFirst: boolean, count: number): number {
+  const start = hasOffFirst && count > 1 ? 1 / (count - 1) : 0;
+  if (progress <= start || start >= 1) return 0;
+  return Math.min(1, Math.max(0, (progress - start) / (1 - start)));
+}
+
+interface CosmicStar {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly size: number;
+  readonly delay: number;
+  readonly duration: number;
+  readonly tier: 0 | 1 | 2;
+  readonly bright: boolean;
+}
+
+/** 确定性星尘粒子表(保证 SSR/水合一致,拖拽遮罩展开时星尘锚定在轨道空间内不拉伸)。 */
+const COSMIC_STARS: ReadonlyArray<CosmicStar> = Array.from({ length: 44 }, (_, i) => {
+  const hash = (seed: number) => {
+    const raw = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+    return raw - Math.floor(raw);
+  };
+  const h1 = hash(i + 1);
+  const h2 = hash(i + 101);
+  const h3 = hash(i + 211);
+  const h4 = hash(i + 307);
+  const tier: 0 | 1 | 2 = i < 16 ? 0 : i < 30 ? 1 : 2;
+  return {
+    id: i,
+    x: 3 + h1 * 92,
+    y: 14 + h2 * 72,
+    size: 1.2 + h3 * 1.7,
+    delay: -(h4 * 5.2),
+    duration: 2.2 + h3 * 2.8,
+    tier,
+    bright: h4 > 0.72,
+  };
+});
+
 /**
- * 风格 1:触感刻度轨(Claude Code 风格)
+ * 风格 1:圆润胶囊推杆
+ * 饱满圆角粗胶囊轨道 + 同心包裹圆形滑块的强调色填充 + 内嵌档位圆点。
+ */
+export function CapsulePillSlider({
+  options,
+  value,
+  onChange,
+  disabled = false,
+  accentColor,
+  compact = false,
+  ariaLabel,
+}: EffortSliderProps) {
+  const drag = useEffortDrag({
+    options,
+    value,
+    onChange,
+    disabled,
+    geometry: { kind: "horizontal", insetPx: compact ? 15 : 18 },
+    magnetic: 0.44,
+  });
+  const count = options.length;
+  if (count === 0) return null;
+
+  const active = drag.activeOption!;
+
+  return (
+    <div
+      className={`${styles.sliderRoot} ${styles.claudePillRoot} ${compact ? styles.compact : ""}`}
+      style={rootStyle(accentColor, drag.visualProgress, {
+        "--pill-stops": String(count),
+      })}
+      data-effort-variant="capsulePill"
+      data-dragging={drag.dragging || undefined}
+      data-disabled={disabled || undefined}
+    >
+      <div className={styles.metaRow}>
+        <span className={styles.activeGroup}>
+          <span className={styles.activeLabel}>{active.label}</span>
+        </span>
+        <span className={styles.stepPill}>
+          {drag.activeIndex + 1}/{count}
+        </span>
+      </div>
+
+      <div className={styles.claudePillWrap}>
+        <div
+          ref={drag.trackRef}
+          role="slider"
+          tabIndex={disabled ? -1 : 0}
+          aria-label={ariaLabel ?? active.label}
+          aria-valuemin={0}
+          aria-valuemax={count - 1}
+          aria-valuenow={drag.activeIndex}
+          aria-valuetext={active.label}
+          aria-disabled={disabled || undefined}
+          className={styles.claudePillTrack}
+          {...drag.handlers}
+        >
+          <div className={styles.claudePillFill} aria-hidden />
+          {options.map((option, index) => {
+            const pos = indexToProgress(index, count);
+            const passed = index < drag.activeIndex;
+            const current = index === drag.activeIndex;
+            return (
+              <span
+                key={option.id}
+                className={styles.claudePillDot}
+                data-passed={passed || undefined}
+                data-active={current || undefined}
+                style={{ "--dot-pos": pos.toFixed(4) } as CSSProperties}
+                aria-hidden
+              />
+            );
+          })}
+          <span className={styles.claudePillThumb} aria-hidden />
+        </div>
+
+        <div className={styles.claudePillLabels}>
+          {options.map((option, index) => {
+            const isCurrent = index === drag.activeIndex;
+            const pos = indexToProgress(index, count);
+            const showText =
+              !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
+            return (
+              <button
+                key={option.id}
+                type="button"
+                disabled={disabled}
+                className={styles.claudePillTickBtn}
+                data-active={isCurrent || undefined}
+                style={{ "--dot-pos": pos.toFixed(4) } as CSSProperties}
+                onClick={() => drag.selectIndex(index)}
+              >
+                {showText ? option.label : "·"}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 风格 2:星云流光
+ * 最低档静默灰轨;向右拖动时由深钴蓝渐变为深紫星云,世界空间锚定的微尘星光漂浮闪烁并伴随星云光波扫过。
+ */
+export function NebulaDriftSlider({
+  options,
+  value,
+  onChange,
+  disabled = false,
+  accentColor,
+  compact = false,
+  ariaLabel,
+}: EffortSliderProps) {
+  const drag = useEffortDrag({
+    options,
+    value,
+    onChange,
+    disabled,
+    geometry: { kind: "horizontal", insetPx: compact ? 13 : 16 },
+    magnetic: 0.38,
+  });
+  const count = options.length;
+  if (count === 0) return null;
+
+  const active = drag.activeOption!;
+  const p = drag.visualProgress;
+  // 0 档无填充;>0 档平滑亮起并在中高档切入深紫星云
+  const activeAlpha = Math.min(1, p * 4.5);
+  const cosmicBlend = Math.min(1, Math.max(0, (p - 0.28) / 0.62));
+  const shimmerDuration = Math.max(2.4, 4.4 - p * 1.8);
+  const driftDuration = Math.max(4.5, 9.5 - p * 4.2);
+
+  return (
+    <div
+      className={`${styles.sliderRoot} ${styles.cosmicRoot} ${compact ? styles.compact : ""}`}
+      style={rootStyle(accentColor, p, {
+        "--cosmic-active": activeAlpha.toFixed(4),
+        "--cosmic-purple": cosmicBlend.toFixed(4),
+        "--cosmic-shimmer-dur": `${shimmerDuration.toFixed(2)}s`,
+        "--cosmic-drift-dur": `${driftDuration.toFixed(2)}s`,
+      })}
+      data-effort-variant="nebulaDrift"
+      data-custom-accent={accentColor !== undefined || undefined}
+      data-dragging={drag.dragging || undefined}
+      data-disabled={disabled || undefined}
+    >
+      <div className={styles.metaRow}>
+        <span className={styles.activeGroup}>
+          <span className={styles.cosmicDot} aria-hidden />
+          <span className={styles.activeLabel}>{active.label}</span>
+        </span>
+        <span className={styles.stepPill}>
+          {drag.activeIndex + 1}/{count}
+        </span>
+      </div>
+
+      <div
+        ref={drag.trackRef}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel ?? active.label}
+        aria-valuemin={0}
+        aria-valuemax={count - 1}
+        aria-valuenow={drag.activeIndex}
+        aria-valuetext={active.label}
+        aria-disabled={disabled || undefined}
+        className={styles.cosmicTrack}
+        {...drag.handlers}
+      >
+        {/* 轨道底部的微弱档位圆点(最低档时可见) */}
+        {options.map((option, index) => {
+          const pos = indexToProgress(index, count);
+          return (
+            <span
+              key={option.id}
+              className={styles.cosmicDetent}
+              style={{ "--dot-pos": pos.toFixed(4) } as CSSProperties}
+              aria-hidden
+            />
+          );
+        })}
+
+        {/* 星云与星尘层:铺满整条轨道并用 clip-path 随滑块展开,星尘不拉伸 */}
+        <div className={styles.cosmicNebulaClip} aria-hidden>
+          <div className={styles.cosmicGradBlue} />
+          <div className={styles.cosmicGradViolet} />
+          <div className={styles.cosmicSheen} />
+          <div className={styles.cosmicStarfield}>
+            {COSMIC_STARS.map((star) => {
+              const tierGate =
+                star.tier === 0
+                  ? 1
+                  : star.tier === 1
+                    ? 0.25 + p * 0.75
+                    : Math.max(0, (p - 0.3) / 0.7);
+              if (tierGate <= 0.02) return null;
+              return (
+                <span
+                  key={star.id}
+                  className={styles.cosmicStar}
+                  data-bright={star.bright || undefined}
+                  style={
+                    {
+                      left: `${star.x.toFixed(2)}%`,
+                      top: `${star.y.toFixed(2)}%`,
+                      width: `${star.size.toFixed(1)}px`,
+                      height: `${star.size.toFixed(1)}px`,
+                      "--star-opacity": (tierGate * (star.bright ? 0.96 : 0.76)).toFixed(3),
+                      "--star-delay": `${star.delay.toFixed(2)}s`,
+                      "--star-dur": `${star.duration.toFixed(2)}s`,
+                    } as CSSProperties
+                  }
+                />
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 纯白实心圆形推钮 */}
+        <span className={styles.cosmicThumb} aria-hidden />
+      </div>
+
+      <div
+        className={styles.tickLabels}
+        data-dense={count >= 6 || compact || undefined}
+        style={{ "--tick-inset": compact ? "13px" : "16px" } as CSSProperties}
+      >
+        {options.map((option, index) => {
+          const isCurrent = index === drag.activeIndex;
+          const pos = indexToProgress(index, count) * 100;
+          const showText =
+            !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              disabled={disabled}
+              className={styles.tickButton}
+              data-active={isCurrent || undefined}
+              data-edge={index === 0 ? "start" : index === count - 1 ? "end" : undefined}
+              style={{ left: `${pos}%` }}
+              onClick={() => drag.selectIndex(index)}
+            >
+              {showText ? option.label : "·"}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 风格 3:星空流光
+ * 28px 胶囊轨道 + 蓝→紫渐变底 + 紫罗兰能量叠加 + 100° 斜向扫光束 + 22 颗自右向左流淌的星尘粒子。
+ */
+export function StarStreamSlider({
+  options,
+  value,
+  onChange,
+  disabled = false,
+  accentColor,
+  compact = false,
+  ariaLabel,
+}: EffortSliderProps) {
+  const drag = useEffortDrag({
+    options,
+    value,
+    onChange,
+    disabled,
+    geometry: { kind: "horizontal", insetPx: compact ? 12 : 14 },
+    magnetic: 0.36,
+  });
+  const count = options.length;
+  if (count === 0) return null;
+
+  const active = drag.activeOption!;
+  const p = drag.visualProgress;
+  const hasOffFirst = options[0]?.id === "off";
+  const energy = computePrismEnergy(p, hasOffFirst, count);
+  const speed = Math.min(2, Math.max(0.35, 2 * energy));
+  const visibleStars = Math.round(energy * PRISM_PARTICLES.length);
+  const starLayerOpacity = energy <= 0 ? 0 : Math.round((0.6 + 0.4 * energy) * 1000) / 1000;
+
+  return (
+    <div
+      className={`${styles.sliderRoot} ${styles.prismRoot} ${compact ? styles.compact : ""}`}
+      style={rootStyle(accentColor, p, {
+        "--prism-energy": energy.toFixed(3),
+        "--prism-star-opacity": String(starLayerOpacity),
+      })}
+      data-effort-variant="starStream"
+      data-energy={energy > 0 ? "1" : "0"}
+      data-custom-accent={accentColor !== undefined || undefined}
+      data-dragging={drag.dragging || undefined}
+      data-disabled={disabled || undefined}
+    >
+      <div className={styles.metaRow}>
+        <span className={styles.activeGroup}>
+          <span className={styles.prismDot} aria-hidden />
+          <span key={active.id} className={`${styles.activeLabel} ${styles.prismValueRise}`}>
+            {active.label}
+          </span>
+        </span>
+        <span className={styles.stepPill}>
+          {drag.activeIndex + 1}/{count}
+        </span>
+      </div>
+
+      <div
+        ref={drag.trackRef}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel ?? active.label}
+        aria-valuemin={0}
+        aria-valuemax={count - 1}
+        aria-valuenow={drag.activeIndex}
+        aria-valuetext={active.label}
+        aria-disabled={disabled || undefined}
+        className={styles.prismTrack}
+        {...drag.handlers}
+      >
+        <div className={styles.prismFill} aria-hidden />
+        <div className={styles.prismEnergy} aria-hidden>
+          <div className={styles.prismEnergySweep} />
+        </div>
+        <div className={styles.prismStars} aria-hidden>
+          {PRISM_PARTICLES.map((star, index) => {
+            if (index >= visibleStars) return null;
+            const dur = ((1.5 * 2) / speed) * star.durScale;
+            const delay = -(star.delayFrac * dur);
+            return (
+              <span
+                key={star.id}
+                className={styles.prismStar}
+                style={{
+                  top: `${star.y}%`,
+                  animationDuration: `${dur.toFixed(3)}s`,
+                  animationDelay: `${delay.toFixed(3)}s`,
+                }}
+              >
+                <span
+                  className={styles.prismStarDot}
+                  style={{ "--prism-b": String(star.brightness) } as CSSProperties}
+                />
+              </span>
+            );
+          })}
+        </div>
+        <div className={styles.prismTicks} aria-hidden>
+          {options.map((option, index) => {
+            const pos = indexToProgress(index, count);
+            const passed = p + 1e-4 >= pos;
+            return (
+              <span
+                key={option.id}
+                className={styles.prismTick}
+                data-on={passed || undefined}
+                style={{ "--dot-pos": pos.toFixed(4) } as CSSProperties}
+              />
+            );
+          })}
+        </div>
+        <span className={styles.prismKnob} aria-hidden />
+      </div>
+
+      <div
+        className={styles.tickLabels}
+        data-dense={count >= 6 || compact || undefined}
+        style={{ "--tick-inset": compact ? "12px" : "14px" } as CSSProperties}
+      >
+        {options.map((option, index) => {
+          const isCurrent = index === drag.activeIndex;
+          const pos = indexToProgress(index, count) * 100;
+          const showText =
+            !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              disabled={disabled}
+              className={styles.tickButton}
+              data-active={isCurrent || undefined}
+              data-edge={index === 0 ? "start" : index === count - 1 ? "end" : undefined}
+              style={{ left: `${pos}%` }}
+              onClick={() => drag.selectIndex(index)}
+            >
+              {showText ? option.label : "·"}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 风格 4:像素矩阵
+ * 深色下为 6 行双波干涉闪烁紫罗兰像素点阵,浅色下为合并瓷砖光栅,配竖条抓手圆角矩形推钮。
+ */
+export function PixelMatrixSlider({
+  options,
+  value,
+  onChange,
+  disabled = false,
+  accentColor,
+  compact = false,
+  ariaLabel,
+}: EffortSliderProps) {
+  const drag = useEffortDrag({
+    options,
+    value,
+    onChange,
+    disabled,
+    geometry: { kind: "horizontal", insetPx: compact ? 12 : 14 },
+    magnetic: 0.36,
+  });
+  const isDark = useSurfaceDark();
+  const reduceMotion = useReducedMotion();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const count = options.length;
+  const p = drag.visualProgress;
+  const hasOffFirst = options[0]?.id === "off";
+  const energy = computePrismEnergy(p, hasOffFirst, count);
+  // 首档非 off 时给一缕基础像素纹理,越向右拖动像素波纹越密越快
+  const intensity =
+    activeIsOff(options[drag.activeIndex]?.id) || count === 0
+      ? 0
+      : hasOffFirst
+        ? Math.round(Math.pow(energy, 1.45) * 1000) / 1000
+        : Math.round((0.28 + 0.72 * Math.pow(p, 1.35)) * 1000) / 1000;
+  const speed = Math.min(2, Math.max(0.35, 2 * Math.max(energy, 0.25))) / 2;
+
+  const stateRef = useRef({
+    isDark,
+    reduceMotion,
+    intensity,
+    speed,
+    progress: p,
+    accentRgb: parseHexColorRgb(accentColor),
+  });
+  stateRef.current = {
+    isDark,
+    reduceMotion,
+    intensity,
+    speed,
+    progress: p,
+    accentRgb: parseHexColorRgb(accentColor),
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    const track = drag.trackRef.current;
+    if (canvas === null || track === null) return;
+    const ctx = canvas.getContext("2d");
+    if (ctx === null) return;
+
+    let rafId = 0;
+    let flowTime = 0;
+    let lastTs = 0;
+    let sweepProgress = 0;
+    const sweepStart = performance.now();
+
+    const draw = (now: number) => {
+      const st = stateRef.current;
+      const tW = track.clientWidth || 240;
+      const tH = track.clientHeight || (compact ? 24 : 28);
+      const radius = compact ? 12 : 14;
+      const fillW = Math.max(1, Math.min(tW, Math.round(radius + (tW - radius * 2) * st.progress)));
+      const dpr = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
+      const bw = Math.max(1, Math.round(tW * dpr));
+      const bh = Math.max(1, Math.round(tH * dpr));
+      if (canvas.width !== bw) canvas.width = bw;
+      if (canvas.height !== bh) canvas.height = bh;
+
+      if (st.reduceMotion) {
+        sweepProgress = 1;
+      } else {
+        sweepProgress = Math.min(1, Math.max(0, (now - sweepStart) / 1100));
+        if (lastTs > 0) {
+          flowTime += Math.min(0.05, Math.max(0, (now - lastTs) / 1000)) * st.speed;
+        }
+        lastTs = now;
+      }
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, tW, tH);
+      if (st.intensity > 0) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, 0, fillW, tH);
+        ctx.clip();
+        paintPrismDither(ctx, fillW, tH, {
+          dark: st.isDark,
+          progress: sweepProgress,
+          timeSec: flowTime,
+          intensity: st.intensity,
+          accentRgb: st.accentRgb,
+        });
+        ctx.restore();
+      }
+    };
+
+    const tick = (now: number) => {
+      rafId = 0;
+      if (document.hidden) return;
+      draw(now);
+      if (!stateRef.current.reduceMotion && stateRef.current.intensity > 0) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const start = () => {
+      if (rafId === 0 && !document.hidden) {
+        lastTs = 0;
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (rafId !== 0) cancelAnimationFrame(rafId);
+        rafId = 0;
+      } else {
+        start();
+      }
+    };
+
+    draw(performance.now());
+    if (!reduceMotion && intensity > 0) start();
+
+    const ro =
+      typeof ResizeObserver === "function"
+        ? new ResizeObserver(() => draw(performance.now()))
+        : null;
+    ro?.observe(track);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      if (rafId !== 0) cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [compact, drag.trackRef, intensity > 0, isDark, reduceMotion, accentColor, p]);
+
+  if (count === 0) return null;
+  const active = drag.activeOption!;
+
+  return (
+    <div
+      className={`${styles.sliderRoot} ${styles.prismRoot} ${styles.prismDitherRoot} ${compact ? styles.compact : ""}`}
+      style={rootStyle(accentColor, p, {
+        "--prism-energy": intensity.toFixed(3),
+      })}
+      data-effort-variant="pixelMatrix"
+      data-energy={intensity > 0 ? "1" : "0"}
+      data-custom-accent={accentColor !== undefined || undefined}
+      data-dragging={drag.dragging || undefined}
+      data-disabled={disabled || undefined}
+    >
+      <div className={styles.metaRow}>
+        <span className={styles.activeGroup}>
+          <span className={styles.prismDot} aria-hidden />
+          <span key={active.id} className={`${styles.activeLabel} ${styles.prismValueRise}`}>
+            {active.label}
+          </span>
+        </span>
+        <span className={styles.stepPill}>
+          {drag.activeIndex + 1}/{count}
+        </span>
+      </div>
+
+      <div
+        ref={drag.trackRef}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel ?? active.label}
+        aria-valuemin={0}
+        aria-valuemax={count - 1}
+        aria-valuenow={drag.activeIndex}
+        aria-valuetext={active.label}
+        aria-disabled={disabled || undefined}
+        className={styles.prismTrack}
+        {...drag.handlers}
+      >
+        <div className={styles.prismDitherWash} aria-hidden />
+        <canvas ref={canvasRef} className={styles.prismDitherCanvas} aria-hidden />
+        <div className={styles.prismTicks} aria-hidden>
+          {options.map((option, index) => {
+            const pos = indexToProgress(index, count);
+            const passed = p + 1e-4 >= pos;
+            return (
+              <span
+                key={option.id}
+                className={styles.prismTick}
+                data-on={passed || undefined}
+                style={{ "--dot-pos": pos.toFixed(4) } as CSSProperties}
+              />
+            );
+          })}
+        </div>
+        <span className={styles.prismDitherKnob} aria-hidden>
+          <span className={styles.prismDitherNotch} />
+        </span>
+      </div>
+
+      <div
+        className={styles.tickLabels}
+        data-dense={count >= 6 || compact || undefined}
+        style={{ "--tick-inset": compact ? "12px" : "14px" } as CSSProperties}
+      >
+        {options.map((option, index) => {
+          const isCurrent = index === drag.activeIndex;
+          const pos = indexToProgress(index, count) * 100;
+          const showText =
+            !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              disabled={disabled}
+              className={styles.tickButton}
+              data-active={isCurrent || undefined}
+              data-edge={index === 0 ? "start" : index === count - 1 ? "end" : undefined}
+              style={{ left: `${pos}%` }}
+              onClick={() => drag.selectIndex(index)}
+            >
+              {showText ? option.label : "·"}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+const activeIsOff = (id: string | undefined): boolean => id === "off";
+
+/**
+ * 风格 5:切工水晶
+ * WebGL2 Voronoi 切面光栅(无 WebGL2 时自动降级 2D 切面)+ 指针近场柯西色散 + 4 路异步星芒 + 磨砂水晶圆钮。
+ */
+export function CutCrystalSlider({
+  options,
+  value,
+  onChange,
+  disabled = false,
+  accentColor,
+  compact = false,
+  ariaLabel,
+}: EffortSliderProps) {
+  const drag = useEffortDrag({
+    options,
+    value,
+    onChange,
+    disabled,
+    geometry: { kind: "horizontal", insetPx: compact ? 12 : 14 },
+    magnetic: 0.36,
+  });
+  const isDark = useSurfaceDark();
+  const reduceMotion = useReducedMotion();
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const knobRef = useRef<HTMLSpanElement | null>(null);
+  const controllerRef = useRef<PrismCrystalController | null>(null);
+  const rafRef = useRef<number>(0);
+  const lastMsRef = useRef<number>(0);
+  const [force2D, setForce2D] = useState(false);
+
+  const count = options.length;
+  const p = drag.visualProgress;
+
+  // 把滑块进度的圆心坐标换算成整条轨道宽度的 [radius/W .. 1 - radius/W] 比例
+  const computeFillRatio = (): number => {
+    const track = drag.trackRef.current;
+    const radius = compact ? 12 : 14;
+    const w = track?.clientWidth || 240;
+    return Math.min(1, Math.max(0, (radius + (w - radius * 2) * p) / Math.max(1, w)));
+  };
+
+  const stateRef = useRef<PrismCrystalState>({
+    isDark,
+    reduceMotion,
+    fillRatio: 0.6,
+    accentColor,
+  });
+  stateRef.current = {
+    isDark,
+    reduceMotion,
+    fillRatio: computeFillRatio(),
+    accentColor,
+  };
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (host === null) return;
+    const canvas = document.createElement("canvas");
+    canvas.className = styles.prismCrystalCanvas ?? "";
+    canvas.setAttribute("aria-hidden", "true");
+    host.replaceChildren(canvas);
+
+    const ctrl = mountPrismCrystal(canvas, () => stateRef.current, {
+      force2D,
+      onWebglLost: () => setForce2D(true),
+    });
+    if (ctrl === null) {
+      canvas.remove();
+      return;
+    }
+    controllerRef.current = ctrl;
+
+    const loop = (now: number) => {
+      rafRef.current = 0;
+      if (document.hidden || controllerRef.current !== ctrl) return;
+      const dt =
+        lastMsRef.current > 0
+          ? Math.min(0.05, Math.max(0.002, (now - lastMsRef.current) / 1000))
+          : 0.016;
+      lastMsRef.current = now;
+      ctrl.step(dt);
+      if (!ctrl.isIdle() && !stateRef.current.reduceMotion && !document.hidden) {
+        rafRef.current = requestAnimationFrame(loop);
+      }
+    };
+
+    const kick = () => {
+      if (rafRef.current === 0 && !document.hidden) {
+        lastMsRef.current = performance.now();
+        rafRef.current = requestAnimationFrame(loop);
+      }
+    };
+
+    ctrl.wake();
+    ctrl.step(0.016);
+    if (!ctrl.isIdle() && !reduceMotion) kick();
+
+    const onVisibility = () => {
+      if (document.hidden) {
+        if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current);
+        rafRef.current = 0;
+      } else {
+        ctrl.step(0.016);
+        if (!ctrl.isIdle() && !stateRef.current.reduceMotion) kick();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (rafRef.current !== 0) cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+      controllerRef.current = null;
+      ctrl.dispose();
+      canvas.remove();
+    };
+  }, [compact, force2D]);
+
+  // 当主题、强调色、档位或减弱动效变化时重绘并唤醒光波
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    if (ctrl === null) return;
+    ctrl.setReduceMotion(reduceMotion);
+    ctrl.step(0.016);
+    if (!ctrl.isIdle() && !reduceMotion && rafRef.current === 0 && !document.hidden) {
+      lastMsRef.current = performance.now();
+      const resume = (now: number) => {
+        rafRef.current = 0;
+        if (document.hidden || controllerRef.current !== ctrl) return;
+        const dt = Math.min(0.05, Math.max(0.002, (now - lastMsRef.current) / 1000));
+        lastMsRef.current = now;
+        ctrl.step(dt);
+        if (!ctrl.isIdle() && !stateRef.current.reduceMotion) {
+          rafRef.current = requestAnimationFrame(resume);
+        }
+      };
+      rafRef.current = requestAnimationFrame(resume);
+    }
+  }, [p, isDark, accentColor, reduceMotion]);
+
+  if (count === 0) return null;
+  const active = drag.activeOption!;
+
+  const syncPointer = (clientX: number, clientY: number) => {
+    const knob = knobRef.current;
+    if (knob !== null) {
+      if (clientX > -2000 && !reduceMotion) {
+        const kr = knob.getBoundingClientRect();
+        const lx = clientX - kr.left;
+        const ly = clientY - kr.top;
+        if (Math.hypot(lx - kr.width * 0.5, ly - kr.height * 0.5) <= 56) {
+          knob.style.setProperty("--knob-px", `${lx.toFixed(1)}px`);
+          knob.style.setProperty("--knob-py", `${ly.toFixed(1)}px`);
+        } else {
+          knob.style.removeProperty("--knob-px");
+          knob.style.removeProperty("--knob-py");
+        }
+      } else {
+        knob.style.removeProperty("--knob-px");
+        knob.style.removeProperty("--knob-py");
+      }
+    }
+
+    const ctrl = controllerRef.current;
+    if (ctrl === null) return;
+    ctrl.setPointerClient(clientX, clientY);
+    ctrl.step(0.016);
+    if (!ctrl.isIdle() && !reduceMotion && rafRef.current === 0 && !document.hidden) {
+      lastMsRef.current = performance.now();
+      const run = (now: number) => {
+        rafRef.current = 0;
+        if (document.hidden || controllerRef.current !== ctrl) return;
+        const dt = Math.min(0.05, Math.max(0.002, (now - lastMsRef.current) / 1000));
+        lastMsRef.current = now;
+        ctrl.step(dt);
+        if (!ctrl.isIdle() && !stateRef.current.reduceMotion) {
+          rafRef.current = requestAnimationFrame(run);
+        }
+      };
+      rafRef.current = requestAnimationFrame(run);
+    }
+  };
+
+  const handleTrackPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    syncPointer(event.clientX, event.clientY);
+    drag.handlers.onPointerDown(event);
+  };
+
+  const handleTrackPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    syncPointer(event.clientX, event.clientY);
+    drag.handlers.onPointerMove(event);
+  };
+
+  const handleTrackPointerLeave = () => {
+    if (!drag.dragging) syncPointer(-9999, -9999);
+  };
+
+  return (
+    <div
+      className={`${styles.sliderRoot} ${styles.prismCrystalRoot} ${compact ? styles.compact : ""}`}
+      style={rootStyle(accentColor, p)}
+      data-effort-variant="cutCrystal"
+      data-dragging={drag.dragging || undefined}
+      data-disabled={disabled || undefined}
+    >
+      <div className={styles.metaRow}>
+        <span className={styles.activeGroup}>
+          <span className={styles.prismCrystalGem} aria-hidden />
+          <span key={active.id} className={`${styles.activeLabel} ${styles.prismValueRise}`}>
+            {active.label}
+          </span>
+        </span>
+        <span className={styles.stepPill}>
+          {drag.activeIndex + 1}/{count}
+        </span>
+      </div>
+
+      <div
+        ref={drag.trackRef}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel ?? active.label}
+        aria-valuemin={0}
+        aria-valuemax={count - 1}
+        aria-valuenow={drag.activeIndex}
+        aria-valuetext={active.label}
+        aria-disabled={disabled || undefined}
+        className={styles.prismCrystalTrack}
+        onPointerDown={handleTrackPointerDown}
+        onPointerMove={handleTrackPointerMove}
+        onPointerUp={drag.handlers.onPointerUp}
+        onPointerCancel={drag.handlers.onPointerCancel}
+        onPointerLeave={handleTrackPointerLeave}
+        onKeyDown={drag.handlers.onKeyDown}
+      >
+        <div ref={hostRef} className={styles.prismCrystalHost} aria-hidden />
+        <div className={styles.prismTicks} aria-hidden>
+          {options.map((option, index) => {
+            const pos = indexToProgress(index, count);
+            const passed = p + 1e-4 >= pos;
+            return (
+              <span
+                key={option.id}
+                className={styles.prismTick}
+                data-on={passed || undefined}
+                style={{ "--dot-pos": pos.toFixed(4) } as CSSProperties}
+              />
+            );
+          })}
+        </div>
+        <span ref={knobRef} className={styles.prismCrystalKnob} aria-hidden />
+      </div>
+
+      <div
+        className={styles.tickLabels}
+        data-dense={count >= 6 || compact || undefined}
+        style={{ "--tick-inset": compact ? "12px" : "14px" } as CSSProperties}
+      >
+        {options.map((option, index) => {
+          const isCurrent = index === drag.activeIndex;
+          const pos = indexToProgress(index, count) * 100;
+          const showText =
+            !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
+          return (
+            <button
+              key={option.id}
+              type="button"
+              disabled={disabled}
+              className={styles.tickButton}
+              data-active={isCurrent || undefined}
+              data-edge={index === 0 ? "start" : index === count - 1 ? "end" : undefined}
+              style={{ left: `${pos}%` }}
+              onClick={() => drag.selectIndex(index)}
+            >
+              {showText ? option.label : "·"}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 风格 6:触感刻度轨(细轨磁吸风格)
  * 凹槽轨道 + 能量填充条 + 磁吸圆钮 + 拖拽时悬浮气泡读数 + 呼吸光晕。
  */
-export function ClaudeRailSlider({
+export function TactileRailSlider({
   options,
   value,
   onChange,
@@ -47,9 +1082,9 @@ export function ClaudeRailSlider({
 
   return (
     <div
-      className={`${styles.sliderRoot} ${styles.claudeRoot} ${compact ? styles.compact : ""}`}
+      className={`${styles.sliderRoot} ${styles.tactileRoot} ${compact ? styles.compact : ""}`}
       style={rootStyle(accentColor, drag.visualProgress)}
-      data-effort-variant="claudeRail"
+      data-effort-variant="tactileRail"
       data-dragging={drag.dragging || undefined}
       data-disabled={disabled || undefined}
     >
@@ -142,10 +1177,10 @@ export function ClaudeRailSlider({
 }
 
 /**
- * 风格 2:游标标尺(Codex 精密仪器风格)
+ * 风格 4:精密游标标尺(仪器游标风格)
  * 微米级细分刻度窗 + 高斯波纹抬升点亮 + 等宽遥测读数 + 机械游标卡尺滑块。
  */
-export function CodexDialSlider({
+export function VernierDialSlider({
   options,
   value,
   onChange,
@@ -175,7 +1210,7 @@ export function CodexDialSlider({
     <div
       className={`${styles.sliderRoot} ${styles.codexRoot} ${compact ? styles.compact : ""}`}
       style={rootStyle(accentColor, drag.visualProgress)}
-      data-effort-variant="codexDial"
+      data-effort-variant="vernierDial"
       data-dragging={drag.dragging || undefined}
       data-disabled={disabled || undefined}
     >
@@ -716,10 +1751,20 @@ export function EffortSlider({
   ...props
 }: EffortSliderProps & { readonly variant: EffortSliderVariant }) {
   switch (variant) {
-    case "claudeRail":
-      return <ClaudeRailSlider {...props} />;
-    case "codexDial":
-      return <CodexDialSlider {...props} />;
+    case "capsulePill":
+      return <CapsulePillSlider {...props} />;
+    case "nebulaDrift":
+      return <NebulaDriftSlider {...props} />;
+    case "starStream":
+      return <StarStreamSlider {...props} />;
+    case "pixelMatrix":
+      return <PixelMatrixSlider {...props} />;
+    case "cutCrystal":
+      return <CutCrystalSlider {...props} />;
+    case "vernierDial":
+      return <VernierDialSlider {...props} />;
+    case "tactileRail":
+      return <TactileRailSlider {...props} />;
     case "equalizer":
       return <EqualizerSlider {...props} />;
     case "plasmaBar":

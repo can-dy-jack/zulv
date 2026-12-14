@@ -808,20 +808,41 @@ export const zhCN = {
     },
     syncTitle: "联动对比",
     syncDescription: "开启后，拖动任意一款控件时其余方案同步切换，方便横向对比手感和视觉反馈。",
-    galleryTitle: "6 款拖拽式思考强度方案",
+    galleryTitle: "11 款拖拽式思考强度方案",
     galleryHint:
       "每款都支持鼠标 / 触控直接拖拽、点击刻度跳选与键盘方向键微调；确定偏好后可按右侧编号分别分配给不同提供商。",
     currentValue: "当前：{{label}} ({{id}})",
     previewInPicker: "放进选择器预览",
     inPickerActive: "已在选择器预览",
     variants: {
-      claudeRail: {
-        name: "触感刻度轨",
-        description: "Claude Code 风格凹槽轨道，带磁吸落槽、呼吸光晕与拖拽悬浮读数气泡。",
+      capsulePill: {
+        name: "圆润胶囊推杆",
+        description: "饱满厚胶囊滑块：实心圆形推钮被强调色胶囊同心包裹，轨道内嵌档位圆点。",
       },
-      codexDial: {
+      nebulaDrift: {
+        name: "星云流光",
+        description: "动态星尘滑条：随强度由深钴蓝渐变为宇宙紫，星尘漂浮闪烁并伴随极光波扫过。",
+      },
+      starStream: {
+        name: "星空流光",
+        description: "蓝紫能量槽内 22 颗星尘自右向左疾驰流淌，搭配斜向扫光束与微光刻度点。",
+      },
+      pixelMatrix: {
+        name: "像素矩阵",
+        description: "深色为双波干涉紫罗兰像素点阵，浅色为合并瓷砖光栅，配竖条抓手圆角矩形推钮。",
+      },
+      cutCrystal: {
+        name: "切工水晶",
+        description:
+          "WebGL2 Voronoi 切割白水晶棱镜条，支持指针近场柯西色散、四向十字星芒与磨砂水晶钮。",
+      },
+      vernierDial: {
         name: "精密游标标尺",
-        description: "Codex 仪器标尺风格，拖拽时游标附近刻度呈高斯波纹抬升点亮。",
+        description: "微米级仪器标尺风格，拖拽时游标附近刻度呈高斯波纹抬升点亮，配等宽百分比读数。",
+      },
+      tactileRail: {
+        name: "触感刻度轨",
+        description: "细轨凹槽滑杆，带磁吸落槽、呼吸光晕与拖拽悬浮读数气泡。",
       },
       equalizer: {
         name: "能量声波阶梯",

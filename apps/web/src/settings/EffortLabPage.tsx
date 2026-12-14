@@ -56,14 +56,19 @@ export function EffortLabPage() {
   const [syncAll, setSyncAll] = useState(true);
   const [syncedValue, setSyncedValue] = useState<string>("high");
   const [values, setValues] = useState<Record<EffortSliderVariant, string>>({
-    claudeRail: "high",
-    codexDial: "medium",
+    capsulePill: "medium",
+    nebulaDrift: "xhigh",
+    starStream: "high",
+    pixelMatrix: "high",
+    cutCrystal: "high",
+    vernierDial: "medium",
+    tactileRail: "high",
     equalizer: "high",
     plasmaBar: "xhigh",
     orbitalArc: "medium",
     verticalFader: "high",
   });
-  const [pickerVariant, setPickerVariant] = useState<EffortSliderVariant>("claudeRail");
+  const [pickerVariant, setPickerVariant] = useState<EffortSliderVariant>("cutCrystal");
   const [mockModelId, setMockModelId] = useState<string>(MOCK_MODELS[0].id);
   const [mockContext, setMockContext] = useState<string>("200K");
 

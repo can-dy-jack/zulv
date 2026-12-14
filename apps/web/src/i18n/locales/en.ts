@@ -824,22 +824,47 @@ export const en = {
     syncTitle: "Sync all sliders",
     syncDescription:
       "When enabled, dragging any slider updates all six designs together for side-by-side comparison.",
-    galleryTitle: "6 draggable effort slider designs",
+    galleryTitle: "11 draggable effort slider designs",
     galleryHint:
       "Every design supports pointer dragging, click-to-jump, and keyboard arrows. Pick your favourites by ID to assign to different providers later.",
     currentValue: "Selected: {{label}} ({{id}})",
     previewInPicker: "Preview in picker",
     inPickerActive: "In picker preview",
     variants: {
-      claudeRail: {
-        name: "Tactile Rail",
+      capsulePill: {
+        name: "Capsule Pill",
         description:
-          "Claude Code-inspired recessed rail with magnetic detents, ambient glow, and a floating drag bubble.",
+          "Chunky pill track with a solid circular knob nested inside a concentric accent fill and inlaid detent dots.",
       },
-      codexDial: {
+      nebulaDrift: {
+        name: "Nebula Drift",
+        description:
+          "Animated starfield slider: shifts from cobalt blue to cosmic violet with drifting twinkling stars and a sweeping nebula sheen.",
+      },
+      starStream: {
+        name: "Star Stream",
+        description:
+          "Blue-to-violet energy rail with 22 right-to-left streaming star particles, a diagonal light-beam sweep, and subtle detent dots.",
+      },
+      pixelMatrix: {
+        name: "Pixel Matrix",
+        description:
+          "Dual-wave pulsing violet pixel grid in dark mode, merged pastel tiles in light mode, paired with a notched vertical bar knob.",
+      },
+      cutCrystal: {
+        name: "Cut Crystal",
+        description:
+          "WebGL2 Voronoi cut-crystal bar with pointer-proximity Cauchy dispersion, 4-way star glints, and a frosted crystal knob.",
+      },
+      vernierDial: {
         name: "Vernier Caliper",
         description:
-          "Codex precision ruler with Gaussian proximity tick waves and monospace telemetry readout.",
+          "Precision micrometer ruler with Gaussian proximity tick waves and monospace telemetry readout.",
+      },
+      tactileRail: {
+        name: "Tactile Rail",
+        description:
+          "Slim recessed rail with magnetic detents, ambient glow, and a floating drag bubble.",
       },
       equalizer: {
         name: "Signal Equalizer",
