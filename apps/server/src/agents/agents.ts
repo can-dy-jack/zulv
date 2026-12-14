@@ -833,6 +833,11 @@ const VERIFIED_REGISTRY_IDS: ReadonlySet<string> = new Set([
   "junie",
   "gemini",
   "cline",
+  "kimi-code",
+  "minimax-code",
+  "glm-acp-agent",
+  "qoder",
+  "kilo",
 ]);
 
 /** 官方 Registry 里 zulv 明确不支持的条目(如已被官方归档的旧版 CLI):搜索照常列出但标 `supported: false` 并带原因,`prepare`/`add` 拒绝。值为英文原因(界面原样展示在 `unavailable` 里)。 */

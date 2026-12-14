@@ -116,8 +116,8 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
   const busy = preparing !== null;
   const verified = (agents ?? []).filter((agent) => agent.verified !== false);
   const unverified = (agents ?? []).filter((agent) => agent.verified === false);
-  // 没有已验证的命中又在搜东西时,直接展开,免得把用户搜到的结果藏起来
-  const unverifiedOpen = unverifiedToggled ?? (submitted !== "" && verified.length === 0);
+  // 未验证分组默认展开,用户可以手动收起
+  const unverifiedOpen = unverifiedToggled ?? true;
 
   const renderRow = (agent: AcpRegistryAgent) => {
     const count = addedCounts.get(agent.id) ?? 0;
