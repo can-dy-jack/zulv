@@ -7,6 +7,7 @@ export * from "./providers/commandcode.ts";
 export * from "./providers/copilot.ts";
 export * from "./providers/deepseek.ts";
 export * from "./providers/devin.ts";
+export * from "./providers/factory.ts";
 export * from "./providers/glm.ts";
 export * from "./providers/grok.ts";
 export * from "./providers/junie.ts";

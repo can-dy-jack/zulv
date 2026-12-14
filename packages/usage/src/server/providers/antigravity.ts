@@ -48,6 +48,9 @@ const WINDOW_ORDER: Readonly<Record<QuotaWindowId, number>> = {
   glmMonthly: 30,
   qoderPlan: 31,
   qoderAddon: 32,
+  factoryFiveHour: 33,
+  factoryWeekly: 34,
+  factoryMonthly: 35,
 };
 
 function baseNameLower(filePath: string): string {

@@ -6,6 +6,7 @@ import {
   copilotQuotaProbe,
   createCommandCodeQuotaProbe,
   createDevinQuotaProbe,
+  createFactoryQuotaProbe,
   createQuotaRegistry,
   deepseekQuotaProbe,
   glmQuotaProbe,
@@ -75,6 +76,7 @@ export function createAgentQuotas({
     vibeQuotaProbe,
     createDevinQuotaProbe({ spawnPty }),
     createCommandCodeQuotaProbe({ spawnPty }),
+    createFactoryQuotaProbe({ spawnPty }),
   ],
   ttlMs = DEFAULT_TTL_MS,
 }: AgentQuotasOptions): AgentQuotas {
