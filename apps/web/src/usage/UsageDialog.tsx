@@ -14,6 +14,7 @@ import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
+import { Tooltip } from "../ui/Tooltip.tsx";
 import styles from "./UsageDialog.module.css";
 import { useColumnCount } from "./useColumnCount.ts";
 
@@ -247,9 +248,17 @@ function QuotaCard({
         </div>
         <div className={styles.cardHeadEnd}>
           {badgeText !== null && (
-            <span className={styles.badge} data-tone={badgeTone}>
+            <Tooltip
+              side="bottom"
+              disabled={badgeText.length <= 24}
+              trigger={
+                <span className={styles.badge} data-tone={badgeTone}>
+                  {badgeText}
+                </span>
+              }
+            >
               {badgeText}
-            </span>
+            </Tooltip>
           )}
           <RefreshAgentButton name={displayName} refreshing={refreshing} onRefresh={onRefresh} />
         </div>
