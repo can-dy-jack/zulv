@@ -299,7 +299,7 @@ export type AgentQuotaStatus = typeof AgentQuotaStatus.Type;
 export const AgentQuotaAccountType = Schema.Literals(["subscription", "apiKey", "unknown"]);
 export type AgentQuotaAccountType = typeof AgentQuotaAccountType.Type;
 
-/** 窗口的含义(界面按它选名字,不靠时长猜):opencode 的 Go 订阅三个窗口和 Console 预算、Grok 的按需用量、Command Code 的月度额度、Antigravity 的 Gemini 与 Claude/GPT 两组额度、Copilot 的高级请求 / AI credits / 补全额度、ClinePass 的 5 小时 / 每周 / 每月。 */
+/** 窗口的含义(界面按它选名字,不靠时长猜):opencode 的 Go 订阅三个窗口和 Console 预算、Grok 的按需用量、Command Code 的月度额度、Antigravity 的 Gemini 与 Claude/GPT 两组额度、Copilot 的高级请求 / AI credits / 补全额度、ClinePass 的 5 小时 / 每周 / 每月、Kimi 与 MiniMax 的 5 小时 / 每周、GLM Coding Plan 的 5 小时 / 每周 / 每月。 */
 export const QuotaWindowId = Schema.Literals([
   "goRolling",
   "goWeekly",
@@ -317,6 +317,17 @@ export const QuotaWindowId = Schema.Literals([
   "clineFiveHour",
   "clineWeekly",
   "clineMonthly",
+  "kimiFiveHour",
+  "kimiWeekly",
+  "kimiMonthTotal",
+  "kimiMonthCode",
+  "minimaxFiveHour",
+  "minimaxWeekly",
+  "glmFiveHour",
+  "glmWeekly",
+  "glmMonthly",
+  "qoderPlan",
+  "qoderAddon",
 ]);
 export type QuotaWindowId = typeof QuotaWindowId.Type;
 

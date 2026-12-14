@@ -37,6 +37,17 @@ const WINDOW_ORDER: Readonly<Record<QuotaWindowId, number>> = {
   clineFiveHour: 19,
   clineWeekly: 20,
   clineMonthly: 21,
+  kimiFiveHour: 22,
+  kimiWeekly: 23,
+  kimiMonthTotal: 24,
+  kimiMonthCode: 25,
+  minimaxFiveHour: 26,
+  minimaxWeekly: 27,
+  glmFiveHour: 28,
+  glmWeekly: 29,
+  glmMonthly: 30,
+  qoderPlan: 31,
+  qoderAddon: 32,
 };
 
 function baseNameLower(filePath: string): string {

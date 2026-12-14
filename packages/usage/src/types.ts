@@ -21,7 +21,18 @@ export type QuotaWindowId =
   | "copilotCompletions"
   | "clineFiveHour"
   | "clineWeekly"
-  | "clineMonthly";
+  | "clineMonthly"
+  | "kimiFiveHour"
+  | "kimiWeekly"
+  | "kimiMonthTotal"
+  | "kimiMonthCode"
+  | "minimaxFiveHour"
+  | "minimaxWeekly"
+  | "glmFiveHour"
+  | "glmWeekly"
+  | "glmMonthly"
+  | "qoderPlan"
+  | "qoderAddon";
 
 /** opencode Console 月度预算的口径。 */
 export interface QuotaBudgetInfo {
