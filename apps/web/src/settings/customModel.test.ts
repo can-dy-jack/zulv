@@ -65,6 +65,17 @@ describe("modelFromDraft", () => {
     });
   });
 
+  it("可选上下文档位:排序去重,写错时指出", () => {
+    expect(modelFromDraft(draft({ contextWindows: "1M, 200k 200K" }))).toEqual({
+      ok: true,
+      model: { id: "m", name: "m", capabilities: { contextWindows: [200_000, 1_000_000] } },
+    });
+    expect(modelFromDraft(draft({ contextWindows: "200K, big" }))).toEqual({
+      ok: false,
+      field: "contextWindows",
+    });
+  });
+
   it("数字写错时指出是哪一项", () => {
     expect(modelFromDraft(draft({ maxOutput: "lots" }))).toEqual({
       ok: false,
@@ -97,6 +108,19 @@ describe("modelFromDraft", () => {
           defaultThinkingLevel: "high",
         },
       },
+    });
+  });
+
+  it("编辑时档位写回表单再提交不变", () => {
+    const original: AgentModel = {
+      id: "m",
+      name: "m",
+      capabilities: { contextWindows: [131_072, 1_000_000] },
+    };
+    expect(draftFromModel(original).contextWindows).toBe("131072, 1M");
+    expect(modelFromDraft(draftFromModel(original), original)).toEqual({
+      ok: true,
+      model: original,
     });
   });
 

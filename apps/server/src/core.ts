@@ -7,6 +7,7 @@ import { createAgentAuth } from "./agents/agentAuth.ts";
 import { createAgentQuotas } from "./agents/agentQuotas.ts";
 import { createAgentVersions } from "./agents/agentVersions.ts";
 import { saveFetchedModels } from "./agents/agentModels.ts";
+import { modelForContext } from "./agents/contextVariants.ts";
 import { startAgentHealth, type AgentHealthOptions } from "./agents/agentHealth.ts";
 import { startAutoSettle } from "./threads/autoSettle.ts";
 import { createBus } from "./orchestration/bus.ts";
@@ -136,6 +137,14 @@ export function startCore(options: CoreOptions) {
     agents,
     attachments,
     imageInput: (agentId, modelId) => agents.imageInput(agentId, modelId),
+    modelFor: (agentId, modelId, contextWindow) => {
+      const state = agents.modelState(agentId);
+      return modelForContext(
+        [...(state.fetched?.models ?? []), ...state.custom],
+        modelId,
+        contextWindow,
+      );
+    },
     titles: options.titleGenerator?.(agents),
     checkpoints: options.checkpoints ?? checkpoints,
   });

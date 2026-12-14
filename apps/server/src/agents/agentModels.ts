@@ -7,6 +7,7 @@ import type {
 } from "@zulv/contracts";
 import type { ModelCatalog } from "@zulv/provider-core/server/adapter";
 import { nowIso, type Db } from "../persistence/db.ts";
+import { foldContextVariants, foldedVariantIds } from "./contextVariants.ts";
 import { catalogCapabilities, type CatalogIndex } from "./modelCatalog.ts";
 
 const MAX_MODELS = 1024;
@@ -315,8 +316,15 @@ export function pickerModels(state: AgentModelState): {
         a.index - b.index,
     )
     .map(({ model }) => model);
-  const ids = new Set(models.map((model) => model.id));
-  return { models, favorites: state.favorites.filter((id) => ids.has(id)) };
+  const folded = foldContextVariants(models);
+  const renamed = foldedVariantIds(models);
+  const ids = new Set(folded.map((model) => model.id));
+  return {
+    models: folded,
+    favorites: [...new Set(state.favorites.map((id) => renamed.get(id) ?? id))].filter((id) =>
+      ids.has(id),
+    ),
+  };
 }
 
 const ensureRow = (db: Db, agentId: string): void => {

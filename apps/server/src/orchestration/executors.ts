@@ -68,6 +68,12 @@ export interface ExecutorDeps {
   readonly attachments: AttachmentStore;
   /** 某个 agent 的某个模型收不收图片(`imageInputOf`)。 */
   readonly imageInput: (agentId: string, modelId: string | null) => "yes" | "no" | "unknown";
+  /** 线程选的模型和上下文大小对应哪个模型 id(`modelForContext`);不传就用线程选的模型。 */
+  readonly modelFor?: (
+    agentId: string,
+    modelId: string,
+    contextWindow: number | undefined,
+  ) => string;
   /** 没有就不起标题:请求直接结束,标题保持原样。 */
   readonly titles: TitleGenerator | undefined;
   readonly checkpoints?: CheckpointService | undefined;
@@ -114,6 +120,7 @@ export function createExecutors({
   agents,
   attachments,
   imageInput,
+  modelFor,
   titles,
   checkpoints,
 }: ExecutorDeps): Executors {
@@ -164,7 +171,10 @@ export function createExecutors({
       // 线程中途换过模型:活着的会话要先切过去,这个回合才用新模型(刚开的会话已经在用它,这里什么都不做)
       if (thread.modelId !== undefined) {
         try {
-          await ensured.session.setModel(thread.modelId);
+          // 没有"上下文大小"选项、把 1M 当成另一个模型 id 的 agent:按线程选的大小挑 `X` 还是 `X[1m]`
+          await ensured.session.setModel(
+            modelFor?.(ensured.agentId, thread.modelId, thread.contextWindow) ?? thread.modelId,
+          );
         } catch (error) {
           ingestor.finishRun(
             thread.id,

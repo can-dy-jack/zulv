@@ -42,7 +42,9 @@ export function CustomModelForm({ initial, onSubmit, onCancel }: CustomModelForm
   const [draft, setDraft] = useState<ModelDraft>(() =>
     initial === undefined ? emptyDraft : draftFromModel(initial),
   );
-  const [invalid, setInvalid] = useState<"contextWindow" | "maxOutput" | null>(null);
+  const [invalid, setInvalid] = useState<"contextWindow" | "maxOutput" | "contextWindows" | null>(
+    null,
+  );
   const editing = initial !== undefined;
   const set = (patch: Partial<ModelDraft>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -56,6 +58,7 @@ export function CustomModelForm({ initial, onSubmit, onCancel }: CustomModelForm
   const moreFilled =
     draft.contextWindow !== "" ||
     draft.maxOutput !== "" ||
+    draft.contextWindows !== "" ||
     draft.imageInput !== "unknown" ||
     draft.imageOutput !== "unknown" ||
     draft.reasoning !== "unknown" ||
@@ -134,6 +137,16 @@ export function CustomModelForm({ initial, onSubmit, onCancel }: CustomModelForm
               onChange={(event) => set({ maxOutput: event.target.value })}
             />
           </Field>
+          <Field label={t("agents.models.form.contextWindows")} wide>
+            <input
+              aria-label={t("agents.models.form.contextWindows")}
+              aria-invalid={invalid === "contextWindows" || undefined}
+              placeholder={t("agents.models.form.contextWindowsPlaceholder")}
+              value={draft.contextWindows}
+              spellCheck={false}
+              onChange={(event) => set({ contextWindows: event.target.value })}
+            />
+          </Field>
           <Field label={t("agents.models.form.imageInput")}>
             <Select
               label={t("agents.models.form.imageInput")}
@@ -174,7 +187,9 @@ export function CustomModelForm({ initial, onSubmit, onCancel }: CustomModelForm
           {t(
             invalid === "contextWindow"
               ? "agents.models.form.invalidContext"
-              : "agents.models.form.invalidOutput",
+              : invalid === "maxOutput"
+                ? "agents.models.form.invalidOutput"
+                : "agents.models.form.invalidContextWindows",
           )}
         </div>
       )}

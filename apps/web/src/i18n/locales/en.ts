@@ -1485,6 +1485,9 @@ export const en = {
         contextWindow: "Context window",
         maxOutput: "Max output",
         tokensPlaceholder: "e.g. 200K, 1M, 131072",
+        contextWindows: "Selectable context sizes",
+        contextWindowsPlaceholder:
+          "Comma-separated, e.g. 200K, 1M; needs at least two to show in the picker",
         imageInput: "Image input",
         imageOutput: "Image output",
         reasoning: "Reasoning",
@@ -1495,6 +1498,8 @@ export const en = {
         no: "Not supported",
         invalidContext: "Context window must be a number, e.g. 200K, 1M or 131072.",
         invalidOutput: "Max output must be a number, e.g. 8K or 8192.",
+        invalidContextWindows:
+          "Selectable context sizes must be comma-separated numbers, e.g. 200K, 1M.",
       },
     },
   },

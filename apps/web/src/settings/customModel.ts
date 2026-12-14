@@ -10,6 +10,8 @@ export interface ModelDraft {
   readonly description: string;
   readonly contextWindow: string;
   readonly maxOutput: string;
+  /** 可选的上下文大小,逗号分隔,如 `200K, 1M`。 */
+  readonly contextWindows: string;
   readonly imageInput: Tri;
   readonly imageOutput: Tri;
   readonly reasoning: Tri;
@@ -23,6 +25,7 @@ export const emptyDraft: ModelDraft = {
   description: "",
   contextWindow: "",
   maxOutput: "",
+  contextWindows: "",
   imageInput: "unknown",
   imageOutput: "unknown",
   reasoning: "unknown",
@@ -40,6 +43,14 @@ export function parseTokens(text: string): number | undefined | null {
   const value = Math.round(Number(match[1]) * UNITS[match[2]!.toLowerCase()]!);
   return Number.isSafeInteger(value) && value > 0 ? value : null;
 }
+
+/** token 数写回表单:整千写成 `200K` / `1M`,其余原样,再解析不会变。 */
+const tokenText = (value: number): string =>
+  value % 1_000_000 === 0
+    ? `${value / 1_000_000}M`
+    : value % 1000 === 0
+      ? `${value / 1000}K`
+      : String(value);
 
 /** 只留下手动填的能力:去掉 models.dev 估算出来的字段,别把估算当成用户填的存下去。 */
 function ownCapabilities(model: AgentModel): ModelCapabilities | undefined {
@@ -71,8 +82,9 @@ export function draftFromModel(model: AgentModel): ModelDraft {
     id: model.id,
     name: model.name === model.id ? "" : model.name,
     description: model.description ?? "",
-    contextWindow: caps?.contextWindow === undefined ? "" : String(caps.contextWindow),
-    maxOutput: caps?.maxOutput === undefined ? "" : String(caps.maxOutput),
+    contextWindow: caps?.contextWindow === undefined ? "" : tokenText(caps.contextWindow),
+    maxOutput: caps?.maxOutput === undefined ? "" : tokenText(caps.maxOutput),
+    contextWindows: (caps?.contextWindows ?? []).map(tokenText).join(", "),
     imageInput: triOf(caps?.input, "image"),
     imageOutput: triOf(caps?.output, "image"),
     reasoning: caps?.reasoning === undefined ? "unknown" : caps.reasoning ? "yes" : "no",
@@ -94,11 +106,10 @@ function withModality(
 
 export type DraftResult =
   | { readonly ok: true; readonly model: AgentModel }
-  | { readonly ok: false; readonly field: "contextWindow" | "maxOutput" };
+  | { readonly ok: false; readonly field: "contextWindow" | "maxOutput" | "contextWindows" };
 
 /**
- * 表单转模型。`original` 是编辑前的模型:表单里没有的能力(可选的上下文档位、默认思考强度、
- * 思考强度的显示名)沿用它自己填过的值。
+ * 表单转模型。`original` 是编辑前的模型:表单里没有的能力(默认思考强度、思考强度的显示名)沿用它自己填过的值。
  */
 export function modelFromDraft(draft: ModelDraft, original?: AgentModel): DraftResult {
   const id = draft.id.trim();
@@ -106,6 +117,12 @@ export function modelFromDraft(draft: ModelDraft, original?: AgentModel): DraftR
   if (contextWindow === null) return { ok: false, field: "contextWindow" };
   const maxOutput = parseTokens(draft.maxOutput);
   if (maxOutput === null) return { ok: false, field: "maxOutput" };
+
+  const sizes = draft.contextWindows.split(/[,，;；\s]+/).filter((item) => item !== "");
+  const contextWindows = sizes.map(parseTokens);
+  if (contextWindows.some((size) => typeof size !== "number"))
+    return { ok: false, field: "contextWindows" };
+  const sortedSizes = [...new Set(contextWindows as number[])].sort((a, b) => a - b);
 
   const before = original === undefined ? undefined : ownCapabilities(original);
   const previousLevels = new Map((before?.thinkingLevels ?? []).map((level) => [level.id, level]));
@@ -121,6 +138,7 @@ export function modelFromDraft(draft: ModelDraft, original?: AgentModel): DraftR
   const {
     contextWindow: _c,
     maxOutput: _m,
+    contextWindows: _w,
     input: _i,
     output: _o,
     reasoning: _r,
@@ -132,6 +150,7 @@ export function modelFromDraft(draft: ModelDraft, original?: AgentModel): DraftR
     ...kept,
     ...(contextWindow === undefined ? {} : { contextWindow }),
     ...(maxOutput === undefined ? {} : { maxOutput }),
+    ...(sortedSizes.length === 0 ? {} : { contextWindows: sortedSizes }),
     ...(input === undefined ? {} : { input }),
     ...(output === undefined ? {} : { output }),
     ...(draft.reasoning === "unknown" ? {} : { reasoning: draft.reasoning === "yes" }),
