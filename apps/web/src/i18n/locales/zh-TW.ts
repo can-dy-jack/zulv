@@ -294,6 +294,9 @@ export const zhTW = {
       "對話左側每個提問畫一條短橫線，懸停可以預覽，點擊跳過去；訊息少於 4 條時不顯示，視窗太窄時也自動隱藏。",
     scrollToBottom: "回到底部按鈕",
     scrollToBottomDescription: "往上翻看歷史時，輸入框上方浮出的按鈕，點一下回到最新的回覆。",
+    usage: "用量按鈕",
+    usageDescription:
+      "對話右上角顯示目前對話所用 agent 剩餘額度的按鈕，點開看詳情；對話有內容後會自動查詢用量，關閉後不再查詢。",
   },
   palette: {
     title: "命令面板",
@@ -405,6 +408,9 @@ export const zhTW = {
       unpin: "取消置頂",
       copyMarkdown: "複製為 Markdown",
       saveMarkdown: "儲存為 Markdown 檔案",
+    },
+    usage: {
+      label: "{{name}} 用量",
     },
     panels: {
       maximize: "最大化面板",

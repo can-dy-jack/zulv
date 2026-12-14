@@ -12,6 +12,8 @@ interface PanelControlsProps {
   readonly onTogglePanel: () => void;
   /** 右侧面板开着时才有:最大化 = 收起对话区,让右侧面板占满。 */
   readonly maximize: { readonly maximized: boolean; readonly onToggle: () => void } | null;
+  /** 当前对话 agent 的用量入口,在"在编辑器中打开"左边。 */
+  readonly usage?: ReactNode;
   /** 紧挨在右侧面板开关左边的"在编辑器中打开"。 */
   readonly openIn?: ReactNode;
   /** 对话内查找的开关;对话区看不见(还没有消息、右侧面板最大化)时不给。 */
@@ -27,6 +29,7 @@ export function PanelControls({
   panelOpen,
   onTogglePanel,
   maximize,
+  usage,
   openIn,
   find,
 }: PanelControlsProps) {
@@ -79,6 +82,7 @@ export function PanelControls({
           <Search size={16} strokeWidth={1.75} aria-hidden />
         </Control>
       )}
+      {usage}
       {openIn}
       <Control
         label={panelLabel}

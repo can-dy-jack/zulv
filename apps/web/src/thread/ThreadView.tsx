@@ -51,6 +51,7 @@ import { parseCompactCommand } from "../composer/compactCommand.ts";
 import { compactState, latestCompaction } from "../composer/contextUsage.ts";
 import { OpenInButton } from "./OpenInButton.tsx";
 import { PanelControls } from "./PanelControls.tsx";
+import { ThreadUsageButton } from "./ThreadUsageButton.tsx";
 import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
 import { FileLinkContext, type FileTarget } from "../panels/fileLinks.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
@@ -677,6 +678,13 @@ export function ThreadView({
         <PanelControls
           panelOpen={panelOpen}
           onTogglePanel={rightPanel.actions.toggle}
+          usage={
+            <ThreadUsageButton
+              agentId={currentAgentId}
+              autoFetch={hasTimeline}
+              settledRuns={projection.runs.filter((run) => !isActiveRunStatus(run.status)).length}
+            />
+          }
           openIn={canWrite ? <OpenInButton threadId={threadId} /> : undefined}
           find={
             hasTimeline && !maximizedNow

@@ -37,7 +37,7 @@ export function ThreadsPage() {
   );
 }
 
-/** 对话界面上的两个浮层,默认都开启。 */
+/** 对话界面上的浮层和入口,默认都开启。 */
 function ThreadViewSection() {
   const { t } = useTranslation();
   const prefs = useThreadViewPrefs();
@@ -64,6 +64,18 @@ function ThreadViewSection() {
             onCheckedChange={(checked) => threadViewPrefsController.setScrollToBottom(checked)}
             aria-label={t("threadView.scrollToBottom")}
             title={t("threadView.scrollToBottom")}
+          />
+        }
+      />
+      <SettingsRow
+        title={t("threadView.usage")}
+        description={t("threadView.usageDescription")}
+        control={
+          <Switch
+            checked={prefs.usage}
+            onCheckedChange={(checked) => threadViewPrefsController.setUsage(checked)}
+            aria-label={t("threadView.usage")}
+            title={t("threadView.usage")}
           />
         }
       />

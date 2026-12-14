@@ -18,8 +18,12 @@ const memoryStorage = () => {
 };
 
 describe("parseThreadViewPreference", () => {
-  it("默认两个都开启", () => {
-    expect(DEFAULT_THREAD_VIEW_PREFERENCE).toEqual({ outline: true, scrollToBottom: true });
+  it("默认都开启", () => {
+    expect(DEFAULT_THREAD_VIEW_PREFERENCE).toEqual({
+      outline: true,
+      scrollToBottom: true,
+      usage: true,
+    });
     expect(parseThreadViewPreference(null)).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
     expect(parseThreadViewPreference("yes")).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
     expect(parseThreadViewPreference({})).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
@@ -30,11 +34,19 @@ describe("parseThreadViewPreference", () => {
     expect(parseThreadViewPreference({ outline: false })).toEqual({
       outline: false,
       scrollToBottom: true,
+      usage: true,
     });
     expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
       outline: true,
       scrollToBottom: false,
+      usage: true,
     });
+    expect(parseThreadViewPreference({ usage: false })).toEqual({
+      outline: true,
+      scrollToBottom: true,
+      usage: false,
+    });
+    expect(parseThreadViewPreference({ usage: "no" }).usage).toBe(true);
   });
 });
 
@@ -45,15 +57,25 @@ describe("threadViewPrefsController", () => {
     expect(controller.store.getState()).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
 
     controller.setOutline(false);
-    expect(controller.store.getState()).toEqual({ outline: false, scrollToBottom: true });
+    expect(controller.store.getState()).toEqual({
+      outline: false,
+      scrollToBottom: true,
+      usage: true,
+    });
     expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
       outline: false,
       scrollToBottom: true,
+      usage: true,
     });
 
     controller.setScrollToBottom(false);
+    controller.setUsage(false);
     const again = createThreadViewPrefsController({ storage });
-    expect(again.store.getState()).toEqual({ outline: false, scrollToBottom: false });
+    expect(again.store.getState()).toEqual({
+      outline: false,
+      scrollToBottom: false,
+      usage: false,
+    });
   });
 
   it("坏数据当作没设过", () => {

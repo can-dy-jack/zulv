@@ -18,6 +18,7 @@ import { Button } from "../ui/Button.tsx";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import styles from "./UsageDialog.module.css";
+import { barLevel } from "./quotaSummary.ts";
 import { useColumnCount } from "./useColumnCount.ts";
 
 /** 卡片再宽也不超过这个:只有一两个 agent 时不会被拉成整行那么宽。 */
@@ -26,12 +27,6 @@ const MAX_CARD_WIDTH = 560;
 interface UsageDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-}
-
-function barLevel(usedPercent: number): "normal" | "warn" | "high" {
-  if (usedPercent >= 95) return "high";
-  if (usedPercent >= 80) return "warn";
-  return "normal";
 }
 
 function WindowMeter({ window }: { readonly window: QuotaWindow }) {
@@ -262,7 +257,7 @@ function CheckinRow({
   );
 }
 
-function QuotaCard({
+export function QuotaCard({
   quota,
   refreshing = false,
   onRefresh,

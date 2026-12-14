@@ -297,6 +297,9 @@ export const zhCN = {
       "对话左侧每个提问画一条短横线，悬停可以预览，点击跳过去；消息少于 4 条时不显示，窗口太窄时也自动隐藏。",
     scrollToBottom: "回到底部按钮",
     scrollToBottomDescription: "往上翻看历史时，输入框上方浮出的按钮，点一下回到最新的回复。",
+    usage: "用量按钮",
+    usageDescription:
+      "对话右上角显示当前对话所用 agent 剩余额度的按钮，点开看详情；对话有内容后会自动查询用量，关闭后不再查询。",
   },
   palette: {
     title: "命令面板",
@@ -408,6 +411,9 @@ export const zhCN = {
       unpin: "取消置顶",
       copyMarkdown: "复制为 Markdown",
       saveMarkdown: "保存为 Markdown 文件",
+    },
+    usage: {
+      label: "{{name}} 用量",
     },
     panels: {
       maximize: "最大化面板",

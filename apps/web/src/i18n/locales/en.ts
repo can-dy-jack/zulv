@@ -299,6 +299,9 @@ export const en = {
     scrollToBottom: "Scroll-to-bottom button",
     scrollToBottomDescription:
       "The button that floats above the composer while you read back through the history; it takes you to the latest reply.",
+    usage: "Usage button",
+    usageDescription:
+      "The button at the top right that shows how much of the quota the conversation's agent has left; click it for the details. It looks up usage on its own once the conversation has messages, and not at all when this is off.",
   },
   palette: {
     title: "Command palette",
@@ -412,6 +415,9 @@ export const en = {
       unpin: "Unpin",
       copyMarkdown: "Copy as Markdown",
       saveMarkdown: "Save as Markdown file",
+    },
+    usage: {
+      label: "{{name}} usage",
     },
     panels: {
       maximize: "Maximize panel",
