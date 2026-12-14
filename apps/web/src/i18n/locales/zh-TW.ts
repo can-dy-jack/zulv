@@ -1418,7 +1418,7 @@ export const zhTW = {
     customAgent: "自訂",
     statusOff: "已關閉",
     command: "啟動指令",
-    commandPlaceholder: "如 opencode acp",
+    commandPlaceholder: "如 freehand acp",
     commandPlaceholderPi: "如 pi",
     commandHint:
       "按空白切分，不經過 shell（不支援引號、管線）。ACP 是任何支援 ACP 的供應商；pi 會自動加上 RPC 模式的參數。環境變數在下面另外設定。",

@@ -32,6 +32,14 @@
   font-size: var(--font-size-base);
 }
 
+/* xl:大小由外面用 --provider-icon-xl 定(例如和旁边两行字等高),没给就是 40px */
+.root[data-size="xl"] {
+  width: var(--provider-icon-xl, 40px);
+  height: var(--provider-icon-xl, 40px);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-lg);
+}
+
 /* 品牌图标:没有底块,只画图形本身;默认颜色是主题的文字色,品牌有自己颜色时由内联 color 覆盖 */
 .brand {
   display: inline-block;
@@ -68,4 +76,10 @@
 .brandColor[data-size="lg"] {
   width: 26px;
   height: 26px;
+}
+
+.brand[data-size="xl"],
+.brandColor[data-size="xl"] {
+  width: calc(var(--provider-icon-xl, 40px) * 0.93);
+  height: calc(var(--provider-icon-xl, 40px) * 0.93);
 }

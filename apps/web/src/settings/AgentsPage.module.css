@@ -271,11 +271,28 @@
   padding: var(--space-4) 0 var(--space-5);
 }
 
+/* 头部:图标 + 两行字(名称、来源)和右边的按钮一行,状态放在它下面 */
+.detailHeader {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+}
+
 .detailHead {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: 0 var(--space-4);
+}
+
+/* 图标和右边两行字等高:两行的行高是固定倍数,图标边长就取它们的和 */
+.detailIdentity {
+  --provider-icon-xl: calc(var(--font-size-lg) * 1.4 + var(--font-size-sm) * 1.5 + 2px);
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
 }
 
 .detailTitle {
@@ -284,6 +301,15 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+.detailStatus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
 }
 
 .detailActions {
@@ -296,6 +322,7 @@
 .detailName {
   font-size: var(--font-size-lg);
   font-weight: 600;
+  line-height: 1.4;
 }
 
 .detailMeta {

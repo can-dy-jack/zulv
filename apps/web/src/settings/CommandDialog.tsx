@@ -38,31 +38,41 @@ export function CommandDialog({
       opaque
     >
       <form
-        className={styles.form}
+        className={styles.commandForm}
         onSubmit={(event) => {
           event.preventDefault();
           if (!missing) onConfirm();
         }}
       >
-        <p className={styles.hint}>{t("agents.commandHint")}</p>
-        <SegmentedControl
-          label={t("agents.kind")}
-          value={kind}
-          options={[
-            { value: "acp", label: t("agents.kindAcp") },
-            { value: "pi", label: t("agents.kindPi") },
-          ]}
-          onChange={onKindChange}
-        />
-        <input
-          aria-label={t("agents.command")}
-          placeholder={t(
-            kind === "pi" ? "agents.commandPlaceholderPi" : "agents.commandPlaceholder",
-          )}
-          value={command}
-          autoFocus
-          onChange={(event) => onCommandChange(event.target.value)}
-        />
+        <div className={styles.field}>
+          <span className={styles.fieldLabel}>{t("agents.kind")}</span>
+          <SegmentedControl
+            label={t("agents.kind")}
+            value={kind}
+            options={[
+              { value: "acp", label: t("agents.kindAcp") },
+              { value: "pi", label: t("agents.kindPi") },
+            ]}
+            onChange={onKindChange}
+          />
+        </div>
+        <label className={styles.field}>
+          <span className={styles.fieldLabel}>{t("agents.command")}</span>
+          <input
+            className={styles.mono}
+            placeholder={t(
+              kind === "pi" ? "agents.commandPlaceholderPi" : "agents.commandPlaceholder",
+            )}
+            value={command}
+            autoFocus
+            spellCheck={false}
+            autoCapitalize="off"
+            autoComplete="off"
+            autoCorrect="off"
+            onChange={(event) => onCommandChange(event.target.value)}
+          />
+          <span className={styles.hint}>{t("agents.commandHint")}</span>
+        </label>
         <div className={styles.footer}>
           <Button variant="ghost" size="sm" type="button" onClick={() => onOpenChange(false)}>
             {t("common.cancel")}

@@ -1422,7 +1422,7 @@ export const zhCN = {
     customAgent: "自定义",
     statusOff: "已关闭",
     command: "启动命令",
-    commandPlaceholder: "如 opencode acp",
+    commandPlaceholder: "如 freehand acp",
     commandPlaceholderPi: "如 pi",
     commandHint:
       "按空白切分，不经过 shell（不支持引号、管道）。ACP 是任意支持 ACP 的提供商；pi 会自动加上 RPC 模式的参数。环境变量在下面单独设置。",

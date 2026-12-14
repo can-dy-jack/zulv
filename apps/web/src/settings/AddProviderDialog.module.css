@@ -241,6 +241,21 @@
   width: 100%;
 }
 
+/* 本地命令弹窗:字段(标题 + 控件 + 说明)之间留宽一点,按钮和表单之间再空一格 */
+.commandForm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.commandForm input {
+  width: 100%;
+}
+
+.commandForm .footer {
+  padding-top: var(--space-1);
+}
+
 .field {
   display: flex;
   flex-direction: column;

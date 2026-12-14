@@ -1484,7 +1484,7 @@ export const en = {
     customAgent: "Custom",
     statusOff: "Turned off",
     command: "Command",
-    commandPlaceholder: "e.g. opencode acp",
+    commandPlaceholder: "e.g. freehand acp",
     commandPlaceholderPi: "e.g. pi",
     commandHint:
       "Split on whitespace, no shell (no quotes or pipes). ACP works with any ACP provider; for pi the RPC-mode arguments are added automatically. Set environment variables separately below.",

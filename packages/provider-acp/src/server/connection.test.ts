@@ -28,6 +28,23 @@ describe("errorDetail", () => {
   });
 });
 
+describe("AcpConnection when the agent process exits", () => {
+  const exitWith = (script: string) =>
+    new AcpConnection({ command: process.execPath, args: ["-e", script] }).request("initialize");
+
+  it("adds the last stderr line to the exit error", async () => {
+    await expect(
+      exitWith('console.error("warming up\\nneeds a terminal; use -p"); process.exit(2)'),
+    ).rejects.toThrow("agent exited: code=2, signal=null: needs a terminal; use -p");
+  });
+
+  it("keeps the plain message when the agent said nothing", async () => {
+    await expect(exitWith("process.exit(3)")).rejects.toThrow(
+      /^agent exited: code=3, signal=null$/,
+    );
+  });
+});
+
 describe("AcpConnection", () => {
   it("matches responses by id even when they arrive out of order", async () => {
     const { connection, inbound } = createConnection();

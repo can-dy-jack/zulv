@@ -981,90 +981,94 @@ function Detail({
 
   return (
     <div className={styles.detail}>
-      <div className={styles.detailHead}>
-        <ProviderIcon agent={agent} size="lg" />
-        <div className={styles.detailTitle}>
-          <span className={styles.detailName}>{agent.name}</span>
-          <span className={styles.detailMeta}>
-            {[
-              agent.kind === "pi" ? t("agents.kindPi") : t("agents.kindAcp"),
-              agent.source === "builtin"
-                ? agent.builtin
-                  ? t("agents.builtin")
-                  : t("agents.sourceBuiltinInstance")
-                : agent.source === "registry"
-                  ? t("agents.sourceRegistry")
-                  : t("agents.customAgent"),
-              ...(agent.builtin ? [] : [agent.id]),
-              ...(isDefault ? [t("agents.default")] : []),
-            ].join(" · ")}
-          </span>
-          <span className={styles.statusLine}>
-            <StatusDot tone={status.tone} />
-            {[
-              status.tone === "ok" && formatAccount(agent) !== null
-                ? formatAccount(agent)
-                : status.text,
-              probeText,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
-          </span>
-        </div>
-        <div className={styles.detailActions}>
-          <Button
-            size="sm"
-            onClick={recheck}
-            disabled={checking || !agent.enabled || !agent.installed}
-          >
-            <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
-            {checking ? t("agents.refreshing") : t("agents.refresh")}
-          </Button>
-          <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.installed}>
-            {t("agents.test")}
-          </Button>
-          {onAddAccount !== undefined && (
-            <Button size="sm" variant="outline" data-add-account onClick={onAddAccount}>
-              <Plus size={13} strokeWidth={1.75} aria-hidden />
-              {agent.isolation?.supported === true
-                ? t("agents.addAccount")
-                : t("agents.addAnotherInstance")}
-            </Button>
-          )}
-          {agent.id !== "demo" && (
+      <div className={styles.detailHeader}>
+        <div className={styles.detailHead}>
+          <div className={styles.detailIdentity}>
+            <ProviderIcon agent={agent} size="xl" />
+            <div className={styles.detailTitle}>
+              <span className={styles.detailName}>{agent.name}</span>
+              <span className={styles.detailMeta}>
+                {[
+                  agent.kind === "pi" ? t("agents.kindPi") : t("agents.kindAcp"),
+                  agent.source === "builtin"
+                    ? agent.builtin
+                      ? t("agents.builtin")
+                      : t("agents.sourceBuiltinInstance")
+                    : agent.source === "registry"
+                      ? t("agents.sourceRegistry")
+                      : t("agents.customAgent"),
+                  ...(agent.builtin ? [] : [agent.id]),
+                  ...(isDefault ? [t("agents.default")] : []),
+                ].join(" · ")}
+              </span>
+            </div>
+          </div>
+          <div className={styles.detailActions}>
             <Button
               size="sm"
-              variant={confirming ? "danger" : "ghost"}
-              icon={!confirming}
-              aria-label={
-                agent.builtin
-                  ? t("agents.resetNamed", { name: agent.name })
-                  : t("agents.removeNamed", { name: agent.name })
-              }
-              title={
-                agent.builtin
-                  ? t("agents.reset")
-                  : agent.profile?.mode === "managed"
-                    ? t("agents.removeManagedTitle")
-                    : t("common.delete")
-              }
-              onClick={() => (confirming ? void remove() : setConfirming(true))}
-              onBlur={() => setConfirming(false)}
+              onClick={recheck}
+              disabled={checking || !agent.enabled || !agent.installed}
             >
-              {confirming ? (
-                agent.builtin ? (
-                  t("agents.confirmReset")
-                ) : (
-                  t("agents.confirmRemove")
-                )
-              ) : agent.builtin ? (
-                <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
-              ) : (
-                <Trash2 size={14} strokeWidth={1.75} aria-hidden />
-              )}
+              <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
+              {checking ? t("agents.refreshing") : t("agents.refresh")}
             </Button>
-          )}
+            <Button size="sm" onClick={runProbe} disabled={probe === "running" || !agent.installed}>
+              {t("agents.test")}
+            </Button>
+            {onAddAccount !== undefined && (
+              <Button size="sm" variant="outline" data-add-account onClick={onAddAccount}>
+                <Plus size={13} strokeWidth={1.75} aria-hidden />
+                {agent.isolation?.supported === true
+                  ? t("agents.addAccount")
+                  : t("agents.addAnotherInstance")}
+              </Button>
+            )}
+            {agent.id !== "demo" && (
+              <Button
+                size="sm"
+                variant={confirming ? "danger" : "ghost"}
+                icon={!confirming}
+                aria-label={
+                  agent.builtin
+                    ? t("agents.resetNamed", { name: agent.name })
+                    : t("agents.removeNamed", { name: agent.name })
+                }
+                title={
+                  agent.builtin
+                    ? t("agents.reset")
+                    : agent.profile?.mode === "managed"
+                      ? t("agents.removeManagedTitle")
+                      : t("common.delete")
+                }
+                onClick={() => (confirming ? void remove() : setConfirming(true))}
+                onBlur={() => setConfirming(false)}
+              >
+                {confirming ? (
+                  agent.builtin ? (
+                    t("agents.confirmReset")
+                  ) : (
+                    t("agents.confirmRemove")
+                  )
+                ) : agent.builtin ? (
+                  <RotateCcw size={14} strokeWidth={1.75} aria-hidden />
+                ) : (
+                  <Trash2 size={14} strokeWidth={1.75} aria-hidden />
+                )}
+              </Button>
+            )}
+          </div>
         </div>
+        <span className={styles.detailStatus}>
+          <StatusDot tone={status.tone} />
+          {[
+            status.tone === "ok" && formatAccount(agent) !== null
+              ? formatAccount(agent)
+              : status.text,
+            probeText,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
       </div>
       {error !== null && <div className="form-error">{error}</div>}
       <div className={styles.rows}>

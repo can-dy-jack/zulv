@@ -70,6 +70,20 @@ export interface AcpConnectionStreams {
   close(): void;
 }
 
+const STDERR_TAIL_CHARS = 4000;
+const STDERR_REASON_CHARS = 300;
+
+/** agent 退出前最后一行输出(命令不对、没登录、版本太旧这类原因几乎都写在 stderr 最后),截短;没有就是空串。 */
+const lastLine = (text: string): string => {
+  const line =
+    text
+      .split("\n")
+      .map((item) => item.trim())
+      .filter((item) => item !== "")
+      .pop() ?? "";
+  return line.length > STDERR_REASON_CHARS ? `${line.slice(0, STDERR_REASON_CHARS)}…` : line;
+};
+
 export interface AcpSpawnOptions {
   readonly command: string;
   readonly args?: ReadonlyArray<string>;
@@ -117,10 +131,13 @@ export class AcpConnection {
         detached: process.platform !== "win32",
       });
       const onStderr = spec.onStderr;
-      // 原样转到本进程的 stderr(和以前继承时一样),需要的话再给调用方看一份
+      // 原样转到本进程的 stderr(和以前继承时一样),需要的话再给调用方看一份;自己留最后一段,进程退出时带进错误信息
+      let stderrTail = "";
       agent.stderr.on("data", (chunk: Buffer) => {
         process.stderr.write(chunk);
-        onStderr?.(chunk.toString("utf8"));
+        const text = chunk.toString("utf8");
+        stderrTail = (stderrTail + text).slice(-STDERR_TAIL_CHARS);
+        onStderr?.(text);
       });
 
       this.input = agent.stdout;
@@ -138,7 +155,12 @@ export class AcpConnection {
       });
 
       agent.on("close", (code, signal) => {
-        this.rejectPending(new Error(`agent exited: code=${code}, signal=${signal}`));
+        const reason = lastLine(stderrTail);
+        this.rejectPending(
+          new Error(
+            `agent exited: code=${code}, signal=${signal}${reason === "" ? "" : `: ${reason}`}`,
+          ),
+        );
         this.exitHandler?.({ code, signal });
       });
     } else {
