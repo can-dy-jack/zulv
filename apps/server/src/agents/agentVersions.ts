@@ -74,16 +74,26 @@ export function compareVersions(a: string, b: string): number | null {
 
 const EMBEDDED_SEMVER =
   /(?:^|[^\w.])v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)(?![\w.])/;
+const MARKETING_WITH_BUILD = /^v?\d+\.\d+\.\d+\s+\(v?(\d+\.\d+)\)$/;
 /**
  * agent 报告的版本不一定是干净的 semver(`opencode v2.4.4`、`grok 1.0.104 (c886b89)`):
  * 本身合法就原样用,否则取里面第一个 semver;一个都没有就保持原样(之后比较时算"没法比较")。
+ * 例外:Junie 报 `26.12.1 (4289.3)`(发行版本 + 括号里的构建号),而 ACP Registry 发布的是构建号(`4289.3.0`),
+ * 两条版本线差几个数量级,所以这种形态取括号里的构建号,补成 `4289.3.0`。
  */
 export function normalizeVersion(raw: string | null): string | null {
   if (raw === null) return null;
   const text = raw.trim();
   if (text === "") return null;
   if (parse(text) !== null) return text;
+  const build = MARKETING_WITH_BUILD.exec(text)?.[1];
+  if (build !== undefined) return `${build}.0`;
   return EMBEDDED_SEMVER.exec(text)?.[1] ?? text;
+}
+/** 版本被换算成构建号来比较时,界面要显示的原样写法(`26.12.1 (4289.3)`);不需要换算的是 undefined。 */
+export function buildLabel(raw: string | null | undefined): string | undefined {
+  const text = raw?.trim();
+  return text !== undefined && MARKETING_WITH_BUILD.test(text) ? text : undefined;
 }
 /** 没有 npm 可用(不在 PATH 里)时抛这个,调用方退回直连 registry;npm 跑了但失败不算,不能绕开用户的配置。 */
 export class NpmUnavailableError extends Error {}
@@ -296,9 +306,11 @@ export function createAgentVersions({
                   : null
                 : reported;
             const source = sourceOf(latest, current);
+            const label = underlying === true || !installed ? undefined : buildLabel(info?.version);
             const base = {
               agentId,
               current,
+              ...(label === undefined ? {} : { currentLabel: label }),
               ...(source === null ? {} : { source: sourceKind(source) }),
             };
             const checkAgent = async (): Promise<

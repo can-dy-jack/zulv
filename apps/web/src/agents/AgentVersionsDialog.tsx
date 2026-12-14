@@ -116,7 +116,7 @@ function VersionRow({
       <div className={styles.versions} data-labeled={entry.adapter !== undefined}>
         <VersionPair
           label={entry.adapter === undefined ? undefined : t("agentVersions.agentVersion")}
-          current={entry.current}
+          current={entry.currentLabel ?? entry.current}
           latest={entry.latest}
           outdated={agentLineOutdated(entry)}
           title={`${t("agentVersions.current")} → ${t("agentVersions.latest")}`}

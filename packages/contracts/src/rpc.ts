@@ -444,6 +444,8 @@ export const AgentVersionEntry = Schema.Struct({
    * 这是那个程序的版本,不是 agent 握手报的适配器版本。
    */
   current: Schema.NullOr(Schema.String),
+  /** agent 原样报的版本(如 Junie 的 `26.12.1 (4289.3)`);只在和用来比较的 `current` 写法不同时才有,界面优先显示它。 */
+  currentLabel: Schema.optionalKey(Schema.String),
   /** agent 走 ACP 适配器时,适配器包自己的版本;没有适配器的 Provider 没有这个字段。 */
   adapter: Schema.optionalKey(AgentVersionAdapter),
   /** 来源上的最新版本;没有来源(自定义命令等)或查不到就是 null。 */

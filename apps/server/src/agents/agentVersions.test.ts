@@ -104,6 +104,10 @@ describe("normalizeVersion", () => {
     expect(normalizeVersion("grok 1.0.104 (c886b8920efa)")).toBe("1.0.104");
     expect(normalizeVersion("pi 1.9.0-beta.2")).toBe("1.9.0-beta.2");
   });
+  it("uses the build number in parentheses (Junie), matching what the ACP Registry publishes", () => {
+    expect(normalizeVersion("26.12.1 (4289.3)")).toBe("4289.3.0");
+    expect(compareVersions(normalizeVersion("26.12.1 (4289.3)")!, "4289.3.0")).toBe(0);
+  });
   it("leaves what it cannot read alone, and maps empty to null", () => {
     expect(normalizeVersion("2025.01")).toBe("2025.01");
     expect(normalizeVersion("  ")).toBeNull();
@@ -134,6 +138,25 @@ describe("createAgentVersions", () => {
       { agentId: "old", current: "0.1.0", latest: "0.2.0", status: "outdated", source: "npm" },
       { agentId: "same", current: "1.0.0", latest: "1.0.0", status: "latest", source: "npm" },
       { agentId: "ahead", current: "3.0.0", latest: "2.0.0", status: "latest", source: "npm" },
+    ]);
+  });
+
+  it("compares Junie by build number but keeps its reported version for display", async () => {
+    const { registry } = stub(
+      [info("junie", { version: "26.12.1 (4289.3)" })],
+      [{ agentId: "junie", latest: { registry: "junie" } }],
+      { junie: "4289.3.0" },
+    );
+    const { versions: entries } = await createAgentVersions({ agents: registry, npm: null }).list();
+    expect(entries).toEqual([
+      {
+        agentId: "junie",
+        current: "4289.3.0",
+        currentLabel: "26.12.1 (4289.3)",
+        latest: "4289.3.0",
+        status: "latest",
+        source: "registry",
+      },
     ]);
   });
 
