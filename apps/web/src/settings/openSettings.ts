@@ -8,6 +8,7 @@ export type SettingsPageId =
   | "projects"
   | "threads"
   | "worktrees"
+  | "openSource"
   | "effortLab"
   | "codeIcons"
   | "markdownPreview";

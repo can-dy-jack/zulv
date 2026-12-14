@@ -700,6 +700,7 @@ export const en = {
       agent: "Agent",
       code: "Code",
       connection: "Connection",
+      about: "About",
       lab: "Lab",
       diagnostics: "Diagnostics",
     },
@@ -713,6 +714,7 @@ export const en = {
       projects: "Projects",
       threads: "Conversations",
       worktrees: "Worktrees",
+      openSource: "Open source",
       effortLab: "Effort sliders",
       codeIcons: "Code icons",
       markdownPreview: "Markdown preview",
@@ -892,6 +894,38 @@ export const en = {
     pickerDescription:
       "Preview how the selected style looks inside the compact frosted-glass model picker column.",
     pickerMockSearch: "Search models…",
+  },
+  openSource: {
+    searchPlaceholder: "Filter by project, package, or license…",
+    clearSearch: "Clear filter",
+    empty: "No matching projects or packages",
+    referencedTitle: "Referenced open-source projects",
+    referencedCount_one: "{{count}} project",
+    referencedCount_other: "{{count}} projects",
+    referencedDescription:
+      "These projects are not installed as runtime dependencies; parts of their visual design, interaction code, or icon assets were referenced or adapted.",
+    referenced: {
+      t3Code:
+        "Referenced extensively during early development for core architecture and logic (server command orchestration, event projection, provider sessions, and web workspace UX).",
+      obsidianPrism:
+        "Referenced for the three thinking-effort slider visuals and rendering implementations (streaming starfield, dither pixel matrix, and WebGL2 Voronoi cut-crystal prism).",
+      devicon:
+        "Source of the official multi-colour programming language and tool SVG icons in code block headers.",
+      simpleIcons: "Source of the Mermaid diagram icon used in code block headers (CC0-1.0).",
+    },
+    dependenciesTitle: "Open-source dependencies",
+    dependenciesCount_one: "{{count}} package",
+    dependenciesCount_other: "{{count}} packages",
+    dependenciesDescription:
+      "Third-party open-source packages used directly as runtime dependencies.",
+    scopeLabel: "Filter dependencies by module",
+    scopes: {
+      all: "All",
+      web: "Web",
+      server: "Server",
+      desktop: "Desktop",
+      shared: "Shared",
+    },
   },
   appearance: {
     themeSection: "Theme",

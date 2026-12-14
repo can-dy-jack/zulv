@@ -695,6 +695,7 @@ export const zhCN = {
       agent: "智能体",
       code: "代码",
       connection: "连接",
+      about: "关于",
       lab: "测试",
       diagnostics: "诊断",
     },
@@ -708,6 +709,7 @@ export const zhCN = {
       projects: "项目",
       threads: "对话",
       worktrees: "Worktree",
+      openSource: "开源致谢",
       effortLab: "思考强度预览",
       codeIcons: "代码图标",
       markdownPreview: "Markdown 预览",
@@ -865,6 +867,36 @@ export const zhCN = {
     pickerTitle: "右栏紧凑嵌入效果",
     pickerDescription: "模拟放进输入框模型选择器浮层右侧栏（紧凑密度 + 毛玻璃表面）的实际观感。",
     pickerMockSearch: "搜索模型…",
+  },
+  openSource: {
+    searchPlaceholder: "搜索项目名、仓库、依赖包或协议…",
+    clearSearch: "清除搜索",
+    empty: "没有匹配的开源项目或依赖包",
+    referencedTitle: "参考的开源项目",
+    referencedCount_one: "{{count}} 个项目",
+    referencedCount_other: "{{count}} 个项目",
+    referencedDescription:
+      "以下项目未作为依赖包直接引入，而是参考、学习或移植了其中的部分视觉设计、交互逻辑或静态图标资源。",
+    referenced: {
+      t3Code:
+        "项目前期架构设计与核心代码逻辑（服务端命令编排、事件投影、会话驱动与前端工作台交互）参考了其不少实现思路。",
+      obsidianPrism:
+        "参考了模型选择器底部的三种思考强度滑块视觉与渲染实现（星空流光、像素点阵矩阵与 WebGL2 Voronoi 切工水晶棱镜）。",
+      devicon: "代码块顶栏使用的编程语言与工具官方彩色 SVG 图标来源。",
+      simpleIcons: "代码块 Mermaid 图表图标来源（CC0-1.0 品牌矢量图形）。",
+    },
+    dependenciesTitle: "使用的开源依赖",
+    dependenciesCount_one: "{{count}} 个依赖包",
+    dependenciesCount_other: "{{count}} 个依赖包",
+    dependenciesDescription: "本项目直接作为运行时依赖引入的第三方开源软件包。",
+    scopeLabel: "按模块筛选依赖",
+    scopes: {
+      all: "全部",
+      web: "前端",
+      server: "服务端",
+      desktop: "桌面端",
+      shared: "共享包",
+    },
   },
   appearance: {
     themeSection: "主题",

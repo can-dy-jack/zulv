@@ -691,6 +691,7 @@ export const zhTW = {
       agent: "智慧代理",
       code: "程式碼",
       connection: "連線",
+      about: "關於",
       lab: "測試",
       diagnostics: "診斷",
     },
@@ -704,6 +705,7 @@ export const zhTW = {
       projects: "專案",
       threads: "對話",
       worktrees: "Worktree",
+      openSource: "開源致謝",
       effortLab: "思考強度預覽",
       codeIcons: "程式圖示",
       markdownPreview: "Markdown 預覽",
@@ -861,6 +863,36 @@ export const zhTW = {
     pickerTitle: "右欄緊湊嵌入效果",
     pickerDescription: "模擬放進輸入框模型選擇器浮層右側欄（緊湊密度 + 毛玻璃表面）的實際觀感。",
     pickerMockSearch: "搜尋模型…",
+  },
+  openSource: {
+    searchPlaceholder: "搜尋專案名稱、儲存庫、套件或授權條款…",
+    clearSearch: "清除搜尋",
+    empty: "沒有符合的開源專案或依賴套件",
+    referencedTitle: "參考的開源專案",
+    referencedCount_one: "{{count}} 個專案",
+    referencedCount_other: "{{count}} 個專案",
+    referencedDescription:
+      "以下專案未作為依賴套件直接引入，而是參考、學習或移植了其中的部分視覺設計、互動邏輯或靜態圖示資源。",
+    referenced: {
+      t3Code:
+        "專案前期架構設計與核心程式碼邏輯（伺服器命令編排、事件投影、工作階段驅動與前端工作台互動）參考了其不少實作思路。",
+      obsidianPrism:
+        "參考了模型選擇器底部的三種思考強度滑塊視覺與渲染實作（星空流光、像素點陣矩陣與 WebGL2 Voronoi 切工水晶稜鏡）。",
+      devicon: "程式碼區塊頂列使用的程式語言與工具官方彩色 SVG 圖示來源。",
+      simpleIcons: "程式碼區塊 Mermaid 圖表圖示來源（CC0-1.0 品牌向量圖形）。",
+    },
+    dependenciesTitle: "使用的開源依賴",
+    dependenciesCount_one: "{{count}} 個依賴套件",
+    dependenciesCount_other: "{{count}} 個依賴套件",
+    dependenciesDescription: "本專案直接作為執行期依賴引入的第三方開源軟體套件。",
+    scopeLabel: "依模組篩選依賴",
+    scopes: {
+      all: "全部",
+      web: "前端",
+      server: "伺服器",
+      desktop: "桌面版",
+      shared: "共用套件",
+    },
   },
   appearance: {
     themeSection: "主題",

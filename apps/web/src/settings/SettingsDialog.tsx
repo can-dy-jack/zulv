@@ -10,6 +10,7 @@ import {
   Languages,
   MessagesSquare,
   Palette,
+  Scale,
   Search,
   Smartphone,
   X,
@@ -26,6 +27,7 @@ import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { EffortLabPage } from "./EffortLabPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
+import { OpenSourcePage } from "./OpenSourcePage.tsx";
 import { NotificationsPage } from "../notifications/NotificationsPage.tsx";
 import { ShortcutsPage } from "./ShortcutsPage.tsx";
 import { ProjectsPage } from "./ProjectsPage.tsx";
@@ -44,7 +46,7 @@ interface PageDef {
 }
 
 interface GroupDef {
-  readonly id: "general" | "agent" | "code" | "connection" | "lab" | "diagnostics";
+  readonly id: "general" | "agent" | "code" | "connection" | "about" | "lab" | "diagnostics";
   /** 只在服务端开放诊断时出现(dev,或 ZULV_DIAGNOSTICS=1)。 */
   readonly devOnly?: true;
   /** 标题只给读屏用,屏幕上靠留白与上一组分开。 */
@@ -121,6 +123,16 @@ const GROUPS: ReadonlyArray<GroupDef> = [
         icon: <Smartphone size={16} strokeWidth={1.75} aria-hidden />,
         adminOnly: true,
         render: () => <DevicesPage />,
+      },
+    ],
+  },
+  {
+    id: "about",
+    pages: [
+      {
+        id: "openSource",
+        icon: <Scale size={16} strokeWidth={1.75} aria-hidden />,
+        render: () => <OpenSourcePage />,
       },
     ],
   },
