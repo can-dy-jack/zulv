@@ -50,6 +50,23 @@ describe("foldContextVariants", () => {
     expect(foldContextVariants(models)).toEqual(models);
   });
 
+  it("id 对不上时按显示名配对(别名被改成真实模型名)", () => {
+    const aliased = [
+      model("haiku", { name: "deepseek-v4.1-flash" }),
+      model("deepseek-v4.1-flash[1m]"),
+    ];
+    const folded = foldContextVariants(aliased);
+    expect(folded.map((entry) => entry.id)).toEqual(["haiku"]);
+    expect(folded[0]!.capabilities?.contextWindows).toEqual([200_000, 1_000_000]);
+    expect(modelForContext(aliased, "haiku", 1_000_000)).toBe("deepseek-v4.1-flash[1m]");
+    expect(modelForContext(aliased, "deepseek-v4.1-flash[1m]", 200_000)).toBe("haiku");
+  });
+
+  it("显示名有多个匹配时不猜", () => {
+    const ambiguous = [model("a", { name: "x" }), model("b", { name: "x" }), model("x[1m]")];
+    expect(foldContextVariants(ambiguous)).toEqual(ambiguous);
+  });
+
   it("没有基础模型的 [1m] 保持原样", () => {
     expect(foldContextVariants([model("sonnet[1m]")])).toEqual([model("sonnet[1m]")]);
   });
@@ -100,5 +117,8 @@ describe("pickerModels", () => {
 describe("foldedVariantIds", () => {
   it("并掉的 1M 版本对应到基础模型", () => {
     expect(foldedVariantIds(list)).toEqual(new Map([["opus[1m]", "opus"]]));
+    expect(foldedVariantIds([model("haiku", { name: "x" }), model("x[1m]")])).toEqual(
+      new Map([["x[1m]", "haiku"]]),
+    );
   });
 });

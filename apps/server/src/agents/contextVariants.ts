@@ -20,13 +20,32 @@ interface Pair {
   readonly variantWindow: number;
 }
 
-/** 清单里成对的 `X` 和 `X[1m]`(基础模型在清单里、两者窗口不一样才算),按基础模型的 id 索引。 */
+/**
+ * `X[1m]` 对应的基础模型:id 就是 `X` 的;没有的话找显示名是 `X` 的(env 把 haiku 等别名改成真实模型名时,
+ * 清单里是 `haiku`(名字 `X`)和 `X[1m]`),显示名只有唯一一个匹配才算。
+ */
+function baseOf(
+  variant: AgentModel,
+  models: ReadonlyArray<AgentModel>,
+  byId: ReadonlyMap<string, AgentModel>,
+): AgentModel | undefined {
+  const baseId = contextVariantBase(variant.id);
+  if (baseId === null) return undefined;
+  const byIdMatch = byId.get(baseId);
+  if (byIdMatch !== undefined) return byIdMatch;
+  const wanted = baseId.toLowerCase();
+  const named = models.filter(
+    (model) => contextVariantBase(model.id) === null && model.name.toLowerCase() === wanted,
+  );
+  return named.length === 1 ? named[0] : undefined;
+}
+
+/** 清单里成对的基础模型和它的 `[1m]` 版本(两者窗口不一样才算),按基础模型的 id 索引。 */
 function pairsOf(models: ReadonlyArray<AgentModel>): Map<string, Pair> {
   const byId = new Map(models.map((model) => [model.id, model]));
   const pairs = new Map<string, Pair>();
   for (const variant of models) {
-    const baseId = contextVariantBase(variant.id);
-    const base = baseId === null ? undefined : byId.get(baseId);
+    const base = baseOf(variant, models, byId);
     if (base === undefined || pairs.has(base.id)) continue;
     const baseWindow = base.capabilities?.contextWindow ?? BASE_WINDOW;
     const variantWindow = variant.capabilities?.contextWindow ?? VARIANT_WINDOW;
@@ -76,7 +95,9 @@ export function modelForContext(
   contextWindow: number | undefined,
 ): string {
   if (contextWindow === undefined) return modelId;
-  const pair = pairsOf(models).get(contextVariantBase(modelId) ?? modelId);
+  const pair = [...pairsOf(models).values()].find(
+    (entry) => entry.base.id === modelId || entry.variant.id === modelId,
+  );
   if (pair === undefined) return modelId;
   if (contextWindow === pair.variantWindow) return pair.variant.id;
   if (contextWindow === pair.baseWindow) return pair.base.id;
