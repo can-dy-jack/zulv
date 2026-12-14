@@ -93,14 +93,21 @@ export function pointerToArcProgress(
 }
 
 /** 键盘方向键在档位间移动;不认识的按键返回 null。 */
-export function stepIndexByKey(key: string, current: number, count: number): number | null {
+export function stepIndexByKey(
+  key: string,
+  current: number,
+  count: number,
+  orientation: "horizontal" | "vertical" = "horizontal",
+): number | null {
   if (count <= 0) return null;
   const last = count - 1;
   switch (key) {
     case "ArrowRight":
+      return orientation === "vertical" ? null : Math.min(last, current + 1);
     case "ArrowUp":
       return Math.min(last, current + 1);
     case "ArrowLeft":
+      return orientation === "vertical" ? null : Math.max(0, current - 1);
     case "ArrowDown":
       return Math.max(0, current - 1);
     case "PageUp":

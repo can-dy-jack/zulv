@@ -36,6 +36,15 @@ import {
   useAgents,
 } from "../agents/agents.ts";
 import { agentProblem } from "../agents/agentChoice.ts";
+import {
+  DEFAULT_EFFORT_VARIANT,
+  isEffortSliderVariant,
+  resolveEffortAccentInfo,
+  setAgentEffortVariant,
+  useStoredAgentEffortVariant,
+} from "../agents/effort/effortPreferences.ts";
+import { EffortSlider } from "../agents/effort/EffortSlider.tsx";
+import { EFFORT_VARIANTS } from "../agents/effort/types.ts";
 import { ModelBadges } from "../agents/ModelBadges.tsx";
 import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -43,6 +52,7 @@ import { useDateTimeFormat } from "../i18n/format.ts";
 import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
+import { Select } from "../ui/Select.tsx";
 import { SortableItem, SortableList } from "../ui/Sortable.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import styles from "./AgentsPage.module.css";
@@ -60,6 +70,7 @@ import {
 import { EnvEditor } from "./EnvEditor.tsx";
 import { InstallRow } from "./InstallRow.tsx";
 import { InstanceColorPicker } from "./InstanceColorPicker.tsx";
+import { openSettings } from "./openSettings.ts";
 import { ProfileEditor } from "./ProfileEditor.tsx";
 import { SettingsRow } from "./primitives.tsx";
 
@@ -759,6 +770,86 @@ function ColorSection({ agent }: { readonly agent: AgentInfo }) {
   );
 }
 
+const DEFAULT_EFFORT_SELECT_VALUE = "__default__";
+
+/** 思考强度控件样式:每个供应商可独立选择模型选择器中使用的 11 种滑块之一,默认垂直推子。 */
+function EffortStyleSection({ agent }: { readonly agent: AgentInfo }) {
+  const { t } = useTranslation();
+  const storedVariant = useStoredAgentEffortVariant(agent.id);
+  const effectiveVariant = storedVariant ?? DEFAULT_EFFORT_VARIANT;
+  const accentInfo = resolveEffortAccentInfo(agent);
+  const [previewLevel, setPreviewLevel] = useState("medium");
+
+  const defaultVariantName = t(`effortLab.variants.${DEFAULT_EFFORT_VARIANT}.name`);
+  const options = [
+    {
+      value: DEFAULT_EFFORT_SELECT_VALUE,
+      label: t("agents.effortStyle.defaultOption", { name: defaultVariantName }),
+    },
+    ...EFFORT_VARIANTS.map((meta, index) => ({
+      value: meta.id,
+      label: `${String(index + 1).padStart(2, "0")} · ${t(`effortLab.variants.${meta.id}.name`)}`,
+    })),
+  ];
+
+  const previewOptions = [
+    { id: "low", label: t("thinking.level.low") },
+    { id: "medium", label: t("thinking.level.medium") },
+    { id: "high", label: t("thinking.level.high") },
+    { id: "max", label: t("thinking.level.max") },
+  ];
+
+  const meta = EFFORT_VARIANTS.find((item) => item.id === effectiveVariant);
+
+  return (
+    <SettingsRow
+      title={t("agents.effortStyle.title")}
+      description={t("agents.effortStyle.hint")}
+      control={
+        <Select
+          value={storedVariant ?? DEFAULT_EFFORT_SELECT_VALUE}
+          options={options}
+          label={t("agents.effortStyle.selectLabel")}
+          onChange={(next) => {
+            if (next === DEFAULT_EFFORT_SELECT_VALUE) {
+              setAgentEffortVariant(agent.id, null);
+            } else if (isEffortSliderVariant(next)) {
+              setAgentEffortVariant(agent.id, next);
+            }
+          }}
+        />
+      }
+    >
+      <div className={styles.effortCard} data-effort-setting={agent.id}>
+        <div className={styles.effortPreview} data-orientation={meta?.orientation}>
+          <EffortSlider
+            variant={effectiveVariant}
+            options={previewOptions}
+            value={previewLevel}
+            onChange={setPreviewLevel}
+            accentColor={accentInfo.color}
+            compact
+            ariaLabel={t("agents.effortStyle.selectLabel")}
+          />
+        </div>
+        <div className={styles.effortMeta}>
+          <span className={styles.effortColorSource} data-accent-source={accentInfo.source}>
+            <span
+              className={styles.effortSwatch}
+              style={accentInfo.color === undefined ? undefined : { background: accentInfo.color }}
+              aria-hidden
+            />
+            {t(`agents.effortStyle.colorSource.${accentInfo.source}`)}
+          </span>
+          <Button variant="ghost" size="xs" onClick={() => openSettings("effortLab")}>
+            {t("agents.effortStyle.openLab")}
+          </Button>
+        </div>
+      </div>
+    </SettingsRow>
+  );
+}
+
 /** 环境变量:启动这个 Provider 时追加的变量(例如第二个账号的配置目录)。值只有 admin 读得到。 */
 function EnvSection({ agent }: { readonly agent: AgentInfo }) {
   const { t } = useTranslation();
@@ -1008,6 +1099,7 @@ function Detail({
         <AgentAuthSection agent={agent} />
         <ProfileSection agent={agent} />
         <ColorSection agent={agent} />
+        <EffortStyleSection agent={agent} />
         <SettingsRow
           title={t("agents.command")}
           description={

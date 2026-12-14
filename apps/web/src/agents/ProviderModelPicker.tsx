@@ -16,6 +16,7 @@ import {
   selectableThinkingLevels,
   thinkingLevelLabel,
 } from "./modelInfo.ts";
+import { resolveEffortAccent, useAgentEffortVariant } from "./effort/effortPreferences.ts";
 import { ThinkingColumn } from "./ThinkingColumn.tsx";
 import styles from "./ProviderModelPicker.module.css";
 import {
@@ -133,6 +134,8 @@ export function ProviderModelPicker({
   const columnSelection = picked ?? value;
   const columnModel = selectedModel(agents, columnSelection);
   const columnAgent = agents?.agents.find((agent) => agent.id === columnSelection?.agentId);
+  const columnVariant = useAgentEffortVariant(columnAgent?.id);
+  const columnAccent = resolveEffortAccent(columnAgent);
   const columnLabel =
     columnSelection === null
       ? ""
@@ -268,9 +271,11 @@ export function ProviderModelPicker({
   const focusLevels = () => {
     const column = columnRef.current;
     const level =
+      column?.querySelector<HTMLElement>('[role="slider"]:not([aria-disabled="true"])') ??
       column?.querySelector<HTMLElement>(
         '[data-thinking-level][aria-checked="true"]:not(:disabled)',
-      ) ?? column?.querySelector<HTMLElement>("[data-thinking-level]:not(:disabled)");
+      ) ??
+      column?.querySelector<HTMLElement>("[data-thinking-level]:not(:disabled)");
     level?.focus({ preventScroll: true });
     return level != null;
   };
@@ -640,6 +645,8 @@ export function ProviderModelPicker({
               disabled={disabled}
               onPick={thinking.onChange}
               onLeave={() => inputRef.current?.focus()}
+              variant={columnVariant}
+              accentColor={columnAccent}
               {...(context === undefined
                 ? {}
                 : {

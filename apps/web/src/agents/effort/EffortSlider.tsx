@@ -8,7 +8,7 @@ import {
 } from "./prismCrystalCanvas.ts";
 import { paintPrismDither, parseHexColorRgb } from "./prismDitherCanvas.ts";
 import type { EffortSliderProps, EffortSliderVariant } from "./types.ts";
-import { useEffortDrag } from "./useEffortDrag.ts";
+import { useEffortDrag, type UseEffortDragResult } from "./useEffortDrag.ts";
 
 function rootStyle(
   accentColor: string | undefined,
@@ -23,6 +23,25 @@ function rootStyle(
 }
 
 const percentText = (progress: number): string => `${Math.round(progress * 100)}%`;
+
+function resolveSliderDisplay<T extends HTMLElement>(
+  drag: Pick<UseEffortDragResult<T>, "hasSelection" | "dragging" | "activeIndex" | "activeOption">,
+  count: number,
+  ariaLabel: string | undefined,
+) {
+  const active = drag.activeOption ?? { id: "", label: "" };
+  const shownIndex = drag.hasSelection || drag.dragging ? drag.activeIndex : -1;
+  const unset = shownIndex < 0;
+  const activeLabel = unset ? (ariaLabel ?? active.label) : active.label;
+  return {
+    active,
+    shownIndex,
+    unset,
+    activeLabel,
+    stepLabel: `${shownIndex + 1}/${count}`,
+    valuetext: activeLabel,
+  };
+}
 
 /** 在客户端监听 `<html data-color-scheme>` 变化,避免在模块顶层读取 DOM/localStorage 破坏 SSR 与 Node 测试。 */
 function useSurfaceDark(): boolean {
@@ -151,7 +170,11 @@ export function CapsulePillSlider({
   const count = options.length;
   if (count === 0) return null;
 
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, stepLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
 
   return (
     <div
@@ -161,15 +184,14 @@ export function CapsulePillSlider({
       })}
       data-effort-variant="capsulePill"
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
         <span className={styles.activeGroup}>
-          <span className={styles.activeLabel}>{active.label}</span>
+          <span className={styles.activeLabel}>{activeLabel}</span>
         </span>
-        <span className={styles.stepPill}>
-          {drag.activeIndex + 1}/{count}
-        </span>
+        <span className={styles.stepPill}>{stepLabel}</span>
       </div>
 
       <div className={styles.claudePillWrap}>
@@ -181,7 +203,7 @@ export function CapsulePillSlider({
           aria-valuemin={0}
           aria-valuemax={count - 1}
           aria-valuenow={drag.activeIndex}
-          aria-valuetext={active.label}
+          aria-valuetext={valuetext}
           aria-disabled={disabled || undefined}
           className={styles.claudePillTrack}
           {...drag.handlers}
@@ -189,8 +211,8 @@ export function CapsulePillSlider({
           <div className={styles.claudePillFill} aria-hidden />
           {options.map((option, index) => {
             const pos = indexToProgress(index, count);
-            const passed = index < drag.activeIndex;
-            const current = index === drag.activeIndex;
+            const passed = shownIndex >= 0 && index < shownIndex;
+            const current = index === shownIndex;
             return (
               <span
                 key={option.id}
@@ -207,7 +229,7 @@ export function CapsulePillSlider({
 
         <div className={styles.claudePillLabels}>
           {options.map((option, index) => {
-            const isCurrent = index === drag.activeIndex;
+            const isCurrent = index === shownIndex;
             const pos = indexToProgress(index, count);
             const showText =
               !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
@@ -255,11 +277,15 @@ export function NebulaDriftSlider({
   const count = options.length;
   if (count === 0) return null;
 
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, stepLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
   const p = drag.visualProgress;
   // 0 档无填充;>0 档平滑亮起并在中高档切入深紫星云
-  const activeAlpha = Math.min(1, p * 4.5);
-  const cosmicBlend = Math.min(1, Math.max(0, (p - 0.28) / 0.62));
+  const activeAlpha = unset ? 0 : Math.min(1, p * 4.5);
+  const cosmicBlend = unset ? 0 : Math.min(1, Math.max(0, (p - 0.28) / 0.62));
   const shimmerDuration = Math.max(2.4, 4.4 - p * 1.8);
   const driftDuration = Math.max(4.5, 9.5 - p * 4.2);
 
@@ -275,16 +301,15 @@ export function NebulaDriftSlider({
       data-effort-variant="nebulaDrift"
       data-custom-accent={accentColor !== undefined || undefined}
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
         <span className={styles.activeGroup}>
           <span className={styles.cosmicDot} aria-hidden />
-          <span className={styles.activeLabel}>{active.label}</span>
+          <span className={styles.activeLabel}>{activeLabel}</span>
         </span>
-        <span className={styles.stepPill}>
-          {drag.activeIndex + 1}/{count}
-        </span>
+        <span className={styles.stepPill}>{stepLabel}</span>
       </div>
 
       <div
@@ -295,7 +320,7 @@ export function NebulaDriftSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.cosmicTrack}
         {...drag.handlers}
@@ -359,7 +384,7 @@ export function NebulaDriftSlider({
         style={{ "--tick-inset": compact ? "13px" : "16px" } as CSSProperties}
       >
         {options.map((option, index) => {
-          const isCurrent = index === drag.activeIndex;
+          const isCurrent = index === shownIndex;
           const pos = indexToProgress(index, count) * 100;
           const showText =
             !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
@@ -407,10 +432,14 @@ export function StarStreamSlider({
   const count = options.length;
   if (count === 0) return null;
 
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, stepLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
   const p = drag.visualProgress;
   const hasOffFirst = options[0]?.id === "off";
-  const energy = computePrismEnergy(p, hasOffFirst, count);
+  const energy = unset ? 0 : computePrismEnergy(p, hasOffFirst, count);
   const speed = Math.min(2, Math.max(0.35, 2 * energy));
   const visibleStars = Math.round(energy * PRISM_PARTICLES.length);
   const starLayerOpacity = energy <= 0 ? 0 : Math.round((0.6 + 0.4 * energy) * 1000) / 1000;
@@ -426,18 +455,20 @@ export function StarStreamSlider({
       data-energy={energy > 0 ? "1" : "0"}
       data-custom-accent={accentColor !== undefined || undefined}
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
         <span className={styles.activeGroup}>
           <span className={styles.prismDot} aria-hidden />
-          <span key={active.id} className={`${styles.activeLabel} ${styles.prismValueRise}`}>
-            {active.label}
+          <span
+            key={unset ? "__unset__" : active.id}
+            className={`${styles.activeLabel} ${styles.prismValueRise}`}
+          >
+            {activeLabel}
           </span>
         </span>
-        <span className={styles.stepPill}>
-          {drag.activeIndex + 1}/{count}
-        </span>
+        <span className={styles.stepPill}>{stepLabel}</span>
       </div>
 
       <div
@@ -448,7 +479,7 @@ export function StarStreamSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.prismTrack}
         {...drag.handlers}
@@ -483,7 +514,7 @@ export function StarStreamSlider({
         <div className={styles.prismTicks} aria-hidden>
           {options.map((option, index) => {
             const pos = indexToProgress(index, count);
-            const passed = p + 1e-4 >= pos;
+            const passed = !unset && p + 1e-4 >= pos;
             return (
               <span
                 key={option.id}
@@ -503,7 +534,7 @@ export function StarStreamSlider({
         style={{ "--tick-inset": compact ? "12px" : "14px" } as CSSProperties}
       >
         {options.map((option, index) => {
-          const isCurrent = index === drag.activeIndex;
+          const isCurrent = index === shownIndex;
           const pos = indexToProgress(index, count) * 100;
           const showText =
             !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
@@ -558,7 +589,9 @@ export function PixelMatrixSlider({
   const energy = computePrismEnergy(p, hasOffFirst, count);
   // 首档非 off 时给一缕基础像素纹理,越向右拖动像素波纹越密越快
   const intensity =
-    activeIsOff(options[drag.activeIndex]?.id) || count === 0
+    (!drag.hasSelection && !drag.dragging) ||
+    activeIsOff(options[drag.activeIndex]?.id) ||
+    count === 0
       ? 0
       : hasOffFirst
         ? Math.round(Math.pow(energy, 1.45) * 1000) / 1000
@@ -678,7 +711,11 @@ export function PixelMatrixSlider({
   }, [compact, drag.trackRef, intensity > 0, isDark, reduceMotion, accentColor, p]);
 
   if (count === 0) return null;
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, stepLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
 
   return (
     <div
@@ -690,18 +727,20 @@ export function PixelMatrixSlider({
       data-energy={intensity > 0 ? "1" : "0"}
       data-custom-accent={accentColor !== undefined || undefined}
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
         <span className={styles.activeGroup}>
           <span className={styles.prismDot} aria-hidden />
-          <span key={active.id} className={`${styles.activeLabel} ${styles.prismValueRise}`}>
-            {active.label}
+          <span
+            key={unset ? "__unset__" : active.id}
+            className={`${styles.activeLabel} ${styles.prismValueRise}`}
+          >
+            {activeLabel}
           </span>
         </span>
-        <span className={styles.stepPill}>
-          {drag.activeIndex + 1}/{count}
-        </span>
+        <span className={styles.stepPill}>{stepLabel}</span>
       </div>
 
       <div
@@ -712,7 +751,7 @@ export function PixelMatrixSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.prismTrack}
         {...drag.handlers}
@@ -722,7 +761,7 @@ export function PixelMatrixSlider({
         <div className={styles.prismTicks} aria-hidden>
           {options.map((option, index) => {
             const pos = indexToProgress(index, count);
-            const passed = p + 1e-4 >= pos;
+            const passed = !unset && p + 1e-4 >= pos;
             return (
               <span
                 key={option.id}
@@ -744,7 +783,7 @@ export function PixelMatrixSlider({
         style={{ "--tick-inset": compact ? "12px" : "14px" } as CSSProperties}
       >
         {options.map((option, index) => {
-          const isCurrent = index === drag.activeIndex;
+          const isCurrent = index === shownIndex;
           const pos = indexToProgress(index, count) * 100;
           const showText =
             !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
@@ -911,7 +950,11 @@ export function CutCrystalSlider({
   }, [p, isDark, accentColor, reduceMotion]);
 
   if (count === 0) return null;
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, stepLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
 
   const syncPointer = (clientX: number, clientY: number) => {
     const knob = knobRef.current;
@@ -973,18 +1016,20 @@ export function CutCrystalSlider({
       style={rootStyle(accentColor, p)}
       data-effort-variant="cutCrystal"
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
         <span className={styles.activeGroup}>
           <span className={styles.prismCrystalGem} aria-hidden />
-          <span key={active.id} className={`${styles.activeLabel} ${styles.prismValueRise}`}>
-            {active.label}
+          <span
+            key={unset ? "__unset__" : active.id}
+            className={`${styles.activeLabel} ${styles.prismValueRise}`}
+          >
+            {activeLabel}
           </span>
         </span>
-        <span className={styles.stepPill}>
-          {drag.activeIndex + 1}/{count}
-        </span>
+        <span className={styles.stepPill}>{stepLabel}</span>
       </div>
 
       <div
@@ -995,7 +1040,7 @@ export function CutCrystalSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.prismCrystalTrack}
         onPointerDown={handleTrackPointerDown}
@@ -1009,7 +1054,7 @@ export function CutCrystalSlider({
         <div className={styles.prismTicks} aria-hidden>
           {options.map((option, index) => {
             const pos = indexToProgress(index, count);
-            const passed = p + 1e-4 >= pos;
+            const passed = !unset && p + 1e-4 >= pos;
             return (
               <span
                 key={option.id}
@@ -1029,7 +1074,7 @@ export function CutCrystalSlider({
         style={{ "--tick-inset": compact ? "12px" : "14px" } as CSSProperties}
       >
         {options.map((option, index) => {
-          const isCurrent = index === drag.activeIndex;
+          const isCurrent = index === shownIndex;
           const pos = indexToProgress(index, count) * 100;
           const showText =
             !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
@@ -1078,7 +1123,11 @@ export function TactileRailSlider({
   if (count === 0) return null;
 
   const pct = drag.visualProgress * 100;
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, stepLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
 
   return (
     <div
@@ -1086,20 +1135,19 @@ export function TactileRailSlider({
       style={rootStyle(accentColor, drag.visualProgress)}
       data-effort-variant="tactileRail"
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
         <span className={styles.activeGroup}>
           <span
             className={styles.claudeOrb}
-            style={{ opacity: 0.35 + drag.visualProgress * 0.65 }}
+            style={{ opacity: unset ? 0.25 : 0.35 + drag.visualProgress * 0.65 }}
             aria-hidden
           />
-          <span className={styles.activeLabel}>{active.label}</span>
+          <span className={styles.activeLabel}>{activeLabel}</span>
         </span>
-        <span className={styles.stepPill}>
-          {drag.activeIndex + 1}/{count}
-        </span>
+        <span className={styles.stepPill}>{stepLabel}</span>
       </div>
 
       <div
@@ -1110,7 +1158,7 @@ export function TactileRailSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.claudeTrackHit}
         {...drag.handlers}
@@ -1119,13 +1167,13 @@ export function TactileRailSlider({
           <div className={styles.claudeFill} style={{ width: `${pct}%` }} />
           {options.map((option, index) => {
             const pos = indexToProgress(index, count) * 100;
-            const passed = index <= drag.activeIndex;
+            const passed = shownIndex >= 0 && index <= shownIndex;
             return (
               <span
                 key={option.id}
                 className={styles.claudeDetent}
                 data-passed={passed || undefined}
-                data-active={index === drag.activeIndex || undefined}
+                data-active={index === shownIndex || undefined}
                 style={{ left: `${pos}%` }}
                 aria-hidden
               />
@@ -1151,7 +1199,7 @@ export function TactileRailSlider({
         style={{ "--tick-inset": "11px" } as CSSProperties}
       >
         {options.map((option, index) => {
-          const isCurrent = index === drag.activeIndex;
+          const isCurrent = index === shownIndex;
           const pos = indexToProgress(index, count) * 100;
           // 紧凑模式下档位较多时只显示首/中/当前/尾文字,其余保留可点小圆点避免挤叠
           const showText =
@@ -1200,7 +1248,11 @@ export function VernierDialSlider({
   const count = options.length;
   if (count === 0) return null;
 
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
   const pct = drag.visualProgress * 100;
   // 每两档之间插 4 道细分刻度,形成游标卡尺密度
   const subPerStep = compact ? 3 : 4;
@@ -1212,12 +1264,13 @@ export function VernierDialSlider({
       style={rootStyle(accentColor, drag.visualProgress)}
       data-effort-variant="vernierDial"
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
         <span className={styles.activeGroup}>
-          <span className={styles.codexBadge}>{String(drag.activeIndex + 1).padStart(2, "0")}</span>
-          <span className={styles.activeLabel}>{active.label}</span>
+          <span className={styles.codexBadge}>{String(shownIndex + 1).padStart(2, "0")}</span>
+          <span className={styles.activeLabel}>{activeLabel}</span>
         </span>
         <span className={styles.codexTelemetry}>{percentText(drag.visualProgress)}</span>
       </div>
@@ -1230,7 +1283,7 @@ export function VernierDialSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.codexRuler}
         {...drag.handlers}
@@ -1242,10 +1295,10 @@ export function VernierDialSlider({
             const isMajor = count === 1 || i % subPerStep === 0;
             const distance = Math.abs(pos - drag.visualProgress);
             // 高斯近距响应:靠近游标的刻度平滑抬升并点亮
-            const proximity = Math.exp(-(distance * distance) / 0.012);
+            const proximity = unset ? 0 : Math.exp(-(distance * distance) / 0.012);
             const baseHeight = isMajor ? 46 : 26;
             const heightPct = Math.min(92, baseHeight + proximity * (isMajor ? 44 : 36));
-            const lit = pos <= drag.visualProgress + 0.015;
+            const lit = !unset && pos <= drag.visualProgress + 0.015;
             return (
               <span
                 key={i}
@@ -1274,7 +1327,7 @@ export function VernierDialSlider({
         style={{ "--tick-inset": "10px" } as CSSProperties}
       >
         {options.map((option, index) => {
-          const isCurrent = index === drag.activeIndex;
+          const isCurrent = index === shownIndex;
           const pos = indexToProgress(index, count) * 100;
           const showText =
             !compact || count <= 4 || isCurrent || index === 0 || index === count - 1;
@@ -1322,7 +1375,11 @@ export function EqualizerSlider({
   const count = options.length;
   if (count === 0) return null;
 
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
 
   return (
     <div
@@ -1330,11 +1387,12 @@ export function EqualizerSlider({
       style={rootStyle(accentColor, drag.visualProgress)}
       data-effort-variant="equalizer"
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
         <span className={styles.activeGroup}>
-          <span className={styles.activeLabel}>{active.label}</span>
+          <span className={styles.activeLabel}>{activeLabel}</span>
         </span>
         <span className={styles.stepPill}>{percentText(drag.visualProgress)}</span>
       </div>
@@ -1347,15 +1405,15 @@ export function EqualizerSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.eqStage}
         {...drag.handlers}
       >
         {options.map((option, index) => {
           const heightPct = count === 1 ? 72 : 26 + (index / (count - 1)) * 74;
-          const isCurrent = index === drag.activeIndex;
-          const isLit = index <= drag.activeIndex;
+          const isCurrent = index === shownIndex;
+          const isLit = shownIndex >= 0 && index <= shownIndex;
           // 拖拽经过相邻柱子时给一点渐进亮起过渡
           const continuousIdx = drag.rawProgress * Math.max(1, count - 1);
           const partial =
@@ -1415,12 +1473,16 @@ export function PlasmaBarSlider({
   const count = options.length;
   if (count === 0) return null;
 
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, stepLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
   const slotWidthPct = 100 / count;
   const thumbLeftPct = drag.visualProgress * (100 - slotWidthPct);
   const stretchX = drag.dragging ? 1 + Math.min(0.14, Math.abs(drag.velocity) * 0.16) : 1;
   const spinSec = Math.max(1.4, 8 - drag.visualProgress * 6.4);
-  const isOff = active.id === "off";
+  const isOff = unset || active.id === "off";
 
   return (
     <div
@@ -1428,6 +1490,7 @@ export function PlasmaBarSlider({
       style={rootStyle(accentColor, drag.visualProgress)}
       data-effort-variant="plasmaBar"
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div className={styles.metaRow}>
@@ -1449,11 +1512,9 @@ export function PlasmaBarSlider({
               className={styles.plasmaCore}
             />
           </svg>
-          <span className={styles.activeLabel}>{active.label}</span>
+          <span className={styles.activeLabel}>{activeLabel}</span>
         </span>
-        <span className={styles.stepPill}>
-          {drag.activeIndex + 1}/{count}
-        </span>
+        <span className={styles.stepPill}>{stepLabel}</span>
       </div>
 
       <div
@@ -1464,7 +1525,7 @@ export function PlasmaBarSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.plasmaBed}
         {...drag.handlers}
@@ -1486,7 +1547,7 @@ export function PlasmaBarSlider({
           />
           <div className={styles.plasmaSlots}>
             {options.map((option, index) => {
-              const isCurrent = index === drag.activeIndex;
+              const isCurrent = index === shownIndex;
               const showText = !compact || count <= 4 || isCurrent;
               return (
                 <span
@@ -1536,7 +1597,11 @@ export function OrbitalArcSlider({
   const count = options.length;
   if (count === 0) return null;
 
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, activeLabel, stepLabel, valuetext } = resolveSliderDisplay(
+    drag,
+    count,
+    ariaLabel,
+  );
   const cx = 110;
   const cy = 92;
   const radius = 70;
@@ -1555,8 +1620,8 @@ export function OrbitalArcSlider({
 
   const totalSpanDeg = endAngle - startAngle;
   const totalArcLen = (totalSpanDeg * Math.PI * radius) / 180;
-  const dashOffset = totalArcLen * (1 - drag.visualProgress);
-  const currentAngle = startAngle + totalSpanDeg * drag.visualProgress;
+  const dashOffset = totalArcLen * (unset ? 1 : 1 - drag.visualProgress);
+  const currentAngle = startAngle + totalSpanDeg * (unset ? 0 : drag.visualProgress);
   const puck = pointAt(currentAngle);
 
   return (
@@ -1565,6 +1630,7 @@ export function OrbitalArcSlider({
       style={rootStyle(accentColor, drag.visualProgress)}
       data-effort-variant="orbitalArc"
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div
@@ -1575,7 +1641,7 @@ export function OrbitalArcSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.arcCanvas}
         {...drag.handlers}
@@ -1586,8 +1652,8 @@ export function OrbitalArcSlider({
             const p = indexToProgress(index, count);
             const deg = startAngle + totalSpanDeg * p;
             const inner = pointAt(deg, radius + 9);
-            const outer = pointAt(deg, radius + (index === drag.activeIndex ? 17 : 14));
-            const lit = index <= drag.activeIndex;
+            const outer = pointAt(deg, radius + (index === shownIndex ? 17 : 14));
+            const lit = shownIndex >= 0 && index <= shownIndex;
             return (
               <line
                 key={option.id}
@@ -1597,7 +1663,7 @@ export function OrbitalArcSlider({
                 y2={outer.y}
                 className={styles.arcTick}
                 data-lit={lit || undefined}
-                data-active={index === drag.activeIndex || undefined}
+                data-active={index === shownIndex || undefined}
               />
             );
           })}
@@ -1618,16 +1684,16 @@ export function OrbitalArcSlider({
         </svg>
 
         <div className={styles.arcReadout}>
-          <span className={styles.arcValue}>{active.label}</span>
+          <span className={styles.arcValue}>{activeLabel}</span>
           <span className={styles.arcSub}>
-            {drag.activeIndex + 1}/{count} · {percentText(drag.visualProgress)}
+            {stepLabel} · {percentText(drag.visualProgress)}
           </span>
         </div>
       </div>
 
       <div className={styles.arcChips}>
         {options.map((option, index) => {
-          const isCurrent = index === drag.activeIndex;
+          const isCurrent = index === shownIndex;
           return (
             <button
               key={option.id}
@@ -1670,9 +1736,9 @@ export function VerticalFaderSlider({
   const count = options.length;
   if (count === 0) return null;
 
-  const active = drag.activeOption!;
+  const { active, shownIndex, unset, valuetext } = resolveSliderDisplay(drag, count, ariaLabel);
   // 推子顶部 = 最高档(index = count - 1),底部 = 最低档(index = 0)
-  const fillPct = drag.visualProgress * 100;
+  const fillPct = unset ? 0 : drag.visualProgress * 100;
   const reversed = [...options].map((option, index) => ({ option, index })).reverse();
 
   return (
@@ -1681,6 +1747,7 @@ export function VerticalFaderSlider({
       style={rootStyle(accentColor, drag.visualProgress)}
       data-effort-variant="verticalFader"
       data-dragging={drag.dragging || undefined}
+      data-unset={unset || undefined}
       data-disabled={disabled || undefined}
     >
       <div
@@ -1692,7 +1759,7 @@ export function VerticalFaderSlider({
         aria-valuemin={0}
         aria-valuemax={count - 1}
         aria-valuenow={drag.activeIndex}
-        aria-valuetext={active.label}
+        aria-valuetext={valuetext}
         aria-disabled={disabled || undefined}
         className={styles.faderChannel}
         {...drag.handlers}
@@ -1706,8 +1773,8 @@ export function VerticalFaderSlider({
             <span
               key={option.id}
               className={styles.faderMark}
-              data-lit={index <= drag.activeIndex || undefined}
-              data-active={index === drag.activeIndex || undefined}
+              data-lit={(shownIndex >= 0 && index <= shownIndex) || undefined}
+              data-active={index === shownIndex || undefined}
             />
           ))}
         </div>
@@ -1721,7 +1788,7 @@ export function VerticalFaderSlider({
 
       <div className={styles.faderLabels}>
         {reversed.map(({ option, index }) => {
-          const isCurrent = index === drag.activeIndex;
+          const isCurrent = index === shownIndex;
           return (
             <button
               key={option.id}
@@ -1729,7 +1796,7 @@ export function VerticalFaderSlider({
               disabled={disabled}
               className={styles.faderRow}
               data-active={isCurrent || undefined}
-              data-lit={index <= drag.activeIndex || undefined}
+              data-lit={(shownIndex >= 0 && index <= shownIndex) || undefined}
               onClick={() => drag.selectIndex(index)}
             >
               <span className={styles.faderBeam} aria-hidden />

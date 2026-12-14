@@ -1260,6 +1260,18 @@ export const zhTW = {
       none: "未設定",
       clear: "清除",
     },
+    effortStyle: {
+      title: "思考強度樣式",
+      hint: "為目前供應商單獨指定模型選擇器裡的思考強度控制項；未指定時預設使用混音台垂直推子。",
+      selectLabel: "思考強度控制項樣式",
+      defaultOption: "預設（{{name}}）",
+      openLab: "在預覽頁對比全部 11 款",
+      colorSource: {
+        instance: "目前配色優先級：多實例顏色",
+        brand: "目前配色優先級：供應商主題色",
+        theme: "目前配色優先級：Zulv 強調色",
+      },
+    },
     env: {
       title: "環境變數",
       hint: "啟動這個供應商時追加的變數，例如另一個帳號的設定目錄。值存在伺服端，只有管理員能讀取。",

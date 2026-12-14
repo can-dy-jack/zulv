@@ -1318,6 +1318,18 @@ export const en = {
       none: "None",
       clear: "Clear",
     },
+    effortStyle: {
+      title: "Reasoning effort control",
+      hint: "Choose the draggable reasoning effort control shown in the model picker for this provider; defaults to the vertical fader.",
+      selectLabel: "Reasoning effort style",
+      defaultOption: "Default ({{name}})",
+      openLab: "Compare all 11 in preview",
+      colorSource: {
+        instance: "Active accent priority: Instance color",
+        brand: "Active accent priority: Provider brand color",
+        theme: "Active accent priority: Zulv theme accent",
+      },
+    },
     env: {
       title: "Environment variables",
       hint: "Added when this provider starts, for example the config directory of another account. Values are stored on the server and only admins can read them.",

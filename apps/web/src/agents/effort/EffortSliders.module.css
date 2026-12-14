@@ -1872,6 +1872,27 @@
   font-variant-numeric: tabular-nums;
 }
 
+.sliderRoot[data-unset] .claudeFill,
+.sliderRoot[data-unset] .prismFill,
+.sliderRoot[data-unset] .faderFill,
+.sliderRoot[data-unset] .plasmaTrail,
+.sliderRoot[data-unset] .plasmaThumb {
+  opacity: 0;
+}
+
+.sliderRoot[data-unset] .claudeThumb,
+.sliderRoot[data-unset] .cosmicThumb,
+.sliderRoot[data-unset] .prismKnob,
+.sliderRoot[data-unset] .prismDitherKnob,
+.sliderRoot[data-unset] .prismCrystalKnob {
+  opacity: 0.72;
+}
+
+.sliderRoot[data-unset] .faderLed {
+  opacity: 0.35;
+  box-shadow: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .plasmaOrbit,
   .cosmicSheen,

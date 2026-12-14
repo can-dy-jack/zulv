@@ -3,6 +3,9 @@ import { Check } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { Tooltip } from "../ui/Tooltip.tsx";
+import { DEFAULT_EFFORT_VARIANT } from "./effort/effortPreferences.ts";
+import { EffortSlider } from "./effort/EffortSlider.tsx";
+import type { EffortSliderVariant } from "./effort/types.ts";
 import {
   formatTokens,
   selectableContextWindows,
@@ -23,6 +26,10 @@ interface ThinkingColumnProps {
   readonly disabled: boolean;
   /** 在列里按 ← 回到模型列表。 */
   readonly onLeave: () => void;
+  /** 思考强度控件样式;不传时默认使用垂直推子(verticalFader)。 */
+  readonly variant?: EffortSliderVariant | undefined;
+  /** 控件主题色(按 多实例色 > 供应商色 > 全局强调色 解析);undefined 时回退到 var(--accent)。 */
+  readonly accentColor?: string | undefined;
   /** 上下文大小(模型能选两档以上才显示);`value` 为 null = agent 的默认。不传就没有这一组。 */
   readonly context?: {
     readonly value: number | null;
@@ -30,8 +37,9 @@ interface ThinkingColumnProps {
   };
 }
 
-/** ↑↓ 在档位间移动,← 回到模型列表。 */
+/** ↑↓ 在上下文选项间移动,← 回到模型列表(未被滑块消费时)。 */
 function moveBetweenLevels(event: KeyboardEvent<HTMLElement>, onLeave: () => void) {
+  if (event.defaultPrevented) return;
   if (event.key === "ArrowLeft") {
     event.preventDefault();
     event.stopPropagation();
@@ -42,6 +50,7 @@ function moveBetweenLevels(event: KeyboardEvent<HTMLElement>, onLeave: () => voi
     event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-thinking-level]:not(:disabled)"),
   );
   const index = rows.findIndex((row) => row === document.activeElement);
+  if (index < 0) return;
   const next =
     rows[Math.min(rows.length - 1, Math.max(0, index + (event.key === "ArrowDown" ? 1 : -1)))];
   if (next === undefined) return;
@@ -61,14 +70,28 @@ export function ThinkingColumn({
   onPick,
   disabled,
   onLeave,
+  variant = DEFAULT_EFFORT_VARIANT,
+  accentColor,
   context,
 }: ThinkingColumnProps) {
   const { t } = useTranslation();
   const support = thinkingSupport(model);
   const levels = selectableThinkingLevels(model);
-  // 没选过时"默认"那一行代表它;选过之后才需要有办法回到 agent 自己的默认档
+  // 没选过时"默认"提示代表它;选过之后才保留 agent 自带的 "default" 档以便回退
   const rows = levels.filter((entry) => entry.id !== "default" || level !== null);
-  const anySelected = level === null || rows.some((entry) => entry.id === level);
+  const sliderOptions = rows.map((entry) => ({
+    id: entry.id,
+    label: thinkingLevelLabel(entry, t),
+    ...(entry.description === undefined ? {} : { description: entry.description }),
+  }));
+  const defaultBadge =
+    level === null ? (
+      <div className={styles.defaultBadge} data-thinking-default="true">
+        <span className={styles.defaultLabel}>{t("thinking.default")}</span>
+        <Check size={12} strokeWidth={2} className={styles.check} aria-hidden />
+      </div>
+    ) : null;
+
   return (
     <div
       className={styles.root}
@@ -84,28 +107,22 @@ export function ThinkingColumn({
           {support === "none" ? t("thinking.none") : t("thinking.unknown")}
         </div>
       ) : (
-        <div role="radiogroup" aria-label={t("thinking.pick")} className={styles.list}>
-          {level === null && (
-            <Row
-              label={t("thinking.default")}
-              hint={t("thinking.defaultDetail")}
-              selected
-              tabStop
-              disabled={disabled}
-              onPick={() => {}}
-            />
+        <div className={styles.sliderWrap}>
+          {defaultBadge !== null && (
+            <Tooltip side="right" sideOffset={8} delayDuration={300} trigger={defaultBadge}>
+              {t("thinking.defaultDetail")}
+            </Tooltip>
           )}
-          {rows.map((entry, index) => (
-            <Row
-              key={entry.id}
-              label={thinkingLevelLabel(entry, t)}
-              hint={entry.description}
-              selected={entry.id === level}
-              tabStop={entry.id === level || (!anySelected && index === 0)}
-              disabled={disabled}
-              onPick={() => onPick(entry.id)}
-            />
-          ))}
+          <EffortSlider
+            variant={variant}
+            options={sliderOptions}
+            value={level ?? ""}
+            onChange={onPick}
+            disabled={disabled}
+            accentColor={accentColor}
+            compact
+            ariaLabel={t("thinking.pick")}
+          />
         </div>
       )}
       {context !== undefined && <ContextGroup model={model} disabled={disabled} {...context} />}

@@ -1264,6 +1264,18 @@ export const zhCN = {
       none: "未设置",
       clear: "清除",
     },
+    effortStyle: {
+      title: "思考强度样式",
+      hint: "为当前提供商单独指定模型选择器里的思考强度控件；未指定时默认使用混音台垂直推子。",
+      selectLabel: "思考强度控件样式",
+      defaultOption: "默认（{{name}}）",
+      openLab: "在预览页对比全部 11 款",
+      colorSource: {
+        instance: "当前配色优先级：多实例颜色",
+        brand: "当前配色优先级：供应商主题色",
+        theme: "当前配色优先级：Zulv 强调色",
+      },
+    },
     env: {
       title: "环境变量",
       hint: "启动这个提供商时追加的变量，例如另一个账号的配置目录。值存在服务端，只有管理员能读取。",

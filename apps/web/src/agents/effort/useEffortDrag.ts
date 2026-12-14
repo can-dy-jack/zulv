@@ -40,6 +40,7 @@ export interface UseEffortDragOptions {
 
 export interface UseEffortDragResult<T extends HTMLElement = HTMLDivElement> {
   readonly trackRef: RefObject<T | null>;
+  readonly hasSelection: boolean;
   readonly activeIndex: number;
   readonly activeOption: EffortOption | undefined;
   /** 用于视觉渲染的归一化位置 [0, 1]:拖拽中连续跟手(含磁吸),松手后精准落回档位。 */
@@ -99,9 +100,10 @@ export function useEffortDrag<T extends HTMLElement = HTMLDivElement>({
 
   const count = options.length;
   const foundIndex = options.findIndex((item) => item.id === value);
-  const activeIndex = foundIndex >= 0 ? foundIndex : 0;
+  const hasSelection = foundIndex >= 0;
+  const activeIndex = hasSelection ? foundIndex : 0;
   const activeOption = options[activeIndex];
-  const committedProgress = indexToProgress(activeIndex, count);
+  const committedProgress = hasSelection ? indexToProgress(activeIndex, count) : 0;
 
   const [dragging, setDragging] = useState(false);
   const [dragProgress, setDragProgress] = useState<number>(committedProgress);
@@ -188,13 +190,14 @@ export function useEffortDrag<T extends HTMLElement = HTMLDivElement>({
   const onKeyDown = useCallback(
     (event: KeyboardEvent<HTMLElement>) => {
       if (disabled || count === 0) return;
-      const next = stepIndexByKey(event.key, activeIndex, count);
+      const orientation = geometry.kind === "vertical" ? "vertical" : "horizontal";
+      const next = stepIndexByKey(event.key, activeIndex, count, orientation);
       if (next === null) return;
       event.preventDefault();
       event.stopPropagation();
       commitIndex(next);
     },
-    [activeIndex, commitIndex, count, disabled],
+    [activeIndex, commitIndex, count, disabled, geometry.kind],
   );
 
   const rawProgress = dragging ? dragProgress : committedProgress;
@@ -204,6 +207,7 @@ export function useEffortDrag<T extends HTMLElement = HTMLDivElement>({
 
   return {
     trackRef,
+    hasSelection,
     activeIndex,
     activeOption,
     visualProgress,

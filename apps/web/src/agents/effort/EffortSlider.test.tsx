@@ -51,6 +51,20 @@ describe("EffortSlider", () => {
     expect(html).toContain('tabindex="-1"');
   });
 
+  it.each(EFFORT_VARIANTS)(
+    "renders $id cleanly in unset state without ariaLabel or matching option",
+    ({ id }) => {
+      for (const value of ["", "unknown"]) {
+        const html = renderToStaticMarkup(
+          <EffortSlider variant={id} options={OPTIONS} value={value} onChange={() => {}} />,
+        );
+        expect(html).toContain(`data-effort-variant="${id}"`);
+        expect(html).toContain('data-unset="true"');
+        expect(html).not.toContain('data-active="true"');
+      }
+    },
+  );
+
   it("renders nothing when options are empty", () => {
     const html = renderToStaticMarkup(
       <EffortSlider variant="nebulaDrift" options={[]} value="" onChange={() => {}} />,

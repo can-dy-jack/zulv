@@ -2,7 +2,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 168px;
+  width: 204px;
   min-height: 0;
   border-left: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--bg-hover) 40%, transparent);
@@ -90,6 +90,37 @@
 .check {
   flex-shrink: 0;
   color: var(--accent);
+}
+
+.sliderWrap {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  padding: var(--space-2);
+  overflow-y: auto;
+}
+
+.defaultBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-hover) 65%, transparent);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.defaultLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 @media (max-width: 520px) {

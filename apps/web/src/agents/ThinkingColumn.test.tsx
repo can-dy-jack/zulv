@@ -32,17 +32,31 @@ const render = (props: Partial<Parameters<typeof ThinkingColumn>[0]>) =>
 describe("ThinkingColumn", () => {
   const levels = model([{ id: "off" }, { id: "low" }, { id: "high" }]);
 
-  it("lists the model's levels and marks the chosen one", () => {
+  it("renders the verticalFader effort slider by default and marks the active level", () => {
     const html = render({ model: levels, level: "high" });
-    expect(html.match(/data-thinking-level=/g)).toHaveLength(3);
-    expect(html).toMatch(/aria-checked="true"[^>]*data-thinking-level="[^"]*"/);
-    expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(html).toContain('data-effort-variant="verticalFader"');
+    expect(html).toContain('role="slider"');
+    expect(html).not.toContain("data-thinking-default");
+    expect(html).toContain('aria-valuenow="2"');
+    expect(html.match(/data-active="true"/g)?.length).toBeGreaterThanOrEqual(1);
   });
 
-  it("shows the default row, selected, until a level was chosen", () => {
+  it("shows the default indicator and unset slider state when level is null", () => {
     const html = render({ model: levels, level: null });
-    expect(html.match(/data-thinking-level=/g)).toHaveLength(4);
-    expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(html).toContain('data-thinking-default="true"');
+    expect(html).toContain('data-unset="true"');
+    expect(html).not.toContain('data-active="true"');
+  });
+
+  it("supports switching slider variants and custom accent colors", () => {
+    const html = render({
+      model: levels,
+      level: "low",
+      variant: "capsulePill",
+      accentColor: "#d97757",
+    });
+    expect(html).toContain('data-effort-variant="capsulePill"');
+    expect(html).toContain("--effort-accent:#d97757");
   });
 
   it("explains why there is nothing to choose instead of disappearing", () => {
@@ -52,12 +66,13 @@ describe("ThinkingColumn", () => {
     expect(render({ model: model() })).toContain('data-thinking-note="unknown"');
   });
 
-  it("disables the rows when the picker is read-only", () => {
+  it("disables the slider when the picker is read-only", () => {
     const html = render({ model: levels, level: "low", disabled: true });
+    expect(html).toContain('aria-disabled="true"');
     expect(html.match(/<button[^>]*disabled/g)).toHaveLength(3);
   });
 
-  it("adds the context sizes below the levels only when the model offers two or more", () => {
+  it("adds the context sizes below the effort slider only when the model offers two or more", () => {
     const sized: AgentModel = {
       id: "m",
       name: "M",
@@ -70,7 +85,7 @@ describe("ThinkingColumn", () => {
     });
     expect(html).toContain("data-context-windows");
     expect(html).toContain(">1M<");
-    expect(html.match(/aria-checked="true"/g)).toHaveLength(2);
+    expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
     const single = { ...sized, capabilities: { contextWindows: [200_000] } };
     expect(render({ model: single, context: { value: null, onPick: () => {} } })).not.toContain(
       "data-context-windows",

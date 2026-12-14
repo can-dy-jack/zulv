@@ -88,5 +88,11 @@ describe("dragMath", () => {
     expect(stepIndexByKey("PageUp", 1, 5)).toBe(3);
     expect(stepIndexByKey("PageDown", 1, 5)).toBe(0);
     expect(stepIndexByKey("Enter", 2, 5)).toBeNull();
+
+    // 垂直控件中 ← / → 不截获，交给 ThinkingColumn 切回模型列表
+    expect(stepIndexByKey("ArrowLeft", 2, 5, "vertical")).toBeNull();
+    expect(stepIndexByKey("ArrowRight", 2, 5, "vertical")).toBeNull();
+    expect(stepIndexByKey("ArrowUp", 2, 5, "vertical")).toBe(3);
+    expect(stepIndexByKey("ArrowDown", 2, 5, "vertical")).toBe(1);
   });
 });

@@ -65,7 +65,7 @@ button[data-state="open"] .triggerChevron {
 }
 
 .root[data-thinking] {
-  width: min(540px, calc(100vw - 16px));
+  width: min(576px, calc(100vw - 16px));
 }
 
 /* 右边那一列的外壳:列本身(ThinkingColumn)带分隔线和底色,这里只让它占满高度 */
