@@ -1349,6 +1349,7 @@ export const zhCN = {
         useLocal: "使用本机的",
         downloadInstead: "下载 zulv 管理的版本",
         unsupportedHint: "zulv 暂时还不能安装这个提供商",
+        unsupportedWithReason: "暂不支持：{{reason}}",
         unavailable: "zulv 在这里装不了 Registry 里的提供商：{{reason}}",
         binary: "预编译程序，会从服务端下载并运行",
         binaryFrom: "预编译程序，从 {{host}} 下载（已校验 sha256）并在服务端运行",

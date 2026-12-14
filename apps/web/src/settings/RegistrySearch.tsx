@@ -161,8 +161,16 @@ export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchPro
               </span>
             )}
             {agent.supported === false && (
-              <span className={styles.source} data-registry-source="unsupported">
-                {t("agents.wizard.registry.unsupportedHint")}
+              <span
+                className={styles.source}
+                data-registry-source="unsupported"
+                title={agent.unavailable ?? undefined}
+              >
+                {agent.unavailable != null
+                  ? t("agents.wizard.registry.unsupportedWithReason", {
+                      reason: agent.unavailable,
+                    })
+                  : t("agents.wizard.registry.unsupportedHint")}
               </span>
             )}
             {!working && agent.supported !== false && agent.local !== undefined && (

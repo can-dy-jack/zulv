@@ -1345,6 +1345,7 @@ export const zhTW = {
         useLocal: "使用本機的",
         downloadInstead: "下載 zulv 管理的版本",
         unsupportedHint: "zulv 暫時還不能安裝這個供應商",
+        unsupportedWithReason: "暫不支持：{{reason}}",
         unavailable: "zulv 在這裡裝不了 Registry 裡的供應商：{{reason}}",
         binary: "預先編譯的程式，會從伺服器下載並執行",
         binaryFrom: "預先編譯的程式，從 {{host}} 下載（已驗證 sha256）並在伺服器執行",

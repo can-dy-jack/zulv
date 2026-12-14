@@ -1409,6 +1409,7 @@ export const en = {
         useLocal: "Use the local one",
         downloadInstead: "Download a zulv-managed copy",
         unsupportedHint: "zulv cannot install this provider yet",
+        unsupportedWithReason: "Not supported: {{reason}}",
         unavailable: "zulv cannot install Registry providers here: {{reason}}",
         binary: "Prebuilt program, downloaded and run on the server",
         binaryFrom:

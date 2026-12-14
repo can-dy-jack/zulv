@@ -122,7 +122,7 @@ export const AgentInstallProgress = Schema.Struct({
 });
 export type AgentInstallProgress = typeof AgentInstallProgress.Type;
 
-/** ACP Registry 里的一个 agent(索引里的每一条;zulv 装得了的是 npx 分发或带 sha256 的预编译包,其余 `supported` 为 false)。 */
+/** ACP Registry 里的一个 agent(索引里的每一条;zulv 装得了的是 npx 分发或带 sha256 的预编译包,其余 `supported` 为 false;zulv 明确不支持的条目(如已归档)也标 false 并在 `unavailable` 里给原因)。 */
 export const AcpRegistryAgent = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

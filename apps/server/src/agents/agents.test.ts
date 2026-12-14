@@ -410,6 +410,59 @@ describe("agent registry", () => {
     });
   });
 
+  it("marks policy-unsupported Registry entries (archived Kimi CLI) as unsupported with a reason", async () => {
+    const listingOf = (id: string, name: string, description: string) => ({
+      id,
+      name,
+      version: "1.0.0",
+      description,
+      authors: ["Moonshot AI"],
+      website: null,
+      repository: null,
+      kinds: ["npx" as const],
+      agent: {
+        id,
+        name,
+        version: "1.0.0",
+        description,
+        authors: ["Moonshot AI"],
+        website: null,
+        repository: null,
+        distribution: "npx" as const,
+        package: "@moonshot-ai/some-package",
+        packageVersion: "1.0.0",
+        args: ["acp"],
+        env: {},
+      },
+    });
+    const listings = [
+      listingOf("kimi", "Kimi CLI (Legacy)", "Archived by Moonshot AI. Use Kimi Code instead"),
+      listingOf("kimi-code", "Kimi Code", "Moonshot AI's next-gen coding agent"),
+    ];
+    const agents = createAgentRegistry({
+      db: openDatabase(":memory:"),
+      env: { PATH: "" },
+      acpRegistry: {
+        agents: () => Promise.resolve([]),
+        search: () => Promise.resolve([]),
+        searchListings: () => Promise.resolve(listings),
+        find: () => Promise.resolve(null),
+        findBinary: () => Promise.resolve(null),
+        version: () => Promise.resolve(null),
+      },
+    });
+    const result = await agents.searchRegistry("kimi");
+    const legacy = result.agents.find((agent) => agent.id === "kimi");
+    const next = result.agents.find((agent) => agent.id === "kimi-code");
+    expect(legacy?.supported).toBe(false);
+    expect(legacy?.unavailable).toContain("Archived");
+    expect(next?.supported).not.toBe(false);
+    await expect(agents.prepareRegistryAgent("kimi")).rejects.toThrow("Archived");
+    expect(() => agents.add({ source: "registry", base: "kimi", name: "Kimi Legacy" })).toThrow(
+      "Archived",
+    );
+  });
+
   it("populates distinct account emails for multiple Codex instances via account/read", async () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), "zulv-codex-bin-")));
     const profilesDir = realpathSync(mkdtempSync(join(tmpdir(), "zulv-codex-profiles-")));

@@ -835,6 +835,14 @@ const VERIFIED_REGISTRY_IDS: ReadonlySet<string> = new Set([
   "cline",
 ]);
 
+/** 官方 Registry 里 zulv 明确不支持的条目(如已被官方归档的旧版 CLI):搜索照常列出但标 `supported: false` 并带原因,`prepare`/`add` 拒绝。值为英文原因(界面原样展示在 `unavailable` 里)。 */
+const UNSUPPORTED_REGISTRY_IDS: ReadonlyMap<string, string> = new Map([
+  ["kimi", "Archived by Moonshot AI; use Kimi Code (kimi-code) instead"],
+]);
+
+const unsupportedReasonOf = (registryId: string): string | undefined =>
+  UNSUPPORTED_REGISTRY_IDS.get(registryId);
+
 /** 这台服务端要用的预编译包没有 sha256:装的时候只能信 https 下载。 */
 const lacksChecksum = (agent: RegistryAgent): boolean => {
   const key = platformTarget();
@@ -1588,9 +1596,13 @@ export function createAgentRegistry({
       const exclude = new Set(PRESETS.flatMap((preset) => preset.registryIds ?? []));
       const cap = limit === undefined ? 20 : Math.min(Math.max(1, Math.floor(limit)), 512);
       const found = await acpRegistry.searchListings(query, { exclude, limit: 512 });
-      // zulv 装得了(含这个平台有包)的才有 agent;其余照样列出,标成暂不支持
+      // zulv 装得了(含这个平台有包)的才有 agent;其余照样列出,标成暂不支持;明确不支持的条目同样没有 agent
       const installable = (listing: RegistryListing): RegistryAgent | null =>
-        listing.agent !== null && runsHere(listing.agent) ? listing.agent : null;
+        unsupportedReasonOf(listing.id) !== undefined
+          ? null
+          : listing.agent !== null && runsHere(listing.agent)
+            ? listing.agent
+            : null;
       // 已验证的在前,其次是未验证但装得了的,最后是暂不支持的;各组内部保持搜索排序
       const tier = (listing: RegistryListing) =>
         VERIFIED_REGISTRY_IDS.has(listing.id) ? 0 : installable(listing) !== null ? 1 : 2;
@@ -1623,6 +1635,7 @@ export function createAgentRegistry({
           const agent = installable(listing);
           const local = localOf(agent);
           const distribution = agent?.distribution ?? listing.kinds[0];
+          const unsupportedReason = unsupportedReasonOf(listing.id);
           return {
             id: listing.id,
             name: listing.name,
@@ -1638,6 +1651,7 @@ export function createAgentRegistry({
             verified: VERIFIED_REGISTRY_IDS.has(listing.id),
             isolation: isolationInfoOf(listing.id),
             ...(agent === null ? { supported: false } : {}),
+            ...(unsupportedReason === undefined ? {} : { unavailable: unsupportedReason }),
             ...(agent?.binary === undefined ? {} : { downloadHost: downloadHostOf(agent) }),
             ...(agent !== null && lacksChecksum(agent) ? { noChecksum: true } : {}),
             ...(local === null ? {} : { local }),
@@ -1655,6 +1669,8 @@ export function createAgentRegistry({
       return verifying.has(key) ? { phase: "verifying", received: 0 } : null;
     },
     async prepareRegistryAgent(registryId, source) {
+      const unsupported = unsupportedReasonOf(registryId);
+      if (unsupported !== undefined) throw new Error(unsupported);
       // 同一个 Registry agent 已存在可用实例且调用方未指定重装来源:直接复用现有安装快照,零等待进入下一步
       if (source === undefined) {
         const existingRow = db
@@ -1858,6 +1874,8 @@ export function createAgentRegistry({
       }
       if (input.source === "registry") {
         const registryId = input.base ?? "";
+        const unsupported = unsupportedReasonOf(registryId);
+        if (unsupported !== undefined) throw new Error(unsupported);
         const existingRow = db
           .prepare(
             "SELECT install_json FROM agents WHERE source = 'registry' AND base = ? ORDER BY created_at LIMIT 1",
