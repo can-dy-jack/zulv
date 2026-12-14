@@ -114,6 +114,8 @@ export interface AgentDef {
   readonly profile?: AgentProfile;
   /** 实例标识颜色(`#rrggbb`,数据库存的值);未设置时多实例会在列表里按顺序自动分配。 */
   readonly color?: string;
+  /** 用户指定的图标(`brand:<品牌>` 或 PNG 图片的 data URL);没有就按名字和命令自动认。 */
+  readonly icon?: string;
   /** 来自 Registry 的固定环境变量,先于用户的 `env`。 */
   readonly baseEnv?: AgentEnv;
   /** 只用 zulv 装的那份,不看 PATH(Registry 来的 agent)。 */
@@ -222,6 +224,7 @@ export interface AgentRegistry extends AgentResolver {
   setEnv(agentId: string, env: AgentEnv): AgentInfo;
   setProfile(agentId: string, profile: AgentProfile): AgentInfo;
   setColor(agentId: string, color: string | null): AgentInfo;
+  setIcon(agentId: string, icon: string | null): AgentInfo;
   /** 删除额外实例;内置默认槽是重置(回到出厂的显示和开关、清掉环境变量)。 */
   remove(agentId: string): void;
   setEnabled(agentId: string, enabled: boolean): AgentInfo;
@@ -255,7 +258,7 @@ export interface AgentRegistry extends AgentResolver {
 
 type AgentPreset = Omit<
   AgentDef,
-  "source" | "base" | "env" | "profile" | "color" | "baseEnv" | "managedOnly"
+  "source" | "base" | "env" | "profile" | "color" | "icon" | "baseEnv" | "managedOnly"
 > & {
   /** 这个预设对应的 ACP Registry agent id:Registry 搜索里不再列出它们。 */
   readonly registryIds?: ReadonlyArray<string>;
@@ -590,6 +593,39 @@ function normalizeColorInput(raw: string | null | undefined): string | null {
   return trimmed.toLowerCase();
 }
 
+const BRAND_ICON = /^brand:[a-z0-9-]{1,40}$/;
+const PNG_ICON = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** 上传的图标(界面已压成小图):解码后最多这么大。 */
+const MAX_ICON_BYTES = 64 * 1024;
+
+/** 图标要么是内置品牌(`brand:<key>`),要么是 PNG 图片的 data URL;其余一律不收(SVG 等能带脚本的格式界面会先转成位图)。 */
+function isValidIcon(value: string): boolean {
+  if (BRAND_ICON.test(value)) return true;
+  const png = PNG_ICON.exec(value)?.[1];
+  if (png === undefined) return false;
+  const body = Buffer.from(png, "base64");
+  return (
+    body.length > PNG_SIGNATURE.length &&
+    body.length <= MAX_ICON_BYTES &&
+    body.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)
+  );
+}
+
+function parseStoredIcon(raw: string | null | undefined): string | undefined {
+  return typeof raw === "string" && isValidIcon(raw) ? raw : undefined;
+}
+
+function normalizeIconInput(raw: string | null | undefined): string | null {
+  if (raw === undefined || raw === null || raw.trim() === "") return null;
+  const trimmed = raw.trim();
+  if (!isValidIcon(trimmed))
+    throw new Error(
+      `Invalid icon (expected a built-in brand or a PNG image up to ${MAX_ICON_BYTES / 1024} KB).`,
+    );
+  return trimmed;
+}
+
 function pickUnusedColor(used: ReadonlySet<string>): string {
   return (
     INSTANCE_COLORS.find((color) => !used.has(color)) ??
@@ -737,6 +773,7 @@ interface AgentRow {
   env_json: string;
   profile_json: string | null;
   color: string | null;
+  icon: string | null;
   install_json: string | null;
 }
 
@@ -974,10 +1011,16 @@ export function createAgentRegistry({
   const settingsRow = (agentId: string) =>
     db
       .prepare(
-        "SELECT enabled, env_json, profile_json, color FROM agent_settings WHERE agent_id = ?",
+        "SELECT enabled, env_json, profile_json, color, icon FROM agent_settings WHERE agent_id = ?",
       )
       .get(agentId) as
-      | { enabled: number; env_json: string; profile_json: string | null; color: string | null }
+      | {
+          enabled: number;
+          env_json: string;
+          profile_json: string | null;
+          color: string | null;
+          icon: string | null;
+        }
       | undefined;
 
   const custom = (): AgentDef[] =>
@@ -989,6 +1032,7 @@ export function createAgentRegistry({
       const env = parseEnv(row.env_json);
       const profile = parseProfile(row.profile_json);
       const color = parseStoredColor(row.color);
+      const icon = parseStoredIcon(row.icon);
       if (row.source === "builtin") {
         const preset = presetOf(row.base);
         if (preset === undefined) return [];
@@ -1006,6 +1050,7 @@ export function createAgentRegistry({
             env,
             profile,
             ...(color === undefined ? {} : { color }),
+            ...(icon === undefined ? {} : { icon }),
           },
         ];
       }
@@ -1031,6 +1076,7 @@ export function createAgentRegistry({
             env,
             profile,
             ...(color === undefined ? {} : { color }),
+            ...(icon === undefined ? {} : { icon }),
             baseEnv: snapshot.env,
             ...(local === undefined ? { managedOnly: true } : {}),
             enabledByDefault: true,
@@ -1050,6 +1096,7 @@ export function createAgentRegistry({
           env,
           profile: DEFAULT_PROFILE,
           ...(color === undefined ? {} : { color }),
+          ...(icon === undefined ? {} : { icon }),
           enabledByDefault: true,
         },
       ];
@@ -1060,6 +1107,7 @@ export function createAgentRegistry({
       const install = effectiveInstall(preset);
       const row = settingsRow(preset.id);
       const color = parseStoredColor(row?.color);
+      const icon = parseStoredIcon(row?.icon);
       return {
         ...preset,
         ...(install === undefined ? {} : { install }),
@@ -1067,6 +1115,7 @@ export function createAgentRegistry({
         env: parseEnv(row?.env_json),
         profile: parseProfile(row?.profile_json),
         ...(color === undefined ? {} : { color }),
+        ...(icon === undefined ? {} : { icon }),
       };
     });
 
@@ -1375,6 +1424,7 @@ export function createAgentRegistry({
         profileCtx(agent.id),
       ),
       ...(color === undefined ? {} : { color }),
+      ...(agent.icon === undefined ? {} : { icon: agent.icon }),
       isolation: isolationInfoOf(providerKeyOf(agent)),
       installed: availableOf(agent),
       ...(isDemo(agent) || !availableOf(agent)
@@ -2024,6 +2074,18 @@ export function createAgentRegistry({
            ON CONFLICT(agent_id) DO UPDATE SET color = excluded.color`,
         ).run(agentId, isEnabled(agentId) ? 1 : 0, color);
       else db.prepare("UPDATE agents SET color = ? WHERE agent_id = ?").run(color, agentId);
+      return infoOf(all().find((candidate) => candidate.id === agentId)!);
+    },
+    setIcon(agentId, rawIcon) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined) throw new Error("Unknown agent.");
+      const icon = normalizeIconInput(rawIcon);
+      if (agent.builtin)
+        db.prepare(
+          `INSERT INTO agent_settings (agent_id, enabled, icon) VALUES (?, ?, ?)
+           ON CONFLICT(agent_id) DO UPDATE SET icon = excluded.icon`,
+        ).run(agentId, isEnabled(agentId) ? 1 : 0, icon);
+      else db.prepare("UPDATE agents SET icon = ? WHERE agent_id = ?").run(icon, agentId);
       return infoOf(all().find((candidate) => candidate.id === agentId)!);
     },
     remove(agentId) {

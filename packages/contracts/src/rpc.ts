@@ -1012,6 +1012,12 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("setAgentColor"),
     params: Schema.Struct({ agentId: Schema.String, color: Schema.NullOr(Schema.String) }),
   }),
+  /** 设置或清除某个 Provider 的图标(格式见 `AgentInfo.icon`,传 null 清除、回到自动识别)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setAgentIcon"),
+    params: Schema.Struct({ agentId: Schema.String, icon: Schema.NullOr(Schema.String) }),
+  }),
   /** 删除 Provider 实例;内置默认槽是"重置"(回到出厂的显示和开关,清掉环境变量)。 */
   Schema.Struct({
     id: Id,
@@ -1189,6 +1195,8 @@ export const AgentInfo = Schema.Struct({
   profile: Schema.optionalKey(AgentProfileView),
   /** 实例标识颜色(`#rrggbb`),用于在多账号场景下区分不同实例。 */
   color: Schema.optionalKey(Schema.String),
+  /** 用户指定的图标:`brand:<品牌>`(内置品牌图标)或 `data:image/png;base64,…`(上传的图片);没有就按名字和命令自动认。 */
+  icon: Schema.optionalKey(Schema.String),
   /** 这个 Provider 支持怎样的自动账号目录隔离。 */
   isolation: Schema.optionalKey(AgentIsolationInfo),
   /** 命令找得到(只在 PATH 里找可执行文件,每次现算,不 spawn):找不到就是没装。 */
@@ -1515,6 +1523,7 @@ export interface RpcResults {
   readonly setAgentEnv: AgentInfo;
   readonly setAgentProfile: AgentInfo;
   readonly setAgentColor: AgentInfo;
+  readonly setAgentIcon: AgentInfo;
   readonly removeAgent: Record<string, never>;
 }
 

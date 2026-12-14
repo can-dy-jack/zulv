@@ -97,3 +97,22 @@ export function brandKeyOf(agent: BrandAgent): string | null {
 }
 
 export const brandColorOf = (key: string): string | undefined => BRAND_BY_KEY.get(key)?.color;
+
+export const BRAND_KEYS: ReadonlyArray<string> = BRANDS.map((brand) => brand.key);
+
+/** 用户指定的图标(`AgentInfo.icon`):内置品牌,或上传的 PNG(data URL)。认不出的格式当没设。 */
+export type IconChoice =
+  | { readonly kind: "brand"; readonly key: string }
+  | { readonly kind: "image"; readonly url: string };
+
+const BRAND_VALUE = /^brand:([a-z0-9-]{1,40})$/;
+const PNG_URL = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/;
+
+export function parseAgentIcon(icon: string | undefined): IconChoice | null {
+  if (icon === undefined) return null;
+  const brand = BRAND_VALUE.exec(icon)?.[1];
+  if (brand !== undefined) return { kind: "brand", key: brand };
+  return PNG_URL.test(icon) ? { kind: "image", url: icon } : null;
+}
+
+export const brandIconValue = (key: string): string => `brand:${key}`;

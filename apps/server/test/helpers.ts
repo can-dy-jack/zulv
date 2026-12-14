@@ -149,6 +149,9 @@ export const singleAgent =
       setColor: () => {
         throw new Error("Not supported in tests.");
       },
+      setIcon: () => {
+        throw new Error("Not supported in tests.");
+      },
       remove: () => {
         throw new Error("Not supported in tests.");
       },

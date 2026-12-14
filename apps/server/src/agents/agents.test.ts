@@ -541,6 +541,47 @@ rl.on("line", (line) => {
     expect(() => agents.setColor("codex_work", "red")).toThrow(/Invalid color/);
   });
 });
+describe("agent icons", () => {
+  // 1x1 PNG
+  const PNG = `data:image/png;base64,${Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d,
+  ]).toString("base64")}`;
+
+  it("stores a built-in brand or a PNG on a custom command and on a default slot, and clears it", () => {
+    const agents = registry();
+    agents.add({
+      source: "command",
+      agentId: "mine",
+      name: "Mine",
+      kind: "acp",
+      command: "mine acp",
+    });
+    expect(agents.list().agents.find((a) => a.id === "mine")?.icon).toBeUndefined();
+    expect(agents.setIcon("mine", "brand:claude").icon).toBe("brand:claude");
+    expect(agents.setIcon("mine", PNG).icon).toBe(PNG);
+    expect(agents.list().agents.find((a) => a.id === "mine")?.icon).toBe(PNG);
+    expect(agents.setIcon("mine", null).icon).toBeUndefined();
+
+    expect(agents.setIcon("codex", "brand:pi").icon).toBe("brand:pi");
+    expect(agents.list().agents.find((a) => a.id === "codex")?.icon).toBe("brand:pi");
+    agents.remove("codex");
+    expect(agents.list().agents.find((a) => a.id === "codex")?.icon).toBeUndefined();
+  });
+
+  it("rejects anything that is not a brand key or a real PNG", () => {
+    const agents = registry();
+    for (const bad of [
+      "brand:Has Space",
+      "https://example.com/a.png",
+      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      "data:image/png;base64,bm90IGEgcG5n",
+      `data:image/png;base64,${Buffer.alloc(70 * 1024, 1).toString("base64")}`,
+    ])
+      expect(() => agents.setIcon("codex", bad)).toThrow(/Invalid icon/);
+    expect(() => agents.setIcon("nope", "brand:pi")).toThrow(/Unknown agent/);
+  });
+});
+
 describe("version targets", () => {
   it("looks up opencode in the package of the installed major version", () => {
     const agents = registry();

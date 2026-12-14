@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { brandColorOf, brandKeyOf } from "./providerBrand.ts";
+import { brandColorOf, brandKeyOf, parseAgentIcon } from "./providerBrand.ts";
 
 const agent = (id: string, name: string, command: string[] = []) => ({ id, name, command });
 
@@ -42,5 +42,24 @@ describe("provider brand", () => {
     expect(brandColorOf("claude")).toBe("#d97757");
     expect(brandColorOf("deepseek")).toBe("#4d6bfe");
     expect(brandColorOf("codex")).toBeUndefined();
+  });
+});
+
+describe("parseAgentIcon", () => {
+  it("reads a built-in brand or an uploaded PNG, and ignores everything else", () => {
+    expect(parseAgentIcon("brand:claude")).toEqual({ kind: "brand", key: "claude" });
+    expect(parseAgentIcon("data:image/png;base64,iVBORw0KGgo=")).toEqual({
+      kind: "image",
+      url: "data:image/png;base64,iVBORw0KGgo=",
+    });
+    for (const bad of [
+      undefined,
+      "",
+      "brand:Has Space",
+      "https://example.com/a.png",
+      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+      'data:image/png;base64,AAAA")',
+    ])
+      expect(parseAgentIcon(bad)).toBeNull();
   });
 });

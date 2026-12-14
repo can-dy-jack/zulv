@@ -1,0 +1,95 @@
+/* 头部的大图标本身就是按钮;角标悬停/聚焦时才出现 */
+.trigger {
+  position: relative;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: var(--radius-md);
+}
+
+.trigger:disabled {
+  opacity: 0.6;
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow:
+    0 0 0 1px var(--border),
+    var(--shadow-control);
+  color: var(--text-2);
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.trigger:hover .badge,
+.trigger:focus-visible .badge,
+.trigger[aria-expanded="true"] .badge {
+  opacity: 1;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 264px;
+  padding: var(--space-3);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: var(--space-1);
+}
+
+.cell {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  cursor: pointer;
+}
+
+.cell:hover {
+  background: var(--bg-hover);
+}
+
+.cell[aria-pressed="true"] {
+  background: var(--bg-active);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.check {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  color: var(--text-1);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+}

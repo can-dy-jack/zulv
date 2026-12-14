@@ -1291,6 +1291,17 @@ export const zhCN = {
         pathAbsolute: "路径必须是绝对路径，或以 ~/ 开头。",
       },
     },
+    icon: {
+      title: "更换图标",
+      upload: "上传图片…",
+      reset: "恢复自动",
+      error: {
+        notImage: "这不是图片文件。",
+        tooLarge: "图片太大了(最多 4 MB)。",
+        unreadable: "读不出这张图片。",
+        tooBig: "图片压缩后还是太大,换一张简单点的。",
+      },
+    },
     color: {
       title: "标识颜色",
       hint: "在设置列表与模型选择器中用于区分同一提供商的多个账号；多实例默认自动分配不同颜色。",

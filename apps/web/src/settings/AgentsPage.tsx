@@ -28,6 +28,7 @@ import {
   reorderAgents,
   saveAgent,
   setAgentColor,
+  setAgentIcon,
   setAgentEnabled,
   setAgentEnv,
   setAgentProfile,
@@ -69,6 +70,7 @@ import {
 } from "./addProvider.ts";
 import { EnvEditor } from "./EnvEditor.tsx";
 import { InstallRow } from "./InstallRow.tsx";
+import { IconPicker } from "./IconPicker.tsx";
 import { InstanceColorPicker } from "./InstanceColorPicker.tsx";
 import { openSettings } from "./openSettings.ts";
 import { ProfileEditor } from "./ProfileEditor.tsx";
@@ -984,7 +986,19 @@ function Detail({
       <div className={styles.detailHeader}>
         <div className={styles.detailHead}>
           <div className={styles.detailIdentity}>
-            <ProviderIcon agent={agent} size="xl" />
+            {agent.id === "demo" ? (
+              <ProviderIcon agent={agent} size="xl" />
+            ) : (
+              <IconPicker
+                agent={agent}
+                onChange={(icon) => {
+                  setError(null);
+                  setAgentIcon(agent.id, icon).catch((reason: unknown) =>
+                    setError(errorText(reason)),
+                  );
+                }}
+              />
+            )}
             <div className={styles.detailTitle}>
               <span className={styles.detailName}>{agent.name}</span>
               <span className={styles.detailMeta}>

@@ -175,6 +175,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   setAgentEnv: "admin",
   setAgentProfile: "admin",
   setAgentColor: "admin",
+  setAgentIcon: "admin",
   removeAgent: "admin",
 };
 
@@ -928,6 +929,16 @@ export async function startWsServer(options: WsServerOptions) {
               "invalid",
               error instanceof Error ? error.message : "Invalid profile.",
             );
+          }
+        }
+        case "setAgentIcon": {
+          try {
+            return reply<"setAgentIcon">(
+              frame.id,
+              core.agents.setIcon(frame.params.agentId, frame.params.icon),
+            );
+          } catch (error) {
+            throw new RpcError("invalid", error instanceof Error ? error.message : "Invalid icon.");
           }
         }
         case "setAgentColor": {

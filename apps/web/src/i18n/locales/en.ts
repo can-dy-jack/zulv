@@ -1346,6 +1346,17 @@ export const en = {
         pathAbsolute: "Path must be absolute or start with ~/.",
       },
     },
+    icon: {
+      title: "Change icon",
+      upload: "Upload image…",
+      reset: "Use automatic",
+      error: {
+        notImage: "That file is not an image.",
+        tooLarge: "The image is too large (4 MB at most).",
+        unreadable: "Could not read the image.",
+        tooBig: "The image is still too large after shrinking; try a simpler one.",
+      },
+    },
     color: {
       title: "Tag color",
       hint: "Distinguishes multiple accounts of the same provider in Settings and the model picker. Automatically assigned when adding extra instances.",

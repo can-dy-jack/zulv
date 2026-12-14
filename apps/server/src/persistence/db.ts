@@ -217,9 +217,11 @@ function migrateAgentInstances(db: Db): void {
   add("agents", "env_json", "TEXT NOT NULL DEFAULT '{}'");
   add("agents", "profile_json", "TEXT");
   add("agents", "color", "TEXT");
+  add("agents", "icon", "TEXT");
   add("agent_settings", "env_json", "TEXT NOT NULL DEFAULT '{}'");
   add("agent_settings", "profile_json", "TEXT");
   add("agent_settings", "color", "TEXT");
+  add("agent_settings", "icon", "TEXT");
 }
 
 /**

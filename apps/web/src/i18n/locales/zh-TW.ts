@@ -1287,6 +1287,17 @@ export const zhTW = {
         pathAbsolute: "路徑必須是絕對路徑，或以 ~/ 開頭。",
       },
     },
+    icon: {
+      title: "更換圖示",
+      upload: "上傳圖片…",
+      reset: "恢復自動",
+      error: {
+        notImage: "這不是圖片檔。",
+        tooLarge: "圖片太大了(最多 4 MB)。",
+        unreadable: "讀不出這張圖片。",
+        tooBig: "圖片壓縮後還是太大,換一張簡單點的。",
+      },
+    },
     color: {
       title: "識別顏色",
       hint: "在設定清單與模型選擇器中用於區分同一供應商的多個帳號；多實例預設自動分配不同顏色。",

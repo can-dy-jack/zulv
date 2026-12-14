@@ -83,3 +83,36 @@
   width: calc(var(--provider-icon-xl, 40px) * 0.93);
   height: calc(var(--provider-icon-xl, 40px) * 0.93);
 }
+
+/* 用户上传的图片(已压成方形小图):按框铺满,圆角和字母底块一致 */
+.upload {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--icon-url) center / cover no-repeat;
+}
+
+.upload[data-size="xs"] {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.upload[data-size="md"] {
+  width: 22px;
+  height: 22px;
+}
+
+.upload[data-size="lg"] {
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-md);
+}
+
+.upload[data-size="xl"] {
+  width: var(--provider-icon-xl, 40px);
+  height: var(--provider-icon-xl, 40px);
+  border-radius: var(--radius-md);
+}

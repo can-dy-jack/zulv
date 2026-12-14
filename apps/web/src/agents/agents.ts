@@ -174,6 +174,13 @@ export async function setAgentColor(agentId: string, color: string | null): Prom
   return info;
 }
 
+/** 设置或清除图标(`brand:<品牌>` 或 PNG 的 data URL);null 回到自动识别。 */
+export async function setAgentIcon(agentId: string, icon: string | null): Promise<AgentInfo> {
+  const info = await connection.request("setAgentIcon", { agentId, icon });
+  await refreshAgents();
+  return info;
+}
+
 /** 删除额外实例;内置默认槽是重置。 */
 export async function removeAgent(agentId: string): Promise<void> {
   await connection.request("removeAgent", { agentId });
