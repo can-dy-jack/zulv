@@ -58,6 +58,8 @@ export const AgentModel = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   description: Schema.optionalKey(Schema.String),
+  /** 选择器里的分组名(显示用):agent 自己的分组选项,或服务端按 Provider 的规则推断;没有就不分组。 */
+  group: Schema.optionalKey(Schema.String),
   /** 合并后的能力:agent 上报 > 用过之后学到的 > models.dev。 */
   capabilities: Schema.optionalKey(ModelCapabilities),
   /** `capabilities` 里有字段来自 models.dev 的估算,不是 agent 自己说的。 */

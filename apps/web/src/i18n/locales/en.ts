@@ -1205,6 +1205,7 @@ export const en = {
     none: "No models to choose from yet",
     noMatch: "No models match",
     favorites: "Favorites",
+    groupOther: "Other",
     accounts: "Accounts",
     accountCount: "{{count}} accounts",
     noFavorites: "No favorites yet",

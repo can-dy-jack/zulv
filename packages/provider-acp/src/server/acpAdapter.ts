@@ -113,15 +113,19 @@ interface SelectChoice {
   readonly description?: string | null;
 }
 
+interface SelectGroup {
+  readonly group?: string;
+  readonly name?: string;
+  readonly options?: ReadonlyArray<SelectChoice>;
+}
+
 interface ConfigOption {
   readonly id?: string;
   readonly name?: string;
   readonly category?: string | null;
   readonly type?: string;
   readonly currentValue?: unknown;
-  readonly options?: ReadonlyArray<
-    SelectChoice | { readonly options?: ReadonlyArray<SelectChoice> }
-  >;
+  readonly options?: ReadonlyArray<SelectChoice | SelectGroup>;
 }
 
 /** `session/new`、`session/load`、`session/resume` 的响应里和选模型、模式有关的部分。 */
@@ -291,15 +295,25 @@ const contextCurrentOf = (option: ConfigOption): number | null => {
     : (parseTokenCount(choice.value) ?? parseTokenCount(choice.name));
 };
 
-const flattenChoices = (option: ConfigOption): SelectChoice[] =>
-  (option.options ?? []).flatMap((entry) => ("value" in entry ? [entry] : (entry.options ?? [])));
+/** 摊平选项;分组选项里的每一项带上分组的显示名(没有 `name` 就用分组 id)。 */
+const flattenChoices = (option: ConfigOption): Array<SelectChoice & { group?: string }> =>
+  (option.options ?? []).flatMap((entry) => {
+    if ("value" in entry) return [entry];
+    const group = entry.name?.trim() || entry.group?.trim();
+    return (entry.options ?? []).map((choice) => (group ? { ...choice, group } : choice));
+  });
 
 const modelInfo = (
   id: string,
   name: string | undefined,
   description: string | null | undefined,
+  group?: string,
 ) => {
-  const info: ModelInfo = { id, name: name?.trim() || id };
+  const info: ModelInfo = {
+    id,
+    name: name?.trim() || id,
+    ...(group === undefined ? {} : { group }),
+  };
   return description?.trim() ? { ...info, description: description.trim() } : info;
 };
 
@@ -308,7 +322,7 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
   const option = modelOptionOf(setup);
   const candidates: ModelInfo[] =
     option !== undefined
-      ? flattenChoices(option).map((c) => modelInfo(c.value, c.name, c.description))
+      ? flattenChoices(option).map((c) => modelInfo(c.value, c.name, c.description, c.group))
       : (setup?.models?.availableModels ?? []).map((m) =>
           modelInfo(m.modelId, m.name, m.description),
         );

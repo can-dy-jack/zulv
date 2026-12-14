@@ -4,6 +4,7 @@ import {
   centeredScrollTop,
   compactAccountLabel,
   FAVORITES_TAB,
+  groupHeadings,
   groupSidebarAgents,
   initialTab,
   pickGroupAgent,
@@ -183,5 +184,29 @@ describe("provider picker", () => {
         targetHeight: 30,
       }),
     ).toBe(900);
+  });
+});
+
+describe("groupHeadings", () => {
+  const grouped = list.agents[0]!;
+  const rowsOf = (models: AgentInfo["models"]) =>
+    tabRows({ ...list, agents: [{ ...grouped, models }] }, grouped.id);
+
+  it("puts a heading before each run of models in the same group, skipping the default row", () => {
+    const rows = rowsOf([
+      { id: "a", name: "A", group: "Anthropic" },
+      { id: "b", name: "B", group: "Anthropic" },
+      { id: "c", name: "C", group: "OpenAI" },
+      { id: "d", name: "D" },
+    ]);
+    const headings = groupHeadings(rows, "Other");
+    expect([...headings.values()]).toEqual(["Anthropic", "OpenAI", "Other"]);
+    expect(headings.has(rows[0]!.key)).toBe(false);
+    expect(headings.get(rows[1]!.key)).toBe("Anthropic");
+    expect(headings.get(rows[3]!.key)).toBe("OpenAI");
+  });
+
+  it("adds no headings when no model is grouped", () => {
+    expect(groupHeadings(rowsOf([{ id: "a", name: "A" }]), "Other").size).toBe(0);
   });
 });

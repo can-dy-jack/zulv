@@ -1158,6 +1158,7 @@ export const zhCN = {
     none: "还没有可选的模型",
     noMatch: "没有匹配的模型",
     favorites: "收藏",
+    groupOther: "其他",
     accounts: "账号",
     accountCount: "{{count}} 个账号",
     noFavorites: "还没有收藏的模型",

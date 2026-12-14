@@ -181,16 +181,19 @@ export function contextWindowOf(state: AgentModelState, modelId: string | null):
   return model?.capabilities?.contextWindow ?? null;
 }
 
-/** 补全能力用的外部信息:models.dev 的索引,和预设给的 provider 提示。 */
+/** 补全模型信息用的外部资料:models.dev 的索引、预设给的 provider 提示,和这个 Provider 的分组规则。 */
 export interface ModelEnrichment {
-  readonly catalog: CatalogIndex;
+  readonly catalog?: CatalogIndex | undefined;
   readonly providers?: ReadonlyArray<string> | undefined;
+  /** agent 自己没分组的模型归到哪组(`custom` 是用户手动添加的);返回 undefined 就不分组。 */
+  readonly groupOf?: ((model: AgentModel, custom: boolean) => string | undefined) | undefined;
 }
 
 function enrichModel(
   model: AgentModel,
   learned: Learned,
   enrichment?: ModelEnrichment,
+  custom = false,
 ): AgentModel {
   const {
     capabilities: reported,
@@ -198,7 +201,8 @@ function enrichModel(
     estimatedFields: _fields,
     ...rest
   } = model;
-  const entry = enrichment?.catalog.lookup({
+  const group = rest.group ?? enrichment?.groupOf?.(model, custom);
+  const entry = enrichment?.catalog?.lookup({
     id: model.id,
     name: model.name,
     description: model.description,
@@ -209,7 +213,7 @@ function enrichModel(
     learned[model.id],
     entry === null || entry === undefined ? undefined : catalogCapabilities(entry),
   );
-  return { ...rest, ...merged };
+  return { ...rest, ...(group === undefined ? {} : { group }), ...merged };
 }
 
 /** 去掉空 id、重复 id,裁掉过长的字段;`strict` 时遇到不合规的直接抛(用户提交的),否则悄悄丢掉。 */
@@ -226,11 +230,13 @@ export function normalizeModels(models: ReadonlyArray<AgentModel>, strict = fals
     seen.add(id);
     const name = model.name.trim().slice(0, MAX_NAME_LENGTH) || id;
     const description = model.description?.trim().slice(0, MAX_DESCRIPTION_LENGTH);
+    const group = model.group?.trim().slice(0, MAX_NAME_LENGTH);
     const capabilities = sanitizeCapabilities(model.capabilities);
     result.push({
       id,
       name,
       ...(description ? { description } : {}),
+      ...(group ? { group } : {}),
       ...(capabilities === undefined ? {} : { capabilities }),
     });
     if (result.length === MAX_MODELS) break;
@@ -275,8 +281,8 @@ export function getAgentModelState(
   if (found === undefined)
     return { fetched: null, hidden: [], custom: [], favorites: [], order: [] };
   const learned = parseLearned(found.learned_json);
-  const enrich = (models: ReadonlyArray<AgentModel>): AgentModel[] =>
-    models.map((model) => enrichModel(model, learned, enrichment));
+  const enrich = (models: ReadonlyArray<AgentModel>, custom = false): AgentModel[] =>
+    models.map((model) => enrichModel(model, learned, enrichment, custom));
   const fetched =
     found.fetched_json === null || found.fetched_at === null
       ? null
@@ -290,10 +296,26 @@ export function getAgentModelState(
   return {
     fetched,
     hidden: JSON.parse(found.hidden_json) as string[],
-    custom: enrich(JSON.parse(found.custom_json) as AgentModel[]),
+    custom: enrich(JSON.parse(found.custom_json) as AgentModel[], true),
     favorites: JSON.parse(found.favorites_json) as string[],
     order: JSON.parse(found.order_json) as string[],
   };
+}
+
+/**
+ * 同一组的模型排在一起:组按第一次出现的先后,组内保持原来的顺序(手动排过的顺序决定哪组在前)。
+ * 一个模型都没分组就原样返回;没分组的那些自成一段(界面叫"其他")。
+ */
+export function clusterByGroup(models: ReadonlyArray<AgentModel>): AgentModel[] {
+  if (!models.some((model) => model.group !== undefined)) return [...models];
+  const buckets = new Map<string, AgentModel[]>();
+  for (const model of models) {
+    const key = model.group ?? "";
+    const bucket = buckets.get(key);
+    if (bucket === undefined) buckets.set(key, [model]);
+    else bucket.push(model);
+  }
+  return [...buckets.values()].flat();
 }
 
 /**
@@ -316,7 +338,7 @@ export function pickerModels(state: AgentModelState): {
         a.index - b.index,
     )
     .map(({ model }) => model);
-  const folded = foldContextVariants(models);
+  const folded = clusterByGroup(foldContextVariants(models));
   const renamed = foldedVariantIds(models);
   const ids = new Set(folded.map((model) => model.id));
   return {

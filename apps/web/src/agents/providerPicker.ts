@@ -118,6 +118,26 @@ export function tabRows(list: AgentList, tab: string): PickerRow[] {
 }
 
 /**
+ * Provider 页里分组标题放在哪一行之前(行的 key → 组名):相邻两个模型的组不同就插一个标题。
+ * 一个模型都没分组时不要标题;没分组的模型归在 `otherLabel` 下。"默认模型"那行不参与(它不属于任何组)。
+ */
+export function groupHeadings(
+  rows: ReadonlyArray<PickerRow>,
+  otherLabel: string,
+): Map<string, string> {
+  const headings = new Map<string, string>();
+  if (!rows.some((row) => row.modelId !== null && row.model?.group !== undefined)) return headings;
+  let previous: string | null = null;
+  for (const row of rows) {
+    if (row.modelId === null) continue;
+    const group = row.model?.group ?? otherLabel;
+    if (group !== previous) headings.set(row.key, group);
+    previous = group;
+  }
+  return headings;
+}
+
+/**
  * 搜索:跨所有能用的 Provider(加上当前的),按模型名、id 和 Provider 名匹配;每个词都要命中。
  * `defaultLabel` 让"默认模型"也能被搜到。
  */

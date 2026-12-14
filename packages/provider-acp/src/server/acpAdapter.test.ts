@@ -165,3 +165,34 @@ describe("parseCacheUsage", () => {
     expect(parseCacheUsage({ inputTokens: -1, cachedReadTokens: 5 })).toBeUndefined();
   });
 });
+
+describe("acpModelCatalog groups", () => {
+  it("carries the display name of grouped select options onto each model", () => {
+    const catalog = acpModelCatalog({
+      configOptions: [
+        {
+          ...model,
+          options: [
+            { group: "anthropic", name: "Anthropic", options: [{ value: "a", name: "A" }] },
+            { group: "openai", options: [{ value: "b", name: "B" }] },
+            { value: "c", name: "C" },
+          ],
+        },
+      ],
+    });
+    expect(catalog.models).toEqual([
+      { id: "a", name: "A", group: "Anthropic" },
+      { id: "b", name: "B", group: "openai" },
+      { id: "c", name: "C" },
+    ]);
+  });
+
+  it("leaves flat options and the legacy models state ungrouped", () => {
+    expect(acpModelCatalog({ configOptions: [model] }).models.every((m) => !("group" in m))).toBe(
+      true,
+    );
+    expect(
+      acpModelCatalog({ models: { availableModels: [{ modelId: "x", name: "X" }] } }).models,
+    ).toEqual([{ id: "x", name: "X" }]);
+  });
+});

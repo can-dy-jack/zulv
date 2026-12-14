@@ -404,6 +404,18 @@ button[data-state="open"] .triggerChevron {
   text-align: center;
 }
 
+.groupLabel {
+  padding: var(--space-2) var(--space-2) var(--space-1);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 4px);
+  user-select: none;
+}
+
+.groupLabel:not(:first-child) {
+  margin-top: var(--space-1);
+}
+
 .row {
   display: flex;
   align-items: center;

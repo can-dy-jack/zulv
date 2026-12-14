@@ -217,6 +217,8 @@ export interface ModelInfo {
   readonly id: string;
   readonly name: string;
   readonly description?: string;
+  /** agent 在分组选项里给的分组名(ACP 的 grouped select);没有就是平铺。 */
+  readonly group?: string;
   readonly capabilities?: ModelCapabilitiesInfo;
 }
 

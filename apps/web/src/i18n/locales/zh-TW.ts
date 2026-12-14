@@ -1154,6 +1154,7 @@ export const zhTW = {
     none: "還沒有可選的模型",
     noMatch: "沒有符合的模型",
     favorites: "收藏",
+    groupOther: "其他",
     accounts: "帳號",
     accountCount: "{{count}} 個帳號",
     noFavorites: "還沒有收藏的模型",

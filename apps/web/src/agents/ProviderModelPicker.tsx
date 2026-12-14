@@ -1,7 +1,7 @@
 import type { AgentInfo, AgentList } from "@zulv/contracts";
 import { Command } from "cmdk";
 import { Check, ChevronDown, Search, Settings2, Star } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { agentProblem, isPickable } from "./agentChoice.ts";
 import { refreshAgents, setModelFavorite } from "./agents.ts";
 import { useCommands } from "../commands/registry.ts";
@@ -23,6 +23,7 @@ import {
   centeredScrollTop,
   compactAccountLabel,
   FAVORITES_TAB,
+  groupHeadings,
   groupSidebarAgents,
   initialTab,
   pickGroupAgent,
@@ -238,6 +239,11 @@ export function ProviderModelPicker({
       : searching
         ? searchRows(agents, query, currentAgentId, t("model.default"))
         : tabRows(agents, tab);
+  // 只有某个 Provider 自己的页才分组;搜索结果和收藏页跨 Provider,不分
+  const headings =
+    searching || tab === FAVORITES_TAB
+      ? new Map<string, string>()
+      : groupHeadings(rows, t("model.groupOther"));
   const groups = agents === null ? [] : groupSidebarAgents(agents, currentAgentId);
   const groupByKey = new Map(groups.map((group) => [group.key, group]));
   const siblingsOf = (agent: AgentInfo) => groupByKey.get(providerGroupKey(agent))?.agents ?? [];
@@ -542,82 +548,91 @@ export function ProviderModelPicker({
             {rows.map((row) => {
               const reason = reasonOf(row);
               const selected = row.key === selectedKey;
+              const heading = headings.get(row.key);
               return (
-                <Command.Item
-                  key={row.key}
-                  value={row.key}
-                  className={styles.row}
-                  disabled={reason !== null && !selected}
-                  data-current-model={selected || undefined}
-                  data-disabled-row={(reason !== null && !selected) || undefined}
-                  title={
-                    reason ??
-                    ([
-                      row.description ?? row.modelId ?? "",
-                      ...describeModel(row.model, modelTranslate(t)),
-                    ]
-                      .filter(Boolean)
-                      .join("\n") ||
-                      undefined)
-                  }
-                  onSelect={() => select(row)}
-                >
-                  <ProviderIcon agent={row.agent} />
-                  <span className={styles.name}>
-                    {row.name ?? t("model.default")}
-                    <span className={styles.srOnly}>, {row.agent.name}</span>
-                  </span>
-                  {selected && (
-                    <Check size={14} strokeWidth={2} className={styles.check} aria-hidden />
+                <Fragment key={row.key}>
+                  {heading !== undefined && (
+                    <div className={styles.groupLabel} role="presentation" data-model-group>
+                      {heading}
+                    </div>
                   )}
-                  {row.name === null && (
-                    <span className={styles.detail}>{t("model.defaultDetail")}</span>
-                  )}
-                  {(searching || tab === FAVORITES_TAB) && hasMultipleInstances(row.agent) && (
-                    <span
-                      className={styles.accountTag}
-                      style={
-                        row.agent.color === undefined
-                          ? undefined
-                          : ({ "--chip-color": row.agent.color } as CSSProperties)
-                      }
-                      title={[row.agent.name, row.agent.account?.label].filter(Boolean).join(" · ")}
-                    >
-                      {row.agent.color !== undefined && (
-                        <span className={styles.colorDot} aria-hidden />
-                      )}
-                      <span className={styles.accountTagText}>
-                        {compactAccountLabel(row.agent, siblingsOf(row.agent))}
-                      </span>
+                  <Command.Item
+                    value={row.key}
+                    className={styles.row}
+                    disabled={reason !== null && !selected}
+                    data-current-model={selected || undefined}
+                    data-disabled-row={(reason !== null && !selected) || undefined}
+                    title={
+                      reason ??
+                      ([
+                        row.description ?? row.modelId ?? "",
+                        ...describeModel(row.model, modelTranslate(t)),
+                      ]
+                        .filter(Boolean)
+                        .join("\n") ||
+                        undefined)
+                    }
+                    onSelect={() => select(row)}
+                  >
+                    <ProviderIcon agent={row.agent} />
+                    <span className={styles.name}>
+                      {row.name ?? t("model.default")}
+                      <span className={styles.srOnly}>, {row.agent.name}</span>
                     </span>
-                  )}
-                  <ModelBadges model={row.model} compact />
-                  {canFavorite && row.modelId !== null && (
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      icon
-                      className={row.favorite ? styles.starOn : styles.star}
-                      aria-label={row.favorite ? t("model.unfavorite") : t("model.favorite")}
-                      title={row.favorite ? t("model.unfavorite") : t("model.favorite")}
-                      onPointerDown={(event) => event.stopPropagation()}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void setModelFavorite(row.agentId, row.modelId!, !row.favorite).catch(
-                          () => {},
-                        );
-                      }}
-                    >
-                      <Star
-                        size={12}
-                        strokeWidth={1.75}
-                        fill={row.favorite ? "currentColor" : "none"}
-                        className={row.favorite ? styles.starredIcon : undefined}
-                        aria-hidden
-                      />
-                    </Button>
-                  )}
-                </Command.Item>
+                    {selected && (
+                      <Check size={14} strokeWidth={2} className={styles.check} aria-hidden />
+                    )}
+                    {row.name === null && (
+                      <span className={styles.detail}>{t("model.defaultDetail")}</span>
+                    )}
+                    {(searching || tab === FAVORITES_TAB) && hasMultipleInstances(row.agent) && (
+                      <span
+                        className={styles.accountTag}
+                        style={
+                          row.agent.color === undefined
+                            ? undefined
+                            : ({ "--chip-color": row.agent.color } as CSSProperties)
+                        }
+                        title={[row.agent.name, row.agent.account?.label]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      >
+                        {row.agent.color !== undefined && (
+                          <span className={styles.colorDot} aria-hidden />
+                        )}
+                        <span className={styles.accountTagText}>
+                          {compactAccountLabel(row.agent, siblingsOf(row.agent))}
+                        </span>
+                      </span>
+                    )}
+                    <ModelBadges model={row.model} compact />
+                    {canFavorite && row.modelId !== null && (
+                      <Button
+                        variant="ghost"
+                        size="xs"
+                        icon
+                        className={row.favorite ? styles.starOn : styles.star}
+                        aria-label={row.favorite ? t("model.unfavorite") : t("model.favorite")}
+                        title={row.favorite ? t("model.unfavorite") : t("model.favorite")}
+                        onPointerDown={(event) => event.stopPropagation()}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void setModelFavorite(row.agentId, row.modelId!, !row.favorite).catch(
+                            () => {},
+                          );
+                        }}
+                      >
+                        <Star
+                          size={12}
+                          strokeWidth={1.75}
+                          fill={row.favorite ? "currentColor" : "none"}
+                          className={row.favorite ? styles.starredIcon : undefined}
+                          aria-hidden
+                        />
+                      </Button>
+                    )}
+                  </Command.Item>
+                </Fragment>
               );
             })}
           </Command.List>
