@@ -83,6 +83,7 @@ export function ComposerMenu({
           {items.map((item) => {
             const mention = isMentionItem(item);
             const description = mention ? item.parent : item.description;
+            const hint = !mention && "hint" in item ? item.hint : undefined;
             return (
               <div
                 key={item.id}
@@ -98,6 +99,11 @@ export function ComposerMenu({
               >
                 {mention && <EntryIcon item={item} />}
                 <span className={styles.label}>{mention ? item.name : `/${item.name}`}</span>
+                {hint !== undefined && (
+                  <span className={styles.hint} title={hint}>
+                    {hint}
+                  </span>
+                )}
                 <span className={styles.description} title={mention ? item.path : description}>
                   {description}
                 </span>

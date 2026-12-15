@@ -125,6 +125,13 @@ export function createSessions({
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
       if (event.type === "mode.changed") return ingestor.modeChanged(threadId, agentId, event);
+      if (event.type === "turn.started")
+        return ingestor.agentTurnStarted(
+          threadId,
+          event.runId,
+          { agentId, support: session.compaction() },
+          session.modelState(),
+        );
       if (event.type === "turn.terminal") clearWatchdog(threadId);
       ingestor.handle(threadId, event);
     });

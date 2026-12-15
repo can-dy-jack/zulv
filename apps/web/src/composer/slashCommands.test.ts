@@ -21,14 +21,26 @@ const build = (draft: string, cursor = draft.length, compact = true) =>
   });
 
 describe("buildSlashItems", () => {
-  it("消息开头:zulv 的在前,agent 的在后,agent 自己的 compact 不列出;没说明的用参数提示或兜底文案", () => {
+  it("消息开头:zulv 的在前,agent 的在后,agent 自己的 compact 不列出;没说明的用兜底文案", () => {
     expect(build("/").map((item) => [item.id, item.description])).toEqual([
       ["zulv:model", "Switch model"],
       ["zulv:compact", "Compact"],
       ["agent:review", "Review the changes"],
       ["agent:init", "Run command"],
-      ["agent:deploy", "env"],
+      ["agent:deploy", "Run command"],
       ["agent:skill:model-check", "Run command"],
+    ]);
+  });
+
+  it("agent 命令带上参数提示,空提示不带", () => {
+    const hints = build("/").flatMap((item) =>
+      item.kind === "agent" ? [[item.name, "hint" in item ? item.hint : undefined]] : [],
+    );
+    expect(hints).toEqual([
+      ["review", "focus"],
+      ["init", undefined],
+      ["deploy", "env"],
+      ["skill:model-check", undefined],
     ]);
   });
 
@@ -78,6 +90,28 @@ describe("searchSlashItems", () => {
     expect(names("changes")).toEqual(["review"]);
     expect(names("dpl")).toEqual(["deploy"]);
     expect(names("zzz")).toEqual([]);
+  });
+
+  it("参数提示里的词也能搜到(搜 ultracode 找到 /effort),但排在名字和说明匹配之后", () => {
+    const effort = {
+      id: "agent:effort",
+      kind: "agent" as const,
+      name: "effort",
+      description: "Set effort level",
+      hint: "<low|high|ultracode [on|off]>",
+    };
+    expect(searchSlashItems([effort], "ultracode").map((item) => item.name)).toEqual(["effort"]);
+    expect(searchSlashItems([effort], "off").map((item) => item.name)).toEqual(["effort"]);
+    const named = {
+      id: "agent:ultracode",
+      kind: "agent" as const,
+      name: "ultracode",
+      description: "Set effort level",
+    };
+    expect(searchSlashItems([effort, named], "ultracode").map((item) => item.name)).toEqual([
+      "ultracode",
+      "effort",
+    ]);
   });
 
   it("空查询保持原来的顺序", () => {

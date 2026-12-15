@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  isActiveRunStatus,
   isCompactRun,
   MAX_PLAN_ENTRIES,
   MAX_PLAN_ENTRY_CHARS,
@@ -8,6 +9,7 @@ import {
   type DomainEvent,
   type MessageRef,
   type ResponseStreaming,
+  type Run,
   type Thread,
   type ToolDetail,
   type TurnItem,
@@ -33,7 +35,11 @@ import {
 } from "../orchestration/projection.ts";
 import { getProject } from "../workspace/projects.ts";
 import type { Sink } from "../orchestration/sink.ts";
-import type { AdapterEvent, CompactionSupport } from "@zulv/provider-core/server/adapter";
+import type {
+  AdapterEvent,
+  CompactionSupport,
+  SessionModelState,
+} from "@zulv/provider-core/server/adapter";
 import { splitBufferedText } from "./paragraphs.ts";
 import { normalizeToolDetail, toolDetailSummary } from "./toolDetail.ts";
 
@@ -56,6 +62,12 @@ export interface IngestorOptions {
   readonly contextWindowOf?: (agentId: string, modelId: string | null) => number | null;
   /** 上下文用量两次写库的最小间隔。 */
   readonly contextMs?: number;
+  /** agent 自己发起的回合没有 `provider-turn.start`,它的基线检查点由这里补(失败只记日志)。 */
+  readonly captureBaseline?: (input: {
+    threadId: string;
+    runOrdinal: number;
+    cwd: string;
+  }) => Promise<void>;
 }
 
 /** 回合开始时,会话的情况。 */
@@ -88,6 +100,8 @@ interface RunState {
 }
 
 const COMPACT_KEY = "compact";
+/** agent 自发回合开头那条 notice 的键(`${runId}:agent` 同时是这个 run 的 `userItemId`)。 */
+const AGENT_NOTICE_KEY = "agent";
 
 interface ContextState {
   pending: ContextUsage | null;
@@ -154,6 +168,7 @@ export function createIngestor({
   autoCompactPercent = () => 0,
   contextWindowOf = () => null,
   contextMs = 3000,
+  captureBaseline,
 }: IngestorOptions) {
   const runs = new Map<string, RunState>();
   const contexts = new Map<string, ContextState>();
@@ -589,6 +604,71 @@ export function createIngestor({
       flush(state);
     },
 
+    /**
+     * agent 没等 `startTurn` 就自己开始了一个回合(Codex 的 goal 续轮等):建一个没有用户消息的 run 承接它的事件,
+     * 开头放一条说明性的 notice(也是这个 run 的 `userItemId`,时间线靠它定位回复头)。线程里已有活跃或排队的 run
+     * 时放弃(这个回合的事件之后都会被当成过期的丢掉);线程已经换了 agent 时旧会话报的也丢掉。
+     */
+    agentTurnStarted(
+      threadId: string,
+      runId: string,
+      session: RunSession,
+      model: SessionModelState,
+    ): void {
+      const created: { run?: Run; cwd?: string } = {};
+      const written = sink.writeIfThread(threadId, (thread) => {
+        if (thread.agentId !== undefined && thread.agentId !== session.agentId) return null;
+        const projection = loadProjection(db, threadId);
+        if (
+          projection === null ||
+          projection.runs.some((run) => isActiveRunStatus(run.status) || run.status === "queued")
+        )
+          return null;
+        const at = nowIso();
+        const thinking = model.thinking?.current;
+        const run: Run = {
+          id: runId,
+          threadId,
+          ordinal: projection.runs.length + 1,
+          status: "running",
+          userItemId: `${runId}:${AGENT_NOTICE_KEY}`,
+          stopRequested: false,
+          startedAt: at,
+          completedAt: null,
+          error: null,
+          origin: "agent",
+          agentId: session.agentId,
+          ...(thread.modelId !== undefined
+            ? { modelId: thread.modelId }
+            : model.modelId === null || model.modelId === ""
+              ? {}
+              : { defaultModelId: model.modelId }),
+          ...(thinking == null || thinking === "" ? {} : { thinkingLevel: thinking }),
+        };
+        created.run = run;
+        created.cwd = thread.cwd;
+        return { events: [{ type: "run.created", threadId, occurredAt: at, payload: run }] };
+      });
+      const run = created.run;
+      if (!written || run === undefined) return;
+      const cwd = created.cwd;
+      this.beginRun(threadId, runId, session);
+      const state = ensureState(threadId, runId);
+      const message = ref("run.agentInitiated");
+      upsert(state, AGENT_NOTICE_KEY, {
+        type: "notice",
+        status: "completed",
+        text: messageText(message),
+        message,
+        tool: null,
+      });
+      flush(state, true);
+      if (cwd !== undefined)
+        void captureBaseline?.({ threadId, runOrdinal: run.ordinal, cwd }).catch((error: unknown) =>
+          console.warn("baseline checkpoint failed", error),
+        );
+    },
+
     /** 会话重开了(兜底压缩、换了 agent):之前谁报过用量不再作数。 */
     forgetContext(threadId: string): void {
       const entry = contexts.get(threadId);
@@ -601,7 +681,8 @@ export function createIngestor({
       if (
         event.type === "context.updated" ||
         event.type === "commands.updated" ||
-        event.type === "mode.changed"
+        event.type === "mode.changed" ||
+        event.type === "turn.started"
       )
         return;
       const state = runs.get(event.runId);

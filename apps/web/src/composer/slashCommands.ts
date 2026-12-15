@@ -31,6 +31,8 @@ export type SlashItem =
       readonly kind: "agent";
       readonly name: string;
       readonly description: string;
+      /** 参数提示(agent 报的 `input.hint`),显示在命令名后面,也参与搜索。 */
+      readonly hint?: string;
     };
 
 export function buildSlashItems(input: {
@@ -90,7 +92,8 @@ export function buildSlashItems(input: {
             id: `agent:${command.name}`,
             kind: "agent" as const,
             name: command.name,
-            description: command.description ?? command.input?.hint ?? labels.agentCommand,
+            description: command.description ?? labels.agentCommand,
+            ...(command.input?.hint ? { hint: command.input.hint } : {}),
           }))
       : []),
   ];
@@ -151,6 +154,7 @@ export function searchSlashItems(items: ReadonlyArray<SlashItem>, rawQuery: stri
   if (query === "") return [...items];
   return items
     .flatMap((item) => {
+      const hint = "hint" in item ? item.hint : undefined;
       const scores = [
         scoreMatch(item.name.toLowerCase(), query, {
           exact: 0,
@@ -165,6 +169,14 @@ export function searchSlashItems(items: ReadonlyArray<SlashItem>, rawQuery: stri
           boundary: 24,
           includes: 26,
         }),
+        hint === undefined
+          ? null
+          : scoreMatch(hint.toLowerCase(), query, {
+              exact: 30,
+              prefix: 32,
+              boundary: 34,
+              includes: 36,
+            }),
       ].filter((score): score is number => score !== null);
       if (scores.length === 0) return [];
       const group = item.kind === "agent" ? 1 : 0;

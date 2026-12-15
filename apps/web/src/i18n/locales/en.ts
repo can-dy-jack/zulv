@@ -1146,6 +1146,8 @@ export const en = {
       planModeFailed: "The provider did not switch plan mode: {{detail}}",
       planModeUnsupported:
         "This provider has no plan mode, so plan mode was turned off for this conversation.",
+      agentInitiated:
+        "The provider kept working on its own (for example a goal or a background task).",
     },
     session: {
       resumed: "Resumed the previous provider session.",
@@ -1536,7 +1538,7 @@ export const en = {
     customAgent: "Custom",
     statusOff: "Turned off",
     command: "Command",
-    commandPlaceholder: "e.g. freehand acp",
+    commandPlaceholder: "e.g. freehand acp, mimo acp",
     commandPlaceholderPi: "e.g. pi",
     commandHint:
       "Split on whitespace, no shell (no quotes or pipes). ACP works with any ACP provider; for pi the RPC-mode arguments are added automatically. Set environment variables separately below.",

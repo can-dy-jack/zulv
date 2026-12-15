@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import {
   AcpConnection,
   type AcpConnectionStreams,
@@ -23,6 +24,16 @@ import {
   parseFormElicitation,
   type ElicitationFormParams,
 } from "./acpElicitation.ts";
+import {
+  AUTONOMOUS_IDLE_GRACE_MS,
+  agentBusyOf,
+  autonomousOnAutoEnd,
+  autonomousOnBusy,
+  autonomousOnPromptEnd,
+  autonomousOnPromptStart,
+  freshAutonomous,
+  type AutonomousState,
+} from "./acpAutonomous.ts";
 import { acpSlashCommands, type AcpAvailableCommand } from "./acpCommands.ts";
 import {
   autoPermissionOption,
@@ -92,6 +103,8 @@ interface SessionUpdate {
   readonly configOptions?: SessionSetup["configOptions"];
   /** plan(待办清单,整份替换) */
   readonly entries?: unknown;
+  /** session_info_update:codex-acp 在 `_meta.codex.threadStatus` 里报线程忙不忙 */
+  readonly _meta?: unknown;
 }
 
 interface PendingRequest {
@@ -739,6 +752,11 @@ class AcpSession implements ProviderSession {
   private readonly exited: Promise<void>;
 
   private runId: string | null = null;
+  /** agent 自己发起回合的追踪(见 `acpAutonomous.ts`)和"idle 之后等一会儿再收尾"的倒计时。 */
+  private autonomous: AutonomousState = freshAutonomous();
+  private autoIdleTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 每发一个 prompt 加一:只有最新那个 prompt 的响应才改 `autonomous`。 */
+  private promptSequence = 0;
   private segment = 0;
   private lastChunk: "a" | "r" | "t" | "i" | null = null;
   private readonly tools = new Map<string, ToolState>();
@@ -867,15 +885,14 @@ class AcpSession implements ProviderSession {
     text: string;
     images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
   }): void {
-    this.runId = input.runId;
-    this.segment = 0;
-    this.lastChunk = null;
-    this.stopRequested = false;
-    this.tools.clear();
-    this.compactions.clear();
-    this.compactRun = false;
+    // 排队的消息轮到时 agent 的自发回合还没收尾:先把它结束,新回合接着用这个会话
+    if (this.autonomous.auto) this.finishTurn("completed", null);
+    this.resetTurn(input.runId);
     if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
       return this.finishTurn("failed", "The provider does not accept images.");
+    this.autonomous = autonomousOnPromptStart(this.autonomous);
+    const runId = input.runId;
+    const sequence = ++this.promptSequence;
     this.connection
       .request<{ stopReason?: string; usage?: unknown; _meta?: unknown }>("session/prompt", {
         sessionId: this.sessionId,
@@ -893,6 +910,8 @@ class AcpSession implements ProviderSession {
       .then(
         (result) => {
           this.recordTurnUsage(result);
+          // prompt 的回合早已被 `idle` 交接给 agent 自己的新回合:迟到的响应不收尾别人的 run
+          if (this.runId !== runId) return;
           switch (result.stopReason) {
             case "cancelled":
               return this.finishTurn("interrupted", null);
@@ -903,9 +922,52 @@ class AcpSession implements ProviderSession {
               return this.finishTurn("completed", null);
           }
         },
-        (error: unknown) =>
-          this.finishTurn("failed", error instanceof Error ? error.message : String(error)),
-      );
+        (error: unknown) => {
+          if (this.runId !== runId) return;
+          this.finishTurn("failed", error instanceof Error ? error.message : String(error));
+        },
+      )
+      .finally(() => {
+        if (this.promptSequence === sequence)
+          this.autonomous = autonomousOnPromptEnd(this.autonomous);
+      });
+  }
+
+  private resetTurn(runId: string): void {
+    this.runId = runId;
+    this.segment = 0;
+    this.lastChunk = null;
+    this.stopRequested = false;
+    this.tools.clear();
+    this.compactions.clear();
+    this.compactRun = false;
+  }
+
+  private beginAutonomousTurn(): void {
+    if (this.closedFired) {
+      this.autonomous = autonomousOnAutoEnd(this.autonomous);
+      return;
+    }
+    const runId = randomUUID();
+    this.resetTurn(runId);
+    this.emit({ type: "turn.started", runId, origin: "agent" });
+  }
+
+  private onAgentBusy(busy: boolean): void {
+    const next = autonomousOnBusy(this.autonomous, busy);
+    // 先收尾 prompt 的 run(此时 `auto` 还是假,finishTurn 不会碰它),再记下新状态、开自发回合
+    if (next.action === "handoff") this.finishTurn("completed", null);
+    this.autonomous = next.state;
+    if (this.autoIdleTimer !== null) {
+      clearTimeout(this.autoIdleTimer);
+      this.autoIdleTimer = null;
+    }
+    if (next.action === "start" || next.action === "handoff") this.beginAutonomousTurn();
+    else if (next.action === "settle")
+      this.autoIdleTimer = setTimeout(() => {
+        this.autoIdleTimer = null;
+        this.finishTurn(this.stopRequested ? "interrupted" : "completed", null);
+      }, AUTONOMOUS_IDLE_GRACE_MS);
   }
 
   /**
@@ -1209,9 +1271,14 @@ class AcpSession implements ProviderSession {
 
   /** 每条到达终态的路径都走这里:先把未回答的权限请求用 cancelled 回掉,再发 turn.terminal。 */
   private finishTurn(status: "completed" | "interrupted" | "failed", error: string | null): void {
+    if (this.autoIdleTimer !== null) {
+      clearTimeout(this.autoIdleTimer);
+      this.autoIdleTimer = null;
+    }
     const runId = this.runId;
     if (runId === null) return;
     this.runId = null;
+    if (this.autonomous.auto) this.autonomous = autonomousOnAutoEnd(this.autonomous);
     this.cancelPermissions();
     this.emit({
       type: "turn.terminal",
@@ -1251,6 +1318,11 @@ class AcpSession implements ProviderSession {
           ...(this.lastCache === undefined ? {} : { cache: this.lastCache }),
         };
         this.emit(this.lastUsage);
+        return;
+      }
+      case "session_info_update": {
+        const busy = agentBusyOf(update);
+        if (busy !== null) this.onAgentBusy(busy);
         return;
       }
       case "available_commands_update": {

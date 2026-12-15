@@ -168,6 +168,15 @@ export type AdapterEvent =
       readonly commands: ReadonlyArray<SlashCommandInfo>;
     }
   | {
+      /**
+       * agent 没等 `startTurn` 就自己开始了一个回合(例如 Codex 的 goal 续轮):`runId` 由适配器起,
+       * 之后这个回合的事件都带它,结束时发 `turn.terminal`。上层据此建一个没有用户消息的 run。
+       */
+      readonly type: "turn.started";
+      readonly runId: string;
+      readonly origin: "agent";
+    }
+  | {
       readonly type: "turn.terminal";
       readonly runId: string;
       readonly status: "completed" | "interrupted" | "failed";

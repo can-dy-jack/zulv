@@ -1101,6 +1101,7 @@ export const zhTW = {
         "供應商不接受權限模式「{{mode}}」，它自己的設定保持不變，但權限請求仍按這個模式處理：{{detail}}",
       planModeFailed: "供應商沒能切換計畫模式：{{detail}}",
       planModeUnsupported: "這個供應商沒有計畫模式，已為這個對話關閉計畫模式。",
+      agentInitiated: "供應商自行繼續工作（例如目標或背景任務）。",
     },
     session: {
       resumed: "已恢復先前的供應商工作階段。",
@@ -1467,7 +1468,7 @@ export const zhTW = {
     customAgent: "自訂",
     statusOff: "已關閉",
     command: "啟動指令",
-    commandPlaceholder: "如 freehand acp",
+    commandPlaceholder: "如 freehand acp、mimo acp",
     commandPlaceholderPi: "如 pi",
     commandHint:
       "按空白切分，不經過 shell（不支援引號、管線）。ACP 是任何支援 ACP 的供應商；pi 會自動加上 RPC 模式的參數。環境變數在下面另外設定。",

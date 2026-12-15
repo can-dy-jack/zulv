@@ -28,6 +28,9 @@ import { createInterface } from "node:readline";
 // 提问:--ask 时,客户端声明了 elicitation.form,提示词里带 askme(两题:单选带"其他"、多选)或 askone(一题)就在回复后
 //   发 elicitation/create(表单,字段形状和 Claude 的 AskUserQuestion 一样:question_<n>、question_<n>_custom),
 //   再把收到的结果以 `ANSWER:<json>` 回成一段话;cancel 结束回合。
+// 自发回合:--autonomous 时模拟 Codex:每个回合前后发 session_info_update(_meta.codex.threadStatus 为 active / idle,
+//   idle 在 prompt 的响应之前);提示词里带 goal 时,响应之后 agent 自己再续两个回合(`auto turn 1`、`auto turn 2`,回合之间
+//   idle 和 active 紧挨着),带 slow 时每回合更长;收到 session/cancel 就停止续轮并发 idle。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
@@ -205,9 +208,35 @@ const message = (sessionId: string, text: string) =>
   update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
 const thought = (sessionId: string, text: string) =>
   update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
+const autonomousFlag = process.argv.includes("--autonomous");
+let lastPrompt = "";
+const threadStatus = (sessionId: string, type: "active" | "idle") =>
+  update(sessionId, {
+    sessionUpdate: "session_info_update",
+    _meta: { codex: { threadStatus: { type, activeFlags: [] } } },
+  });
+async function autonomousTurns(sessionId: string, slow: boolean) {
+  cancelled = false;
+  for (let turn = 1; turn <= 2; turn += 1) {
+    threadStatus(sessionId, "active");
+    const words = slow
+      ? Array.from({ length: 12 }, (_, index) => `auto turn ${turn} part ${index}`)
+      : [`auto turn ${turn}`];
+    for (const word of words) {
+      if (cancelled) break;
+      message(sessionId, `${word} `);
+      await sleep(slow ? 100 : 20);
+    }
+    threadStatus(sessionId, "idle");
+    if (cancelled) return;
+  }
+}
 const finish = (id: number, stopReason: string) => {
   if (usageFlag) reportUsage(currentSession);
+  if (autonomousFlag) threadStatus(currentSession, "idle");
   send({ jsonrpc: "2.0", id, result: { stopReason } });
+  if (autonomousFlag && stopReason !== "cancelled" && lastPrompt.toLowerCase().includes("goal"))
+    void autonomousTurns(currentSession, lastPrompt.toLowerCase().includes("slow"));
 };
 let currentSession = "s1";
 const reportUsage = (sessionId: string) =>
@@ -236,6 +265,8 @@ const announceCommands = (sessionId: string) =>
 async function prompt(id: number, sessionId: string, text: string, images = 0) {
   cancelled = false;
   currentSession = sessionId;
+  lastPrompt = text;
+  if (autonomousFlag) threadStatus(sessionId, "active");
   contextUsed += 1000 + Math.ceil(text.length / 4);
   if (compactFlag && /^\/compact(\s|$)/.test(text)) {
     const instructions = text.slice("/compact".length).trim();

@@ -96,6 +96,11 @@ export function startCore(options: CoreOptions) {
   const terminals = createTerminals(options.terminals);
   const editors = createEditors(options.editors);
   const files = createWorkspaceFileSearch();
+  const checkpoints = createCheckpointService({
+    db,
+    sink,
+    ...(options.diffLimitBytes === undefined ? {} : { diffLimitBytes: options.diffLimitBytes }),
+  });
   const ingestor = createIngestor({
     db,
     sink,
@@ -103,12 +108,8 @@ export function startCore(options: CoreOptions) {
     streaming: () => getResponseStreaming(db),
     autoCompactPercent: () => getAutoCompactPercent(db),
     contextWindowOf: (agentId, modelId) => agents.contextWindow(agentId, modelId),
+    captureBaseline: (input) => (options.checkpoints ?? checkpoints).captureBaseline(input),
     ...(options.flushMs === undefined ? {} : { flushMs: options.flushMs }),
-  });
-  const checkpoints = createCheckpointService({
-    db,
-    sink,
-    ...(options.diffLimitBytes === undefined ? {} : { diffLimitBytes: options.diffLimitBytes }),
   });
   const mcp = createMcp({ db, sink, agents, checkpoints });
   const sessions = createSessions({

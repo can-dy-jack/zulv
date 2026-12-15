@@ -25,6 +25,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "This provider has no plan mode, so plan mode was turned off for this conversation.",
   "run.attachmentMissing": (p) => `The attached image is gone: ${p.name ?? ""}`,
   "run.restoreFailed": (p) => `Could not restore the files to that turn: ${p.detail ?? ""}`,
+  "run.agentInitiated": () =>
+    "The provider kept working on its own (for example a goal or a background task).",
   "session.resumed": () => "Resumed the previous provider session.",
   "session.fresh": () =>
     "Started a new provider session; it does not remember the earlier conversation.",

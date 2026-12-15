@@ -1105,6 +1105,7 @@ export const zhCN = {
         '提供商不接受权限模式"{{mode}}"，它自己的设置保持不变，但权限请求仍按这个模式处理：{{detail}}',
       planModeFailed: "提供商没能切换计划模式：{{detail}}",
       planModeUnsupported: "这个提供商没有计划模式，已为这个对话关闭计划模式。",
+      agentInitiated: "提供商自行继续工作（例如目标或后台任务）。",
     },
     session: {
       resumed: "已恢复此前的提供商会话。",
@@ -1471,7 +1472,7 @@ export const zhCN = {
     customAgent: "自定义",
     statusOff: "已关闭",
     command: "启动命令",
-    commandPlaceholder: "如 freehand acp",
+    commandPlaceholder: "如 freehand acp、mimo acp",
     commandPlaceholderPi: "如 pi",
     commandHint:
       "按空白切分，不经过 shell（不支持引号、管道）。ACP 是任意支持 ACP 的提供商；pi 会自动加上 RPC 模式的参数。环境变量在下面单独设置。",

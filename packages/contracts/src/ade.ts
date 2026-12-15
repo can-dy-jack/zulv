@@ -64,6 +64,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.planModeUnsupported",
   "run.attachmentMissing",
   "run.restoreFailed",
+  "run.agentInitiated",
   "session.resumed",
   "session.fresh",
   "session.handoff",
@@ -248,6 +249,8 @@ export const Run = Schema.Struct({
   thinkingLevel: Schema.optionalKey(Id),
   /** 回退(thread.rewind)后重新开始的 run:编辑过的消息,或原样重发(重新生成、重试)。 */
   rewind: Schema.optionalKey(Schema.Literals(["edit", "regenerate"])),
+  /** agent 自己发起的回合(例如 Codex 的 goal 续轮):没有用户消息,`userItemId` 指向开头那条说明性的 notice。 */
+  origin: Schema.optionalKey(Schema.Literal("agent")),
 });
 export type Run = typeof Run.Type;
 
