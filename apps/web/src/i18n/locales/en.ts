@@ -491,7 +491,6 @@ export const en = {
     },
     showMore: "Show full message",
     showLess: "Show less",
-    noChanges: "No file changes in this turn",
     fileCount_one: "{{count}} file",
     fileCount_other: "{{count}} files",
     stopped: "Stopped",

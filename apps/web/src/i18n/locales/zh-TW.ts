@@ -484,7 +484,6 @@ export const zhTW = {
     },
     showMore: "顯示全部",
     showLess: "收合",
-    noChanges: "本輪沒有檔案變更",
     fileCount_one: "{{count}} 個檔案",
     fileCount_other: "{{count}} 個檔案",
     stopped: "已停止",

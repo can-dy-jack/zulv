@@ -531,6 +531,26 @@ describe("回退和分支", () => {
       ),
     ).toEqual(["user(u2)", "assistant(a2,meta)"]);
   });
+
+  it("检查点有文件改动才放改动行,没有改动不提示", () => {
+    const items = [item("u1", "user_message"), item("a1", "assistant_message")];
+    const build = (files: { path: string; additions: number; deletions: number }[]) =>
+      shape(
+        buildTimelineRows({
+          items,
+          runs: [run()],
+          checkpoints: [{ runId: "r1", files } as never],
+          expandedRuns: new Set(),
+          expandedGroups: new Set(),
+        }),
+      );
+    expect(build([])).toEqual(["user(u1)", "assistant(a1,meta)"]);
+    expect(build([{ path: "a.ts", additions: 1, deletions: 0 }])).toEqual([
+      "user(u1)",
+      "assistant(a1,meta)",
+      "checkpoint",
+    ]);
+  });
 });
 
 describe("runsRevealedByFind", () => {

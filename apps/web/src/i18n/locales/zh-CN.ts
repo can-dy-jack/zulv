@@ -488,7 +488,6 @@ export const zhCN = {
     },
     showMore: "显示全部",
     showLess: "收起",
-    noChanges: "本轮没有文件改动",
     fileCount_one: "{{count}} 个文件",
     fileCount_other: "{{count}} 个文件",
     stopped: "已停止",

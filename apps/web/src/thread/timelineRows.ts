@@ -553,7 +553,7 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
         rewindable: anchoredToUser && !compact,
       });
     const checkpoint = checkpoints.find((candidate) => candidate.runId === segment.runId);
-    if (checkpoint !== undefined)
+    if (checkpoint !== undefined && checkpoint.files.length > 0)
       segmentRows.push({ kind: "checkpoint", key: `checkpoint:${segment.runId}`, checkpoint });
 
     rows.push(...segmentRows);

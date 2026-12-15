@@ -965,15 +965,9 @@ const CheckpointRow = memo(function CheckpointRow({
   return (
     <Button size="sm" className={styles.checkpoint} onClick={() => openDiff(checkpoint.runId)}>
       <FileDiff size={14} strokeWidth={1.75} aria-hidden />
-      {checkpoint.files.length === 0 ? (
-        t("timeline.noChanges")
-      ) : (
-        <>
-          {t("timeline.fileCount", { count: checkpoint.files.length })}
-          <span className={styles.add}>+{additions}</span>
-          <span className={styles.del}>−{deletions}</span>
-        </>
-      )}
+      {t("timeline.fileCount", { count: checkpoint.files.length })}
+      <span className={styles.add}>+{additions}</span>
+      <span className={styles.del}>−{deletions}</span>
       <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
     </Button>
   );
