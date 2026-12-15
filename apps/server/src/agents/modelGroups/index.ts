@@ -1,0 +1,21 @@
+import type { ModelEnrichment } from "../agentModels.ts";
+import { devinRule } from "./devin.ts";
+import { factoryRule } from "./factory.ts";
+import { opencodeRule } from "./opencode.ts";
+import { piRule } from "./pi.ts";
+import type { GroupSubject, ModelRule } from "./rule.ts";
+
+export type { GroupSubject, ModelRule } from "./rule.ts";
+
+/** 新增一个 Provider 的模型规则:在自己的文件里写一条 `ModelRule`,加进这里。 */
+const RULES: ReadonlyArray<ModelRule> = [factoryRule, devinRule, opencodeRule, piRule];
+
+/** 这个 Provider 的显示名规则;没有规则就是 undefined(用 agent 报的名字)。 */
+export function modelNamerOf(agent: GroupSubject): ModelEnrichment["nameOf"] {
+  return RULES.find((rule) => rule.nameOf !== undefined && rule.matches(agent))?.nameOf;
+}
+
+/** 这个 Provider 的分组规则;没有规则就是 undefined(agent 自己没分组的模型保持平铺)。 */
+export function modelGrouperOf(agent: GroupSubject): ModelEnrichment["groupOf"] {
+  return RULES.find((rule) => rule.groupOf !== undefined && rule.matches(agent))?.groupOf;
+}

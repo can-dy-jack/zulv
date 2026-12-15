@@ -82,8 +82,8 @@ describe("pi models", () => {
     );
     expect(catalog).toEqual({
       models: [
-        { id: "p/a", name: "A", description: "p" },
-        { id: "q/b", name: "b", description: "q" },
+        { id: "p/a", name: "A" },
+        { id: "q/b", name: "b" },
       ],
       currentId: "q/b",
     });

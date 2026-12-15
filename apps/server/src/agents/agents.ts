@@ -60,7 +60,7 @@ import {
   type ModelEnrichment,
 } from "./agentModels.ts";
 import type { ModelCatalog } from "./modelCatalog.ts";
-import { modelGrouperOf, modelNamerOf } from "./modelGroups.ts";
+import { modelGrouperOf, modelNamerOf } from "./modelGroups/index.ts";
 import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
 

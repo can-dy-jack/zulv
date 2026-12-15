@@ -132,12 +132,10 @@ export function piModelCatalog(available: unknown, state: unknown): ModelCatalog
     if (id === null || seen.has(id)) continue;
     seen.add(id);
     const name = str(rec(entry)?.["name"])?.trim() || str(rec(entry)?.["id"]) || id;
-    const provider = str(rec(entry)?.["provider"]);
     const capabilities = piCapabilities(entry);
     models.push({
       id,
       name,
-      ...(provider === undefined ? {} : { description: provider }),
       ...(Object.keys(capabilities).length === 0 ? {} : { capabilities }),
     });
     if (models.length === MAX_MODELS) break;

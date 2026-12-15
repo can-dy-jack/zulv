@@ -1,20 +1,13 @@
-import type { AgentModel } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { openDatabase } from "../persistence/db.ts";
 import {
-  clusterByGroup,
   getAgentModelState,
   pickerModels,
   saveFetchedModels,
   updateAgentModels,
-} from "./agentModels.ts";
-import { devinModelName, factoryModelGroup, modelGrouperOf, modelNamerOf } from "./modelGroups.ts";
-
-const m = (id: string, group?: string): AgentModel => ({
-  id,
-  name: id,
-  ...(group === undefined ? {} : { group }),
-});
+} from "../agentModels.ts";
+import { openDatabase } from "../../persistence/db.ts";
+import { factoryModelGroup } from "./factory.ts";
+import { modelGrouperOf } from "./index.ts";
 
 describe("factoryModelGroup", () => {
   it("groups by vendor prefix and puts every other vendor in Droid Core", () => {
@@ -42,70 +35,7 @@ describe("factoryModelGroup", () => {
   });
 });
 
-describe("modelGrouperOf", () => {
-  it("applies to Factory agents only", () => {
-    const factory = [
-      { id: "factory-droid", base: "factory-droid", command: ["npx", "droid@1.33.0"] },
-      { id: "mine", command: ["/opt/bin/droid", "exec"] },
-    ];
-    for (const agent of factory) expect(modelGrouperOf(agent)).toBeTypeOf("function");
-    expect(modelGrouperOf({ id: "codex", command: ["codex"] })).toBeUndefined();
-    expect(modelGrouperOf({ id: "x", base: "kiro", command: ["kiro", "acp"] })).toBeUndefined();
-  });
-});
-
-describe("devinModelName", () => {
-  it("drops the default effort word but keeps the variant words", () => {
-    const expected: Array<[string, string | undefined]> = [
-      ["SWE-2.1 Medium", "SWE-2.1"],
-      ["SWE-2 High", "SWE-2"],
-      ["SWE-2 Medium Priority", "SWE-2 Priority"],
-      ["SWE-2 Flash Medium", "SWE-2 Flash"],
-      ["SWE-2 Flash Medium Priority", "SWE-2 Flash Priority"],
-      ["GLM-5.2 High 1M", "GLM-5.2 1M"],
-      ["SWE-2.1 Priority", undefined],
-      ["Claude Sonnet 5.5", undefined],
-      ["Fusion (Claude Opus 5.5 Medium + SWE-2 High)", undefined],
-    ];
-    for (const [name, shown] of expected) expect(devinModelName(name)).toBe(shown);
-  });
-});
-
-describe("modelNamerOf", () => {
-  it("applies to Devin only and leaves manual models alone", () => {
-    expect(modelNamerOf({ id: "devin", command: ["devin", "acp"] })).toBeTypeOf("function");
-    expect(modelNamerOf({ id: "mine", command: ["/usr/local/bin/devin", "acp"] })).toBeTypeOf(
-      "function",
-    );
-    expect(modelNamerOf({ id: "codex", command: ["codex"] })).toBeUndefined();
-    const db = openDatabase(":memory:");
-    saveFetchedModels(db, "devin", {
-      currentId: "swe-2-1-medium",
-      models: [{ id: "swe-2-1-medium", name: "SWE-2.1 Medium" }],
-    });
-    updateAgentModels(db, "devin", { custom: [{ id: "mine", name: "Mine High" }] });
-    const state = getAgentModelState(db, "devin", {
-      nameOf: modelNamerOf({ id: "devin", command: ["devin", "acp"] }),
-    });
-    expect(state.fetched?.models[0]?.name).toBe("SWE-2.1");
-    expect(state.custom[0]?.name).toBe("Mine High");
-    db.close();
-  });
-});
-
-describe("clusterByGroup", () => {
-  it("keeps groups together in first-seen order and the original order inside a group", () => {
-    const result = clusterByGroup([m("a1", "A"), m("b1", "B"), m("a2", "A"), m("c"), m("b2", "B")]);
-    expect(result.map((model) => model.id)).toEqual(["a1", "a2", "b1", "b2", "c"]);
-  });
-
-  it("returns the list untouched when nothing is grouped", () => {
-    const list = [m("x"), m("y"), m("z")];
-    expect(clusterByGroup(list)).toEqual(list);
-  });
-});
-
-describe("model groups end to end", () => {
+describe("factory model groups end to end", () => {
   const setup = () => {
     const db = openDatabase(":memory:");
     saveFetchedModels(db, "factory-droid", {

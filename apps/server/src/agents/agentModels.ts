@@ -190,26 +190,38 @@ export function contextWindowOf(state: AgentModelState, modelId: string | null):
 export interface ModelEnrichment {
   readonly catalog?: CatalogIndex | undefined;
   readonly providers?: ReadonlyArray<string> | undefined;
-  /** agent 自己没分组的模型归到哪组(`custom` 是用户手动添加的);返回 undefined 就不分组。 */
-  readonly groupOf?: ((model: AgentModel, custom: boolean) => string | undefined) | undefined;
+  /**
+   * agent 自己没分组的模型归到哪组(`custom` 是用户手动添加的);返回 undefined 就不分组。
+   * `reported` 是 agent 上报的整张清单(原样,没补全过),规则要看全貌时用。
+   */
+  readonly groupOf?:
+    | ((
+        model: AgentModel,
+        custom: boolean,
+        reported: ReadonlyArray<AgentModel>,
+      ) => string | undefined)
+    | undefined;
   /** 界面上显示的名字(只改显示,id 和 models.dev 匹配仍用 agent 报的原名);返回 undefined 就用原名。用户手动添加的不改。 */
-  readonly nameOf?: ((model: AgentModel) => string | undefined) | undefined;
+  readonly nameOf?:
+    | ((model: AgentModel, reported: ReadonlyArray<AgentModel>) => string | undefined)
+    | undefined;
 }
 
 function enrichModel(
   model: AgentModel,
   learned: Learned,
+  reported: ReadonlyArray<AgentModel>,
   enrichment?: ModelEnrichment,
   custom = false,
 ): AgentModel {
   const {
-    capabilities: reported,
+    capabilities: reportedCapabilities,
     capabilitiesEstimated: _estimated,
     estimatedFields: _fields,
     ...rest
   } = model;
-  const group = rest.group ?? enrichment?.groupOf?.(model, custom);
-  const name = custom ? undefined : enrichment?.nameOf?.(model);
+  const group = rest.group ?? enrichment?.groupOf?.(model, custom, reported);
+  const name = custom ? undefined : enrichment?.nameOf?.(model, reported);
   const entry = enrichment?.catalog?.lookup({
     id: model.id,
     name: model.name,
@@ -217,7 +229,7 @@ function enrichModel(
     providers: enrichment.providers,
   });
   const merged = mergeCapabilities(
-    reported,
+    reportedCapabilities,
     learned[model.id],
     entry === null || entry === undefined ? undefined : catalogCapabilities(entry),
   );
@@ -294,18 +306,20 @@ export function getAgentModelState(
   if (found === undefined)
     return { fetched: null, hidden: [], custom: [], favorites: [], order: [] };
   const learned = parseLearned(found.learned_json);
-  const enrich = (models: ReadonlyArray<AgentModel>, custom = false): AgentModel[] =>
-    models.map((model) => enrichModel(model, learned, enrichment, custom));
-  const fetched =
+  const stored =
     found.fetched_json === null || found.fetched_at === null
       ? null
-      : (() => {
-          const stored = JSON.parse(found.fetched_json) as Omit<
-            NonNullable<AgentModelState["fetched"]>,
-            "fetchedAt"
-          >;
-          return { ...stored, models: enrich(stored.models), fetchedAt: found.fetched_at };
-        })();
+      : (JSON.parse(found.fetched_json) as Omit<
+          NonNullable<AgentModelState["fetched"]>,
+          "fetchedAt"
+        >);
+  const reported = stored?.models ?? [];
+  const enrich = (models: ReadonlyArray<AgentModel>, custom = false): AgentModel[] =>
+    models.map((model) => enrichModel(model, learned, reported, enrichment, custom));
+  const fetched =
+    stored === null || found.fetched_at === null
+      ? null
+      : { ...stored, models: enrich(stored.models), fetchedAt: found.fetched_at };
   return {
     fetched,
     hidden: JSON.parse(found.hidden_json) as string[],
