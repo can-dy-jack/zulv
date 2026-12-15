@@ -1345,8 +1345,6 @@ export const en = {
   },
   ultracode: {
     title: "Ultracode",
-    detail:
-      "Let Claude orchestrate multiple sub-tasks on its own. Uses more quota. Applies from the next message.",
     on: "Ultracode",
   },
   modelInfo: {

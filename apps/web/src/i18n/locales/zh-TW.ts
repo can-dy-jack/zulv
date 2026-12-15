@@ -1286,7 +1286,6 @@ export const zhTW = {
   },
   ultracode: {
     title: "Ultracode",
-    detail: "讓 Claude 自行編排多個子任務，更耗額度。從下一則訊息起生效。",
     on: "Ultracode",
   },
   modelInfo: {

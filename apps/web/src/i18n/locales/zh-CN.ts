@@ -1290,7 +1290,6 @@ export const zhCN = {
   },
   ultracode: {
     title: "Ultracode",
-    detail: "让 Claude 自行编排多个子任务，更耗额度。从下一条消息起生效。",
     on: "Ultracode",
   },
   modelInfo: {

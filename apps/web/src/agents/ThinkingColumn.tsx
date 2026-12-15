@@ -141,7 +141,7 @@ export function ThinkingColumn({
   );
 }
 
-/** Ultracode:和强度是两个独立的维度(不是强度的一档),所以是强度下面单独的一个开关。 */
+/** Ultracode:和强度是两个独立的维度(不是强度的一档),所以是强度下面单独的一行开关。 */
 function UltracodeGroup({
   value,
   onChange,
@@ -153,21 +153,16 @@ function UltracodeGroup({
 }) {
   const { t } = useTranslation();
   return (
-    <>
-      <div className={`${styles.header} ${styles.subHeader}`}>
-        <span className={styles.heading}>{t("ultracode.title")}</span>
-      </div>
-      <div className={styles.switchRow} data-ultracode>
-        <span className={styles.switchText}>{t("ultracode.detail")}</span>
-        <Switch
-          size="sm"
-          checked={value}
-          onCheckedChange={onChange}
-          disabled={disabled}
-          aria-label={t("ultracode.title")}
-        />
-      </div>
-    </>
+    <div className={styles.switchRow} data-ultracode>
+      <span className={styles.switchText}>{t("ultracode.title")}</span>
+      <Switch
+        size="sm"
+        checked={value}
+        onCheckedChange={onChange}
+        disabled={disabled}
+        aria-label={t("ultracode.title")}
+      />
+    </div>
   );
 }
 
