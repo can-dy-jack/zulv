@@ -94,9 +94,11 @@ export function createMcp(deps: McpDeps) {
     modelId: Schema.optionalKey(Schema.String),
     thinkingLevel: Schema.optionalKey(Schema.String),
     contextWindow: Schema.optionalKey(Schema.Number),
+    ultracode: Schema.optionalKey(Schema.Boolean),
     planMode: Schema.optionalKey(Schema.Boolean),
   });
   const SetPlanModeArgs = Schema.Struct({ threadId: Schema.String, planMode: Schema.Boolean });
+  const SetUltracodeArgs = Schema.Struct({ threadId: Schema.String, ultracode: Schema.Boolean });
   const SetContextWindowArgs = Schema.Struct({
     threadId: Schema.String,
     contextWindow: Schema.NullOr(Schema.Number),
@@ -192,6 +194,8 @@ export function createMcp(deps: McpDeps) {
             cwd: projection.thread.cwd,
             branch: projection.thread.worktree?.branch ?? null,
             contextWindow: projection.thread.contextWindow ?? null,
+            // Ultracode:null = 没选过(不去动 agent 自己的设置)
+            ultracode: projection.thread.ultracode ?? null,
             planMode: projection.thread.planMode === true,
             // 当前会话的上下文用量(agent 上报,或 estimated 为 true 时是估算);不知道是 null
             context:
@@ -287,6 +291,11 @@ export function createMcp(deps: McpDeps) {
             description:
               "Context size in tokens, one of the model's contextWindows in list_agents. Omit to use the agent's own default; switch later with set_thread_context_window.",
           },
+          ultracode: {
+            type: "boolean",
+            description:
+              "Start with Ultracode on (Claude Code orchestrates sub-tasks on its own; uses much more quota). Only models whose capabilities.ultracode is true in list_agents support it. Omit to leave the agent's own setting alone; switch later with set_thread_ultracode.",
+          },
           planMode: {
             type: "boolean",
             description:
@@ -313,6 +322,7 @@ export function createMcp(deps: McpDeps) {
             ...(input.modelId === undefined ? {} : { modelId: input.modelId }),
             ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
             ...(input.contextWindow === undefined ? {} : { contextWindow: input.contextWindow }),
+            ...(input.ultracode === undefined ? {} : { ultracode: input.ultracode }),
             ...(input.planMode === true ? { planMode: true } : {}),
           }),
         );
@@ -392,6 +402,31 @@ export function createMcp(deps: McpDeps) {
           }),
         );
         return { threadId, thinkingLevel: thinkingLevel?.trim() ?? null };
+      },
+    },
+    {
+      name: "set_thread_ultracode",
+      description:
+        "Turn Ultracode on or off for a thread (Claude Code orchestrates sub-tasks on its own; it uses much more quota). It is separate from the thinking level. Takes effect from the thread's next run. Only models whose capabilities.ultracode is true in list_agents support it; on others the run continues with the agent's own setting. Switching the thread to another agent clears the choice.",
+      scope: "write",
+      inputSchema: {
+        type: "object",
+        properties: { threadId: { type: "string" }, ultracode: { type: "boolean" } },
+        required: ["threadId", "ultracode"],
+        additionalProperties: false,
+      },
+      run: (args, principal) => {
+        const { threadId, ultracode } = decode(SetUltracodeArgs, args);
+        requireThread(principal, threadId);
+        dispatchOrThrow(() =>
+          sink.dispatch({
+            type: "thread.setUltracode",
+            commandId: randomUUID(),
+            threadId,
+            ultracode,
+          }),
+        );
+        return { threadId, ultracode };
       },
     },
     {

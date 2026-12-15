@@ -163,6 +163,7 @@ describe("MCP endpoint: protocol and access", () => {
       "set_thread_agent",
       "set_thread_model",
       "set_thread_thinking_level",
+      "set_thread_ultracode",
       "set_thread_plan_mode",
       "set_thread_context_window",
       "compact_thread",
@@ -235,6 +236,45 @@ describe("MCP tools", () => {
     expect((await call("get_thread", { threadId: "nope" })).text).toBe("Unknown thread.");
     const diff = await call("get_turn_diff", { threadId, runId: "nope" });
     expect(diff.isError).toBe(true);
+  });
+
+  it("turns Ultracode on and off for a thread, and can create a thread with it on", async () => {
+    await setup();
+    const project = addProject(core.db, tempDir("ade-mcp-proj-"));
+    const created = payload(
+      await call("create_thread", { projectId: project.id, title: "uc", ultracode: true }),
+    );
+    const read = async () =>
+      payload(await call("get_thread", { threadId: created.threadId })).thread.ultracode;
+    expect(await read()).toBe(true);
+
+    expect(
+      payload(await call("set_thread_ultracode", { threadId: created.threadId, ultracode: false })),
+    ).toEqual({
+      threadId: created.threadId,
+      ultracode: false,
+    });
+    expect(await read()).toBe(false);
+    await call("set_thread_ultracode", { threadId: created.threadId, ultracode: true });
+    expect(await read()).toBe(true);
+  });
+
+  it("rejects bad Ultracode arguments and unknown threads, and a read session cannot set it", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const bad = await call("set_thread_ultracode", { threadId, ultracode: "yes" });
+    expect(bad.isError).toBe(true);
+    expect(bad.text).toContain("Invalid arguments");
+    expect((await call("set_thread_ultracode", { threadId: "nope", ultracode: true })).text).toBe(
+      "Unknown thread.",
+    );
+    const denied = await call(
+      "set_thread_ultracode",
+      { threadId, ultracode: true },
+      sessionToken(["read"]),
+    );
+    expect(denied.isError).toBe(true);
+    expect(denied.text).toContain('lacks the "write" scope');
   });
 
   it("creates a thread and sends it a message; a busy thread queues", async () => {

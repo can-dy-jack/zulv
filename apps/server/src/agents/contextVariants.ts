@@ -71,6 +71,9 @@ export function foldContextVariants(models: ReadonlyArray<AgentModel>): AgentMod
           ...(pair.variant.capabilities?.thinkingLevels === undefined
             ? {}
             : { thinkingLevels: pair.variant.capabilities.thinkingLevels }),
+          ...(pair.variant.capabilities?.ultracode === undefined
+            ? {}
+            : { ultracode: pair.variant.capabilities.ultracode }),
           ...model.capabilities,
           contextWindow: pair.baseWindow,
           contextWindows: [pair.baseWindow, pair.variantWindow],

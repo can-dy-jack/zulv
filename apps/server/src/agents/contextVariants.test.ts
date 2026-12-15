@@ -42,6 +42,17 @@ describe("foldContextVariants", () => {
     });
   });
 
+  it("1M 版本学到的 Ultracode 能力带给折叠项,基础模型自己有就用自己的", () => {
+    const withVariant = (variant: boolean, base?: boolean) =>
+      foldContextVariants([
+        model("opus", base === undefined ? {} : { capabilities: { ultracode: base } }),
+        model("opus[1m]", { capabilities: { ultracode: variant } }),
+      ])[0]!.capabilities?.ultracode;
+    expect(withVariant(true)).toBe(true);
+    expect(withVariant(true, false)).toBe(false);
+    expect(withVariant(false)).toBe(false);
+  });
+
   it("基础模型本来就是 1M 时不折", () => {
     const models = [
       model("opus", { capabilities: { contextWindow: 1_000_000 } }),
