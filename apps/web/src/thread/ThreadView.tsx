@@ -53,7 +53,7 @@ import { parseCompactCommand } from "../composer/compactCommand.ts";
 import { parsePlanCommand } from "../composer/planCommand.ts";
 import { compactState, latestCompaction } from "../composer/contextUsage.ts";
 import { OpenInButton } from "./OpenInButton.tsx";
-import { PanelControls } from "./PanelControls.tsx";
+import { PanelControls, ThreadActions, ThreadControls } from "./PanelControls.tsx";
 import { ThreadUsageButton } from "./ThreadUsageButton.tsx";
 import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
 import { FileLinkContext, type FileTarget } from "../panels/fileLinks.ts";
@@ -735,25 +735,33 @@ export function ThreadView({
       ...(answers === undefined ? {} : { answers }),
     });
 
+  // 和右侧面板分栏时,对话的操作在对话区自己的右上角;面板关着或最大化时和面板开关并排
+  const split = panelOpen && !maximizedNow;
+  const threadActions = (
+    <ThreadActions
+      usage={
+        <ThreadUsageButton
+          agentId={currentAgentId}
+          autoFetch={hasTimeline}
+          settledRuns={projection.runs.filter((run) => !isActiveRunStatus(run.status)).length}
+        />
+      }
+      openIn={canWrite ? <OpenInButton threadId={threadId} /> : undefined}
+      find={
+        hasTimeline && !maximizedNow
+          ? { open: find.open, onToggle: find.open ? closeFind : openFind }
+          : undefined
+      }
+    />
+  );
+
   return (
     <FileLinkContext.Provider value={fileLinks}>
       <div className="thread-workspace fill">
         <PanelControls
           panelOpen={panelOpen}
           onTogglePanel={rightPanel.actions.toggle}
-          usage={
-            <ThreadUsageButton
-              agentId={currentAgentId}
-              autoFetch={hasTimeline}
-              settledRuns={projection.runs.filter((run) => !isActiveRunStatus(run.status)).length}
-            />
-          }
-          openIn={canWrite ? <OpenInButton threadId={threadId} /> : undefined}
-          find={
-            hasTimeline && !maximizedNow
-              ? { open: find.open, onToggle: find.open ? closeFind : openFind }
-              : undefined
-          }
+          threadActions={split ? undefined : threadActions}
           maximize={
             panelOpen
               ? {
@@ -771,6 +779,7 @@ export function ThreadView({
         >
           <SplitPanel id="thread" minSize="360px" away={maximizedNow}>
             <main className="thread" data-empty={isEmpty ? "" : undefined} inert={maximizedNow}>
+              {split && <ThreadControls>{threadActions}</ThreadControls>}
               <ThreadHeader
                 title={projection.thread.title}
                 projectId={projection.thread.projectId}
@@ -794,7 +803,7 @@ export function ThreadView({
                 synced={state.synced}
                 onOpenBranchDiff={openBranchDiff}
                 onNewThreadInProject={canWrite ? newThreadInProject : undefined}
-                reserveControls={!panelOpen}
+                reserveControls
               />
               {deletion.error !== null && <div className="form-error">{deletion.error}</div>}
               {deletion.dialog}

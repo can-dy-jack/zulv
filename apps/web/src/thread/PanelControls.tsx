@@ -12,29 +12,21 @@ interface PanelControlsProps {
   readonly onTogglePanel: () => void;
   /** 右侧面板开着时才有:最大化 = 收起对话区,让右侧面板占满。 */
   readonly maximize: { readonly maximized: boolean; readonly onToggle: () => void } | null;
+  /** 对话的操作(查找、用量、在编辑器中打开);对话区和右侧面板分栏时它们在对话区自己的右上角(`ThreadControls`),不在这里。 */
+  readonly threadActions?: ReactNode;
+}
+
+interface ThreadActionsProps {
   /** 当前对话 agent 的用量入口,在"在编辑器中打开"左边。 */
   readonly usage?: ReactNode;
-  /** 紧挨在右侧面板开关左边的"在编辑器中打开"。 */
+  /** 紧挨在用量左边的"在编辑器中打开"。 */
   readonly openIn?: ReactNode;
   /** 对话内查找的开关;对话区看不见(还没有消息、右侧面板最大化)时不给。 */
   readonly find?: { readonly open: boolean; readonly onToggle: () => void } | undefined;
 }
 
-/**
- * 线程页右上角的面板开关(照 Dispatch 的 WorkspaceTitlebarControls):
- * 固定在线程区的右上角,面板开关时位置不动;右边那块顶栏用 `data-reserve-controls` 给它让位。
- * 自己的宽度写进父元素的 `--panel-controls-width`。
- */
-export function PanelControls({
-  panelOpen,
-  onTogglePanel,
-  maximize,
-  usage,
-  openIn,
-  find,
-}: PanelControlsProps) {
-  const { t } = useTranslation();
-  const mac = isMacPlatform();
+/** 把浮动控件自己的宽度写进父元素的 `--panel-controls-width`,给下面那块顶栏让位。 */
+function useReserveWidth() {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = ref.current;
@@ -54,8 +46,48 @@ export function PanelControls({
       parent.style.removeProperty("--panel-controls-width");
     };
   }, []);
-  const panelLabel = t("shortcuts.toggle-right-panel");
+  return ref;
+}
+
+/** 对话的操作:查找、用量、在编辑器中打开。 */
+export function ThreadActions({ find, usage, openIn }: ThreadActionsProps) {
+  const { t } = useTranslation();
+  const mac = isMacPlatform();
   const findLabel = t("shortcuts.find-in-thread");
+  return (
+    <>
+      {find !== undefined && (
+        <Control
+          label={findLabel}
+          tooltip={`${findLabel} (${formatShortcut(SHORTCUTS["find-in-thread"].keys, mac)})`}
+          pressed={find.open}
+          onClick={find.onToggle}
+          data-panel-toggle="find"
+        >
+          <Search size={16} strokeWidth={1.75} aria-hidden />
+        </Control>
+      )}
+      {usage}
+      {openIn}
+    </>
+  );
+}
+
+/**
+ * 线程页右上角的面板控件(照 Dispatch 的 WorkspaceTitlebarControls):最大化(面板开着才有)和右侧面板开关,
+ * 固定在线程区的右上角,面板开关时位置不动;右边那块顶栏(面板的标签栏)用 `data-reserve-controls` 给它让位。
+ * 对话区和面板分栏时,对话的操作不在这里,而是在对话区自己的右上角(`ThreadControls`)。
+ */
+export function PanelControls({
+  panelOpen,
+  onTogglePanel,
+  maximize,
+  threadActions,
+}: PanelControlsProps) {
+  const { t } = useTranslation();
+  const mac = isMacPlatform();
+  const ref = useReserveWidth();
+  const panelLabel = t("shortcuts.toggle-right-panel");
   return (
     <div ref={ref} className={styles.root} data-panel-controls>
       {maximize !== null && (
@@ -71,19 +103,7 @@ export function PanelControls({
           )}
         </Control>
       )}
-      {find !== undefined && (
-        <Control
-          label={findLabel}
-          tooltip={`${findLabel} (${formatShortcut(SHORTCUTS["find-in-thread"].keys, mac)})`}
-          pressed={find.open}
-          onClick={find.onToggle}
-          data-panel-toggle="find"
-        >
-          <Search size={16} strokeWidth={1.75} aria-hidden />
-        </Control>
-      )}
-      {usage}
-      {openIn}
+      {threadActions}
       <Control
         label={panelLabel}
         tooltip={`${panelLabel} (${formatShortcut(SHORTCUTS["toggle-right-panel"].keys, mac)})`}
@@ -93,6 +113,19 @@ export function PanelControls({
       >
         <PanelRight size={16} strokeWidth={1.75} aria-hidden />
       </Control>
+    </div>
+  );
+}
+
+/**
+ * 对话区自己的右上角:和右侧面板分栏时,对话的操作(查找、用量、在编辑器中打开)跟着对话区走,
+ * 面板开关和最大化留在最右边、在面板上。宽度写进父元素(对话区)的 `--panel-controls-width`,线程顶栏让位。
+ */
+export function ThreadControls({ children }: { readonly children: ReactNode }) {
+  const ref = useReserveWidth();
+  return (
+    <div ref={ref} className={styles.root} data-thread-controls>
+      {children}
     </div>
   );
 }

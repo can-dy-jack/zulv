@@ -53,7 +53,7 @@ interface ThreadHeaderProps {
   readonly onOpenBranchDiff: () => void;
   /** 点项目名在这个项目里新建对话(照 Dispatch);不传就只是个提示。 */
   readonly onNewThreadInProject?: (() => void) | undefined;
-  /** 顶栏是最右边那块:右边给浮在窗口右上角的面板开关(`PanelControls`)留出位置。 */
+  /** 右边给浮在顶栏右上角的控件(`PanelControls` / `ThreadControls`)留出位置。 */
   readonly reserveControls?: boolean;
 }
 
