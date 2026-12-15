@@ -13,10 +13,16 @@
   background: var(--bg-sidebar);
 }
 
-/* 给浮在顶部的标题栏控件(红绿灯、收起按钮等)留出一行 */
+/* 顶部一行:左边留给浮在上面的标题栏控件(红绿灯、收起、前进后退),全局搜索按钮靠最右,
+   跟着侧栏宽度走、随侧栏一起收起。顶部有横幅时这一行高度是 0,按钮裁掉 */
 .toolbar {
-  height: var(--toolbar-height);
+  display: flex;
   flex-shrink: 0;
+  align-items: center;
+  justify-content: flex-end;
+  height: var(--toolbar-height);
+  padding: 0 var(--space-2);
+  overflow: hidden;
 }
 
 /* 顶部一行:线程搜索框 + 项目筛选 + 新建线程 */
@@ -560,15 +566,4 @@
   align-items: center;
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2) var(--space-2);
-}
-
-.footerEnd {
-  margin-left: auto;
-}
-
-.kbd {
-  color: var(--text-3);
-  font-family: var(--font-sans);
-  font-size: var(--font-size-sm);
-  font-weight: 400;
 }

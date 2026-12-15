@@ -47,8 +47,8 @@
      --titlebar-inset 由 public/shell-boot.js 在桌面版设置 data-titlebar="inset" 后生效,其他环境为 0。 */
   --titlebar-inset: 0px;
   --traffic-light-width: 0px;
-  /* 红绿灯右侧那排控件(收起侧栏、应用名、前进后退)的宽度;侧栏收起时主区顶部要给它让位 */
-  --titlebar-controls-width: 176px;
+  /* 红绿灯右侧那排控件(收起侧栏、前进后退)的宽度;侧栏收起时主区顶部要给它让位 */
+  --titlebar-controls-width: 108px;
 
   --duration-fast: 120ms;
   --duration-base: 180ms;
@@ -81,8 +81,8 @@
   --fs-7: 22px;
   --fs-8: 30px;
   --control-grow: 2px;
-  /* 标题栏的三个按钮和应用名跟着变大;写成 px,App.tsx 的 sidebarMinWidth 要直接读数 */
-  --titlebar-controls-width: 184px;
+  /* 标题栏的三个按钮跟着变大;写成 px,App.tsx 的 sidebarMinWidth 要直接读数 */
+  --titlebar-controls-width: 114px;
 }
 :root[data-font-size="xl"] {
   --fs-1: 12px;
@@ -94,7 +94,7 @@
   --fs-7: 24px;
   --fs-8: 32px;
   --control-grow: 4px;
-  --titlebar-controls-width: 192px;
+  --titlebar-controls-width: 120px;
 }
 /* 代码字号:和 fonts.ts 的 FONT_SIZE_DELTA 一致 */
 :root[data-code-size="sm"] {

@@ -554,7 +554,23 @@ export function Sidebar({
 
   return (
     <aside className={styles.root} data-density="compact" inert={collapsed}>
-      <div className={styles.toolbar} />
+      <div className={styles.toolbar}>
+        <Tooltip
+          align="end"
+          trigger={
+            <Button
+              variant="ghost"
+              icon
+              aria-label={t("sidebar.commandPalette")}
+              onClick={onOpenPalette}
+            >
+              <Search {...CONTROL_ICON} />
+            </Button>
+          }
+        >
+          {`${t("sidebar.commandPalette")} (${paletteShortcut})`}
+        </Tooltip>
+      </div>
       <div className={styles.header}>
         <label className={styles.search}>
           <Search {...CONTROL_ICON} className={styles.searchIcon} />
@@ -747,24 +763,6 @@ export function Sidebar({
             {t("sidebar.versions")}
           </Tooltip>
         )}
-        <Tooltip
-          side="top"
-          align="end"
-          trigger={
-            <Button
-              variant="ghost"
-              size="lg"
-              className={styles.footerEnd}
-              aria-label={t("sidebar.commandPalette")}
-              onClick={onOpenPalette}
-            >
-              <Search {...CONTROL_ICON} />
-              <kbd className={styles.kbd}>{paletteShortcut}</kbd>
-            </Button>
-          }
-        >
-          {`${t("sidebar.commandPalette")} (${paletteShortcut})`}
-        </Tooltip>
       </footer>
       {deletion.dialog}
       <AddProjectDialog
