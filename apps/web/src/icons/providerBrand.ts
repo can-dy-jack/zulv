@@ -41,6 +41,7 @@ const BRANDS: ReadonlyArray<Brand> = [
   { key: "glm", words: ["glm", "zai"] },
   { key: "poolside", words: ["poolside"] },
   { key: "fx", words: ["fx"] },
+  { key: "hermes", words: ["hermes"] },
 ];
 
 export interface BrandAgent {

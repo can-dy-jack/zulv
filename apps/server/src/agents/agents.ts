@@ -467,6 +467,21 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     hint: { command: "curl -fsSL https://fx.sh/setup.sh | bash", url: "https://fx.sh" },
   },
   {
+    id: "hermes",
+    name: "Hermes",
+    kind: "acp",
+    command: ["hermes", "acp"],
+    builtin: true,
+    enabledByDefault: false,
+    // 官方 ACP Registry 还没收录它(分发渠道未达标),走不了 Registry 安装,只能用户自己装;
+    // 配置和凭据在 $HERMES_HOME(默认 ~/.hermes),多账号隔离用 HERMES_HOME 环境变量;
+    // 登录走应用内它声明的 authMethods,或终端里 `hermes setup`
+    hint: {
+      command: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
+      url: "https://hermesagent.com",
+    },
+  },
+  {
     id: "devin",
     name: "Devin",
     kind: "acp",

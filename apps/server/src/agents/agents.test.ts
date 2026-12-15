@@ -44,6 +44,7 @@ describe("agent registry", () => {
       "kiro",
       "commandcode",
       "fx",
+      "hermes",
       "devin",
       "vibe",
       "deepseek",
