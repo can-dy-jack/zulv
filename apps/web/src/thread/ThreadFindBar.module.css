@@ -1,4 +1,4 @@
-/* 对话内查找栏:浮在时间线右上角的毛玻璃条(照 Dispatch 的 ThreadFindBar) */
+/* 对话内查找栏:浮在时间线右上角的毛玻璃条 */
 .root {
   composes: surface from "../ui/Popover.module.css";
   position: absolute;

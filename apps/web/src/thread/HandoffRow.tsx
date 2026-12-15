@@ -34,7 +34,7 @@ function useEndpoint() {
   };
 }
 
-/** 换了 Provider 之后,带着此前的对话开新会话:一条分隔线,写明从哪个 Provider/模型换到哪个(照 Dispatch 的 HandoffRow)。 */
+/** 换了 Provider 之后,带着此前的对话开新会话:一条分隔线,写明从哪个 Provider/模型换到哪个。 */
 export function HandoffRow({
   item,
   from,

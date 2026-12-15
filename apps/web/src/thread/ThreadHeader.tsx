@@ -22,7 +22,7 @@ import { TitleInput } from "./TitleInput.tsx";
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
 
 /**
- * 标题菜单(照 Dispatch 的 thread action menu):点标题打开,右键顶栏也打开,双击标题直接改名。
+ * 标题菜单:点标题打开,右键顶栏也打开,双击标题直接改名。
  * 没有(只读连接)就只显示标题。
  */
 interface TitleActions {
@@ -51,14 +51,14 @@ interface ThreadHeaderProps {
   readonly synced: boolean;
   /** 打开整分支 diff(worktree 线程的分支菜单项)。 */
   readonly onOpenBranchDiff: () => void;
-  /** 点项目名在这个项目里新建对话(照 Dispatch);不传就只是个提示。 */
+  /** 点项目名在这个项目里新建对话;不传就只是个提示。 */
   readonly onNewThreadInProject?: (() => void) | undefined;
   /** 右边给浮在顶栏右上角的控件(`PanelControls` / `ThreadControls`)留出位置。 */
   readonly reserveControls?: boolean;
 }
 
 /**
- * 线程顶栏(照 Dispatch 的 ChatHeader):项目 / 标题 / 分支在左,对线程的操作都在标题菜单里。
+ * 线程顶栏:项目 / 标题 / 分支在左,对线程的操作都在标题菜单里。
  * 右上角的终端、diff 开关不在这里,见 `PanelControls`。
  * 连接、同步都正常时右边什么都不显示;出问题才显示红点和文字。
  */

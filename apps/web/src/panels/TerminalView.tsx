@@ -32,7 +32,7 @@ interface TerminalViewProps {
   readonly onFocus: () => void;
   /** 前台进程变了(正在跑的命令名;shell 自己在前台时为 null)。 */
   readonly onLabel: (label: string | null) => void;
-  /** 进程退出了(用户敲了 exit 等):照 Dispatch,这一格随之关掉。 */
+  /** 进程退出了(用户敲了 exit 等):这一格随之关掉。 */
   readonly onExit: () => void;
   /** 终端里按 ⌘D / ⌘⇧D(macOS):左右 / 上下分屏。 */
   readonly onSplit: (direction: "horizontal" | "vertical") => void;
@@ -41,7 +41,7 @@ interface TerminalViewProps {
 /**
  * 一个终端(服务端的 pty)的一格。标签页切走、收起面板、刷新页面都只是断开显示,
  * 进程继续在服务端跑,下次挂上时接回并还原屏幕;关掉标签页/这一格才会结束它。
- * 借鉴 Dispatch:可点的链接、右键菜单(复制、粘贴、全选、回到底部、添加到对话)、
+ * 另有:可点的链接、右键菜单(复制、粘贴、全选、回到底部、添加到对话)、
  * macOS 的行编辑快捷键(⌘K 清屏、⌥←/→ 按词、⌘←/→ 行首行尾、⌘⌫ 删到行首)。
  */
 export default function TerminalView({

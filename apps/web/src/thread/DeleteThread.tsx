@@ -22,7 +22,7 @@ type Stage =
       readonly status: WorktreeStatus | null;
     };
 /**
- * 删除线程。入口在标题菜单和侧栏的右键菜单里(照 Dispatch),这里只管确认:
+ * 删除线程。入口在标题菜单和侧栏的右键菜单里,这里只管确认:
  * 带 worktree 的线程先查一下有多少改动会丢,再让用户选:丢弃 worktree 还是保留。
  * `dialog` 要渲染出来;`error` 是查询改动失败的原因;`loading` 是正在查哪个线程。
  */

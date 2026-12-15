@@ -8,7 +8,7 @@ const ignore = (): void => {};
 
 export interface AgentHealthOptions {
   readonly agents: AgentRegistry;
-  /** 定时检查的间隔;默认 5 分钟(和 Dispatch 一样)。 */
+  /** 定时检查的间隔;默认 5 分钟。 */
   readonly intervalMs?: number;
   /** 原本好的 agent 这次检查失败后,隔多久重查一次;默认 30 秒。 */
   readonly retryMs?: number;
@@ -17,7 +17,7 @@ export interface AgentHealthOptions {
 }
 
 /**
- * 后台检查开着且装了的 agent 的状态(版本、能否启动),照 Dispatch:只做不开会话的检查,
+ * 后台检查开着且装了的 agent 的状态(版本、能否启动):只做不开会话的检查,
  * 启动时检查一次,之后定时检查;确认过没登录的会升级成 `deep`(开临时会话),这样用户登录之后不用手动刷新也能恢复;
  * 原本好的 agent 偶尔失败一次先不显示,过一会儿重查。返回停止函数。
  */

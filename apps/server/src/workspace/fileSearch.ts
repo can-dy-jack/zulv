@@ -7,9 +7,9 @@ import type { Db } from "../persistence/db.ts";
 import { getThread } from "../orchestration/projection.ts";
 import { getProject } from "./projects.ts";
 
-/** 一个目录最多收这么多条(照 Dispatch 的 workspace index);再多的不进索引,结果标成 truncated。 */
+/** 一个目录最多收这么多条;再多的不进索引,结果标成 truncated。 */
 export const MAX_INDEX_ENTRIES = 25_000;
-/** 输入框里 `@` 每次最多给这么多条(照 Dispatch)。 */
+/** 输入框里 `@` 每次最多给这么多条。 */
 export const MAX_SEARCH_RESULTS = 80;
 /** 索引在这段时间内直接复用;过了再重新列(git ls-files 很快,够用,不用监听文件变化)。 */
 const INDEX_TTL_MS = 15_000;
@@ -88,7 +88,7 @@ export async function buildWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> 
   };
 }
 
-/** 子序列匹配的分数(越小越好);照 Dispatch 的 `scoreSubsequenceMatch`。 */
+/** 子序列匹配的分数(越小越好)。 */
 function subsequenceScore(value: string, query: string): number | null {
   let queryIndex = 0;
   let first = -1;

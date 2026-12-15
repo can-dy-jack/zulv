@@ -22,7 +22,7 @@ function EditorIcon({ editor, size }: { readonly editor: EditorInfo; readonly si
 }
 
 /**
- * 右上角的"在编辑器中打开"(照 Codex 的 Open 按钮 / Dispatch 的 OpenInPicker):左边一半用上次的应用
+ * 右上角的"在编辑器中打开"(类似 Codex 的 Open 按钮):左边一半用上次的应用
  * 打开线程目录(⌘O),右边的箭头列出这台电脑上装了的编辑器、文件管理器和终端,选了就用它打开并记住。
  * 应用开在服务端那台电脑上,所以只有网页和服务端在同一台电脑上(`localClient`)时才显示。
  */

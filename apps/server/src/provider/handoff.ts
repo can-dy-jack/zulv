@@ -25,7 +25,7 @@ export function latestCompactionIndex(items: ReadonlyArray<TurnItem>, runId?: st
 
 /**
  * 新开的会话不记得此前的对话(换了 Provider,或旧会话接不回来)时,把此前的对话整理成一段上下文
- * (context handoff,和 Dispatch 一样随这个回合的消息一起发)。只带用户和 agent 说的话,
+ * (context handoff,随这个回合的消息一起发)。只带用户和 agent 说的话,
  * 不带工具调用和系统提示;`runId` 是当前回合,它自己的条目不算。没有可交接的就返回 null。
  * `kind`:`full` 是整段重放(会话接不回);`delta` 是接回了原会话,`items` 只含它错过的回合。
  * 压缩过的对话:最近一次压缩的摘要代替它之前的部分,之后的照常。

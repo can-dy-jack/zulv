@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import type { BinaryTarget } from "./agentInstall.ts";
 
 /**
- * ACP 官方 Registry(照 Dispatch 的 AcpRegistrySupport):拉 registry.json、校验、搜索。
+ * ACP 官方 Registry:拉 registry.json、校验、搜索。
  * zulv 支持 npx 分发(装到自己的目录)和预编译包分发(有 sha256 就校验);其余(uvx 等)照样列出,但标成暂不支持。
  */
 const REGISTRY_URL = "https://cdn.agentclientprotocol.com/registry/v1/latest/registry.json";
@@ -247,7 +247,7 @@ export function parseRegistryListing(raw: unknown): RegistryListing | null {
   };
 }
 
-/** 搜索排名,越小越靠前;不匹配返回 undefined(照 Dispatch 的 searchRank)。 */
+/** 搜索排名,越小越靠前;不匹配返回 undefined。 */
 export function searchRank(
   agent: Pick<RegistryAgent, "id" | "name" | "authors" | "description">,
   query: string,

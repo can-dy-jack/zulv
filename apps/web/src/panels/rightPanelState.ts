@@ -1,5 +1,5 @@
 /**
- * 线程右侧面板(照 Dispatch 的 right panel):一个开关、一排标签页,每个标签页是一种"面板"——
+ * 线程右侧面板:一个开关、一排标签页,每个标签页是一种"面板"——
  * 终端(可以开多个,每个标签页里最多左右/上下分成 4 格)、diff(只有一个)、文件(只有一个,从对话里的
  * 文件链接打开,不能从"+"新建)。
  * 这里只放纯状态和它的变换(有测试),渲染在 `RightPanel.tsx`,接线在 `thread/ThreadView.tsx`。
@@ -106,7 +106,7 @@ export const activate = (state: RightPanelState, id: string): RightPanelState =>
     ? { ...state, open: true, activeId: id }
     : state;
 
-/** 新开一个终端标签页(总是新的一个,和 Dispatch 一样)并切过去。 */
+/** 新开一个终端标签页(总是新的一个)并切过去。 */
 export function addTerminal(state: RightPanelState, terminalId: string): RightPanelState {
   const surface: Surface = {
     kind: "terminal",
@@ -178,7 +178,7 @@ export function setDiffScope(state: RightPanelState, scope: DiffScope): RightPan
 }
 
 /**
- * 关掉一些标签页。关的是当前页时,切到它原来位置上的下一个(没有就上一个),和 Dispatch 一样;
+ * 关掉一些标签页。关的是当前页时,切到它原来位置上的下一个(没有就上一个);
  * 一个都不剩就把面板也关了(下次打开是"打开一个面板"的列表)。
  */
 export function closeSurfaces(state: RightPanelState, ids: ReadonlyArray<string>): RightPanelState {

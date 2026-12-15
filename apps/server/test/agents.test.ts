@@ -202,7 +202,7 @@ describe("choosing a model per thread", () => {
 
   const EMPTY = { fetched: null, hidden: [], custom: [], favorites: [], order: [] };
 
-  it("offers the fetched models minus the hidden ones plus the custom ones, like Dispatch", async () => {
+  it("offers the fetched models minus the hidden ones plus the custom ones", async () => {
     const core = start();
     const demo = () => core.agents.list().agents.find((agent) => agent.id === "demo")!;
     const offered = () => demo().models.map((model) => model.id);

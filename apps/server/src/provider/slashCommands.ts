@@ -3,7 +3,7 @@ import type { SlashCommandInfo } from "@zulv/provider-core/server/adapter";
 import { nowIso, type Db } from "../persistence/db.ts";
 
 export const MAX_SLASH_COMMANDS = 200;
-/** 照 Dispatch 的 workspace snapshot:5 分钟内读过的列表直接用,过期了再开临时会话读一次。 */
+/** 5 分钟内读过的列表直接用,过期了再开临时会话读一次。 */
 export const SLASH_COMMANDS_TTL_MS = 5 * 60_000;
 const MAX_NAME_CHARS = 64;
 const MAX_DESCRIPTION_CHARS = 300;

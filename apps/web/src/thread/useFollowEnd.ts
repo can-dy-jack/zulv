@@ -14,7 +14,7 @@ export type Navigation =
   | { readonly source: "scrollbar" };
 
 /**
- * 用户的一次导航是否该放开跟随(照 Dispatch):只认用户的输入,从不由 scrollTop 反推,
+ * 用户的一次导航是否该放开跟随:只认用户的输入,从不由 scrollTop 反推,
  * 所以程序自己的滚动、内容变高都不会误放开。
  * 向下的输入只在离开底部时才放开:流式输出让内容变高的那一帧,不能因为手势就放开。
  */

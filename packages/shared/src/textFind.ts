@@ -1,5 +1,5 @@
 /**
- * 对话内查找的文字匹配(照 Dispatch 的 threadSearch):不区分大小写,偏移量对应原文。
+ * 对话内查找的文字匹配:不区分大小写,偏移量对应原文。
  * 小写后长度会变的字符(如 İ)保持原样,不让偏移错位;直引号也能找到弯引号(输入法常打出 ’)。
  */
 const foldCharacters = (text: string) => text.replace(/ς/g, "σ").replace(/[‘’]/g, "'");

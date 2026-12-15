@@ -106,7 +106,7 @@
 :root[data-code-size="xl"] {
   --code-delta: 2px;
 }
-/* 紧凑密度(照 Dispatch:侧栏、对话内容列、输入框的字比界面其余部分小一档)。
+/* 紧凑密度(侧栏、对话内容列、输入框的字比界面其余部分小一档)。
    用到 --font-size-* 的派生 token 要在这里重新声明一次,否则它们还是按 :root 的字号算的。 */
 [data-density="compact"] {
   --font-size-xs: var(--fs-1);

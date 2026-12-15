@@ -58,7 +58,7 @@ export function platformTarget(
 }
 
 /**
- * zulv 能替用户装的 Provider:固定的 npm 包和精确版本(照 Dispatch:装到自己的目录,不装到全局,
+ * zulv 能替用户装的 Provider:固定的 npm 包和精确版本(装到自己的目录,不装到全局,
  * 不跑安装脚本;版本写死在代码里,升级要改代码)。装完核对包的名字和版本,不对就当没装。
  * 也可以是各平台的预编译包(`binary`,下载 → 校验 sha256 → 解压),`package` 这时只是个名字。
  */

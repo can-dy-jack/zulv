@@ -29,7 +29,7 @@ interface ThreadFindBarProps {
   readonly remote?: RemoteFind | null;
 }
 
-/** 对话内查找栏(照 Dispatch 的 ThreadFindBar):浮在时间线右上角,只在打开时挂载,卸载时清掉高亮。 */
+/** 对话内查找栏:浮在时间线右上角,只在打开时挂载,卸载时清掉高亮。 */
 export function ThreadFindBar({
   focusRequest,
   onClose,

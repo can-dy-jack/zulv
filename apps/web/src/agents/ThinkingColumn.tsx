@@ -67,7 +67,7 @@ function moveBetweenLevels(event: KeyboardEvent<HTMLElement>, onLeave: () => voi
 }
 
 /**
- * 模型选择浮层右边的一列(照 Dispatch 的 effort column):列出选中模型的思考强度档位,
+ * 模型选择浮层右边的一列:列出选中模型的思考强度档位,
  * 选一档就生效。模型没有可选的强度、或还不知道,列里说明原因而不是消失,浮层才不会忽宽忽窄。
  */
 export function ThinkingColumn({

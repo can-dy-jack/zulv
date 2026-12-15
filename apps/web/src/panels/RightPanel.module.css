@@ -40,7 +40,7 @@
   flex: none;
 }
 
-/* 标签页(照 Dispatch):24px 高、最宽 144px,当前页用 bg-active */
+/* 标签页:24px 高、最宽 144px,当前页用 bg-active */
 .tab {
   display: flex;
   flex: none;

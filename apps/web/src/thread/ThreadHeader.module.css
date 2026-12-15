@@ -82,7 +82,7 @@
   color: var(--text-1);
 }
 
-/* 照 Dispatch:下拉箭头只在悬停、键盘聚焦、菜单开着时出现 */
+/* 下拉箭头只在悬停、键盘聚焦、菜单开着时出现 */
 .titleButton svg {
   color: var(--text-3);
   opacity: 0;

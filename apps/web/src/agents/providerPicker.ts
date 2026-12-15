@@ -45,7 +45,7 @@ export interface SidebarGroup {
 }
 
 /**
- * 侧栏里的 Provider(和 Dispatch 一样):开着的都列出,没装的灰掉;关掉的不列,
+ * 侧栏里的 Provider:开着的都列出,没装的灰掉;关掉的不列,
  * 但对话正在用的那个即使关了也列出(灰掉),好让人看出来它在用什么。
  */
 export function sidebarAgents(list: AgentList, currentAgentId: string | null): AgentInfo[] {

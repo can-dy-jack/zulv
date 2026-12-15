@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 const exec = promisify(execFile);
 
 /**
- * "在编辑器中打开"(照 Dispatch 的 OpenInPicker / Codex 的 Open 按钮):服务端机器上装了哪些编辑器、
+ * "在编辑器中打开":服务端机器上装了哪些编辑器、
  * 文件管理器、终端,以及把线程目录交给它们打开。文件系统归服务端,所以打开的总是服务端这台电脑上的
  * 应用;只有网页和服务端在同一台电脑上时才有意义(见 ws.ts 的 `localClient`)。
  * 只认这张表里的 id,路径由服务端按线程算出来,参数按数组传,不经过 shell。

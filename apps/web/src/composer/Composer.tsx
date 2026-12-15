@@ -181,7 +181,7 @@ export function Composer({
     composerTrigger.close();
     placeCaret();
   });
-  // `/` 和 `@`(照 Dispatch):光标处的触发词弹出抽屉。`/model` 哪里都能用,`/compact` 和 agent 的命令只在
+  // `/` 和 `@`:光标处的触发词弹出抽屉。`/model` 哪里都能用,`/compact` 和 agent 的命令只在
   // 消息开头(agent 只认开头的),所以只在开头时才去取 agent 的命令;`@` 搜工作目录里的文件和文件夹
   const menuId = useId();
   const trigger = menus === undefined || disabled ? null : composerTrigger.trigger;
@@ -413,7 +413,7 @@ export function Composer({
   }
 
   /**
-   * 选中一项(照 Dispatch):`/model` 去掉这个词、打开模型选择;`/compact` 和 agent 的命令把这个词换成
+   * 选中一项:`/model` 去掉这个词、打开模型选择;`/compact` 和 agent 的命令把这个词换成
    * `/name `,写完再发;文件 / 文件夹换成 `@相对路径 `。
    */
   function selectMenuItem(item: ComposerMenuItem) {
@@ -715,7 +715,7 @@ export function Composer({
                 ? disabledReason
                 : plan?.on === true
                   ? t("composer.placeholderPlan")
-                  : // 有 `/` 和 `@` 时在占位文字里提一句(照 Dispatch),不然用户不知道有
+                  : // 有 `/` 和 `@` 时在占位文字里提一句,不然用户不知道有
                     menus === undefined
                     ? t("composer.placeholder")
                     : t("composer.placeholderWithMenus")

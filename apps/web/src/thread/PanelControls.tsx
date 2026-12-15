@@ -74,7 +74,7 @@ export function ThreadActions({ find, usage, openIn }: ThreadActionsProps) {
 }
 
 /**
- * 线程页右上角的面板控件(照 Dispatch 的 WorkspaceTitlebarControls):最大化(面板开着才有)和右侧面板开关,
+ * 线程页右上角的面板控件:最大化(面板开着才有)和右侧面板开关,
  * 固定在线程区的右上角,面板开关时位置不动;右边那块顶栏(面板的标签栏)用 `data-reserve-controls` 给它让位。
  * 对话区和面板分栏时,对话的操作不在这里,而是在对话区自己的右上角(`ThreadControls`)。
  */

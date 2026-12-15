@@ -55,7 +55,7 @@ button[data-state="open"] .triggerChevron {
   transform: rotate(180deg);
 }
 
-/* 固定高度:切换标签时浮层不跟着变高变矮(Dispatch 也是这样) */
+/* 固定高度:切换标签时浮层不跟着变高变矮 */
 .root {
   display: flex;
   width: min(360px, calc(100vw - 16px));

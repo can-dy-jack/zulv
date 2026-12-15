@@ -2,7 +2,7 @@ import { createStore } from "@zulv/client-runtime/store";
 import { useSyncExternalStore } from "react";
 
 /**
- * 照 Dispatch 的 sendShortcut:
+ * 发送键设置:
  * enter:Enter 发送;mod-enter-multiline:草稿含换行时要 ⌘/Ctrl+Enter 才发送;mod-enter:始终要 ⌘/Ctrl+Enter。
  * Shift+Enter 在所有模式下都换行。
  */

@@ -176,7 +176,7 @@ describe("agent registry", () => {
     expect(() => agents.save({ name: "x", kind: "acp", command: "  " })).toThrow(/command/);
   });
 
-  it("lists only default-on presets until the user adds the others (like Dispatch)", () => {
+  it("lists only default-on presets until the user adds the others", () => {
     const agents = registry();
     const listed = () =>
       agents

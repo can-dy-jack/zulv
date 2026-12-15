@@ -100,7 +100,7 @@ export function buildSlashItems(input: {
   return searchSlashItems(items, trigger.query);
 }
 
-/** 子序列匹配的分数(越小越好);照 Dispatch 的 `scoreSubsequenceMatch`。 */
+/** 子序列匹配的分数(越小越好)。 */
 function scoreSubsequence(value: string, query: string): number | null {
   let queryIndex = 0;
   let first = -1;
@@ -120,7 +120,7 @@ function scoreSubsequence(value: string, query: string): number | null {
   return null;
 }
 
-/** 照 Dispatch 的 `scoreQueryMatch`:相等 < 开头 < 词边界 < 包含 < 子序列,后面几档再按位置和长度微调。 */
+/** 查询匹配的分数:相等 < 开头 < 词边界 < 包含 < 子序列,后面几档再按位置和长度微调。 */
 function scoreMatch(
   value: string,
   query: string,

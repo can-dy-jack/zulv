@@ -30,7 +30,7 @@ interface TerminalSurfaceProps {
 }
 
 /**
- * 一个终端标签页的内容(照 Dispatch 的 terminal group):最多 4 格,左右并排或上下堆叠,
+ * 一个终端标签页的内容:最多 4 格,左右并排或上下堆叠,
  * 右上角浮一排按钮(左右分屏、上下分屏、新建终端、关闭当前这格)。
  */
 export function TerminalSurface({

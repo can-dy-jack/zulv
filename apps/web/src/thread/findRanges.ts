@@ -5,7 +5,7 @@ export const FIND_TEXT_SELECTOR = "[data-find-text]";
 // 不参与查找的:图标、按钮、装饰(aria-hidden,如代码块行号)、代码块标题栏、公式
 const IGNORE_SELECTOR = 'svg, button, [aria-hidden="true"], [data-find-ignore], .katex';
 
-// 块级元素前后断开:跨段落、跨列表项的文字不连成一个命中(照 Dispatch 的 THREAD_FIND_BLOCK_TAGS)
+// 块级元素前后断开:跨段落、跨列表项的文字不连成一个命中
 const BLOCK_TAGS = new Set([
   "ADDRESS",
   "ARTICLE",

@@ -76,7 +76,7 @@ interface AgentAuthSectionProps {
 }
 
 /**
- * 账号(照 Dispatch 的 ProviderAuthenticationSection):读 Provider 声明的登录方式,
+ * 账号:读 Provider 声明的登录方式,
  * 在应用内完成登录 —— agent 自己登录(可能要在浏览器里确认一个链接)、在终端里跑它的登录命令、
  * 或填环境变量后验证。详情页和添加向导的最后一步共用。
  */

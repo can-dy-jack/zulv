@@ -17,7 +17,7 @@ import { InstallProgress } from "./InstallProgress.tsx";
 import { SettingsRow } from "./primitives.tsx";
 
 /**
- * 安装(照 Dispatch):没装且 zulv 能装就给"安装"按钮(服务端装到 zulv 自己的目录,不装到全局);
+ * 安装:没装且 zulv 能装就给"安装"按钮(服务端装到 zulv 自己的目录,不装到全局);
  * 装不了或只能自己装就给命令和文档;装过的给"升级"(由 zulv 管理时)和"移除"。用户自己装在 PATH 里的什么也不显示。
  */
 export function InstallRow({ agent }: { readonly agent: AgentInfo }) {

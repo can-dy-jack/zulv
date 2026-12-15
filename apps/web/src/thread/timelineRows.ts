@@ -9,7 +9,7 @@ import {
 import { hasOccurrence } from "../ui/textFind.ts";
 
 /**
- * 时间线的行(照 Dispatch 的 MessagesTimeline.logic):
+ * 时间线的行:
  * - 回合进行中,用户消息下面是一行"已工作 12s"(working),中间过程按原样列出,
  *   末尾那组工作只显示一行"正在做的事"(live work),什么都没在动时末尾加"思考中"(thinking)。
  * - 回合正常结束后,中间过程(思考、工具调用、中间的回复)收进同一位置的一行"工作了 1m 03s"(fold),
@@ -603,7 +603,7 @@ export interface WorkSummary {
   readonly thoughts: number;
 }
 
-/** 工作组的摘要(照 Dispatch 的 summarizeToolGroup):写操作优先,最多列两类,其余合成"另外 N 个操作"。 */
+/** 工作组的摘要:写操作优先,最多列两类,其余合成"另外 N 个操作"。 */
 export function summarizeWork(entries: ReadonlyArray<TurnItem>): WorkSummary {
   const tools = entries.filter((entry) => entry.type === "tool_call");
   if (tools.length === 0) return { clauses: [], others: 0, thoughts: entries.length };
@@ -641,7 +641,7 @@ export function stripMarkdown(markdown: string): string {
 }
 
 /**
- * 思考内容的一行预览(照 Dispatch 的 liveThoughtLine):有 `**小标题**` 行就取最后一个(Codex 的思考摘要
+ * 思考内容的一行预览:有 `**小标题**` 行就取最后一个(Codex 的思考摘要
  * 一段一个小标题,最后一个才是"正在想的");否则取第一句。去掉 Markdown 标记。
  */
 export function thoughtPreview(markdown: string): string {

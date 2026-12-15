@@ -1,5 +1,5 @@
 /**
- * 光标所在的触发词(照 Dispatch 的 composer trigger):`/xxx` 是命令,`@xxx` 是引用文件或文件夹。
+ * 光标所在的触发词:`/xxx` 是命令,`@xxx` 是引用文件或文件夹。
  * `rangeStart..rangeEnd` 是选中一项时要换掉的那段。
  */
 export interface ComposerTrigger {
@@ -58,7 +58,7 @@ export function replaceComposerTrigger(
 
 /**
  * 高亮的那一项:用户在同一个查询下移动过高亮、那一项还在列表里就留着它,否则是第一项。
- * 照 Dispatch 的 `resolveComposerMenuActiveItemId`;`query` 要带上触发词的种类。
+ * `query` 要带上触发词的种类。
  */
 export function activeMenuItemId(input: {
   readonly items: ReadonlyArray<{ readonly id: string }>;

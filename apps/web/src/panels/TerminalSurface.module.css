@@ -40,7 +40,7 @@
   font-size: var(--font-size-sm);
 }
 
-/* 浮在右上角的一排按钮(照 Dispatch):平时淡一些,不挡字;悬停终端区时完全显示 */
+/* 浮在右上角的一排按钮:平时淡一些,不挡字;悬停终端区时完全显示 */
 .toolbar {
   position: absolute;
   top: var(--space-1);

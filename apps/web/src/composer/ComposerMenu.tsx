@@ -42,7 +42,7 @@ function EntryIcon({ item }: { readonly item: MentionItem }) {
 }
 
 /**
- * 输入框上沿的抽屉(照 Dispatch 的 ComposerCommandMenu):和输入框同宽(两边各收进一点),
+ * 输入框上沿的抽屉:和输入框同宽(两边各收进一点),
  * 下沿压在输入框后面。键盘由输入框处理(焦点一直在输入框里),这里只管显示和鼠标。
  */
 export function ComposerMenu({

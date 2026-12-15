@@ -8,7 +8,7 @@ export interface FilesTarget {
   readonly threadId?: string;
 }
 
-/** 照 Dispatch:停下打字 120ms 再搜。 */
+/** 停下打字 120ms 再搜。 */
 const DEBOUNCE_MS = 120;
 
 /**

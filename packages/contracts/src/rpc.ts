@@ -909,7 +909,7 @@ export const ClientFrame = Schema.Union([
     params: Schema.Struct({ agentIds: Schema.Array(Schema.String) }),
   }),
   /**
-   * 添加一个 Provider 实例(照 Dispatch 的"添加 Provider"):
+   * 添加一个 Provider 实例:
    * `builtin` 用内置预设 `base`(`agentId` 等于 `base` 就是启用默认槽,否则是同一预设的额外实例);
    * `command` 是本地命令(命令按空白切分,不经过 shell)。`agentId` 不传就按名字生成。
    */
@@ -1147,7 +1147,7 @@ export const ServerMode = Schema.Literals(["dev", "prod"]);
 export type ServerMode = typeof ServerMode.Type;
 
 /**
- * Provider 的整体状态(照 Dispatch):ready 能用;warning 装着但有问题(例如没登录);error 没装或起不来;
+ * Provider 的整体状态:ready 能用;warning 装着但有问题(例如没登录);error 没装或起不来;
  * disabled 在设置里关着。
  */
 export const AgentStatus = Schema.Literals(["ready", "warning", "error", "disabled"]);
@@ -1165,7 +1165,7 @@ export const AgentAccount = Schema.Struct({
 });
 export type AgentAccount = typeof AgentAccount.Type;
 
-/** 怎么装(照 Dispatch 的 setup):zulv 能不能替用户装、装没装、装的进度,以及用户自己装时的提示。 */
+/** 怎么装:zulv 能不能替用户装、装没装、装的进度,以及用户自己装时的提示。 */
 export const AgentSetup = Schema.Struct({
   /** 有固定的包可以由 zulv 装到自己的目录里。 */
   installable: Schema.Boolean,

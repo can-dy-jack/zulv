@@ -30,7 +30,7 @@ interface RegistrySearchProps {
 }
 
 /**
- * ACP Registry 搜索(照 Dispatch 的 AcpRegistrySearchStep):搜索框防抖、Esc 清空;
+ * ACP Registry 搜索:搜索框防抖、Esc 清空;
  * 点"添加"先让服务端把 agent 装到 zulv 自己的目录,装好才进入下一步。
  */
 export function RegistrySearch({ list, selectedId, onPicked }: RegistrySearchProps) {

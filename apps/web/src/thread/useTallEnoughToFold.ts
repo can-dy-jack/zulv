@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 export const FOLDED_HEIGHT_PX = 176;
 
 /**
- * 照 Dispatch:`ref` 放在没被裁切的内容上,内容至少有收起高度的两倍才值得收起,
+ * `ref` 放在没被裁切的内容上,内容至少有收起高度的两倍才值得收起,
  * 这样点开时屏幕上的内容至少翻一倍。ResizeObserver 在浏览器布局之后、绘制之前回调,首帧就是收起的。
  */
 export function useTallEnoughToFold<T extends HTMLElement>() {

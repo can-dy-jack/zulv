@@ -72,7 +72,7 @@ const presetsOf = (list: AgentList): AgentInfo[] =>
   list.agents.filter((agent) => agent.builtin && agent.id !== "demo");
 
 /**
- * 添加 Provider 向导(照 Dispatch 的 AddProviderInstanceDialog):第一步选 Provider
+ * 添加 Provider 向导:第一步选 Provider
  * (内置预设或本地命令),第二步设名称、实例 ID 和环境变量。同一种 Provider 可以加多份。
  */
 export function AddProviderDialog({

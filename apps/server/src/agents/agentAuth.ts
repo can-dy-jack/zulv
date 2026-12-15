@@ -13,7 +13,7 @@ import { AcpConnection } from "@zulv/provider-acp/server/connection";
 import type { AgentRegistry, LaunchSpec } from "./agents.ts";
 
 /**
- * 在应用内登录 ACP Provider(照 Dispatch 的 ACP 登录):读 agent 在 `initialize` 里声明的 authMethods,
+ * 在应用内登录 ACP Provider:读 agent 在 `initialize` 里声明的 authMethods,
  * 按类型走 —— `agent`:调 `authenticate`(期间 agent 可能请求打开一个链接,要用户同意);
  * `terminal`:在服务端的 pty 里跑它的登录命令,用户在界面里的终端操作;
  * `env_var`:凭据走 Provider 的环境变量,这里只负责验证。每种方式结束后都开一个临时会话确认真的登录了。

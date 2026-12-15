@@ -7,7 +7,7 @@ import styles from "./DiffPanel.module.css";
 import { Button } from "../ui/Button.tsx";
 
 interface DiffPanelProps {
-  /** 顶栏左边:看哪份改动的选择器(照 Dispatch 的 diff scope)。 */
+  /** 顶栏左边:看哪份改动的选择器。 */
   readonly scope: ReactNode;
   /** 加载补丁;调用方用 useCallback 固定身份,变了就重新加载。null:没有可看的,显示 `empty`。 */
   readonly load: (() => Promise<TurnDiff>) | null;

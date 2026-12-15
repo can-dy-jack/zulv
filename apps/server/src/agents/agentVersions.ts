@@ -12,7 +12,7 @@ import type { AgentRegistry, LatestResolver, LatestSource } from "./agents.ts";
  * 各 Provider 当前版本(agent 自己报告的)和最新版本(npm 的 `latest` 标签,或 ACP Registry 里的条目)。
  * 由 zulv 管理的 Provider 可以通过 `upgradeAgent` 手动升级到最新版本;用户自己装的,界面只提示有新版本。
  *
- * 照 Dispatch:
+ * 规则:
  * - 只查开着、装了、读得到当前版本的 Provider(其余没有可比的东西,也不该白发请求);
  * - npm 的最新版本交给 `npm view` 去问,这样用户的镜像、代理、scope registry 和认证都生效;服务端没有 npm 才直连;
  * - 来源要和已装的是同一条版本线(见 `LatestResolver`);
@@ -294,7 +294,7 @@ export function createAgentVersions({
           async ({ agentId, latest, underlying, adapterPackage }): Promise<AgentVersionEntry> => {
             const info = infos.get(agentId);
             const installed = info?.installed !== false;
-            // 关着的、没装的:没有可比的东西,不查最新版本(照 Dispatch)
+            // 关着的、没装的:没有可比的东西,不查最新版本
             const runnable = info !== undefined && info.enabled && info.installed;
             // agent 握手报的版本;走适配器的(claude-agent-acp、codex-acp)报的是适配器自己的,不是背后程序的
             const reported = installed ? normalizeVersion(info?.version ?? null) : null;

@@ -171,7 +171,7 @@ interface ModelRowProps {
   readonly onRemove: () => void;
 }
 
-/** 一个模型:星标收藏、名字和 id、手动添加的可删除,开关决定它出不出现在选择器里(照 Dispatch)。 */
+/** 一个模型:星标收藏、名字和 id、手动添加的可删除,开关决定它出不出现在选择器里。 */
 function ModelRow({
   model,
   custom,
@@ -299,7 +299,7 @@ function ModelRow({
 }
 
 /**
- * 一个 Provider 的模型(照 Dispatch):读到的模型默认就出现在对话的选择器里,开关可以隐藏;
+ * 一个 Provider 的模型:读到的模型默认就出现在对话的选择器里,开关可以隐藏;
  * 清单里没有的可以手动添加(总是显示);星标收藏的排在前面。清单只在点"读取模型"时才向 Provider 要,
  * 唯一的例外是刚通过"添加 Provider"向导加的那个:向导关掉、装好且没确认过未登录之后,自动读一次(`autoFetch`)。
  */
@@ -767,7 +767,7 @@ const formatAccount = (agent: AgentInfo): string | null =>
       ? agent.account.label
       : `${agent.account.label} (${agent.account.detail})`;
 
-/** 左侧列表的一行:点击看详情,右边的开关启用/关闭(照 Dispatch)。 */
+/** 左侧列表的一行:点击看详情,右边的开关启用/关闭。 */
 function ListRow({ agent, isDefault, selected, onSelect }: ListRowProps) {
   const { t } = useTranslation();
   const status = useStatus(agent);
@@ -1323,7 +1323,7 @@ function Detail({
 }
 
 /**
- * Provider(只有 admin 看得到),照 Dispatch 的布局:左边列出所有 Provider(开关启用/关闭),
+ * Provider(只有 admin 看得到):左边列出所有 Provider(开关启用/关闭),
  * 右边是选中那个的详情和模型;最下面可以添加自定义命令。
  */
 export function AgentsPage() {

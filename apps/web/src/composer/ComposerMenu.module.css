@@ -1,4 +1,4 @@
-/* 照 Dispatch 的附着式抽屉:两边比输入框各收进 --space-3,下沿伸到输入框后面 --slash-overlap,
+/* 附着式抽屉:两边比输入框各收进 --space-3,下沿伸到输入框后面 --slash-overlap,
    只有上面两个角是圆的;输入框(z-index 更高、不透明)盖住重叠的那段 */
 .drawer {
   composes: surface from "../ui/Popover.module.css";

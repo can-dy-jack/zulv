@@ -13,7 +13,7 @@ type State =
   | { readonly kind: "ready"; readonly detail: ToolDetail | null };
 
 /**
- * 工具调用的详情只在展开时取(照 Dispatch:详情可能很大,不随条目推送)。条目更新了(进行中的
+ * 工具调用的详情只在展开时取(详情可能很大,不随条目推送)。条目更新了(进行中的
  * 命令又有了新输出,`updatedAt` 会变)就重新取;重新取的时候先留着旧的内容,不闪。
  */
 function useToolDetail(item: TurnItem): State {

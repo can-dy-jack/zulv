@@ -34,8 +34,8 @@ const EXTENSIONLESS = new Set([
 const VERSION = /^v?\d+(\.\d+)+$/;
 
 /**
- * 一段文字(行内代码、链接地址)是不是工作目录里的文件路径(照 Dispatch 的 `inlineCodeFilePathCandidate`,
- * 简化过):得有 `/`(或带行号);最后一段要像文件名(有扩展名,或是 Makefile 这类);不是域名、版本号、
+ * 一段文字(行内代码、链接地址)是不是工作目录里的文件路径(判断规则较宽松):得有 `/`(或带行号);
+ * 最后一段要像文件名(有扩展名,或是 Makefile 这类);不是域名、版本号、
  * `...` 省略的路径;`../`、`~/` 和工作目录外的绝对路径不算。工作目录里的绝对路径转成相对的。
  */
 export function fileTarget(raw: string, cwd: string): FileTarget | null {

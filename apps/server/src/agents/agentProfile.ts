@@ -13,7 +13,7 @@ import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import type { AgentEnv, AgentIsolationInfo, AgentProfile, AgentProfileView } from "@zulv/contracts";
 
 /**
- * Provider 账号配置目录隔离引擎(参考 Dispatch 的 CodexHomeLayout / homePath,改用白名单软链覆盖):
+ * Provider 账号配置目录隔离引擎:
  * 底层仍是一维实例模型,但在实例之上提供结构化的 `AgentProfile`:
  * - `default`: 沿用系统默认目录,不注入隔离变量;
  * - `managed`: 在 `<profilesDir>/<agentId>` 下自动建独立目录,删除实例时一并清理;

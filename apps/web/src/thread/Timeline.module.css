@@ -47,7 +47,7 @@
   font-size: var(--font-size-base);
 }
 
-/* 每行外面有一层进场动画的包裹(FadeIn);行与行的间距由各行自己的下内边距决定(照 Dispatch),
+/* 每行外面有一层进场动画的包裹(FadeIn);行与行的间距由各行自己的下内边距决定,
    不用统一的 gap:连续的工作记录紧挨着,一轮结束后留出更大的空 */
 .row {
   display: flex;
@@ -151,7 +151,7 @@
   padding-bottom: var(--space-4);
 }
 
-/* 消息下方的一行:时间 + 复制,悬停时出现(照 Dispatch,占位不盖住正文) */
+/* 消息下方的一行:时间 + 复制,悬停时出现,占位不盖住正文 */
 .meta {
   display: flex;
   align-items: center;
@@ -334,7 +334,7 @@
   overflow-wrap: anywhere;
 }
 
-/* 工作记录的一行(照 Dispatch 的 WorkLogLine):图标占 24px 宽,标题单行截断,
+/* 工作记录的一行:图标占 24px 宽,标题单行截断,
    箭头/失败标记紧跟在标题后面;能展开的是整行按钮,悬停时文字变亮 */
 .workLine {
   display: flex;
@@ -427,7 +427,7 @@ button.workLine:focus-visible {
   overscroll-behavior: contain;
 }
 
-/* 组里有展开的项(详情、思考全文)时不再限高:它们自己内部限高滚动,外面再裁一层就看不全了(照 Dispatch 按展开内容加高) */
+/* 组里有展开的项(详情、思考全文)时不再限高:它们自己内部限高滚动,外面再裁一层就看不全了 */
 .workList:has([aria-expanded="true"]) {
   max-height: none;
 }
@@ -590,7 +590,7 @@ button.workLine:focus-visible {
   box-shadow: var(--shadow-popover);
 }
 
-/* 进行中的事("思考中"、正在跑的工具):文字上扫过一道高光,分步播放,每秒只重绘约 8 帧(照 Dispatch 的 live-tool-shine) */
+/* 进行中的事("思考中"、正在跑的工具):文字上扫过一道高光,分步播放,每秒只重绘约 8 帧 */
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .shine {
     background-image:

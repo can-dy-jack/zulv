@@ -56,7 +56,7 @@ interface ProviderModelPickerProps {
   /** 列表底下的一行提示(例如"从下一条消息起生效")。 */
   readonly hint?: string | undefined;
   /**
-   * 思考强度并进这个浮层(照 Dispatch):右边多一列,列出选中模型的档位;有档位时选完模型焦点移到那一列。
+   * 思考强度并进这个浮层:右边多一列,列出选中模型的档位;有档位时选完模型焦点移到那一列。
    * 触发器上模型名后面带当前的档位。不传就没有这一列。浮层从不因为选择而自己关。
    */
   readonly thinking?: {
@@ -78,7 +78,7 @@ interface ProviderModelPickerProps {
 }
 
 /**
- * 输入框里的 Provider + 模型选择(照 Dispatch):左边一列是收藏和各个 Provider,右边是搜索框和模型列表;
+ * 输入框里的 Provider + 模型选择:左边一列是收藏和各个 Provider,右边是搜索框和模型列表;
  * 搜索跨所有 Provider。模型列表是设置里留下的那部分,不会在这里去问 Provider。
  */
 const PROBLEM_TOOLTIP = {
@@ -322,7 +322,7 @@ export function ProviderModelPicker({
       window.requestAnimationFrame(() => setFusionRow(row));
       return;
     }
-    // 选完模型不关浮层(接着要调强度),和 Dispatch 一样只在 Esc、点外面或点触发器时才关
+    // 选完模型不关浮层(接着要调强度),只在 Esc、点外面或点触发器时才关
     if (row.key !== selectedKey) onChange({ agentId: row.agentId, modelId: row.modelId });
     setPicked({ agentId: row.agentId, modelId: row.modelId });
     window.requestAnimationFrame(focusLevels);
@@ -486,7 +486,7 @@ export function ProviderModelPicker({
                 ref={inputRef}
                 autoFocus
                 onKeyDown={(event) => {
-                  // 光标在搜索文字末尾时 → 进右边的档位列(和 Dispatch 一样)
+                  // 光标在搜索文字末尾时 → 进右边的档位列
                   const input = event.currentTarget;
                   if (
                     thinking !== undefined &&

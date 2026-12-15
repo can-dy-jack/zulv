@@ -63,7 +63,7 @@ import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 
-/** 照 Dispatch 的三级图标:控件(搜索框、顶栏与底栏按钮)16px,行内操作按钮 14px,标题行和折叠箭头这类辅助图标 12px。 */
+/** 三级图标:控件(搜索框、顶栏与底栏按钮)16px,行内操作按钮 14px,标题行和折叠箭头这类辅助图标 12px。 */
 const CONTROL_ICON = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 const ACTION_ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 const INLINE_ICON = { size: 12, strokeWidth: 1.75, "aria-hidden": true } as const;
@@ -170,7 +170,7 @@ function ThreadRow({
         {formatRelativeTime(activityAt, now)}
       </time>
     );
-  // 照 Dispatch:Provider 图标放在卡片右下角(有分支行时在分支行末尾,否则在标题行末尾);
+  // Provider 图标放在卡片右下角(有分支行时在分支行末尾,否则在标题行末尾);
   // 中途换过 Provider 的,此前用过的排在前面,小一号、灰、更淡,当前的在最后
   const agentIcons =
     agents.length === 0 ? null : (
@@ -329,7 +329,7 @@ export function Sidebar({
   ]);
   const closeDialog = (open: boolean) => !open && setDialog(null);
 
-  // 右键菜单(照 Dispatch 的 thread action menu):改名、置顶、收纳、复制对话、复制路径/分支/ID、删除
+  // 右键菜单:改名、置顶、收纳、复制对话、复制路径/分支/ID、删除
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const keepFocus = useRef(false);

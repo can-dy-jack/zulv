@@ -95,7 +95,7 @@ export function ThreadView({
   const threadProject = projects.find(
     (project) => project.id === state.projection?.thread.projectId,
   );
-  // 右侧面板:终端、diff 都是里面的标签页(照 Dispatch)
+  // 右侧面板:终端、diff 都是里面的标签页
   const rightPanel = useThreadRightPanel({
     threadId,
     projection: state.projection,
@@ -643,7 +643,7 @@ export function ThreadView({
   };
   const forkedFrom = projection.thread.forkedFrom;
 
-  // 标题菜单里的线程操作(照 Dispatch):收纳、复制、删除
+  // 标题菜单里的线程操作:收纳、复制、删除
   const busy = activeRun !== undefined || queuedRuns.length > 0;
   const worktree = projection.thread.worktree;
   const copy = (text: string) => void navigator.clipboard?.writeText(text);

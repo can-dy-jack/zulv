@@ -230,7 +230,7 @@ export function startCore(options: CoreOptions) {
   const commandProbes = new Map<string, Promise<SlashCommand[]>>();
 
   /**
-   * 输入框 `/` 列表里 agent 的命令(照 Dispatch 的 workspace snapshot):线程开着的会话用的就是这个 agent 时
+   * 输入框 `/` 列表里 agent 的命令:线程开着的会话用的就是这个 agent 时
    * 用它报的;否则用 5 分钟内记下的;再不然开临时会话在项目目录里读一次(同一个 agent + 项目同时只读一次)。
    * 读不出来就退回上次记下的,都没有是空列表。
    */

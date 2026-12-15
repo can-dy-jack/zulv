@@ -6,7 +6,7 @@ import {
 } from "./composerTrigger.ts";
 
 /**
- * 输入框里开着的是哪个触发词(`/` 或 `@`,照 Dispatch 的 `useComposerTriggerState`):改了字才会弹出;
+ * 输入框里开着的是哪个触发词(`/` 或 `@`):改了字才会弹出;
  * 只移动光标只会收起;Esc 收起之后,同一个词里接着打字也不再弹出,换一个词才行。
  */
 export function useComposerTrigger() {

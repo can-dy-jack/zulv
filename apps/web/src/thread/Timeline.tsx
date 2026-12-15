@@ -476,7 +476,7 @@ const AssistantRow = memo(function AssistantRow({
 });
 
 /**
- * 工作记录里的一行(照 Dispatch 的 WorkLogLine):24px 高,左边 16px 图标(占 24px 宽,和下方缩进的
+ * 工作记录里的一行:24px 高,左边 16px 图标(占 24px 宽,和下方缩进的
  * 详情对齐),标题单行截断,右边放状态/展开箭头。能展开的是整行按钮。
  */
 function WorkLine({
@@ -776,7 +776,7 @@ function WorkGroupSummary({ row }: { readonly row: Extract<TimelineRow, { kind: 
 }
 
 /**
- * 进行中回合末尾的工作组(照 Dispatch 的 LiveWorkEntryTimelineRow):只显示正在做的那一项,带扫光;
+ * 进行中回合末尾的工作组:只显示正在做的那一项,带扫光;
  * 组里有思考时上面多一行"在想什么"的预览。点开逐项列出。
  */
 function LiveWork({ row }: { readonly row: Extract<TimelineRow, { kind: "work" }> }) {
@@ -889,7 +889,7 @@ function FoldHeader({ row }: { readonly row: Extract<TimelineRow, { kind: "fold"
   );
 }
 
-// 照 Dispatch:末尾什么都没在动(还没开始输出、两步之间)时的"思考中",带扫光;
+// 末尾什么都没在动(还没开始输出、两步之间)时的"思考中",带扫光;
 // run 还在 starting(建工作区、启动或接回 Provider 会话)时换成 Provider 图标加"正在启动 xx"
 function ThinkingRow({ starting }: { readonly starting: boolean }) {
   const { t } = useTranslation();

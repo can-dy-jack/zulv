@@ -48,11 +48,11 @@ const ICONS: Record<SurfaceKind, (size: number) => ReactNode> = {
   file: (size) => <FileText size={size} strokeWidth={1.75} aria-hidden />,
 };
 
-/** 空列表和"+"菜单里每种面板的单键快捷键(照 Dispatch)。 */
+/** 空列表和"+"菜单里每种面板的单键快捷键。 */
 const KEYS: Record<AddableSurfaceKind, string> = { terminal: "T", diff: "D" };
 
 /**
- * 右侧面板(照 Dispatch 的 RightPanelTabs):顶上一排标签页 + "+",下面是当前标签页的内容;
+ * 右侧面板:顶上一排标签页 + "+",下面是当前标签页的内容;
  * 还没有标签页时是"打开一个面板"的列表。标签页的图标悬停时变成关闭按钮,中键也能关;
  * 右键有关闭其他 / 关闭右侧 / 全部关闭;可以拖动排序;滚轮横向滚动标签栏。
  * 只渲染当前标签页(切走的终端断开显示,进程在服务端继续跑,切回来时接回)。
@@ -226,7 +226,7 @@ function TabStrip({
                 setDropTarget(null);
               }}
             >
-              {/* 图标本身就是关闭按钮:悬停或键盘聚焦时变成 ×(照 Dispatch) */}
+              {/* 图标本身就是关闭按钮:悬停或键盘聚焦时变成 × */}
               <button
                 type="button"
                 className={styles.close}
@@ -249,7 +249,7 @@ function TabStrip({
   );
 }
 
-/** 还没有标签页时的列表(照 Dispatch 的 "Open a surface"):单键快捷键、↑↓ 移动、回车打开。 */
+/** 还没有标签页时的列表:单键快捷键、↑↓ 移动、回车打开。 */
 function EmptyState({
   options,
   onAdd,

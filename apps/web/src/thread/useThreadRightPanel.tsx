@@ -271,7 +271,7 @@ export function useThreadRightPanel({
           )
         }
         onExit={(terminalId) => {
-          // 进程自己退出了(敲了 exit):照 Dispatch 关掉这一格,并让服务端忘掉它
+          // 进程自己退出了(敲了 exit):关掉这一格,并让服务端忘掉它
           killTerminal(threadId, terminalId);
           setLabels((current) => {
             const next = { ...current };

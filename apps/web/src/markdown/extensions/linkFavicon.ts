@@ -1,5 +1,5 @@
 /**
- * 外链 favicon 辅助逻辑(照 Dispatch):
+ * 外链 favicon 辅助逻辑:
  * 只给公网域名拼 Google favicon URL,把本地/内网/私有 IP 与常见内部后缀全部拦掉,
  * 避免内网域名泄露给第三方。
  */

@@ -244,7 +244,7 @@ function migrateProviderSessions(db: Db): void {
 }
 
 /**
- * 旧库的 agent_models 只有 selected_json(白名单:勾了才显示)。改成和 Dispatch 一样的黑名单:
+ * 旧库的 agent_models 只有 selected_json(白名单:勾了才显示)。改成黑名单:
  * 清单里没勾的记为隐藏,不在清单里的(手填的)记为手动添加。
  */
 function migrateAgentModels(db: Db): void {

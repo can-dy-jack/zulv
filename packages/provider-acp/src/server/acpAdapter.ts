@@ -198,7 +198,7 @@ interface SessionSetup {
 
 const MAX_MODELS = 512;
 const LIST_MODELS_TIMEOUT_MS = 20_000;
-/** 命令列表在 `session/new` 之后很快就到(照 Dispatch 的探测);等不到就当没有。 */
+/** 命令列表在 `session/new` 之后很快就到;等不到就当没有。 */
 const COMMANDS_GRACE_MS = 500;
 /** 压缩的命令(claude-agent-acp、codex-acp 都在 `available_commands_update` 里公布它)。 */
 const COMPACT_COMMAND = "compact";

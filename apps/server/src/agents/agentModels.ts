@@ -367,7 +367,7 @@ export function clusterByGroup(models: ReadonlyArray<AgentModel>): AgentModel[] 
 }
 
 /**
- * 对话里可选的模型(和 Dispatch 一样):读取到的清单去掉隐藏的,再加上手动添加的;
+ * 对话里可选的模型:读取到的清单去掉隐藏的,再加上手动添加的;
  * 收藏只保留其中还在的。手动排过的顺序优先,没排过的跟在后面(保持原来的先后)。
  */
 export function pickerModels(state: AgentModelState): {
