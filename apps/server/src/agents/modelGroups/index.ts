@@ -35,6 +35,24 @@ export function modelGrouperOf(agent: GroupSubject): ModelEnrichment["groupOf"] 
   return RULES.find((rule) => rule.groupOf !== undefined && rule.matches(agent))?.groupOf;
 }
 
+/** 这个 Provider 按套餐限制模型的规则(可选套餐 + 某个套餐下哪些模型用不了);没有规则就是 undefined。 */
+export function modelPlanRulesOf(agent: GroupSubject):
+  | {
+      readonly plans: NonNullable<ModelEnrichment["plans"]>;
+      readonly requiresPlanOf: NonNullable<ModelEnrichment["requiresPlanOf"]>;
+    }
+  | undefined {
+  const rule = RULES.find(
+    (candidate) =>
+      candidate.plans !== undefined &&
+      candidate.requiresPlanOf !== undefined &&
+      candidate.matches(agent),
+  );
+  return rule?.plans === undefined || rule.requiresPlanOf === undefined
+    ? undefined
+    : { plans: rule.plans, requiresPlanOf: rule.requiresPlanOf };
+}
+
 /** 这个 Provider 的"主模型 + 副模型"组合识别规则;没有规则就是 undefined(没有折叠成一项的模型)。 */
 export function modelFusionOf(agent: GroupSubject): ModelEnrichment["fusionOf"] {
   return RULES.find((rule) => rule.fusionOf !== undefined && rule.matches(agent))?.fusionOf;

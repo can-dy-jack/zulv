@@ -61,7 +61,12 @@ import {
 } from "./agentModels.ts";
 import type { ModelCatalog } from "./modelCatalog.ts";
 import { freeModelsProbeOf } from "./modelCosts.ts";
-import { modelFusionOf, modelGrouperOf, modelNamerOf } from "./modelGroups/index.ts";
+import {
+  modelFusionOf,
+  modelGrouperOf,
+  modelNamerOf,
+  modelPlanRulesOf,
+} from "./modelGroups/index.ts";
 import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
 
@@ -1386,14 +1391,24 @@ export function createAgentRegistry({
     const groupOf = modelGrouperOf(agent);
     const nameOf = modelNamerOf(agent);
     const fusionOf = modelFusionOf(agent);
+    const planRules = modelPlanRulesOf(agent);
     if (
       modelCatalog === undefined &&
       groupOf === undefined &&
       nameOf === undefined &&
-      fusionOf === undefined
+      fusionOf === undefined &&
+      planRules === undefined
     )
       return undefined;
-    return { catalog: modelCatalog, providers: agent.catalogProviders, groupOf, nameOf, fusionOf };
+    return {
+      catalog: modelCatalog,
+      providers: agent.catalogProviders,
+      groupOf,
+      nameOf,
+      fusionOf,
+      plans: planRules?.plans,
+      requiresPlanOf: planRules?.requiresPlanOf,
+    };
   };
 
   /** 同供应商家族下存在多个已列出实例时,为尚未保存颜色的实例按顺序分配互不重复的兜底辨识色。 */

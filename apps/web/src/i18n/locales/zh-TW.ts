@@ -1218,6 +1218,8 @@ export const zhTW = {
     nextMessage: "從下一則訊息起生效",
     noBackToDefault: "對話開始後只能換成具體的模型",
     free: "免費",
+    requiresPlan: "需要 {{plan}} 以上方案",
+    requiresPlanTag: "{{plan}}+",
     fusion: {
       pick: "選擇主模型和副模型",
       hint: "選一個主模型,再選和它搭配的副模型。",
@@ -1569,6 +1571,10 @@ export const zhTW = {
       groupFavorites: "收藏",
       groupAll: "全部",
       groupHidden: "在選擇器中隱藏",
+      plan: "我的方案",
+      planHint:
+        "方案用不了的模型會變灰並標出需要的方案，免得選到伺服器會拒絕的模型。帳號有額外額度時選「不限制」。",
+      planNone: "不限制",
       fusionSummary_one: "主模型 + 副模型的 {{count}} 個組合",
       fusionSummary_other: "主模型 + 副模型的 {{count}} 個組合",
       fusionExpand: "展開所有組合",

@@ -204,6 +204,8 @@ export async function updateAgentModels(
     hidden?: ReadonlyArray<string>;
     custom?: ReadonlyArray<AgentModel>;
     order?: ReadonlyArray<string>;
+    /** 这个 Provider 的套餐 id;null 是清掉。 */
+    plan?: string | null;
   },
 ): Promise<AgentModelState> {
   const state = await connection.request("updateAgentModels", { agentId, ...patch });

@@ -255,6 +255,8 @@ function migrateAgentModels(db: Db): void {
     db.exec("ALTER TABLE agent_models ADD COLUMN learned_json TEXT NOT NULL DEFAULT '{}'");
   // 用过之后学到的计划模式支持情况(agent 级):native / none,还不知道是 NULL
   if (!has("plan_mode")) db.exec("ALTER TABLE agent_models ADD COLUMN plan_mode TEXT");
+  // 用户给这个 Provider 设的套餐(按套餐标出用不了的模型),没设是 NULL
+  if (!has("account_plan")) db.exec("ALTER TABLE agent_models ADD COLUMN account_plan TEXT");
   if (has("hidden_json")) {
     if (!has("order_json"))
       db.exec("ALTER TABLE agent_models ADD COLUMN order_json TEXT NOT NULL DEFAULT '[]'");

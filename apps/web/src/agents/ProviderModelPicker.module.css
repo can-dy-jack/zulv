@@ -458,8 +458,8 @@ button[data-state="open"] .triggerChevron {
   color: var(--accent);
 }
 
-/* 这个账号下免费:不抢眼的小标签 */
-.freeTag {
+/* 免费、需要某个套餐之类的小标签:不抢眼 */
+.tag {
   flex-shrink: 0;
   padding: 0 var(--space-1);
   border: 1px solid var(--border);

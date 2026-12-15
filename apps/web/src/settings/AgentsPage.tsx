@@ -152,6 +152,9 @@ function AgentForm({ initial, onDone }: AgentFormProps) {
 
 const FILTER_THRESHOLD = 8;
 
+/** 套餐下拉里"不限制"那一项的值(下拉不允许空串)。 */
+const NO_PLAN = "none";
+
 type ModelGroup = "favorite" | "visible" | "hidden";
 
 interface ModelRowProps {
@@ -183,7 +186,12 @@ function ModelRow({
 }: ModelRowProps) {
   const { t } = useTranslation();
   return (
-    <div className={styles.modelRow} data-hidden={hidden || undefined} data-model-id={model.id}>
+    <div
+      className={styles.modelRow}
+      data-hidden={hidden || undefined}
+      data-locked={model.requiresPlan !== undefined || undefined}
+      data-model-id={model.id}
+    >
       <Button
         variant="ghost"
         size="xs"
@@ -209,6 +217,14 @@ function ModelRow({
         {model.name !== model.id && <code className={styles.modelId}>{model.id}</code>}
         {custom && <span className={styles.modelTag}>{t("agents.models.custom")}</span>}
         {model.free === true && <span className={styles.modelTag}>{t("model.free")}</span>}
+        {model.requiresPlan !== undefined && (
+          <span
+            className={styles.modelTag}
+            title={t("model.requiresPlan", { plan: model.requiresPlan })}
+          >
+            {t("model.requiresPlanTag", { plan: model.requiresPlan })}
+          </span>
+        )}
       </span>
       <ModelBadges model={model} />
       {move !== null && (
@@ -563,6 +579,25 @@ function ModelsSection({
       <h4 className={styles.detailSectionTitle}>{t("agents.models.title")}</h4>
       <div className={styles.models}>
         <div className={styles.modelsHint}>{t("agents.models.hint")}</div>
+        {state?.plans !== undefined && (
+          <SettingsRow
+            title={t("agents.models.plan")}
+            description={t("agents.models.planHint")}
+            control={
+              <Select
+                value={state.plan ?? NO_PLAN}
+                options={[
+                  { value: NO_PLAN, label: t("agents.models.planNone") },
+                  ...state.plans.map((plan) => ({ value: plan.id, label: plan.label })),
+                ]}
+                label={t("agents.models.plan")}
+                onChange={(next) =>
+                  run(updateAgentModels(agent.id, { plan: next === NO_PLAN ? null : next }))
+                }
+              />
+            }
+          />
+        )}
         <div className={styles.modelsFetch}>
           <Button size="sm" onClick={fetchModels} disabled={fetching || !agent.installed}>
             <RefreshCw size={13} strokeWidth={1.75} aria-hidden />

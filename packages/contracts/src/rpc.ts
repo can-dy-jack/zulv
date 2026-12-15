@@ -69,6 +69,8 @@ export const AgentModel = Schema.Struct({
   fusion: Schema.optionalKey(Schema.Struct({ main: Schema.String, sidekick: Schema.String })),
   /** 这个模型在当前账号下免费(不另计费):读取模型时由 Provider 自己的命令问出来,问不出来就没有这个字段。 */
   free: Schema.optionalKey(Schema.Boolean),
+  /** 用户设置的套餐用不了这个模型:至少要这个套餐(显示名,如 GOAT);没设套餐或能用就没有这个字段。读取时算,不存库。 */
+  requiresPlan: Schema.optionalKey(Schema.String),
   /** 合并后的能力:agent 上报 > 用过之后学到的 > models.dev。 */
   capabilities: Schema.optionalKey(ModelCapabilities),
   /** `capabilities` 里有字段来自 models.dev 的估算,不是 agent 自己说的。 */
@@ -814,6 +816,8 @@ export const ClientFrame = Schema.Union([
       hidden: Schema.optionalKey(Schema.Array(Schema.String)),
       custom: Schema.optionalKey(Schema.Array(AgentModel)),
       order: Schema.optionalKey(Schema.Array(Schema.String)),
+      /** 设置这个 Provider 的套餐;传 null 是清掉(不按套餐标记模型)。 */
+      plan: Schema.optionalKey(Schema.NullOr(Schema.String)),
     }),
   }),
   /** 收藏/取消收藏一个模型:收藏的排在前面,选择器里有单独的"收藏"页。 */
@@ -1265,6 +1269,12 @@ export const AgentModelState = Schema.Struct({
   favorites: Schema.Array(Schema.String),
   /** 手动排的顺序(模型 id);不在里面的排在后面,保持清单里的顺序。 */
   order: Schema.Array(Schema.String),
+  /** 用户给这个 Provider 设的套餐(`plans` 里的 id);没设就是不按套餐标记模型。 */
+  plan: Schema.optionalKey(Schema.String),
+  /** 这个 Provider 按套餐限制模型时,可选的套餐(从低到高);没有这个字段就是不按套餐限制。 */
+  plans: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ id: Schema.String, label: Schema.String })),
+  ),
 });
 export type AgentModelState = typeof AgentModelState.Type;
 

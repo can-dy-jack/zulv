@@ -27,6 +27,7 @@ interface Row {
   favorites_json: string;
   order_json: string;
   learned_json: string;
+  account_plan: string | null;
 }
 
 /** 用过之后学到的每个模型的能力。 */
@@ -205,6 +206,10 @@ export interface ModelEnrichment {
   readonly nameOf?:
     | ((model: AgentModel, reported: ReadonlyArray<AgentModel>) => string | undefined)
     | undefined;
+  /** 这个 Provider 按套餐限制模型时可选的套餐(从低到高);没有就是不按套餐限制。 */
+  readonly plans?: ReadonlyArray<{ readonly id: string; readonly label: string }> | undefined;
+  /** 用户设的套餐下,这个模型至少要哪个套餐(显示名);能用就返回 undefined。 */
+  readonly requiresPlanOf?: ((model: AgentModel, plan: string) => string | undefined) | undefined;
   /** 这个模型是不是"主模型 + 副模型"的组合(Devin 的 Fusion);是就返回两边的显示名,界面据此把它们折成一项。 */
   readonly fusionOf?:
     | ((model: AgentModel) => { readonly main: string; readonly sidekick: string } | undefined)
@@ -217,6 +222,7 @@ function enrichModel(
   reported: ReadonlyArray<AgentModel>,
   enrichment?: ModelEnrichment,
   custom = false,
+  plan: string | null = null,
 ): AgentModel {
   const {
     capabilities: reportedCapabilities,
@@ -228,6 +234,8 @@ function enrichModel(
   const name = custom ? undefined : enrichment?.nameOf?.(model, reported);
   // 用户手动添加的不算 Fusion 组合:界面里它们总是单独列出
   const fusion = custom ? undefined : (rest.fusion ?? enrichment?.fusionOf?.(model));
+  const requiresPlan =
+    plan === null || custom ? undefined : enrichment?.requiresPlanOf?.(model, plan);
   const entry = enrichment?.catalog?.lookup({
     id: model.id,
     name: model.name,
@@ -244,6 +252,7 @@ function enrichModel(
     ...(name === undefined ? {} : { name }),
     ...(group === undefined ? {} : { group }),
     ...(fusion === undefined ? {} : { fusion }),
+    ...(requiresPlan === undefined ? {} : { requiresPlan }),
     ...merged,
   };
 }
@@ -291,7 +300,7 @@ const normalizeIds = (ids: ReadonlyArray<string>): string[] => {
 const row = (db: Db, agentId: string): Row | undefined =>
   db
     .prepare(
-      "SELECT fetched_json, fetched_at, hidden_json, custom_json, favorites_json, order_json, learned_json FROM agent_models WHERE agent_id = ?",
+      "SELECT fetched_json, fetched_at, hidden_json, custom_json, favorites_json, order_json, learned_json, account_plan FROM agent_models WHERE agent_id = ?",
     )
     .get(agentId) as Row | undefined;
 
@@ -311,9 +320,11 @@ export function getAgentModelState(
   enrichment?: ModelEnrichment,
 ): AgentModelState {
   const found = row(db, agentId);
+  const plans = enrichment?.plans === undefined ? {} : { plans: enrichment.plans };
   if (found === undefined)
-    return { fetched: null, hidden: [], custom: [], favorites: [], order: [] };
+    return { fetched: null, hidden: [], custom: [], favorites: [], order: [], ...plans };
   const learned = parseLearned(found.learned_json);
+  const plan = found.account_plan;
   const stored =
     found.fetched_json === null || found.fetched_at === null
       ? null
@@ -323,7 +334,7 @@ export function getAgentModelState(
         >);
   const reported = stored?.models ?? [];
   const enrich = (models: ReadonlyArray<AgentModel>, custom = false): AgentModel[] =>
-    models.map((model) => enrichModel(model, learned, reported, enrichment, custom));
+    models.map((model) => enrichModel(model, learned, reported, enrichment, custom, plan));
   const fetched =
     stored === null || found.fetched_at === null
       ? null
@@ -334,6 +345,8 @@ export function getAgentModelState(
     custom: enrich(JSON.parse(found.custom_json) as AgentModel[], true),
     favorites: JSON.parse(found.favorites_json) as string[],
     order: JSON.parse(found.order_json) as string[],
+    ...(plan === null ? {} : { plan }),
+    ...plans,
   };
 }
 
@@ -417,12 +430,19 @@ export function updateAgentModels(
     hidden?: ReadonlyArray<string>;
     custom?: ReadonlyArray<AgentModel>;
     order?: ReadonlyArray<string>;
+    /** 用户设的套餐(id);null 是清掉。 */
+    plan?: string | null;
   },
 ): void {
   const hidden = patch.hidden === undefined ? undefined : normalizeIds(patch.hidden);
   const custom = patch.custom === undefined ? undefined : normalizeModels(patch.custom, true);
   const order = patch.order === undefined ? undefined : normalizeIds(patch.order);
   ensureRow(db, agentId);
+  if (patch.plan !== undefined)
+    db.prepare("UPDATE agent_models SET account_plan = ? WHERE agent_id = ?").run(
+      patch.plan === null ? null : patch.plan.trim().slice(0, MAX_ID_LENGTH) || null,
+      agentId,
+    );
   if (order !== undefined)
     db.prepare("UPDATE agent_models SET order_json = ? WHERE agent_id = ?").run(
       JSON.stringify(order),

@@ -785,6 +785,7 @@ export async function startWsServer(options: WsServerOptions) {
                 ...(frame.params.hidden === undefined ? {} : { hidden: frame.params.hidden }),
                 ...(frame.params.custom === undefined ? {} : { custom: frame.params.custom }),
                 ...(frame.params.order === undefined ? {} : { order: frame.params.order }),
+                ...(frame.params.plan === undefined ? {} : { plan: frame.params.plan }),
               });
           } catch (error) {
             throw new RpcError(

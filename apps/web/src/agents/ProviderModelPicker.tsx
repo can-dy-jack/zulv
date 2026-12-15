@@ -295,7 +295,12 @@ export function ProviderModelPicker({
       case "failed":
         return t("agent.failed");
       case null:
-        return disabledReason?.(row) ?? null;
+        return (
+          disabledReason?.(row) ??
+          (row.model?.requiresPlan === undefined
+            ? null
+            : t("model.requiresPlan", { plan: row.model.requiresPlan }))
+        );
     }
   };
 
@@ -625,7 +630,12 @@ export function ProviderModelPicker({
                         <span className={styles.srOnly}>, {row.agent.name}</span>
                       </span>
                       {row.model?.free === true && (
-                        <span className={styles.freeTag}>{t("model.free")}</span>
+                        <span className={styles.tag}>{t("model.free")}</span>
+                      )}
+                      {row.model?.requiresPlan !== undefined && (
+                        <span className={styles.tag}>
+                          {t("model.requiresPlanTag", { plan: row.model.requiresPlan })}
+                        </span>
                       )}
                       {selected && (
                         <Check size={14} strokeWidth={2} className={styles.check} aria-hidden />

@@ -1222,6 +1222,8 @@ export const zhCN = {
     nextMessage: "从下一条消息起生效",
     noBackToDefault: "对话开始后只能换成具体的模型",
     free: "免费",
+    requiresPlan: "需要 {{plan}} 及以上套餐",
+    requiresPlanTag: "{{plan}}+",
     fusion: {
       pick: "选择主模型和副模型",
       hint: "选一个主模型,再选和它搭配的副模型。",
@@ -1573,6 +1575,10 @@ export const zhCN = {
       groupFavorites: "收藏",
       groupAll: "全部",
       groupHidden: "在选择器中隐藏",
+      plan: "我的套餐",
+      planHint:
+        "套餐用不了的模型会置灰并标出需要的套餐，免得选到服务端会拒绝的模型。账号有额外额度时选「不限制」。",
+      planNone: "不限制",
       fusionSummary_one: "主模型 + 副模型的 {{count}} 个组合",
       fusionSummary_other: "主模型 + 副模型的 {{count}} 个组合",
       fusionExpand: "展开所有组合",

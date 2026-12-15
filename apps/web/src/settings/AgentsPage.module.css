@@ -499,7 +499,8 @@
   background: var(--bg-hover);
 }
 
-.modelRow[data-hidden] .modelText {
+.modelRow[data-hidden] .modelText,
+.modelRow[data-locked] .modelText {
   opacity: 0.5;
 }
 

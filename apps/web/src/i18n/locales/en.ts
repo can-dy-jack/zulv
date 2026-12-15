@@ -1274,6 +1274,8 @@ export const en = {
     nextMessage: "Takes effect from the next message",
     noBackToDefault: "Once the conversation has started, pick a specific model",
     free: "Free",
+    requiresPlan: "Needs the {{plan}} plan or above",
+    requiresPlanTag: "{{plan}}+",
     fusion: {
       pick: "Choose a main model and a sidekick",
       hint: "Pick the main model and the sidekick it works with.",
@@ -1642,6 +1644,10 @@ export const en = {
       groupFavorites: "Favorites",
       groupAll: "All",
       groupHidden: "Hidden from picker",
+      plan: "My plan",
+      planHint:
+        "Models your plan cannot use are dimmed and show the plan they need, so you do not pick one the server will refuse. If your account has extra credits, choose No limit.",
+      planNone: "No limit",
       fusionSummary_one: "{{count}} combination of a main model and a sidekick",
       fusionSummary_other: "{{count}} combinations of a main model and a sidekick",
       fusionExpand: "Show the combinations",
