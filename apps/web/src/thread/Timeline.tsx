@@ -1548,7 +1548,7 @@ export function Timeline({
           <ActionsContext.Provider value={actions}>
             <ThreadAgentContext.Provider value={agentId}>
               <div className={styles.root}>
-                <div className={styles.scroll} ref={scrollRef}>
+                <div className={styles.scroll} ref={scrollRef} data-gallery-scope>
                   <div className={styles.column} data-density="compact" ref={contentRef}>
                     <div ref={topSentinel} className={styles.sentinel} aria-hidden />
                     {growth?.direction === "up" && (

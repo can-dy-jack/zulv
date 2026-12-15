@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./commands/shortcuts.ts";
 import { DevPanel } from "./panels/DevPanel.tsx";
+import { GalleryHost } from "./gallery/GalleryHost.tsx";
 import { useHistoryNav } from "./layout/historyNav.ts";
 import { useAuthError, useConnectionStatus, useScopes, useStore } from "./state/hooks.ts";
 import { rememberNewThreadProject } from "./new-thread/defaultTarget.ts";
@@ -291,6 +292,7 @@ export function App() {
       {status === "open" && !fullscreen && (
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
+      <GalleryHost />
       <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
       <AgentVersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} />
       <SettingsDialog

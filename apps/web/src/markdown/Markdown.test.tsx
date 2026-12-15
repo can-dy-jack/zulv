@@ -261,6 +261,13 @@ describe("Markdown", () => {
     expect(html).toMatch(/referrerpolicy="no-referrer"/i);
   });
 
+  it("marks images as gallery triggers (keyboard reachable)", () => {
+    const html = render("![logo](https://example.com/a.png)");
+    expect(html).toContain("data-gallery");
+    expect(html).toContain('role="button"');
+    expect(html).toContain('tabindex="0"');
+  });
+
   it("falls back to the alt placeholder for dangerous image urls", () => {
     const html = render("![x](javascript:alert(1))");
     expect(html).not.toContain("<img");

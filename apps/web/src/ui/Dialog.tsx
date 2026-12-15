@@ -18,9 +18,10 @@ interface DialogProps {
    * `palette`:靠上居中的窄条,同样内容自己排版(命令面板)。标题只给读屏用;
    * `panel`:中等大小,同样没有内置标题栏和内边距(带列表和侧栏的工具面板);
    * `wide`:和默认一样带标题栏,只是更宽(多步向导);
-   * `tall`:同 `wide`,再高一些,正文撑满剩下的高度、自己不滚动(里面放长列表,列表自己滚)。
+   * `tall`:同 `wide`,再高一些,正文撑满剩下的高度、自己不滚动(里面放长列表,列表自己滚);
+   * `viewer`:铺满窗口、没有底色和边框(图片画廊),内容自己排版,点遮罩外的空白处由内容自己处理关闭。
    */
-  readonly variant?: "default" | "wide" | "tall" | "panel" | "settings" | "palette";
+  readonly variant?: "default" | "wide" | "tall" | "panel" | "settings" | "palette" | "viewer";
   /** 开在另一个对话框之上(例如设置里的"添加 Provider"):遮罩和内容要盖住下面那个对话框。 */
   readonly nested?: boolean;
   /** 开在另一个 `nested` 对话框之上(两层嵌套):遮罩和内容再高一层。 */
@@ -48,7 +49,8 @@ export function Dialog({
   opaque = false,
 }: DialogProps) {
   const { t } = useTranslation();
-  const bare = variant === "settings" || variant === "palette" || variant === "panel";
+  const bare =
+    variant === "settings" || variant === "palette" || variant === "panel" || variant === "viewer";
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>

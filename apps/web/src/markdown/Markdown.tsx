@@ -13,6 +13,7 @@ import remarkGfm from "remark-gfm";
 import { CodeBlock } from "./extensions/CodeBlock.tsx";
 import { FootnoteRef } from "./extensions/FootnotePreview.tsx";
 import { useTranslation } from "../i18n/index.ts";
+import { GalleryImage } from "../gallery/GalleryImage.tsx";
 import { MATH_HINT, normalizeMathDelimiters } from "./plugins/mathDelimiters.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
@@ -120,7 +121,7 @@ function Blockquote({
 /**
  * 对话里的图片:CSP 的 img-src 只放行 'self' / data: / https / 本地 http,react-markdown 的
  * url 转换再把 javascript: 这类危险协议清成空串。加载懒加载、不发 referrer(避免泄漏页面地址);
- * 地址为空或加载失败时退回 alt 文案占位。
+ * 地址为空或加载失败时退回 alt 文案占位。点击在画廊里放大查看(gallery/)。
  */
 function MarkdownImage({
   src,
@@ -133,7 +134,7 @@ function MarkdownImage({
   if (typeof src !== "string" || src === "" || failed)
     return <span className="md-image-alt">{alt ?? ""}</span>;
   return (
-    <img
+    <GalleryImage
       src={src}
       alt={alt ?? ""}
       loading="lazy"

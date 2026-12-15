@@ -1,6 +1,7 @@
 import type { Attachment } from "@zulv/contracts";
 import { ImageOff } from "lucide-react";
 import { useEffect, useState } from "react";
+import { GalleryImage } from "../gallery/GalleryImage.tsx";
 import { attachmentDataUrl } from "./attachments.ts";
 import styles from "./AttachmentThumbs.module.css";
 
@@ -30,8 +31,10 @@ function Thumb({
     >
       {url === null ? (
         <ImageOff size={16} strokeWidth={1.75} className={styles.missing} aria-hidden />
-      ) : url === undefined ? null : (
+      ) : url === undefined ? null : size === "mini" ? (
         <img src={url} alt={attachment.name} className={styles.image} />
+      ) : (
+        <GalleryImage src={url} alt={attachment.name} className={styles.image} />
       )}
     </span>
   );

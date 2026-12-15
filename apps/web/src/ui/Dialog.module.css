@@ -135,6 +135,28 @@
   animation-name: palette-out;
 }
 
+/* 图片画廊:铺满窗口,去掉 .content 组合来的毛玻璃底色、阴影和圆角,内容自己排版 */
+.content.viewer {
+  inset: 0;
+  width: auto;
+  max-height: none;
+  transform: none;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.content.viewer[data-state="open"] {
+  animation-name: fade-in;
+}
+
+.content.viewer[data-state="closed"] {
+  animation-name: fade-out;
+}
+
 /* 嵌套的对话框要盖住下面的:仍低于浮层(60)和下拉(70) */
 .nestedOverlay {
   z-index: 55;
