@@ -465,6 +465,17 @@
   padding-top: var(--space-1);
 }
 
+.providerLabel {
+  padding: var(--space-2) var(--space-2) 2px;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.modelList > :first-child > .providerLabel {
+  padding-top: var(--space-1);
+}
+
 .modelRow {
   display: flex;
   align-items: center;

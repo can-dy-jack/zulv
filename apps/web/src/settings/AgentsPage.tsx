@@ -47,6 +47,7 @@ import {
 import { EffortSlider } from "../agents/effort/EffortSlider.tsx";
 import { EFFORT_VARIANTS } from "../agents/effort/types.ts";
 import { ModelBadges } from "../agents/ModelBadges.tsx";
+import { clusterByGroup, modelHeadings, sameModelGroup } from "../agents/modelGroups.ts";
 import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
@@ -327,16 +328,18 @@ function ModelsSection({
   const customIds = new Set(customModels.map((model) => model.id));
   const hidden = new Set(state?.hidden ?? []);
   const favorites = new Set(state?.favorites ?? []);
-  // 手动排过的在前,没排过的跟在后面,保持清单里的先后
+  // 手动排过的在前,没排过的跟在后面,保持清单里的先后;同一组的再排到一起(选择器里就是这个顺序)
   const rank = new Map((state?.order ?? []).map((id, index) => [id, index]));
-  const all = [...reported, ...customModels]
-    .map((model, index) => ({ model, index }))
-    .sort(
-      (a, b) =>
-        (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) ||
-        a.index - b.index,
-    )
-    .map(({ model }) => model);
+  const all = clusterByGroup(
+    [...reported, ...customModels]
+      .map((model, index) => ({ model, index }))
+      .sort(
+        (a, b) =>
+          (rank.get(a.model.id) ?? Infinity) - (rank.get(b.model.id) ?? Infinity) ||
+          a.index - b.index,
+      )
+      .map(({ model }) => model),
+  );
   const groupOf = (model: AgentModel): ModelGroup =>
     favorites.has(model.id)
       ? "favorite"
@@ -359,11 +362,18 @@ function ModelsSection({
   const allHidden = reported.length > 0 && hiddenCount === reported.length;
   // 显示出来的有几个组;不止一个时才需要分组标签
   const groupsShown = new Set(display.map((entry) => entry.group)).size;
+  // 模型自己的分组(供应商):只给"全部"这一段加标题,和选择器里 Provider 页的分段一致
+  const providerHeadings = modelHeadings(
+    display.filter((entry) => entry.group === "visible").map((entry) => entry.model),
+    t("model.groupOther"),
+  );
 
-  // 只在同一组里挪(收藏 / 全部);和相邻的一项互换位置,写成完整的顺序
+  // 只在同一组里挪(收藏 / 全部),而且只在同一个供应商分组里挪(跨分组选择器里会被重新排到一起);
+  // 和相邻的一项互换位置,写成完整的顺序
   const move = (modelId: string, direction: -1 | 1) => {
-    const group = groupOf(all.find((model) => model.id === modelId)!);
-    const peers = all.filter((model) => groupOf(model) === group);
+    const current = all.find((model) => model.id === modelId)!;
+    const group = groupOf(current);
+    const peers = all.filter((model) => groupOf(model) === group && sameModelGroup(model, current));
     const at = peers.findIndex((model) => model.id === modelId);
     const other = peers[at + direction];
     if (other === undefined) return;
@@ -504,12 +514,20 @@ function ModelsSection({
             </div>
           ) : (
             display.map(({ model, group }, index) => {
-              const peers = display.filter((entry) => entry.group === group);
+              const peers = display.filter(
+                (entry) => entry.group === group && sameModelGroup(entry.model, model),
+              );
               const at = peers.findIndex((entry) => entry.model.id === model.id);
+              const providerHeading = providerHeadings.get(model.id);
               return (
                 <div key={model.id}>
                   {(index === 0 || display[index - 1]!.group !== group) && groupsShown > 1 && (
                     <div className={styles.groupLabel}>{groupLabel[group]}</div>
+                  )}
+                  {providerHeading !== undefined && (
+                    <div className={styles.providerLabel} data-model-group>
+                      {providerHeading}
+                    </div>
                   )}
                   {editing === model.id && customIds.has(model.id) ? (
                     <div className={styles.modelEdit}>
