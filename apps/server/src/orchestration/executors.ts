@@ -5,6 +5,7 @@ import {
   type DomainEvent,
   type MessageRef,
   type Run,
+  type RuntimeAnswer,
   type Thread,
   type ThreadWorktree,
 } from "@zulv/contracts";
@@ -430,9 +431,11 @@ export function createExecutors({
     "runtime-request.respond": async ({
       requestId,
       optionId,
+      answers,
     }: {
       requestId: string;
       optionId: string;
+      answers?: ReadonlyArray<RuntimeAnswer>;
     }) => {
       const request = getRuntimeRequest(db, requestId);
       if (request === null) return;
@@ -451,6 +454,7 @@ export function createExecutors({
       session.respondToRequest({
         nativeKey: request.id.slice(request.runId.length + 1),
         optionId,
+        ...(answers === undefined ? {} : { answers }),
       });
     },
 

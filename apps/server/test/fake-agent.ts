@@ -25,6 +25,9 @@ import { createInterface } from "node:readline";
 //   reject "No, keep planning");批准就切到对应模式(acceptEdits / default)并发 current_mode_update,拒绝则留在
 //   plan。提示词里带 noexit 时不发退出请求(模拟 Codex 这种把计划写在回复里的)。
 // 待办清单:--plan-entries 时每次回复发三次 plan 更新(第一项进行中 → 第二项进行中 → 全部完成)。
+// 提问:--ask 时,客户端声明了 elicitation.form,提示词里带 askme(两题:单选带"其他"、多选)或 askone(一题)就在回复后
+//   发 elicitation/create(表单,字段形状和 Claude 的 AskUserQuestion 一样:question_<n>、question_<n>_custom),
+//   再把收到的结果以 `ANSWER:<json>` 回成一段话;cancel 结束回合。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
@@ -105,6 +108,8 @@ const MODELS = [
 ];
 const planFlag = process.argv.includes("--plan");
 const planEntriesFlag = process.argv.includes("--plan-entries");
+const askFlag = process.argv.includes("--ask");
+let clientForms = false;
 const modesFlag = process.argv.includes("--modes") || planFlag;
 const MODE_IDS = ["default", "acceptEdits", "bypassPermissions", ...(planFlag ? ["plan"] : [])];
 const FAKE_PLAN = "# Fake plan\n\n1. Read the code\n2. Change it";
@@ -509,6 +514,56 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
     });
   }
 
+  if (askFlag && clientForms && (lower.includes("askme") || lower.includes("askone"))) {
+    const single = lower.includes("askone");
+    const options = [
+      { const: "Redis", title: "Redis", description: "In-memory cache" },
+      { const: "SQLite", title: "SQLite" },
+    ];
+    const properties: Record<string, unknown> = {
+      question_0: {
+        type: "string",
+        title: "Store",
+        ...(single ? {} : { description: "Which store?" }),
+        oneOf: options,
+      },
+      question_0_custom: { type: "string", title: "Other" },
+      ...(single
+        ? {}
+        : {
+            question_1: {
+              type: "array",
+              title: "Features",
+              description: "Which features?",
+              items: {
+                anyOf: [
+                  { const: "auth", title: "Auth" },
+                  { const: "cache", title: "Cache" },
+                ],
+              },
+            },
+            question_1_custom: { type: "string", title: "Other" },
+          }),
+    };
+    const requestId = nextId++;
+    const response = await new Promise<any>((resolve) => {
+      pending.set(requestId, resolve);
+      send({
+        jsonrpc: "2.0",
+        id: requestId,
+        method: "elicitation/create",
+        params: {
+          mode: "form",
+          sessionId,
+          message: single ? "Which store should we use?" : "Please answer the following questions.",
+          requestedSchema: { type: "object", properties },
+        },
+      });
+    });
+    if (response?.action === "cancel") return finish(id, "cancelled");
+    message(sessionId, `ANSWER:${JSON.stringify(response)}`);
+  }
+
   if (lower.includes("edit")) {
     appendFileSync(join(cwd, "existing.txt"), "changed\n");
     writeFileSync(join(cwd, "created.txt"), "new\n");
@@ -588,6 +643,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   if (request.method === "initialize") {
     if (noInit) return;
     clientCompaction = request.params?.clientCapabilities?.session?.compaction != null;
+    clientForms = request.params?.clientCapabilities?.elicitation?.form != null;
     const rawMethods =
       process.env.FAKE_AUTH_METHODS !== undefined
         ? (JSON.parse(process.env.FAKE_AUTH_METHODS) as Array<{ type?: string }>)

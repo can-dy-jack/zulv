@@ -592,6 +592,15 @@ export const zhTW = {
     hintConfirm: "確認",
     hintReject: "拒絕",
   },
+  question: {
+    title: "需要你的回答",
+    skip: "跳過",
+    submit: "提交",
+    other: "其他（選填）",
+    answer: "輸入你的回答",
+    hintSkip: "跳過",
+    hintSubmit: "提交",
+  },
   deleteThread: {
     label: "刪除對話",
     busy: "請先停止執行並取消排隊",

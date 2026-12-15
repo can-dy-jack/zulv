@@ -602,6 +602,15 @@ export const en = {
     hintConfirm: "Confirm",
     hintReject: "Reject",
   },
+  question: {
+    title: "The agent has a question",
+    skip: "Skip",
+    submit: "Submit",
+    other: "Other (optional)",
+    answer: "Type your answer",
+    hintSkip: "Skip",
+    hintSubmit: "Submit",
+  },
   deleteThread: {
     label: "Delete conversation",
     busy: "Stop the run and cancel queued messages first",

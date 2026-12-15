@@ -5,6 +5,7 @@ import {
 } from "@zulv/provider-acp/server/connection";
 import type {
   AdapterEvent,
+  AnswerInfo,
   CompactionSupport,
   ModelCatalog,
   ModelInfo,
@@ -17,6 +18,11 @@ import type {
   SlashCommandInfo,
   ThinkingLevelInfo,
 } from "@zulv/provider-core/server/adapter";
+import {
+  QUESTION_OPTIONS,
+  parseFormElicitation,
+  type ElicitationFormParams,
+} from "./acpElicitation.ts";
 import { acpSlashCommands, type AcpAvailableCommand } from "./acpCommands.ts";
 import {
   autoPermissionOption,
@@ -86,6 +92,12 @@ interface SessionUpdate {
   readonly configOptions?: SessionSetup["configOptions"];
   /** plan(待办清单,整份替换) */
   readonly entries?: unknown;
+}
+
+interface PendingRequest {
+  respond(optionId: string, answers: ReadonlyArray<AnswerInfo> | undefined): void;
+  /** 回合结束或被打断时,agent 还在等的请求用取消回掉。 */
+  cancel(): void;
 }
 
 interface PermissionParams {
@@ -464,6 +476,8 @@ async function initialize(connection: AcpConnection): Promise<InitializeResult |
       terminal: false,
       // 声明了才会收到 compaction_update(否则 agent 只用一段普通文字说"压缩完了")
       session: { compaction: {} },
+      // 声明了表单,agent 才会把向用户提问(Claude 的 AskUserQuestion)发过来;否则它直接禁用这个工具
+      elicitation: { form: {} },
     },
   });
 }
@@ -728,7 +742,7 @@ class AcpSession implements ProviderSession {
   private segment = 0;
   private lastChunk: "a" | "r" | "t" | "i" | null = null;
   private readonly tools = new Map<string, ToolState>();
-  private readonly permissions = new Map<string, (result: unknown) => void>();
+  private readonly permissions = new Map<string, PendingRequest>();
   private stopRequested = false;
 
   private readonly connection: AcpConnection;
@@ -828,9 +842,12 @@ class AcpSession implements ProviderSession {
       if (update !== undefined) this.handleUpdate(update);
     });
     connection.onRequest((message, reply) => {
-      if (message.method !== "session/request_permission")
-        throw new Error(`Unsupported client method: ${message.method}`);
-      this.openPermission(String(message.id), message.params as PermissionParams, reply);
+      if (message.method === "session/request_permission")
+        return this.openPermission(String(message.id), message.params as PermissionParams, reply);
+      const form = message.params as ElicitationFormParams | undefined;
+      if (message.method === "elicitation/create" && (form?.mode ?? "form") === "form")
+        return this.openQuestions(String(message.id), form ?? {}, reply);
+      throw new Error(`Unsupported client method: ${message.method}`);
     });
   }
 
@@ -1162,11 +1179,15 @@ class AcpSession implements ProviderSession {
     this.thoughtCurrent = null;
   }
 
-  respondToRequest(input: { nativeKey: string; optionId: string }): void {
-    const reply = this.permissions.get(input.nativeKey);
-    if (reply === undefined) throw new Error("No such pending request.");
+  respondToRequest(input: {
+    nativeKey: string;
+    optionId: string;
+    answers?: ReadonlyArray<AnswerInfo>;
+  }): void {
+    const pending = this.permissions.get(input.nativeKey);
+    if (pending === undefined) throw new Error("No such pending request.");
     this.permissions.delete(input.nativeKey);
-    reply({ outcome: { outcome: "selected", optionId: input.optionId } });
+    pending.respond(input.optionId, input.answers);
   }
 
   async close(): Promise<void> {
@@ -1201,9 +1222,9 @@ class AcpSession implements ProviderSession {
   }
 
   private cancelPermissions(): void {
-    for (const reply of this.permissions.values()) {
+    for (const pending of this.permissions.values()) {
       try {
-        reply({ outcome: { outcome: "cancelled" } });
+        pending.cancel();
       } catch {
         // 连接已断开
       }
@@ -1378,6 +1399,30 @@ class AcpSession implements ProviderSession {
     }
   }
 
+  /** agent 向用户提问(表单请求)。永远交给用户,不按权限模式自动回答。 */
+  private openQuestions(
+    rpcId: string,
+    params: ElicitationFormParams,
+    reply: (result: unknown) => void,
+  ): void {
+    const runId = this.runId;
+    if (runId === null) return reply({ action: "cancel" });
+    const form = parseFormElicitation(params);
+    const nativeKey = `q:${rpcId}`;
+    this.permissions.set(nativeKey, {
+      respond: (optionId, answers) => reply(form.result(optionId, answers)),
+      cancel: () => reply({ action: "cancel" }),
+    });
+    this.emit({
+      type: "request.opened",
+      runId,
+      nativeKey,
+      title: form.title === "" ? "Question" : form.title,
+      options: QUESTION_OPTIONS,
+      questions: form.questions,
+    });
+  }
+
   private openPermission(
     rpcId: string,
     params: PermissionParams,
@@ -1416,7 +1461,10 @@ class AcpSession implements ProviderSession {
       if (auto !== null) return reply({ outcome: { outcome: "selected", optionId: auto } });
     }
     const nativeKey = `p:${rpcId}`;
-    this.permissions.set(nativeKey, reply);
+    this.permissions.set(nativeKey, {
+      respond: (optionId) => reply({ outcome: { outcome: "selected", optionId } }),
+      cancel: () => reply({ outcome: { outcome: "cancelled" } }),
+    });
     this.emit({
       type: "request.opened",
       runId,

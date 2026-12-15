@@ -5,6 +5,7 @@ import {
   MAX_COMPACT_INSTRUCTIONS_CHARS,
   MAX_QUEUED_RUNS,
   MAX_THREAD_TITLE_CHARS,
+  QUESTION_SUBMIT_OPTION,
   isActiveRunStatus,
   isScratchProject,
   isShellVisibleRun,
@@ -17,6 +18,8 @@ import {
   type EffectType,
   type Project,
   type Run,
+  type RuntimeAnswer,
+  type RuntimeQuestion,
   type Thread,
   type ThreadProjection,
   type TurnItem,
@@ -252,6 +255,31 @@ function unsettledThread(state: ThreadProjection, now: string): Thread {
 }
 
 /** 去掉置顶。 */
+/** 回答必须对得上请求里的问题:题目存在、选项存在、单选最多一个,必答题不能空着。没问题返回 null。 */
+function answersProblem(
+  questions: ReadonlyArray<RuntimeQuestion>,
+  answers: ReadonlyArray<RuntimeAnswer>,
+): string | null {
+  const byKey = new Map(questions.map((question) => [question.key, question]));
+  const seen = new Set<string>();
+  for (const answer of answers) {
+    const question = byKey.get(answer.key);
+    if (question === undefined || seen.has(answer.key)) return "Unknown question.";
+    seen.add(answer.key);
+    const values = new Set(question.options.map((option) => option.value));
+    if (answer.values.some((value) => !values.has(value))) return "Unknown answer option.";
+    if (question.kind !== "multi" && answer.values.length > 1) return "Too many answers.";
+  }
+  for (const question of questions) {
+    if (question.required !== true) continue;
+    const answer = answers.find((candidate) => candidate.key === question.key);
+    const filled =
+      answer !== undefined && (answer.values.length > 0 || (answer.other ?? "").trim() !== "");
+    if (!filled) return "Missing answer.";
+  }
+  return null;
+}
+
 function withoutPin(thread: Thread): Thread {
   const { pinnedAt: _pinnedAt, ...rest } = thread;
   return rest;
@@ -1122,6 +1150,11 @@ export function decide(
         return reject("Request is not pending.");
       if (!request.options.some((o) => o.optionId === command.optionId))
         return reject("Unknown option.");
+      const answers = command.optionId === QUESTION_SUBMIT_OPTION ? command.answers : undefined;
+      if (answers !== undefined) {
+        const problem = answersProblem(request.questions ?? [], answers);
+        if (problem !== null) return reject(problem);
+      }
       const run = state.runs.find((r) => r.id === request.runId);
       if (run === undefined) return reject("Unknown run.");
       return {
@@ -1136,7 +1169,12 @@ export function decide(
           runUpdated({ ...run, status: "running" }, ctx.now),
         ],
         effects: [
-          { type: "runtime-request.respond", requestId: request.id, optionId: command.optionId },
+          {
+            type: "runtime-request.respond",
+            requestId: request.id,
+            optionId: command.optionId,
+            ...(answers === undefined ? {} : { answers }),
+          },
         ],
       };
     }

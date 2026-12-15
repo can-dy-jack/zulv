@@ -596,6 +596,15 @@ export const zhCN = {
     hintConfirm: "确认",
     hintReject: "拒绝",
   },
+  question: {
+    title: "需要你的回答",
+    skip: "跳过",
+    submit: "提交",
+    other: "其他（可选）",
+    answer: "输入你的回答",
+    hintSkip: "跳过",
+    hintSubmit: "提交",
+  },
   deleteThread: {
     label: "删除对话",
     busy: "先停止运行并取消排队",

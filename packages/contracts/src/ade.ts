@@ -361,12 +361,52 @@ export const RuntimeRequestOption = Schema.Struct({
 });
 export type RuntimeRequestOption = typeof RuntimeRequestOption.Type;
 
+/** 提问卡片里一个可选项。`value` 是回给 agent 的值,`label` 是显示的文字。 */
+export const RuntimeQuestionOption = Schema.Struct({
+  value: Schema.String,
+  label: Schema.String,
+  description: Schema.optionalKey(Schema.String),
+});
+export type RuntimeQuestionOption = typeof RuntimeQuestionOption.Type;
+
+/**
+ * agent 向用户提的一个问题(ACP 的表单请求 `elicitation/create` 里的一个字段)。
+ * `single` 单选,`multi` 多选,`text` 没有选项、只填文字;`allowOther` 为真时选择题多一个"其他"文本框。
+ */
+export const RuntimeQuestion = Schema.Struct({
+  key: Schema.String,
+  /** 问题的短标题(Claude 的 header)。 */
+  header: Schema.optionalKey(Schema.String),
+  /** 问题正文。只有一个问题时正文在请求的 `title` 里,这里不写。 */
+  prompt: Schema.optionalKey(Schema.String),
+  kind: Schema.Literals(["single", "multi", "text"]),
+  options: Schema.Array(RuntimeQuestionOption),
+  allowOther: Schema.Boolean,
+  /** 必答:没回答不能提交(可以跳过)。 */
+  required: Schema.optionalKey(Schema.Boolean),
+});
+export type RuntimeQuestion = typeof RuntimeQuestion.Type;
+
+/** 用户对一个问题的回答:选中的 `value`(`text` 题为空)和"其他"/文本框里填的字。 */
+export const RuntimeAnswer = Schema.Struct({
+  key: Schema.String,
+  values: Schema.Array(Schema.String),
+  other: Schema.optionalKey(Schema.String),
+});
+export type RuntimeAnswer = typeof RuntimeAnswer.Type;
+
+/** 提问请求的两个固定选项:提交回答、跳过(告诉 agent 用户没有回答)。 */
+export const QUESTION_SUBMIT_OPTION = "submit";
+export const QUESTION_SKIP_OPTION = "skip";
+
 export const RuntimeRequest = Schema.Struct({
   id: Id,
   threadId: Id,
   runId: Id,
   title: Schema.String,
   options: Schema.Array(RuntimeRequestOption),
+  /** 提问请求:agent 要用户回答的问题。有这个字段的请求画成提问卡片,选项只有提交和跳过。 */
+  questions: Schema.optionalKey(Schema.Array(RuntimeQuestion)),
   /** 退出计划模式的请求:agent 提出的计划正文(Markdown)。界面据此画成计划卡片。 */
   plan: Schema.optionalKey(Schema.String),
   status: Schema.Literals(["pending", "resolved", "cancelled"]),
@@ -684,6 +724,8 @@ export const Command = Schema.Union([
     threadId: Id,
     requestId: Id,
     optionId: Id,
+    /** 提问请求选 `submit` 时用户的回答。 */
+    answers: Schema.optionalKey(Schema.Array(RuntimeAnswer)),
   }),
 ]);
 export type Command = typeof Command.Type;
@@ -696,6 +738,7 @@ export const EffectRequest = Schema.Union([
     type: Schema.Literal("runtime-request.respond"),
     requestId: Id,
     optionId: Id,
+    answers: Schema.optionalKey(Schema.Array(RuntimeAnswer)),
   }),
   Schema.Struct({ type: Schema.Literal("checkpoint.capture"), runId: Id }),
   /** 用便宜的模型给线程起标题:`requestId` 对不上线程当前的 `titleRegeneration` 就是过期,什么都不做。 */

@@ -218,6 +218,9 @@ export function createMcp(deps: McpDeps) {
               id: r.id,
               title: r.title,
               options: r.options.map((o) => o.name),
+              ...(r.questions === undefined
+                ? {}
+                : { questions: r.questions.map((q) => clip(q.prompt ?? q.header ?? q.key, 300)) }),
               ...(r.plan === undefined ? {} : { plan: clip(r.plan, 4000) }),
             })),
           items: projection.turnItems.slice(-count).map((i) => ({

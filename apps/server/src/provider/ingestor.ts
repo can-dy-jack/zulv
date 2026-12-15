@@ -739,6 +739,7 @@ export function createIngestor({
                     runId: event.runId,
                     title: event.title,
                     options: event.options,
+                    ...(event.questions === undefined ? {} : { questions: event.questions }),
                     ...(event.plan === undefined || event.plan.trim() === ""
                       ? {}
                       : { plan: clipPlan(event.plan) }),

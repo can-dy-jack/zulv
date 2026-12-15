@@ -6,6 +6,7 @@ import {
   isScratchProject,
   type Command,
   type RuntimeMode,
+  type RuntimeAnswer,
   type RuntimeRequest,
   type Run,
 } from "@zulv/contracts";
@@ -26,6 +27,7 @@ import {
 import { useCommands } from "../commands/registry.ts";
 import { agentOfThread, useAgents } from "../agents/agents.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
+import { QuestionCard } from "./QuestionCard.tsx";
 import { Composer } from "../composer/Composer.tsx";
 import { threadDraftKey } from "../composer/composerDrafts.ts";
 import { useDeleteThread } from "./DeleteThread.tsx";
@@ -718,13 +720,18 @@ export function ThreadView({
     });
   };
 
-  const respond = (request: RuntimeRequest, optionId: string) =>
+  const respond = (
+    request: RuntimeRequest,
+    optionId: string,
+    answers?: ReadonlyArray<RuntimeAnswer>,
+  ) =>
     thread.send({
       type: "runtime-request.respond",
       commandId: newId(),
       threadId,
       requestId: request.id,
       optionId,
+      ...(answers === undefined ? {} : { answers }),
     });
 
   return (
@@ -821,13 +828,22 @@ export function ThreadView({
                 <div className="dock" ref={dockRef}>
                   {pending.map((request, index) => (
                     <FadeIn key={request.id} from="up">
-                      <ApprovalCard
-                        request={request}
-                        onRespond={respond}
-                        disabled={!canWrite}
-                        autoFocus={index === 0}
-                        runtimeMode={currentRuntimeMode}
-                      />
+                      {request.questions === undefined ? (
+                        <ApprovalCard
+                          request={request}
+                          onRespond={respond}
+                          disabled={!canWrite}
+                          autoFocus={index === 0}
+                          runtimeMode={currentRuntimeMode}
+                        />
+                      ) : (
+                        <QuestionCard
+                          request={request}
+                          onRespond={respond}
+                          disabled={!canWrite}
+                          autoFocus={index === 0}
+                        />
+                      )}
                     </FadeIn>
                   ))}
                   <Composer

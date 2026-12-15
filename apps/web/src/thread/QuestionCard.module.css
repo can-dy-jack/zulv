@@ -1,0 +1,187 @@
+/* 提问卡片:和审批卡同一种表面,问题竖排,选择题一行一个选项,最后一个"其他"文本框 */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  max-width: 760px;
+  max-height: min(60vh, 560px);
+  margin: 0 auto;
+  padding: var(--space-3);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--bg-raised);
+  box-shadow: var(--shadow-composer);
+}
+
+.root:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 var(--space-1);
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.head svg {
+  flex-shrink: 0;
+  color: var(--text-2);
+}
+
+.message {
+  padding: 0 var(--space-1);
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  line-height: calc(var(--font-size-base) + 6px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+  padding: 0 var(--space-1);
+  border: 0;
+}
+
+.legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: var(--space-2);
+  padding: 0;
+}
+
+.header {
+  align-self: flex-start;
+  padding: 1px var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.prompt {
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 6px);
+  overflow-wrap: anywhere;
+}
+
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text-2);
+  font-size: var(--font-size-base);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.option:hover {
+  background: var(--bg-hover);
+}
+
+.option[data-checked] {
+  background: var(--bg-active);
+  color: var(--text-1);
+}
+
+.question:disabled .option {
+  cursor: default;
+}
+
+.control {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+  cursor: inherit;
+}
+
+.optionText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.label {
+  line-height: calc(var(--font-size-base) + 6px);
+  overflow-wrap: anywhere;
+}
+
+.description {
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 5px);
+  overflow-wrap: anywhere;
+}
+
+.other {
+  width: 100%;
+  min-height: calc(32px + var(--control-grow));
+  padding: 4px var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+}
+
+.other::placeholder {
+  color: var(--text-3);
+}
+
+.other:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.hint {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px var(--space-2);
+  padding: 0 var(--space-1);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.hint kbd {
+  margin-right: 2px;
+  font-family: inherit;
+}
+
+.hint kbd:not(:first-child) {
+  margin-left: var(--space-2);
+}
+
+.root[data-busy] {
+  opacity: 0.7;
+}

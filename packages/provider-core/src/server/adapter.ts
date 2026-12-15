@@ -7,6 +7,28 @@ export type RuntimeMode = "approval-required" | "auto-accept-edits" | "full-acce
 /** 会话的计划模式支持:native = agent 有原生的计划模式(`setPlanMode` 可用);none = 没有。 */
 export type PlanModeSupport = "native" | "none";
 
+/** agent 提的一个问题(和 contracts 的 `RuntimeQuestion` 同一形状)。 */
+export interface QuestionInfo {
+  readonly key: string;
+  readonly header?: string;
+  readonly prompt?: string;
+  readonly kind: "single" | "multi" | "text";
+  readonly options: ReadonlyArray<{
+    readonly value: string;
+    readonly label: string;
+    readonly description?: string;
+  }>;
+  readonly allowOther: boolean;
+  readonly required?: boolean;
+}
+
+/** 用户对一个问题的回答(和 contracts 的 `RuntimeAnswer` 同一形状)。 */
+export interface AnswerInfo {
+  readonly key: string;
+  readonly values: ReadonlyArray<string>;
+  readonly other?: string;
+}
+
 /** 待办清单的一项(ACP 的 `plan` 更新)。 */
 export interface PlanEntryInfo {
   readonly content: string;
@@ -108,6 +130,8 @@ export type AdapterEvent =
       }>;
       /** 退出计划模式的请求:agent 提出的计划正文(Markdown)。 */
       readonly plan?: string;
+      /** 提问请求:agent 要用户回答的问题;选项固定是 submit / skip。 */
+      readonly questions?: ReadonlyArray<QuestionInfo>;
     }
   | {
       /**
@@ -169,7 +193,12 @@ export interface ProviderSession {
     images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
   }): void;
   interruptTurn(): void;
-  respondToRequest(input: { nativeKey: string; optionId: string }): void;
+  /** `answers` 只有提问请求选 submit 时才有。 */
+  respondToRequest(input: {
+    nativeKey: string;
+    optionId: string;
+    answers?: ReadonlyArray<AnswerInfo>;
+  }): void;
   onEvent(listener: (event: AdapterEvent) => void): void;
   /**
    * 把会话换到另一个模型,对之后的回合生效;已经是它就什么都不做。agent 拒绝就 reject,会话保持原样。
