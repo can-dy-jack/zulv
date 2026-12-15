@@ -210,3 +210,87 @@ describe("groupHeadings", () => {
     expect(groupHeadings(rowsOf([{ id: "a", name: "A" }]), "Other").size).toBe(0);
   });
 });
+
+describe("Fusion rows", () => {
+  const fusion = (main: string, sidekick: string): AgentInfo["models"][number] => ({
+    id: `fusion-${main}-${sidekick}`.toLowerCase(),
+    name: `Fusion (${main} + ${sidekick})`,
+    group: "Cognition",
+    fusion: { main, sidekick },
+  });
+  // 和服务端排好的一样:同组的在一起,Fusion 夹在 Cognition 自己的模型中间
+  const devin = agent("devin", {
+    models: [
+      { id: "adaptive", name: "Adaptive", group: "Cognition" },
+      fusion("Claude Opus", "SWE-2"),
+      fusion("Claude Opus", "GLM"),
+      fusion("GPT Sol", "SWE-2"),
+      { id: "swe-1-6", name: "SWE-1.6", group: "Cognition" },
+      { id: "claude-opus", name: "Claude Opus", group: "Anthropic" },
+    ],
+    favoriteModels: ["fusion-claude opus-glm"],
+  });
+  const withDevin: AgentList = { agents: [devin, agent("pi")], defaultAgentId: "devin" };
+
+  it("folds every combination of a provider into one row, at the end of their group", () => {
+    const rows = tabRows(withDevin, "devin");
+    expect(rows.map((row) => row.name ?? "(default)")).toEqual([
+      "(default)",
+      "Adaptive",
+      "SWE-1.6",
+      "Fusion",
+      "Claude Opus",
+    ]);
+    const row = rows[3]!;
+    expect(row.fusion?.map((combo) => combo.id)).toEqual([
+      "fusion-claude opus-swe-2",
+      "fusion-claude opus-glm",
+      "fusion-gpt sol-swe-2",
+    ]);
+    expect(row.agentId).toBe("devin");
+    expect(row.key).not.toBe(rows[1]!.key);
+  });
+
+  it("puts the row where the first combination was when nothing else shares its group", () => {
+    const only = agent("devin", {
+      models: [
+        { id: "claude-opus", name: "Claude Opus", group: "Anthropic" },
+        { ...fusion("A", "x"), group: "Fusion" },
+        { ...fusion("A", "y"), group: "Fusion" },
+        { id: "gpt", name: "GPT", group: "OpenAI" },
+      ],
+    });
+    const rows = tabRows({ agents: [only], defaultAgentId: "devin" }, "devin");
+    expect(rows.map((row) => row.name ?? "(default)")).toEqual([
+      "(default)",
+      "Claude Opus",
+      "Fusion",
+      "GPT",
+    ]);
+  });
+
+  it("leaves providers without Fusion untouched, and lists favorited combinations on their own", () => {
+    expect(tabRows(withDevin, "pi")).toHaveLength(1);
+    expect(tabRows(withDevin, FAVORITES_TAB).map((row) => row.modelId)).toEqual([
+      "fusion-claude opus-glm",
+    ]);
+    expect(tabRows(withDevin, FAVORITES_TAB)[0]!.fusion).toBeUndefined();
+  });
+
+  it("puts the folded row under its group's heading instead of a heading of its own", () => {
+    const rows = tabRows(withDevin, "devin");
+    const headings = groupHeadings(rows, "Other");
+    expect([...headings.values()]).toEqual(["Cognition", "Anthropic"]);
+    expect(headings.has(rows[3]!.key)).toBe(false);
+  });
+
+  it("shows a single Fusion row in search when a combination matches, never the combinations", () => {
+    const names = (query: string) =>
+      searchRows(withDevin, query, null, "Default").map((row) => row.name);
+    expect(names("opus")).toEqual(["Claude Opus", "Fusion"]);
+    expect(names("fusion")).toEqual(["Fusion"]);
+    expect(names("glm opus")).toEqual(["Fusion"]);
+    expect(names("adaptive")).toEqual(["Adaptive"]);
+    expect(names("nothing")).toEqual([]);
+  });
+});

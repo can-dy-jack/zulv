@@ -34,3 +34,8 @@ export function modelNamerOf(agent: GroupSubject): ModelEnrichment["nameOf"] {
 export function modelGrouperOf(agent: GroupSubject): ModelEnrichment["groupOf"] {
   return RULES.find((rule) => rule.groupOf !== undefined && rule.matches(agent))?.groupOf;
 }
+
+/** 这个 Provider 的"主模型 + 副模型"组合识别规则;没有规则就是 undefined(没有折叠成一项的模型)。 */
+export function modelFusionOf(agent: GroupSubject): ModelEnrichment["fusionOf"] {
+  return RULES.find((rule) => rule.fusionOf !== undefined && rule.matches(agent))?.fusionOf;
+}

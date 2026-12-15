@@ -67,6 +67,7 @@ export function ownModel(model: AgentModel): AgentModel {
     capabilities: _caps,
     capabilitiesEstimated: _flag,
     estimatedFields: _fields,
+    fusion: _fusion,
     ...rest
   } = model;
   const capabilities = ownCapabilities(model);

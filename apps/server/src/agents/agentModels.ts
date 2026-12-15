@@ -205,6 +205,10 @@ export interface ModelEnrichment {
   readonly nameOf?:
     | ((model: AgentModel, reported: ReadonlyArray<AgentModel>) => string | undefined)
     | undefined;
+  /** 这个模型是不是"主模型 + 副模型"的组合(Devin 的 Fusion);是就返回两边的显示名,界面据此把它们折成一项。 */
+  readonly fusionOf?:
+    | ((model: AgentModel) => { readonly main: string; readonly sidekick: string } | undefined)
+    | undefined;
 }
 
 function enrichModel(
@@ -222,6 +226,8 @@ function enrichModel(
   } = model;
   const group = rest.group ?? enrichment?.groupOf?.(model, custom, reported);
   const name = custom ? undefined : enrichment?.nameOf?.(model, reported);
+  // 用户手动添加的不算 Fusion 组合:界面里它们总是单独列出
+  const fusion = custom ? undefined : (rest.fusion ?? enrichment?.fusionOf?.(model));
   const entry = enrichment?.catalog?.lookup({
     id: model.id,
     name: model.name,
@@ -237,6 +243,7 @@ function enrichModel(
     ...rest,
     ...(name === undefined ? {} : { name }),
     ...(group === undefined ? {} : { group }),
+    ...(fusion === undefined ? {} : { fusion }),
     ...merged,
   };
 }

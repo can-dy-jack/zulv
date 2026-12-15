@@ -45,11 +45,19 @@ const others: GroupSubject[] = [
 ];
 
 describe("modelGrouperOf", () => {
-  it("applies to Factory, opencode, pi, omp, fx, Command Code and Hermes agents only", () => {
-    for (const agent of [...factory, ...opencode, ...pi, ...omp, ...fx, ...commandCode, ...hermes])
+  it("applies to Factory, Devin, opencode, pi, omp, fx, Command Code and Hermes agents only", () => {
+    for (const agent of [
+      ...factory,
+      ...devin,
+      ...opencode,
+      ...pi,
+      ...omp,
+      ...fx,
+      ...commandCode,
+      ...hermes,
+    ])
       expect(modelGrouperOf(agent)).toBeTypeOf("function");
-    for (const agent of [...devin, ...junie, ...others])
-      expect(modelGrouperOf(agent)).toBeUndefined();
+    for (const agent of [...junie, ...others]) expect(modelGrouperOf(agent)).toBeUndefined();
   });
 });
 

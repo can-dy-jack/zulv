@@ -467,6 +467,12 @@ button[data-state="open"] .triggerChevron {
   white-space: nowrap;
 }
 
+.fusionArrow {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
 /* 星标贴在行尾:没收藏的只在悬停/高亮时出现 */
 .star,
 .starOn {

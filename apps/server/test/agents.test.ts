@@ -173,8 +173,8 @@ describe("choosing a model per thread", () => {
 
     expect((await core.fetchAgentModels(agentId)).fetched).toMatchObject({
       models: [
-        { id: "fake/fast", name: "Fake Fast", description: "fake" },
-        { id: "fake/smart", name: "Fake Smart", description: "fake" },
+        { id: "fake/fast", name: "Fake Fast" },
+        { id: "fake/smart", name: "Fake Smart" },
       ],
       currentId: "fake/fast",
     });

@@ -152,6 +152,13 @@ describe("估算的能力不算用户填的", () => {
     });
   });
 
+  it("存回服务端时不带 fusion(那是服务端读取时算的)", () => {
+    expect(ownModel({ id: "m", name: "M", fusion: { main: "A", sidekick: "B" } })).toEqual({
+      id: "m",
+      name: "M",
+    });
+  });
+
   it("存回服务端时去掉估算字段和标记", () => {
     expect(ownModel(model)).toEqual({ id: "m", name: "M", capabilities: { maxOutput: 50 } });
   });

@@ -13,6 +13,7 @@ export interface ModelRule {
   readonly matches: (agent: GroupSubject) => boolean;
   readonly groupOf?: ModelEnrichment["groupOf"];
   readonly nameOf?: ModelEnrichment["nameOf"];
+  readonly fusionOf?: ModelEnrichment["fusionOf"];
 }
 
 /** 预设 id(或 Registry 的 base)就是这个名字,或者启动命令的文件名是它(含 `.exe`)。 */

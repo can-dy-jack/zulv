@@ -60,7 +60,7 @@ import {
   type ModelEnrichment,
 } from "./agentModels.ts";
 import type { ModelCatalog } from "./modelCatalog.ts";
-import { modelGrouperOf, modelNamerOf } from "./modelGroups/index.ts";
+import { modelFusionOf, modelGrouperOf, modelNamerOf } from "./modelGroups/index.ts";
 import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
 
@@ -1382,9 +1382,15 @@ export function createAgentRegistry({
   const enrichmentOf = (agent: AgentDef): ModelEnrichment | undefined => {
     const groupOf = modelGrouperOf(agent);
     const nameOf = modelNamerOf(agent);
-    if (modelCatalog === undefined && groupOf === undefined && nameOf === undefined)
+    const fusionOf = modelFusionOf(agent);
+    if (
+      modelCatalog === undefined &&
+      groupOf === undefined &&
+      nameOf === undefined &&
+      fusionOf === undefined
+    )
       return undefined;
-    return { catalog: modelCatalog, providers: agent.catalogProviders, groupOf, nameOf };
+    return { catalog: modelCatalog, providers: agent.catalogProviders, groupOf, nameOf, fusionOf };
   };
 
   /** 同供应商家族下存在多个已列出实例时,为尚未保存颜色的实例按顺序分配互不重复的兜底辨识色。 */

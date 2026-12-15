@@ -1,5 +1,6 @@
 import type { AgentInfo, AgentList, AgentModel } from "@zulv/contracts";
 import { isPickable } from "./agentChoice.ts";
+import { FUSION_LABEL, isFusionModel, type FusionModel } from "./fusion.ts";
 
 /** 选择器里的一项:某个 Provider 的某个模型;`modelId` 为 null 是 Provider 自己的默认模型。 */
 export interface PickerSelection {
@@ -16,6 +17,11 @@ export interface PickerRow extends PickerSelection {
   /** 模型本身(带能力信息);默认模型是 agent 上次报告的默认,不知道就没有。 */
   readonly model?: AgentModel;
   readonly favorite: boolean;
+  /**
+   * 折叠起来的 Fusion 行:这个 Provider 所有的"主模型 + 副模型"组合。点它不是选某个模型,
+   * 是开弹窗选一对;`modelId` 只是组合里第一个的 id(占位,别当成选中的模型)。
+   */
+  readonly fusion?: ReadonlyArray<FusionModel>;
 }
 
 /** 收藏页的标签 id(和 Provider id 不会冲突:Provider id 不会以冒号开头)。 */
@@ -107,14 +113,43 @@ const rowsOf = (agent: AgentInfo): PickerRow[] => {
   ];
 };
 
-/** 某一页的行:收藏页是各 Provider 收藏的模型(按 Provider 顺序),Provider 页是它的默认模型加上可选的模型。 */
+const fusionRowOf = (agent: AgentInfo, combos: ReadonlyArray<FusionModel>): PickerRow => ({
+  key: `fusion\u0001${agent.id}`,
+  agentId: agent.id,
+  modelId: combos[0]!.id,
+  agent,
+  name: FUSION_LABEL,
+  favorite: false,
+  fusion: combos,
+});
+
+/**
+ * 把一个 Provider 的所有 Fusion 组合折成一行,放在它们所属那个组(比如 Devin 的 Cognition)的末尾;
+ * 清单里没有同组的别的模型,就放在第一个组合原来的位置。没有 Fusion 就原样返回。
+ */
+function foldFusion(agent: AgentInfo, rows: ReadonlyArray<PickerRow>): PickerRow[] {
+  const combos = rows.flatMap((row) => (isFusionModel(row.model) ? [row.model] : []));
+  if (combos.length === 0) return [...rows];
+  const rest = rows.filter((row) => !isFusionModel(row.model));
+  const group = combos[0]!.group;
+  const lastOfGroup =
+    group === undefined ? -1 : rest.findLastIndex((row) => row.model?.group === group);
+  const firstFusion = rows.findIndex((row) => isFusionModel(row.model));
+  const at = lastOfGroup === -1 ? firstFusion : lastOfGroup + 1;
+  return [...rest.slice(0, at), fusionRowOf(agent, combos), ...rest.slice(at)];
+}
+
+/**
+ * 某一页的行:收藏页是各 Provider 收藏的模型(按 Provider 顺序,收藏的 Fusion 组合照样一个个列出),
+ * Provider 页是它的默认模型加上可选的模型(所有 Fusion 组合折成一行)。
+ */
 export function tabRows(list: AgentList, tab: string): PickerRow[] {
   if (tab === FAVORITES_TAB)
     return list.agents
       .filter(isPickable)
       .flatMap((agent) => rowsOf(agent).filter((row) => row.favorite));
   const agent = list.agents.find((candidate) => candidate.id === tab);
-  return agent === undefined ? [] : rowsOf(agent);
+  return agent === undefined ? [] : foldFusion(agent, rowsOf(agent));
 }
 
 /**
@@ -126,11 +161,13 @@ export function groupHeadings(
   otherLabel: string,
 ): Map<string, string> {
   const headings = new Map<string, string>();
-  if (!rows.some((row) => row.modelId !== null && row.model?.group !== undefined)) return headings;
+  const groupOfRow = (row: PickerRow) =>
+    row.fusion === undefined ? row.model?.group : (row.fusion[0]?.group ?? FUSION_LABEL);
+  if (!rows.some((row) => row.modelId !== null && groupOfRow(row) !== undefined)) return headings;
   let previous: string | null = null;
   for (const row of rows) {
     if (row.modelId === null) continue;
-    const group = row.model?.group ?? otherLabel;
+    const group = groupOfRow(row) ?? otherLabel;
     if (group !== previous) headings.set(row.key, group);
     previous = group;
   }
@@ -149,20 +186,30 @@ export function searchRows(
 ): PickerRow[] {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (words.length === 0) return [];
+  const matches = (row: PickerRow, extra = "") => {
+    const haystack = [
+      row.name ?? defaultLabel,
+      row.modelId ?? "",
+      row.agent.name,
+      row.agent.account?.label ?? "",
+      row.agent.account?.detail ?? "",
+      extra,
+    ]
+      .join(" ")
+      .toLowerCase();
+    return words.every((word) => haystack.includes(word));
+  };
+  // Fusion 组合不单独列:只要有一个组合命中(或搜的是 fusion),就出一行折叠的 Fusion,点开再选
   return list.agents
     .filter((agent) => isPickable(agent) || agent.id === currentAgentId)
-    .flatMap(rowsOf)
-    .filter((row) => {
-      const haystack = [
-        row.name ?? defaultLabel,
-        row.modelId ?? "",
-        row.agent.name,
-        row.agent.account?.label ?? "",
-        row.agent.account?.detail ?? "",
-      ]
-        .join(" ")
-        .toLowerCase();
-      return words.every((word) => haystack.includes(word));
+    .flatMap((agent) => {
+      const rows = rowsOf(agent);
+      const regular = rows.filter((row) => !isFusionModel(row.model) && matches(row));
+      const combos = rows.flatMap((row) =>
+        isFusionModel(row.model) && matches(row, FUSION_LABEL) ? [row.model] : [],
+      );
+      const allCombos = rows.flatMap((row) => (isFusionModel(row.model) ? [row.model] : []));
+      return combos.length === 0 ? regular : [...regular, fusionRowOf(agent, allCombos)];
     });
 }
 

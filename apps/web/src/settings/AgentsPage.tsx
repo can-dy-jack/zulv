@@ -9,6 +9,8 @@ import type {
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronRight,
   Pencil,
   Plus,
   RefreshCw,
@@ -47,6 +49,7 @@ import {
 import { EffortSlider } from "../agents/effort/EffortSlider.tsx";
 import { EFFORT_VARIANTS } from "../agents/effort/types.ts";
 import { ModelBadges } from "../agents/ModelBadges.tsx";
+import { FUSION_LABEL, isFusionModel } from "../agents/fusion.ts";
 import { clusterByGroup, modelHeadings, sameModelGroup } from "../agents/modelGroups.ts";
 import { useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -301,6 +304,7 @@ function ModelsSection({
   const [filter, setFilter] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [fusionOpen, setFusionOpen] = useState(false);
 
   useEffect(() => {
     let current = true;
@@ -348,13 +352,15 @@ function ModelsSection({
         : "visible";
   const order: ReadonlyArray<ModelGroup> = ["favorite", "visible", "hidden"];
   const needle = filter.trim().toLowerCase();
-  const display = all
-    .filter(
-      (model) =>
-        needle === "" ||
-        model.name.toLowerCase().includes(needle) ||
-        model.id.toLowerCase().includes(needle),
-    )
+  const matchesNeedle = (model: AgentModel) =>
+    needle === "" ||
+    model.name.toLowerCase().includes(needle) ||
+    model.id.toLowerCase().includes(needle);
+  // Fusion 的组合(主模型 + 副模型)多到成百上千,折成一行,点开才看;其余的照常分段
+  const fusionModels = all.filter((model) => isFusionModel(model));
+  const listed = all.filter((model) => !isFusionModel(model));
+  const display = listed
+    .filter(matchesNeedle)
     .map((model) => ({ model, group: groupOf(model) }))
     .sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
   const favoriteCount = all.filter((model) => favorites.has(model.id)).length;
@@ -373,7 +379,9 @@ function ModelsSection({
   const move = (modelId: string, direction: -1 | 1) => {
     const current = all.find((model) => model.id === modelId)!;
     const group = groupOf(current);
-    const peers = all.filter((model) => groupOf(model) === group && sameModelGroup(model, current));
+    const peers = listed.filter(
+      (model) => groupOf(model) === group && sameModelGroup(model, current),
+    );
     const at = peers.findIndex((model) => model.id === modelId);
     const other = peers[at + direction];
     if (other === undefined) return;
@@ -387,6 +395,18 @@ function ModelsSection({
     run(
       updateAgentModels(agent.id, {
         hidden: hide ? [...hidden, modelId] : [...hidden].filter((id) => id !== modelId),
+      }),
+    );
+  const fusionIds = new Set(fusionModels.map((model) => model.id));
+  const fusionHiddenCount = fusionModels.filter((model) => hidden.has(model.id)).length;
+  // 开关表示"选择器里有没有 Fusion":一个组合都不显示才是关
+  const fusionShown = fusionModels.length > 0 && fusionHiddenCount < fusionModels.length;
+  const setFusionHidden = (hide: boolean) =>
+    run(
+      updateAgentModels(agent.id, {
+        hidden: hide
+          ? [...new Set([...hidden, ...fusionIds])]
+          : [...hidden].filter((id) => !fusionIds.has(id)),
       }),
     );
   const toggleAll = () =>
@@ -440,6 +460,102 @@ function ModelsSection({
     visible: t("agents.models.groupAll"),
     hidden: t("agents.models.groupHidden"),
   };
+
+  // 折叠的 Fusion:一行带整体显示开关,展开后按主模型分段列出每个组合(筛选时自动展开,只留命中的)
+  const fusionList = fusionModels.filter(matchesNeedle);
+  const fusionExpanded = fusionOpen || needle !== "";
+  const fusionHeadings = modelHeadings(
+    fusionList.map((model) => ({ id: model.id, group: model.fusion?.main })),
+    t("model.groupOther"),
+  );
+  // Fusion 属于哪个组(Devin 是 Cognition):行放在"全部"里那一组最后一个模型的下面;
+  // 那一组在"全部"里一个模型都没有时,自己带一个组标题放在最后
+  const fusionGroup = fusionModels[0]?.group;
+  const fusionAnchor =
+    fusionGroup === undefined
+      ? undefined
+      : display
+          .filter((entry) => entry.group === "visible" && entry.model.group === fusionGroup)
+          .at(-1)?.model.id;
+  const fusionBlockOf = (withHeading: boolean) =>
+    fusionList.length === 0 ? null : (
+      <div data-fusion-models>
+        {withHeading && (
+          <div className={styles.providerLabel} data-model-group>
+            {fusionGroup ?? FUSION_LABEL}
+          </div>
+        )}
+        <div className={styles.modelRow} data-fusion-row>
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-expanded={fusionExpanded}
+            aria-label={
+              fusionExpanded ? t("agents.models.fusionCollapse") : t("agents.models.fusionExpand")
+            }
+            title={
+              fusionExpanded ? t("agents.models.fusionCollapse") : t("agents.models.fusionExpand")
+            }
+            disabled={needle !== ""}
+            onClick={() => setFusionOpen(!fusionOpen)}
+          >
+            {fusionExpanded ? (
+              <ChevronDown size={12} strokeWidth={1.75} aria-hidden />
+            ) : (
+              <ChevronRight size={12} strokeWidth={1.75} aria-hidden />
+            )}
+          </Button>
+          <span className={styles.modelText}>
+            <span className={styles.modelName}>{FUSION_LABEL}</span>
+            <span className={styles.modelSummary}>
+              {t("agents.models.fusionSummary", { count: fusionModels.length })}
+            </span>
+            {fusionHiddenCount > 0 && (
+              <span className={styles.modelTag}>
+                {t("agents.models.hiddenCount", { count: fusionHiddenCount })}
+              </span>
+            )}
+          </span>
+          <Switch
+            size="sm"
+            checked={fusionShown}
+            aria-label={t("agents.models.fusionShown")}
+            title={
+              fusionShown ? t("agents.models.shownInPicker") : t("agents.models.hiddenFromPicker")
+            }
+            onCheckedChange={(checked) => setFusionHidden(!checked)}
+          />
+        </div>
+        {fusionExpanded &&
+          fusionList.map((model) => (
+            <div key={model.id} className={styles.fusionChild}>
+              {fusionHeadings.get(model.id) !== undefined && (
+                <div className={styles.providerLabel} data-model-group>
+                  {fusionHeadings.get(model.id)}
+                </div>
+              )}
+              <ModelRow
+                model={model}
+                custom={false}
+                hidden={hidden.has(model.id)}
+                favorite={favorites.has(model.id)}
+                move={null}
+                onMove={() => {}}
+                onToggleFavorite={() =>
+                  run(setModelFavorite(agent.id, model.id, !favorites.has(model.id)))
+                }
+                onSetHidden={(hide) => setHidden(model.id, hide)}
+                onEdit={() => {}}
+                onRemove={() => {}}
+              />
+            </div>
+          ))}
+      </div>
+    );
+
+  const fusionBlock = fusionBlockOf(display.length > 0 && fusionAnchor === undefined);
+  const fusionInline = fusionAnchor === undefined ? null : fusionBlockOf(false);
 
   return (
     <section className={styles.detailSection}>
@@ -508,64 +624,68 @@ function ModelsSection({
         <div className={styles.modelList}>
           {state === null ? (
             <div className={styles.modelsEmpty}>{t("common.loading")}</div>
-          ) : display.length === 0 ? (
+          ) : display.length === 0 && fusionBlock === null ? (
             <div className={styles.modelsEmpty}>
               {needle !== "" ? t("agents.models.noMatch") : t("agents.models.empty")}
             </div>
           ) : (
-            display.map(({ model, group }, index) => {
-              const peers = display.filter(
-                (entry) => entry.group === group && sameModelGroup(entry.model, model),
-              );
-              const at = peers.findIndex((entry) => entry.model.id === model.id);
-              const providerHeading = providerHeadings.get(model.id);
-              return (
-                <div key={model.id}>
-                  {(index === 0 || display[index - 1]!.group !== group) && groupsShown > 1 && (
-                    <div className={styles.groupLabel}>{groupLabel[group]}</div>
-                  )}
-                  {providerHeading !== undefined && (
-                    <div className={styles.providerLabel} data-model-group>
-                      {providerHeading}
-                    </div>
-                  )}
-                  {editing === model.id && customIds.has(model.id) ? (
-                    <div className={styles.modelEdit}>
-                      <CustomModelForm
-                        initial={model}
-                        onSubmit={editCustom}
-                        onCancel={() => setEditing(null)}
+            <>
+              {display.map(({ model, group }, index) => {
+                const peers = display.filter(
+                  (entry) => entry.group === group && sameModelGroup(entry.model, model),
+                );
+                const at = peers.findIndex((entry) => entry.model.id === model.id);
+                const providerHeading = providerHeadings.get(model.id);
+                return (
+                  <div key={model.id}>
+                    {(index === 0 || display[index - 1]!.group !== group) && groupsShown > 1 && (
+                      <div className={styles.groupLabel}>{groupLabel[group]}</div>
+                    )}
+                    {providerHeading !== undefined && (
+                      <div className={styles.providerLabel} data-model-group>
+                        {providerHeading}
+                      </div>
+                    )}
+                    {editing === model.id && customIds.has(model.id) ? (
+                      <div className={styles.modelEdit}>
+                        <CustomModelForm
+                          initial={model}
+                          onSubmit={editCustom}
+                          onCancel={() => setEditing(null)}
+                        />
+                      </div>
+                    ) : (
+                      <ModelRow
+                        model={model}
+                        custom={customIds.has(model.id)}
+                        hidden={!customIds.has(model.id) && hidden.has(model.id)}
+                        favorite={favorites.has(model.id)}
+                        move={
+                          needle !== "" || group === "hidden"
+                            ? null
+                            : { up: at > 0, down: at < peers.length - 1 }
+                        }
+                        onMove={(direction) => move(model.id, direction)}
+                        onToggleFavorite={() =>
+                          run(setModelFavorite(agent.id, model.id, !favorites.has(model.id)))
+                        }
+                        onSetHidden={(hide) => setHidden(model.id, hide)}
+                        onEdit={() => {
+                          setAdding(false);
+                          setError(null);
+                          setEditing(model.id);
+                        }}
+                        onRemove={() =>
+                          saveCustom(customModels.filter((entry) => entry.id !== model.id))
+                        }
                       />
-                    </div>
-                  ) : (
-                    <ModelRow
-                      model={model}
-                      custom={customIds.has(model.id)}
-                      hidden={!customIds.has(model.id) && hidden.has(model.id)}
-                      favorite={favorites.has(model.id)}
-                      move={
-                        needle !== "" || group === "hidden"
-                          ? null
-                          : { up: at > 0, down: at < peers.length - 1 }
-                      }
-                      onMove={(direction) => move(model.id, direction)}
-                      onToggleFavorite={() =>
-                        run(setModelFavorite(agent.id, model.id, !favorites.has(model.id)))
-                      }
-                      onSetHidden={(hide) => setHidden(model.id, hide)}
-                      onEdit={() => {
-                        setAdding(false);
-                        setError(null);
-                        setEditing(model.id);
-                      }}
-                      onRemove={() =>
-                        saveCustom(customModels.filter((entry) => entry.id !== model.id))
-                      }
-                    />
-                  )}
-                </div>
-              );
-            })
+                    )}
+                    {model.id === fusionAnchor && fusionInline}
+                  </div>
+                );
+              })}
+              {fusionAnchor === undefined && fusionBlock}
+            </>
           )}
         </div>
         {adding && <CustomModelForm onSubmit={addCustom} onCancel={() => setAdding(false)} />}
