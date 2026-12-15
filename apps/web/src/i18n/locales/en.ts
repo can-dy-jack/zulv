@@ -249,6 +249,8 @@ export const en = {
     newWorktreeThreadIn: "New worktree conversation ({{project}})",
     stopRun: "Stop the current run",
     compactContext: "Compact the conversation's context",
+    enterPlanMode: "Turn on plan mode",
+    exitPlanMode: "Turn off plan mode",
     regenerateReply: "Regenerate the last reply",
     copyThreadMarkdown: "Copy this conversation as Markdown",
     saveThreadMarkdown: "Save this conversation as a Markdown file",
@@ -280,6 +282,7 @@ export const en = {
     "worktree-diff": "View branch diff",
     "toggle-model-picker": "Switch provider and model",
     "find-in-thread": "Find in thread",
+    "toggle-plan-mode": "Turn plan mode on/off",
   },
   sendKey: {
     section: "Composer",
@@ -517,6 +520,7 @@ export const en = {
     forkFailed: "Could not branch: {{detail}}",
   },
   composer: {
+    add: "Add",
     unconfirmed: "Unconfirmed action (connection dropped, outcome unknown)",
     queued: "Queued {{index}}",
     cancelQueued: "Cancel queued message",
@@ -526,6 +530,7 @@ export const en = {
       "This message started or was cancelled while you were editing it. Your changes were moved to the message box.",
     placeholder: "Type a message…",
     placeholderWithMenus: "Type a message. @ files, / commands",
+    placeholderPlan: "Describe what to do; the provider will research and propose a plan first",
     label: "Message",
     stopping: "Stopping",
     stop: "Stop",
@@ -543,6 +548,7 @@ export const en = {
       label: "Commands",
       model: "Switch provider and model",
       compact: "Compact the context; optionally say what to keep",
+      plan: "Plan mode: research and propose a plan, act only after you approve",
       agentCommand: "Run a provider command",
       empty: "No matching command.",
       loading: "Reading commands…",
@@ -570,6 +576,25 @@ export const en = {
       label: "Full access",
       description: "Approve every permission request without asking",
     },
+  },
+  plan: {
+    mode: "Plan mode",
+    description:
+      "The provider researches and proposes a plan, and changes nothing until you approve it",
+    turnOff: "Turn off plan mode",
+    unsupported: "This provider has no plan mode",
+    approvalTitle: "The plan is ready. Start carrying it out?",
+    proposed: "Plan",
+    checklist: "To-dos {{done}}/{{total}}",
+    priorityHigh: "High priority",
+    status: {
+      pending: "To do",
+      in_progress: "In progress",
+      completed: "Done",
+    },
+    implement: "Carry out the plan",
+    implementTitle: "Turn off plan mode and have the provider start on this plan",
+    implementMessage: "The plan is approved. Please start carrying it out.",
   },
   approval: {
     title: "Allow this action?",
@@ -1109,6 +1134,9 @@ export const en = {
         'The provider did not accept the thinking level "{{level}}"; continuing with its own setting: {{detail}}',
       runtimeModeFailed:
         'The provider did not accept the permission mode "{{mode}}"; its own setting stays in effect, but permission requests are still answered by this mode: {{detail}}',
+      planModeFailed: "The provider did not switch plan mode: {{detail}}",
+      planModeUnsupported:
+        "This provider has no plan mode, so plan mode was turned off for this conversation.",
     },
     session: {
       resumed: "Resumed the previous provider session.",
@@ -1118,6 +1146,10 @@ export const en = {
         "Started a new provider session from the compacted summary and the turns after it.",
       handoffDelta:
         "Resumed the previous provider session and handed it the turns it missed as context.",
+      planEntered: "The provider switched to plan mode.",
+      planExited: "The provider left plan mode and is carrying out the plan.",
+      planExitedMode:
+        'The provider left plan mode and is carrying out the plan; the permission mode is now "{{mode}}".',
     },
     project: {
       missing: "The project no longer exists.",

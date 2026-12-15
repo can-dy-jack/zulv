@@ -39,6 +39,35 @@ describe("buildSlashItems", () => {
   });
 });
 
+describe("buildSlashItems: /plan", () => {
+  const withPlan = (draft: string, plan: boolean) =>
+    buildSlashItems({
+      trigger: detectComposerTrigger(draft, 1)!,
+      draft,
+      model: false,
+      compact: false,
+      plan,
+      agent: [...agent, { name: "plan", description: "agent's plan" }],
+      labels: { ...labels, plan: "Plan mode" },
+    });
+
+  it("只在消息开头列出,后面有字也列;agent 自己的 plan 不列出", () => {
+    expect(withPlan("/ do it", true).map((item) => item.id)).toEqual([
+      "zulv:plan",
+      "agent:review",
+      "agent:init",
+      "agent:deploy",
+      "agent:skill:model-check",
+    ]);
+  });
+
+  it("Provider 没有计划模式时不列 /plan,agent 自己的 plan 照常列出", () => {
+    const ids = withPlan("/", false).map((item) => item.id);
+    expect(ids).not.toContain("zulv:plan");
+    expect(ids).toContain("agent:plan");
+  });
+});
+
 describe("searchSlashItems", () => {
   const items = build("/");
   const names = (query: string) => searchSlashItems(items, query).map((item) => item.name);

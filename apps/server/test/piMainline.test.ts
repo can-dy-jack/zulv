@@ -37,7 +37,10 @@ const send = (core: Core, threadId: string, text: string) => {
 
 describe("pi provider (fake pi --mode rpc)", () => {
   it("declares that it has no approvals", () => {
-    expect(start().agents.list().agents[0]?.capabilities).toEqual({ approvals: false });
+    expect(start().agents.list().agents[0]?.capabilities).toEqual({
+      approvals: false,
+      planMode: "none",
+    });
   });
 
   it("streams a reply and completes the run", async () => {

@@ -27,6 +27,13 @@ export function nativeModeId(
   return NATIVE_MODES[mode].find((id) => available.includes(id));
 }
 
+/** 原生模式 → 对应的权限模式(agent 自己切过去时同步线程的设置);对应不上(如 Claude 的 `auto`)就是 undefined。 */
+export function runtimeModeOfNative(modeId: string): RuntimeMode | undefined {
+  return (Object.keys(NATIVE_MODES) as RuntimeMode[]).find((mode) =>
+    NATIVE_MODES[mode].includes(modeId),
+  );
+}
+
 export interface PermissionOption {
   readonly optionId: string;
   readonly kind: string;
@@ -80,12 +87,15 @@ export function isWithin(cwd: string, path: string): boolean {
  * - approval-required:一律问。
  * - auto-accept-edits:改文件(edit / delete / move)且所有改动的路径都在线程目录里才批准;路径不明也问。
  * - full-access:有批准选项就批准。
+ * 切换模式的请求(kind `switch_mode`,如 Claude 退出计划模式的"Ready to code?")一律问用户:
+ * 批准它就是批准整份计划,不能替用户做主。
  */
 export function autoPermissionOption(
   mode: RuntimeMode,
   request: PermissionRequestInfo,
   cwd: string,
 ): string | null {
+  if (request.kind === "switch_mode") return null;
   const allow = allowOption(request.options);
   if (allow === undefined) return null;
   switch (mode) {

@@ -68,6 +68,7 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
     case "thread.modelChanged":
     case "thread.thinkingLevelChanged":
     case "thread.runtimeModeChanged":
+    case "thread.planModeChanged":
     case "thread.agentChanged":
     case "thread.contextWindowChanged":
     case "thread.contextChanged":
@@ -162,6 +163,7 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
     case "thread.modelChanged":
     case "thread.thinkingLevelChanged":
     case "thread.runtimeModeChanged":
+    case "thread.planModeChanged":
     case "thread.agentChanged":
     case "thread.contextWindowChanged":
     case "thread.titleChanged": {

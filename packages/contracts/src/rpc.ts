@@ -1122,7 +1122,11 @@ export const RpcErrorCode = Schema.Literals([
 export type RpcErrorCode = typeof RpcErrorCode.Type;
 
 /** provider 真正支持的能力;界面按它降级,而不是按 provider 名字分支。 */
-export const ProviderCapabilities = Schema.Struct({ approvals: Schema.Boolean });
+export const ProviderCapabilities = Schema.Struct({
+  approvals: Schema.Boolean,
+  /** 计划模式:native = agent 有原生的计划模式;none = 没有(开关置灰)。用过之后才知道,没有这个字段 = 还不知道。 */
+  planMode: Schema.optionalKey(Schema.Literals(["native", "none"])),
+});
 export type ProviderCapabilities = typeof ProviderCapabilities.Type;
 
 /** dev 比 prod 多一些诊断信息和入口(连接、provider 健康检查等)。 */

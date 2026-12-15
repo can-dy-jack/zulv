@@ -9,9 +9,21 @@ const translate = i18n.t.bind(i18n) as unknown as (
   options?: Record<string, unknown>,
 ) => string;
 
+/** 参数里的权限模式 id 换成界面上的名字。 */
+const MODE_LABELS: Readonly<Record<string, string>> = {
+  "approval-required": "permission.approvalRequired.label",
+  "auto-accept-edits": "permission.autoAcceptEdits.label",
+  "full-access": "permission.fullAccess.label",
+};
+
+const localized = (params: MessageRef["params"]): MessageRef["params"] => {
+  const label = params?.["mode"] === undefined ? undefined : MODE_LABELS[params["mode"]];
+  return label === undefined ? params : { ...params, mode: translate(label) };
+};
+
 /** 服务端发来的消息引用 → 当前界面语言。 */
 export const serverMessage = ({ key, params }: MessageRef): string =>
-  translate(`server.${key}`, params);
+  translate(`server.${key}`, localized(params));
 
 /** 时间线条目的文字:有 key 就翻译,否则(agent 自己的内容、历史数据)原样显示。 */
 export const itemText = (item: { text: string; message?: MessageRef }): string =>

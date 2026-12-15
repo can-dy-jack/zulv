@@ -61,6 +61,21 @@ export type TimelineRow =
     }
   | { readonly kind: "item"; readonly key: string; readonly item: TurnItem }
   | {
+      /** agent 的待办清单;`latest` 是整段时间线里最新的那份(默认展开)。 */
+      readonly kind: "plan";
+      readonly key: string;
+      readonly item: TurnItem;
+      readonly latest: boolean;
+      /** 所在的回合还在进行:正在做的那项带扫光。 */
+      readonly active: boolean;
+    }
+  | {
+      /** agent 要退出计划模式时交上来的计划(带 `proposedPlan` 的工具调用):这一轮的交付物,不收起。 */
+      readonly kind: "proposed-plan";
+      readonly key: string;
+      readonly item: TurnItem;
+    }
+  | {
       readonly kind: "handoff";
       readonly key: string;
       readonly item: TurnItem;
@@ -159,6 +174,8 @@ export function rowRunId(row: TimelineRow): string | null {
     case "user":
     case "assistant":
     case "item":
+    case "plan":
+    case "proposed-plan":
     case "handoff":
       return row.item.runId;
     case "work":
@@ -211,7 +228,8 @@ export function sameRow(a: TimelineRow, b: TimelineRow): boolean {
 export const sameRows = (a: ReadonlyArray<TimelineRow>, b: ReadonlyArray<TimelineRow>): boolean =>
   a === b || (a.length === b.length && a.every((row, index) => sameRow(row, b[index]!)));
 
-const isWork = (item: TurnItem) => item.type === "tool_call" || item.type === "reasoning";
+const isWork = (item: TurnItem) =>
+  (item.type === "tool_call" && item.proposedPlan === undefined) || item.type === "reasoning";
 
 const durationOf = (run: Run | undefined): number | null => {
   if (run?.startedAt == null || run.completedAt == null) return null;
@@ -250,6 +268,15 @@ const previousEndpoint = (runs: ReadonlyArray<Run>, run: Run): RunEndpoint | nul
 const isHandoffNotice = (item: TurnItem): boolean =>
   item.type === "notice" &&
   (item.message?.key === "session.handoff" || item.message?.key === "session.handoffDelta");
+
+/** agent 在回合中途自己进出计划模式的提示:发生在回合里,留在原位,不提到用户消息上面。 */
+const IN_TURN_NOTICE_KEYS: ReadonlySet<string> = new Set([
+  "session.planEntered",
+  "session.planExited",
+  "session.planExitedMode",
+]);
+const isInTurnNotice = (item: TurnItem): boolean =>
+  IN_TURN_NOTICE_KEYS.has(item.message?.key ?? "");
 
 /** 回合里最后一条有内容的回复;收起时只留它。 */
 function terminalReply(items: ReadonlyArray<TurnItem>): TurnItem | undefined {
@@ -331,6 +358,7 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
       ? null
       : ({ kind: "fork-origin", key: "fork-origin", fork: forkedFrom } as const);
   if (forkRow !== null && forkedFrom!.throughOrdinal === 0 && atHistoryStart) rows.push(forkRow);
+  const latestPlanId = items.findLast((item) => item.type === "plan")?.id;
 
   // 按 run 切段(条目按 ordinal 排,同一个 run 的条目连续)
   const segments: Array<{ runId: string; items: TurnItem[] }> = [];
@@ -408,7 +436,9 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
     // 回合开始前的系统提示(恢复会话、开启新会话、未换 Provider 时的交接、设置回退、worktree 脚本失败等):
     // 它们在用户消息入库后才写入,ordinal 排在用户消息之后;统一提到用户消息上面,不落在"已工作 xxx"下面
     const hoistedNotices = anchoredToUser
-      ? segment.items.filter((item) => item.type === "notice" && item.id !== handoff?.item.id)
+      ? segment.items.filter(
+          (item) => item.type === "notice" && item.id !== handoff?.item.id && !isInTurnNotice(item),
+        )
       : [];
     const hoistedNoticeIds = new Set(hoistedNotices.map((item) => item.id));
 
@@ -466,8 +496,19 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
                   rewindable: item.id === terminalId && anchoredToUser && !compact,
                 });
               break;
+            case "plan":
+              segmentRows.push({
+                kind: "plan",
+                key: item.id,
+                item,
+                latest: item.id === latestPlanId,
+                active,
+              });
+              break;
             default:
-              if (item.id !== handoff?.item.id && !hoistedNoticeIds.has(item.id))
+              if (item.type === "tool_call")
+                segmentRows.push({ kind: "proposed-plan", key: item.id, item });
+              else if (item.id !== handoff?.item.id && !hoistedNoticeIds.has(item.id))
                 segmentRows.push({ kind: "item", key: item.id, item });
           }
         }

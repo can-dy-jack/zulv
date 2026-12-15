@@ -94,7 +94,9 @@ export function createMcp(deps: McpDeps) {
     modelId: Schema.optionalKey(Schema.String),
     thinkingLevel: Schema.optionalKey(Schema.String),
     contextWindow: Schema.optionalKey(Schema.Number),
+    planMode: Schema.optionalKey(Schema.Boolean),
   });
+  const SetPlanModeArgs = Schema.Struct({ threadId: Schema.String, planMode: Schema.Boolean });
   const SetContextWindowArgs = Schema.Struct({
     threadId: Schema.String,
     contextWindow: Schema.NullOr(Schema.Number),
@@ -190,6 +192,7 @@ export function createMcp(deps: McpDeps) {
             cwd: projection.thread.cwd,
             branch: projection.thread.worktree?.branch ?? null,
             contextWindow: projection.thread.contextWindow ?? null,
+            planMode: projection.thread.planMode === true,
             // 当前会话的上下文用量(agent 上报,或 estimated 为 true 时是估算);不知道是 null
             context:
               projection.thread.context === undefined
@@ -211,7 +214,12 @@ export function createMcp(deps: McpDeps) {
           })),
           pendingRequests: projection.runtimeRequests
             .filter((r) => r.status === "pending")
-            .map((r) => ({ id: r.id, title: r.title, options: r.options.map((o) => o.name) })),
+            .map((r) => ({
+              id: r.id,
+              title: r.title,
+              options: r.options.map((o) => o.name),
+              ...(r.plan === undefined ? {} : { plan: clip(r.plan, 4000) }),
+            })),
           items: projection.turnItems.slice(-count).map((i) => ({
             type: i.type,
             status: i.status,
@@ -276,6 +284,11 @@ export function createMcp(deps: McpDeps) {
             description:
               "Context size in tokens, one of the model's contextWindows in list_agents. Omit to use the agent's own default; switch later with set_thread_context_window.",
           },
+          planMode: {
+            type: "boolean",
+            description:
+              'Start in plan mode: the agent researches and proposes a plan, and waits for approval before changing anything. Only agents whose capabilities.planMode is not "none" support it; switch later with set_thread_plan_mode.',
+          },
         },
         required: ["projectId"],
         additionalProperties: false,
@@ -297,6 +310,7 @@ export function createMcp(deps: McpDeps) {
             ...(input.modelId === undefined ? {} : { modelId: input.modelId }),
             ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
             ...(input.contextWindow === undefined ? {} : { contextWindow: input.contextWindow }),
+            ...(input.planMode === true ? { planMode: true } : {}),
           }),
         );
         return { threadId };
@@ -375,6 +389,31 @@ export function createMcp(deps: McpDeps) {
           }),
         );
         return { threadId, thinkingLevel: thinkingLevel?.trim() ?? null };
+      },
+    },
+    {
+      name: "set_thread_plan_mode",
+      description:
+        'Turn plan mode on or off for a thread. In plan mode the agent researches and proposes a plan, then asks for approval (a pending request with a plan) before changing anything; approving it leaves plan mode. Applies to a run in progress right away. Agents whose capabilities.planMode is "none" have no plan mode; the next run turns it back off with a notice.',
+      scope: "write",
+      inputSchema: {
+        type: "object",
+        properties: { threadId: { type: "string" }, planMode: { type: "boolean" } },
+        required: ["threadId", "planMode"],
+        additionalProperties: false,
+      },
+      run: (args, principal) => {
+        const { threadId, planMode } = decode(SetPlanModeArgs, args);
+        requireThread(principal, threadId);
+        dispatchOrThrow(() =>
+          sink.dispatch({
+            type: "thread.setPlanMode",
+            commandId: randomUUID(),
+            threadId,
+            planMode,
+          }),
+        );
+        return { threadId, planMode };
       },
     },
     {

@@ -7,6 +7,7 @@ import {
   isWithin,
   nativeModeId,
   permissionPaths,
+  runtimeModeOfNative,
   type PermissionRequestInfo,
 } from "./acpPermission.ts";
 
@@ -53,8 +54,27 @@ describe("nativeModeId", () => {
   });
 });
 
+describe("runtimeModeOfNative", () => {
+  it("原生模式反查权限模式,对应不上的不猜", () => {
+    expect(runtimeModeOfNative("acceptEdits")).toBe("auto-accept-edits");
+    expect(runtimeModeOfNative("default")).toBe("approval-required");
+    expect(runtimeModeOfNative("ask")).toBe("approval-required");
+    expect(runtimeModeOfNative("bypassPermissions")).toBe("full-access");
+    expect(runtimeModeOfNative("auto")).toBeUndefined();
+    expect(runtimeModeOfNative("workspace-write")).toBeUndefined();
+    expect(runtimeModeOfNative("plan")).toBeUndefined();
+  });
+});
+
 describe("autoPermissionOption", () => {
   const cwd = mkdtempSync(join(tmpdir(), "zulv-perm-"));
+
+  it("切换模式(退出计划)的请求在哪一档都问用户", () => {
+    for (const mode of ["approval-required", "auto-accept-edits", "full-access"] as const)
+      expect(
+        autoPermissionOption(mode, request({ kind: "switch_mode", paths: [] }), cwd),
+      ).toBeNull();
+  });
 
   it("approval-required 一律问", () => {
     expect(autoPermissionOption("approval-required", request({}), cwd)).toBeNull();

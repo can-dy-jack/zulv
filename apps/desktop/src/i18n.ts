@@ -56,6 +56,7 @@ export interface MenuMessages {
   readonly openInEditor: string;
   readonly focusComposer: string;
   readonly toggleModelPicker: string;
+  readonly togglePlanMode: string;
   readonly back: string;
   readonly forward: string;
   readonly reload: string;
@@ -120,6 +121,7 @@ const zhCN: Messages = {
     openInEditor: "在编辑器中打开",
     focusComposer: "聚焦输入框",
     toggleModelPicker: "切换 Provider 和模型",
+    togglePlanMode: "开启/关闭计划模式",
     back: "后退",
     forward: "前进",
     reload: "重新加载",
@@ -185,6 +187,7 @@ const zhTW: Messages = {
     openInEditor: "在編輯器中開啟",
     focusComposer: "聚焦輸入框",
     toggleModelPicker: "切換 Provider 與模型",
+    togglePlanMode: "開啟/關閉計畫模式",
     back: "上一頁",
     forward: "下一頁",
     reload: "重新載入",
@@ -251,6 +254,7 @@ const en: Messages = {
     openInEditor: "Open in Editor",
     focusComposer: "Focus Composer",
     toggleModelPicker: "Switch Provider and Model",
+    togglePlanMode: "Turn Plan Mode On/Off",
     back: "Back",
     forward: "Forward",
     reload: "Reload",

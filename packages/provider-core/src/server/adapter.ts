@@ -4,9 +4,21 @@
 /** 线程的权限模式(和 contracts 的 `RuntimeMode` 同一组取值)。 */
 export type RuntimeMode = "approval-required" | "auto-accept-edits" | "full-access";
 
+/** 会话的计划模式支持:native = agent 有原生的计划模式(`setPlanMode` 可用);none = 没有。 */
+export type PlanModeSupport = "native" | "none";
+
+/** 待办清单的一项(ACP 的 `plan` 更新)。 */
+export interface PlanEntryInfo {
+  readonly content: string;
+  readonly priority: "high" | "medium" | "low";
+  readonly status: "pending" | "in_progress" | "completed";
+}
+
 export interface ProviderCapabilities {
   /** 会向用户请求权限(`request.opened`)。为 false 时工具调用由 provider 直接执行,界面不能承诺"可拒绝"。 */
   readonly approvals: boolean;
+  /** 计划模式:适配器事先就知道(pi 没有)时写;ACP 要开了会话才知道,不写。 */
+  readonly planMode?: PlanModeSupport;
 }
 
 /**
@@ -49,7 +61,25 @@ export type AdapterEvent =
         readonly tool: { readonly kind: string; readonly nativeId: string } | null;
         /** 只有工具调用有;没有任何输入输出时不给。 */
         readonly detail?: ToolDetailInput;
+        /** 退出计划模式的工具调用带的计划正文(Markdown)。 */
+        readonly proposedPlan?: string;
       };
+    }
+  | {
+      /** agent 的待办清单(整份替换);同一个 `nativeKey` 是同一份清单。 */
+      readonly type: "plan.updated";
+      readonly runId: string;
+      readonly nativeKey: string;
+      readonly entries: ReadonlyArray<PlanEntryInfo>;
+    }
+  | {
+      /**
+       * agent 自己进入或退出了计划模式(例如用户批准了计划,agent 切到实施用的模式)。不属于某个回合。
+       * 退出计划时 agent 所处的权限档能对应上线程的权限模式,就带上 `runtimeMode`。
+       */
+      readonly type: "mode.changed";
+      readonly planMode: boolean;
+      readonly runtimeMode?: RuntimeMode;
     }
   | {
       /** agent 回传的一张图片(base64);服务端存成附件,时间线里显示在这条消息里。 */
@@ -76,6 +106,8 @@ export type AdapterEvent =
         readonly name: string;
         readonly kind: string;
       }>;
+      /** 退出计划模式的请求:agent 提出的计划正文(Markdown)。 */
+      readonly plan?: string;
     }
   | {
       /**
@@ -154,6 +186,13 @@ export interface ProviderSession {
    * 原生模式 agent 不接受就 reject,但对请求的处理已经生效。没有权限请求的 provider 什么都不做。
    */
   setRuntimeMode(mode: RuntimeMode): Promise<void>;
+  /**
+   * 进入或退出计划模式(有回合在跑也行)。退出时回到线程权限模式对应的原生模式。
+   * agent 没有计划模式(`planMode()` 为 none)就什么都不做;agent 拒绝就 reject。
+   */
+  setPlanMode?(on: boolean): Promise<void>;
+  /** 会话的计划模式支持;没实现就是 none。 */
+  planMode?(): PlanModeSupport;
   /** 把会话换到另一档上下文大小(tokens);当前模型没有这一档、或 agent 不能选就什么都不做。调用方保证此时没有回合在跑。 */
   setContextWindow(tokens: number): Promise<void>;
   /** 会话眼下的压缩能力(ACP 会在 agent 公布命令之后变化)。 */
@@ -269,6 +308,8 @@ export interface OpenSessionInput {
   readonly contextWindow?: number;
   /** 线程的权限模式;不传就是不干预(agent 自己的模式,权限请求都问用户)。 */
   readonly runtimeMode?: RuntimeMode;
+  /** 一开始就进入计划模式;agent 没有计划模式就忽略。 */
+  readonly planMode?: boolean;
   /**
    * 要接给 agent 的 MCP 服务。是个函数:每次调用都会签发新的令牌,所以适配器只在
    * agent 声明支持、确实要传的时候才调用它,不白白签发用不上的凭据。

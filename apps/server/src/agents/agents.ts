@@ -56,6 +56,7 @@ import {
   pickerModels,
   contextWindowOf,
   imageInputOf,
+  learnedPlanModeSupport,
   type ModelEnrichment,
 } from "./agentModels.ts";
 import type { ModelCatalog } from "./modelCatalog.ts";
@@ -1400,6 +1401,14 @@ export function createAgentRegistry({
     return out;
   };
 
+  /** 适配器声明的能力;计划模式适配器不知道时用学到的(开过会话之后才有)。 */
+  const capabilitiesOf = (agent: AgentDef): AgentInfo["capabilities"] => {
+    const declared = adapterFor(agent).capabilities;
+    if (declared.planMode !== undefined) return declared;
+    const learned = learnedPlanModeSupport(db, agent.id);
+    return learned === undefined ? declared : { ...declared, planMode: learned };
+  };
+
   const infoOf = (agent: AgentDef, colors?: ReadonlyMap<string, string>): AgentInfo => {
     const state = getAgentModelState(db, agent.id, enrichmentOf(agent));
     const { models, favorites } = pickerModels(state);
@@ -1433,7 +1442,7 @@ export function createAgentRegistry({
       enabled: isEnabled(agent.id),
       ...healthOf(agent),
       ...(setup === undefined ? {} : { setup }),
-      capabilities: adapterFor(agent).capabilities,
+      capabilities: capabilitiesOf(agent),
       models,
       favoriteModels: favorites,
       ...(defaultModel === undefined ? {} : { defaultModel }),

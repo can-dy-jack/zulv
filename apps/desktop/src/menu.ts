@@ -109,6 +109,7 @@ export function buildMenuTemplate({
       command("toggle-right-panel", m.toggleRightPanel),
       command("focus-composer", m.focusComposer),
       command("toggle-model-picker", m.toggleModelPicker),
+      command("toggle-plan-mode", m.togglePlanMode),
       separator,
       command("go-back", m.back),
       command("go-forward", m.forward),

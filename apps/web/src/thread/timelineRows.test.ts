@@ -369,6 +369,25 @@ describe("换模型、换 Provider 的分隔线", () => {
       "work(read,live,active)",
     ]);
   });
+
+  it("agent 回合中途进出计划模式的提示留在原位", () => {
+    const exited = item("exited", "notice", {
+      runId: "r2",
+      message: { key: "session.planExited" },
+    });
+    const list = rows(
+      [
+        item("u1", "user_message"),
+        item("a1", "assistant_message"),
+        item("u2", "user_message", { runId: "r2" }),
+        item("a2", "assistant_message", { runId: "r2" }),
+        exited,
+        tool("read", "read", { runId: "r2", status: "running" }),
+      ],
+      [run({ agentId: "pi" }), second({ agentId: "pi", status: "running", completedAt: null })],
+    );
+    expect(shape(list).indexOf("item(exited)")).toBeGreaterThan(shape(list).indexOf("user(u2)"));
+  });
 });
 
 describe("回复顶部的 Provider/模型/强度标识", () => {
@@ -582,5 +601,50 @@ describe("rowRunId", () => {
     ];
     expect(new Set(all.map((row) => row.kind)).size).toBeGreaterThan(6);
     expect(all.every((row) => rowRunId(row) === "r1")).toBe(true);
+  });
+});
+
+describe("buildTimelineRows: 计划", () => {
+  const entries = [
+    { content: "读代码", priority: "high", status: "completed" },
+    { content: "写测试", priority: "medium", status: "in_progress" },
+  ] as const;
+
+  it("待办清单和交上来的计划不跟着收起;只有最新那份待办是 latest", () => {
+    const items = [
+      item("u1", "user_message"),
+      item("p1", "plan", { plan: { entries: [...entries] } }),
+      tool("read2", "read"),
+      tool("exit", "switch_mode", { proposedPlan: "# Plan" }),
+      item("p2", "plan", { plan: { entries: [...entries] } }),
+      item("final2", "assistant_message"),
+    ];
+    const list = rows(items, [run()]);
+    expect(list.map((row) => row.kind)).toEqual([
+      "user",
+      "fold",
+      "plan",
+      "proposed-plan",
+      "plan",
+      "assistant",
+    ]);
+    expect(list.filter((row) => row.kind === "plan").map((row) => row.latest)).toEqual([
+      false,
+      true,
+    ]);
+    expect(list.find((row) => row.kind === "plan")).toMatchObject({ active: false });
+  });
+
+  it("进行中的回合:计划行把工作组隔开,带 active", () => {
+    const items = [
+      item("u1", "user_message"),
+      tool("a", "read"),
+      item("p", "plan", { plan: { entries: [...entries] } }),
+      tool("b", "execute", { status: "running" }),
+    ];
+    const list = rows(items, [run({ status: "running", completedAt: null })]);
+    expect(shape(list)).toEqual(["user(u1)", "working", "work(a)", "plan", "work(b,live,active)"]);
+    expect(list.find((row) => row.kind === "plan")).toMatchObject({ active: true, latest: true });
+    expect(rowRunId(list.find((row) => row.kind === "plan")!)).toBe("r1");
   });
 });

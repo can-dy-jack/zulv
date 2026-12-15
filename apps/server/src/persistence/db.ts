@@ -253,6 +253,8 @@ function migrateAgentModels(db: Db): void {
   // 用过之后学到的每个模型的能力(现在只有思考强度):{ [modelId]: { thinkingLevels } }
   if (!has("learned_json"))
     db.exec("ALTER TABLE agent_models ADD COLUMN learned_json TEXT NOT NULL DEFAULT '{}'");
+  // 用过之后学到的计划模式支持情况(agent 级):native / none,还不知道是 NULL
+  if (!has("plan_mode")) db.exec("ALTER TABLE agent_models ADD COLUMN plan_mode TEXT");
   if (has("hidden_json")) {
     if (!has("order_json"))
       db.exec("ALTER TABLE agent_models ADD COLUMN order_json TEXT NOT NULL DEFAULT '[]'");

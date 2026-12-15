@@ -413,6 +413,7 @@ export function decide(
         ...(command.contextWindow === undefined ? {} : { contextWindow: command.contextWindow }),
         // 新线程总是带着明确的权限模式(旧线程没有,不去动 agent 自己的模式)
         runtimeMode: command.runtimeMode ?? DEFAULT_RUNTIME_MODE,
+        ...(command.planMode === true ? { planMode: true } : {}),
       };
       return {
         ok: true,
@@ -633,6 +634,7 @@ export function decide(
         ...(origin.thinkingLevel === undefined ? {} : { thinkingLevel: origin.thinkingLevel }),
         ...(origin.contextWindow === undefined ? {} : { contextWindow: origin.contextWindow }),
         runtimeMode: origin.runtimeMode ?? DEFAULT_RUNTIME_MODE,
+        ...(origin.planMode === undefined ? {} : { planMode: origin.planMode }),
         forkedFrom: { threadId: origin.id, title: origin.title, throughOrdinal: copied.length },
       };
       const runIds = new Set(copied.map((run) => run.id));
@@ -902,6 +904,25 @@ export function decide(
             threadId: state.thread.id,
             occurredAt: ctx.now,
             payload: { ...state.thread, runtimeMode: command.runtimeMode },
+          },
+        ],
+      };
+    }
+
+    case "thread.setPlanMode": {
+      if (state === null) return reject("Unknown thread.");
+      if ((state.thread.planMode ?? false) === command.planMode)
+        return { ok: true, events: [], effects: [] };
+      return {
+        ok: true,
+        // 和权限模式一样立刻应用到活着的会话:回合中途开关也能让 agent 马上切过去
+        effects: [{ type: "provider-session.plan-mode", threadId: state.thread.id }],
+        events: [
+          {
+            type: "thread.planModeChanged",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...state.thread, planMode: command.planMode },
           },
         ],
       };

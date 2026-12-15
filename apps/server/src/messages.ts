@@ -19,6 +19,10 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The provider did not accept the context size ${p.size ?? ""}; continuing with its own setting: ${p.detail ?? ""}`,
   "run.runtimeModeFailed": (p) =>
     `The provider did not accept the permission mode "${p.mode ?? ""}"; its own setting stays in effect, but zulv still answers permission requests by the mode: ${p.detail ?? ""}`,
+  "run.planModeFailed": (p) =>
+    `The provider did not switch ${p.on === "true" ? "into" : "out of"} plan mode: ${p.detail ?? ""}`,
+  "run.planModeUnsupported": () =>
+    "This provider has no plan mode, so plan mode was turned off for this conversation.",
   "run.attachmentMissing": (p) => `The attached image is gone: ${p.name ?? ""}`,
   "run.restoreFailed": (p) => `Could not restore the files to that turn: ${p.detail ?? ""}`,
   "session.resumed": () => "Resumed the previous provider session.",
@@ -30,6 +34,10 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "Resumed the previous provider session and handed it the turns it missed as context.",
   "session.compacted": () =>
     "Started a new provider session from the compacted summary and the turns after it.",
+  "session.planEntered": () => "The provider switched to plan mode.",
+  "session.planExited": () => "The provider left plan mode and is carrying out the plan.",
+  "session.planExitedMode": (p) =>
+    `The provider left plan mode and is carrying out the plan; the permission mode is now "${p.mode ?? ""}".`,
   "project.missing": () => "The project no longer exists.",
   "project.busy": () =>
     "Some threads in this project are still running or have queued messages; stop them first.",

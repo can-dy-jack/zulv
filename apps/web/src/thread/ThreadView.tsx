@@ -48,6 +48,7 @@ import type { PickerSelection } from "../agents/providerPicker.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ContextMeter } from "../composer/ContextMeter.tsx";
 import { parseCompactCommand } from "../composer/compactCommand.ts";
+import { parsePlanCommand } from "../composer/planCommand.ts";
 import { compactState, latestCompaction } from "../composer/contextUsage.ts";
 import { OpenInButton } from "./OpenInButton.tsx";
 import { PanelControls } from "./PanelControls.tsx";
@@ -55,7 +56,7 @@ import { ThreadUsageButton } from "./ThreadUsageButton.tsx";
 import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
 import { FileLinkContext, type FileTarget } from "../panels/fileLinks.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
-import { Timeline, type TimelineRewind } from "./Timeline.tsx";
+import { Timeline, type TimelinePlanAction, type TimelineRewind } from "./Timeline.tsx";
 import type { EditedMessage } from "./UserMessageEditor.tsx";
 import { copyAttachment } from "../composer/attachments.ts";
 import { errorText } from "../i18n/messages.ts";
@@ -318,6 +319,16 @@ export function ThreadView({
         (entry.text.trim() !== "" || (entry.attachments?.length ?? 0) > 0),
     ) ??
       false);
+  // 计划模式:Provider 确定没有时不能开(已经开着的仍能关)
+  const planOn = state.projection?.thread.planMode === true;
+  const planAgentId = state.projection?.thread.agentId ?? agents?.defaultAgentId ?? null;
+  const planUnsupported =
+    agents?.agents.find((entry) => entry.id === planAgentId)?.capabilities.planMode === "none";
+  const setPlanMode = useCallback(
+    (planMode: boolean) =>
+      void thread.send({ type: "thread.setPlanMode", commandId: newId(), threadId, planMode }),
+    [thread, threadId],
+  );
   const lastReplyRun = state.projection?.runs
     .filter((run) => run.status === "completed" && !isCompactRun(run))
     .sort((a, b) => b.ordinal - a.ordinal)[0];
@@ -429,6 +440,13 @@ export function ThreadView({
       run: () => compact(),
     },
     {
+      id: "toggle-plan-mode",
+      title: planOn ? t("commands.exitPlanMode") : t("commands.enterPlanMode"),
+      group: t("groups.thread"),
+      enabled: canWrite && state.projection !== null && (planOn || !planUnsupported),
+      run: () => setPlanMode(!planOn),
+    },
+    {
       id: "regenerate-reply",
       title: t("commands.regenerateReply"),
       group: t("groups.thread"),
@@ -523,6 +541,43 @@ export function ThreadView({
           }
         : null,
     [canWrite, rewindBlocked, sharedDirectory, threadId, rewindRun, forkThread],
+  );
+  // "按计划实施":计划模式开着、最近一轮(不算取消的)是正常结束的回复回合、没有回合在跑或排队
+  const latestRun = projection?.runs
+    .filter((run) => run.status !== "cancelled")
+    .reduce<Run | undefined>(
+      (latest, run) => (latest === undefined || run.ordinal > latest.ordinal ? run : latest),
+      undefined,
+    );
+  const implementRunId =
+    canWrite &&
+    planOn &&
+    !settleBusy &&
+    latestRun?.status === "completed" &&
+    !isCompactRun(latestRun) &&
+    rewindBlocked === null
+      ? latestRun.id
+      : null;
+  const implementMessage = t("plan.implementMessage");
+  const planAction = useMemo<TimelinePlanAction | null>(
+    () =>
+      implementRunId === null
+        ? null
+        : {
+            runId: implementRunId,
+            implement: () => {
+              setPlanMode(false);
+              void thread.send({
+                type: "message.dispatch",
+                commandId: newId(),
+                threadId,
+                runId: newId(),
+                itemId: newId(),
+                text: implementMessage,
+              });
+            },
+          },
+    [implementRunId, implementMessage, setPlanMode, thread, threadId],
   );
   // 源线程还在就能点过去;引用保持稳定,时间线的 ActionsContext 才不会跟着每个事件变
   const forkSourceThreadId = state.projection?.thread.forkedFrom?.threadId;
@@ -760,6 +815,7 @@ export function ThreadView({
                     olderRuns={state.olderRuns}
                     loadRuns={thread.loadRuns}
                     search={thread.search}
+                    planAction={planAction}
                   />
                 )}
                 <div className="dock" ref={dockRef}>
@@ -770,6 +826,7 @@ export function ThreadView({
                         onRespond={respond}
                         disabled={!canWrite}
                         autoFocus={index === 0}
+                        runtimeMode={currentRuntimeMode}
                       />
                     </FadeIn>
                   ))}
@@ -886,20 +943,27 @@ export function ThreadView({
                       projectId: projection.thread.projectId,
                       threadId,
                       compact: compaction === "ready" || compaction === "queue",
+                      plan: !planUnsupported,
                     }}
+                    plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
                     onSend={(text, attachments) => {
                       // `/compact [说明]` 是压缩命令,不当作消息
                       const instructions =
                         attachments.length === 0 ? parseCompactCommand(text) : null;
                       if (instructions !== null && compaction !== "empty")
                         return compact(instructions);
+                      // `/plan` 开关计划模式;`/plan 说明` 开启计划并发出说明
+                      const plan = planUnsupported ? null : parsePlanCommand(text);
+                      if (plan === "" && attachments.length === 0) return setPlanMode(!planOn);
+                      const planned = plan !== null && plan !== "";
+                      if (planned && !planOn) setPlanMode(true);
                       void thread.send({
                         type: "message.dispatch",
                         commandId: newId(),
                         threadId,
                         runId: newId(),
                         itemId: newId(),
-                        text,
+                        text: planned ? plan : text,
                         ...(attachments.length === 0 ? {} : { attachments }),
                       });
                     }}

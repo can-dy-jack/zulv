@@ -17,6 +17,8 @@ import { errorText } from "../i18n/messages.ts";
 import { NewThreadHero } from "./NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
 import { RuntimeModePicker } from "../agents/RuntimeModePicker.tsx";
+import { parsePlanCommand } from "../composer/planCommand.ts";
+import { useCommands } from "../commands/registry.ts";
 import {
   readRemembered,
   rememberContext,
@@ -83,6 +85,20 @@ export function NewThreadView({
   const approvals =
     agents?.agents.find((agent) => agent.id === agentId)?.capabilities.approvals !== false;
   const selection = resolved === null ? null : { agentId: resolved.agentId, modelId };
+  // 计划模式是一次性的意图:不记住上次的选择
+  const [planMode, setPlanMode] = useState(false);
+  const planUnsupported =
+    agents?.agents.find((agent) => agent.id === agentId)?.capabilities.planMode === "none";
+  const planOn = planMode && !planUnsupported;
+  useCommands([
+    {
+      id: "toggle-plan-mode",
+      title: planOn ? t("commands.exitPlanMode") : t("commands.enterPlanMode"),
+      group: t("groups.thread"),
+      enabled: canWrite && !planUnsupported,
+      run: () => setPlanMode(!planOn),
+    },
+  ]);
   const scratch = isScratchProject({ id: projectId });
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
   const [error, setError] = useState<string | null>(null);
@@ -111,7 +127,12 @@ export function NewThreadView({
     }
   }
 
-  function send(text: string, attachments: ReadonlyArray<Attachment>) {
+  function send(input: string, attachments: ReadonlyArray<Attachment>) {
+    // `/plan` 开关计划模式;`/plan 说明` 开启计划并发出说明
+    const plan = planUnsupported ? null : parsePlanCommand(input);
+    if (plan === "" && attachments.length === 0) return setPlanMode(!planOn);
+    const text = plan !== null && plan !== "" ? plan : input;
+    const withPlan = planOn || (plan !== null && plan !== "");
     const threadId = newId();
     void run(
       (attempt.current = {
@@ -129,6 +150,7 @@ export function NewThreadView({
           ...(contextWindow === null ? {} : { contextWindow }),
           // 不会请求权限的 Provider(pi)没有模式可言:不带,线程当作默认
           ...(approvals ? { runtimeMode } : {}),
+          ...(withPlan ? { planMode: true } : {}),
         },
         message: {
           type: "message.dispatch",
@@ -211,7 +233,8 @@ export function NewThreadView({
               blocked: imagesBlocked(selectedModel(agents, selection)),
               reason: t("attach.blocked"),
             }}
-            menus={{ agentId, projectId }}
+            menus={{ agentId, projectId, plan: !planUnsupported }}
+            plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
             onSend={send}
             onStop={noop}
             onRetry={() => attempt.current !== null && void run(attempt.current)}

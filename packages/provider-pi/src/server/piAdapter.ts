@@ -6,6 +6,7 @@ import type {
   ModelCapabilitiesInfo,
   ModelCatalog,
   ModelInfo,
+  PlanModeSupport,
   ProviderAdapter,
   ProviderInspection,
   ProviderSession,
@@ -246,7 +247,7 @@ const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
   return {
     id: "pi",
-    capabilities: { approvals: false },
+    capabilities: { approvals: false, planMode: "none" },
     async openSession({ threadId, cwd, resume, model, thinkingLevel, ephemeral }) {
       // `pi --session-id` 存在就接回,不存在就用这个 id 新建:所以 id 一直用同一个
       const sessionId = resume ?? `zulv-${threadId}`;
@@ -526,6 +527,14 @@ class PiSession implements ProviderSession {
 
   async setRuntimeMode(): Promise<void> {
     // pi 的 RPC 模式没有权限请求:工具由 pi 直接执行,没有什么可按模式处理的(能力里声明了 approvals: false)
+  }
+
+  async setPlanMode(): Promise<void> {
+    // pi 没有计划模式
+  }
+
+  planMode(): PlanModeSupport {
+    return "none";
   }
 
   interruptTurn(): void {

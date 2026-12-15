@@ -1,8 +1,15 @@
-import type { RuntimeRequest, RuntimeRequestOption } from "@zulv/contracts";
-import { CornerDownLeft, ShieldQuestion } from "lucide-react";
+import {
+  DEFAULT_RUNTIME_MODE,
+  type RuntimeMode,
+  type RuntimeRequest,
+  type RuntimeRequestOption,
+} from "@zulv/contracts";
+import { CornerDownLeft, ListChecks, ShieldQuestion } from "lucide-react";
 import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
+import { RichText } from "../markdown/RichText.tsx";
 import styles from "./ApprovalCard.module.css";
+import { planDefaultIndex } from "./planApproval.ts";
 
 interface ApprovalCardProps {
   readonly request: RuntimeRequest;
@@ -11,6 +18,8 @@ interface ApprovalCardProps {
   readonly disabled?: boolean;
   /** 出现时把焦点拿过来(只给第一张卡):输入框里正在写东西时不抢。 */
   readonly autoFocus?: boolean;
+  /** 线程当前的权限档:计划卡片默认选中和它对应的那一项。 */
+  readonly runtimeMode?: RuntimeMode;
 }
 
 const isReject = (option: RuntimeRequestOption) => option.kind.startsWith("reject");
@@ -42,18 +51,23 @@ function focusIsFree(): boolean {
 /**
  * 权限审批卡(照 Codex 的审批面板):上面是要做的事,下面是带编号的选项竖排,
  * ↑↓ 移动、数字键直接选、回车确认、Esc 拒绝。选项和它们的顺序原样来自 agent;
- * 每个请求都必须能被拒绝,不做"自动批准"。
+ * 每个请求都必须能被拒绝,不做"自动批准"。agent 要退出计划模式(请求带 `plan`)时是计划卡片:
+ * 上面是计划正文,默认选中和线程权限档对应的选项,Esc 是"继续规划"。
  */
 export const ApprovalCard = memo(function ApprovalCard({
   request,
   onRespond,
   disabled = false,
   autoFocus = false,
+  runtimeMode = DEFAULT_RUNTIME_MODE,
 }: ApprovalCardProps) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
   const options = request.options;
-  const [active, setActive] = useState(() => defaultIndex(options));
+  const plan = request.plan;
+  const initial = () =>
+    plan === undefined ? defaultIndex(options) : planDefaultIndex(options, runtimeMode);
+  const [active, setActive] = useState(initial);
   const rows = useRef<Array<HTMLButtonElement | null>>([]);
   const inert = busy || disabled;
   const reject = rejectIndex(options);
@@ -61,7 +75,7 @@ export const ApprovalCard = memo(function ApprovalCard({
   const rootRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (autoFocus && !disabled && focusIsFree())
-      rows.current[defaultIndex(options)]?.focus({ preventScroll: true });
+      rows.current[initial()]?.focus({ preventScroll: true });
     // 回答完卡片消失:焦点还在卡片里就交回输入框,不掉到 body 上
     const root = rootRef.current;
     return () => {
@@ -108,25 +122,32 @@ export const ApprovalCard = memo(function ApprovalCard({
     }
   };
 
+  const title = plan === undefined ? t("approval.title") : t("plan.approvalTitle");
   return (
     <div
       ref={rootRef}
       className={styles.root}
       role="group"
-      aria-label={t("approval.title")}
+      aria-label={title}
       data-busy={busy || undefined}
+      data-plan-approval={plan === undefined ? undefined : ""}
     >
-      <div className={styles.head}>
-        <ShieldQuestion size={16} strokeWidth={1.75} aria-hidden />
-        <span>{t("approval.title")}</span>
+      <div className={styles.head} data-plan={plan === undefined ? undefined : ""}>
+        {plan === undefined ? (
+          <ShieldQuestion size={16} strokeWidth={1.75} aria-hidden />
+        ) : (
+          <ListChecks size={16} strokeWidth={1.75} aria-hidden />
+        )}
+        <span>{title}</span>
       </div>
-      <div className={`${styles.subject} selectable`}>{request.title}</div>
-      <div
-        className={styles.options}
-        role="listbox"
-        aria-label={t("approval.title")}
-        onKeyDown={onKeyDown}
-      >
+      {plan === undefined ? (
+        <div className={`${styles.subject} selectable`}>{request.title}</div>
+      ) : (
+        <div className={`${styles.plan} selectable`} data-plan-body>
+          <RichText text={plan} />
+        </div>
+      )}
+      <div className={styles.options} role="listbox" aria-label={title} onKeyDown={onKeyDown}>
         {options.map((option, index) => (
           <button
             key={option.optionId}

@@ -17,6 +17,7 @@ export const SHORTCUTS = {
   "focus-composer": { keys: "mod+l" },
   "toggle-model-picker": { keys: "mod+shift+m" },
   "find-in-thread": { keys: "mod+f" },
+  "toggle-plan-mode": { keys: "mod+shift+p" },
 } as const;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

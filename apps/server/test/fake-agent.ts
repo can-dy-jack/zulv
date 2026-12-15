@@ -20,6 +20,11 @@ import { createInterface } from "node:readline";
 // 图片:--images 时 initialize 声明 promptCapabilities.image,回复前缀里带收到的图片数(`<img:2>`);不带该参数就不声明。
 // 权限模式:--modes 时 session/new 的响应里带 `modes`(default 默认、acceptEdits、bypassPermissions),session/set_mode 切换,
 //   收到不认识的模式报错;回复前缀里带当前模式(非 default 时 `<mode:x>`)。write 场景的权限请求带 locations(写的文件路径)。
+// 计划模式:--plan 时(隐含 --modes)模式里多一个 plan,模拟 Claude 的流程:在 plan 模式下回复完先发一个 kind 为
+//   switch_mode 的工具调用(rawInput.plan 是计划正文),再发权限请求(exit-plan-accept-edits / exit-plan-default /
+//   reject "No, keep planning");批准就切到对应模式(acceptEdits / default)并发 current_mode_update,拒绝则留在
+//   plan。提示词里带 noexit 时不发退出请求(模拟 Codex 这种把计划写在回复里的)。
+// 待办清单:--plan-entries 时每次回复发三次 plan 更新(第一项进行中 → 第二项进行中 → 全部完成)。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
@@ -98,8 +103,21 @@ const MODELS = [
   { value: "fake-fast", name: "Fake Fast", description: "cheap" },
   { value: "fake-smart", name: "Fake Smart" },
 ];
-const modesFlag = process.argv.includes("--modes");
-const MODE_IDS = ["default", "acceptEdits", "bypassPermissions"];
+const planFlag = process.argv.includes("--plan");
+const planEntriesFlag = process.argv.includes("--plan-entries");
+const modesFlag = process.argv.includes("--modes") || planFlag;
+const MODE_IDS = ["default", "acceptEdits", "bypassPermissions", ...(planFlag ? ["plan"] : [])];
+const FAKE_PLAN = "# Fake plan\n\n1. Read the code\n2. Change it";
+const TODOS = ["Read the code", "Change it", "Run the tests"];
+const todoUpdate = (sessionId: string, step: number) =>
+  update(sessionId, {
+    sessionUpdate: "plan",
+    entries: TODOS.map((content, index) => ({
+      content,
+      priority: index === 0 ? "high" : "medium",
+      status: index < step ? "completed" : index === step ? "in_progress" : "pending",
+    })),
+  });
 let mode = "default";
 const modeSetup = () =>
   modesFlag
@@ -434,6 +452,62 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
     await sleep(20);
   }
   if (lower.includes("hang")) return new Promise<void>(() => {});
+
+  if (planEntriesFlag) {
+    todoUpdate(sessionId, 0);
+    await sleep(20);
+    todoUpdate(sessionId, 1);
+    await sleep(20);
+    todoUpdate(sessionId, TODOS.length);
+  }
+
+  if (planFlag && mode === "plan" && !lower.includes("noexit")) {
+    const toolCall = {
+      toolCallId: "tc-plan",
+      title: "Ready to code?",
+      kind: "switch_mode",
+      rawInput: { plan: FAKE_PLAN },
+    };
+    update(sessionId, { sessionUpdate: "tool_call", ...toolCall, status: "pending" });
+    const requestId = nextId++;
+    const response = await new Promise<any>((resolve) => {
+      pending.set(requestId, resolve);
+      send({
+        jsonrpc: "2.0",
+        id: requestId,
+        method: "session/request_permission",
+        params: {
+          sessionId,
+          toolCall,
+          options: [
+            {
+              optionId: "exit-plan-accept-edits",
+              name: "Yes, and auto-accept edits",
+              kind: "allow_always",
+            },
+            {
+              optionId: "exit-plan-default",
+              name: "Yes, and manually approve edits",
+              kind: "allow_once",
+            },
+            { optionId: "reject", name: "No, keep planning", kind: "reject_once" },
+          ],
+        },
+      });
+    });
+    if (response?.outcome?.outcome === "cancelled") return finish(id, "cancelled");
+    const chosen = response?.outcome?.outcome === "selected" ? response.outcome.optionId : null;
+    const approved = chosen === "exit-plan-accept-edits" || chosen === "exit-plan-default";
+    if (approved) {
+      mode = chosen === "exit-plan-accept-edits" ? "acceptEdits" : "default";
+      update(sessionId, { sessionUpdate: "current_mode_update", currentModeId: mode });
+    }
+    update(sessionId, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "tc-plan",
+      status: approved ? "completed" : "failed",
+    });
+  }
 
   if (lower.includes("edit")) {
     appendFileSync(join(cwd, "existing.txt"), "changed\n");

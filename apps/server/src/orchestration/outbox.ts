@@ -20,6 +20,7 @@ export const PROCESS_BOUND_EFFECT_TYPES: ReadonlyArray<EffectType> = [
   "provider-turn.interrupt",
   "runtime-request.respond",
   "provider-session.runtime-mode",
+  "provider-session.plan-mode",
 ];
 export const REPLAY_SAFE_EFFECT_TYPES: ReadonlyArray<EffectType> = [
   "checkpoint.capture",

@@ -23,6 +23,7 @@ import {
   GitBranch,
   Globe,
   Layers,
+  ListChecks,
   Pencil,
   RotateCcw,
   Search,
@@ -52,6 +53,8 @@ import { itemText } from "../i18n/messages.ts";
 import { RichText } from "../markdown/RichText.tsx";
 import styles from "./Timeline.module.css";
 import { CompactionRow } from "./CompactionRow.tsx";
+import { PlanChecklist } from "./PlanChecklist.tsx";
+import { PlanRow } from "./PlanRow.tsx";
 import { HandoffRow, ModelSwitchRow, ResponderRow } from "./HandoffRow.tsx";
 import { Button } from "../ui/Button.tsx";
 import { CopyIcon } from "../ui/CopyIcon.tsx";
@@ -151,6 +154,13 @@ export interface TimelineRewind {
 }
 
 const RewindContext = createContext<TimelineRewind | null>(null);
+
+/** 计划模式下最后一轮正常结束:它的回复下面有"按计划实施"。 */
+export interface TimelinePlanAction {
+  readonly runId: string;
+  readonly implement: () => void;
+}
+const PlanActionContext = createContext<TimelinePlanAction | null>(null);
 
 /** 线程当前用的 Provider(agent id):run 还在 starting 时,"正在启动 xx"要用它的名字和图标。 */
 const ThreadAgentContext = createContext<string | null>(null);
@@ -408,6 +418,7 @@ const AssistantRow = memo(function AssistantRow({
 }) {
   const { t } = useTranslation();
   const rewind = useContext(RewindContext);
+  const planAction = useContext(PlanActionContext);
   const fork = rewind?.fork ?? null;
   const streaming = item.status === "running";
   const text = useThrottledValue(item.text, STREAM_THROTTLE_MS, streaming);
@@ -446,6 +457,19 @@ const AssistantRow = memo(function AssistantRow({
             )
           }
         />
+      )}
+      {meta && planAction?.runId === item.runId && (
+        <div className={styles.runActions}>
+          <Button
+            size="sm"
+            title={t("plan.implementTitle")}
+            data-implement-plan
+            onClick={planAction.implement}
+          >
+            <ListChecks size={14} strokeWidth={1.75} aria-hidden />
+            {t("plan.implement")}
+          </Button>
+        </div>
       )}
     </div>
   );
@@ -971,6 +995,18 @@ const PlainItem = memo(function PlainItem({ item }: { readonly item: TurnItem })
   }
 });
 
+function PlanChecklistRow({ row }: { readonly row: Extract<TimelineRow, { kind: "plan" }> }) {
+  const { onExpand } = useContext(ActionsContext);
+  return (
+    <PlanChecklist item={row.item} latest={row.latest} active={row.active} onExpand={onExpand} />
+  );
+}
+
+function ProposedPlanRow({ item }: { readonly item: TurnItem }) {
+  const { onExpand } = useContext(ActionsContext);
+  return <PlanRow item={item} onExpand={onExpand} />;
+}
+
 function RowContent({ row }: { readonly row: TimelineRow }) {
   switch (row.kind) {
     case "user":
@@ -987,6 +1023,10 @@ function RowContent({ row }: { readonly row: TimelineRow }) {
       return <ThinkingRow starting={row.starting} />;
     case "item":
       return <PlainItem item={row.item} />;
+    case "plan":
+      return <PlanChecklistRow row={row} />;
+    case "proposed-plan":
+      return <ProposedPlanRow item={row.item} />;
     case "handoff":
       return <HandoffRow item={row.item} from={row.from} to={row.to} />;
     case "model-switch":
@@ -1082,6 +1122,8 @@ interface TimelineProps {
   readonly loadRuns?: (runIds: ReadonlyArray<string>) => Promise<void>;
   /** 服务端的对话内查找(没挂上的部分也找得到);不给时只在挂着的内容里找。 */
   readonly search?: ((query: string) => Promise<ThreadSearchResult>) | null;
+  /** "按计划实施"(计划模式下最后一轮正常结束时);引用要稳定。 */
+  readonly planAction?: TimelinePlanAction | null;
 }
 
 const NO_OLDER_RUNS: ReadonlyArray<RunDigest> = [];
@@ -1146,6 +1188,7 @@ export function Timeline({
   olderRuns = NO_OLDER_RUNS,
   loadRuns = loadNothing,
   search = null,
+  planAction = null,
 }: TimelineProps) {
   const { t } = useTranslation();
   // 长对话只挂一段连续的 run(见 timelineWindow):往上/往下翻到边上按批扩展,跳到远处整段换掉
@@ -1501,73 +1544,77 @@ export function Timeline({
   return (
     <FindQueryContext.Provider value={findQuery}>
       <RewindContext.Provider value={rewind}>
-        <ActionsContext.Provider value={actions}>
-          <ThreadAgentContext.Provider value={agentId}>
-            <div className={styles.root}>
-              <div className={styles.scroll} ref={scrollRef}>
-                <div className={styles.column} data-density="compact" ref={contentRef}>
-                  <div ref={topSentinel} className={styles.sentinel} aria-hidden />
-                  {growth?.direction === "up" && (
-                    <HistoryStatus status={growth.status} onRetry={retry} />
-                  )}
-                  {turns.map((turn, turnIndex) => (
-                    <TurnBlock
-                      key={turn.key}
-                      turn={turn}
-                      anchored={
-                        !detached &&
-                        turnIndex === turns.length - 1 &&
-                        anchoredTurns.has(turn.key) &&
-                        !lastTurnSettled
-                      }
-                      initialKeys={initialKeys}
-                    />
-                  ))}
-                  {growth?.direction === "down" && (
-                    <HistoryStatus status={growth.status} onRetry={retry} />
-                  )}
-                  {detached && <div ref={bottomSentinel} className={styles.sentinel} aria-hidden />}
+        <PlanActionContext.Provider value={planAction}>
+          <ActionsContext.Provider value={actions}>
+            <ThreadAgentContext.Provider value={agentId}>
+              <div className={styles.root}>
+                <div className={styles.scroll} ref={scrollRef}>
+                  <div className={styles.column} data-density="compact" ref={contentRef}>
+                    <div ref={topSentinel} className={styles.sentinel} aria-hidden />
+                    {growth?.direction === "up" && (
+                      <HistoryStatus status={growth.status} onRetry={retry} />
+                    )}
+                    {turns.map((turn, turnIndex) => (
+                      <TurnBlock
+                        key={turn.key}
+                        turn={turn}
+                        anchored={
+                          !detached &&
+                          turnIndex === turns.length - 1 &&
+                          anchoredTurns.has(turn.key) &&
+                          !lastTurnSettled
+                        }
+                        initialKeys={initialKeys}
+                      />
+                    ))}
+                    {growth?.direction === "down" && (
+                      <HistoryStatus status={growth.status} onRetry={retry} />
+                    )}
+                    {detached && (
+                      <div ref={bottomSentinel} className={styles.sentinel} aria-hidden />
+                    )}
+                  </div>
                 </div>
+                {viewPrefs.outline && outline.length >= OUTLINE_MIN_ENTRIES && (
+                  <OutlineRail
+                    entries={outline}
+                    scrollRef={scrollRef}
+                    onJump={jump}
+                    revision={`${lo}\0${hi}\0${turns.length}`}
+                  />
+                )}
+                {find?.open === true && (
+                  <ThreadFindBar
+                    focusRequest={find.focusRequest}
+                    onClose={find.onClose}
+                    contentRef={contentRef}
+                    scrollRef={scrollRef}
+                    reveal={revealFindMatch}
+                    onQuery={setFindQuery}
+                    onActiveItem={onActiveFindItem}
+                    remote={remoteFind}
+                  />
+                )}
+                {viewPrefs.scrollToBottom && away && (
+                  <div className={styles.toBottomWrap}>
+                    <FadeIn from="up">
+                      <Button
+                        icon
+                        round
+                        className={styles.toBottom}
+                        aria-label={t("timeline.scrollToBottom")}
+                        title={t("timeline.scrollToBottom")}
+                        onClick={toEnd}
+                      >
+                        <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
+                      </Button>
+                    </FadeIn>
+                  </div>
+                )}
               </div>
-              {viewPrefs.outline && outline.length >= OUTLINE_MIN_ENTRIES && (
-                <OutlineRail
-                  entries={outline}
-                  scrollRef={scrollRef}
-                  onJump={jump}
-                  revision={`${lo}\0${hi}\0${turns.length}`}
-                />
-              )}
-              {find?.open === true && (
-                <ThreadFindBar
-                  focusRequest={find.focusRequest}
-                  onClose={find.onClose}
-                  contentRef={contentRef}
-                  scrollRef={scrollRef}
-                  reveal={revealFindMatch}
-                  onQuery={setFindQuery}
-                  onActiveItem={onActiveFindItem}
-                  remote={remoteFind}
-                />
-              )}
-              {viewPrefs.scrollToBottom && away && (
-                <div className={styles.toBottomWrap}>
-                  <FadeIn from="up">
-                    <Button
-                      icon
-                      round
-                      className={styles.toBottom}
-                      aria-label={t("timeline.scrollToBottom")}
-                      title={t("timeline.scrollToBottom")}
-                      onClick={toEnd}
-                    >
-                      <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
-                    </Button>
-                  </FadeIn>
-                </div>
-              )}
-            </div>
-          </ThreadAgentContext.Provider>
-        </ActionsContext.Provider>
+            </ThreadAgentContext.Provider>
+          </ActionsContext.Provider>
+        </PlanActionContext.Provider>
       </RewindContext.Provider>
     </FindQueryContext.Provider>
   );

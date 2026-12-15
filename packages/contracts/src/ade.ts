@@ -60,6 +60,8 @@ export const ServerMessageKey = Schema.Literals([
   "run.thinkingLevelFailed",
   "run.contextWindowFailed",
   "run.runtimeModeFailed",
+  "run.planModeFailed",
+  "run.planModeUnsupported",
   "run.attachmentMissing",
   "run.restoreFailed",
   "session.resumed",
@@ -67,6 +69,9 @@ export const ServerMessageKey = Schema.Literals([
   "session.handoff",
   "session.handoffDelta",
   "session.compacted",
+  "session.planEntered",
+  "session.planExited",
+  "session.planExitedMode",
   "project.missing",
   "project.iconInvalid",
   "project.busy",
@@ -158,6 +163,11 @@ export const Thread = Schema.Struct({
   thinkingLevel: Schema.optionalKey(Id),
   /** 线程的权限模式;旧线程没有,当作 approval-required(并且不去动 agent 自己的模式)。可以用 thread.setRuntimeMode 换,立刻对之后的权限请求生效。 */
   runtimeMode: Schema.optionalKey(RuntimeMode),
+  /**
+   * 计划模式:agent 先调研、给出计划,经用户确认后才动手。和权限模式互不影响。没有这个字段 = 关,并且不去动 agent 自己的模式。
+   * 用 thread.setPlanMode 开关(立刻应用到活着的会话);agent 自己退出计划(用户批准了计划)时由服务端关掉。
+   */
+  planMode: Schema.optionalKey(Schema.Boolean),
   /** 线程选的上下文大小(tokens,来自模型的 `contextWindows`);没有就是 agent 的默认。可以用 thread.setContextWindow 换(下一回合起生效)。 */
   contextWindow: Schema.optionalKey(Schema.Number),
   /** 当前会话的上下文用量;不知道就没有。 */
@@ -253,6 +263,8 @@ export const TurnItemType = Schema.Literals([
   "notice",
   /** 一次上下文压缩;`text` 是摘要(可能为空)。 */
   "compaction",
+  /** agent 的待办清单(ACP 的 `plan` 更新,每次整份替换);`text` 是各项拼起来的纯文字。 */
+  "plan",
 ]);
 export type TurnItemType = typeof TurnItemType.Type;
 
@@ -268,6 +280,18 @@ export const CompactionInfo = Schema.Struct({
 });
 export type CompactionInfo = typeof CompactionInfo.Type;
 
+/** 待办清单的一项。 */
+export const PlanEntry = Schema.Struct({
+  content: Schema.String,
+  priority: Schema.Literals(["high", "medium", "low"]),
+  status: Schema.Literals(["pending", "in_progress", "completed"]),
+});
+export type PlanEntry = typeof PlanEntry.Type;
+/** 待办清单最多几项、每项最多几个字符;agent 提出的计划正文最多几个字符。 */
+export const MAX_PLAN_ENTRIES = 100;
+export const MAX_PLAN_ENTRY_CHARS = 500;
+export const MAX_PROPOSED_PLAN_CHARS = 100_000;
+
 export const TurnItem = Schema.Struct({
   id: Id,
   threadId: Id,
@@ -282,6 +306,10 @@ export const TurnItem = Schema.Struct({
   message: Schema.optionalKey(MessageRef),
   /** compaction 条目的细节。 */
   compaction: Schema.optionalKey(CompactionInfo),
+  /** plan 条目的清单。 */
+  plan: Schema.optionalKey(Schema.Struct({ entries: Schema.Array(PlanEntry) })),
+  /** 退出计划模式的工具调用(ACP 的 `switch_mode`)带的计划正文(Markdown);时间线把它画成计划卡片。 */
+  proposedPlan: Schema.optionalKey(Schema.String),
   tool: Schema.NullOr(
     Schema.Struct({
       kind: Schema.String,
@@ -339,6 +367,8 @@ export const RuntimeRequest = Schema.Struct({
   runId: Id,
   title: Schema.String,
   options: Schema.Array(RuntimeRequestOption),
+  /** 退出计划模式的请求:agent 提出的计划正文(Markdown)。界面据此画成计划卡片。 */
+  plan: Schema.optionalKey(Schema.String),
   status: Schema.Literals(["pending", "resolved", "cancelled"]),
   selectedOptionId: Schema.NullOr(Schema.String),
 });
@@ -377,6 +407,8 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.modelChanged", Thread),
   eventOf("thread.thinkingLevelChanged", Thread),
   eventOf("thread.runtimeModeChanged", Thread),
+  /** 计划模式开关变了(用户切换,或 agent 自己退出/进入计划;后者可能同时带着新的权限模式)。 */
+  eventOf("thread.planModeChanged", Thread),
   eventOf("thread.agentChanged", Thread),
   eventOf("thread.contextWindowChanged", Thread),
   /** 上下文用量变了(agent 上报、估算、压缩后清掉)。不推给侧栏。 */
@@ -500,6 +532,8 @@ export const Command = Schema.Union([
     contextWindow: Schema.optionalKey(Schema.Number),
     /** 权限模式;不传就是 approval-required。 */
     runtimeMode: Schema.optionalKey(RuntimeMode),
+    /** 一开始就进入计划模式。 */
+    planMode: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("message.dispatch"),
@@ -570,6 +604,13 @@ export const Command = Schema.Union([
     commandId: Id,
     threadId: Id,
     runtimeMode: RuntimeMode,
+  }),
+  /** 开关计划模式:立刻应用到活着的会话(有回合在跑也行),每个回合开始前也会再应用一次。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.setPlanMode"),
+    commandId: Id,
+    threadId: Id,
+    planMode: Schema.Boolean,
   }),
   /** 换线程用的上下文大小:下一个回合开始前才切过去;`null` 回到 agent 的默认。 */
   Schema.Struct({
@@ -665,6 +706,8 @@ export const EffectRequest = Schema.Union([
   }),
   /** 把线程的权限模式应用到活着的会话(原生模式要发给 agent)。没有会话就什么都不做:下一回合开始时会再应用一次。 */
   Schema.Struct({ type: Schema.Literal("provider-session.runtime-mode"), threadId: Id }),
+  /** 把线程的计划模式开关应用到活着的会话。没有会话就什么都不做:下一回合开始时会再应用一次。 */
+  Schema.Struct({ type: Schema.Literal("provider-session.plan-mode"), threadId: Id }),
   /** 兜底压缩完成后丢掉 agent 的旧会话(关进程、删会话记录),下一回合开新会话并交接摘要。幂等。 */
   Schema.Struct({ type: Schema.Literal("provider-session.reset"), agentId: Id }),
   /**

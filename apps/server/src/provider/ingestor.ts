@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
 import {
   isCompactRun,
+  MAX_PLAN_ENTRIES,
+  MAX_PLAN_ENTRY_CHARS,
+  MAX_PROPOSED_PLAN_CHARS,
   type ContextUsage,
   type DomainEvent,
   type MessageRef,
@@ -11,7 +14,7 @@ import {
 } from "@zulv/contracts";
 import type { AttachmentStore } from "../threads/attachments.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
-import { messageText } from "../messages.ts";
+import { messageText, ref } from "../messages.ts";
 import {
   autoCompactionAfter,
   promoteNextQueued,
@@ -130,6 +133,11 @@ function estimateTokens(items: ReadonlyArray<TurnItem>): number {
 
 const isText = (item: TurnItem) => item.type === "assistant_message" || item.type === "reasoning";
 
+const clipPlan = (text: string): string =>
+  text.length > MAX_PROPOSED_PLAN_CHARS ? `${text.slice(0, MAX_PROPOSED_PLAN_CHARS)}\n\n…` : text;
+
+type ModeChanged = Extract<AdapterEvent, { type: "mode.changed" }>;
+
 /**
  * AdapterEvent → 领域事件。provider 的 id 只是引用,应用自己的 id 是主键:
  * turnItemId = runId + ":" + nativeKey,requestId 同理。
@@ -196,6 +204,8 @@ export function createIngestor({
       message?: MessageRef;
       attachments?: NonNullable<TurnItem["attachments"]>;
       compaction?: NonNullable<TurnItem["compaction"]>;
+      plan?: NonNullable<TurnItem["plan"]>;
+      proposedPlan?: string;
     },
   ): void {
     const existing = state.items.get(key);
@@ -531,6 +541,54 @@ export function createIngestor({
       if (entry.timer === null) entry.timer = setTimeout(() => flushContext(threadId), wait);
     },
 
+    /**
+     * agent 自己进出了计划模式(不属于回合,由会话层转过来):线程的开关跟上;退出计划时 agent 落在的权限档
+     * 能对应上就一并改线程的权限模式。线程已经换了 agent 时旧会话报的丢掉。正在跑的回合里留一条提示。
+     */
+    modeChanged(threadId: string, agentId: string, event: ModeChanged): void {
+      let synced: string | undefined;
+      const written = sink.writeIfThread(threadId, (thread) => {
+        if (thread.agentId !== undefined && thread.agentId !== agentId) return null;
+        if ((thread.planMode ?? false) === event.planMode) return null;
+        // 旧线程没有权限模式:不替它定一个
+        const runtimeMode =
+          event.runtimeMode !== undefined && thread.runtimeMode !== undefined
+            ? event.runtimeMode
+            : thread.runtimeMode;
+        if (runtimeMode !== thread.runtimeMode) synced = runtimeMode;
+        return {
+          events: [
+            {
+              type: "thread.planModeChanged",
+              threadId,
+              occurredAt: nowIso(),
+              payload: {
+                ...thread,
+                planMode: event.planMode,
+                ...(runtimeMode === undefined ? {} : { runtimeMode }),
+              },
+            },
+          ],
+        };
+      });
+      if (!written) return;
+      const state = [...runs.values()].find((entry) => entry.threadId === threadId);
+      if (state === undefined) return;
+      const message = event.planMode
+        ? ref("session.planEntered")
+        : synced === undefined
+          ? ref("session.planExited")
+          : ref("session.planExitedMode", { mode: synced });
+      upsert(state, `notice:${state.nextOrdinal}`, {
+        type: "notice",
+        status: "completed",
+        text: messageText(message),
+        message,
+        tool: null,
+      });
+      flush(state);
+    },
+
     /** 会话重开了(兜底压缩、换了 agent):之前谁报过用量不再作数。 */
     forgetContext(threadId: string): void {
       const entry = contexts.get(threadId);
@@ -540,7 +598,12 @@ export function createIngestor({
 
     handle(threadId: string, event: AdapterEvent): void {
       // 用量不属于回合,走 `context()`(由会话层转过来);命令列表由会话层自己记
-      if (event.type === "context.updated" || event.type === "commands.updated") return;
+      if (
+        event.type === "context.updated" ||
+        event.type === "commands.updated" ||
+        event.type === "mode.changed"
+      )
+        return;
       const state = runs.get(event.runId);
       if (state === undefined || state.threadId !== threadId) return;
       switch (event.type) {
@@ -588,7 +651,7 @@ export function createIngestor({
         }
         case "item.updated": {
           settleText(state, event.nativeKey);
-          const { detail: raw, ...item } = event.item;
+          const { detail: raw, proposedPlan, ...item } = event.item;
           if (item.type !== "tool_call") state.lastTextAt = Date.now();
           // 详情单独存,条目里只带"有详情"和 diff 行数;这次没给详情就沿用之前的
           const detail = item.tool === null ? null : normalizeToolDetail(raw);
@@ -602,8 +665,28 @@ export function createIngestor({
               item.tool === null || summary === undefined
                 ? item.tool
                 : { ...item.tool, detail: summary },
+            ...(proposedPlan === undefined || proposedPlan.trim() === ""
+              ? {}
+              : { proposedPlan: clipPlan(proposedPlan) }),
           });
           if (detail !== null) state.details.set(state.items.get(event.nativeKey)!.id, detail);
+          flush(state);
+          return;
+        }
+        case "plan.updated": {
+          settleText(state, event.nativeKey);
+          const entries = event.entries.slice(0, MAX_PLAN_ENTRIES).map((entry) => ({
+            content: entry.content.slice(0, MAX_PLAN_ENTRY_CHARS),
+            priority: entry.priority,
+            status: entry.status,
+          }));
+          upsert(state, event.nativeKey, {
+            type: "plan",
+            status: "completed",
+            text: entries.map((entry) => entry.content).join("\n"),
+            tool: null,
+            plan: { entries },
+          });
           flush(state);
           return;
         }
@@ -656,6 +739,9 @@ export function createIngestor({
                     runId: event.runId,
                     title: event.title,
                     options: event.options,
+                    ...(event.plan === undefined || event.plan.trim() === ""
+                      ? {}
+                      : { plan: clipPlan(event.plan) }),
                     status: "pending",
                     selectedOptionId: null,
                   },

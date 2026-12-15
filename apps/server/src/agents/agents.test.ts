@@ -51,7 +51,10 @@ describe("agent registry", () => {
     ]);
     expect(agents.filter((agent) => agent.installed).map((agent) => agent.id)).toEqual(["demo"]);
     expect(defaultAgentId).toBe("demo");
-    expect(agents.find((agent) => agent.id === "pi")?.capabilities).toEqual({ approvals: false });
+    expect(agents.find((agent) => agent.id === "pi")?.capabilities).toEqual({
+      approvals: false,
+      planMode: "none",
+    });
     expect(agents.find((agent) => agent.id === "opencode")?.capabilities).toEqual({
       approvals: true,
     });

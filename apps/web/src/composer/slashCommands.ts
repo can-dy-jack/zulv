@@ -2,8 +2,9 @@ import type { SlashCommand } from "@zulv/contracts";
 import type { ComposerTrigger } from "./composerTrigger.ts";
 
 /**
- * `/` 列表的一项。zulv 自己的只有 `/model`(任何位置都能用,选中就打开模型选择)和 `/compact`
- * (只在消息开头、草稿里只有它时;选中补全成 `/compact `,发送时由线程页解析)。agent 的命令只在消息开头
+ * `/` 列表的一项。zulv 自己的只有 `/model`(任何位置都能用,选中就打开模型选择)、`/compact`
+ * (只在消息开头、草稿里只有它时;选中补全成 `/compact `,发送时由线程页解析)和 `/plan`(只在消息开头,
+ * 补全成 `/plan `,发送时由页面解析:只有它是开关计划模式,带说明是开启计划并发出说明)。agent 的命令只在消息开头
  * 才列出(agent 只认开头的),选中补全成 `/name `,写完参数再发。
  */
 export type SlashItem =
@@ -20,6 +21,12 @@ export type SlashItem =
       readonly description: string;
     }
   | {
+      readonly id: "zulv:plan";
+      readonly kind: "plan";
+      readonly name: "plan";
+      readonly description: string;
+    }
+  | {
       readonly id: string;
       readonly kind: "agent";
       readonly name: string;
@@ -33,10 +40,13 @@ export function buildSlashItems(input: {
   readonly model: boolean;
   /** 线程此刻能压缩(且没有附件)。 */
   readonly compact: boolean;
+  /** 页面能解析 `/plan`(Provider 没确定不支持计划模式)。 */
+  readonly plan?: boolean;
   readonly agent: ReadonlyArray<SlashCommand>;
   readonly labels: {
     readonly model: string;
     readonly compact: string;
+    readonly plan?: string;
     readonly agentCommand: string;
   };
 }): SlashItem[] {
@@ -57,10 +67,25 @@ export function buildSlashItems(input: {
           } as const,
         ]
       : []),
-    // `/compact` 由 zulv 自己接管,agent 报的那条不再列出
+    ...(input.plan === true && atPromptStart
+      ? [
+          {
+            id: "zulv:plan",
+            kind: "plan",
+            name: "plan",
+            description: labels.plan ?? "",
+          } as const,
+        ]
+      : []),
+    // `/compact`、`/plan` 由 zulv 自己接管,agent 报的那条不再列出
     ...(atPromptStart
       ? input.agent
-          .filter((command) => command.name !== "compact" && command.name !== "model")
+          .filter(
+            (command) =>
+              command.name !== "compact" &&
+              command.name !== "model" &&
+              !(input.plan === true && command.name === "plan"),
+          )
           .map((command) => ({
             id: `agent:${command.name}`,
             kind: "agent" as const,

@@ -448,6 +448,21 @@ export function learnModelCapabilities(
   );
 }
 
+/** 记住 agent 有没有计划模式(开了会话才知道);和已存的一样就不写。 */
+export function learnPlanModeSupport(db: Db, agentId: string, support: "native" | "none"): void {
+  if (learnedPlanModeSupport(db, agentId) === support) return;
+  ensureRow(db, agentId);
+  db.prepare("UPDATE agent_models SET plan_mode = ? WHERE agent_id = ?").run(support, agentId);
+}
+
+export function learnedPlanModeSupport(db: Db, agentId: string): "native" | "none" | undefined {
+  const found = db.prepare("SELECT plan_mode FROM agent_models WHERE agent_id = ?").get(agentId) as
+    | { plan_mode: string | null }
+    | undefined;
+  const value = found?.plan_mode;
+  return value === "native" || value === "none" ? value : undefined;
+}
+
 export function deleteAgentModels(db: Db, agentId: string): void {
   db.prepare("DELETE FROM agent_models WHERE agent_id = ?").run(agentId);
 }

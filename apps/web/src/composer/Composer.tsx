@@ -24,8 +24,10 @@ import {
   CircleAlert,
   ClipboardPaste,
   ImagePlus,
+  ListChecks,
   LoaderCircle,
   Pencil,
+  Plus,
   Square,
   TriangleAlert,
   X,
@@ -64,6 +66,7 @@ import { useSlashCommands } from "./useSlashCommands.ts";
 import { useWorkspaceFiles } from "./useWorkspaceFiles.ts";
 import styles from "./Composer.module.css";
 import { Button } from "../ui/Button.tsx";
+import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { IconSwap } from "../ui/Motion.tsx";
 
 interface ComposerProps {
@@ -99,6 +102,18 @@ interface ComposerProps {
     readonly threadId?: string;
     /** 线程此刻能压缩:列出 `/compact`(发送时由线程页解析)。 */
     readonly compact?: boolean;
+    /** 列出 `/plan`(发送时由页面解析)。 */
+    readonly plan?: boolean;
+  };
+  /**
+   * 计划模式:"+" 菜单里的开关;开着时底栏有"计划模式"标签(图标悬停变 ×,点了关掉),
+   * 占位文字换成计划的说法。不传就没有。
+   */
+  readonly plan?: {
+    readonly on: boolean;
+    /** 这个 Provider 确定没有计划模式:菜单项置灰。 */
+    readonly unsupported: boolean;
+    readonly onChange: (on: boolean) => void;
   };
 }
 
@@ -131,6 +146,7 @@ export function Composer({
   trailing,
   images: imageGate,
   menus,
+  plan,
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
@@ -200,10 +216,12 @@ export function Composer({
             draft,
             model: listCommands().some((command) => command.id === MODEL_PICKER_COMMAND),
             compact: menus?.compact === true && images.length === 0,
+            plan: menus?.plan === true,
             agent: agentSlash.commands,
             labels: {
               model: t("composer.slash.model"),
               compact: t("composer.slash.compact"),
+              plan: t("composer.slash.plan"),
               agentCommand: t("composer.slash.agentCommand"),
             },
           });
@@ -216,6 +234,38 @@ export function Composer({
   const imagesBlocked = imageGate?.blocked === true;
   const imagesPending = images.some((image) => image.status !== "ready");
   const sendBlocked = (imagesBlocked && images.length > 0) || imagesPending;
+  const imagesFull = images.length >= MAX_ATTACHMENTS;
+  const addItems: ReadonlyArray<MenuItem> = [
+    ...(imageGate === undefined
+      ? []
+      : [
+          {
+            label: t("attach.add"),
+            icon: <ImagePlus size={14} strokeWidth={1.75} aria-hidden />,
+            disabled: imagesBlocked || imagesFull,
+            ...(imagesBlocked
+              ? { description: imageGate.reason }
+              : imagesFull
+                ? { description: t("attach.reject.count", { count: MAX_ATTACHMENTS }) }
+                : {}),
+            onSelect: () => fileInput.current?.click(),
+          },
+        ]),
+    ...(plan === undefined
+      ? []
+      : [
+          {
+            label: t("plan.mode"),
+            icon: <ListChecks size={14} strokeWidth={1.75} aria-hidden />,
+            // 已经开着(比如刚换了不支持的 Provider)时仍可点,让用户能关掉
+            description:
+              plan.unsupported && !plan.on ? t("plan.unsupported") : t("plan.description"),
+            disabled: plan.unsupported && !plan.on,
+            checked: plan.on,
+            onSelect: () => plan.onChange(!plan.on),
+          },
+        ]),
+  ];
   // 运行中且输入为空时原位切为停止按钮;输入内容后切回排队发送
   const showStop = activeRun !== undefined && empty;
   const mac = isMacPlatform();
@@ -663,10 +713,12 @@ export function Composer({
             placeholder={
               disabled
                 ? disabledReason
-                : // 有 `/` 和 `@` 时在占位文字里提一句(照 Dispatch),不然用户不知道有
-                  menus === undefined
-                  ? t("composer.placeholder")
-                  : t("composer.placeholderWithMenus")
+                : plan?.on === true
+                  ? t("composer.placeholderPlan")
+                  : // 有 `/` 和 `@` 时在占位文字里提一句(照 Dispatch),不然用户不知道有
+                    menus === undefined
+                    ? t("composer.placeholder")
+                    : t("composer.placeholderWithMenus")
             }
             aria-label={t("composer.label")}
             data-composer
@@ -692,38 +744,63 @@ export function Composer({
           <div className={styles.bar}>
             <span className={styles.lead}>
               {imageGate !== undefined && (
-                <>
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    accept={ACCEPT_ATTR}
-                    multiple
-                    hidden
-                    data-attach-input
-                    onChange={(event) => {
-                      addFiles(Array.from(event.target.files ?? []));
-                      event.target.value = "";
-                    }}
-                  />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon
-                    disabled={disabled || images.length >= MAX_ATTACHMENTS}
-                    aria-label={t("attach.add")}
-                    title={imagesBlocked ? imageGate.reason : t("attach.add")}
-                    data-attach-button
-                    data-blocked={imagesBlocked || undefined}
-                    onClick={() =>
-                      imagesBlocked ? setImageError(imageGate.reason) : fileInput.current?.click()
-                    }
+                <input
+                  ref={fileInput}
+                  type="file"
+                  accept={ACCEPT_ATTR}
+                  multiple
+                  hidden
+                  data-attach-input
+                  onChange={(event) => {
+                    addFiles(Array.from(event.target.files ?? []));
+                    event.target.value = "";
+                  }}
+                />
+              )}
+              {addItems.length > 0 && (
+                <Menu
+                  align="start"
+                  disabled={disabled}
+                  items={addItems}
+                  trigger={
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      icon
+                      disabled={disabled}
+                      aria-label={t("composer.add")}
+                      title={t("composer.add")}
+                      data-composer-add
+                    >
+                      <Plus size={16} strokeWidth={1.75} aria-hidden />
+                    </Button>
+                  }
+                />
+              )}
+              {plan?.on === true && (
+                <span className={styles.planChip} data-plan-chip>
+                  {/* 图标本身就是关闭按钮:悬停或键盘聚焦时变成 × */}
+                  <button
+                    type="button"
+                    className={styles.planChipClose}
+                    disabled={disabled}
+                    aria-label={t("plan.turnOff")}
+                    title={t("plan.turnOff")}
+                    onClick={() => plan.onChange(false)}
                   >
-                    <ImagePlus size={15} strokeWidth={1.75} aria-hidden />
-                  </Button>
-                </>
+                    <ListChecks
+                      size={14}
+                      strokeWidth={1.75}
+                      className={styles.planChipIcon}
+                      aria-hidden
+                    />
+                    <X size={14} strokeWidth={2} className={styles.planChipX} aria-hidden />
+                  </button>
+                  <span className={styles.planChipLabel}>{t("plan.mode")}</span>
+                </span>
               )}
               {leading}
-            </span>
+            </span>{" "}
             <span className={styles.actions}>
               {trailing}
               <Button

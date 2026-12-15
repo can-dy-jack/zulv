@@ -1,4 +1,4 @@
-import { isCompactRun, type Run, type TurnItem } from "@zulv/contracts";
+import { isCompactRun, type PlanEntry, type Run, type TurnItem } from "@zulv/contracts";
 
 export interface ThreadMarkdownLabels {
   readonly user: string;
@@ -32,6 +32,15 @@ function closeFences(text: string): string {
   return open === null ? text : `${text}\n${open}`;
 }
 
+/** 待办清单写成任务列表;一项里的换行合成空格。 */
+const checklistMarkdown = (entries: ReadonlyArray<PlanEntry>): string =>
+  entries
+    .map(
+      (entry) =>
+        `- [${entry.status === "completed" ? "x" : " "}] ${entry.content.replace(/\s+/g, " ").trim()}`,
+    )
+    .join("\n");
+
 const body = (item: TurnItem, labels: ThreadMarkdownLabels): string =>
   [
     closeFences(item.text.trim()),
@@ -41,7 +50,8 @@ const body = (item: TurnItem, labels: ThreadMarkdownLabels): string =>
     .join("\n\n");
 
 /**
- * 把对话导出成 Markdown:只留用户消息和 agent 的回复(思考、工具调用、压缩、系统提示不导出)。
+ * 把对话导出成 Markdown:只留用户消息和 agent 的回复,加上 agent 交上来的计划和最后一份待办清单
+ * (`- [x] …`;思考、其他工具调用、压缩、系统提示不导出)。
  * 正常结束的回合只留最后一条回复(和时间线收起后一致);被停止、失败的回合保留所有回复并注明。
  * 没有可导出的内容时返回 null。
  */
@@ -69,7 +79,18 @@ export function threadToMarkdown(input: ThreadMarkdownInput): string | null {
       (item) => item.type === "assistant_message" && body(item, labels) !== "",
     );
     const shown = run?.status === "completed" ? replies.slice(-1) : replies;
-    const parts = shown.map((item) => body(item, labels));
+    // 计划和待办清单是这一轮的交付物,排在回复前面;待办只留最后一份
+    const proposed = items.flatMap((item) =>
+      item.proposedPlan === undefined || item.proposedPlan.trim() === ""
+        ? []
+        : [closeFences(item.proposedPlan.trim())],
+    );
+    const checklist = items.findLast((item) => item.type === "plan")?.plan?.entries ?? [];
+    const parts = [
+      ...proposed,
+      ...(checklist.length === 0 ? [] : [checklistMarkdown(checklist)]),
+      ...shown.map((item) => body(item, labels)),
+    ];
     if (run?.status === "interrupted") parts.push(`> ${labels.interrupted}`);
     else if (run?.status === "failed")
       parts.push(`> ${labels.failed}${run.error === null ? "" : `: ${run.error}`}`);

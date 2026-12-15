@@ -97,6 +97,7 @@ export function createSessions({
         ...(thread?.thinkingLevel === undefined ? {} : { thinkingLevel: thread.thinkingLevel }),
         ...(thread?.contextWindow === undefined ? {} : { contextWindow: thread.contextWindow }),
         ...(thread?.runtimeMode === undefined ? {} : { runtimeMode: thread.runtimeMode }),
+        ...(thread?.planMode === true ? { planMode: true } : {}),
         ...(stored === null ? {} : { resume: stored }),
         ...(projectId === undefined || mcp === undefined
           ? {}
@@ -123,6 +124,7 @@ export function createSessions({
       if (event.type === "commands.updated") return rememberCommands(event.commands);
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
+      if (event.type === "mode.changed") return ingestor.modeChanged(threadId, agentId, event);
       if (event.type === "turn.terminal") clearWatchdog(threadId);
       ingestor.handle(threadId, event);
     });

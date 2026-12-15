@@ -113,6 +113,29 @@ describe("threadToMarkdown", () => {
     const r = run("r1");
     expect(render([r], [item("r1", "reasoning", "x")])).toBeNull();
   });
+  it("writes the proposed plan and the last checklist before the reply", () => {
+    const r = run("rp");
+    const out = render(
+      [r],
+      [
+        item("rp", "user_message", "plan it"),
+        item("rp", "plan", "old", {
+          plan: { entries: [{ content: "old", priority: "low", status: "pending" }] },
+        }),
+        item("rp", "tool_call", "Ready?", { proposedPlan: "1. Do it" }),
+        item("rp", "plan", "a\nb", {
+          plan: {
+            entries: [
+              { content: "a", priority: "high", status: "completed" },
+              { content: "b  c", priority: "low", status: "pending" },
+            ],
+          },
+        }),
+        item("rp", "assistant_message", "done"),
+      ],
+    );
+    expect(out).toContain("## Assistant\n\n1. Do it\n\n- [x] a\n- [ ] b c\n\ndone\n");
+  });
 });
 
 describe("exportFileName", () => {

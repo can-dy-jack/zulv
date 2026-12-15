@@ -8,6 +8,7 @@ import type {
   CompactionSupport,
   ModelCatalog,
   ModelInfo,
+  PlanModeSupport,
   ProviderAdapter,
   ProviderInspection,
   ProviderSession,
@@ -21,8 +22,20 @@ import {
   autoPermissionOption,
   nativeModeId,
   permissionPaths,
+  runtimeModeOfNative,
   type PermissionOption,
 } from "./acpPermission.ts";
+import {
+  firstNonPlan,
+  modeAxesOf,
+  parsePlanEntries,
+  proposedPlanOf,
+  withAxisCurrent,
+  withCurrentMode,
+  type ModeAxes,
+  type ModeAxis,
+  type ModeSetup,
+} from "./acpPlanMode.ts";
 import { acpToolDetail } from "./acpToolDetail.ts";
 
 export interface AcpAdapterOptions {
@@ -67,6 +80,12 @@ interface SessionUpdate {
   readonly compactionId?: string;
   readonly summary?: ReadonlyArray<{ readonly type?: string; readonly text?: string }> | null;
   readonly error?: string | null;
+  /** current_mode_update */
+  readonly currentModeId?: string;
+  /** config_option_update(完整的新配置) */
+  readonly configOptions?: SessionSetup["configOptions"];
+  /** plan(待办清单,整份替换) */
+  readonly entries?: unknown;
 }
 
 interface PermissionParams {
@@ -208,16 +227,6 @@ const modelOptionOf = (setup: SessionSetup | null | undefined) =>
   setup?.configOptions?.find(
     (option) =>
       option.category === "model" &&
-      option.type === "select" &&
-      typeof option.id === "string" &&
-      option.id !== "",
-  );
-
-/** 会话模式:`category: "mode"` 的 select 配置项(新协议);旧协议用 `modes` 状态加 `session/set_mode`。 */
-const modeOptionOf = (setup: SessionSetup | null | undefined) =>
-  setup?.configOptions?.find(
-    (option) =>
-      option.category === "mode" &&
       option.type === "select" &&
       typeof option.id === "string" &&
       option.id !== "",
@@ -534,6 +543,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       thinkingLevel,
       contextWindow,
       runtimeMode,
+      planMode,
       ephemeral,
       pickModel,
     }) {
@@ -598,6 +608,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.cwd = cwd;
         // 权限模式:请求按它处理立刻生效;原生模式切不过去也不影响开会话(回合开始前调用方会再试一次并提示)
         if (runtimeMode !== undefined) await session.setRuntimeMode(runtimeMode).catch(() => {});
+        if (planMode === true) await session.setPlanMode(true).catch(() => {});
         return session;
       } catch (error) {
         connection.close();
@@ -755,11 +766,18 @@ class AcpSession implements ProviderSession {
   cwd = "";
   /** 线程的权限模式;null = 不干预(权限请求都问用户)。 */
   private runtimeMode: RuntimeMode | null = null;
-  private modeConfigId: string | undefined;
-  private modeIds: string[] = [];
-  private modeCurrent: string | null = null;
-  /** 会话开始时 agent 自己所处的模式:我们切走之后,没有对应原生模式的权限模式靠它回到 agent 的出厂状态。 */
+  /** agent 声明的模式(配置项和旧写法都留着,切换后自己更新当前值)。 */
+  private modeSetup: ModeSetup = {};
+  private axes: ModeAxes = { mode: null, plan: null, planId: null };
+  /**
+   * 会话开始时 agent 自己所处的模式:我们切走之后,没有对应原生模式的权限模式靠它回到 agent 的出厂状态。
+   * 开会话时就在计划档里的,取第一个不是计划的档。
+   */
   private modeBase: string | null = null;
+  /** 计划和权限分开时(Codex),退出计划回到计划轴的哪一档。 */
+  private planOff: string | null = null;
+  /** 线程要不要计划模式(我们自己切换前先记下;agent 自己切的,在 `syncPlan` 里跟上)。 */
+  private planWanted = false;
 
   constructor(
     connection: AcpConnection,
@@ -778,7 +796,21 @@ class AcpSession implements ProviderSession {
     this.contextSize = acpContextSize(setup);
     this.applyThought(setup);
     this.applyModes(setup);
-    this.modeBase = this.modeCurrent;
+    const { mode, plan, planId } = this.axes;
+    this.modeBase =
+      mode === null
+        ? null
+        : plan === null && planId !== null && mode.current === planId
+          ? firstNonPlan(mode)
+          : mode.current;
+    if (plan !== null)
+      this.planOff =
+        plan.current !== null && plan.current !== planId
+          ? plan.current
+          : plan.ids.includes("default")
+            ? "default"
+            : firstNonPlan(plan);
+    this.planWanted = this.planActive();
     this.sessionId = sessionId;
     this.nativeSessionId = sessionId;
     this.resumed = resumed;
@@ -980,40 +1012,109 @@ class AcpSession implements ProviderSession {
   async setRuntimeMode(mode: RuntimeMode): Promise<void> {
     // 权限请求的处理先生效,再去切原生模式(原生模式切失败也不该让后面的请求没人管)
     this.runtimeMode = mode;
-    // 没有对应的原生模式就回到 agent 开会话时的模式(比如从 full-access 回到受监督)
-    const target = nativeModeId(mode, this.modeIds) ?? this.modeBase;
-    if (target === null || target === this.modeCurrent || !this.modeIds.includes(target)) return;
-    if (this.modeConfigId === undefined)
-      await this.connection.request("session/set_mode", {
-        sessionId: this.sessionId,
-        modeId: target,
-      });
-    else {
-      const after = await this.connection.request<SessionSetup | null>(
-        "session/set_config_option",
-        { sessionId: this.sessionId, configId: this.modeConfigId, value: target },
-      );
-      if (after?.configOptions) this.applyModes(after);
-    }
-    this.modeCurrent = target;
+    const axis = this.axes.mode;
+    if (axis === null) return;
+    // 计划和权限在同一组、正在计划:先不动,退出计划时再切到权限对应的档
+    if (this.planShared() && (this.planWanted || this.planActive())) return;
+    const target = this.permissionTarget();
+    if (target !== null) await this.switchAxis(axis, target);
   }
 
-  /** 记下 agent 声明的会话模式;两种写法都认,新协议(配置项)优先。 */
-  private applyModes(setup: SessionSetup | null | undefined): void {
-    const option = modeOptionOf(setup);
-    if (option !== undefined) {
-      this.modeConfigId = option.id;
-      this.modeIds = flattenChoices(option).map((choice) => choice.value);
-      this.modeCurrent = typeof option.currentValue === "string" ? option.currentValue : null;
+  async setPlanMode(on: boolean): Promise<void> {
+    this.planWanted = on;
+    const { mode, plan, planId } = this.axes;
+    if (planId === null) return;
+    if (plan !== null) {
+      const target = on ? planId : this.planOff;
+      if (target !== null) await this.switchAxis(plan, target);
       return;
     }
-    const modes = setup?.modes;
-    if (modes?.availableModes === undefined || modes.availableModes === null) return;
-    this.modeConfigId = undefined;
-    this.modeIds = modes.availableModes.flatMap((mode) =>
-      typeof mode.id === "string" ? [mode.id] : [],
+    if (mode === null) return;
+    const target = on ? planId : this.permissionTarget();
+    if (target !== null) await this.switchAxis(mode, target);
+  }
+
+  planMode(): PlanModeSupport {
+    return this.axes.planId === null ? "none" : "native";
+  }
+
+  /** 计划档和权限档在同一组里(Claude、Gemini、Droid 等):进计划就离开了权限档。 */
+  private planShared(): boolean {
+    return this.axes.plan === null && this.axes.planId !== null;
+  }
+
+  private planActive(): boolean {
+    const { mode, plan, planId } = this.axes;
+    return planId !== null && (plan ?? mode)?.current === planId;
+  }
+
+  /** 权限模式对应的原生档;没有对应的就回到 agent 开会话时的模式(比如从 full-access 回到受监督)。 */
+  private permissionTarget(): string | null {
+    const axis = this.axes.mode;
+    if (axis === null) return null;
+    return (
+      (this.runtimeMode === null ? undefined : nativeModeId(this.runtimeMode, axis.ids)) ??
+      this.modeBase
     );
-    this.modeCurrent = modes.currentModeId ?? null;
+  }
+
+  private async switchAxis(axis: ModeAxis, value: string): Promise<void> {
+    if (value === axis.current || !axis.ids.includes(value)) return;
+    if (axis.configId === undefined) {
+      await this.connection.request("session/set_mode", {
+        sessionId: this.sessionId,
+        modeId: value,
+      });
+      this.setModes(withAxisCurrent(this.modeSetup, axis, value));
+      return;
+    }
+    const after = await this.connection.request<SessionSetup | null>("session/set_config_option", {
+      sessionId: this.sessionId,
+      configId: axis.configId,
+      value,
+    });
+    this.setModes(
+      after?.configOptions
+        ? { ...this.modeSetup, configOptions: after.configOptions }
+        : withAxisCurrent(this.modeSetup, axis, value),
+    );
+  }
+
+  /** 记下 agent 声明的会话模式;两种写法都留着(权限和计划可能各在一边)。 */
+  private applyModes(setup: SessionSetup | null | undefined): void {
+    this.setModes({
+      configOptions: setup?.configOptions ?? this.modeSetup.configOptions ?? null,
+      modes: setup?.modes ?? this.modeSetup.modes ?? null,
+    });
+  }
+
+  private setModes(setup: ModeSetup): void {
+    this.modeSetup = setup;
+    this.axes = modeAxesOf(setup);
+    const { plan, planId } = this.axes;
+    if (plan !== null && plan.current !== null && plan.current !== planId)
+      this.planOff = plan.current;
+  }
+
+  /**
+   * agent 自己切了模式(`current_mode_update`、`config_option_update`):进出计划和线程想要的不一样时告诉上层。
+   * 退出计划后 agent 所在的权限档能对应上线程的权限模式,就一并带上,免得下一回合又被切回去。
+   */
+  private syncPlan(): void {
+    const active = this.planActive();
+    if (active === this.planWanted) return;
+    this.planWanted = active;
+    const current = this.axes.mode?.current;
+    const runtimeMode =
+      !active && this.planShared() && this.runtimeMode !== null && typeof current === "string"
+        ? runtimeModeOfNative(current)
+        : undefined;
+    if (runtimeMode !== undefined) this.runtimeMode = runtimeMode;
+    this.emit({
+      type: "mode.changed",
+      planMode: active,
+      ...(runtimeMode === undefined ? {} : { runtimeMode }),
+    });
   }
 
   modelState(): SessionModelState {
@@ -1141,6 +1242,18 @@ class AcpSession implements ProviderSession {
         for (const listener of this.commandsListeners.splice(0)) listener();
         return;
       }
+      case "current_mode_update": {
+        if (typeof update.currentModeId !== "string" || update.currentModeId === "") return;
+        this.setModes(withCurrentMode(this.modeSetup, update.currentModeId));
+        this.syncPlan();
+        return;
+      }
+      case "config_option_update": {
+        if (!Array.isArray(update.configOptions)) return;
+        this.setModes({ ...this.modeSetup, configOptions: update.configOptions });
+        this.syncPlan();
+        return;
+      }
     }
     const runId = this.runId;
     if (runId === null) return;
@@ -1233,6 +1346,7 @@ class AcpSession implements ProviderSession {
         };
         this.tools.set(id, next);
         const detail = acpToolDetail(next);
+        const proposedPlan = next.kind === "switch_mode" ? proposedPlanOf(next) : undefined;
         this.emit({
           type: "item.updated",
           runId,
@@ -1243,7 +1357,19 @@ class AcpSession implements ProviderSession {
             text: next.title,
             tool: { kind: next.kind, nativeId: id },
             ...(detail === undefined ? {} : { detail }),
+            ...(proposedPlan === undefined ? {} : { proposedPlan }),
           },
+        });
+        return;
+      }
+      case "plan": {
+        // 待办清单一个回合一份,后来的整份替换前面的
+        this.lastChunk = "t";
+        this.emit({
+          type: "plan.updated",
+          runId,
+          nativeKey: "plan",
+          entries: parsePlanEntries(update.entries),
         });
         return;
       }
@@ -1261,14 +1387,23 @@ class AcpSession implements ProviderSession {
     if (runId === null) return reply({ outcome: { outcome: "cancelled" } });
     const toolId = params.toolCall?.toolCallId;
     const options: ReadonlyArray<PermissionOption> = params.options ?? [];
+    const tracked = toolId === undefined ? undefined : this.tools.get(toolId);
+    const call = params.toolCall;
+    const kind = call?.kind ?? tracked?.kind ?? undefined;
+    // 退出计划模式(或其他切换模式)的请求:带上计划正文,画成计划卡片
+    const plan =
+      kind === "switch_mode"
+        ? proposedPlanOf({
+            rawInput: call?.rawInput ?? tracked?.rawInput,
+            content: call?.content ?? tracked?.content,
+          })
+        : undefined;
     // 按线程的权限模式自动处理:批准的直接答复,工具调用照常显示在时间线里;其余才弹审批卡片
     if (this.runtimeMode !== null) {
-      const tracked = toolId === undefined ? undefined : this.tools.get(toolId);
-      const call = params.toolCall;
       const auto = autoPermissionOption(
         this.runtimeMode,
         {
-          kind: call?.kind ?? tracked?.kind ?? undefined,
+          kind,
           paths: permissionPaths({
             locations: call?.locations,
             content: call?.content ?? tracked?.content,
@@ -1291,6 +1426,7 @@ class AcpSession implements ProviderSession {
         (toolId === undefined ? undefined : this.tools.get(toolId)?.title) ??
         "Permission request",
       options: params.options ?? [],
+      ...(plan === undefined ? {} : { plan }),
     });
   }
 }

@@ -102,6 +102,7 @@
 }
 
 .bar {
+  container: composer-bar / inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -112,8 +113,80 @@
 .lead {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  /* 底栏左边的控件自己带内边距,间距再大就显得松 */
+  gap: 2px;
   min-width: 0;
+}
+
+/* 计划模式开着时的标签:图标是关闭按钮,悬停或聚焦时变成 × */
+.planChip {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  height: calc(24px + var(--control-grow));
+  padding: 0 8px 0 3px;
+  border-radius: var(--radius-md);
+  background: var(--bg-active);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  user-select: none;
+}
+
+.planChipClose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(18px + var(--control-grow));
+  height: calc(18px + var(--control-grow));
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+}
+
+.planChipIcon,
+.planChipX {
+  grid-area: 1 / 1;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.planChipX {
+  opacity: 0;
+}
+
+.planChipClose:not(:disabled):hover,
+.planChipClose:focus-visible {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.planChipClose:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.planChipClose:not(:disabled):hover .planChipIcon,
+.planChipClose:focus-visible .planChipIcon {
+  opacity: 0;
+}
+
+.planChipClose:not(:disabled):hover .planChipX,
+.planChipClose:focus-visible .planChipX {
+  opacity: 1;
+}
+
+.planChipLabel {
+  white-space: nowrap;
+}
+
+/* 底栏放不下时只留图标(悬停仍有说明) */
+@container composer-bar (max-width: 400px) {
+  .planChip {
+    padding-right: 3px;
+  }
+
+  .planChipLabel {
+    display: none;
+  }
 }
 
 .actions {

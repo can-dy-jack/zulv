@@ -10,7 +10,7 @@ import {
 } from "@zulv/contracts";
 import type { AgentResolver } from "../agents/agents.ts";
 import type { AttachmentStore } from "../threads/attachments.ts";
-import { learnModelCapabilities } from "../agents/agentModels.ts";
+import { learnModelCapabilities, learnPlanModeSupport } from "../agents/agentModels.ts";
 import type { Db } from "../persistence/db.ts";
 import { nowIso } from "../persistence/db.ts";
 import { ref } from "../messages.ts";
@@ -219,6 +219,34 @@ export function createExecutors({
         } catch (error) {
           settingNotices.push(
             ref("run.runtimeModeFailed", { mode: thread.runtimeMode, detail: message(error) }),
+          );
+        }
+      }
+      // 计划模式同理;agent 没有计划模式就提示并关掉开关(不然每个回合都提示一遍)
+      const planSupport = ensured.session.planMode?.() ?? "none";
+      learnPlanModeSupport(db, ensured.agentId, planSupport);
+      if (thread.planMode === true && planSupport === "none") {
+        settingNotices.push(ref("run.planModeUnsupported"));
+        sink.writeIfThread(thread.id, (current) =>
+          current.planMode !== true
+            ? null
+            : {
+                events: [
+                  {
+                    type: "thread.planModeChanged",
+                    threadId: thread.id,
+                    occurredAt: nowIso(),
+                    payload: { ...current, planMode: false },
+                  },
+                ],
+              },
+        );
+      } else if (thread.planMode !== undefined && ensured.session.setPlanMode !== undefined) {
+        try {
+          await ensured.session.setPlanMode(thread.planMode);
+        } catch (error) {
+          settingNotices.push(
+            ref("run.planModeFailed", { on: String(thread.planMode), detail: message(error) }),
           );
         }
       }
@@ -456,6 +484,16 @@ export function createExecutors({
       await sessions
         .get(thread.id)
         ?.setRuntimeMode(thread.runtimeMode)
+        .catch(() => {});
+    },
+
+    // 计划模式开关变了:同上
+    "provider-session.plan-mode": async (_payload: Record<string, never>, row) => {
+      const thread = getThread(db, row.thread_id);
+      if (thread?.planMode === undefined) return;
+      await sessions
+        .get(thread.id)
+        ?.setPlanMode?.(thread.planMode)
         .catch(() => {});
     },
 
