@@ -109,12 +109,36 @@
   transform-origin: center;
   /* 放大后别让浏览器偷偷糊掉像素 */
   image-rendering: auto;
-  will-change: transform;
 }
 
 .image[data-ready] {
   opacity: 1;
   transition: opacity var(--duration-base) var(--ease);
+}
+
+.loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: -11px 0 0 -11px;
+  color: var(--text-3);
+  /* 图片很快就绪时不闪一下转圈 */
+  opacity: 0;
+  animation:
+    gallery-spin 1s linear infinite,
+    gallery-appear 0s linear 250ms forwards;
+}
+
+@keyframes gallery-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes gallery-appear {
+  to {
+    opacity: 1;
+  }
 }
 
 .failed {

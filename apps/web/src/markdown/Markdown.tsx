@@ -135,6 +135,7 @@ function MarkdownImage({
     return <span className="md-image-alt">{alt ?? ""}</span>;
   return (
     <GalleryImage
+      placeholder
       src={src}
       alt={alt ?? ""}
       loading="lazy"

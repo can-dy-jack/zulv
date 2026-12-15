@@ -4,6 +4,7 @@ import {
   Download,
   ExternalLink,
   ImageOff,
+  LoaderCircle,
   X,
   ZoomIn,
   ZoomOut,
@@ -179,6 +180,9 @@ function Slide({
         data-dragging={dragging || undefined}
         {...viewport.pointerHandlers}
       >
+        {natural === null && !failed && (
+          <LoaderCircle size={22} strokeWidth={1.75} className={styles.loading} aria-hidden />
+        )}
         {failed ? (
           <div className={styles.failed} role="alert">
             <ImageOff size={28} strokeWidth={1.5} aria-hidden />
@@ -201,12 +205,18 @@ function Slide({
                     transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
                   }
             }
-            onLoad={(event) =>
-              viewport.setNatural({
-                width: event.currentTarget.naturalWidth || 800,
-                height: event.currentTarget.naturalHeight || 600,
-              })
-            }
+            onLoad={(event) => {
+              const image = event.currentTarget;
+              const size = {
+                width: image.naturalWidth || 800,
+                height: image.naturalHeight || 600,
+              };
+              // 先在后台线程解码完再显示:大图直接上屏会在主线程上卡一下
+              image.decode().then(
+                () => viewport.setNatural(size),
+                () => viewport.setNatural(size),
+              );
+            }}
             onError={() => setFailed(true)}
           />
         )}
@@ -261,22 +271,56 @@ function Strip({
   return (
     <div ref={ref} className={styles.strip} role="list" aria-label={t("gallery.thumbnails")}>
       {items.map((item, position) => (
-        <button
+        <StripThumb
           // 同一张图可能出现多次,下标就是稳定的 key
           // eslint-disable-next-line react/no-array-index-key
           key={position}
-          type="button"
-          role="listitem"
-          className={styles.thumb}
-          data-current={position === index || undefined}
-          aria-current={position === index}
-          aria-label={item.alt === "" ? `${position + 1}` : item.alt}
-          onClick={() => goToImage(position)}
-        >
-          <img src={item.src} alt="" loading="lazy" decoding="async" draggable={false} />
-        </button>
+          item={item}
+          position={position}
+          current={position === index}
+        />
       ))}
     </div>
+  );
+}
+
+/** 缩略图只在滚进(或快滚进)条的可视范围后才挂上 <img>:大图一次全解码会卡住打开画廊的那一下。 */
+function StripThumb({
+  item,
+  position,
+  current,
+}: {
+  readonly item: GalleryItem;
+  readonly position: number;
+  readonly current: boolean;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [near, setNear] = useState(current);
+  useEffect(() => {
+    const element = ref.current;
+    if (near || element === null) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true);
+      },
+      { root: element.parentElement, rootMargin: "0px 200px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [near]);
+  return (
+    <button
+      ref={ref}
+      type="button"
+      role="listitem"
+      className={styles.thumb}
+      data-current={current || undefined}
+      aria-current={current}
+      aria-label={item.alt === "" ? `${position + 1}` : item.alt}
+      onClick={() => goToImage(position)}
+    >
+      {(near || current) && <img src={item.src} alt="" decoding="async" draggable={false} />}
+    </button>
   );
 }
 
