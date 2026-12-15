@@ -6,7 +6,7 @@ import type {
   AgentList,
   AgentProfile,
 } from "@zulv/contracts";
-import { ChevronRight, Search, Terminal } from "lucide-react";
+import { ChevronRight, Info, Search, Terminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { addAgent, searchAcpRegistry } from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -14,6 +14,7 @@ import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
+import { Tooltip } from "../ui/Tooltip.tsx";
 import { WizardSteps } from "../ui/WizardSteps.tsx";
 import {
   defaultProfileFor,
@@ -365,6 +366,24 @@ export function AddProviderDialog({
 
         {step === 0 && (
           <div className={styles.panel}>
+            <div className={styles.groupRow}>
+              <span className={styles.groupLabel}>{t("agents.builtin")}</span>
+              <Tooltip
+                side="bottom"
+                align="start"
+                trigger={
+                  <button
+                    type="button"
+                    className={`${styles.tipIcon} no-drag`}
+                    aria-label={t("agents.wizard.builtinHint")}
+                  >
+                    <Info size={13} strokeWidth={1.75} aria-hidden />
+                  </button>
+                }
+              >
+                {t("agents.wizard.builtinHint")}
+              </Tooltip>
+            </div>
             <div className={styles.grid}>
               <div
                 role="radiogroup"
@@ -412,6 +431,21 @@ export function AddProviderDialog({
                     <span className={styles.registryTitle}>
                       {t("agents.wizard.registry.title")}
                     </span>
+                    <Tooltip
+                      side="top"
+                      align="start"
+                      trigger={
+                        <button
+                          type="button"
+                          className={`${styles.tipIcon} no-drag`}
+                          aria-label={t("agents.wizard.registryHint")}
+                        >
+                          <Info size={13} strokeWidth={1.75} aria-hidden />
+                        </button>
+                      }
+                    >
+                      {t("agents.wizard.registryHint")}
+                    </Tooltip>
                     {isRegistry ? (
                       <span className={styles.registryPicked}>{registryAgent.name}</span>
                     ) : (

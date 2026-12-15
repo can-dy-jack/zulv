@@ -1,8 +1,10 @@
 import type { AgentKind } from "@zulv/contracts";
+import { Info } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { Tooltip } from "../ui/Tooltip.tsx";
 import styles from "./AddProviderDialog.module.css";
 
 interface CommandDialogProps {
@@ -57,7 +59,24 @@ export function CommandDialog({
           />
         </div>
         <label className={styles.field}>
-          <span className={styles.fieldLabel}>{t("agents.command")}</span>
+          <span className={styles.fieldLabelRow}>
+            <span className={styles.fieldLabel}>{t("agents.command")}</span>
+            <Tooltip
+              side="top"
+              align="start"
+              trigger={
+                <button
+                  type="button"
+                  className={`${styles.tipIcon} no-drag`}
+                  aria-label={t("agents.wizard.localCommandHint")}
+                >
+                  <Info size={13} strokeWidth={1.75} aria-hidden />
+                </button>
+              }
+            >
+              {t("agents.wizard.localCommandHint")}
+            </Tooltip>
+          </span>
           <input
             className={styles.mono}
             placeholder={t(

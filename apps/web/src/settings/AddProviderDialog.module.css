@@ -277,6 +277,40 @@
   font-size: var(--font-size-xs);
 }
 
+.tipIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+}
+
+.tipIcon:hover {
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.groupRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.groupLabel {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.fieldLabelRow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .mono {
   font-family: var(--font-mono);
 }

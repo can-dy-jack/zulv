@@ -1449,6 +1449,11 @@ export const zhCN = {
         selected: "已选择",
       },
       localCommand: "本地命令",
+      builtinHint:
+        "建议先在本机安装对应的 agent 包并完成登录，再到这里添加使用，可以避免各官方包登录支持不一致的问题。",
+      localCommandHint:
+        "填写本机已安装的命令（如 kimi acp、npx @moonshot-ai/kimi-code acp），zulv 会直接使用 PATH 里的程序，不会下载。",
+      registryHint: "zulv 会自动下载并管理版本，安装到 zulv 自己的目录里统一运行。",
       added: "已添加",
       extraNamePlaceholder: "例如：{{name}}（工作）",
       advanced: "高级设置（实例 ID、环境变量）",

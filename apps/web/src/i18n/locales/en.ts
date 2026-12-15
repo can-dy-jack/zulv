@@ -1515,6 +1515,12 @@ export const en = {
         selected: "Selected",
       },
       localCommand: "Local command",
+      builtinHint:
+        "Tip: install the agent package on this machine and sign in first, then add it here — this avoids inconsistent login support across official packages.",
+      localCommandHint:
+        "Enter a command already installed on this machine (e.g. kimi acp, npx @moonshot-ai/kimi-code acp); zulv runs the one on your PATH and downloads nothing.",
+      registryHint:
+        "zulv downloads and manages the version for you, installed under zulv's own directory.",
       added: "Added",
       extraNamePlaceholder: "e.g. {{name}} (Work)",
       advanced: "Advanced (Instance ID, environment variables)",
