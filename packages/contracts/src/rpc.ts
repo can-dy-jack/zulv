@@ -50,6 +50,8 @@ export const ModelCapabilities = Schema.Struct({
   /** 可选的思考强度;没有这个字段是不知道,只有 off 是不支持。 */
   thinkingLevels: Schema.optionalKey(Schema.Array(ThinkingLevel)),
   defaultThinkingLevel: Schema.optionalKey(Schema.String),
+  /** 这个模型能开 Ultracode(Claude Code 的"自行编排子任务"开关);没有这个字段是不知道或不支持。 */
+  ultracode: Schema.optionalKey(Schema.Boolean),
 });
 export type ModelCapabilities = typeof ModelCapabilities.Type;
 

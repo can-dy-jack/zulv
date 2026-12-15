@@ -11,6 +11,7 @@ import { ModelBadges, describeModel, modelTranslate } from "./ModelBadges.tsx";
 import {
   effectiveContextWindow,
   effectiveThinkingLevel,
+  effectiveUltracode,
   formatTokens,
   selectedModel,
   selectableThinkingLevels,
@@ -68,6 +69,11 @@ interface ProviderModelPickerProps {
     readonly value: number | null;
     readonly onChange: (size: number | null) => void;
   };
+  /** Ultracode 开关(放在强度那一列里,模型确定能开才出现);要和 `thinking` 一起用。 */
+  readonly ultracode?: {
+    readonly value: boolean;
+    readonly onChange: (on: boolean) => void;
+  };
 }
 
 /**
@@ -107,6 +113,7 @@ export function ProviderModelPicker({
   hint,
   thinking,
   context,
+  ultracode,
 }: ProviderModelPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -157,12 +164,20 @@ export function ProviderModelPicker({
     context?.value ?? null,
   );
   const contextSuffix = activeContext === null ? null : formatTokens(activeContext);
+  // 开着 Ultracode 时触发器上也要看得见(它更耗额度,不能忘了它开着)
+  const ultracodeSuffix = effectiveUltracode(
+    selectedModel(agents, value),
+    ultracode?.value ?? false,
+  )
+    ? t("ultracode.on")
+    : null;
   const triggerTitle = [
     currentAgent?.name,
     currentAgent?.account?.label,
     modelLabel,
     levelSuffix,
     contextSuffix,
+    ultracodeSuffix,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -332,6 +347,11 @@ export function ProviderModelPicker({
           {contextSuffix !== null && (
             <span className={styles.triggerLevel} data-context-suffix>
               {contextSuffix}
+            </span>
+          )}
+          {ultracodeSuffix !== null && (
+            <span className={styles.triggerLevel} data-ultracode-suffix>
+              {ultracodeSuffix}
             </span>
           )}
           <ChevronDown size={13} strokeWidth={1.75} className={styles.triggerChevron} aria-hidden />
@@ -668,6 +688,14 @@ export function ProviderModelPicker({
                     context: {
                       value: effectiveContextWindow(columnModel, context.value),
                       onPick: context.onChange,
+                    },
+                  })}
+              {...(ultracode === undefined
+                ? {}
+                : {
+                    ultracode: {
+                      value: effectiveUltracode(columnModel, ultracode.value),
+                      onChange: ultracode.onChange,
                     },
                   })}
             />

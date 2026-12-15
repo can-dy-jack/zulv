@@ -612,6 +612,7 @@ export function ThreadView({
   const currentModelId = projection.thread.modelId ?? null;
   const currentLevel = projection.thread.thinkingLevel ?? null;
   const currentContextWindow = projection.thread.contextWindow ?? null;
+  const currentUltracode = projection.thread.ultracode === true;
   const currentRuntimeMode = projection.thread.runtimeMode ?? DEFAULT_RUNTIME_MODE;
   const approvals =
     agents?.agents.find((agent) => agent.id === currentAgentId)?.capabilities.approvals !== false;
@@ -903,6 +904,16 @@ export function ThreadView({
                                 thinkingLevel,
                               });
                             },
+                          }}
+                          ultracode={{
+                            value: currentUltracode,
+                            onChange: (ultracode) =>
+                              void thread.send({
+                                type: "thread.setUltracode",
+                                commandId: newId(),
+                                threadId,
+                                ultracode,
+                              }),
                           }}
                           context={{
                             value: currentContextWindow,

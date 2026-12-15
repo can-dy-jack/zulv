@@ -83,6 +83,38 @@ describe("ThinkingColumn", () => {
     expect(html.match(/<button[^>]*disabled/g)).toHaveLength(3);
   });
 
+  it("shows the Ultracode switch only when the model is known to support it", () => {
+    const capable: AgentModel = {
+      id: "m",
+      name: "M",
+      capabilities: { thinkingLevels: [{ id: "high" }, { id: "xhigh" }], ultracode: true },
+    };
+    const on = render({ model: capable, ultracode: { value: true, onChange: () => {} } });
+    expect(on).toContain("data-ultracode");
+    expect(on).toContain('role="switch"');
+    expect(on).toContain('aria-checked="true"');
+    const off = render({ model: capable, ultracode: { value: false, onChange: () => {} } });
+    expect(off).toContain('aria-checked="false"');
+
+    const unsupported = { ...capable, capabilities: { ...capable.capabilities, ultracode: false } };
+    const unknown = { ...capable, capabilities: { thinkingLevels: [{ id: "xhigh" }] } };
+    for (const candidate of [unsupported, unknown, undefined])
+      expect(
+        render({ model: candidate, ultracode: { value: false, onChange: () => {} } }),
+      ).not.toContain("data-ultracode");
+    expect(render({ model: capable })).not.toContain("data-ultracode");
+  });
+
+  it("disables the Ultracode switch when the picker is read-only", () => {
+    const capable: AgentModel = { id: "m", name: "M", capabilities: { ultracode: true } };
+    const html = render({
+      model: capable,
+      disabled: true,
+      ultracode: { value: false, onChange: () => {} },
+    });
+    expect(html).toMatch(/role="switch"[^>]*disabled|disabled[^>]*role="switch"/);
+  });
+
   it("adds the context sizes below the effort slider only when the model offers two or more", () => {
     const sized: AgentModel = {
       id: "m",

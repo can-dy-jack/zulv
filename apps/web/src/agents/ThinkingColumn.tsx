@@ -2,6 +2,7 @@ import type { AgentModel } from "@zulv/contracts";
 import { Check } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
+import { Switch } from "../ui/Switch.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { DEFAULT_EFFORT_VARIANT } from "./effort/effortPreferences.ts";
 import { EffortSlider } from "./effort/EffortSlider.tsx";
@@ -10,6 +11,7 @@ import {
   formatTokens,
   selectableContextWindows,
   selectableThinkingLevels,
+  supportsUltracode,
   thinkingLevelLabel,
   thinkingSupport,
 } from "./modelInfo.ts";
@@ -34,6 +36,11 @@ interface ThinkingColumnProps {
   readonly context?: {
     readonly value: number | null;
     readonly onPick: (size: number | null) => void;
+  };
+  /** Ultracode 开关(模型确定能开才显示)。不传就没有这一组。 */
+  readonly ultracode?: {
+    readonly value: boolean;
+    readonly onChange: (on: boolean) => void;
   };
 }
 
@@ -73,6 +80,7 @@ export function ThinkingColumn({
   variant = DEFAULT_EFFORT_VARIANT,
   accentColor,
   context,
+  ultracode,
 }: ThinkingColumnProps) {
   const { t } = useTranslation();
   const support = thinkingSupport(model);
@@ -125,8 +133,41 @@ export function ThinkingColumn({
           />
         </div>
       )}
+      {ultracode !== undefined && supportsUltracode(model) && (
+        <UltracodeGroup disabled={disabled} {...ultracode} />
+      )}
       {context !== undefined && <ContextGroup model={model} disabled={disabled} {...context} />}
     </div>
+  );
+}
+
+/** Ultracode:和强度是两个独立的维度(不是强度的一档),所以是强度下面单独的一个开关。 */
+function UltracodeGroup({
+  value,
+  onChange,
+  disabled,
+}: {
+  readonly value: boolean;
+  readonly onChange: (on: boolean) => void;
+  readonly disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <div className={`${styles.header} ${styles.subHeader}`}>
+        <span className={styles.heading}>{t("ultracode.title")}</span>
+      </div>
+      <div className={styles.switchRow} data-ultracode>
+        <span className={styles.switchText}>{t("ultracode.detail")}</span>
+        <Switch
+          size="sm"
+          checked={value}
+          onCheckedChange={onChange}
+          disabled={disabled}
+          aria-label={t("ultracode.title")}
+        />
+      </div>
+    </>
   );
 }
 

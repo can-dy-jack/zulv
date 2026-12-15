@@ -233,6 +233,11 @@ export interface ProviderSession {
   planMode?(): PlanModeSupport;
   /** 把会话换到另一档上下文大小(tokens);当前模型没有这一档、或 agent 不能选就什么都不做。调用方保证此时没有回合在跑。 */
   setContextWindow(tokens: number): Promise<void>;
+  /**
+   * 开关 Claude Code 的 Ultracode(让它自行编排多个子任务)。会话不支持(`modelState().ultracode` 不是 true)、
+   * 或已经是这个状态就什么都不做;agent 拒绝就 reject。调用方保证此时没有回合在跑。
+   */
+  setUltracode?(on: boolean): Promise<void>;
   /** 会话眼下的压缩能力(ACP 会在 agent 公布命令之后变化)。 */
   compaction(): CompactionSupport;
   /**
@@ -310,6 +315,8 @@ export interface SessionModelState {
     readonly current: string | null;
     readonly available: ReadonlyArray<ThinkingLevelInfo>;
   } | null;
+  /** 当前模型能不能开 Ultracode;agent 还没把能力说完(命令列表没到)时没有这个字段。 */
+  readonly ultracode?: boolean;
 }
 
 /** agent 当前能选的模型,以及它自己的默认(当前)模型;不支持选模型就是空列表。 */

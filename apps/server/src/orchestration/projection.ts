@@ -443,6 +443,7 @@ export function applyEvent(db: Db, event: DomainEvent): void {
     case "thread.unpinned":
     case "thread.modelChanged":
     case "thread.thinkingLevelChanged":
+    case "thread.ultracodeChanged":
     case "thread.runtimeModeChanged":
     case "thread.planModeChanged":
     case "thread.contextWindowChanged":

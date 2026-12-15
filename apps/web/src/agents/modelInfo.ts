@@ -31,6 +31,14 @@ export function contextSizeLabel(model: AgentModel | undefined): string | null {
   return size === undefined ? null : formatTokens(size);
 }
 
+/** 这个模型能开 Ultracode(Claude Code 的"自行编排子任务"开关):只有学到确定能开才算。 */
+export const supportsUltracode = (model: AgentModel | undefined): boolean =>
+  model?.capabilities?.ultracode === true;
+
+/** 线程开着 Ultracode、并且当前模型还能开才算开着(换到不支持的模型就当没开)。 */
+export const effectiveUltracode = (model: AgentModel | undefined, on: boolean): boolean =>
+  on && supportsUltracode(model);
+
 /** 三态:知道有、知道没有、不知道。 */
 export type Tri = "yes" | "no" | "unknown";
 

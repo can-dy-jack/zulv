@@ -29,7 +29,7 @@ import {
   writeRemembered,
   type RememberedSelection,
 } from "../agents/lastSelection.ts";
-import { imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
+import { effectiveUltracode, imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
 
@@ -85,6 +85,9 @@ export function NewThreadView({
   const approvals =
     agents?.agents.find((agent) => agent.id === agentId)?.capabilities.approvals !== false;
   const selection = resolved === null ? null : { agentId: resolved.agentId, modelId };
+  // Ultracode 很耗额度,和计划模式一样是一次性的意图:不记住上次的选择;换到不支持的模型就当没开
+  const [ultracodeOn, setUltracodeOn] = useState(false);
+  const ultracode = effectiveUltracode(selectedModel(agents, selection), ultracodeOn);
   // 计划模式是一次性的意图:不记住上次的选择
   const [planMode, setPlanMode] = useState(false);
   const planUnsupported =
@@ -148,6 +151,7 @@ export function NewThreadView({
           ...(modelId === null ? {} : { modelId }),
           ...(thinkingLevel === null ? {} : { thinkingLevel }),
           ...(contextWindow === null ? {} : { contextWindow }),
+          ...(ultracode ? { ultracode: true } : {}),
           // 不会请求权限的 Provider(pi)没有模式可言:不带,线程当作默认
           ...(approvals ? { runtimeMode } : {}),
           ...(withPlan ? { planMode: true } : {}),
@@ -215,6 +219,7 @@ export function NewThreadView({
                     onChange: (level) =>
                       selection !== null && remember(rememberLevel(remembered, selection, level)),
                   }}
+                  ultracode={{ value: ultracode, onChange: setUltracodeOn }}
                   context={{
                     value: contextWindow,
                     onChange: (size) =>

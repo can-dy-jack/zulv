@@ -140,3 +140,20 @@
 .contextList {
   flex: none;
 }
+
+/* Ultracode:一句说明加一个开关,和强度、上下文大小一样只占自己的高度 */
+.switchRow {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+}
+
+.switchText {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}

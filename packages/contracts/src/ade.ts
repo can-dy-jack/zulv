@@ -65,6 +65,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.attachmentMissing",
   "run.restoreFailed",
   "run.agentInitiated",
+  "run.ultracodeFailed",
   "session.resumed",
   "session.fresh",
   "session.handoff",
@@ -162,6 +163,12 @@ export const Thread = Schema.Struct({
   modelId: Schema.optionalKey(Id),
   /** 线程用的思考强度;id 来自模型的强度列表,原样交给 agent。没有就是 agent 的默认。可以用 thread.setThinkingLevel 换(下一回合起生效);模型不支持这一档时当作默认。 */
   thinkingLevel: Schema.optionalKey(Id),
+  /**
+   * Claude Code 的 Ultracode 开关(让它自行编排多个子任务,更耗额度,和思考强度是两个独立的维度)。没有这个字段 = 不去动
+   * agent 自己的设置(用户可能在设置文件里开着);`true` / `false` 是用户明确选的,每个回合开始前按它校准会话。
+   * 可以用 thread.setUltracode 换(下一回合起生效);模型不支持时不生效;换 agent 时清掉。
+   */
+  ultracode: Schema.optionalKey(Schema.Boolean),
   /** 线程的权限模式;旧线程没有,当作 approval-required(并且不去动 agent 自己的模式)。可以用 thread.setRuntimeMode 换,立刻对之后的权限请求生效。 */
   runtimeMode: Schema.optionalKey(RuntimeMode),
   /**
@@ -449,6 +456,7 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.unpinned", Thread),
   eventOf("thread.modelChanged", Thread),
   eventOf("thread.thinkingLevelChanged", Thread),
+  eventOf("thread.ultracodeChanged", Thread),
   eventOf("thread.runtimeModeChanged", Thread),
   /** 计划模式开关变了(用户切换,或 agent 自己退出/进入计划;后者可能同时带着新的权限模式)。 */
   eventOf("thread.planModeChanged", Thread),
@@ -571,6 +579,8 @@ export const Command = Schema.Union([
     modelId: Schema.optionalKey(Id),
     /** 用哪档思考强度;不传就用 agent 的默认。 */
     thinkingLevel: Schema.optionalKey(Id),
+    /** 开着 Ultracode;不传就不去动 agent 自己的设置。 */
+    ultracode: Schema.optionalKey(Schema.Boolean),
     /** 用多大的上下文(tokens);不传就用 agent 的默认。 */
     contextWindow: Schema.optionalKey(Schema.Number),
     /** 权限模式;不传就是 approval-required。 */
@@ -640,6 +650,13 @@ export const Command = Schema.Union([
     commandId: Id,
     threadId: Id,
     thinkingLevel: Schema.NullOr(Id),
+  }),
+  /** 开关线程的 Ultracode:下一个回合开始前才应用。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.setUltracode"),
+    commandId: Id,
+    threadId: Id,
+    ultracode: Schema.Boolean,
   }),
   /** 换线程的权限模式:立刻对之后的权限请求生效(有回合在跑也行;已经在等的请求不受影响)。 */
   Schema.Struct({

@@ -15,6 +15,7 @@ import type {
   ProviderSession,
   SlashCommandInfo,
 } from "@zulv/provider-core/server/adapter";
+import { learnModelCapabilities } from "../agents/agentModels.ts";
 import type { AgentResolver } from "../agents/agents.ts";
 
 /** 线程用的 agent 已经被删除(或 id 不认识)。 */
@@ -120,8 +121,21 @@ export function createSessions({
         // 只是缓存:关服务时数据库已经关了也不要紧
       }
     };
+    // 能不能开 Ultracode 要等 agent 把命令列表说完才知道:说完就记下当前模型的,不用等到第一个回合开始
+    const learnUltracode = () => {
+      const state = session.modelState();
+      if (state.modelId === null || state.ultracode === undefined) return;
+      try {
+        learnModelCapabilities(db, agentId, state.modelId, { ultracode: state.ultracode });
+      } catch {
+        // 只是缓存:关服务时数据库已经关了也不要紧
+      }
+    };
     session.onEvent((event) => {
-      if (event.type === "commands.updated") return rememberCommands(event.commands);
+      if (event.type === "commands.updated") {
+        learnUltracode();
+        return rememberCommands(event.commands);
+      }
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
       if (event.type === "mode.changed") return ingestor.modeChanged(threadId, agentId, event);
@@ -136,7 +150,10 @@ export function createSessions({
       ingestor.handle(threadId, event);
     });
     const known = session.commands?.();
-    if (known != null) rememberCommands(known);
+    if (known != null) {
+      rememberCommands(known);
+      learnUltracode();
+    }
     session.onClosed(() => {
       if (sessions.get(threadId) === session) {
         sessions.delete(threadId);

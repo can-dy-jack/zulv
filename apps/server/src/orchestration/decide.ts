@@ -438,6 +438,7 @@ export function decide(
         ...(ctx.agentId === undefined ? {} : { agentId: ctx.agentId }),
         ...(modelId === undefined ? {} : { modelId }),
         ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+        ...(command.ultracode === undefined ? {} : { ultracode: command.ultracode }),
         ...(command.contextWindow === undefined ? {} : { contextWindow: command.contextWindow }),
         // 新线程总是带着明确的权限模式(旧线程没有,不去动 agent 自己的模式)
         runtimeMode: command.runtimeMode ?? DEFAULT_RUNTIME_MODE,
@@ -660,6 +661,7 @@ export function decide(
         ...(origin.agentId === undefined ? {} : { agentId: origin.agentId }),
         ...(origin.modelId === undefined ? {} : { modelId: origin.modelId }),
         ...(origin.thinkingLevel === undefined ? {} : { thinkingLevel: origin.thinkingLevel }),
+        ...(origin.ultracode === undefined ? {} : { ultracode: origin.ultracode }),
         ...(origin.contextWindow === undefined ? {} : { contextWindow: origin.contextWindow }),
         runtimeMode: origin.runtimeMode ?? DEFAULT_RUNTIME_MODE,
         ...(origin.planMode === undefined ? {} : { planMode: origin.planMode }),
@@ -852,10 +854,11 @@ export function decide(
       // 有回合在跑也行:在跑的回合继续用旧 agent,下一个回合开始前才换(ensure 发现会话的 agent 不对就重开)
       if (state.thread.agentId === agentId && modelId === undefined)
         return { ok: true, events: [], effects: [] };
-      // 强度、上下文大小属于具体的 agent;用量属于旧会话
+      // 强度、Ultracode、上下文大小属于具体的 agent;用量属于旧会话
       const {
         modelId: _previous,
         thinkingLevel: _level,
+        ultracode: _ultracode,
         contextWindow: _window,
         context: _context,
         ...thread
@@ -913,6 +916,24 @@ export function decide(
             threadId: state.thread.id,
             occurredAt: ctx.now,
             payload: { ...thread, ...(level === null ? {} : { thinkingLevel: level }) },
+          },
+        ],
+      };
+    }
+
+    case "thread.setUltracode": {
+      if (state === null) return reject("Unknown thread.");
+      if (state.thread.ultracode === command.ultracode)
+        return { ok: true, events: [], effects: [] };
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.ultracodeChanged",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...state.thread, ultracode: command.ultracode },
           },
         ],
       };

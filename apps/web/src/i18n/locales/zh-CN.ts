@@ -1106,6 +1106,7 @@ export const zhCN = {
       planModeFailed: "提供商没能切换计划模式：{{detail}}",
       planModeUnsupported: "这个提供商没有计划模式，已为这个对话关闭计划模式。",
       agentInitiated: "提供商自行继续工作（例如目标或后台任务）。",
+      ultracodeFailed: "提供商没能切换 Ultracode，继续使用它自己的设置：{{detail}}",
     },
     session: {
       resumed: "已恢复此前的提供商会话。",
@@ -1286,6 +1287,11 @@ export const zhCN = {
     pick: "上下文大小",
     default: "默认",
     defaultDetail: "提供商自己的默认大小",
+  },
+  ultracode: {
+    title: "Ultracode",
+    detail: "让 Claude 自行编排多个子任务，更耗额度。从下一条消息起生效。",
+    on: "Ultracode",
   },
   modelInfo: {
     contextOptions: "上下文可选 {{value}}",

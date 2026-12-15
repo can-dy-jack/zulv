@@ -31,6 +31,9 @@ import { createInterface } from "node:readline";
 // 自发回合:--autonomous 时模拟 Codex:每个回合前后发 session_info_update(_meta.codex.threadStatus 为 active / idle,
 //   idle 在 prompt 的响应之前);提示词里带 goal 时,响应之后 agent 自己再续两个回合(`auto turn 1`、`auto turn 2`,回合之间
 //   idle 和 active 紧挨着),带 slow 时每回合更长;收到 session/cancel 就停止续轮并发 idle。
+// Ultracode:--ultracode 时模拟 Claude Code:fake-smart 多一档 xhigh,公布 /effort 命令(参数提示里写着 ultracode),
+//   收到 `/effort ultracode on|off` 就开关(回一句话,不算回合内容),开着时回复前缀里带 `<ultracode>`;
+//   改强度或换模型会把它关掉。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
@@ -158,10 +161,14 @@ const contextOption = () => ({
 const PNG_BASE64 = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4,
 ]).toString("base64");
+const ultracodeFlag = process.argv.includes("--ultracode");
 const EFFORTS: Record<string, string[]> = {
   "fake-fast": ["low", "high"],
-  "fake-smart": ["low", "medium", "high", "max"],
+  "fake-smart": ultracodeFlag
+    ? ["low", "medium", "high", "xhigh", "max"]
+    : ["low", "medium", "high", "max"],
 };
+let ultracodeOn = false;
 let model = MODELS[0]!.value;
 let effort = "low";
 const effortOption = () => ({
@@ -259,6 +266,15 @@ const announceCommands = (sessionId: string) =>
             { name: "review", description: "Review the changes", input: { hint: "focus" } },
           ]
         : []),
+      ...(ultracodeFlag
+        ? [
+            {
+              name: "effort",
+              description: "Set effort level for model usage",
+              input: { hint: "<low|medium|high|xhigh|max|auto|ultracode [on|off]>" },
+            },
+          ]
+        : []),
     ],
   });
 
@@ -266,6 +282,12 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
   cancelled = false;
   currentSession = sessionId;
   lastPrompt = text;
+  const ultracodeCommand = ultracodeFlag && /^\/effort ultracode (on|off)$/i.exec(text.trim());
+  if (ultracodeCommand) {
+    ultracodeOn = ultracodeCommand[1]!.toLowerCase() === "on";
+    message(sessionId, `Ultracode ${ultracodeOn ? "on" : "off"} (this session only).`);
+    return finish(id, "end_turn");
+  }
   if (autonomousFlag) threadStatus(sessionId, "active");
   contextUsed += 1000 + Math.ceil(text.length / 4);
   if (compactFlag && /^\/compact(\s|$)/.test(text)) {
@@ -469,7 +491,7 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
     return finish(id, "end_turn");
   }
 
-  const tag = `${model === MODELS[0]!.value ? "" : `[${model}]`}${effortFlag && effort !== "low" ? `{${effort}}` : ""}${modesFlag && mode !== "default" ? `<mode:${mode}>` : ""}`;
+  const tag = `${model === MODELS[0]!.value ? "" : `[${model}]`}${effortFlag && effort !== "low" ? `{${effort}}` : ""}${modesFlag && mode !== "default" ? `<mode:${mode}>` : ""}${ultracodeOn ? "<ultracode>" : ""}`;
   if (lower.includes("draw")) {
     message(sessionId, "here ");
     update(sessionId, {
@@ -806,6 +828,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         });
       else {
         effort = value;
+        // 和 Claude Code 一样:改强度会顺手关掉 Ultracode
+        ultracodeOn = false;
         send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
       }
     } else if (noModels) {
@@ -818,6 +842,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       });
     } else {
       model = value;
+      ultracodeOn = false;
       if (!(EFFORTS[model] ?? []).includes(effort)) effort = "low";
       send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
     }

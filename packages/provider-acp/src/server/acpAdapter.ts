@@ -54,6 +54,7 @@ import {
   type ModeSetup,
 } from "./acpPlanMode.ts";
 import { acpToolDetail } from "./acpToolDetail.ts";
+import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -783,6 +784,8 @@ class AcpSession implements ProviderSession {
   /** agent 公布的全部命令;null = 还没公布过。 */
   private slashCommands: SlashCommandInfo[] | null = null;
   private commandsKnown = false;
+  /** 会话眼下的 Ultracode 状态;null = 不知道(新会话、或强度 / 模型变过),下次 `setUltracode` 一定会发命令。 */
+  private ultracodeKnown: boolean | null = null;
   private commandsListeners: Array<() => void> = [];
   private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
   /** 最近一次 `session/prompt` 返回的 token 构成;后面的 `usage_update` 沿用它,免得命中率在回合中间消失。 */
@@ -1053,6 +1056,8 @@ class AcpSession implements ProviderSession {
 
   async setModel(model: string): Promise<void> {
     if (model === this.currentModel) return;
+    // 换模型可能带着强度一起变,CLI 会因此关掉 Ultracode:之后要重新校准
+    this.ultracodeKnown = null;
     const after = await switchModel(this.connection, this.sessionId, this.modelConfigId, model);
     this.currentModel = model;
     if (after?.configOptions) {
@@ -1065,6 +1070,8 @@ class AcpSession implements ProviderSession {
     const configId = this.thoughtConfigId;
     if (configId === undefined || level === this.thoughtCurrent) return;
     if (!this.thoughtLevels.some((entry) => entry.id === level)) return;
+    // 改强度时 CLI 会顺手关掉 Ultracode(它的强度设置不带 ultracode):之后要重新校准
+    this.ultracodeKnown = null;
     const after = await this.connection.request<SessionSetup | null>("session/set_config_option", {
       sessionId: this.sessionId,
       configId,
@@ -1072,6 +1079,21 @@ class AcpSession implements ProviderSession {
     });
     if (after?.configOptions) this.applyThought(after);
     else this.thoughtCurrent = level;
+  }
+
+  /**
+   * 发 `/effort ultracode on|off`(没有回合时 agent 的回复文字会被丢掉,这条命令不花 token)。
+   * 每个会话第一次一定发(用户可能在设置文件里开着,不能假设是关的),之后只在状态变了、
+   * 或强度 / 模型变过(CLI 会顺手关掉它)时才发。
+   */
+  async setUltracode(on: boolean): Promise<void> {
+    if (!ultracodeSupported(this.slashCommands, this.thoughtLevels)) return;
+    if (this.ultracodeKnown === on) return;
+    await this.connection.request("session/prompt", {
+      sessionId: this.sessionId,
+      prompt: [{ type: "text", text: ultracodeCommand(on) }],
+    });
+    this.ultracodeKnown = on;
   }
 
   async setContextWindow(tokens: number): Promise<void> {
@@ -1207,6 +1229,9 @@ class AcpSession implements ProviderSession {
         this.thoughtConfigId === undefined
           ? null
           : { current: this.thoughtCurrent, available: this.thoughtLevels },
+      ...(this.commandsKnown
+        ? { ultracode: ultracodeSupported(this.slashCommands, this.thoughtLevels) }
+        : {}),
     };
   }
 

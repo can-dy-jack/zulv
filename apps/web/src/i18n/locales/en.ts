@@ -1148,6 +1148,8 @@ export const en = {
         "This provider has no plan mode, so plan mode was turned off for this conversation.",
       agentInitiated:
         "The provider kept working on its own (for example a goal or a background task).",
+      ultracodeFailed:
+        "The provider did not switch Ultracode; continuing with its own setting: {{detail}}",
     },
     session: {
       resumed: "Resumed the previous provider session.",
@@ -1340,6 +1342,12 @@ export const en = {
     pick: "Context size",
     default: "Default",
     defaultDetail: "The provider's own default size",
+  },
+  ultracode: {
+    title: "Ultracode",
+    detail:
+      "Let Claude orchestrate multiple sub-tasks on its own. Uses more quota. Applies from the next message.",
+    on: "Ultracode",
   },
   modelInfo: {
     contextOptions: "Context: choose {{value}}",

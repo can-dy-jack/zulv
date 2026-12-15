@@ -1102,6 +1102,7 @@ export const zhTW = {
       planModeFailed: "供應商沒能切換計畫模式：{{detail}}",
       planModeUnsupported: "這個供應商沒有計畫模式，已為這個對話關閉計畫模式。",
       agentInitiated: "供應商自行繼續工作（例如目標或背景任務）。",
+      ultracodeFailed: "供應商沒能切換 Ultracode，繼續使用它自己的設定：{{detail}}",
     },
     session: {
       resumed: "已恢復先前的供應商工作階段。",
@@ -1282,6 +1283,11 @@ export const zhTW = {
     pick: "上下文大小",
     default: "預設",
     defaultDetail: "供應商自己的預設大小",
+  },
+  ultracode: {
+    title: "Ultracode",
+    detail: "讓 Claude 自行編排多個子任務，更耗額度。從下一則訊息起生效。",
+    on: "Ultracode",
   },
   modelInfo: {
     contextOptions: "上下文可選 {{value}}",

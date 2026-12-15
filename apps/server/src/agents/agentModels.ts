@@ -30,7 +30,10 @@ interface Row {
 }
 
 /** 用过之后学到的每个模型的能力。 */
-type Learned = Record<string, { thinkingLevels?: ThinkingLevel[]; contextWindows?: number[] }>;
+type Learned = Record<
+  string,
+  { thinkingLevels?: ThinkingLevel[]; contextWindows?: number[]; ultracode?: boolean }
+>;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -101,6 +104,7 @@ export function sanitizeCapabilities(raw: unknown): ModelCapabilities | undefine
     ...(contextWindows === undefined ? {} : { contextWindows }),
     ...(thinkingLevels === undefined ? {} : { thinkingLevels }),
     ...(defaultLevel ? { defaultThinkingLevel: defaultLevel } : {}),
+    ...(typeof raw["ultracode"] === "boolean" ? { ultracode: raw["ultracode"] } : {}),
   };
   return Object.keys(result).length === 0 ? undefined : result;
 }
@@ -114,6 +118,7 @@ const CAPABILITY_KEYS = [
   "reasoning",
   "thinkingLevels",
   "defaultThinkingLevel",
+  "ultracode",
 ] as const satisfies ReadonlyArray<keyof ModelCapabilities>;
 
 /** 逐字段合并:agent 上报 > 用过之后学到的 > models.dev(思考强度例外,见下);有字段取自 models.dev 就标成估算。 */
@@ -131,7 +136,7 @@ export function mergeCapabilities(
   for (const key of CAPABILITY_KEYS) {
     // 思考强度和可选的上下文大小以最近在会话里读到的为准(读取模型清单时只看得到当时的当前模型)
     const value =
-      key === "thinkingLevels" || key === "contextWindows"
+      key === "thinkingLevels" || key === "contextWindows" || key === "ultracode"
         ? (learned?.[key] ?? reported?.[key])
         : (reported?.[key] ?? learned?.[key]);
     if (value !== undefined) merged[key] = value;
@@ -418,7 +423,7 @@ export function setModelFavorite(
   );
 }
 
-/** 记住某个模型有哪几档思考强度、可选哪几种上下文大小(会话里读到的);和已存的一样就不写。 */
+/** 记住某个模型有哪几档思考强度、可选哪几种上下文大小、能不能开 Ultracode(会话里读到的);和已存的一样就不写。 */
 export function learnModelCapabilities(
   db: Db,
   agentId: string,
@@ -426,6 +431,7 @@ export function learnModelCapabilities(
   patch: {
     readonly thinkingLevels?: ReadonlyArray<ThinkingLevel>;
     readonly contextWindows?: ReadonlyArray<number>;
+    readonly ultracode?: boolean;
   },
 ): void {
   const levels = thinkingLevelsOf(patch.thinkingLevels);
@@ -438,6 +444,7 @@ export function learnModelCapabilities(
     ...before,
     ...(levels === undefined || levels.length === 0 ? {} : { thinkingLevels: levels }),
     ...(windows === undefined ? {} : { contextWindows: windows }),
+    ...(patch.ultracode === undefined ? {} : { ultracode: patch.ultracode }),
   };
   if (JSON.stringify(before) === JSON.stringify(next)) return;
   if (!(id in learned) && Object.keys(learned).length >= MAX_MODELS) return;

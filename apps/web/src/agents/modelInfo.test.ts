@@ -3,12 +3,14 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   contextSizeLabel,
   effectiveThinkingLevel,
+  effectiveUltracode,
   formatTokens,
   imagesBlocked,
   selectableThinkingLevels,
   selectedModel,
   supportsImageInput,
   supportsImageOutput,
+  supportsUltracode,
   thinkingLevelLabel,
   thinkingSupport,
 } from "./modelInfo.ts";
@@ -17,6 +19,22 @@ const model = (capabilities?: AgentModel["capabilities"]): AgentModel => ({
   id: "m",
   name: "M",
   ...(capabilities === undefined ? {} : { capabilities }),
+});
+
+describe("ultracode", () => {
+  it("only counts as supported when the model is known to support it", () => {
+    expect(supportsUltracode(model({ ultracode: true }))).toBe(true);
+    expect(supportsUltracode(model({ ultracode: false }))).toBe(false);
+    expect(supportsUltracode(model({}))).toBe(false);
+    expect(supportsUltracode(undefined)).toBe(false);
+  });
+
+  it("is off when the thread asked for it but the current model cannot", () => {
+    expect(effectiveUltracode(model({ ultracode: true }), true)).toBe(true);
+    expect(effectiveUltracode(model({ ultracode: true }), false)).toBe(false);
+    expect(effectiveUltracode(model({ ultracode: false }), true)).toBe(false);
+    expect(effectiveUltracode(undefined, true)).toBe(false);
+  });
 });
 
 describe("formatTokens", () => {

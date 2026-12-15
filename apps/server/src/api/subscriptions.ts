@@ -26,6 +26,7 @@ const SHELL_EVENT_TYPES: ReadonlyArray<DomainEventType> = [
   "thread.unpinned",
   "thread.modelChanged",
   "thread.thinkingLevelChanged",
+  "thread.ultracodeChanged",
   "thread.runtimeModeChanged",
   "thread.planModeChanged",
   "thread.agentChanged",

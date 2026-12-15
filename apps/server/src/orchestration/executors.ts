@@ -251,7 +251,17 @@ export function createExecutors({
           );
         }
       }
-      // 记住这个模型有哪几档强度(下次不用开会话也能选)
+      // Ultracode:线程明确选过才校准(没选过不去动 agent 自己的设置);要先等 agent 把命令列表说完才知道支不支持。
+      // 放在强度之后:改强度会让 Claude Code 顺手关掉它
+      if (thread.ultracode !== undefined && ensured.session.setUltracode !== undefined) {
+        try {
+          if (ensured.created) await ensured.session.whenReady?.(COMMANDS_WAIT_MS);
+          await ensured.session.setUltracode(thread.ultracode);
+        } catch (error) {
+          settingNotices.push(ref("run.ultracodeFailed", { detail: message(error) }));
+        }
+      }
+      // 记住这个模型有哪几档强度、能不能开 Ultracode(下次不用开会话也能选)
       const state = ensured.session.modelState();
       if (state.modelId !== null)
         learnModelCapabilities(db, ensured.agentId, state.modelId, {
@@ -259,6 +269,7 @@ export function createExecutors({
           ...(state.context === undefined || state.context === null
             ? {}
             : { contextWindows: state.context.available }),
+          ...(state.ultracode === undefined ? {} : { ultracode: state.ultracode }),
         });
       if (getRun(db, runId)?.status !== "starting") return;
 
