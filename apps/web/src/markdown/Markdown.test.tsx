@@ -11,6 +11,7 @@ describe("Markdown", () => {
     expect(html).toContain("<code>code</code>");
     expect(html).toContain("<li>a</li>");
     expect(html).toContain('<div class="md-table"><table>');
+    expect(html).toContain('aria-label="Copy table"');
     expect(html).toContain("<del>gone</del>");
   });
 

@@ -207,6 +207,15 @@ export const zhCN = {
     downloadFailed: "下载 PNG 失败",
     diagramError: "图表渲染失败：{{message}}",
     footnotes: "脚注",
+    table: {
+      copy: "复制表格",
+      copyHint: "复制表格（可直接粘贴到 Excel、Numbers、文档）",
+      downloadCsv: "下载 CSV",
+      resetSort: "恢复原顺序",
+      sort: "按此列排序",
+      sortedAsc: "已升序，点击改为降序",
+      sortedDesc: "已降序，点击取消排序",
+    },
     footnoteBack: "返回引用 {{ref}}",
     callout: {
       note: "备注",

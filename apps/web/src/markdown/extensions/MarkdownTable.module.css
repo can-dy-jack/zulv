@@ -1,0 +1,103 @@
+.wrap {
+  position: relative;
+}
+
+/* 悬停时浮在表格右上角(滚动容器外面,不随表格滚动),和表头那一行垂直居中;毛玻璃底,
+   盖住表头末尾时还看得清。键盘聚焦到按钮上时也出现。 */
+.toolbar {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 2;
+  display: flex;
+  gap: 1px;
+  padding: 1px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-popover);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition:
+    opacity var(--duration-fast) var(--ease),
+    transform var(--duration-fast) var(--ease);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .toolbar {
+    background: var(--bg-glass);
+    -webkit-backdrop-filter: blur(16px) saturate(1.15);
+    backdrop-filter: blur(16px) saturate(1.15);
+  }
+}
+
+.wrap:hover .toolbar,
+.toolbar:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+@media (hover: none) {
+  .toolbar {
+    opacity: 1;
+    pointer-events: auto;
+    transform: none;
+  }
+}
+
+/* 能排序的表头:整格可点,悬停时底色加深一档(表头是 sticky 的,底色要不透明) */
+.sortable {
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease);
+}
+
+.sortable:hover {
+  background: color-mix(in srgb, var(--text-1) 6%, var(--bg-panel));
+}
+
+/* 排序图标:不占额外的行高,未排序时只在悬停这一格时出现,但位置一直留着,出现时表头不跳 */
+.sortIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-inline-start: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-3);
+  vertical-align: -3px;
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.sortIcon[data-leading] {
+  margin-inline: 0 4px;
+}
+
+.sortable:hover .sortIcon,
+.sortIcon:focus-visible {
+  opacity: 1;
+}
+
+.sortIcon:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.sortable[data-sorted] .sortIcon {
+  opacity: 1;
+  color: var(--text-1);
+}
+
+@media (hover: none) {
+  .sortIcon {
+    opacity: 0.5;
+  }
+}

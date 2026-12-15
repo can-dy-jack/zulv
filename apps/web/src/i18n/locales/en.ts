@@ -207,6 +207,15 @@ export const en = {
     downloadFailed: "Failed to download PNG",
     diagramError: "Diagram failed to render: {{message}}",
     footnotes: "Footnotes",
+    table: {
+      copy: "Copy table",
+      copyHint: "Copy table (pastes into Excel, Numbers or docs)",
+      downloadCsv: "Download CSV",
+      resetSort: "Restore original order",
+      sort: "Sort by this column",
+      sortedAsc: "Sorted ascending, click for descending",
+      sortedDesc: "Sorted descending, click to clear",
+    },
     footnoteBack: "Back to reference {{ref}}",
     callout: {
       note: "Note",

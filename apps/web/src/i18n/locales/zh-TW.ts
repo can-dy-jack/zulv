@@ -204,6 +204,15 @@ export const zhTW = {
     downloadFailed: "下載 PNG 失敗",
     diagramError: "圖表渲染失敗：{{message}}",
     footnotes: "註腳",
+    table: {
+      copy: "複製表格",
+      copyHint: "複製表格（可直接貼到 Excel、Numbers、文件）",
+      downloadCsv: "下載 CSV",
+      resetSort: "恢復原順序",
+      sort: "依此欄排序",
+      sortedAsc: "已遞增排序，點擊改為遞減",
+      sortedDesc: "已遞減排序，點擊取消排序",
+    },
     footnoteBack: "返回引用 {{ref}}",
     callout: {
       note: "備註",

@@ -18,6 +18,7 @@ import { MATH_HINT, normalizeMathDelimiters } from "./plugins/mathDelimiters.ts"
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
 import { MarkdownBlockContext } from "./markdownContext.ts";
 import { MarkdownAnchor, MarkdownCode } from "./extensions/MarkdownFileLink.tsx";
+import { MarkdownTable, MarkdownTbody, MarkdownTh } from "./extensions/MarkdownTable.tsx";
 import { isCalloutType, remarkCallouts, type CalloutType } from "./plugins/remarkCallouts.ts";
 import { remarkHtmlSubset } from "./plugins/remarkHtmlSubset.ts";
 import { remarkInlineExtras } from "./plugins/remarkInlineExtras.ts";
@@ -82,11 +83,9 @@ const components: Components = {
     ),
   code: MarkdownCode,
   img: ({ src, alt }) => <MarkdownImage src={src} alt={alt} />,
-  table: ({ node: _node, ...props }) => (
-    <div className="md-table">
-      <table {...props} />
-    </div>
-  ),
+  table: MarkdownTable,
+  th: MarkdownTh,
+  tbody: MarkdownTbody,
 };
 
 const CALLOUT_ICONS: Record<CalloutType, LucideIcon> = {

@@ -400,15 +400,21 @@
   background: var(--bg-panel);
 }
 
-/* separate + spacing 0:collapse 模式下 sticky 表头的下边框不会跟着走 */
+/* separate + spacing 0:collapse 模式下 sticky 表头的下边框不会跟着走。
+   列宽交给浏览器按真实内容算:max-content 让每列先取内容的自然宽度,单元格 max-width 封顶,
+   更长的内容在列内折行,总宽超过容器就由 .md-table 横向滚动。不能用默认的自动布局:回复容器是
+   overflow-wrap: anywhere,表格的最小宽度会被压到一个字符,有长英文标识符的列会把中文列挤成一个字一行。
+   (单元格上的 max-width 规范里没定义,Chromium 实际会生效) */
 .markdown .md-table table {
   border-collapse: separate;
   border-spacing: 0;
+  width: max-content;
   min-width: 100%;
 }
 
 .markdown th,
 .markdown td {
+  max-width: 20rem;
   padding: 6px 12px;
   border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 70%, transparent);
   text-align: start;
