@@ -269,6 +269,7 @@ export function normalizeModels(models: ReadonlyArray<AgentModel>, strict = fals
       name,
       ...(description ? { description } : {}),
       ...(group ? { group } : {}),
+      ...(model.free === true ? { free: true } : {}),
       ...(capabilities === undefined ? {} : { capabilities }),
     });
     if (result.length === MAX_MODELS) break;
@@ -387,9 +388,19 @@ const ensureRow = (db: Db, agentId: string): void => {
   db.prepare("INSERT OR IGNORE INTO agent_models (agent_id) VALUES (?)").run(agentId);
 };
 
-/** 存下手动读取到的清单;不动隐藏、手动添加和收藏的设置。 */
-export function saveFetchedModels(db: Db, agentId: string, catalog: ModelCatalog): void {
-  const models = normalizeModels(catalog.models);
+/**
+ * 存下手动读取到的清单;不动隐藏、手动添加和收藏的设置。`free` 是 Provider 自己说免费的模型 id,
+ * 清单里命中的打上 `free`;问不出来(null / 不传)就都不打。
+ */
+export function saveFetchedModels(
+  db: Db,
+  agentId: string,
+  catalog: ModelCatalog,
+  free?: ReadonlySet<string> | null,
+): void {
+  const models = normalizeModels(catalog.models).map((model) =>
+    free?.has(model.id) === true ? { ...model, free: true } : model,
+  );
   ensureRow(db, agentId);
   db.prepare("UPDATE agent_models SET fetched_json = ?, fetched_at = ? WHERE agent_id = ?").run(
     JSON.stringify({ models, currentId: catalog.currentId }),

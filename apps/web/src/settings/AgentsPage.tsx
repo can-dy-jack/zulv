@@ -208,6 +208,7 @@ function ModelRow({
         <span className={styles.modelName}>{model.name}</span>
         {model.name !== model.id && <code className={styles.modelId}>{model.id}</code>}
         {custom && <span className={styles.modelTag}>{t("agents.models.custom")}</span>}
+        {model.free === true && <span className={styles.modelTag}>{t("model.free")}</span>}
       </span>
       <ModelBadges model={model} />
       {move !== null && (

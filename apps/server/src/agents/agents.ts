@@ -60,6 +60,7 @@ import {
   type ModelEnrichment,
 } from "./agentModels.ts";
 import type { ModelCatalog } from "./modelCatalog.ts";
+import { freeModelsProbeOf } from "./modelCosts.ts";
 import { modelFusionOf, modelGrouperOf, modelNamerOf } from "./modelGroups/index.ts";
 import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
@@ -207,6 +208,8 @@ export interface AgentRegistry extends AgentResolver {
   contextWindow(agentId: string, modelId: string | null): number | null;
   /** 需要时(缺失或过期)刷新 models.dev 的能力表;没配就什么都不做,失败不抛错。返回是否更新了。 */
   refreshModelCatalog(options?: { readonly force?: boolean }): Promise<boolean>;
+  /** 这个账号下 agent 自己说免费的模型 id;这个 agent 问不了、没装或问不出来是 null(读取模型时用)。 */
+  freeModels(agentId: string): Promise<ReadonlySet<string> | null>;
   /** 还没装(找不到命令)的返回 null。demo 返回内置 fake agent 的命令。 */
   launchSpec(agentId: string): LaunchSpec | null;
   /** 添加实例:内置预设(`agentId` 等于预设 id 就是启用默认槽,否则是额外实例)或本地命令。 */
@@ -1605,6 +1608,15 @@ export function createAgentRegistry({
         : contextWindowOf(getAgentModelState(db, agentId, enrichmentOf(agent)), modelId);
     },
     refreshModelCatalog: (options) => modelCatalog?.refresh(options) ?? Promise.resolve(false),
+    async freeModels(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      const probe = agent === undefined ? undefined : freeModelsProbeOf(agent);
+      if (agent === undefined || probe === undefined || !availableOf(agent)) return null;
+      const [command] = launchCommand(agent);
+      if (command === undefined) return null;
+      ensureProfile(agent);
+      return probe(command, { ...env, ...launchEnv(agent) });
+    },
     isEnabled,
     defaultId,
     launchSpec(agentId) {

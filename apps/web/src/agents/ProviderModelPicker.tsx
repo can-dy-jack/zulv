@@ -624,6 +624,9 @@ export function ProviderModelPicker({
                         {row.name ?? t("model.default")}
                         <span className={styles.srOnly}>, {row.agent.name}</span>
                       </span>
+                      {row.model?.free === true && (
+                        <span className={styles.freeTag}>{t("model.free")}</span>
+                      )}
                       {selected && (
                         <Check size={14} strokeWidth={2} className={styles.check} aria-hidden />
                       )}

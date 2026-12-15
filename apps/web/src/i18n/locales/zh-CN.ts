@@ -1221,6 +1221,7 @@ export const zhCN = {
     unfavorite: "取消收藏",
     nextMessage: "从下一条消息起生效",
     noBackToDefault: "对话开始后只能换成具体的模型",
+    free: "免费",
     fusion: {
       pick: "选择主模型和副模型",
       hint: "选一个主模型,再选和它搭配的副模型。",

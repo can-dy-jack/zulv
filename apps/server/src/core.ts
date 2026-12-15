@@ -210,10 +210,13 @@ export function startCore(options: CoreOptions) {
     if (resolved === null) return Promise.reject(new Error("Unknown agent."));
     let fetching = modelFetches.get(agentId);
     if (fetching === undefined) {
-      fetching = resolved.adapter
-        .listModels({ cwd: tmpdir() })
-        .then(async (catalog) => {
-          saveFetchedModels(db, agentId, catalog);
+      fetching = Promise.all([
+        resolved.adapter.listModels({ cwd: tmpdir() }),
+        // 顺带问 agent 这个账号下哪些模型免费(问不出来不影响读取模型)
+        agents.freeModels(agentId).catch(() => null),
+      ])
+        .then(async ([catalog, free]) => {
+          saveFetchedModels(db, agentId, catalog, free);
           // 顺带补全 models.dev 的能力表(缺失或过期才拉,拉不到不影响读取模型)
           await agents.refreshModelCatalog();
           return agents.modelState(agentId);

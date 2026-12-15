@@ -458,6 +458,17 @@ button[data-state="open"] .triggerChevron {
   color: var(--accent);
 }
 
+/* 这个账号下免费:不抢眼的小标签 */
+.freeTag {
+  flex-shrink: 0;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 6px);
+}
+
 .detail {
   min-width: 0;
   overflow: hidden;

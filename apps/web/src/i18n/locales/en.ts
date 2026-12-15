@@ -1273,6 +1273,7 @@ export const en = {
     unfavorite: "Remove from favorites",
     nextMessage: "Takes effect from the next message",
     noBackToDefault: "Once the conversation has started, pick a specific model",
+    free: "Free",
     fusion: {
       pick: "Choose a main model and a sidekick",
       hint: "Pick the main model and the sidekick it works with.",

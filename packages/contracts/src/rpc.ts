@@ -67,6 +67,8 @@ export const AgentModel = Schema.Struct({
    * 由服务端按 Provider 的规则读取时算出来,不存库;选择器和设置据此把同一个 Provider 的所有组合折成一项。
    */
   fusion: Schema.optionalKey(Schema.Struct({ main: Schema.String, sidekick: Schema.String })),
+  /** 这个模型在当前账号下免费(不另计费):读取模型时由 Provider 自己的命令问出来,问不出来就没有这个字段。 */
+  free: Schema.optionalKey(Schema.Boolean),
   /** 合并后的能力:agent 上报 > 用过之后学到的 > models.dev。 */
   capabilities: Schema.optionalKey(ModelCapabilities),
   /** `capabilities` 里有字段来自 models.dev 的估算,不是 agent 自己说的。 */

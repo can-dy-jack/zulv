@@ -1217,6 +1217,7 @@ export const zhTW = {
     unfavorite: "取消收藏",
     nextMessage: "從下一則訊息起生效",
     noBackToDefault: "對話開始後只能換成具體的模型",
+    free: "免費",
     fusion: {
       pick: "選擇主模型和副模型",
       hint: "選一個主模型,再選和它搭配的副模型。",
