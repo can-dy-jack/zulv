@@ -698,6 +698,8 @@ export const ClientFrame = Schema.Union([
     params: Schema.Struct({
       projectId: Schema.String,
       worktreeSetup: Schema.optionalKey(Schema.String),
+      worktreeCopy: Schema.optionalKey(Schema.String),
+      worktreeTeardown: Schema.optionalKey(Schema.String),
       defaultThreadMode: Schema.optionalKey(Schema.Literals(["local", "worktree"])),
       /** 空串 = 清除,回到自动查找。 */
       iconPath: Schema.optionalKey(Schema.String),
@@ -976,6 +978,12 @@ export const ClientFrame = Schema.Union([
       message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
       cleanup: Schema.Boolean,
     }),
+  }),
+  /** worktree 线程:重新复制项目设置里的文件、再跑一次创建后命令(已有的文件不覆盖)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("rerunWorktreeSetup"),
+    params: Schema.Struct({ threadId: Schema.String }),
   }),
   /** 列出服务端管理的所有 worktree(含线程已删除后保留的),用于清理界面。 */
   Schema.Struct({ id: Id, method: Schema.Literal("listWorktrees") }),
@@ -1943,6 +1951,13 @@ export interface RpcResults {
   readonly gitCommit: { readonly sha: string; readonly subject: string };
   readonly generateCommitMessage: { readonly message: string };
   readonly gitSync: Record<string, never>;
+  readonly rerunWorktreeSetup: {
+    /** 配了创建后命令并且跑了。 */
+    readonly ran: boolean;
+    readonly ok: boolean;
+    /** 命令失败时输出的末尾。 */
+    readonly tail: string;
+  };
   readonly listBranches: BranchList;
   readonly updateWorktreeFromBase: { readonly conflicts: boolean; readonly upToDate: boolean };
   readonly mergeWorktree: { readonly sha: string; readonly cleaned: boolean };

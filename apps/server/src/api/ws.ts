@@ -41,6 +41,7 @@ import {
   ensureScratchProject,
   ensureThreadCwd,
   getProject,
+  prepareWorktreeEnvironment,
   listProjects,
   updateProject,
 } from "../workspace/projects.ts";
@@ -175,6 +176,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 合并分支、删 worktree
   updateWorktreeFromBase: "write",
   mergeWorktree: "write",
+  // 重新跑复制文件和创建后命令(命令是 admin 配的)
+  rerunWorktreeSetup: "write",
   getPullRequest: "write",
   createPullRequest: "write",
   generatePullRequestText: "write",
@@ -787,6 +790,20 @@ export async function startWsServer(options: WsServerOptions) {
             invalidateGitStatus(cwd);
           }
         }
+        case "rerunWorktreeSetup": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          const project = getProject(core.db, thread.projectId);
+          if (thread.worktree === undefined || project === null)
+            throw new RpcError("rejected", "This thread has no worktree.");
+          try {
+            return reply<"rerunWorktreeSetup">(
+              frame.id,
+              await prepareWorktreeEnvironment(project, thread),
+            );
+          } finally {
+            invalidateGitStatus(cwd);
+          }
+        }
         case "mergeWorktree": {
           const { cwd, thread } = gitCwd(frame.params.threadId);
           const worktree = thread.worktree;
@@ -812,7 +829,9 @@ export async function startWsServer(options: WsServerOptions) {
             // 线程留着:agent 会话和终端还开在要删的目录里,先关掉;下次用线程时按基准分支重新建 worktree
             await core.sessions.closeThread(thread.id);
             core.terminals.closeThread(thread.id);
-            await removeWorktree(project.rootPath, thread.id, worktree, core.worktreeRoot);
+            await removeWorktree(project.rootPath, thread.id, worktree, core.worktreeRoot, {
+              teardown: project.worktreeTeardown,
+            });
             invalidateGitStatus(cwd);
           }
           return reply<"mergeWorktree">(frame.id, { sha, cleaned: cleanup });

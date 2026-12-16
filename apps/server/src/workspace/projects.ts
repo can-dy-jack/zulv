@@ -9,6 +9,7 @@ import { expandHome } from "./directories.ts";
 import { messageText, ref } from "../messages.ts";
 import { checkpointRef } from "./checkpoint.ts";
 import { ensureWorktree, worktreeBaseRef } from "./worktree.ts";
+import { copyIntoWorktree } from "./worktreeFiles.ts";
 import { runWorktreeSetup } from "./worktreeSetup.ts";
 
 interface ProjectRow {
@@ -18,12 +19,14 @@ interface ProjectRow {
   is_git: number;
   removed_at: string | null;
   worktree_setup: string | null;
+  worktree_copy: string | null;
+  worktree_teardown: string | null;
   default_thread_mode: string | null;
   icon_path: string | null;
 }
 
 const SELECT_PROJECT =
-  "SELECT p.*, s.worktree_setup, s.default_thread_mode, s.icon_path FROM projects p " +
+  "SELECT p.*, s.worktree_setup, s.worktree_copy, s.worktree_teardown, s.default_thread_mode, s.icon_path FROM projects p " +
   "LEFT JOIN project_settings s ON s.project_id = p.project_id";
 
 const toProject = (row: ProjectRow): Project => ({
@@ -33,6 +36,12 @@ const toProject = (row: ProjectRow): Project => ({
   isGit: row.is_git === 1,
   ...(row.worktree_setup !== null && row.worktree_setup !== ""
     ? { worktreeSetup: row.worktree_setup }
+    : {}),
+  ...(row.worktree_copy !== null && row.worktree_copy !== ""
+    ? { worktreeCopy: row.worktree_copy }
+    : {}),
+  ...(row.worktree_teardown !== null && row.worktree_teardown !== ""
+    ? { worktreeTeardown: row.worktree_teardown }
     : {}),
   ...(row.default_thread_mode === "worktree" ? { defaultThreadMode: "worktree" as const } : {}),
   ...(row.icon_path !== null && row.icon_path !== "" ? { iconPath: row.icon_path } : {}),
@@ -107,7 +116,14 @@ export function addProject(db: Db, path: string): Project {
     throw new Error(`Not a directory: ${path}`);
   }
   const existing = db.prepare("SELECT * FROM projects WHERE root_path = ?").get(rootPath) as
-    | Omit<ProjectRow, "worktree_setup" | "default_thread_mode" | "icon_path">
+    | Omit<
+        ProjectRow,
+        | "worktree_setup"
+        | "worktree_copy"
+        | "worktree_teardown"
+        | "default_thread_mode"
+        | "icon_path"
+      >
     | undefined;
   if (existing !== undefined) {
     if (existing.removed_at !== null)
@@ -149,6 +165,8 @@ export function updateProject(
   input: {
     projectId: string;
     worktreeSetup?: string;
+    worktreeCopy?: string;
+    worktreeTeardown?: string;
     defaultThreadMode?: "local" | "worktree";
     /** 空串 = 清除。 */
     iconPath?: string;
@@ -160,18 +178,25 @@ export function updateProject(
   const needsGit =
     input.iconPath === undefined ||
     input.worktreeSetup !== undefined ||
+    input.worktreeCopy !== undefined ||
+    input.worktreeTeardown !== undefined ||
     input.defaultThreadMode !== undefined;
   if (needsGit && !project.isGit) throw new Error("Only Git projects have worktree settings.");
   db.prepare(
-    `INSERT INTO project_settings (project_id, worktree_setup, default_thread_mode, icon_path)
-     VALUES (?, ?, ?, ?)
+    `INSERT INTO project_settings
+       (project_id, worktree_setup, worktree_copy, worktree_teardown, default_thread_mode, icon_path)
+     VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT(project_id) DO UPDATE SET
        worktree_setup = excluded.worktree_setup,
+       worktree_copy = excluded.worktree_copy,
+       worktree_teardown = excluded.worktree_teardown,
        default_thread_mode = excluded.default_thread_mode,
        icon_path = excluded.icon_path`,
   ).run(
     input.projectId,
     input.worktreeSetup ?? project.worktreeSetup ?? "",
+    input.worktreeCopy ?? project.worktreeCopy ?? "",
+    input.worktreeTeardown ?? project.worktreeTeardown ?? "",
     input.defaultThreadMode ?? project.defaultThreadMode ?? "local",
     input.iconPath?.trim() ?? project.iconPath ?? "",
   );
@@ -231,15 +256,43 @@ async function prepareThreadCwd(db: Db, thread: Thread): Promise<ThreadCwdReady>
   );
   // 子目录项目的 cwd 是 worktree 里的某个子目录;子目录可能没有已提交的文件而不存在
   if (thread.cwd !== worktree.path) await mkdir(thread.cwd, { recursive: true });
-  // 只在第一次创建时跑创建后命令;重建(目录被删)也算第一次
-  if (created && project.worktreeSetup !== undefined && project.worktreeSetup.trim() !== "") {
-    const result = await runWorktreeSetup({
-      command: project.worktreeSetup,
-      cwd: thread.cwd,
-      projectRoot: project.rootPath,
-      worktreeRoot: worktree.path,
-    });
-    if (!result.ok) return { setupFailed: result.tail };
+  // 只在第一次创建时准备环境(复制文件、跑创建后命令);重建(目录被删)也算第一次
+  if (created) {
+    const result = await prepareWorktreeEnvironment(project, thread);
+    if (result.ran && !result.ok) return { setupFailed: result.tail };
   }
   return {};
+}
+
+export interface EnvironmentResult {
+  /** 配了创建后命令并且跑了。 */
+  readonly ran: boolean;
+  readonly ok: boolean;
+  /** 命令失败时输出的末尾。 */
+  readonly tail: string;
+}
+
+/**
+ * 给线程的 worktree 准备环境:先把项目设置里的 `worktreeCopy` 文件复制过去(已有的不覆盖),
+ * 再跑 `worktreeSetup`。新建 worktree 时自动做一次,也能手动重跑(都不会覆盖已有的文件)。
+ */
+export async function prepareWorktreeEnvironment(
+  project: Project,
+  thread: Thread,
+): Promise<EnvironmentResult> {
+  const worktree = thread.worktree!;
+  if (project.worktreeCopy !== undefined && project.worktreeCopy.trim() !== "") {
+    const { skipped } = await copyIntoWorktree(project.rootPath, thread.cwd, project.worktreeCopy);
+    if (skipped.length > 0) console.warn(`worktree copy skipped ${skipped.length} entr(ies)`);
+  }
+  if (project.worktreeSetup === undefined || project.worktreeSetup.trim() === "")
+    return { ran: false, ok: true, tail: "" };
+  const result = await runWorktreeSetup({
+    command: project.worktreeSetup,
+    cwd: thread.cwd,
+    projectRoot: project.rootPath,
+    worktreeRoot: worktree.path,
+    threadId: thread.id,
+  });
+  return { ran: true, ok: result.ok, tail: result.tail };
 }

@@ -789,6 +789,13 @@ export const en = {
       "Branch names may only use letters, digits and . _ / -, cannot start with - or . and cannot contain ..",
   },
   worktreeBar: {
+    rerunSetup: "Prepare environment again",
+    rerunSetupHint:
+      "Copies the configured files again (existing ones are kept) and reruns the setup command",
+    setupRan: "The setup command ran again",
+    setupNotConfigured:
+      "No setup command is configured (Settings → Worktrees); the files were copied",
+    setupFailed: "The setup command failed: {{tail}}",
     basedOn: "Based on {{base}}",
     baseTitle: "The base branch chosen when this worktree was created, and where it merges back to",
     update: "Update from {{base}}",
@@ -1518,6 +1525,14 @@ export const en = {
     setupCommandHint:
       "Runs in the worktree when it is first created (e.g. pnpm install). Environment: $ZULV_PROJECT_ROOT (project directory), $ZULV_WORKTREE_PATH (worktree root). Leave empty to skip.",
     setupCommandPlaceholder: "e.g. pnpm install",
+    copyFiles: "Files to copy into a worktree",
+    copyFilesHint:
+      "When a worktree is created, these ignored files or folders (such as .env) are copied from the project folder; existing files are not overwritten. One relative path per line; lines starting with # are comments.",
+    copyFilesPlaceholder: ".env\n.env.local",
+    teardownCommand: "Command before removal",
+    teardownCommandHint:
+      "Runs inside a worktree right before it is removed (for example to stop a dev server); a failure does not stop the removal. Same environment variables as the setup command, plus $ZULV_WORKTREE_ID and $ZULV_PORT, a port that is stable per worktree (also available to the setup command, so it can go into .env).",
+    teardownCommandPlaceholder: 'e.g. pkill -f "$ZULV_WORKTREE_PATH"',
     noGitProjects: "No Git projects yet",
     kept: "Kept worktrees",
     inUse: "In use (delete the conversation to reclaim)",

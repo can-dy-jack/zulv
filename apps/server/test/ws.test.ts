@@ -1,6 +1,6 @@
 import { SCRATCH_PROJECT_ID } from "@zulv/contracts";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
@@ -9,7 +9,7 @@ import { startCore, type Core, type CoreOptions } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/api/origin.ts";
 import { applyEvent, loadProjection } from "../src/orchestration/projection.ts";
 import { invalidateGitStatus } from "../src/workspace/gitStatus.ts";
-import { addProject } from "../src/workspace/projects.ts";
+import { addProject, updateProject } from "../src/workspace/projects.ts";
 import { getSlashCommands, saveSlashCommands } from "../src/provider/slashCommands.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import {
@@ -803,6 +803,61 @@ describe("ws worktree status and thread deletion", () => {
         branch: "main",
         create: false,
       }),
+    ).rejects.toMatchObject({ code: "rejected" });
+  });
+
+  it("copies configured files into a new worktree and can rerun the setup", async () => {
+    await setup();
+    const client = await connect();
+    const repo = tempDir("ade-setup-repo-");
+    const sh = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd: repo, encoding: "utf8" },
+      ).trimEnd();
+    sh("init", "-q", "-b", "main");
+    writeFileSync(join(repo, ".gitignore"), ".env\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "init");
+    writeFileSync(join(repo, ".env"), "SECRET=1\n");
+    const project = addProject(core.db, repo);
+    updateProject(core.db, {
+      projectId: project.id,
+      worktreeCopy: ".env\nmissing.txt",
+      worktreeSetup: 'echo "$ZULV_PORT" > port.txt',
+    });
+    const threadId = id("thread");
+    core.sink.dispatch({
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId,
+      projectId: project.id,
+      title: "w",
+      worktree: true,
+    });
+    const worktree = loadProjection(core.db, threadId)!.thread.worktree!;
+    await client.request("openTerminal", { threadId, cols: 80, rows: 24 });
+    expect(readFileSync(join(worktree.path, ".env"), "utf8")).toBe("SECRET=1\n");
+    const port = readFileSync(join(worktree.path, "port.txt"), "utf8").trim();
+    expect(Number(port)).toBeGreaterThanOrEqual(30000);
+
+    rmSync(join(worktree.path, "port.txt"));
+    expect(await client.request("rerunWorktreeSetup", { threadId })).toEqual({
+      ran: true,
+      ok: true,
+      tail: "",
+    });
+    expect(readFileSync(join(worktree.path, "port.txt"), "utf8").trim()).toBe(port);
+
+    updateProject(core.db, { projectId: project.id, worktreeSetup: "echo boom >&2; exit 2" });
+    expect(await client.request("rerunWorktreeSetup", { threadId })).toMatchObject({
+      ran: true,
+      ok: false,
+      tail: expect.stringContaining("boom"),
+    });
+    await expect(
+      client.request("rerunWorktreeSetup", { threadId: createThread(core).threadId }),
     ).rejects.toMatchObject({ code: "rejected" });
   });
 

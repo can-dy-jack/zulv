@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { tempDir } from "../../test/helpers.ts";
@@ -20,6 +20,30 @@ function makeRepo() {
 const wt = (threadId: string) => ({
   path: join(tempDir("ade-wt-root-"), "p", threadId),
   branch: `zulv/${threadId}`,
+});
+
+describe("removeWorktree teardown", () => {
+  it("runs the teardown command inside the worktree first, and still removes it when it fails", async () => {
+    const repo = makeRepo();
+    const worktree = wt("t-td");
+    await ensureWorktree(repo, "t-td", worktree);
+    const root = join(worktree.path, "..", "..");
+    await removeWorktree(repo, "t-td", worktree, root, {
+      teardown:
+        'pwd > "$ZULV_PROJECT_ROOT/torn-down.txt"; echo "$ZULV_PORT" >> "$ZULV_PROJECT_ROOT/torn-down.txt"',
+    });
+    expect(existsSync(worktree.path)).toBe(false);
+    const lines = readFileSync(join(repo, "torn-down.txt"), "utf8").trim().split("\n");
+    expect(lines[0]).toContain("t-td");
+    expect(Number(lines[1])).toBeGreaterThanOrEqual(30000);
+
+    const again = wt("t-td2");
+    await ensureWorktree(repo, "t-td2", again);
+    await removeWorktree(repo, "t-td2", again, join(again.path, "..", ".."), {
+      teardown: "exit 3",
+    });
+    expect(existsSync(again.path)).toBe(false);
+  });
 });
 
 describe("ensureWorktree", () => {

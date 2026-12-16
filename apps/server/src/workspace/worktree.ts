@@ -4,6 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { restoreWorkspace } from "./checkpoint.ts";
 import { git as runGit, refExists } from "./git.ts";
+import { runWorktreeSetup } from "./worktreeSetup.ts";
 
 /** worktree 的操作会检出整棵树,大仓库里可能很慢。 */
 const WORKTREE_TIMEOUT_MS = 5 * 60 * 1000;
@@ -157,10 +158,23 @@ export async function removeWorktree(
   threadId: string,
   worktree: ThreadWorktree,
   root: string,
+  options: { readonly teardown?: string | undefined } = {},
 ): Promise<void> {
   const target = resolve(worktree.path);
   if (!target.startsWith(resolve(root) + sep))
     throw new Error(`Refusing to remove a worktree outside ${root}: ${worktree.path}`);
+  // 删之前的清理命令(停 dev server 之类):尽力而为,失败只记日志,不挡住删除
+  if (options.teardown !== undefined && options.teardown.trim() !== "" && existsSync(target)) {
+    const result = await runWorktreeSetup({
+      command: options.teardown,
+      cwd: target,
+      projectRoot: repo,
+      worktreeRoot: target,
+      threadId,
+      timeoutMs: 2 * 60 * 1000,
+    });
+    if (!result.ok) console.warn(`worktree teardown failed: ${result.tail.slice(-300)}`);
+  }
   if (existsSync(target)) await git(["worktree", "remove", "--force", target], repo);
   await git(["worktree", "prune"], repo);
   if (await refExists(repo, `refs/heads/${worktree.branch}`))

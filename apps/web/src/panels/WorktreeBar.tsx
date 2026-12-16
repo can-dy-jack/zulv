@@ -1,5 +1,5 @@
 import type { GitStatus, MergeStrategy, ThreadWorktree } from "@zulv/contracts";
-import { GitMerge, GitPullRequestArrow } from "lucide-react";
+import { GitMerge, GitPullRequestArrow, Wrench } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
@@ -123,7 +123,23 @@ export function WorktreeBar({ threadId, status, worktree, refresh, canWrite }: W
   const [notice, setNotice] = useState<string | null>(null);
   const [dialog, setDialog] = useState(false);
   const base = worktree.baseBranch;
-  if (base === undefined || !canWrite) return null;
+  if (!canWrite) return null;
+  const rerun = async () => {
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await connection.request("rerunWorktreeSetup", { threadId });
+      if (!result.ran) setNotice(t("worktreeBar.setupNotConfigured"));
+      else if (result.ok) setNotice(t("worktreeBar.setupRan"));
+      else setError(t("worktreeBar.setupFailed", { tail: result.tail }));
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setPending(false);
+      refresh();
+    }
+  };
   const ahead = status.baseAhead ?? 0;
   const behind = status.baseBehind ?? 0;
   const dirty = status.files.length > 0;
@@ -156,13 +172,24 @@ export function WorktreeBar({ threadId, status, worktree, refresh, canWrite }: W
     <div className={styles.root} data-worktree-bar>
       <div className={styles.line}>
         <span className={styles.base} title={t("worktreeBar.baseTitle")}>
-          {t("worktreeBar.basedOn", { base })}
+          {base !== undefined && t("worktreeBar.basedOn", { base })}
           <span className={styles.muted}>
             {ahead > 0 ? `↑${ahead}` : ""} {behind > 0 ? `↓${behind}` : ""}
           </span>
         </span>
         <span className={styles.buttons}>
-          {behind > 0 && (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon
+            aria-label={t("worktreeBar.rerunSetup")}
+            title={t("worktreeBar.rerunSetupHint")}
+            disabled={pending}
+            onClick={() => void rerun()}
+          >
+            <Wrench size={13} strokeWidth={1.75} aria-hidden />
+          </Button>
+          {base !== undefined && behind > 0 && (
             <Button
               size="xs"
               variant="outline"
@@ -174,7 +201,7 @@ export function WorktreeBar({ threadId, status, worktree, refresh, canWrite }: W
               {pending ? t("gitPanel.syncing") : t("worktreeBar.update", { base })}
             </Button>
           )}
-          {ahead > 0 && (
+          {base !== undefined && ahead > 0 && (
             <Button
               size="xs"
               variant="outline"

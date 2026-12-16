@@ -772,6 +772,11 @@ export const zhTW = {
     invalid: "分支名只能用字母、數字和 . _ / -，不能以 - 或 . 開頭，不能含 ..",
   },
   worktreeBar: {
+    rerunSetup: "重新準備環境",
+    rerunSetupHint: "重新複製設定裡的檔案（已有的不覆蓋）並再執行一次建立後指令",
+    setupRan: "建立後指令已重新執行",
+    setupNotConfigured: "沒有設定建立後指令（設定 → Worktree）；複製檔案已執行",
+    setupFailed: "建立後指令失敗：{{tail}}",
     basedOn: "基於 {{base}}",
     baseTitle: "建立這個 worktree 時選的基準分支，也是合併回去的目標",
     update: "更新自 {{base}}",
@@ -1453,6 +1458,14 @@ export const zhTW = {
     setupCommandHint:
       "第一次建立 worktree 時在其中執行（如 pnpm install）。可用環境變數：$ZULV_PROJECT_ROOT（專案目錄）、$ZULV_WORKTREE_PATH（worktree 根目錄）。留空則不執行。",
     setupCommandPlaceholder: "如 pnpm install",
+    copyFiles: "複製到 worktree 的檔案",
+    copyFilesHint:
+      "建立 worktree 時，把專案目錄裡這些被 .gitignore 的檔案或目錄（如 .env）複製過去，已有的不覆蓋。一行一個相對路徑，# 開頭是註解。",
+    copyFilesPlaceholder: ".env\n.env.local",
+    teardownCommand: "刪除前指令",
+    teardownCommandHint:
+      "刪除 worktree 之前在其中執行（如停掉 dev server）；失敗不影響刪除。可用環境變數同建立後指令，另有 $ZULV_WORKTREE_ID 和每個 worktree 專屬的連接埠 $ZULV_PORT（建立後指令裡也有，可以寫進 .env）。",
+    teardownCommandPlaceholder: '如 pkill -f "$ZULV_WORKTREE_PATH"',
     noGitProjects: "還沒有 Git 專案",
     kept: "保留的 worktree",
     inUse: "使用中（刪除對話才能回收）",

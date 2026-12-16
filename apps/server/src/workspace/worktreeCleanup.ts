@@ -92,6 +92,7 @@ export async function removeManagedWorktree(db: Db, root: string, path: string):
     threadId,
     { path: target, branch: (await worktreeBranch(target)) ?? defaultWorktreeBranch(threadId) },
     root,
+    { teardown: project.worktreeTeardown },
   );
 }
 
@@ -123,6 +124,7 @@ export async function removeKeptWorktrees(
       threadId,
       { path, branch: (await worktreeBranch(path)) ?? defaultWorktreeBranch(threadId) },
       root,
+      { teardown: project.worktreeTeardown },
     ).catch(() => failed.push(path));
   }
   return failed;

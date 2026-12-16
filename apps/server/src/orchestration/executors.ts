@@ -493,7 +493,9 @@ export function createExecutors({
       if (project === undefined || !project.isGit) return;
       await deleteThreadCheckpointRefs(project.rootPath, threadId);
       if (worktree !== undefined && discardWorktree)
-        await removeWorktree(project.rootPath, threadId, worktree, worktreeRoot);
+        await removeWorktree(project.rootPath, threadId, worktree, worktreeRoot, {
+          teardown: project.worktreeTeardown,
+        });
     },
 
     // 权限模式改了:立刻应用到活着的会话(没有会话就算了,下一回合开始时会应用)。失败不报:回合开始时会再试并提示

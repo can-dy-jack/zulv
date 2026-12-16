@@ -8,30 +8,52 @@ import { Button } from "../ui/Button.tsx";
 import { Select } from "../ui/Select.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
-/** 创建后命令的输入框:失焦或回车时保存(空串 = 清除)。 */
-function SetupCommandInput({ project }: { readonly project: Project }) {
-  const { t } = useTranslation();
+type SettingField = "worktreeSetup" | "worktreeCopy" | "worktreeTeardown";
+
+/** 项目的 worktree 文本设置(创建后命令、要复制的文件、删除前命令):失焦保存(空串 = 清除);单行的回车也保存。 */
+function SettingInput({
+  project,
+  field,
+  placeholder,
+  multiline = false,
+}: {
+  readonly project: Project;
+  readonly field: SettingField;
+  readonly placeholder: string;
+  readonly multiline?: boolean;
+}) {
   const [error, setError] = useState<string | null>(null);
+  const current = project[field] ?? "";
   const save = async (value: string) => {
-    if (value === (project.worktreeSetup ?? "")) return;
+    if (value === current) return;
     setError(null);
     try {
-      await shell.updateProject({ projectId: project.id, worktreeSetup: value });
+      await shell.updateProject({ projectId: project.id, [field]: value });
     } catch (reason) {
       setError(errorText(reason));
     }
   };
   return (
     <>
-      <input
-        key={project.worktreeSetup ?? ""}
-        defaultValue={project.worktreeSetup ?? ""}
-        placeholder={t("worktrees.setupCommandPlaceholder")}
-        onBlur={(e) => void save(e.target.value.trim())}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-        }}
-      />
+      {multiline ? (
+        <textarea
+          key={current}
+          defaultValue={current}
+          rows={3}
+          placeholder={placeholder}
+          onBlur={(e) => void save(e.target.value.trim())}
+        />
+      ) : (
+        <input
+          key={current}
+          defaultValue={current}
+          placeholder={placeholder}
+          onBlur={(e) => void save(e.target.value.trim())}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+          }}
+        />
+      )}
       {error !== null && <div className="form-error">{error}</div>}
     </>
   );
@@ -142,7 +164,29 @@ export function WorktreesPage() {
             title={t("worktrees.setupCommand")}
             description={t("worktrees.setupCommandHint")}
           >
-            <SetupCommandInput project={project} />
+            <SettingInput
+              project={project}
+              field="worktreeSetup"
+              placeholder={t("worktrees.setupCommandPlaceholder")}
+            />
+          </SettingsRow>
+          <SettingsRow title={t("worktrees.copyFiles")} description={t("worktrees.copyFilesHint")}>
+            <SettingInput
+              project={project}
+              field="worktreeCopy"
+              placeholder={t("worktrees.copyFilesPlaceholder")}
+              multiline
+            />
+          </SettingsRow>
+          <SettingsRow
+            title={t("worktrees.teardownCommand")}
+            description={t("worktrees.teardownCommandHint")}
+          >
+            <SettingInput
+              project={project}
+              field="worktreeTeardown"
+              placeholder={t("worktrees.teardownCommandPlaceholder")}
+            />
           </SettingsRow>
         </SettingsSection>
       ))}

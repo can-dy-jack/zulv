@@ -4,6 +4,13 @@ const TIMEOUT_MS = 10 * 60 * 1000;
 /** 只保留输出的末尾:安装类命令的输出可能很大,失败提示只需要最后一点。 */
 const TAIL_LIMIT = 2048;
 
+/** 按线程 id 算出的端口(30000–39999):同一个线程总是同一个,不同线程基本不重复。 */
+export function worktreePort(threadId: string): number {
+  let hash = 0;
+  for (const char of threadId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return 30_000 + (hash % 10_000);
+}
+
 export interface WorktreeSetupResult {
   readonly ok: boolean;
   /** 输出的末尾(stdout+stderr 合并);成功时为空。 */
@@ -14,7 +21,8 @@ export interface WorktreeSetupResult {
  * 在新建的 worktree 里跑一次项目的创建后命令(装依赖、拷 .env 之类)。
  * 用登录 shell(`-lc`),和终端面板同一个 shell 选取,所以 `.zshrc` 里的 PATH/nvm 可用。
  * 环境变量 `ZULV_PROJECT_ROOT` 指向项目目录、`ZULV_WORKTREE_PATH` 指向 worktree 根,
- * 方便写 `cp "$ZULV_PROJECT_ROOT/.env" .`。
+ * 方便写 `cp "$ZULV_PROJECT_ROOT/.env" .`;`ZULV_WORKTREE_ID` 是线程 id,`ZULV_PORT` 是这个 worktree 专属的端口
+ * (比如 `echo PORT=$ZULV_PORT >> .env`)。删除 worktree 之前同样的方式跑项目的"删除前命令"。
  * 不流式输出:失败时把末尾写进时间线提示,成功就静默。
  */
 export function runWorktreeSetup(input: {
@@ -23,6 +31,8 @@ export function runWorktreeSetup(input: {
   readonly projectRoot: string;
   /** worktree 的根目录(cwd 可能是其中的子目录,子目录项目)。 */
   readonly worktreeRoot: string;
+  /** 线程 id:给命令一个稳定的端口(`ZULV_PORT`),每个 worktree 不同,免得几个 dev server 抢同一个。 */
+  readonly threadId?: string;
   readonly timeoutMs?: number;
 }): Promise<WorktreeSetupResult> {
   const timeoutMs = input.timeoutMs ?? TIMEOUT_MS;
@@ -34,6 +44,9 @@ export function runWorktreeSetup(input: {
         ...process.env,
         ZULV_PROJECT_ROOT: input.projectRoot,
         ZULV_WORKTREE_PATH: input.worktreeRoot,
+        ...(input.threadId === undefined
+          ? {}
+          : { ZULV_WORKTREE_ID: input.threadId, ZULV_PORT: String(worktreePort(input.threadId)) }),
       },
       stdio: ["ignore", "pipe", "pipe"],
     });

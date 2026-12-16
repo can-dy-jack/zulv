@@ -33,6 +33,8 @@ export interface ShellStore {
   updateProject(params: {
     projectId: string;
     worktreeSetup?: string;
+    worktreeCopy?: string;
+    worktreeTeardown?: string;
     defaultThreadMode?: "local" | "worktree";
     iconPath?: string;
   }): Promise<Project>;

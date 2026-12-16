@@ -14,6 +14,10 @@ export const Project = Schema.Struct({
   isGit: Schema.Boolean,
   /** worktree 第一次创建后在其中运行的命令(如 `pnpm install`);没有就不运行。服务端设置,只有 admin 能改。 */
   worktreeSetup: Schema.optionalKey(Schema.String),
+  /** 新建 worktree 时从项目目录复制过去的文件和目录(被 .gitignore 的 `.env` 之类),一行一个相对路径;已有的不覆盖。服务端设置,只有 admin 能改。 */
+  worktreeCopy: Schema.optionalKey(Schema.String),
+  /** 删除 worktree 之前在其中运行的命令(停 dev server、清理端口);失败不挡住删除。服务端设置,只有 admin 能改。 */
+  worktreeTeardown: Schema.optionalKey(Schema.String),
   /** 新建线程的默认工作区模式(仅 Git 项目有意义);没有就是 "local"。 */
   defaultThreadMode: Schema.optionalKey(Schema.Literals(["local", "worktree"])),
   /** 用户指定的图标文件:绝对路径,或相对项目目录的路径;没有就自动查找。服务端设置,只有 admin 能改。 */
