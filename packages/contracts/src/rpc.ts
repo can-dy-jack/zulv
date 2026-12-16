@@ -256,6 +256,9 @@ export const ServerSettings = Schema.Struct({
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
+const GitPath = Schema.String.check(Schema.isMaxLength(4096));
+const GitPaths = Schema.Array(GitPath).check(Schema.isMaxLength(5000));
+
 const TerminalSize = Schema.Number.pipe(
   Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 500 })),
 );
@@ -783,6 +786,55 @@ export const ClientFrame = Schema.Union([
   Schema.Struct({
     id: Id,
     method: Schema.Literal("getGitStatus"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  /** 一个文件(或未跟踪的目录)的改动:已暂存的、未暂存的、未跟踪的。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getGitFileDiff"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      path: GitPath,
+      /** 已暂存的重命名:原路径。 */
+      origPath: Schema.optionalKey(GitPath),
+      kind: Schema.Literals(["staged", "unstaged", "untracked"]),
+    }),
+  }),
+  /** 暂存或取消暂存;不给 `paths` 是整个工作目录。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitSetStaged"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      paths: Schema.optionalKey(GitPaths),
+      staged: Schema.Boolean,
+    }),
+  }),
+  /** 丢弃改动(不可逆;服务端会先留一份快照)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitDiscard"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      paths: GitPaths,
+      /** unstaged:只丢工作区相对暂存区的改动;all:连暂存的一起丢。 */
+      scope: Schema.Literals(["unstaged", "all"]),
+    }),
+  }),
+  /** 提交暂存区;`stageAll` 先把整个工作目录暂存。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitCommit"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      message: Schema.String.check(Schema.isMaxLength(20_000)),
+      stageAll: Schema.Boolean,
+    }),
+  }),
+  /** 用线程的 agent 的便宜模型,按暂存区(没有暂存就按全部改动)起一条提交说明。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("generateCommitMessage"),
     params: Schema.Struct({ threadId: Schema.String }),
   }),
   /** 列出服务端管理的所有 worktree(含线程已删除后保留的),用于清理界面。 */
@@ -1666,6 +1718,11 @@ export interface RpcResults {
   readonly getWorktreeStatus: WorktreeStatus | null;
   /** 不是 Git 项目、工作目录还没建好、或读不出来时为 null。 */
   readonly getGitStatus: GitStatus | null;
+  readonly getGitFileDiff: TurnDiff;
+  readonly gitSetStaged: Record<string, never>;
+  readonly gitDiscard: Record<string, never>;
+  readonly gitCommit: { readonly sha: string; readonly subject: string };
+  readonly generateCommitMessage: { readonly message: string };
   readonly listWorktrees: ReadonlyArray<ManagedWorktree>;
   readonly removeWorktree: Record<string, never>;
   readonly openTerminal: TerminalInfo;

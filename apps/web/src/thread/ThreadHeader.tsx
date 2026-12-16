@@ -56,6 +56,8 @@ interface ThreadHeaderProps {
   readonly onOpenBranchDiff: () => void;
   /** 打开最近一轮的改动(本地线程的分支菜单项);不给就没有这一项。 */
   readonly onOpenChanges?: (() => void) | undefined;
+  /** 打开源代码管理面板(分支菜单项);不给就没有这一项。 */
+  readonly onOpenGit?: (() => void) | undefined;
   /** 点项目名在这个项目里新建对话;不传就只是个提示。 */
   readonly onNewThreadInProject?: (() => void) | undefined;
   /** 右边给浮在顶栏右上角的控件(`PanelControls` / `ThreadControls`)留出位置。 */
@@ -80,6 +82,7 @@ export function ThreadHeader({
   synced,
   onOpenBranchDiff,
   onOpenChanges,
+  onOpenGit,
   onNewThreadInProject,
   reserveControls = false,
 }: ThreadHeaderProps) {
@@ -233,6 +236,15 @@ export function ThreadHeader({
               </button>
             }
             items={[
+              ...(onOpenGit === undefined
+                ? []
+                : [
+                    {
+                      label: t("thread.header.openGit"),
+                      icon: <GitBranch size={14} strokeWidth={1.75} aria-hidden />,
+                      onSelect: onOpenGit,
+                    },
+                  ]),
               ...(worktree === undefined
                 ? onOpenChanges === undefined
                   ? []

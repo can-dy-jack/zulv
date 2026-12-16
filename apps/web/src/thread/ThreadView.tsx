@@ -97,6 +97,15 @@ export function ThreadView({
   const threadProject = projects.find(
     (project) => project.id === state.projection?.thread.projectId,
   );
+  // 分支徽标和源代码管理共用:每结束一轮重读一次(agent 刚改完文件)
+  const finishedRunCount = (state.projection?.runs ?? []).filter(
+    (run) => run.completedAt !== null,
+  ).length;
+  const { status: gitStatus, refresh: refreshGitStatus } = useGitStatus(
+    threadId,
+    threadProject?.isGit === true,
+    finishedRunCount,
+  );
   // 右侧面板:终端、diff 都是里面的标签页
   const rightPanel = useThreadRightPanel({
     threadId,
@@ -105,12 +114,9 @@ export function ThreadView({
     canTerminal: scopes.has("terminal"),
     canWrite: scopes.has("write"),
     getTurnDiff,
+    gitStatus,
+    refreshGitStatus,
   });
-  // 顶栏的分支徽标:每结束一轮重读一次(agent 刚改完文件)
-  const finishedRunCount = (state.projection?.runs ?? []).filter(
-    (run) => run.completedAt !== null,
-  ).length;
-  const gitStatus = useGitStatus(threadId, threadProject?.isGit === true, finishedRunCount);
   const panelOpen = rightPanel.state.open;
   const maximizedNow = panelOpen && rightPanel.state.maximized;
   const panelActions = useRef(rightPanel.actions);
@@ -160,6 +166,7 @@ export function ThreadView({
   // 整分支 diff:worktree 从项目 HEAD 切出以来的全部改动(仅 worktree 线程有这个入口)
   const openBranchDiff = useCallback(() => panelActions.current.openDiff({ kind: "branch" }), []);
   const openLatestDiff = useCallback(() => panelActions.current.openDiff({ kind: "latest" }), []);
+  const openGit = useCallback(() => panelActions.current.openGit(), []);
 
   const runningRun = state.projection?.runs.find((run) => isActiveRunStatus(run.status));
   const settled = state.projection?.thread.settledAt !== undefined;
@@ -829,6 +836,7 @@ export function ThreadView({
                   synced={state.synced}
                   onOpenBranchDiff={openBranchDiff}
                   onOpenChanges={openLatestDiff}
+                  onOpenGit={gitStatus !== null ? openGit : undefined}
                   onNewThreadInProject={canWrite ? newThreadInProject : undefined}
                   reserveControls
                 />

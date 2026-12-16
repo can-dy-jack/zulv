@@ -120,3 +120,20 @@ export async function isGitRepo(cwd: string): Promise<boolean> {
   const result = await git(["rev-parse", "--is-inside-work-tree"], cwd).catch(() => null);
   return result?.stdout.trim() === "true";
 }
+
+const locks = new Map<string, Promise<unknown>>();
+
+/**
+ * 同一个目录上的写操作(暂存、提交、丢弃……)排队一个个做,免得互相抢 index.lock。
+ * 前一个失败不影响后一个。读操作不用排。
+ */
+export function withRepoLock<T>(key: string, task: () => Promise<T>): Promise<T> {
+  const previous = locks.get(key) ?? Promise.resolve();
+  const next = previous.then(task, task);
+  const tail = next.catch(() => {});
+  locks.set(key, tail);
+  void tail.then(() => {
+    if (locks.get(key) === tail) locks.delete(key);
+  });
+  return next;
+}

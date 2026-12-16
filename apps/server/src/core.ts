@@ -100,6 +100,7 @@ export function startCore(options: CoreOptions) {
     imageInput: (agentId, modelId) => agents.imageInput(agentId, modelId),
     autoTitle: options.titleGenerator !== undefined,
   });
+  const titles = options.titleGenerator?.(agents);
   const terminals = createTerminals(options.terminals);
   const editors = createEditors(options.editors);
   const files = createWorkspaceFileSearch();
@@ -172,7 +173,7 @@ export function startCore(options: CoreOptions) {
         contextWindow,
       );
     },
-    titles: options.titleGenerator?.(agents),
+    titles,
     checkpoints: options.checkpoints ?? checkpoints,
   });
   const worker = startWorker(db, bus, executors, {
@@ -318,6 +319,7 @@ export function startCore(options: CoreOptions) {
     sessions,
     worker,
     checkpoints,
+    titles,
     async close(): Promise<void> {
       if (closed) return;
       closed = true;

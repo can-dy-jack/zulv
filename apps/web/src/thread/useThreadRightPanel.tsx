@@ -5,6 +5,7 @@ import {
   type ThreadPort,
   type ThreadProjection,
   type TurnDiff,
+  type GitStatus,
 } from "@zulv/contracts";
 import {
   lazy,
@@ -27,6 +28,7 @@ import { portOpenIn } from "../browser/threadPorts.ts";
 import { useThreadPorts } from "../browser/useThreadPorts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { DiffPanel } from "../panels/DiffPanel.tsx";
+import { GitPanel } from "../panels/GitPanel.tsx";
 import { RightPanel, type SurfaceOption, type TabBadge } from "../panels/RightPanel.tsx";
 import {
   activate,
@@ -42,6 +44,7 @@ import {
   nextTerminalId,
   openDiff,
   openFile,
+  openGit,
   removeTerminal,
   saveRightPanel,
   setBrowserUrl,
@@ -77,6 +80,9 @@ interface Options {
   /** 当前连接能不能发消息(网页版的内置浏览器要开转发端口,需要它)。 */
   readonly canWrite: boolean;
   readonly getTurnDiff: (runId: string) => Promise<TurnDiff>;
+  /** 线程工作目录的 Git 状态和重新读取(源代码管理标签页用)。 */
+  readonly gitStatus: GitStatus | null;
+  readonly refreshGitStatus: () => void;
 }
 
 interface PendingClose {
@@ -101,6 +107,8 @@ export function useThreadRightPanel({
   canTerminal,
   canWrite,
   getTurnDiff,
+  gitStatus,
+  refreshGitStatus,
 }: Options) {
   const { t } = useTranslation();
   const [state, setState] = useState<RightPanelState>(() => loadRightPanel(threadId));
@@ -189,7 +197,9 @@ export function useThreadRightPanel({
         ? surface.path.slice(surface.path.lastIndexOf("/") + 1)
         : surface.kind === "browser"
           ? titleOfBrowser(surface.id, surface.url)
-          : t("rightPanel.surface.diff");
+          : surface.kind === "git"
+            ? t("rightPanel.surface.git")
+            : t("rightPanel.surface.diff");
   const faviconOf = (surface: Surface) =>
     surface.kind === "browser" ? (browserStore.view(threadId, surface.id)?.favicon ?? null) : null;
   const badgeOf = (surface: Surface): TabBadge | null => {
@@ -202,6 +212,7 @@ export function useThreadRightPanel({
   const worktree = projection?.thread.worktree;
   const terminalUnavailable = canTerminal ? null : t("thread.panels.terminalUnavailable");
   const diffUnavailable = isGit ? null : t("thread.panels.diffNotGit");
+  const gitUnavailable = isGit ? null : t("thread.panels.gitNotGit");
   // 桌面版用 webview;网页版用服务端转发的预览(要能发消息的权限,页面不能是 https)
   const mode = browserMode();
   const browserUnavailable =
@@ -213,6 +224,7 @@ export function useThreadRightPanel({
   const options: SurfaceOption[] = [
     { kind: "terminal", unavailable: terminalUnavailable },
     { kind: "diff", unavailable: diffUnavailable },
+    { kind: "git", unavailable: gitUnavailable },
     { kind: "browser", unavailable: browserUnavailable },
   ];
   const defaultDiffScope: DiffScope =
@@ -281,7 +293,9 @@ export function useThreadRightPanel({
       if (terminalUnavailable === null)
         setState((current) => addTerminal(current, newTerminalId()));
     } else if (kind === "browser") openBrowser("");
-    else if (diffUnavailable === null) setState((current) => openDiff(current, defaultDiffScope));
+    else if (kind === "git") {
+      if (gitUnavailable === null) setState(openGit);
+    } else if (diffUnavailable === null) setState((current) => openDiff(current, defaultDiffScope));
   };
   const actions = {
     toggle: () => setState(toggleOpen),
@@ -292,6 +306,7 @@ export function useThreadRightPanel({
     newTerminal: () => add("terminal"),
     /** 新开一个浏览器标签页;不给地址是新标签页(对话和终端里的本机链接用的是带地址的)。 */
     openBrowser: (url = "") => openBrowser(url),
+    openGit: () => add("git"),
     openDiff: (scope?: DiffScope) => {
       if (diffUnavailable === null)
         setState((current) => openDiff(current, scope ?? defaultDiffScope));
@@ -331,6 +346,13 @@ export function useThreadRightPanel({
   const renderSurface = (surface: Surface): ReactNode =>
     surface.kind === "diff" ? (
       renderDiff(surface.scope)
+    ) : surface.kind === "git" ? (
+      <GitPanel
+        threadId={threadId}
+        status={gitStatus}
+        refresh={refreshGitStatus}
+        canWrite={canWrite}
+      />
     ) : surface.kind === "browser" ? (
       <BrowserSurface
         key={surface.id}

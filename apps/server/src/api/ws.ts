@@ -48,6 +48,12 @@ import { getServerSettings, updateServerSettings } from "../persistence/settings
 import { CommandRejected } from "../orchestration/sink.ts";
 import { setModelFavorite, updateAgentModels } from "../agents/agentModels.ts";
 import { createSubscriptions } from "./subscriptions.ts";
+import {
+  buildCommitPrompt,
+  collectCommitContext,
+  sanitizeCommitMessage,
+} from "../workspace/commitMessage.ts";
+import { commitChanges, discardChanges, fileDiff, setStaged } from "../workspace/gitOps.ts";
 import { getSharedGitStatus } from "../workspace/gitStatus.ts";
 import { worktreeBaseRef, worktreeInfo } from "../workspace/worktree.ts";
 import { listManagedWorktrees, removeManagedWorktree } from "../workspace/worktreeCleanup.ts";
@@ -135,6 +141,12 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getWorktreeStatus: "read",
   // 只返回分支和改动的文件名,不含内容;和 getWorktreeDiff 同级
   getGitStatus: "read",
+  getGitFileDiff: "read",
+  // 会改仓库(暂存、丢弃、提交)或用线程的 agent 开一次性会话(spawn agent)
+  gitSetStaged: "write",
+  gitDiscard: "write",
+  gitCommit: "write",
+  generateCommitMessage: "write",
   listWorktrees: "read",
   removeWorktree: "write",
   dispatchCommand: "write",
@@ -443,6 +455,16 @@ export async function startWsServer(options: WsServerOptions) {
       send({ id, result });
     const fail = (id: number | null, error: unknown) => send({ id, error: toRpcError(error) });
 
+    /** 线程的 Git 工作目录;不是 Git 项目或目录还没建好(worktree 惰性创建)都拒绝,不回退到项目目录。 */
+    const gitCwd = (threadId: string) => {
+      const thread = getThread(core.db, threadId);
+      if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+      const project = getProject(core.db, thread.projectId);
+      if (project?.isGit !== true || !existsSync(thread.cwd))
+        throw new RpcError("rejected", "This thread has no Git working directory.");
+      return { cwd: thread.cwd, thread };
+    };
+
     async function handle(frame: ClientFrame, current: Identity): Promise<void> {
       const needed = REQUIRED_SCOPE[frame.method];
       if (needed !== null && !current.scopes.has(needed))
@@ -602,6 +624,59 @@ export async function startWsServer(options: WsServerOptions) {
           // 起点是创建 worktree 时记在隐藏 ref 上的提交;旧数据没有这个 ref,rev-list 会失败,baseAhead 就是 null
           const base = thread.worktree === undefined ? undefined : worktreeBaseRef(thread.id);
           return reply<"getGitStatus">(frame.id, await getSharedGitStatus(thread.cwd, { base }));
+        }
+        case "getGitFileDiff": {
+          const { path, origPath, kind } = frame.params;
+          return reply<"getGitFileDiff">(
+            frame.id,
+            await fileDiff(gitCwd(frame.params.threadId).cwd, { path, origPath, kind }),
+          );
+        }
+        case "gitSetStaged": {
+          const { threadId, paths, staged } = frame.params;
+          await setStaged(gitCwd(threadId).cwd, paths ?? null, staged);
+          return reply<"gitSetStaged">(frame.id, {});
+        }
+        case "gitDiscard": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          await discardChanges(
+            cwd,
+            frame.params.paths,
+            `refs/ade/checkpoints/${thread.id}/discard-${Date.now()}`,
+            frame.params.scope,
+          );
+          return reply<"gitDiscard">(frame.id, {});
+        }
+        case "gitCommit": {
+          const { message, stageAll } = frame.params;
+          return reply<"gitCommit">(
+            frame.id,
+            await commitChanges(gitCwd(frame.params.threadId).cwd, { message, stageAll }),
+          );
+        }
+        case "generateCommitMessage": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          const titles = core.titles;
+          if (titles?.ask === undefined)
+            throw new RpcError("rejected", "Commit message generation is not available.");
+          const context = await collectCommitContext(cwd);
+          if (context === null) throw new RpcError("rejected", "There are no changes to describe.");
+          let answer: string | null;
+          try {
+            answer = await titles.ask({
+              agentId: thread.agentId ?? core.agents.defaultId(),
+              prompt: buildCommitPrompt(context),
+            });
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot generate a commit message.",
+            );
+          }
+          const message = answer === null ? "" : sanitizeCommitMessage(answer);
+          if (message === "")
+            throw new RpcError("rejected", "This provider cannot write commit messages.");
+          return reply<"generateCommitMessage">(frame.id, { message });
         }
         case "openTerminal": {
           const thread = getThread(core.db, frame.params.threadId);

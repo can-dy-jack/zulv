@@ -180,9 +180,19 @@ export interface TitleRequest {
   readonly previousTitle: string;
 }
 
+export interface AskRequest {
+  readonly agentId: string;
+  readonly prompt: string;
+}
+
 export interface TitleGenerator {
   /** 返回标题;这个 agent 不适合起标题(demo)返回 null。起不来、超时、回复为空都抛错。 */
   generate(request: TitleRequest): Promise<string | null>;
+  /**
+   * 用同一套一次性会话问一句话、拿回原始回复(提交说明之类的用),不整理。demo agent 返回 null;
+   * 起不来、超时、回复为空都抛错。没有这个方法就是不支持。
+   */
+  ask?(request: AskRequest): Promise<string | null>;
 }
 
 export interface TitleGeneratorOptions {
@@ -201,90 +211,100 @@ export function createTitleGenerator({
   cwd = tmpdir(),
   timeoutMs = TITLE_TIMEOUT_MS,
 }: TitleGeneratorOptions): TitleGenerator {
-  return {
-    async generate(request) {
-      const resolved = agents.get(request.agentId);
-      if (resolved === null) throw new Error(`Unknown agent: ${request.agentId}`);
-      if (!agents.isEnabled(request.agentId))
-        throw new Error(`The provider is turned off: ${request.agentId}`);
-      const { agent, adapter } = resolved;
-      if (agent.id === DEMO_AGENT_ID && agent.builtin) return null;
+  /** 原始回复(可能是空串);demo agent 返回 null。 */
+  async function converse(request: AskRequest): Promise<string | null> {
+    const resolved = agents.get(request.agentId);
+    if (resolved === null) throw new Error(`Unknown agent: ${request.agentId}`);
+    if (!agents.isEnabled(request.agentId))
+      throw new Error(`The provider is turned off: ${request.agentId}`);
+    const { agent, adapter } = resolved;
+    if (agent.id === DEMO_AGENT_ID && agent.builtin) return null;
 
-      let session: ProviderSession | undefined;
-      let finished = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s.`)),
-          timeoutMs,
-        );
+    let session: ProviderSession | undefined;
+    let finished = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`Timed out after ${Math.round(timeoutMs / 1000)}s.`)),
+        timeoutMs,
+      );
+    });
+    const run = async (): Promise<string> => {
+      const opened = await adapter.openSession({
+        threadId: `title-${randomUUID()}`,
+        cwd,
+        ephemeral: true,
+        pickModel: titleModelPicker(agent.titleModels),
       });
-      const run = async (): Promise<string> => {
-        const opened = await adapter.openSession({
-          threadId: `title-${randomUUID()}`,
-          cwd,
-          ephemeral: true,
-          pickModel: titleModelPicker(agent.titleModels),
-        });
-        session = opened;
-        if (finished) throw new Error("Cancelled.");
-        const texts = new Map<string, string>();
-        const done = new Promise<void>((resolve, reject) => {
-          opened.onEvent((event) => {
-            switch (event.type) {
-              case "item.delta":
-                if (event.itemType === "assistant_message")
-                  texts.set(event.nativeKey, (texts.get(event.nativeKey) ?? "") + event.text);
-                return;
-              case "item.updated":
-                if (event.item.type === "assistant_message")
-                  texts.set(event.nativeKey, event.item.text);
-                return;
-              case "request.opened": {
-                const deny = event.options.find((option) => option.kind.startsWith("reject"));
-                try {
-                  if (deny === undefined) opened.interruptTurn();
-                  else
-                    opened.respondToRequest({
-                      nativeKey: event.nativeKey,
-                      optionId: deny.optionId,
-                    });
-                } catch {
-                  // 会话已经在关闭
-                }
-                return;
-              }
-              case "turn.terminal":
-                if (event.status === "completed") resolve();
+      session = opened;
+      if (finished) throw new Error("Cancelled.");
+      const texts = new Map<string, string>();
+      const done = new Promise<void>((resolve, reject) => {
+        opened.onEvent((event) => {
+          switch (event.type) {
+            case "item.delta":
+              if (event.itemType === "assistant_message")
+                texts.set(event.nativeKey, (texts.get(event.nativeKey) ?? "") + event.text);
+              return;
+            case "item.updated":
+              if (event.item.type === "assistant_message")
+                texts.set(event.nativeKey, event.item.text);
+              return;
+            case "request.opened": {
+              const deny = event.options.find((option) => option.kind.startsWith("reject"));
+              try {
+                if (deny === undefined) opened.interruptTurn();
                 else
-                  reject(
-                    new Error(event.error ?? `The provider ended the turn (${event.status}).`),
-                  );
+                  opened.respondToRequest({
+                    nativeKey: event.nativeKey,
+                    optionId: deny.optionId,
+                  });
+              } catch {
+                // 会话已经在关闭
+              }
+              return;
             }
-          });
-          opened.onClosed(() => reject(new Error("The provider exited.")));
+            case "turn.terminal":
+              if (event.status === "completed") resolve();
+              else
+                reject(new Error(event.error ?? `The provider ended the turn (${event.status}).`));
+          }
         });
-        opened.startTurn({
-          runId: randomUUID(),
-          text: buildTitlePrompt({
-            mode: request.mode,
-            text: request.text,
-            previousTitle: request.previousTitle,
-          }),
-        });
-        await done;
-        const reply = [...texts.values()].filter((text) => text.trim() !== "").at(-1) ?? "";
-        const title = sanitizeTitle(reply);
-        if (title === "") throw new Error("The provider returned no title.");
-        return title;
-      };
-      try {
-        return await Promise.race([run(), timeout]);
-      } finally {
-        finished = true;
-        clearTimeout(timer);
-        await session?.close().catch(() => {});
-      }
+        opened.onClosed(() => reject(new Error("The provider exited.")));
+      });
+      opened.startTurn({ runId: randomUUID(), text: request.prompt });
+      await done;
+      const reply = [...texts.values()].filter((text) => text.trim() !== "").at(-1) ?? "";
+      return reply;
+    };
+    try {
+      return await Promise.race([run(), timeout]);
+    } finally {
+      finished = true;
+      clearTimeout(timer);
+      await session?.close().catch(() => {});
+    }
+  }
+
+  return {
+    async ask(request) {
+      const reply = await converse(request);
+      if (reply !== null && reply.trim() === "") throw new Error("The provider returned no reply.");
+      return reply;
+    },
+    async generate(request) {
+      const reply = await converse({
+        agentId: request.agentId,
+        prompt: buildTitlePrompt({
+          mode: request.mode,
+          text: request.text,
+          previousTitle: request.previousTitle,
+        }),
+      });
+      if (reply === null) return null;
+      const title = sanitizeTitle(reply);
+      if (title === "") throw new Error("The provider returned no title.");
+      return title;
     },
   };
 }

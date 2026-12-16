@@ -16,14 +16,14 @@ interface DiffPanelProps {
 
 type LineKind = "add" | "del" | "ctx" | "hunk" | "meta";
 
-interface DiffLine {
+export interface DiffLine {
   readonly kind: LineKind;
   readonly text: string;
   readonly oldNo: number | null;
   readonly newNo: number | null;
 }
 
-interface FileDiff {
+export interface FileDiff {
   readonly path: string;
   readonly additions: number;
   readonly deletions: number;
@@ -80,6 +80,25 @@ export function parsePatch(patch: string): FileDiff[] {
   return files;
 }
 
+/** 一个文件的 diff 行(带新旧行号);源代码管理里展开一个文件时也用它。 */
+export const DiffLines = memo(function DiffLines({
+  lines,
+}: {
+  readonly lines: ReadonlyArray<DiffLine>;
+}) {
+  return (
+    <div className={`${styles.lines} selectable`}>
+      {lines.map((line, index) => (
+        <div key={index} className={styles.line} data-kind={line.kind}>
+          <span className={styles.no}>{line.oldNo ?? ""}</span>
+          <span className={styles.no}>{line.newNo ?? ""}</span>
+          <span className={styles.text}>{line.kind === "hunk" ? line.text : line.text || " "}</span>
+        </div>
+      ))}
+    </div>
+  );
+});
+
 const FileSection = memo(function FileSection({ file }: { readonly file: FileDiff }) {
   const { t } = useTranslation();
   const path = file.path === "" ? t("diff.untitled") : file.path;
@@ -95,17 +114,7 @@ const FileSection = memo(function FileSection({ file }: { readonly file: FileDif
         <span className={styles.add}>+{file.additions}</span>
         <span className={styles.del}>−{file.deletions}</span>
       </summary>
-      <div className={`${styles.lines} selectable`}>
-        {file.lines.map((line, index) => (
-          <div key={index} className={styles.line} data-kind={line.kind}>
-            <span className={styles.no}>{line.oldNo ?? ""}</span>
-            <span className={styles.no}>{line.newNo ?? ""}</span>
-            <span className={styles.text}>
-              {line.kind === "hunk" ? line.text : line.text || " "}
-            </span>
-          </div>
-        ))}
-      </div>
+      <DiffLines lines={file.lines} />
     </details>
   );
 });

@@ -1,4 +1,4 @@
-import { Bot, FileDiff, FileText, Globe, Plus, SquareTerminal, X } from "lucide-react";
+import { Bot, FileDiff, FileText, GitBranch, Globe, Plus, SquareTerminal, X } from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -51,12 +51,18 @@ interface RightPanelProps {
 const ICONS: Record<SurfaceKind, (size: number) => ReactNode> = {
   terminal: (size) => <SquareTerminal size={size} strokeWidth={1.75} aria-hidden />,
   diff: (size) => <FileDiff size={size} strokeWidth={1.75} aria-hidden />,
+  git: (size) => <GitBranch size={size} strokeWidth={1.75} aria-hidden />,
   file: (size) => <FileText size={size} strokeWidth={1.75} aria-hidden />,
   browser: (size) => <Globe size={size} strokeWidth={1.75} aria-hidden />,
 };
 
 /** 空列表和"+"菜单里每种面板的单键快捷键。 */
-const KEYS: Record<AddableSurfaceKind, string> = { terminal: "T", diff: "D", browser: "B" };
+const KEYS: Record<AddableSurfaceKind, string> = {
+  terminal: "T",
+  diff: "D",
+  git: "G",
+  browser: "B",
+};
 
 /**
  * 右侧面板:顶上一排标签页 + "+",下面是当前标签页的内容;

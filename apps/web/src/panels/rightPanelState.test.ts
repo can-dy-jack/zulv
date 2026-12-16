@@ -14,6 +14,7 @@ import {
   nextTerminalId,
   openDiff,
   openFile,
+  openGit,
   parseRightPanelState,
   removeTerminal,
   setBrowserUrl,
@@ -70,6 +71,17 @@ describe("right panel", () => {
     expect(ids(state)).toEqual(["terminal:term-1", "diff"]);
     expect(state.activeId).toBe("diff");
     expect(state.surfaces[1]).toMatchObject({ scope: { kind: "turn", runId: "r1" } });
+  });
+
+  it("keeps a single source control tab and survives a reload", () => {
+    let state = openGit(addTerminal(EMPTY_RIGHT_PANEL, "term-1"));
+    state = activate(state, "terminal:term-1");
+    state = openGit(state);
+    expect(ids(state)).toEqual(["terminal:term-1", "git"]);
+    expect(state.activeId).toBe("git");
+    expect(parseRightPanelState(JSON.parse(JSON.stringify(state))).surfaces).toEqual(
+      state.surfaces,
+    );
   });
 
   it("picks the lowest unused terminal number", () => {

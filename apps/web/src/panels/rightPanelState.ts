@@ -1,6 +1,6 @@
 /**
  * 线程右侧面板:一个开关、一排标签页,每个标签页是一种"面板"——
- * 终端(可以开多个,每个标签页里最多左右/上下分成 4 格)、diff(只有一个)、文件(只有一个,从对话里的
+ * 终端(可以开多个,每个标签页里最多左右/上下分成 4 格)、diff(只有一个)、源代码管理(只有一个)、文件(只有一个,从对话里的
  * 文件链接打开,不能从"+"新建)、浏览器(可以开多个,桌面版才有;网页本身由 `browser/browserStore.ts` 持有)。
  * 这里只放纯状态和它的变换(有测试),渲染在 `RightPanel.tsx`,接线在 `thread/ThreadView.tsx`。
  * 状态按线程记在 localStorage(`zulv.right-panel`),刷新后标签页还在;终端进程在服务端,接回即可。
@@ -27,6 +27,7 @@ export type Surface =
       readonly split: SplitDirection;
     }
   | { readonly kind: "diff"; readonly id: "diff"; readonly scope: DiffScope }
+  | { readonly kind: "git"; readonly id: "git" }
   | {
       readonly kind: "file";
       readonly id: "file";
@@ -212,6 +213,15 @@ export function openDiff(state: RightPanelState, scope: DiffScope): RightPanelSt
     ? state.surfaces.map((surface) => (surface.kind === "diff" ? { ...surface, scope } : surface))
     : [...state.surfaces, { kind: "diff" as const, id: "diff" as const, scope }];
   return { ...state, open: true, activeId: "diff", surfaces };
+}
+
+/** 源代码管理只有一个标签页:已有就切过去,没有就加在最后。 */
+export function openGit(state: RightPanelState): RightPanelState {
+  const exists = state.surfaces.some((surface) => surface.kind === "git");
+  const surfaces: ReadonlyArray<Surface> = exists
+    ? state.surfaces
+    : [...state.surfaces, { kind: "git", id: "git" }];
+  return { ...state, open: true, activeId: "git", surfaces };
 }
 
 /** 文件只有一个标签页(照 diff):已有就换成这个文件并切过去,没有就加在最后。 */
@@ -403,6 +413,7 @@ function parseSurface(value: unknown): Surface | null {
       owner: raw["owner"] === "agent" ? "agent" : "user",
     };
   }
+  if (raw["kind"] === "git") return { kind: "git", id: "git" };
   if (raw["kind"] === "diff") return { kind: "diff", id: "diff", scope: parseScope(raw["scope"]) };
   if (raw["kind"] === "file") {
     const path = raw["path"];

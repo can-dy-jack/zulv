@@ -1,0 +1,411 @@
+import type { GitStatus } from "@zulv/contracts";
+import { ChevronRight, Minus, Plus, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { useTranslation } from "../i18n/index.ts";
+import { errorText } from "../i18n/messages.ts";
+import { connection } from "../state/runtime.ts";
+import { Button } from "../ui/Button.tsx";
+import { OPERATION_KEYS } from "../thread/gitBadge.ts";
+import { DiffLines, parsePatch } from "./DiffPanel.tsx";
+import {
+  commitMode,
+  groupFiles,
+  splitPath,
+  statusLetter,
+  type GitRow,
+  type GitSection,
+} from "./gitRows.ts";
+import styles from "./GitPanel.module.css";
+
+interface GitPanelProps {
+  readonly threadId: string;
+  readonly status: GitStatus | null;
+  readonly refresh: () => void;
+  /** 有写权限才能暂存、提交、丢弃;只读连接只能看。 */
+  readonly canWrite: boolean;
+}
+
+/** 展开一个文件时的 diff:新的状态来了(`version` 变了)就重新读,读的时候先留着旧的。 */
+function RowDiff({
+  threadId,
+  row,
+  version,
+}: {
+  readonly threadId: string;
+  readonly row: GitRow;
+  readonly version: unknown;
+}) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<
+    | { readonly kind: "loading" }
+    | { readonly kind: "error"; readonly message: string }
+    | { readonly kind: "ready"; readonly patch: string; readonly truncated: boolean }
+  >({ kind: "loading" });
+  useEffect(() => {
+    let live = true;
+    connection
+      .request("getGitFileDiff", {
+        threadId,
+        path: row.path,
+        ...(row.origPath === undefined ? {} : { origPath: row.origPath }),
+        kind: row.diff,
+      })
+      .then(
+        (diff) => live && setState({ kind: "ready", ...diff }),
+        (reason: unknown) => live && setState({ kind: "error", message: errorText(reason) }),
+      );
+    return () => {
+      live = false;
+    };
+  }, [threadId, row.path, row.origPath, row.diff, version]);
+  const files = useMemo(() => (state.kind === "ready" ? parsePatch(state.patch) : []), [state]);
+  if (state.kind === "loading") return <div className={styles.note}>{t("common.loading")}</div>;
+  if (state.kind === "error") return <div className="form-error">{state.message}</div>;
+  return (
+    <div className={styles.diff}>
+      {files.length === 0 && <div className={styles.note}>{t("gitPanel.noDiff")}</div>}
+      {files.map((file, index) => (
+        <div key={`${index}:${file.path}`}>
+          {files.length > 1 && <div className={styles.diffFile}>{file.path}</div>}
+          <DiffLines lines={file.lines} />
+        </div>
+      ))}
+      {state.truncated && <div className="form-error">{t("diff.truncated")}</div>}
+    </div>
+  );
+}
+
+interface RowActions {
+  readonly canWrite: boolean;
+  readonly confirming: string | null;
+  readonly expanded: ReadonlySet<string>;
+  readonly toggle: (key: string) => void;
+  readonly stage: (rows: ReadonlyArray<GitRow>) => void;
+  readonly unstage: (rows: ReadonlyArray<GitRow>) => void;
+  readonly discard: (rows: ReadonlyArray<GitRow>, confirmKey: string) => void;
+}
+
+function FileRow({
+  row,
+  actions,
+  threadId,
+  version,
+}: {
+  readonly row: GitRow;
+  readonly actions: RowActions;
+  readonly threadId: string;
+  readonly version: unknown;
+}) {
+  const { t } = useTranslation();
+  const { dir, name } = splitPath(row.path);
+  const open = actions.expanded.has(row.key);
+  const staged = row.section === "staged";
+  const confirming = actions.confirming === row.key;
+  return (
+    <div className={styles.rowGroup}>
+      <div className={styles.row} data-git-row={row.key}>
+        <button
+          type="button"
+          className={styles.rowMain}
+          aria-expanded={open}
+          title={row.origPath === undefined ? row.path : `${row.origPath} → ${row.path}`}
+          onClick={() => actions.toggle(row.key)}
+        >
+          <ChevronRight
+            size={14}
+            strokeWidth={1.75}
+            className={styles.chevron}
+            data-open={open || undefined}
+            aria-hidden
+          />
+          <span className={styles.path}>
+            <span className={styles.dir}>{dir}</span>
+            {name}
+          </span>
+          <span className={styles.letter} data-kind={row.kind}>
+            {statusLetter(row.kind)}
+          </span>
+        </button>
+        {actions.canWrite && (
+          <span className={styles.rowActions} data-confirming={confirming || undefined}>
+            <Button
+              size="xs"
+              variant={confirming ? "danger" : "ghost"}
+              icon={!confirming}
+              aria-label={t("gitPanel.discard")}
+              title={confirming ? t("gitPanel.discardHint") : t("gitPanel.discard")}
+              onClick={() => actions.discard([row], row.key)}
+            >
+              {confirming ? (
+                t("gitPanel.confirmDiscard")
+              ) : (
+                <Undo2 size={13} strokeWidth={1.75} aria-hidden />
+              )}
+            </Button>
+            {row.section !== "conflicted" && !confirming && (
+              <Button
+                size="xs"
+                variant="ghost"
+                icon
+                aria-label={staged ? t("gitPanel.unstage") : t("gitPanel.stage")}
+                title={staged ? t("gitPanel.unstage") : t("gitPanel.stage")}
+                onClick={() => (staged ? actions.unstage([row]) : actions.stage([row]))}
+              >
+                {staged ? (
+                  <Minus size={14} strokeWidth={1.75} aria-hidden />
+                ) : (
+                  <Plus size={14} strokeWidth={1.75} aria-hidden />
+                )}
+              </Button>
+            )}
+          </span>
+        )}
+      </div>
+      {open && <RowDiff threadId={threadId} row={row} version={version} />}
+    </div>
+  );
+}
+
+function Section({
+  section,
+  rows,
+  actions,
+  threadId,
+  version,
+}: {
+  readonly section: GitSection;
+  readonly rows: ReadonlyArray<GitRow>;
+  readonly actions: RowActions;
+  readonly threadId: string;
+  readonly version: unknown;
+}) {
+  const { t } = useTranslation();
+  if (rows.length === 0) return null;
+  const confirmKey = `all:${section}`;
+  const confirming = actions.confirming === confirmKey;
+  return (
+    <section className={styles.section} data-git-section={section}>
+      <header className={styles.sectionHead}>
+        <span className={styles.sectionTitle}>{t(`gitPanel.section.${section}`)}</span>
+        <span className={styles.count}>{rows.length}</span>
+        {actions.canWrite && section !== "conflicted" && (
+          <span className={styles.sectionActions}>
+            {section === "unstaged" && (
+              <Button
+                size="xs"
+                variant={confirming ? "danger" : "ghost"}
+                icon={!confirming}
+                aria-label={t("gitPanel.discardAll")}
+                title={confirming ? t("gitPanel.discardHint") : t("gitPanel.discardAll")}
+                onClick={() => actions.discard(rows, confirmKey)}
+              >
+                {confirming ? (
+                  t("gitPanel.confirmDiscard")
+                ) : (
+                  <Undo2 size={13} strokeWidth={1.75} aria-hidden />
+                )}
+              </Button>
+            )}
+            {!confirming && (
+              <Button
+                size="xs"
+                variant="ghost"
+                icon
+                aria-label={
+                  section === "staged" ? t("gitPanel.unstageAll") : t("gitPanel.stageAll")
+                }
+                title={section === "staged" ? t("gitPanel.unstageAll") : t("gitPanel.stageAll")}
+                onClick={() => (section === "staged" ? actions.unstage(rows) : actions.stage(rows))}
+              >
+                {section === "staged" ? (
+                  <Minus size={14} strokeWidth={1.75} aria-hidden />
+                ) : (
+                  <Plus size={14} strokeWidth={1.75} aria-hidden />
+                )}
+              </Button>
+            )}
+          </span>
+        )}
+      </header>
+      {rows.map((row) => (
+        <FileRow key={row.key} row={row} actions={actions} threadId={threadId} version={version} />
+      ))}
+    </section>
+  );
+}
+
+/**
+ * 右侧面板的"源代码管理"标签页:提交说明和提交按钮在上,冲突 / 已暂存 / 更改三组文件在下,
+ * 每个文件可以展开看 diff、暂存、丢弃。数据来自线程的 Git 状态(`useGitStatus`),
+ * 动作做完后重新读一次状态。
+ */
+export function GitPanel({ threadId, status, refresh, canWrite }: GitPanelProps) {
+  const { t } = useTranslation();
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState<"commit" | "generate" | "action" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const rows = useMemo(() => groupFiles(status?.files ?? []), [status]);
+  const mode = commitMode(rows);
+
+  const run = async (kind: "commit" | "generate" | "action", task: () => Promise<void>) => {
+    setPending(kind);
+    setError(null);
+    setNotice(null);
+    try {
+      await task();
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setPending(null);
+      refresh();
+    }
+  };
+  const paths = (list: ReadonlyArray<GitRow>) => list.map((row) => row.path);
+  const actions: RowActions = {
+    canWrite,
+    confirming,
+    expanded,
+    toggle: (key) =>
+      setExpanded((current) => {
+        const next = new Set(current);
+        if (!next.delete(key)) next.add(key);
+        return next;
+      }),
+    stage: (list) =>
+      void run("action", () =>
+        connection
+          .request("gitSetStaged", { threadId, paths: paths(list), staged: true })
+          .then(() => {}),
+      ),
+    unstage: (list) =>
+      void run("action", () =>
+        connection
+          .request("gitSetStaged", { threadId, paths: paths(list), staged: false })
+          .then(() => {}),
+      ),
+    discard: (list, confirmKey) => {
+      if (confirming !== confirmKey) return setConfirming(confirmKey);
+      setConfirming(null);
+      const scope = list[0]?.section === "unstaged" ? "unstaged" : "all";
+      void run("action", () =>
+        connection.request("gitDiscard", { threadId, paths: paths(list), scope }).then(() => {}),
+      );
+    },
+  };
+
+  const generate = () =>
+    void run("generate", async () => {
+      const result = await connection.request("generateCommitMessage", { threadId });
+      setMessage(result.message);
+    });
+  const commit = () =>
+    void run("commit", async () => {
+      const result = await connection.request("gitCommit", {
+        threadId,
+        message,
+        stageAll: mode === "all",
+      });
+      setMessage("");
+      setNotice(t("gitPanel.committed", { sha: result.sha }));
+    });
+  const canCommit = canWrite && mode !== "none" && message.trim() !== "" && pending === null;
+  const onMessageKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && canCommit) {
+      event.preventDefault();
+      commit();
+    }
+  };
+
+  const total = rows.conflicted.length + rows.staged.length + rows.unstaged.length;
+  return (
+    <section className={styles.root} data-git-panel>
+      <header className={styles.header}>
+        <span className={styles.title}>
+          {t("rightPanel.surface.git")}
+          {status?.operation != null && (
+            <span className={styles.operation}>
+              {t(`thread.header.operation.${OPERATION_KEYS[status.operation]}`)}
+            </span>
+          )}
+        </span>
+        <Button
+          variant="ghost"
+          size="sm"
+          icon
+          aria-label={t("gitPanel.refresh")}
+          title={t("gitPanel.refresh")}
+          onClick={refresh}
+        >
+          <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
+        </Button>
+      </header>
+      <div className={styles.body}>
+        {canWrite ? (
+          <div className={styles.commit}>
+            <textarea
+              value={message}
+              rows={3}
+              placeholder={t("gitPanel.messagePlaceholder")}
+              aria-label={t("gitPanel.messagePlaceholder")}
+              disabled={pending === "commit"}
+              onChange={(event) => setMessage(event.target.value)}
+              onKeyDown={onMessageKeyDown}
+            />
+            <div className={styles.commitBar}>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon
+                aria-label={t("gitPanel.generate")}
+                title={pending === "generate" ? t("gitPanel.generating") : t("gitPanel.generate")}
+                disabled={mode === "none" || pending !== null}
+                onClick={generate}
+              >
+                <Sparkles size={14} strokeWidth={1.75} aria-hidden />
+              </Button>
+              <Button size="sm" variant="primary" disabled={!canCommit} onClick={commit}>
+                {mode === "all" ? t("gitPanel.commitAll") : t("gitPanel.commit")}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className={styles.note}>{t("gitPanel.readOnly")}</div>
+        )}
+        {error !== null && <div className="form-error">{error}</div>}
+        {notice !== null && <div className={styles.note}>{notice}</div>}
+        {status === null ? (
+          <div className="empty">{t("common.loading")}</div>
+        ) : (
+          <>
+            {total === 0 && <div className="empty">{t("gitPanel.clean")}</div>}
+            <Section
+              section="conflicted"
+              rows={rows.conflicted}
+              actions={actions}
+              threadId={threadId}
+              version={status}
+            />
+            <Section
+              section="staged"
+              rows={rows.staged}
+              actions={actions}
+              threadId={threadId}
+              version={status}
+            />
+            <Section
+              section="unstaged"
+              rows={rows.unstaged}
+              actions={actions}
+              threadId={threadId}
+              version={status}
+            />
+            {status.truncated && <div className="form-error">{t("gitPanel.truncated")}</div>}
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -1,11 +1,11 @@
 import { SCRATCH_PROJECT_ID } from "@zulv/contracts";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { loadOrCreateToken } from "../src/api/auth.ts";
-import { startCore, type Core } from "../src/core.ts";
+import { startCore, type Core, type CoreOptions } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/api/origin.ts";
 import { applyEvent, loadProjection } from "../src/orchestration/projection.ts";
 import { addProject } from "../src/workspace/projects.ts";
@@ -37,12 +37,14 @@ async function setup(
     mode?: "dev" | "prod";
     diagnostics?: boolean;
     agents?: ReturnType<typeof singleAgent>;
+    titleGenerator?: CoreOptions["titleGenerator"];
   } = {},
 ) {
-  const { agents, ...serverOptions } = options;
+  const { agents, titleGenerator, ...serverOptions } = options;
   core = startCore({
     dbPath: ":memory:",
     agents: agents ?? singleAgent(fakeAgentAdapter()),
+    ...(titleGenerator === undefined ? {} : { titleGenerator }),
     worktreeRoot: tempDir("ade-wt-root-"),
     scratchRoot: join(tempDir("ade-scratch-"), "scratch"),
     terminals: { shell: "/bin/sh", shellArgs: [] },
@@ -518,6 +520,86 @@ describe("ws worktree status and thread deletion", () => {
       branch,
       baseAhead: 0,
       files: [],
+    });
+  });
+
+  it("stages, commits, discards and describes changes through the git RPCs", async () => {
+    const prompts: string[] = [];
+    await setup({
+      titleGenerator: () => ({
+        generate: async () => null,
+        ask: async ({ prompt }) => {
+          prompts.push(prompt);
+          return "```\nAdd b\n```";
+        },
+      }),
+    });
+    const client = await connect();
+    const repo = tempDir("ade-gitrpc-repo-");
+    const sh = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd: repo, encoding: "utf8" },
+      ).trimEnd();
+    sh("init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "init");
+    const { threadId } = createThread(core, repo);
+
+    writeFileSync(join(repo, "b.txt"), "bee\n");
+    writeFileSync(join(repo, "a.txt"), "zzz-unstaged\n");
+    expect(
+      (await client.request("getGitFileDiff", { threadId, path: "b.txt", kind: "untracked" }))
+        .patch,
+    ).toContain("+bee");
+
+    await client.request("gitSetStaged", { threadId, paths: ["b.txt"], staged: true });
+    expect(await client.request("getGitStatus", { threadId })).toMatchObject({
+      files: [
+        { path: "a.txt", staged: null, unstaged: "modified" },
+        { path: "b.txt", staged: "added", unstaged: null },
+      ],
+    });
+    expect(await client.request("generateCommitMessage", { threadId })).toEqual({
+      message: "Add b",
+    });
+    expect(prompts[0]).toContain("bee");
+    expect(prompts[0]).not.toContain("zzz-unstaged");
+
+    expect(
+      await client.request("gitCommit", { threadId, message: "Add b", stageAll: false }),
+    ).toMatchObject({
+      subject: "Add b",
+    });
+    await client.request("gitDiscard", { threadId, paths: ["a.txt"], scope: "all" });
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
+    expect(await client.request("getGitStatus", { threadId })).toMatchObject({ files: [] });
+
+    await expect(
+      client.request("gitCommit", { threadId, message: "x", stageAll: true }),
+    ).rejects.toMatchObject({ code: "rejected" });
+    await expect(
+      client.request("gitDiscard", { threadId, paths: ["../x"], scope: "all" }),
+    ).rejects.toMatchObject({ code: "invalid" });
+    const plain = createThread(core);
+    await expect(
+      client.request("gitSetStaged", { threadId: plain.threadId, staged: true }),
+    ).rejects.toMatchObject({ code: "rejected" });
+    await expect(
+      client.request("gitSetStaged", { threadId: "nope", staged: true }),
+    ).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("says commit messages are unavailable without a title generator", async () => {
+    await setup();
+    const client = await connect();
+    const repo = tempDir("ade-gitrpc-repo-");
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    const { threadId } = createThread(core, repo);
+    await expect(client.request("generateCommitMessage", { threadId })).rejects.toMatchObject({
+      code: "rejected",
     });
   });
 

@@ -14,7 +14,7 @@ export function useGitStatus(
   threadId: string,
   enabled: boolean,
   refreshKey: unknown,
-): GitStatus | null {
+): { readonly status: GitStatus | null; readonly refresh: () => void } {
   const connectionStatus = useConnectionStatus();
   const [status, setStatus] = useState<GitStatus | null>(null);
   const sequence = useRef(0);
@@ -54,5 +54,5 @@ export function useGitStatus(
     };
   }, [active, refresh]);
 
-  return enabled ? status : null;
+  return { status: enabled ? status : null, refresh };
 }

@@ -190,3 +190,8 @@ export function getSharedGitStatus(
   if (shared.size > 64) shared.delete(shared.keys().next().value!);
   return result;
 }
+
+/** 写操作之后丢掉这个目录的共享结果,下一次请求重新读。 */
+export function invalidateGitStatus(cwd: string): void {
+  for (const key of shared.keys()) if (key.startsWith(`${cwd}\0`)) shared.delete(key);
+}
