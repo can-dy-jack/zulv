@@ -55,6 +55,8 @@ import {
   collectCommitContext,
   sanitizeCommitMessage,
 } from "../workspace/commitMessage.ts";
+import { switchBranch } from "../workspace/gitBranches.ts";
+import { resolveConflict, runOperation } from "../workspace/gitConflicts.ts";
 import { applyHunk } from "../workspace/gitHunk.ts";
 import { commitChanges, discardChanges, fileDiff, setStaged } from "../workspace/gitOps.ts";
 import { syncRemote } from "../workspace/gitRemote.ts";
@@ -157,6 +159,9 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   gitSetStaged: "write",
   gitDiscard: "write",
   gitApplyHunk: "write",
+  gitResolveConflict: "write",
+  gitOperation: "write",
+  gitSwitchBranch: "write",
   gitCommit: "write",
   generateCommitMessage: "write",
   // 联网、用服务端这台电脑上的 git / gh 凭据,会推送到远端或在 GitHub 上建 PR
@@ -684,6 +689,33 @@ export async function startWsServer(options: WsServerOptions) {
           });
           return reply<"gitApplyHunk">(frame.id, {});
         }
+        case "gitSwitchBranch": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          if (thread.worktree !== undefined)
+            throw new RpcError("rejected", "This thread's branch belongs to its worktree.");
+          // agent 正在改文件时换分支会把它脚下的文件换掉
+          if (
+            loadProjection(core.db, thread.id)?.runs.some((run) =>
+              isActiveRunStatus(run.status),
+            ) === true
+          )
+            throw new RpcError("rejected", "Stop the running turn before switching branches.");
+          const { branch, create, from } = frame.params;
+          return reply<"gitSwitchBranch">(
+            frame.id,
+            await switchBranch(cwd, { branch, create, from }),
+          );
+        }
+        case "gitResolveConflict": {
+          const { threadId, path, side } = frame.params;
+          await resolveConflict(gitCwd(threadId).cwd, { path, side });
+          return reply<"gitResolveConflict">(frame.id, {});
+        }
+        case "gitOperation":
+          return reply<"gitOperation">(
+            frame.id,
+            await runOperation(gitCwd(frame.params.threadId).cwd, frame.params.action),
+          );
         case "gitCommit": {
           const { message, stageAll } = frame.params;
           return reply<"gitCommit">(

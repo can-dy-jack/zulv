@@ -719,6 +719,79 @@ describe("ws worktree status and thread deletion", () => {
     });
   });
 
+  it("resolves a merge conflict and switches branches through the git RPCs", async () => {
+    await setup();
+    const client = await connect();
+    const repo = tempDir("ade-conflictrpc-repo-");
+    const sh = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd: repo, encoding: "utf8" },
+      ).trimEnd();
+    sh("init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "init");
+    sh("checkout", "-q", "-b", "feature");
+    writeFileSync(join(repo, "a.txt"), "feature\n");
+    sh("commit", "-q", "-am", "feature");
+    sh("checkout", "-q", "main");
+    writeFileSync(join(repo, "a.txt"), "main\n");
+    sh("commit", "-q", "-am", "main");
+    const { threadId } = createThread(core, repo);
+    expect(
+      await client.request("gitSwitchBranch", { threadId, branch: "feature", create: false }),
+    ).toEqual({
+      branch: "feature",
+    });
+    await client.request("gitSwitchBranch", { threadId, branch: "main", create: false });
+    await client.request("gitSwitchBranch", {
+      threadId,
+      branch: "topic",
+      create: true,
+      from: "main",
+    });
+    await client.request("gitSwitchBranch", { threadId, branch: "main", create: false });
+    try {
+      sh("merge", "feature");
+    } catch {
+      // 冲突
+    }
+    invalidateGitStatus(repo);
+    expect(await client.request("getGitStatus", { threadId })).toMatchObject({
+      operation: "merge",
+      counts: { conflicted: 1 },
+    });
+    await expect(
+      client.request("gitOperation", { threadId, action: "continue" }),
+    ).rejects.toMatchObject({
+      code: "rejected",
+    });
+    await client.request("gitResolveConflict", { threadId, path: "a.txt", side: "theirs" });
+    expect(await client.request("gitOperation", { threadId, action: "continue" })).toEqual({
+      done: true,
+    });
+    expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("feature\n");
+    const worktreeThread = id("thread");
+    core.sink.dispatch({
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId: worktreeThread,
+      projectId: loadProjection(core.db, threadId)!.thread.projectId,
+      title: "w",
+      worktree: true,
+    });
+    await client.request("openTerminal", { threadId: worktreeThread, cols: 80, rows: 24 });
+    await expect(
+      client.request("gitSwitchBranch", {
+        threadId: worktreeThread,
+        branch: "main",
+        create: false,
+      }),
+    ).rejects.toMatchObject({ code: "rejected" });
+  });
+
   it("says commit messages are unavailable without a title generator", async () => {
     await setup();
     const client = await connect();

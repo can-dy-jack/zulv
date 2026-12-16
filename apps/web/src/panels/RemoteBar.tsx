@@ -2,8 +2,10 @@ import type { GitStatus, PullRequestState } from "@zulv/contracts";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  ChevronDown,
   CloudDownload,
   ExternalLink,
+  GitBranch,
   GitPullRequest,
   Sparkles,
 } from "lucide-react";
@@ -14,6 +16,7 @@ import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { Switch } from "../ui/Switch.tsx";
+import { BranchMenu } from "./BranchMenu.tsx";
 import { checksVerdict, syncPlan } from "./remoteSync.ts";
 import styles from "./RemoteBar.module.css";
 
@@ -22,6 +25,8 @@ interface RemoteBarProps {
   readonly status: GitStatus;
   readonly refresh: () => void;
   readonly canWrite: boolean;
+  /** 给了项目 id 就能点分支名换分支(本地线程;worktree 线程不给)。 */
+  readonly branchMenuProject?: string | undefined;
 }
 
 const openExternal = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
@@ -168,7 +173,13 @@ function PullRequestDialog({
  * 源代码管理顶部:当前分支、领先落后,拉取 / 推送 / 抓取按钮,以及这个分支的 PR(已有就显示状态,
  * 没有就能创建)。联网的动作都在服务端那台电脑上用它已有的凭据做,从不强推。
  */
-export function RemoteBar({ threadId, status, refresh, canWrite }: RemoteBarProps) {
+export function RemoteBar({
+  threadId,
+  status,
+  refresh,
+  canWrite,
+  branchMenuProject,
+}: RemoteBarProps) {
   const { t } = useTranslation();
   const plan = syncPlan(status);
   const [pending, setPending] = useState<"fetch" | "pull" | "push" | null>(null);
@@ -203,7 +214,28 @@ export function RemoteBar({ threadId, status, refresh, canWrite }: RemoteBarProp
     <div className={styles.root} data-git-remote>
       <div className={styles.line}>
         <span className={styles.branch}>
-          {status.branch ?? `HEAD ${status.head ?? ""}`}
+          {canWrite && branchMenuProject !== undefined && status.operation === null ? (
+            <BranchMenu
+              threadId={threadId}
+              projectId={branchMenuProject}
+              current={status.branch}
+              onChanged={refresh}
+              onError={setError}
+              trigger={
+                <button
+                  type="button"
+                  className={styles.branchButton}
+                  title={t("branchMenu.switch")}
+                >
+                  <GitBranch size={12} strokeWidth={1.75} aria-hidden />
+                  {status.branch ?? `HEAD ${status.head ?? ""}`}
+                  <ChevronDown size={12} strokeWidth={1.75} aria-hidden />
+                </button>
+              }
+            />
+          ) : (
+            (status.branch ?? `HEAD ${status.head ?? ""}`)
+          )}
           {status.remote === null ? (
             <span className={styles.muted}>{t("gitPanel.noRemote")}</span>
           ) : status.upstream === null ? (

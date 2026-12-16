@@ -832,6 +832,36 @@ export const ClientFrame = Schema.Union([
       hunk: Schema.String.check(Schema.isMaxLength(500)),
     }),
   }),
+  /** 本地线程:切换分支,或新建分支并切过去(worktree 线程的分支由 worktree 管,不能切)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitSwitchBranch"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      branch: Schema.String.check(Schema.isMaxLength(200)),
+      create: Schema.Boolean,
+      from: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+    }),
+  }),
+  /** 解决一个冲突文件:取我方 / 对方的整个文件,或标记手工改好的为已解决(都会 `git add`)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitResolveConflict"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      path: GitPath,
+      side: Schema.Literals(["ours", "theirs", "mark"]),
+    }),
+  }),
+  /** 对进行中的合并 / 变基 / 拣选 / 回滚:继续、中止、跳过(合并没有跳过)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitOperation"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      action: Schema.Literals(["continue", "abort", "skip"]),
+    }),
+  }),
   /** 丢弃改动(不可逆;服务端会先留一份快照)。 */
   Schema.Struct({
     id: Id,
@@ -1842,6 +1872,9 @@ export interface RpcResults {
   readonly gitSetStaged: Record<string, never>;
   readonly gitDiscard: Record<string, never>;
   readonly gitApplyHunk: Record<string, never>;
+  readonly gitResolveConflict: Record<string, never>;
+  readonly gitOperation: { readonly done: boolean };
+  readonly gitSwitchBranch: { readonly branch: string };
   readonly gitCommit: { readonly sha: string; readonly subject: string };
   readonly generateCommitMessage: { readonly message: string };
   readonly gitSync: Record<string, never>;

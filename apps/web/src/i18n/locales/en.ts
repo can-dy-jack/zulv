@@ -686,6 +686,31 @@ export const en = {
     fileCount_other: "{{count}} files",
   },
   gitPanel: {
+    conflict: {
+      ours: "Ours",
+      theirs: "Theirs",
+      mark: "Resolved",
+      oursHint:
+        "Keep our whole file (the current branch in a merge, the branch being rebased onto in a rebase)",
+      theirsHint:
+        "Keep their whole file (the incoming branch in a merge, your own commit in a rebase)",
+      markHint: "I fixed it by hand: mark it as resolved",
+    },
+    operation: {
+      conflicts_one: "{{count}} file still has conflicts",
+      conflicts_other: "{{count}} files still have conflicts",
+      ready: "All conflicts are resolved: you can continue",
+      continue: "Continue",
+      skip: "Skip this commit",
+      abort: "Abort",
+      confirmAbort: "Abort?",
+      again: "It stopped again on the next commit's conflicts: keep resolving",
+      askAgent: "Ask the agent",
+      askAgentHint:
+        "Puts the conflicted files and instructions into the composer to check and send",
+      rebaseHint:
+        'In a rebase, "ours" is the branch being rebased onto and "theirs" is your own commit',
+    },
     stageHunk: "Stage this hunk",
     unstageHunk: "Unstage this hunk",
     discardHunk: "Discard this hunk",
@@ -800,6 +825,17 @@ export const en = {
     binary: "Binary file: nothing to show",
     renamedOnly: "Only renamed, the content did not change",
     noContent: "Nothing to show",
+  },
+  branchMenu: {
+    switch: "Switch branch",
+    remote: "Remote branch",
+    new: "New branch…",
+    createTitle: "New branch",
+    createHint:
+      "Creates a branch from the chosen one and switches to it; uncommitted changes come along.",
+    name: "Branch name",
+    from: "Based on",
+    create: "Create and switch",
   },
   openIn: {
     open: "Open in editor",

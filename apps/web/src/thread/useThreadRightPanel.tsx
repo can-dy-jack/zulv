@@ -356,6 +356,7 @@ export function useThreadRightPanel({
         refresh={refreshGitStatus}
         canWrite={canWrite}
         worktree={worktree}
+        projectId={projection?.thread.projectId ?? ""}
       />
     ) : surface.kind === "browser" ? (
       <BrowserSurface

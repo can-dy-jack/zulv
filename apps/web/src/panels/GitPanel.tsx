@@ -16,6 +16,8 @@ import { errorText } from "../i18n/messages.ts";
 import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { OPERATION_KEYS } from "../thread/gitBadge.ts";
+import { insertIntoComposer } from "../composer/composerInsert.ts";
+import { conflictPrompt } from "./conflicts.ts";
 import { parsePatch } from "./diffModel.ts";
 import { loadDiffMode, saveDiffMode } from "./diffPrefs.ts";
 import { DiffBody, type DiffMode } from "./DiffView.tsx";
@@ -26,6 +28,7 @@ import {
   splitPath,
   statusLetter,
   type GitRow,
+  type GitRows,
   type GitSection,
 } from "./gitRows.ts";
 import { RemoteBar } from "./RemoteBar.tsx";
@@ -40,6 +43,8 @@ interface GitPanelProps {
   readonly canWrite: boolean;
   /** worktree 线程的信息(基准分支、分支名);本地线程没有。 */
   readonly worktree: ThreadWorktree | undefined;
+  /** 线程所属项目(本地线程的分支菜单用它列分支)。 */
+  readonly projectId: string;
 }
 
 /** 展开一个文件时的 diff:新的状态来了(`version` 变了)就重新读,读的时候先留着旧的;能在 hunk 头上暂存 / 丢弃单个 hunk。 */
@@ -181,6 +186,7 @@ interface RowActions {
   readonly stage: (rows: ReadonlyArray<GitRow>) => void;
   readonly unstage: (rows: ReadonlyArray<GitRow>) => void;
   readonly discard: (rows: ReadonlyArray<GitRow>, confirmKey: string) => void;
+  readonly resolve: (row: GitRow, side: "ours" | "theirs" | "mark") => void;
 }
 
 function FileRow({
@@ -226,20 +232,34 @@ function FileRow({
         </button>
         {actions.canWrite && (
           <span className={styles.rowActions} data-confirming={confirming || undefined}>
-            <Button
-              size="xs"
-              variant={confirming ? "danger" : "ghost"}
-              icon={!confirming}
-              aria-label={t("gitPanel.discard")}
-              title={confirming ? t("gitPanel.discardHint") : t("gitPanel.discard")}
-              onClick={() => actions.discard([row], row.key)}
-            >
-              {confirming ? (
-                t("gitPanel.confirmDiscard")
-              ) : (
-                <Undo2 size={13} strokeWidth={1.75} aria-hidden />
-              )}
-            </Button>
+            {row.section === "conflicted" &&
+              (["ours", "theirs", "mark"] as const).map((side) => (
+                <Button
+                  key={side}
+                  size="xs"
+                  variant="ghost"
+                  title={t(`gitPanel.conflict.${side}Hint`)}
+                  onClick={() => actions.resolve(row, side)}
+                >
+                  {t(`gitPanel.conflict.${side}`)}
+                </Button>
+              ))}
+            {row.section !== "conflicted" && (
+              <Button
+                size="xs"
+                variant={confirming ? "danger" : "ghost"}
+                icon={!confirming}
+                aria-label={t("gitPanel.discard")}
+                title={confirming ? t("gitPanel.discardHint") : t("gitPanel.discard")}
+                onClick={() => actions.discard([row], row.key)}
+              >
+                {confirming ? (
+                  t("gitPanel.confirmDiscard")
+                ) : (
+                  <Undo2 size={13} strokeWidth={1.75} aria-hidden />
+                )}
+              </Button>
+            )}
             {row.section !== "conflicted" && !confirming && (
               <Button
                 size="xs"
@@ -342,12 +362,116 @@ function Section({
   );
 }
 
+/** 合并 / 变基 / 拣选 / 回滚进行中:显示还剩几个冲突,能继续、跳过、中止,或者把冲突交给 agent。 */
+function OperationBar({
+  threadId,
+  status,
+  rows,
+  canWrite,
+  refresh,
+}: {
+  readonly threadId: string;
+  readonly status: GitStatus;
+  readonly rows: GitRows;
+  readonly canWrite: boolean;
+  readonly refresh: () => void;
+}) {
+  const { t } = useTranslation();
+  const [pending, setPending] = useState(false);
+  const [confirmAbort, setConfirmAbort] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const operation = status.operation;
+  if (operation === null) return null;
+  const conflicts = rows.conflicted.length;
+  const act = async (action: "continue" | "abort" | "skip") => {
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    setConfirmAbort(false);
+    try {
+      const result = await connection.request("gitOperation", { threadId, action });
+      if (action === "continue" && !result.done) setNotice(t("gitPanel.operation.again"));
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setPending(false);
+      refresh();
+    }
+  };
+  return (
+    <div className={styles.operationBar} data-git-operation={operation}>
+      <div className={styles.operationText}>
+        {t(`thread.header.operation.${OPERATION_KEYS[operation]}`)}
+        {conflicts > 0
+          ? ` · ${t("gitPanel.operation.conflicts", { count: conflicts })}`
+          : ` · ${t("gitPanel.operation.ready")}`}
+      </div>
+      {operation === "rebase" && conflicts > 0 && (
+        <div className={styles.note}>{t("gitPanel.operation.rebaseHint")}</div>
+      )}
+      {canWrite && (
+        <div className={styles.operationButtons}>
+          <Button
+            size="xs"
+            variant="primary"
+            disabled={pending || conflicts > 0}
+            onClick={() => void act("continue")}
+          >
+            {t("gitPanel.operation.continue")}
+          </Button>
+          {operation !== "merge" && (
+            <Button size="xs" variant="outline" disabled={pending} onClick={() => void act("skip")}>
+              {t("gitPanel.operation.skip")}
+            </Button>
+          )}
+          <Button
+            size="xs"
+            variant={confirmAbort ? "danger" : "outline"}
+            disabled={pending}
+            onClick={() => (confirmAbort ? void act("abort") : setConfirmAbort(true))}
+          >
+            {confirmAbort ? t("gitPanel.operation.confirmAbort") : t("gitPanel.operation.abort")}
+          </Button>
+          {conflicts > 0 && (
+            <Button
+              size="xs"
+              variant="ghost"
+              title={t("gitPanel.operation.askAgentHint")}
+              onClick={() =>
+                insertIntoComposer(
+                  conflictPrompt(
+                    operation,
+                    rows.conflicted.map((row) => row.path),
+                  ),
+                )
+              }
+            >
+              <Sparkles size={13} strokeWidth={1.75} aria-hidden />
+              {t("gitPanel.operation.askAgent")}
+            </Button>
+          )}
+        </div>
+      )}
+      {error !== null && <div className="form-error">{error}</div>}
+      {notice !== null && <div className={styles.note}>{notice}</div>}
+    </div>
+  );
+}
+
 /**
  * 右侧面板的"源代码管理"标签页:提交说明和提交按钮在上,冲突 / 已暂存 / 更改三组文件在下,
  * 每个文件可以展开看 diff、暂存、丢弃。数据来自线程的 Git 状态(`useGitStatus`),
  * 动作做完后重新读一次状态。
  */
-export function GitPanel({ threadId, status, refresh, canWrite, worktree }: GitPanelProps) {
+export function GitPanel({
+  threadId,
+  status,
+  refresh,
+  canWrite,
+  worktree,
+  projectId,
+}: GitPanelProps) {
   const { t } = useTranslation();
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<"commit" | "generate" | "action" | null>(null);
@@ -398,6 +522,10 @@ export function GitPanel({ threadId, status, refresh, canWrite, worktree }: GitP
         connection
           .request("gitSetStaged", { threadId, paths: paths(list), staged: false })
           .then(() => {}),
+      ),
+    resolve: (row, side) =>
+      void run("action", () =>
+        connection.request("gitResolveConflict", { threadId, path: row.path, side }).then(() => {}),
       ),
     discard: (list, confirmKey) => {
       if (confirming !== confirmKey) return setConfirming(confirmKey);
@@ -487,7 +615,22 @@ export function GitPanel({ threadId, status, refresh, canWrite, worktree }: GitP
         </span>
       </header>
       {status !== null && (
-        <RemoteBar threadId={threadId} status={status} refresh={refresh} canWrite={canWrite} />
+        <RemoteBar
+          threadId={threadId}
+          status={status}
+          refresh={refresh}
+          canWrite={canWrite}
+          branchMenuProject={worktree === undefined ? projectId : undefined}
+        />
+      )}
+      {status !== null && (
+        <OperationBar
+          threadId={threadId}
+          status={status}
+          rows={rows}
+          canWrite={canWrite}
+          refresh={refresh}
+        />
       )}
       {status !== null && worktree !== undefined && (
         <WorktreeBar

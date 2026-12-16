@@ -124,3 +124,21 @@
   gap: var(--space-2);
   font-size: var(--font-size-sm);
 }
+
+.branchButton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: 1px var(--space-2);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.branchButton:hover {
+  background: color-mix(in srgb, var(--bg-active), var(--text-1) 6%);
+}
