@@ -114,6 +114,8 @@ export class AcpConnection {
   private rawMessageHandler?: RawMessageHandler;
   private exitHandler?: ExitHandler;
   private closed = false;
+  /** spawn 出来的 agent 进程;用现成的流(测试)时是 null。 */
+  readonly pid: number | null = null;
 
   /**
    * - `string`:用当前 node 运行的脚本路径。
@@ -140,6 +142,7 @@ export class AcpConnection {
         onStderr?.(text);
       });
 
+      this.pid = agent.pid ?? null;
       this.input = agent.stdout;
       this.output = agent.stdin;
       this.closeTransport = () => {

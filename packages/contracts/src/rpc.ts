@@ -306,6 +306,32 @@ export const TerminalInfo = Schema.Struct({
 });
 export type TerminalInfo = typeof TerminalInfo.Type;
 
+/**
+ * 线程里检测到的一个本机服务(开发服务器之类):线程的终端或 agent 起的进程在监听的 TCP 端口,
+ * 或者终端输出里出现过、眼下确实有人在监听的 `http://localhost:端口` 地址。
+ */
+export const ThreadPort = Schema.Struct({
+  port: Schema.Number,
+  /** 监听的地址(`127.0.0.1`、`::1`、`*` 等);只从终端输出里认出来的是地址里的主机名。 */
+  host: Schema.String,
+  /** 监听这个端口的进程;只从终端输出里认出来(或平台查不到进程)时是 null。 */
+  pid: Schema.NullOr(Schema.Number),
+  /** 进程名(`node`、`python3`)。 */
+  process: Schema.NullOr(Schema.String),
+  /** 打开用的地址:终端输出里有就用它(带路径),否则 `http://localhost:端口/`。 */
+  url: Schema.String,
+  /** 第一次检测到的时间(毫秒时间戳)。 */
+  firstSeenAt: Schema.Number,
+});
+export type ThreadPort = typeof ThreadPort.Type;
+
+/** `subscribePorts` 的推送:每次变化推一份完整列表(按端口排)。 */
+export const PortStreamItem = Schema.Struct({
+  kind: Schema.Literal("ports"),
+  ports: Schema.Array(ThreadPort),
+});
+export type PortStreamItem = typeof PortStreamItem.Type;
+
 export const AgentQuotaStatus = Schema.Literals(["ok", "unsupported", "unauthenticated", "error"]);
 export type AgentQuotaStatus = typeof AgentQuotaStatus.Type;
 
@@ -780,6 +806,15 @@ export const ClientFrame = Schema.Union([
       terminalId: Schema.optionalKey(TerminalId),
       afterOffset: Schema.optionalKey(Schema.Number),
     }),
+  }),
+  /**
+   * 订阅线程里检测到的本机服务(见 ThreadPort):有订阅时服务端每隔几秒查一次线程的终端和 agent 进程(连同子孙进程)
+   * 在监听哪些端口,变了就推一份完整列表;订阅后马上推第一份。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("subscribePorts"),
+    params: Schema.Struct({ threadId: Schema.String }),
   }),
   Schema.Struct({ id: Id, method: Schema.Literal("getDiagnostics") }),
   /** 开一个临时会话再关掉,确认 agent 真的能起来;会 spawn 进程,所以是 admin。 */
@@ -1511,6 +1546,7 @@ export interface RpcResults {
   };
   readonly openInEditor: Record<string, never>;
   readonly subscribeTerminal: Record<string, never>;
+  readonly subscribePorts: Record<string, never>;
   readonly createPairing: PairingInfo;
   readonly listAuthSessions: ReadonlyArray<AuthSessionInfo>;
   readonly revokeAuthSession: Record<string, never>;
@@ -1564,7 +1600,7 @@ export const ServerFrame = Schema.Union([
   }),
   Schema.Struct({
     sub: Schema.Number,
-    item: Schema.Union([ThreadStreamItem, ShellStreamItem, TerminalStreamItem]),
+    item: Schema.Union([ThreadStreamItem, ShellStreamItem, TerminalStreamItem, PortStreamItem]),
   }),
 ]);
 export type ServerFrame = typeof ServerFrame.Type;

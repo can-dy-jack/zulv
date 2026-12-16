@@ -57,6 +57,7 @@ import { PanelControls, ThreadActions, ThreadControls } from "./PanelControls.ts
 import { ThreadUsageButton } from "./ThreadUsageButton.tsx";
 import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
 import { FileLinkContext, type FileTarget } from "../panels/fileLinks.ts";
+import { BrowserLinkContext } from "../browser/browserLinks.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline, type TimelinePlanAction, type TimelineRewind } from "./Timeline.tsx";
 import type { EditedMessage } from "./UserMessageEditor.tsx";
@@ -137,6 +138,13 @@ export function ThreadView({
   const fileLinks = useMemo(
     () => (canWrite && threadCwd !== undefined ? { cwd: threadCwd, open: openFile } : null),
     [canWrite, threadCwd, openFile],
+  );
+  // 对话和终端里的本机链接在内置浏览器里打开(只有桌面版有)
+  const openBrowser = useCallback((url: string) => panelActions.current.openBrowser(url), []);
+  const browserAvailable = rightPanel.browserUnavailable === null;
+  const browserLinks = useMemo(
+    () => (browserAvailable ? { open: openBrowser } : null),
+    [browserAvailable, openBrowser],
   );
   const openDiff = useCallback(
     (runId: string) => panelActions.current.openDiff({ kind: "turn", runId }),
@@ -399,6 +407,14 @@ export function ThreadView({
       title: t("shortcuts.toggle-right-panel"),
       group: t("groups.thread"),
       run: rightPanel.actions.toggle,
+    },
+    {
+      id: "new-browser-tab",
+      title: t("browser.newTabCommand"),
+      group: t("groups.thread"),
+      enabled: browserAvailable,
+      keywords: ["browser", "web", "浏览器", "瀏覽器"],
+      run: () => rightPanel.actions.openBrowser(),
     },
     {
       id: "find-in-thread",
@@ -757,280 +773,292 @@ export function ThreadView({
 
   return (
     <FileLinkContext.Provider value={fileLinks}>
-      <div className="thread-workspace fill">
-        <PanelControls
-          panelOpen={panelOpen}
-          onTogglePanel={rightPanel.actions.toggle}
-          threadActions={split ? undefined : threadActions}
-          maximize={
-            panelOpen
-              ? {
-                  maximized: maximizedNow,
-                  onToggle: () => rightPanel.actions.setMaximized(!maximizedNow),
-                }
-              : null
-          }
-        />
-        <SplitGroup
-          id="thread"
-          orientation="horizontal"
-          panelIds={["thread", ...(panelOpen ? ["panel"] : [])]}
-          className="fill"
-        >
-          <SplitPanel id="thread" minSize="360px" away={maximizedNow}>
-            <main className="thread" data-empty={isEmpty ? "" : undefined} inert={maximizedNow}>
-              {split && <ThreadControls>{threadActions}</ThreadControls>}
-              <ThreadHeader
-                title={projection.thread.title}
-                projectId={projection.thread.projectId}
-                project={projects.find((project) => project.id === projection.thread.projectId)}
-                generating={projection.thread.titleRegeneration !== undefined}
-                titleError={projection.thread.titleError}
-                titleActions={
-                  canWrite
-                    ? {
-                        renaming,
-                        onStartRename: () => setRenaming(true),
-                        onCancelRename: () => setRenaming(false),
-                        onRename: renameThread,
-                        onRegenerate: canRegenerateTitle ? regenerateTitle : undefined,
-                        items: threadMenuItems,
-                      }
-                    : null
-                }
-                worktree={projection.thread.worktree}
-                connection={connectionStatus}
-                synced={state.synced}
-                onOpenBranchDiff={openBranchDiff}
-                onNewThreadInProject={canWrite ? newThreadInProject : undefined}
-                reserveControls
-              />
-              {deletion.error !== null && <div className="form-error">{deletion.error}</div>}
-              {deletion.dialog}
-              <div className="thread-body" ref={threadBodyRef}>
-                {isEmpty ? (
-                  <NewThreadHero
-                    projectId={projection.thread.projectId}
-                    project={projects.find((project) => project.id === projection.thread.projectId)}
-                    worktree={
-                      projection.thread.worktree === undefined
-                        ? undefined
-                        : { branch: projection.thread.worktree.branch }
-                    }
-                  />
-                ) : (
-                  <Timeline
-                    items={projection.turnItems}
-                    runs={projection.runs}
-                    checkpoints={projection.checkpoints}
-                    agentId={currentAgentId}
-                    onOpenDiff={openDiff}
-                    forkedFrom={forkedFrom}
-                    onOpenForkSource={openForkSource}
-                    rewind={rewind}
-                    find={{ ...find, onClose: closeFind }}
-                    olderRuns={state.olderRuns}
-                    loadRuns={thread.loadRuns}
-                    search={thread.search}
-                    planAction={planAction}
-                  />
-                )}
-                <div className="dock" ref={dockRef}>
-                  {pending.map((request, index) => (
-                    <FadeIn key={request.id} from="up">
-                      {request.questions === undefined ? (
-                        <ApprovalCard
-                          request={request}
-                          onRespond={respond}
-                          disabled={!canWrite}
-                          autoFocus={index === 0}
-                          runtimeMode={currentRuntimeMode}
-                        />
-                      ) : (
-                        <QuestionCard
-                          request={request}
-                          onRespond={respond}
-                          disabled={!canWrite}
-                          autoFocus={index === 0}
-                        />
+      <BrowserLinkContext.Provider value={browserLinks}>
+        <div className="thread-workspace fill">
+          <PanelControls
+            panelOpen={panelOpen}
+            onTogglePanel={rightPanel.actions.toggle}
+            threadActions={split ? undefined : threadActions}
+            maximize={
+              panelOpen
+                ? {
+                    maximized: maximizedNow,
+                    onToggle: () => rightPanel.actions.setMaximized(!maximizedNow),
+                  }
+                : null
+            }
+          />
+          <SplitGroup
+            id="thread"
+            orientation="horizontal"
+            panelIds={["thread", ...(panelOpen ? ["panel"] : [])]}
+            className="fill"
+          >
+            <SplitPanel id="thread" minSize="360px" away={maximizedNow}>
+              <main className="thread" data-empty={isEmpty ? "" : undefined} inert={maximizedNow}>
+                {split && <ThreadControls>{threadActions}</ThreadControls>}
+                <ThreadHeader
+                  title={projection.thread.title}
+                  projectId={projection.thread.projectId}
+                  project={projects.find((project) => project.id === projection.thread.projectId)}
+                  generating={projection.thread.titleRegeneration !== undefined}
+                  titleError={projection.thread.titleError}
+                  titleActions={
+                    canWrite
+                      ? {
+                          renaming,
+                          onStartRename: () => setRenaming(true),
+                          onCancelRename: () => setRenaming(false),
+                          onRename: renameThread,
+                          onRegenerate: canRegenerateTitle ? regenerateTitle : undefined,
+                          items: threadMenuItems,
+                        }
+                      : null
+                  }
+                  worktree={projection.thread.worktree}
+                  connection={connectionStatus}
+                  synced={state.synced}
+                  onOpenBranchDiff={openBranchDiff}
+                  onNewThreadInProject={canWrite ? newThreadInProject : undefined}
+                  reserveControls
+                />
+                {deletion.error !== null && <div className="form-error">{deletion.error}</div>}
+                {deletion.dialog}
+                <div className="thread-body" ref={threadBodyRef}>
+                  {isEmpty ? (
+                    <NewThreadHero
+                      projectId={projection.thread.projectId}
+                      project={projects.find(
+                        (project) => project.id === projection.thread.projectId,
                       )}
-                    </FadeIn>
-                  ))}
-                  <Composer
-                    draftKey={threadDraftKey(threadId)}
-                    activeRun={activeRun}
-                    queuedRuns={queuedRuns}
-                    onCancelQueued={(run) =>
-                      void thread.send({
-                        type: "run.interrupt",
-                        commandId: newId(),
+                      worktree={
+                        projection.thread.worktree === undefined
+                          ? undefined
+                          : { branch: projection.thread.worktree.branch }
+                      }
+                    />
+                  ) : (
+                    <Timeline
+                      items={projection.turnItems}
+                      runs={projection.runs}
+                      checkpoints={projection.checkpoints}
+                      agentId={currentAgentId}
+                      onOpenDiff={openDiff}
+                      forkedFrom={forkedFrom}
+                      onOpenForkSource={openForkSource}
+                      rewind={rewind}
+                      find={{ ...find, onClose: closeFind }}
+                      olderRuns={state.olderRuns}
+                      loadRuns={thread.loadRuns}
+                      search={thread.search}
+                      planAction={planAction}
+                    />
+                  )}
+                  <div className="dock" ref={dockRef}>
+                    {pending.map((request, index) => (
+                      <FadeIn key={request.id} from="up">
+                        {request.questions === undefined ? (
+                          <ApprovalCard
+                            request={request}
+                            onRespond={respond}
+                            disabled={!canWrite}
+                            autoFocus={index === 0}
+                            runtimeMode={currentRuntimeMode}
+                          />
+                        ) : (
+                          <QuestionCard
+                            request={request}
+                            onRespond={respond}
+                            disabled={!canWrite}
+                            autoFocus={index === 0}
+                          />
+                        )}
+                      </FadeIn>
+                    ))}
+                    <Composer
+                      draftKey={threadDraftKey(threadId)}
+                      activeRun={activeRun}
+                      queuedRuns={queuedRuns}
+                      onCancelQueued={(run) =>
+                        void thread.send({
+                          type: "run.interrupt",
+                          commandId: newId(),
+                          threadId,
+                          runId: run.id,
+                        })
+                      }
+                      onEditQueued={(run, edited) =>
+                        void thread.send({
+                          type: "run.editQueued",
+                          commandId: newId(),
+                          threadId,
+                          runId: run.id,
+                          text: edited.text,
+                          attachments: [...edited.attachments],
+                        })
+                      }
+                      unconfirmed={state.unconfirmed}
+                      commandError={state.commandError ?? forkError}
+                      disabled={!canWrite || agentMissing || agentOff}
+                      disabledReason={
+                        !canWrite
+                          ? t("thread.readOnly")
+                          : agentMissing
+                            ? t("agent.removed")
+                            : t("agent.disabledInThread")
+                      }
+                      leading={
+                        <>
+                          <ProviderModelPicker
+                            agents={agents}
+                            value={pickerValue}
+                            canManage={scopes.has("admin")}
+                            canFavorite={canWrite}
+                            disabled={!canWrite}
+                            disabledReason={pickerReason}
+                            hint={activeRun === undefined ? undefined : t("model.nextMessage")}
+                            onChange={pick}
+                            thinking={{
+                              level: currentLevel,
+                              onChange: (thinkingLevel) => {
+                                if (pickerValue !== null)
+                                  updateRemembered((remembered) =>
+                                    rememberLevel(remembered, pickerValue, thinkingLevel),
+                                  );
+                                void thread.send({
+                                  type: "thread.setThinkingLevel",
+                                  commandId: newId(),
+                                  threadId,
+                                  thinkingLevel,
+                                });
+                              },
+                            }}
+                            ultracode={{
+                              value: currentUltracode,
+                              onChange: (ultracode) =>
+                                void thread.send({
+                                  type: "thread.setUltracode",
+                                  commandId: newId(),
+                                  threadId,
+                                  ultracode,
+                                }),
+                            }}
+                            context={{
+                              value: currentContextWindow,
+                              onChange: (contextWindow) => {
+                                if (pickerValue !== null)
+                                  updateRemembered((remembered) =>
+                                    rememberContext(remembered, pickerValue, contextWindow),
+                                  );
+                                void thread.send({
+                                  type: "thread.setContextWindow",
+                                  commandId: newId(),
+                                  threadId,
+                                  contextWindow,
+                                });
+                              },
+                            }}
+                          />
+                          <RuntimeModePicker
+                            value={currentRuntimeMode}
+                            unavailable={!approvals}
+                            disabled={!canWrite}
+                            onChange={pickRuntimeMode}
+                          />
+                        </>
+                      }
+                      trailing={
+                        (compaction !== "empty" || projection.thread.context !== undefined) && (
+                          <ContextMeter
+                            context={projection.thread.context}
+                            windowSize={
+                              currentContextWindow ??
+                              selectedModel(agents, pickerValue)?.capabilities?.contextWindow ??
+                              null
+                            }
+                            state={compaction}
+                            canWrite={canWrite && !agentMissing && !agentOff}
+                            lastCompaction={
+                              latestCompaction(projection.turnItems) ??
+                              state.olderRuns.findLast(
+                                (digest) => digest.lead?.type === "compaction",
+                              )?.lead ??
+                              undefined
+                            }
+                            autoCompactPercent={autoCompactPercent}
+                            onCompact={compact}
+                          />
+                        )
+                      }
+                      images={{
+                        blocked: imagesBlocked(selectedModel(agents, pickerValue)),
+                        reason: t("attach.blocked"),
+                      }}
+                      menus={{
+                        agentId: currentAgentId,
+                        projectId: projection.thread.projectId,
                         threadId,
-                        runId: run.id,
-                      })
-                    }
-                    onEditQueued={(run, edited) =>
-                      void thread.send({
-                        type: "run.editQueued",
-                        commandId: newId(),
-                        threadId,
-                        runId: run.id,
-                        text: edited.text,
-                        attachments: [...edited.attachments],
-                      })
-                    }
-                    unconfirmed={state.unconfirmed}
-                    commandError={state.commandError ?? forkError}
-                    disabled={!canWrite || agentMissing || agentOff}
-                    disabledReason={
-                      !canWrite
-                        ? t("thread.readOnly")
-                        : agentMissing
-                          ? t("agent.removed")
-                          : t("agent.disabledInThread")
-                    }
-                    leading={
-                      <>
-                        <ProviderModelPicker
-                          agents={agents}
-                          value={pickerValue}
-                          canManage={scopes.has("admin")}
-                          canFavorite={canWrite}
-                          disabled={!canWrite}
-                          disabledReason={pickerReason}
-                          hint={activeRun === undefined ? undefined : t("model.nextMessage")}
-                          onChange={pick}
-                          thinking={{
-                            level: currentLevel,
-                            onChange: (thinkingLevel) => {
-                              if (pickerValue !== null)
-                                updateRemembered((remembered) =>
-                                  rememberLevel(remembered, pickerValue, thinkingLevel),
-                                );
-                              void thread.send({
-                                type: "thread.setThinkingLevel",
-                                commandId: newId(),
-                                threadId,
-                                thinkingLevel,
-                              });
-                            },
-                          }}
-                          ultracode={{
-                            value: currentUltracode,
-                            onChange: (ultracode) =>
-                              void thread.send({
-                                type: "thread.setUltracode",
-                                commandId: newId(),
-                                threadId,
-                                ultracode,
-                              }),
-                          }}
-                          context={{
-                            value: currentContextWindow,
-                            onChange: (contextWindow) => {
-                              if (pickerValue !== null)
-                                updateRemembered((remembered) =>
-                                  rememberContext(remembered, pickerValue, contextWindow),
-                                );
-                              void thread.send({
-                                type: "thread.setContextWindow",
-                                commandId: newId(),
-                                threadId,
-                                contextWindow,
-                              });
-                            },
-                          }}
-                        />
-                        <RuntimeModePicker
-                          value={currentRuntimeMode}
-                          unavailable={!approvals}
-                          disabled={!canWrite}
-                          onChange={pickRuntimeMode}
-                        />
-                      </>
-                    }
-                    trailing={
-                      (compaction !== "empty" || projection.thread.context !== undefined) && (
-                        <ContextMeter
-                          context={projection.thread.context}
-                          windowSize={
-                            currentContextWindow ??
-                            selectedModel(agents, pickerValue)?.capabilities?.contextWindow ??
-                            null
-                          }
-                          state={compaction}
-                          canWrite={canWrite && !agentMissing && !agentOff}
-                          lastCompaction={
-                            latestCompaction(projection.turnItems) ??
-                            state.olderRuns.findLast((digest) => digest.lead?.type === "compaction")
-                              ?.lead ??
-                            undefined
-                          }
-                          autoCompactPercent={autoCompactPercent}
-                          onCompact={compact}
-                        />
-                      )
-                    }
-                    images={{
-                      blocked: imagesBlocked(selectedModel(agents, pickerValue)),
-                      reason: t("attach.blocked"),
-                    }}
-                    menus={{
-                      agentId: currentAgentId,
-                      projectId: projection.thread.projectId,
-                      threadId,
-                      compact: compaction === "ready" || compaction === "queue",
-                      plan: !planUnsupported,
-                    }}
-                    plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
-                    onSend={(text, attachments) => {
-                      // `/compact [说明]` 是压缩命令,不当作消息
-                      const instructions =
-                        attachments.length === 0 ? parseCompactCommand(text) : null;
-                      if (instructions !== null && compaction !== "empty")
-                        return compact(instructions);
-                      // `/plan` 开关计划模式;`/plan 说明` 开启计划并发出说明
-                      const plan = planUnsupported ? null : parsePlanCommand(text);
-                      if (plan === "" && attachments.length === 0) return setPlanMode(!planOn);
-                      const planned = plan !== null && plan !== "";
-                      if (planned && !planOn) setPlanMode(true);
-                      void thread.send({
-                        type: "message.dispatch",
-                        commandId: newId(),
-                        threadId,
-                        runId: newId(),
-                        itemId: newId(),
-                        text: planned ? plan : text,
-                        ...(attachments.length === 0 ? {} : { attachments }),
-                      });
-                    }}
-                    onStop={(run) =>
-                      void thread.send({
-                        type: "run.interrupt",
-                        commandId: newId(),
-                        threadId,
-                        runId: run.id,
-                      })
-                    }
-                    onRetry={(commandId) => void thread.retry(commandId)}
-                  />
+                        compact: compaction === "ready" || compaction === "queue",
+                        plan: !planUnsupported,
+                      }}
+                      plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
+                      onSend={(text, attachments) => {
+                        // `/compact [说明]` 是压缩命令,不当作消息
+                        const instructions =
+                          attachments.length === 0 ? parseCompactCommand(text) : null;
+                        if (instructions !== null && compaction !== "empty")
+                          return compact(instructions);
+                        // `/plan` 开关计划模式;`/plan 说明` 开启计划并发出说明
+                        const plan = planUnsupported ? null : parsePlanCommand(text);
+                        if (plan === "" && attachments.length === 0) return setPlanMode(!planOn);
+                        const planned = plan !== null && plan !== "";
+                        if (planned && !planOn) setPlanMode(true);
+                        void thread.send({
+                          type: "message.dispatch",
+                          commandId: newId(),
+                          threadId,
+                          runId: newId(),
+                          itemId: newId(),
+                          text: planned ? plan : text,
+                          ...(attachments.length === 0 ? {} : { attachments }),
+                        });
+                      }}
+                      onStop={(run) =>
+                        void thread.send({
+                          type: "run.interrupt",
+                          commandId: newId(),
+                          threadId,
+                          runId: run.id,
+                        })
+                      }
+                      onRetry={(commandId) => void thread.retry(commandId)}
+                    />
+                  </div>
+                  {isEmpty && <div className={emptyStyles.spacer} />}
                 </div>
-                {isEmpty && <div className={emptyStyles.spacer} />}
-              </div>
-            </main>
-          </SplitPanel>
-          {panelOpen && (
-            <>
-              <SplitHandle orientation="horizontal" hidden={maximizedNow} />
-              <SplitPanel id="panel" defaultSize="540px" minSize="320px" maxSize="75%" fixedPixels>
-                <FadeIn fill from="right">
-                  {rightPanel.panel}
-                </FadeIn>
-              </SplitPanel>
-            </>
-          )}
-        </SplitGroup>
-        {rightPanel.confirmDialog}
-      </div>
+              </main>
+            </SplitPanel>
+            {panelOpen && (
+              <>
+                <SplitHandle orientation="horizontal" hidden={maximizedNow} />
+                <SplitPanel
+                  id="panel"
+                  defaultSize="540px"
+                  minSize="320px"
+                  maxSize="75%"
+                  fixedPixels
+                >
+                  <FadeIn fill from="right">
+                    {rightPanel.panel}
+                  </FadeIn>
+                </SplitPanel>
+              </>
+            )}
+          </SplitGroup>
+          {rightPanel.confirmDialog}
+          {rightPanel.portNotice}
+        </div>
+      </BrowserLinkContext.Provider>
     </FileLinkContext.Provider>
   );
 }

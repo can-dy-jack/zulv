@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { externalUrl, isSameOrigin } from "./navigation.ts";
+import { externalUrl, guestNavigationAllowed, isSameOrigin } from "./navigation.ts";
 
 describe("externalUrl", () => {
   it("passes http(s) links through", () => {
@@ -28,5 +28,22 @@ describe("isSameOrigin", () => {
     expect(isSameOrigin("http://127.0.0.1:1/a", "http://127.0.0.1:1")).toBe(true);
     expect(isSameOrigin("http://127.0.0.1:2/a", "http://127.0.0.1:1")).toBe(false);
     expect(isSameOrigin("nope", "http://127.0.0.1:1")).toBe(false);
+  });
+});
+
+describe("guestNavigationAllowed", () => {
+  it("allows http(s) and the blank page", () => {
+    expect(guestNavigationAllowed("http://localhost:5173/")).toBe(true);
+    expect(guestNavigationAllowed("https://example.com/a?b=1")).toBe(true);
+    expect(guestNavigationAllowed("about:blank")).toBe(true);
+  });
+
+  it("rejects local files, scripts and other schemes", () => {
+    expect(guestNavigationAllowed("file:///etc/passwd")).toBe(false);
+    expect(guestNavigationAllowed("javascript:alert(1)")).toBe(false);
+    expect(guestNavigationAllowed("data:text/html,<b>x</b>")).toBe(false);
+    expect(guestNavigationAllowed("vscode://file/x")).toBe(false);
+    expect(guestNavigationAllowed("about:config")).toBe(false);
+    expect(guestNavigationAllowed("not a url")).toBe(false);
   });
 });

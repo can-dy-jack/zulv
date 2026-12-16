@@ -19,6 +19,29 @@ export interface Messages {
   readonly spawnFailed: (message: string) => string;
   readonly exitedBeforeReady: (reason: string) => string;
   readonly menu: MenuMessages;
+  readonly browser: BrowserMessages;
+}
+
+/** 内置浏览器(网页里的 `<webview>`)的右键菜单和"清除浏览数据"的确认框(browserGuest.ts、main.ts)。 */
+export interface BrowserMessages {
+  readonly back: string;
+  readonly forward: string;
+  readonly reload: string;
+  readonly undo: string;
+  readonly redo: string;
+  readonly cut: string;
+  readonly copy: string;
+  readonly paste: string;
+  readonly selectAll: string;
+  readonly copyLink: string;
+  readonly openLinkExternally: string;
+  readonly copyPageUrl: string;
+  readonly openPageExternally: string;
+  readonly inspect: string;
+  readonly clearDataTitle: string;
+  readonly clearDataDetail: string;
+  readonly clearDataConfirm: string;
+  readonly cancel: string;
 }
 
 /** 应用菜单(menu.ts)。带 Electron role 的项也要写 label:role 自带的文案只有英文。 */
@@ -72,6 +95,7 @@ export interface MenuMessages {
   readonly bringAllToFront: string;
   readonly help: string;
   readonly openLogs: string;
+  readonly clearBrowserData: string;
 }
 
 const zhCN: Messages = {
@@ -137,6 +161,28 @@ const zhCN: Messages = {
     bringAllToFront: "前置全部窗口",
     help: "帮助",
     openLogs: "打开日志目录",
+    clearBrowserData: "清除内置浏览器数据…",
+  },
+  browser: {
+    back: "后退",
+    forward: "前进",
+    reload: "重新加载",
+    undo: "撤销",
+    redo: "重做",
+    cut: "剪切",
+    copy: "拷贝",
+    paste: "粘贴",
+    selectAll: "全选",
+    copyLink: "拷贝链接地址",
+    openLinkExternally: "在系统浏览器中打开链接",
+    copyPageUrl: "拷贝页面地址",
+    openPageExternally: "在系统浏览器中打开页面",
+    inspect: "检查元素",
+    clearDataTitle: "清除内置浏览器数据？",
+    clearDataDetail:
+      "会删除内置浏览器里所有网站的 Cookie、登录状态、本地存储和缓存（所有线程共用这一份）。zulv 自己的设置不受影响。",
+    clearDataConfirm: "清除",
+    cancel: "取消",
   },
 };
 
@@ -203,6 +249,28 @@ const zhTW: Messages = {
     bringAllToFront: "將此程式所有視窗移至最前",
     help: "輔助說明",
     openLogs: "開啟日誌資料夾",
+    clearBrowserData: "清除內建瀏覽器資料…",
+  },
+  browser: {
+    back: "上一頁",
+    forward: "下一頁",
+    reload: "重新載入",
+    undo: "還原",
+    redo: "重做",
+    cut: "剪下",
+    copy: "拷貝",
+    paste: "貼上",
+    selectAll: "全選",
+    copyLink: "拷貝連結位址",
+    openLinkExternally: "在系統瀏覽器中開啟連結",
+    copyPageUrl: "拷貝頁面位址",
+    openPageExternally: "在系統瀏覽器中開啟頁面",
+    inspect: "檢查元素",
+    clearDataTitle: "清除內建瀏覽器資料？",
+    clearDataDetail:
+      "會刪除內建瀏覽器中所有網站的 Cookie、登入狀態、本機儲存空間和快取（所有對話共用這一份）。zulv 自己的設定不受影響。",
+    clearDataConfirm: "清除",
+    cancel: "取消",
   },
 };
 
@@ -270,6 +338,28 @@ const en: Messages = {
     bringAllToFront: "Bring All to Front",
     help: "Help",
     openLogs: "Open Logs Folder",
+    clearBrowserData: "Clear Built-in Browser Data…",
+  },
+  browser: {
+    back: "Back",
+    forward: "Forward",
+    reload: "Reload",
+    undo: "Undo",
+    redo: "Redo",
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
+    selectAll: "Select All",
+    copyLink: "Copy Link Address",
+    openLinkExternally: "Open Link in System Browser",
+    copyPageUrl: "Copy Page Address",
+    openPageExternally: "Open Page in System Browser",
+    inspect: "Inspect Element",
+    clearDataTitle: "Clear built-in browser data?",
+    clearDataDetail:
+      "This deletes cookies, sign-ins, local storage and cache for every site in the built-in browser (shared by all threads). zulv’s own settings are not affected.",
+    clearDataConfirm: "Clear",
+    cancel: "Cancel",
   },
 };
 

@@ -1,4 +1,4 @@
-import { FileDiff, FileText, Plus, SquareTerminal, X } from "lucide-react";
+import { FileDiff, FileText, Globe, Plus, SquareTerminal, X } from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -34,6 +34,8 @@ interface RightPanelProps {
   readonly state: RightPanelState;
   readonly options: ReadonlyArray<SurfaceOption>;
   readonly titleOf: (surface: Surface) => string;
+  /** 标签页自己的图标地址(浏览器的网站图标);null 或加载失败用这种面板的默认图标。 */
+  readonly faviconOf?: ((surface: Surface) => string | null) | undefined;
   readonly onActivate: (id: string) => void;
   /** 关掉这些标签页(终端会先问一下、再结束进程,由调用方处理)。 */
   readonly onClose: (ids: ReadonlyArray<string>) => void;
@@ -46,10 +48,11 @@ const ICONS: Record<SurfaceKind, (size: number) => ReactNode> = {
   terminal: (size) => <SquareTerminal size={size} strokeWidth={1.75} aria-hidden />,
   diff: (size) => <FileDiff size={size} strokeWidth={1.75} aria-hidden />,
   file: (size) => <FileText size={size} strokeWidth={1.75} aria-hidden />,
+  browser: (size) => <Globe size={size} strokeWidth={1.75} aria-hidden />,
 };
 
 /** 空列表和"+"菜单里每种面板的单键快捷键。 */
-const KEYS: Record<AddableSurfaceKind, string> = { terminal: "T", diff: "D" };
+const KEYS: Record<AddableSurfaceKind, string> = { terminal: "T", diff: "D", browser: "B" };
 
 /**
  * 右侧面板:顶上一排标签页 + "+",下面是当前标签页的内容;
@@ -61,6 +64,7 @@ export function RightPanel({
   state,
   options,
   titleOf,
+  faviconOf,
   onActivate,
   onClose,
   onMove,
@@ -83,6 +87,7 @@ export function RightPanel({
         <TabStrip
           state={state}
           titleOf={titleOf}
+          faviconOf={faviconOf}
           onActivate={onActivate}
           onClose={onClose}
           onMove={onMove}
@@ -119,10 +124,11 @@ export function RightPanel({
 function TabStrip({
   state,
   titleOf,
+  faviconOf,
   onActivate,
   onClose,
   onMove,
-}: Pick<RightPanelProps, "state" | "titleOf" | "onActivate" | "onClose" | "onMove">) {
+}: Pick<RightPanelProps, "state" | "titleOf" | "faviconOf" | "onActivate" | "onClose" | "onMove">) {
   const { t } = useTranslation();
   const scroller = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -237,7 +243,9 @@ function TabStrip({
                   onClose([surface.id]);
                 }}
               >
-                <span className={styles.icon}>{ICONS[surface.kind](12)}</span>
+                <span className={styles.icon}>
+                  <TabIcon kind={surface.kind} favicon={faviconOf?.(surface) ?? null} />
+                </span>
                 <X className={styles.x} size={12} strokeWidth={2} aria-hidden />
               </button>
               <span className={styles.title}>{title}</span>
@@ -246,6 +254,27 @@ function TabStrip({
         );
       })}
     </div>
+  );
+}
+
+function TabIcon({
+  kind,
+  favicon,
+}: {
+  readonly kind: SurfaceKind;
+  readonly favicon: string | null;
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (favicon === null || failed === favicon) return ICONS[kind](12);
+  return (
+    <img
+      className={styles.favicon}
+      src={favicon}
+      alt=""
+      aria-hidden
+      draggable={false}
+      onError={() => setFailed(favicon)}
+    />
   );
 }
 

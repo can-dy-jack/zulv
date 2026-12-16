@@ -147,6 +147,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listEditors: "write",
   openInEditor: "write",
   subscribeTerminal: "terminal",
+  // 只列出端口、进程名和地址;打开(内置浏览器)在客户端
+  subscribePorts: "read",
   addProject: "admin",
   // 会暴露服务端的目录结构,和 addProject 同级
   listDirectory: "admin",
@@ -662,6 +664,16 @@ export async function startWsServer(options: WsServerOptions) {
           if (off === null) throw new RpcError("not_found", "No terminal for this thread.");
           subs.set(frame.id, off);
           return reply<"subscribeTerminal">(frame.id, {});
+        }
+        case "subscribePorts": {
+          if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
+          subs.set(
+            frame.id,
+            core.ports.subscribe(frame.params.threadId, (ports) =>
+              send({ sub: frame.id, item: { kind: "ports", ports } }),
+            ),
+          );
+          return reply<"subscribePorts">(frame.id, {});
         }
         case "getDiagnostics":
           if (!diagnosticsEnabled)

@@ -113,6 +113,13 @@
   display: flex;
 }
 
+.favicon {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-sm);
+  object-fit: contain;
+}
+
 .x {
   opacity: 0;
 }

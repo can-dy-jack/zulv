@@ -1,7 +1,7 @@
 /**
  * 线程右侧面板:一个开关、一排标签页,每个标签页是一种"面板"——
  * 终端(可以开多个,每个标签页里最多左右/上下分成 4 格)、diff(只有一个)、文件(只有一个,从对话里的
- * 文件链接打开,不能从"+"新建)。
+ * 文件链接打开,不能从"+"新建)、浏览器(可以开多个,桌面版才有;网页本身由 `browser/browserStore.ts` 持有)。
  * 这里只放纯状态和它的变换(有测试),渲染在 `RightPanel.tsx`,接线在 `thread/ThreadView.tsx`。
  * 状态按线程记在 localStorage(`zulv.right-panel`),刷新后标签页还在;终端进程在服务端,接回即可。
  */
@@ -36,7 +36,18 @@ export type Surface =
       readonly line: number | null;
       /** 每次打开都变:再点一次同一个文件同一行也会重新跳过去。不存。 */
       readonly openedAt: number;
+    }
+  | {
+      readonly kind: "browser";
+      /** `browser:` + 一段随机字符(见 browserStore 的 newBrowserSurfaceId)。 */
+      readonly id: string;
+      /** 当前地址(网页里导航后跟着更新,刷新/被回收后按它重新加载);空是新标签页。 */
+      readonly url: string;
+      /** 谁开的:agent 开的标签页由 agent 操作(阶段 3)。 */
+      readonly owner: BrowserOwner;
     };
+
+export type BrowserOwner = "user" | "agent";
 
 export type SurfaceKind = Surface["kind"];
 /** 能从"+"菜单和空列表里新建的面板(文件只能从对话里的链接打开)。 */
@@ -137,6 +148,61 @@ export function adoptTerminals(
     split: "horizontal",
   }));
   return { ...state, surfaces: [...state.surfaces, ...surfaces] };
+}
+
+/** 新开一个浏览器标签页(总是新的一个)并切过去;`url` 为空是新标签页。 */
+export function addBrowser(
+  state: RightPanelState,
+  id: string,
+  url: string,
+  owner: BrowserOwner = "user",
+): RightPanelState {
+  const surface: Surface = { kind: "browser", id, url, owner };
+  return { ...state, open: true, activeId: id, surfaces: [...state.surfaces, surface] };
+}
+
+/** 网页里导航了:记下新地址(没变就原样返回)。 */
+export function setBrowserUrl(state: RightPanelState, id: string, url: string): RightPanelState {
+  if (!state.surfaces.some((s) => s.id === id && s.kind === "browser" && s.url !== url))
+    return state;
+  return {
+    ...state,
+    surfaces: state.surfaces.map((surface) =>
+      surface.id === id && surface.kind === "browser" ? { ...surface, url } : surface,
+    ),
+  };
+}
+
+/**
+ * 把活着、但没有标签页的浏览器实例补成标签页(网页弹窗、agent 开的),不改变面板开关和当前标签页
+ * (要切过去的由调用方另外 `activate`)。
+ */
+export function adoptBrowsers(
+  state: RightPanelState,
+  browsers: ReadonlyArray<{
+    readonly surfaceId: string;
+    readonly url: string;
+    readonly owner?: BrowserOwner;
+  }>,
+): RightPanelState {
+  const have = new Set(state.surfaces.map((surface) => surface.id));
+  const missing = browsers.filter((browser) => !have.has(browser.surfaceId));
+  if (missing.length === 0) return state;
+  const surfaces: Surface[] = missing.map((browser) => ({
+    kind: "browser",
+    id: browser.surfaceId,
+    url: browser.url,
+    owner: browser.owner ?? "user",
+  }));
+  return { ...state, surfaces: [...state.surfaces, ...surfaces] };
+}
+
+/** 关掉这些标签页时要销毁的浏览器实例(标签页 id)。 */
+export function browsersOf(state: RightPanelState, surfaceIds: ReadonlyArray<string>): string[] {
+  const ids = new Set(surfaceIds);
+  return state.surfaces.flatMap((surface) =>
+    ids.has(surface.id) && surface.kind === "browser" ? [surface.id] : [],
+  );
 }
 
 /** diff 只有一个标签页:已有就切过去并换成这个范围,没有就加在最后。 */
@@ -317,9 +383,26 @@ function parseScope(value: unknown): DiffScope {
   return { kind: "latest" };
 }
 
+const BROWSER_SURFACE_ID = /^browser:[A-Za-z0-9_-]{1,32}$/;
+
+/** 存下来的浏览器地址只认 http(s) 和空(新标签页),别的协议当作新标签页。 */
+function parseBrowserUrl(value: unknown): string {
+  if (!isString(value) || value.length > 8192) return "";
+  return /^https?:\/\//i.test(value) ? value : "";
+}
+
 function parseSurface(value: unknown): Surface | null {
   if (typeof value !== "object" || value === null) return null;
   const raw = value as Record<string, unknown>;
+  if (raw["kind"] === "browser") {
+    if (!isString(raw["id"]) || !BROWSER_SURFACE_ID.test(raw["id"])) return null;
+    return {
+      kind: "browser",
+      id: raw["id"],
+      url: parseBrowserUrl(raw["url"]),
+      owner: raw["owner"] === "agent" ? "agent" : "user",
+    };
+  }
   if (raw["kind"] === "diff") return { kind: "diff", id: "diff", scope: parseScope(raw["scope"]) };
   if (raw["kind"] === "file") {
     const path = raw["path"];

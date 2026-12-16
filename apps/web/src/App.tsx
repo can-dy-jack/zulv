@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./commands/shortcuts.ts";
 import { DevPanel } from "./panels/DevPanel.tsx";
+import { BrowserLayer } from "./browser/BrowserLayer.tsx";
 import { GalleryHost } from "./gallery/GalleryHost.tsx";
 import { useHistoryNav } from "./layout/historyNav.ts";
 import { useAuthError, useConnectionStatus, useScopes, useStore } from "./state/hooks.ts";
@@ -293,6 +294,7 @@ export function App() {
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
       <GalleryHost />
+      <BrowserLayer />
       <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
       <AgentVersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} />
       <SettingsDialog

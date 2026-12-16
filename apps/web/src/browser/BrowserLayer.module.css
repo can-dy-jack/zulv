@@ -1,0 +1,15 @@
+/* 所有 webview 挂在这一层里(见 browserStore.ts):0×0 的固定层,子元素各自 position:fixed 盖到标签页的占位元素上。
+   z-index 低于标题栏、面板控件和所有浮层(菜单、对话框、提示),它们照样能盖在网页上面。 */
+.layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 3;
+}
+
+/* 拖分栏、拖标签页时鼠标经过网页,别让 webview 把事件吞掉 */
+.layer[data-dragging] > * {
+  pointer-events: none;
+}

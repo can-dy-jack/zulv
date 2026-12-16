@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   Menu,
   nativeTheme,
@@ -15,11 +16,25 @@ import { join, resolve } from "node:path";
 import { isLocale, resolveLocale } from "@zulv/shared/i18n";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
 import { createFileLog, logCrashes, teeConsole } from "@zulv/shared/node/fileLog";
+import {
+  BROWSER_COMMAND_EVENT,
+  BROWSER_OPEN_EVENT,
+  BROWSER_PARTITION,
+  type BrowserCommandDetail,
+  type BrowserOpenDetail,
+} from "@zulv/shared/browser";
 import { MENU_COMMAND_EVENT } from "@zulv/shared/shortcuts";
+import {
+  browserUserAgent,
+  buildGuestContextMenu,
+  guestPermissionAllowed,
+  guestShortcut,
+  hardenWebviewAttach,
+} from "./browserGuest.ts";
 import { getLocale, messages, setLocale } from "./i18n.ts";
 import { loadLoginPath } from "./loginShell.ts";
 import { buildMenuTemplate } from "./menu.ts";
-import { externalUrl, isSameOrigin } from "./navigation.ts";
+import { externalUrl, guestNavigationAllowed, isSameOrigin } from "./navigation.ts";
 import { desktopPort, portInUseHint } from "./port.ts";
 import { startServer, type ServerHandle } from "./serverProcess.ts";
 import {
@@ -145,9 +160,101 @@ function installMenu(): void {
         messages: messages().menu,
         runCommand,
         openLogs: () => void shell.openPath(logDir),
+        clearBrowserData: () => void clearBrowserData(),
       }),
     ),
   );
+}
+
+/** 菜单"清除内置浏览器数据…":先确认,再清掉内置浏览器分区里的 Cookie、存储和缓存。 */
+async function clearBrowserData(): Promise<void> {
+  const m = messages().browser;
+  const options = {
+    type: "warning" as const,
+    message: m.clearDataTitle,
+    detail: m.clearDataDetail,
+    buttons: [m.clearDataConfirm, m.cancel],
+    defaultId: 1,
+    cancelId: 1,
+  };
+  const { response } = await (window === null
+    ? dialog.showMessageBox(options)
+    : dialog.showMessageBox(window, options));
+  if (response !== 0) return;
+  const browserSession = session.fromPartition(BROWSER_PARTITION);
+  await Promise.all([browserSession.clearStorageData(), browserSession.clearCache()]).catch(
+    (error: unknown) => console.error("clearing browser data failed", error),
+  );
+}
+
+/** 在页面里派发一个带 detail 的 CustomEvent(没有 preload,主进程 → 页面只有这一条路)。 */
+function dispatchToPage(contents: WebContents, name: string, detail: unknown): void {
+  const event = `new CustomEvent(${JSON.stringify(name)}, { detail: ${JSON.stringify(detail)} })`;
+  void contents.executeJavaScript(`window.dispatchEvent(${event})`).catch(() => {});
+}
+
+/** 内置浏览器分区:权限只给剪贴板写和全屏;UA 去掉 Electron 标记。证书错误走 Electron 默认(拒绝)。 */
+function setupBrowserSession(): void {
+  const browserSession = session.fromPartition(BROWSER_PARTITION);
+  browserSession.setPermissionRequestHandler((_contents, permission, callback) =>
+    callback(guestPermissionAllowed(permission)),
+  );
+  browserSession.setPermissionCheckHandler((_contents, permission) =>
+    guestPermissionAllowed(permission),
+  );
+  browserSession.setUserAgent(browserUserAgent(browserSession.getUserAgent()));
+}
+
+/**
+ * 页面里的 `<webview>`(右侧面板的浏览器标签页):挂载前强制加固(见 browserGuest.ts),
+ * 挂上以后管住它的弹窗、导航、右键菜单和快捷键。
+ */
+function attachBrowserGuests(embedder: WebContents): void {
+  embedder.on("will-attach-webview", (event, webPreferences, params) => {
+    if (!hardenWebviewAttach(webPreferences, params)) event.preventDefault();
+  });
+  embedder.on("did-attach-webview", (_event, guest) => {
+    // 不开新窗口:交给页面在新标签页里打开
+    guest.setWindowOpenHandler(({ url }) => {
+      if (guestNavigationAllowed(url) && url !== "about:blank")
+        dispatchToPage(embedder, BROWSER_OPEN_EVENT, {
+          webContentsId: guest.id,
+          url,
+        } satisfies BrowserOpenDetail);
+      return { action: "deny" };
+    });
+    const blockNonWeb = (event: { preventDefault: () => void }, url: string) => {
+      if (!guestNavigationAllowed(url)) event.preventDefault();
+    };
+    guest.on("will-navigate", blockNonWeb);
+    guest.on("will-redirect", blockNonWeb);
+    guest.on("context-menu", (_event, params) => {
+      const history = guest.navigationHistory;
+      Menu.buildFromTemplate(
+        buildGuestContextMenu(params, messages().browser, {
+          canGoBack: history.canGoBack(),
+          canGoForward: history.canGoForward(),
+          back: () => history.goBack(),
+          forward: () => history.goForward(),
+          reload: () => guest.reload(),
+          copyText: (text) => clipboard.writeText(text),
+          openExternal: (url) => void shell.openExternal(url),
+          inspect: (x, y) => guest.inspectElement(x, y),
+        }),
+      ).popup();
+    });
+    guest.on("before-input-event", (event, input) => {
+      const shortcut = guestShortcut(input, process.platform);
+      if (shortcut === null) return;
+      event.preventDefault();
+      if ("browser" in shortcut)
+        dispatchToPage(embedder, BROWSER_COMMAND_EVENT, {
+          webContentsId: guest.id,
+          command: shortcut.browser,
+        } satisfies BrowserCommandDetail);
+      else dispatchToPage(embedder, MENU_COMMAND_EVENT, shortcut.app);
+    });
+  });
 }
 
 function revealWindow(target: BrowserWindow): void {
@@ -163,8 +270,7 @@ function runCommand(id: string): void {
     return;
   }
   revealWindow(window);
-  const event = `new CustomEvent(${JSON.stringify(MENU_COMMAND_EVENT)}, { detail: ${JSON.stringify(id)} })`;
-  void window.webContents.executeJavaScript(`window.dispatchEvent(${event})`).catch(() => {});
+  dispatchToPage(window.webContents, MENU_COMMAND_EVENT, id);
 }
 
 /** 菜单跟网页用同一种语言:网页的语言偏好存在它自己的 localStorage 里,主进程只能读 `<html lang>`。 */
@@ -260,9 +366,11 @@ function createWindow(handle: ServerHandle): void {
       contextIsolation: true,
       sandbox: true,
       nodeIntegration: false,
-      webviewTag: false,
+      // 右侧面板的内置浏览器用 <webview>;每个 webview 挂载前都会被强制加固(attachBrowserGuests)
+      webviewTag: true,
     },
   });
+  attachBrowserGuests(window.webContents);
   // 只许停在服务端的页面上;外部链接交给系统浏览器,窗口不会被带到别的网站
   window.webContents.setWindowOpenHandler(({ url }) => {
     const external = externalUrl(url);
@@ -307,6 +415,7 @@ else
     session.defaultSession.setPermissionCheckHandler((_webContents, permission) =>
       allowed(permission),
     );
+    setupBrowserSession();
     installMenu();
     // 打包后 Dock 图标来自 .app 自己的图标,只有开发时(跑的是 Electron.app)要手动设
     if (process.platform === "darwin" && !app.isPackaged)

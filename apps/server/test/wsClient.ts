@@ -72,7 +72,7 @@ export class TestClient {
 
   /** 订阅:返回订阅号。请求的 id 就是订阅号。 */
   async subscribe(
-    method: "subscribeThread" | "subscribeShell" | "subscribeTerminal",
+    method: "subscribeThread" | "subscribeShell" | "subscribeTerminal" | "subscribePorts",
     params: unknown,
   ): Promise<number> {
     const id = this.send({ method, params } as never);

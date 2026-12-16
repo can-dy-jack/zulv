@@ -1141,3 +1141,36 @@ describe("workspace files", () => {
     ).toEqual({ entries: [], truncated: false });
   });
 });
+
+describe("ws ports", () => {
+  it.skipIf(process.platform === "win32")(
+    "finds the port a terminal's child process listens on, with the path it printed",
+    async () => {
+      await setup();
+      const client = await connect();
+      const { threadId } = createThread(core);
+      await client.request("openTerminal", { threadId, cols: 200, rows: 24 });
+      const sub = await client.subscribe("subscribePorts", { threadId });
+      // 第一次查完推一份,还没有服务时是空列表
+      await client.until(() => client.items(sub)[0]);
+      expect(client.items(sub)[0]).toEqual({ kind: "ports", ports: [] });
+      const script =
+        "require('http').createServer((q,r)=>r.end('ok')).listen(0,'127.0.0.1',function(){console.log('ready http://127.0.0.1:'+this.address().port+'/app')})";
+      await client.request("terminalInput", {
+        threadId,
+        data: `'${process.execPath}' -e "${script}"\n`,
+      });
+      const ports = await client.until(() => {
+        const latest = client.items(sub).at(-1)?.ports as
+          | Array<{ port: number; pid: number | null; url: string }>
+          | undefined;
+        return latest !== undefined && latest.length > 0 ? latest : undefined;
+      }, 15_000);
+      expect(ports).toHaveLength(1);
+      expect(ports[0]!.url).toBe(`http://127.0.0.1:${ports[0]!.port}/app`);
+      expect(ports[0]!.pid).toEqual(expect.any(Number));
+      await client.request("closeTerminal", { threadId });
+    },
+    20_000,
+  );
+});

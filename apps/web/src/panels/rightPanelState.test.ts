@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   activate,
+  addBrowser,
   addTerminal,
+  adoptBrowsers,
+  browsersOf,
   adoptTerminals,
   closeSurfaces,
   closeTargets,
@@ -13,6 +16,7 @@ import {
   openFile,
   parseRightPanelState,
   removeTerminal,
+  setBrowserUrl,
   setOpen,
   splitTerminal,
   terminalsOf,
@@ -197,5 +201,63 @@ describe("right panel", () => {
         { kind: "diff", id: "diff", scope: { kind: "latest" } },
       ],
     });
+  });
+});
+
+describe("browser tabs", () => {
+  it("opens every browser as a new tab and switches to it", () => {
+    let state = addBrowser(EMPTY_RIGHT_PANEL, "browser:a", "");
+    state = addBrowser(state, "browser:b", "http://localhost:5173/");
+    expect(ids(state)).toEqual(["browser:a", "browser:b"]);
+    expect(state).toMatchObject({ open: true, activeId: "browser:b" });
+    expect(state.surfaces[1]).toEqual({
+      kind: "browser",
+      id: "browser:b",
+      url: "http://localhost:5173/",
+      owner: "user",
+    });
+  });
+
+  it("records navigation without touching other tabs, and keeps identity when nothing changed", () => {
+    const state = addBrowser(addTerminal(EMPTY_RIGHT_PANEL, "term-1"), "browser:a", "");
+    const next = setBrowserUrl(state, "browser:a", "https://example.com/");
+    expect(next.surfaces[1]).toMatchObject({ url: "https://example.com/" });
+    expect(setBrowserUrl(next, "browser:a", "https://example.com/")).toBe(next);
+    expect(setBrowserUrl(next, "terminal:term-1", "https://x.test/")).toBe(next);
+  });
+
+  it("adopts live browsers that have no tab without changing the active tab", () => {
+    const state = setOpen(addTerminal(EMPTY_RIGHT_PANEL, "term-1"), false);
+    const next = adoptBrowsers(state, [
+      { surfaceId: "browser:x", url: "http://localhost:3000/", owner: "agent" },
+    ]);
+    expect(ids(next)).toEqual(["terminal:term-1", "browser:x"]);
+    expect(next).toMatchObject({ open: false, activeId: "terminal:term-1" });
+    expect(next.surfaces[1]).toMatchObject({ owner: "agent" });
+    expect(adoptBrowsers(next, [{ surfaceId: "browser:x", url: "http://localhost:3000/" }])).toBe(
+      next,
+    );
+  });
+
+  it("lists the browsers among closing tabs", () => {
+    const state = addBrowser(addTerminal(EMPTY_RIGHT_PANEL, "term-1"), "browser:a", "");
+    expect(browsersOf(state, ["terminal:term-1", "browser:a"])).toEqual(["browser:a"]);
+  });
+
+  it("restores browser tabs and drops unsafe addresses", () => {
+    const state = parseRightPanelState({
+      open: true,
+      activeId: "browser:ok",
+      surfaces: [
+        { kind: "browser", id: "browser:ok", url: "http://localhost:5173/a", owner: "agent" },
+        { kind: "browser", id: "browser:file", url: "file:///etc/passwd" },
+        { kind: "browser", id: "browser:../x", url: "" },
+      ],
+    });
+    expect(state.activeId).toBe("browser:ok");
+    expect(state.surfaces).toEqual([
+      { kind: "browser", id: "browser:ok", url: "http://localhost:5173/a", owner: "agent" },
+      { kind: "browser", id: "browser:file", url: "", owner: "user" },
+    ]);
   });
 });

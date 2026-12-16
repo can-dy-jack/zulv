@@ -71,6 +71,11 @@ export class PiRpcConnection {
   private readonly child;
   private closed = false;
 
+  /** pi 进程的 pid;spawn 失败时是 null。 */
+  get pid(): number | null {
+    return this.child.pid ?? null;
+  }
+
   constructor(options: PiSpawnOptions) {
     this.child = spawn(options.command, [...(options.args ?? [])], {
       cwd: options.cwd,

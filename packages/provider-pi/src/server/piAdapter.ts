@@ -411,6 +411,10 @@ class PiSession implements ProviderSession {
     if (this.lastUsage !== null) listener(this.lastUsage);
   }
 
+  pid(): number | null {
+    return this.connection.pid;
+  }
+
   onClosed(listener: () => void): void {
     if (this.closedFired) listener();
     else this.closedListeners.push(listener);

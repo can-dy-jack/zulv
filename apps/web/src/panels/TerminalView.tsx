@@ -5,6 +5,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useBrowserLinkOpener } from "../browser/browserLinks.ts";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { insertIntoComposer } from "../composer/composerInsert.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -56,6 +57,7 @@ export default function TerminalView({
 }: TerminalViewProps) {
   const { t } = useTranslation();
   const container = useRef<HTMLDivElement>(null);
+  const openInBrowser = useBrowserLinkOpener();
   const sessionRef = useRef<TerminalSession | null>(null);
   const [state, setState] = useState<State>({ kind: "starting" });
   const [attempt, setAttempt] = useState(0);
@@ -104,9 +106,11 @@ export default function TerminalView({
     const fit = new FitAddon();
     fitRef.current = fit;
     term.loadAddon(fit);
-    // 网址可以直接点开(桌面版由壳交给系统浏览器)
+    // 网址可以直接点开:本机/局域网地址在内置浏览器(桌面版),其余由壳交给系统浏览器
     term.loadAddon(
-      new WebLinksAddon((_event, uri) => void window.open(uri, "_blank", "noopener,noreferrer")),
+      new WebLinksAddon((event, uri) => {
+        if (!openInBrowser(uri, event)) window.open(uri, "_blank", "noopener,noreferrer");
+      }),
     );
     term.attachCustomKeyEventHandler((event) => {
       if (event.type !== "keydown") return true;

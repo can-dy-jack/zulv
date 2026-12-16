@@ -7,6 +7,7 @@ import {
 } from "./linkFavicon.ts";
 import styles from "./MarkdownLink.module.css";
 import { Tooltip } from "../../ui/Tooltip.tsx";
+import { useBrowserLinkOpener } from "../../browser/browserLinks.ts";
 
 type AnchorProps = Omit<ComponentProps<"a">, "href" | "target" | "rel"> & {
   readonly href: string | undefined;
@@ -150,9 +151,13 @@ function Address({ href }: { readonly href: string }) {
   }
 }
 
-/** Markdown 里的外部链接:新标签打开,公网域名在文字前带 favicon,文字后带外链图标,悬停显示真实地址(防止"文字和地址对不上")。 */
-export function ExternalAnchor({ href, children, className, ...props }: AnchorProps) {
+/**
+ * Markdown 里的外部链接:新标签打开,公网域名在文字前带 favicon,文字后带外链图标,悬停显示真实地址(防止"文字和地址对不上")。
+ * 线程页的桌面版里,本机/局域网地址在内置浏览器打开(见 browser/browserLinks.ts,⌘ 点击反过来)。
+ */
+export function ExternalAnchor({ href, children, className, onClick, ...props }: AnchorProps) {
   const host = publicHostForLink(href);
+  const openInBrowser = useBrowserLinkOpener();
   const anchor = (
     <a
       href={href}
@@ -160,6 +165,11 @@ export function ExternalAnchor({ href, children, className, ...props }: AnchorPr
       className={className ? `${styles.link} ${className}` : styles.link}
       target="_blank"
       rel="noopener noreferrer"
+      onClick={(event) => {
+        onClick?.(event);
+        if (event.defaultPrevented || event.button !== 0 || href === undefined) return;
+        if (openInBrowser(href, event.nativeEvent)) event.preventDefault();
+      }}
     >
       <ExternalLinkContent host={host}>{children}</ExternalLinkContent>
       <ExternalLink className="md-external" size="1em" strokeWidth={2} aria-hidden />

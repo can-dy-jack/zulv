@@ -206,6 +206,15 @@ export function createTerminals(options: TerminalsOptions = {}) {
         .map(infoOf)
         .sort((a, b) => a.terminalId.localeCompare(b.terminalId, "en", { numeric: true }));
     },
+    /** 线程里活着的终端的 shell pid 和最近一段输出(找开发服务器的端口和地址用)。 */
+    live(threadId: string, tailChars = 64 * 1024): Array<{ pid: number; output: string }> {
+      return [...(threads.get(threadId)?.values() ?? [])]
+        .filter((terminal) => terminal.exited === null)
+        .map((terminal) => {
+          const joined = terminal.chunks.join("");
+          return { pid: terminal.pid, output: joined.slice(-tailChars) };
+        });
+    },
     /** 线程有没有活着的终端(自动收纳要避开它们)。 */
     hasLive(threadId: string): boolean {
       return [...(threads.get(threadId)?.values() ?? [])].some((t) => t.exited === null);

@@ -1,0 +1,384 @@
+import { useSyncExternalStore } from "react";
+import { BROWSER_PARTITION, type BrowserCommand } from "@zulv/shared/browser";
+import { webviewDriver, type BrowserDriver, type WebviewElement } from "./driver.ts";
+import { rememberRecent } from "./recent.ts";
+
+/**
+ * 活着的内置浏览器实例(桌面版的 `<webview>`),按 线程 + 标签页 持有。
+ *
+ * webview 不放进标签页的 DOM 里:全部挂在 App 根上的一个固定层(BrowserLayer 交给 `setLayer`)里,
+ * 标签页只放一个占位元素(`show`),这里每帧按占位元素的位置把 webview 盖上去;看不见的时候保持原尺寸移到屏幕外
+ * (不用 display:none,也从不移动它的 DOM——那样会重新加载页面)。所以切标签页、切线程都不会丢页面,
+ * agent 也能操作当前没在看的线程里的浏览器。
+ *
+ * 最多 `MAX_LIVE_BROWSERS` 个;超出时回收最久没看过的那个(看得见的不回收),再显示时按标签页记的地址重新加载。
+ */
+
+export const MAX_LIVE_BROWSERS = 6;
+
+export interface BrowserLoadError {
+  readonly code: number;
+  readonly description: string;
+  readonly url: string;
+}
+
+/** 标签页和工具栏显示用的状态,每次变化都换一个新对象(给 useSyncExternalStore)。 */
+export interface BrowserView {
+  readonly url: string;
+  readonly title: string;
+  readonly favicon: string | null;
+  readonly loading: boolean;
+  readonly canGoBack: boolean;
+  readonly canGoForward: boolean;
+  readonly error: BrowserLoadError | null;
+  /** 每次请求聚焦地址栏(焦点在网页里按 ⌘L)加一。 */
+  readonly addressFocusRequest: number;
+}
+
+export interface LiveBrowser {
+  readonly surfaceId: string;
+  readonly url: string;
+}
+
+interface Instance {
+  readonly threadId: string;
+  readonly surfaceId: string;
+  readonly wrapper: HTMLDivElement;
+  readonly webview: WebviewElement;
+  readonly driver: BrowserDriver;
+  ready: boolean;
+  webContentsId: number | null;
+  view: BrowserView;
+  placeholder: HTMLElement | null;
+  lastShownAt: number;
+  /** 上一次写进 style 的位置,没变就不写。 */
+  lastStyle: string;
+  /** 由 `open` 新建、还等着标签页切过去的。 */
+  activate: boolean;
+}
+
+/** 屏幕外的 webview 用的尺寸(还从没显示过的,比如网页弹窗变成的新标签页)。 */
+const OFFSCREEN_SIZE = { width: 1024, height: 768 };
+/** 不算加载失败的错误码:-3 是被新的导航打断。 */
+const ABORTED = -3;
+
+const keyOf = (threadId: string, surfaceId: string) => `${threadId}\u0000${surfaceId}`;
+
+const instances = new Map<string, Instance>();
+const listeners = new Set<() => void>();
+let layer: HTMLElement | null = null;
+let frame = 0;
+let version = 0;
+
+function emit(): void {
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
+function update(instance: Instance, patch: Partial<BrowserView>): void {
+  instance.view = { ...instance.view, ...patch };
+  emit();
+}
+
+function syncNavigation(instance: Instance): Partial<BrowserView> {
+  if (!instance.ready) return {};
+  const { webview } = instance;
+  return { canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward() };
+}
+
+function createInstance(threadId: string, surfaceId: string, url: string): Instance {
+  const wrapper = document.createElement("div");
+  wrapper.dataset["browserFrame"] = surfaceId;
+  const webview = document.createElement("webview") as WebviewElement;
+  webview.setAttribute("partition", BROWSER_PARTITION);
+  // 弹窗(window.open、target=_blank)不会真的开窗口:主进程拒绝后派发 BROWSER_OPEN_EVENT,在新标签页里打开
+  webview.setAttribute("allowpopups", "");
+  // 移到屏幕外时别被节流:agent 还要能操作、截图
+  webview.setAttribute("webpreferences", "backgroundThrottling=no");
+  webview.setAttribute("src", url);
+  webview.style.width = "100%";
+  webview.style.height = "100%";
+  webview.style.display = "flex";
+  wrapper.append(webview);
+  const instance: Instance = {
+    threadId,
+    surfaceId,
+    wrapper,
+    webview,
+    driver: webviewDriver(webview),
+    ready: false,
+    webContentsId: null,
+    view: {
+      url,
+      title: "",
+      favicon: null,
+      loading: true,
+      canGoBack: false,
+      canGoForward: false,
+      error: null,
+      addressFocusRequest: 0,
+    },
+    placeholder: null,
+    lastShownAt: Date.now(),
+    lastStyle: "",
+    activate: false,
+  };
+  webview.addEventListener("dom-ready", () => {
+    instance.ready = true;
+    instance.webContentsId = webview.getWebContentsId();
+    update(instance, syncNavigation(instance));
+  });
+  webview.addEventListener("did-start-loading", () =>
+    update(instance, { loading: true, error: null }),
+  );
+  webview.addEventListener("did-stop-loading", () => {
+    update(instance, { loading: false, ...syncNavigation(instance) });
+    const { url: current, title } = instance.view;
+    if (instance.view.error === null) rememberRecent({ url: current, title, at: Date.now() });
+  });
+  webview.addEventListener("did-navigate", (event) => {
+    const { url: next } = event as Event & { url: string };
+    update(instance, { url: next, error: null, favicon: null, ...syncNavigation(instance) });
+  });
+  webview.addEventListener("did-navigate-in-page", (event) => {
+    const { url: next, isMainFrame } = event as Event & { url: string; isMainFrame: boolean };
+    if (isMainFrame) update(instance, { url: next, ...syncNavigation(instance) });
+  });
+  webview.addEventListener("page-title-updated", (event) =>
+    update(instance, { title: (event as Event & { title: string }).title }),
+  );
+  webview.addEventListener("page-favicon-updated", (event) => {
+    const favicon = (event as Event & { favicons: string[] }).favicons[0];
+    update(instance, {
+      favicon: favicon !== undefined && /^https?:/.test(favicon) ? favicon : null,
+    });
+  });
+  webview.addEventListener("did-fail-load", (event) => {
+    const failure = event as Event & {
+      errorCode: number;
+      errorDescription: string;
+      validatedURL: string;
+      isMainFrame: boolean;
+    };
+    if (!failure.isMainFrame || failure.errorCode === ABORTED) return;
+    update(instance, {
+      loading: false,
+      error: {
+        code: failure.errorCode,
+        description: failure.errorDescription,
+        url: failure.validatedURL,
+      },
+    });
+  });
+  webview.addEventListener("render-process-gone", () =>
+    update(instance, {
+      loading: false,
+      error: { code: 0, description: "render-process-gone", url: instance.view.url },
+    }),
+  );
+  return instance;
+}
+
+/** 看得见的实例盖到占位元素上,其余保持尺寸移到屏幕外。有看得见的就每帧跟一次(分栏拖动、动画都能跟上)。 */
+function position(): void {
+  frame = 0;
+  let tracking = false;
+  for (const instance of instances.values()) {
+    const placeholder = instance.placeholder;
+    let style: string;
+    let visible = false;
+    const rect =
+      placeholder !== null && placeholder.isConnected && instance.view.error === null
+        ? placeholder.getBoundingClientRect()
+        : null;
+    if (placeholder !== null) tracking = true;
+    if (rect !== null && rect.width >= 1 && rect.height >= 1) {
+      visible = true;
+      style = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+    } else {
+      // 保持上次的尺寸:网页不会因为被藏起来而重新排版
+      const size = /width:[^;]+;height:[^;]+/.exec(instance.lastStyle)?.[0];
+      style = `left:-100000px;top:0;${size ?? `width:${OFFSCREEN_SIZE.width}px;height:${OFFSCREEN_SIZE.height}px`}`;
+    }
+    if (style !== instance.lastStyle) {
+      instance.lastStyle = style;
+      instance.wrapper.style.cssText = `position:fixed;${style}`;
+      instance.wrapper.toggleAttribute("data-visible", visible);
+    }
+  }
+  if (tracking) schedule();
+}
+
+function schedule(): void {
+  if (frame === 0 && typeof requestAnimationFrame !== "undefined")
+    frame = requestAnimationFrame(position);
+}
+
+function mount(instance: Instance): void {
+  if (layer !== null && instance.wrapper.parentElement !== layer) {
+    position();
+    layer.append(instance.wrapper);
+  }
+}
+
+function remove(key: string): void {
+  const instance = instances.get(key);
+  if (instance === undefined) return;
+  instances.delete(key);
+  instance.wrapper.remove();
+}
+
+/** 回收时要考虑的实例:看得见的、刚由 `open` 建出来还没被领走的(`keep`)不回收。 */
+export interface EvictionCandidate {
+  readonly key: string;
+  readonly keep: boolean;
+  readonly lastShownAt: number;
+}
+
+/** 超出上限时要回收哪些:最久没看过的先走。纯函数,方便测试。 */
+export function pickEvictions(candidates: ReadonlyArray<EvictionCandidate>, max: number): string[] {
+  const excess = candidates.length - max;
+  if (excess <= 0) return [];
+  return candidates
+    .filter((candidate) => !candidate.keep)
+    .sort((a, b) => a.lastShownAt - b.lastShownAt)
+    .slice(0, excess)
+    .map((candidate) => candidate.key);
+}
+
+function evict(): void {
+  const candidates = [...instances.entries()].map(([key, instance]) => ({
+    key,
+    keep: instance.placeholder !== null || instance.activate,
+    lastShownAt: instance.lastShownAt,
+  }));
+  for (const key of pickEvictions(candidates, MAX_LIVE_BROWSERS)) remove(key);
+}
+
+function ensure(threadId: string, surfaceId: string, url: string): Instance {
+  const key = keyOf(threadId, surfaceId);
+  let instance = instances.get(key);
+  if (instance === undefined) {
+    instance = createInstance(threadId, surfaceId, url);
+    instances.set(key, instance);
+    mount(instance);
+    evict();
+    emit();
+  }
+  return instance;
+}
+
+const byWebContents = (webContentsId: number) =>
+  [...instances.values()].find((instance) => instance.webContentsId === webContentsId);
+
+/** 新标签页的 id:随机的一段,线程里的、服务端起的(agent 开的)都不会撞。 */
+export const newBrowserSurfaceId = (): string =>
+  `browser:${crypto.randomUUID().replaceAll("-", "").slice(0, 10)}`;
+
+export const browserStore = {
+  /** App 根上的固定层;webview 都挂在这里面。 */
+  setLayer: (element: HTMLElement | null): void => {
+    layer = element;
+    if (element !== null) for (const instance of instances.values()) mount(instance);
+  },
+
+  /** 拖分栏、拖标签页经过网页时,别让 webview 把鼠标事件吞掉。 */
+  setDragging: (dragging: boolean): void => {
+    if (layer !== null) layer.toggleAttribute("data-dragging", dragging);
+  },
+
+  /** 标签页显示出来:没有实例就按 `url` 建一个,并盖到占位元素上。 */
+  show: (threadId: string, surfaceId: string, url: string, placeholder: HTMLElement): void => {
+    const instance = ensure(threadId, surfaceId, url);
+    instance.placeholder = placeholder;
+    instance.lastShownAt = Date.now();
+    instance.activate = false;
+    evict();
+    position();
+  },
+
+  /** 标签页不显示了(切走、换线程、面板收起):实例留着,移到屏幕外。 */
+  hide: (threadId: string, surfaceId: string, placeholder: HTMLElement): void => {
+    const instance = instances.get(keyOf(threadId, surfaceId));
+    if (instance === undefined || instance.placeholder !== placeholder) return;
+    instance.placeholder = null;
+    instance.lastShownAt = Date.now();
+    position();
+  },
+
+  /** 关掉标签页:页面一起销毁。 */
+  destroy: (threadId: string, surfaceId: string): void => {
+    if (!instances.has(keyOf(threadId, surfaceId))) return;
+    remove(keyOf(threadId, surfaceId));
+    emit();
+  },
+
+  /** 在这个线程里新开一个实例(网页弹窗);线程的右侧面板会把它补成标签页并切过去(`takeActivation`)。 */
+  open: (threadId: string, url: string): string => {
+    const surfaceId = newBrowserSurfaceId();
+    const instance = ensure(threadId, surfaceId, url);
+    instance.activate = true;
+    emit();
+    return surfaceId;
+  },
+
+  /** 网页里的弹窗:在它所在的线程里新开一个标签页。 */
+  openFromGuest: (webContentsId: number, url: string): void => {
+    const source = byWebContents(webContentsId);
+    if (source !== undefined) browserStore.open(source.threadId, url);
+  },
+
+  /** 焦点在网页里按下的浏览器快捷键。 */
+  command: (webContentsId: number, command: BrowserCommand): void => {
+    const instance = byWebContents(webContentsId);
+    if (instance === undefined) return;
+    if (command === "focus-address")
+      update(instance, { addressFocusRequest: instance.view.addressFocusRequest + 1 });
+    else if (command === "reload") instance.driver.reload();
+    else if (command === "back") instance.driver.back();
+    else instance.driver.forward();
+  },
+
+  /** 这个线程里由 `open` 建出、还等着切过去的标签页,取一次就清掉。 */
+  takeActivation: (threadId: string): string | null => {
+    for (const instance of instances.values())
+      if (instance.threadId === threadId && instance.activate) {
+        instance.activate = false;
+        return instance.surfaceId;
+      }
+    return null;
+  },
+
+  list: (threadId: string): LiveBrowser[] => {
+    return [...instances.values()]
+      .filter((instance) => instance.threadId === threadId)
+      .map((instance) => ({ surfaceId: instance.surfaceId, url: instance.view.url }));
+  },
+
+  view: (threadId: string, surfaceId: string): BrowserView | undefined => {
+    return instances.get(keyOf(threadId, surfaceId))?.view;
+  },
+
+  driver: (threadId: string, surfaceId: string): BrowserDriver | undefined => {
+    const instance = instances.get(keyOf(threadId, surfaceId));
+    return instance?.ready === true ? instance.driver : undefined;
+  },
+
+  subscribe: (listener: () => void): (() => void) => {
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  },
+
+  version: (): number => version,
+};
+
+/** 一个标签页的浏览器状态;还没有实例(新标签页、被回收了)是 undefined。 */
+export function useBrowserView(threadId: string, surfaceId: string): BrowserView | undefined {
+  const get = () => browserStore.view(threadId, surfaceId);
+  return useSyncExternalStore(browserStore.subscribe, get, get);
+}
+
+/** store 有变化就重新渲染(标签页标题、图标这类要读多个实例的地方用)。 */
+export function useBrowserVersion(): number {
+  return useSyncExternalStore(browserStore.subscribe, browserStore.version, browserStore.version);
+}

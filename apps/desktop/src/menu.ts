@@ -10,6 +10,8 @@ export interface MenuOptions {
   readonly runCommand: (id: string) => void;
   /** 在系统文件管理器里打开日志目录(崩溃排查用)。 */
   readonly openLogs: () => void;
+  /** 清除内置浏览器分区里的 Cookie、存储和缓存(先确认)。 */
+  readonly clearBrowserData: () => void;
 }
 
 /**
@@ -23,6 +25,7 @@ export function buildMenuTemplate({
   messages: m,
   runCommand,
   openLogs,
+  clearBrowserData,
 }: MenuOptions): MenuItemConstructorOptions[] {
   const mac = platform === "darwin";
   const separator: MenuItemConstructorOptions = { type: "separator" };
@@ -117,6 +120,7 @@ export function buildMenuTemplate({
       { role: "reload", label: m.reload },
       { role: "forceReload", label: m.forceReload },
       { role: "toggleDevTools", label: m.toggleDevTools },
+      { label: m.clearBrowserData, click: clearBrowserData },
       separator,
       { role: "resetZoom", label: m.actualSize },
       { role: "zoomIn", label: m.zoomIn },

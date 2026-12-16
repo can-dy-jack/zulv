@@ -93,6 +93,8 @@ describe("scoped sessions", () => {
     expect(await client.request("listProjects")).toHaveLength(1);
     expect((await client.request("listAgents")).agents).toHaveLength(1);
     await client.subscribe("subscribeThread", { threadId });
+    // 检测到的服务只是端口和地址,只读连接也能看
+    await client.subscribe("subscribePorts", { threadId });
     for (const [method, params] of [
       ["dispatchCommand", messageCommand(threadId, "hi")],
       ["openTerminal", { threadId, cols: 80, rows: 24 }],

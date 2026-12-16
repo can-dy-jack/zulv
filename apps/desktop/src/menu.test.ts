@@ -13,6 +13,7 @@ function build(platform: NodeJS.Platform) {
     messages: messages().menu,
     runCommand: (id) => ran.push(id),
     openLogs: () => ran.push("open-logs"),
+    clearBrowserData: () => ran.push("clear-browser-data"),
   });
   return { template, ran };
 }
@@ -62,5 +63,13 @@ describe("buildMenuTemplate", () => {
     expect(items).toHaveLength(1);
     click(items[0]!);
     expect(ran).toEqual(["open-logs"]);
+  });
+
+  it("offers clearing the built-in browser data from the View menu", () => {
+    const { template, ran } = build("linux");
+    const item = flatten(template).find((entry) => entry.label === "Clear Built-in Browser Data…");
+    expect(item).toBeDefined();
+    click(item!);
+    expect(ran).toEqual(["clear-browser-data"]);
   });
 });

@@ -36,6 +36,7 @@ import { createMcp } from "./api/mcp.ts";
 import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
+import { createPortWatcher } from "./browser/ports.ts";
 import { createEditors, type EditorsOptions } from "./workspace/editors.ts";
 import { createWorkspaceFileSearch } from "./workspace/fileSearch.ts";
 import { startWorker } from "./orchestration/worker.ts";
@@ -120,6 +121,12 @@ export function startCore(options: CoreOptions) {
     ...(options.interruptWatchdogMs === undefined
       ? {}
       : { interruptWatchdogMs: options.interruptWatchdogMs }),
+  });
+
+  // 内置浏览器的"检测到的服务":线程的终端和 agent 起的进程在监听的端口(有订阅时才查)
+  const ports = createPortWatcher({
+    terminals: (threadId) => terminals.live(threadId),
+    agentPid: (threadId) => sessions.get(threadId)?.pid?.() ?? null,
   });
 
   // 启动对账:依赖已死子进程的副作用作废,可重做的放回队列,没结束的 run 明确标成已中断。
@@ -283,6 +290,7 @@ export function startCore(options: CoreOptions) {
     listSlashCommands,
     mcp,
     terminals,
+    ports,
     editors,
     files,
     ingestor,
@@ -295,6 +303,7 @@ export function startCore(options: CoreOptions) {
       stopAgentHealth();
       stopAutoSettle();
       terminals.closeAll();
+      ports.close();
       agentAuth.closeAll();
       await sessions.closeAll();
       await worker.stop();

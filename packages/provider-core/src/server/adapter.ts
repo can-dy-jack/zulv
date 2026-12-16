@@ -260,6 +260,8 @@ export interface ProviderSession {
   readonly resumed: boolean;
   /** 这个会话收不收图片:false = agent 没声明(带图的回合会失败);没有这个字段就当作收。 */
   readonly acceptsImages?: boolean;
+  /** 底层 agent 进程的 pid(找它起的开发服务器在监听哪些端口用);不是子进程(测试替身)或已经没了就是 null。 */
+  pid?(): number | null;
   /** 底层进程退出(含主动 close)时调用一次。 */
   onClosed(listener: () => void): void;
   close(): Promise<void>;

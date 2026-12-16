@@ -1,0 +1,226 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.toolbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+  min-height: calc(36px + var(--control-grow));
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.address {
+  flex: 1;
+  min-width: 0;
+  height: calc(24px + var(--control-grow));
+  margin: 0 var(--space-1);
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  outline: none;
+  background: var(--bg-inset);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.address:focus {
+  border-color: var(--border-strong);
+  color: var(--text-1);
+}
+
+/* 加载中:顶上一条来回走的细线(强调色只用于"正在运行") */
+.progress {
+  position: relative;
+  flex-shrink: 0;
+  height: 2px;
+  margin-top: -2px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.progress[data-active]::after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: var(--accent);
+  content: "";
+  animation: progress 1.1s var(--ease) infinite;
+}
+
+@keyframes progress {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress[data-active]::after {
+    width: 100%;
+    opacity: 0.5;
+    animation: none;
+  }
+}
+
+/* 网页由 browserStore 盖在这块上面;加载失败时网页藏起来,露出下面的提示 */
+.content {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--bg-app);
+}
+
+.error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 100%;
+  padding: var(--space-5);
+  color: var(--text-3);
+  text-align: center;
+}
+
+.errorTitle {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+
+.errorDetail {
+  margin: 0 0 var(--space-2);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
+  word-break: break-all;
+}
+
+.errorDetail code {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-code);
+}
+
+.newTab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  height: 100%;
+  padding: var(--space-5) var(--space-4);
+  overflow: auto;
+}
+
+.newTabForm {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(32px + var(--control-grow));
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg-inset);
+}
+
+.newTabForm:focus-within {
+  border-color: var(--border-strong);
+}
+
+.newTabIcon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.newTabInput {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--font-size-base);
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.sectionTitle {
+  margin: 0 0 var(--space-1);
+  padding: 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.hint {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
+}
+
+.rowIcon {
+  flex: none;
+  color: var(--text-3);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 6px var(--space-2);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  text-align: left;
+  cursor: default;
+}
+
+.row:hover,
+.row:focus-visible {
+  outline: none;
+  background: var(--bg-hover);
+}
+
+.rowTitle,
+.rowUrl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowTitle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-size-sm);
+}
+
+.rowUrl {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}

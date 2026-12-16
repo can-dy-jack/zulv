@@ -23,3 +23,17 @@ export function externalUrl(url: string): string | null {
     return null;
   }
 }
+
+/**
+ * 内置浏览器(`<webview>`)里允许停留的地址:http(s) 和空白页。
+ * `file:`、`javascript:`、`data:`、自定义协议一律拒绝,免得网页借此读本机文件或拉起别的程序。
+ */
+export function guestNavigationAllowed(url: string): boolean {
+  if (url === "about:blank") return true;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}

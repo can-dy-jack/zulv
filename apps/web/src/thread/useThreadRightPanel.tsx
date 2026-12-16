@@ -2,6 +2,7 @@ import {
   DEFAULT_TERMINAL_ID,
   type Project,
   type Run,
+  type ThreadPort,
   type ThreadProjection,
   type TurnDiff,
 } from "@zulv/contracts";
@@ -16,13 +17,23 @@ import {
   type ReactNode,
 } from "react";
 import { isMacPlatform } from "../commands/shortcuts.ts";
+import { BrowserSurface } from "../browser/BrowserSurface.tsx";
+import { browserStore, newBrowserSurfaceId, useBrowserVersion } from "../browser/browserStore.ts";
+import { browserPrefsController } from "../browser/browserPrefs.ts";
+import { webviewSupported } from "../browser/driver.ts";
+import { PortNotice } from "../browser/PortNotice.tsx";
+import { portOpenIn } from "../browser/threadPorts.ts";
+import { useThreadPorts } from "../browser/useThreadPorts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { DiffPanel } from "../panels/DiffPanel.tsx";
 import { RightPanel, type SurfaceOption } from "../panels/RightPanel.tsx";
 import {
   activate,
+  addBrowser,
   addTerminal,
+  adoptBrowsers,
   adoptTerminals,
+  browsersOf,
   closeSurfaces,
   focusPane,
   loadRightPanel,
@@ -32,6 +43,7 @@ import {
   openFile,
   removeTerminal,
   saveRightPanel,
+  setBrowserUrl,
   setDiffScope,
   setOpen,
   splitTerminal,
@@ -76,7 +88,7 @@ const killTerminal = (threadId: string, terminalId: string) =>
   void connection.request("closeTerminal", { threadId, terminalId }).catch(() => {});
 
 /**
- * 线程右侧面板的状态和接线(终端、diff 都是里面的标签页,见 `panels/rightPanelState.ts`):
+ * 线程右侧面板的状态和接线(终端、diff、文件、浏览器都是里面的标签页,见 `panels/rightPanelState.ts`):
  * 状态按线程记在 localStorage;终端标签页对上服务端还活着的终端;关掉还在跑命令的终端前先问。
  */
 export function useThreadRightPanel({
@@ -126,6 +138,22 @@ export function useThreadRightPanel({
 
   const newTerminalId = () => nextTerminalId(stateRef.current, serverIds.current);
 
+  // 对齐活着的浏览器实例:没有标签页的补成标签页(网页弹窗、agent 开的,要切过去的切过去),
+  // 网页里导航了就记下新地址(刷新、被回收后按它重新加载)
+  const browserVersion = useBrowserVersion();
+  useEffect(() => {
+    const live = browserStore.list(threadId);
+    if (live.length === 0) return;
+    const activation = browserStore.takeActivation(threadId);
+    setState((current) => {
+      let next = adoptBrowsers(current, live);
+      for (const browser of live)
+        if (browser.url !== "" && browser.url !== "about:blank")
+          next = setBrowserUrl(next, browser.surfaceId, browser.url);
+      return activation === null ? next : activate(next, activation);
+    });
+  }, [threadId, browserVersion]);
+
   const titleOfTerminal = useCallback(
     (terminalId: string) => {
       const label = labels[terminalId];
@@ -140,21 +168,37 @@ export function useThreadRightPanel({
     const n = terminalNumber(terminalId);
     return n === null ? terminalId : t("terminal.numbered", { n });
   };
+  const titleOfBrowser = (surfaceId: string, url: string) => {
+    const title = browserStore.view(threadId, surfaceId)?.title;
+    if (title !== undefined && title !== "") return title;
+    if (url === "") return t("browser.newTab");
+    try {
+      return new URL(url).host;
+    } catch {
+      return url;
+    }
+  };
   const titleOf = (surface: Surface) =>
     surface.kind === "terminal"
       ? titleOfTerminal(surface.activeTerminalId)
       : surface.kind === "file"
         ? surface.path.slice(surface.path.lastIndexOf("/") + 1)
-        : t("rightPanel.surface.diff");
+        : surface.kind === "browser"
+          ? titleOfBrowser(surface.id, surface.url)
+          : t("rightPanel.surface.diff");
+  const faviconOf = (surface: Surface) =>
+    surface.kind === "browser" ? (browserStore.view(threadId, surface.id)?.favicon ?? null) : null;
 
   // ---- 可用性 ----
   const isGit = project?.isGit === true;
   const worktree = projection?.thread.worktree;
   const terminalUnavailable = canTerminal ? null : t("thread.panels.terminalUnavailable");
   const diffUnavailable = isGit ? null : t("thread.panels.diffNotGit");
+  const browserUnavailable = webviewSupported() ? null : t("thread.panels.browserDesktopOnly");
   const options: SurfaceOption[] = [
     { kind: "terminal", unavailable: terminalUnavailable },
     { kind: "diff", unavailable: diffUnavailable },
+    { kind: "browser", unavailable: browserUnavailable },
   ];
   const defaultDiffScope: DiffScope =
     worktree === undefined ? { kind: "latest" } : { kind: "branch" };
@@ -162,6 +206,9 @@ export function useThreadRightPanel({
   // ---- 关闭(还在跑命令的先问) ----
   const finishClose = (pending: PendingClose) => {
     for (const terminalId of pending.terminalIds) killTerminal(threadId, terminalId);
+    if (pending.surfaceIds !== null)
+      for (const surfaceId of browsersOf(stateRef.current, pending.surfaceIds))
+        browserStore.destroy(threadId, surfaceId);
     setLabels((current) => {
       const next = { ...current };
       for (const terminalId of pending.terminalIds) delete next[terminalId];
@@ -189,11 +236,34 @@ export function useThreadRightPanel({
   const closePane = (terminalId: string) => requestClose(null, [terminalId]);
 
   // ---- 操作 ----
+  const openBrowser = (url: string) => {
+    if (browserUnavailable === null)
+      setState((current) => addBrowser(current, newBrowserSurfaceId(), url));
+  };
+
+  // 线程里检测到的本机服务:新标签页里列出来;新出现的在右上角提示(或按偏好直接打开)
+  const [portNotice, setPortNotice] = useState<ThreadPort | null>(null);
+  const dismissPortNotice = useCallback(() => setPortNotice(null), []);
+  const ports = useThreadPorts({
+    threadId,
+    enabled: browserUnavailable === null,
+    onFresh: (fresh) => {
+      const open = stateRef.current.surfaces.flatMap((surface) =>
+        surface.kind === "browser" ? [surface.url] : [],
+      );
+      const port = fresh.findLast((candidate) => !portOpenIn(candidate, open));
+      if (port === undefined) return;
+      if (browserPrefsController.store.getState().autoOpen) openBrowser(port.url);
+      else setPortNotice(port);
+    },
+  });
+
   const add = (kind: AddableSurfaceKind) => {
     if (kind === "terminal") {
       if (terminalUnavailable === null)
         setState((current) => addTerminal(current, newTerminalId()));
-    } else if (diffUnavailable === null) setState((current) => openDiff(current, defaultDiffScope));
+    } else if (kind === "browser") openBrowser("");
+    else if (diffUnavailable === null) setState((current) => openDiff(current, defaultDiffScope));
   };
   const actions = {
     toggle: () => setState(toggleOpen),
@@ -202,6 +272,8 @@ export function useThreadRightPanel({
         setState((current) => toggleTerminal(current, newTerminalId()));
     },
     newTerminal: () => add("terminal"),
+    /** 新开一个浏览器标签页;不给地址是新标签页(对话和终端里的本机链接用的是带地址的)。 */
+    openBrowser: (url = "") => openBrowser(url),
     openDiff: (scope?: DiffScope) => {
       if (diffUnavailable === null)
         setState((current) => openDiff(current, scope ?? defaultDiffScope));
@@ -241,6 +313,15 @@ export function useThreadRightPanel({
   const renderSurface = (surface: Surface): ReactNode =>
     surface.kind === "diff" ? (
       renderDiff(surface.scope)
+    ) : surface.kind === "browser" ? (
+      <BrowserSurface
+        key={surface.id}
+        threadId={threadId}
+        surfaceId={surface.id}
+        url={surface.url}
+        ports={ports}
+        onNavigate={(url) => setState((current) => setBrowserUrl(current, surface.id, url))}
+      />
     ) : surface.kind === "file" ? (
       <Suspense fallback={null}>
         <FileView
@@ -288,6 +369,7 @@ export function useThreadRightPanel({
       state={state}
       options={options}
       titleOf={titleOf}
+      faviconOf={faviconOf}
       onActivate={(id) => setState((current) => activate(current, id))}
       onClose={closeTabs}
       onMove={(from, to) => setState((current) => moveSurface(current, from, to))}
@@ -324,7 +406,28 @@ export function useThreadRightPanel({
     </Dialog>
   );
 
-  return { state, panel, confirmDialog, actions, diffUnavailable, terminalUnavailable };
+  const portNoticeElement =
+    portNotice === null ? null : (
+      <PortNotice
+        port={portNotice}
+        onOpen={() => {
+          openBrowser(portNotice.url);
+          setPortNotice(null);
+        }}
+        onDismiss={dismissPortNotice}
+      />
+    );
+
+  return {
+    state,
+    panel,
+    confirmDialog,
+    portNotice: portNoticeElement,
+    actions,
+    diffUnavailable,
+    terminalUnavailable,
+    browserUnavailable,
+  };
 }
 
 const scopeValue = (scope: DiffScope) =>

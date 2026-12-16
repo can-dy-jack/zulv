@@ -44,7 +44,7 @@ export class RpcRequestError extends Error {
 export type SubscriptionStatus = "idle" | "subscribing" | "live" | "failed";
 
 export interface SubscriptionSpec {
-  readonly method: "subscribeThread" | "subscribeShell" | "subscribeTerminal";
+  readonly method: "subscribeThread" | "subscribeShell" | "subscribeTerminal" | "subscribePorts";
   /** 每次(重新)订阅时调用,拿最新的游标。 */
   readonly params: () => Record<string, unknown>;
   readonly onItem: (item: unknown) => void;
