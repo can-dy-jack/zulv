@@ -97,6 +97,16 @@ describe("updateFromBase", () => {
     });
   });
 
+  it("writes the usual merge commit message when both sides have moved", async () => {
+    const ctx = await setup();
+    commit(ctx.worktree.path, "mine.txt", "m\n");
+    commit(ctx.repo, "theirs.txt", "t\n");
+    await updateFromBase(ctx.worktree.path, "main");
+    expect(sh(ctx.worktree.path, "log", "-1", "--format=%s")).toBe(
+      "Merge branch 'main' into feature/x",
+    );
+  });
+
   it("refuses with uncommitted changes or an unknown base", async () => {
     const ctx = await setup();
     writeFileSync(join(ctx.worktree.path, "dirty.txt"), "x\n");

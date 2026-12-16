@@ -718,7 +718,7 @@ export const en = {
     unstageHunk: "Unstage this hunk",
     discardHunk: "Discard this hunk",
     worktreePending:
-      "The worktree is not created yet: it is made when you send the first message or open a terminal",
+      "The worktree does not exist yet (or was just cleaned up): it is (re)created when you send the first message or open a terminal",
     refresh: "Refresh",
     messagePlaceholder: "Commit message (⌘↩ to commit)",
     generate: "Generate a commit message with AI",

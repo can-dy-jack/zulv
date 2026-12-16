@@ -703,7 +703,8 @@ export const zhTW = {
     stageHunk: "暫存這一塊",
     unstageHunk: "取消暫存這一塊",
     discardHunk: "捨棄這一塊",
-    worktreePending: "worktree 還沒建好：送出第一則訊息或開啟終端機時才會建立",
+    worktreePending:
+      "worktree 還沒建好（或剛清理過）：送出第一則訊息或開啟終端機時才會（重新）建立",
     refresh: "重新讀取",
     messagePlaceholder: "提交說明（⌘↩ 提交）",
     generate: "用 AI 產生提交說明",

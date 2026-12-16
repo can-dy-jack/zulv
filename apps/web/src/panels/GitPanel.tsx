@@ -482,6 +482,12 @@ export function GitPanel({
   const [confirming, setConfirming] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<DiffMode>(loadDiffMode);
   const review = useReview();
+  // 提交、合并这类的结果提示只留几秒,免得一直挂着过期的信息
+  useEffect(() => {
+    if (notice === null) return;
+    const timer = setTimeout(() => setNotice(null), 6000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const rows = useMemo(() => groupFiles(status?.files ?? []), [status]);
   const mode = commitMode(rows);
 

@@ -72,7 +72,8 @@ export async function updateFromBase(
         throw new RpcError("rejected", `The base branch "${baseBranch}" was not found.`);
       if (!(await isClean(worktree, true)))
         throw new RpcError("rejected", "Commit or discard the changes in the worktree first.");
-      const result = await git(["merge", "--no-edit", ref], worktree, {
+      // 传分支名而不是完整 ref:合并提交的默认说明才是 "Merge branch 'main' into …"
+      const result = await git(["merge", "--no-edit", baseBranch], worktree, {
         env: NO_EDITOR,
         timeoutMs: MERGE_TIMEOUT_MS,
       });

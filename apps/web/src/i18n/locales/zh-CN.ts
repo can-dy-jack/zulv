@@ -707,7 +707,7 @@ export const zhCN = {
     stageHunk: "暂存这一块",
     unstageHunk: "取消暂存这一块",
     discardHunk: "丢弃这一块",
-    worktreePending: "worktree 还没建好：发出第一条消息或打开终端时才会创建",
+    worktreePending: "worktree 还没建好（或刚清理过）：发出第一条消息或打开终端时才会（重新）创建",
     refresh: "重新读取",
     messagePlaceholder: "提交说明（⌘↩ 提交）",
     generate: "用 AI 生成提交说明",
