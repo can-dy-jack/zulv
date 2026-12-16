@@ -313,7 +313,7 @@ export function createCheckpointService({
       const baseline = checkpointRef(threadId, run.ordinal, "baseline");
       const final = checkpointRef(threadId, run.ordinal, "final");
       const result = await git(
-        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", baseline, final],
+        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", baseline, final],
         cwd,
         { limit: diffLimitBytes },
       );
@@ -344,7 +344,7 @@ export function createCheckpointService({
       await captureRef(worktree.path, snapRef);
       try {
         const result = await git(
-          ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", base, snapRef],
+          ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", base, snapRef],
           worktree.path,
           { limit: diffLimitBytes },
         );

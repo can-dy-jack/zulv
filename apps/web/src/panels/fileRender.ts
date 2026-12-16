@@ -31,3 +31,11 @@ export function renderFile(path: string, content: string): { lines: number; html
       : hljs.highlight(text, { language, ignoreIllegals: true }).value;
   return { lines, html };
 }
+
+/** 一段代码按文件名认出的语言高亮成 HTML(diff 里按行、按 hunk 用);认不出语言或太长返回 null。 */
+export function highlightText(path: string, text: string): string | null {
+  if (text.length > MAX_HIGHLIGHT_CHARS) return null;
+  const language = languageForFile(path);
+  if (language === null) return null;
+  return hljs.highlight(text, { language, ignoreIllegals: true }).value;
+}

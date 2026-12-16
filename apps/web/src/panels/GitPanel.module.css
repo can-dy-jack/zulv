@@ -199,3 +199,15 @@
 .diff :global(.empty) {
   padding: var(--space-2) var(--space-3);
 }
+
+.tools {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 2px;
+}
+
+.hunkButtons {
+  display: flex;
+  gap: 2px;
+}

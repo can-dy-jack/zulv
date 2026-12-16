@@ -55,6 +55,7 @@ import {
   collectCommitContext,
   sanitizeCommitMessage,
 } from "../workspace/commitMessage.ts";
+import { applyHunk } from "../workspace/gitHunk.ts";
 import { commitChanges, discardChanges, fileDiff, setStaged } from "../workspace/gitOps.ts";
 import { syncRemote } from "../workspace/gitRemote.ts";
 import { getSharedGitStatus, invalidateGitStatus } from "../workspace/gitStatus.ts";
@@ -155,6 +156,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 会改仓库(暂存、丢弃、提交)或用线程的 agent 开一次性会话(spawn agent)
   gitSetStaged: "write",
   gitDiscard: "write",
+  gitApplyHunk: "write",
   gitCommit: "write",
   generateCommitMessage: "write",
   // 联网、用服务端这台电脑上的 git / gh 凭据,会推送到远端或在 GitHub 上建 PR
@@ -668,6 +670,19 @@ export async function startWsServer(options: WsServerOptions) {
             frame.params.scope,
           );
           return reply<"gitDiscard">(frame.id, {});
+        }
+        case "gitApplyHunk": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          const { path, kind, action, hunkIndex, hunk } = frame.params;
+          await applyHunk(cwd, {
+            path,
+            kind,
+            action,
+            hunkIndex,
+            hunk,
+            recoverRef: `refs/ade/checkpoints/${thread.id}/discard-${Date.now()}`,
+          });
+          return reply<"gitApplyHunk">(frame.id, {});
         }
         case "gitCommit": {
           const { message, stageAll } = frame.params;

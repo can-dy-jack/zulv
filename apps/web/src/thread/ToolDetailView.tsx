@@ -2,7 +2,7 @@ import type { ToolDetail, ToolDetailBlock, TurnItem } from "@zulv/contracts";
 import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
-import { parsePatch } from "../panels/DiffPanel.tsx";
+import { parsePatch } from "../panels/diffModel.ts";
 import { connection } from "../state/runtime.ts";
 import styles from "./ToolDetailView.module.css";
 import { useFollowBottom } from "./useFollowBottom.ts";

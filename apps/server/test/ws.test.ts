@@ -574,6 +574,16 @@ describe("ws worktree status and thread deletion", () => {
     ).toMatchObject({
       subject: "Add b",
     });
+    await expect(
+      client.request("gitApplyHunk", {
+        threadId,
+        path: "a.txt",
+        kind: "unstaged",
+        action: "stage",
+        hunkIndex: 0,
+        hunk: "@@ -7 +7 @@",
+      }),
+    ).rejects.toMatchObject({ code: "rejected", message: expect.stringContaining("changed") });
     await client.request("gitDiscard", { threadId, paths: ["a.txt"], scope: "all" });
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("one\n");
     expect(await client.request("getGitStatus", { threadId })).toMatchObject({ files: [] });

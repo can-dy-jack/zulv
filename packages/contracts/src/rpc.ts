@@ -813,6 +813,25 @@ export const ClientFrame = Schema.Union([
       staged: Schema.Boolean,
     }),
   }),
+  /**
+   * 对一个文件里的某个 hunk 暂存 / 取消暂存 / 丢弃:`hunk` 是界面上那个 hunk 的 `@@` 行,
+   * 和现在的 diff 对不上(文件又变了)就拒绝。丢弃前服务端会留快照。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitApplyHunk"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      path: GitPath,
+      kind: Schema.Literals(["staged", "unstaged"]),
+      action: Schema.Literals(["stage", "unstage", "discard"]),
+      hunkIndex: Schema.Number.check(
+        Schema.isInt(),
+        Schema.isBetween({ minimum: 0, maximum: 100000 }),
+      ),
+      hunk: Schema.String.check(Schema.isMaxLength(500)),
+    }),
+  }),
   /** 丢弃改动(不可逆;服务端会先留一份快照)。 */
   Schema.Struct({
     id: Id,
@@ -1822,6 +1841,7 @@ export interface RpcResults {
   readonly getGitFileDiff: TurnDiff;
   readonly gitSetStaged: Record<string, never>;
   readonly gitDiscard: Record<string, never>;
+  readonly gitApplyHunk: Record<string, never>;
   readonly gitCommit: { readonly sha: string; readonly subject: string };
   readonly generateCommitMessage: { readonly message: string };
   readonly gitSync: Record<string, never>;

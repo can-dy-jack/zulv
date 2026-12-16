@@ -1,12 +1,25 @@
 import type { GitStatus, ThreadWorktree } from "@zulv/contracts";
-import { ChevronRight, Minus, Plus, RefreshCw, Sparkles, Undo2 } from "lucide-react";
+import {
+  ChevronRight,
+  Columns2,
+  MessageSquareText,
+  Minus,
+  Plus,
+  RefreshCw,
+  Rows2,
+  Sparkles,
+  Undo2,
+} from "lucide-react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { OPERATION_KEYS } from "../thread/gitBadge.ts";
-import { DiffLines, parsePatch } from "./DiffPanel.tsx";
+import { parsePatch } from "./diffModel.ts";
+import { loadDiffMode, saveDiffMode } from "./diffPrefs.ts";
+import { DiffBody, type DiffMode } from "./DiffView.tsx";
+import { useReview, type ReviewApi } from "./useReview.ts";
 import {
   commitMode,
   groupFiles,
@@ -29,15 +42,23 @@ interface GitPanelProps {
   readonly worktree: ThreadWorktree | undefined;
 }
 
-/** 展开一个文件时的 diff:新的状态来了(`version` 变了)就重新读,读的时候先留着旧的。 */
+/** 展开一个文件时的 diff:新的状态来了(`version` 变了)就重新读,读的时候先留着旧的;能在 hunk 头上暂存 / 丢弃单个 hunk。 */
 function RowDiff({
   threadId,
   row,
   version,
+  mode,
+  review,
+  canWrite,
+  refresh,
 }: {
   readonly threadId: string;
   readonly row: GitRow;
   readonly version: unknown;
+  readonly mode: DiffMode;
+  readonly review: ReviewApi;
+  readonly canWrite: boolean;
+  readonly refresh: () => void;
 }) {
   const { t } = useTranslation();
   const [state, setState] = useState<
@@ -45,6 +66,8 @@ function RowDiff({
     | { readonly kind: "error"; readonly message: string }
     | { readonly kind: "ready"; readonly patch: string; readonly truncated: boolean }
   >({ kind: "loading" });
+  const [hunkError, setHunkError] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<number | null>(null);
   useEffect(() => {
     let live = true;
     connection
@@ -63,15 +86,83 @@ function RowDiff({
     };
   }, [threadId, row.path, row.origPath, row.diff, version]);
   const files = useMemo(() => (state.kind === "ready" ? parsePatch(state.patch) : []), [state]);
+
+  // 单个 hunk 的操作只对已暂存 / 未暂存的普通修改有意义(未跟踪、冲突、重命名都没有)
+  const hunkKind =
+    row.diff === "untracked" || row.section === "conflicted" || row.origPath !== undefined
+      ? null
+      : row.diff;
+  const apply = async (action: "stage" | "unstage" | "discard", hunk: number, header: string) => {
+    if (hunkKind === null) return;
+    setHunkError(null);
+    setConfirm(null);
+    try {
+      await connection.request("gitApplyHunk", {
+        threadId,
+        path: row.path,
+        kind: hunkKind,
+        action,
+        hunkIndex: hunk,
+        hunk: header,
+      });
+    } catch (reason) {
+      setHunkError(errorText(reason));
+    } finally {
+      refresh();
+    }
+  };
+  const hunkActions =
+    canWrite && hunkKind !== null
+      ? (hunk: number, header: string) => (
+          <span className={styles.hunkButtons}>
+            {hunkKind === "unstaged" && (
+              <Button
+                size="xs"
+                variant={confirm === hunk ? "danger" : "ghost"}
+                icon={confirm !== hunk}
+                aria-label={t("gitPanel.discardHunk")}
+                title={confirm === hunk ? t("gitPanel.discardHint") : t("gitPanel.discardHunk")}
+                onClick={() =>
+                  confirm === hunk ? void apply("discard", hunk, header) : setConfirm(hunk)
+                }
+              >
+                {confirm === hunk ? (
+                  t("gitPanel.confirmDiscard")
+                ) : (
+                  <Undo2 size={13} strokeWidth={1.75} aria-hidden />
+                )}
+              </Button>
+            )}
+            <Button
+              size="xs"
+              variant="ghost"
+              icon
+              aria-label={
+                hunkKind === "staged" ? t("gitPanel.unstageHunk") : t("gitPanel.stageHunk")
+              }
+              title={hunkKind === "staged" ? t("gitPanel.unstageHunk") : t("gitPanel.stageHunk")}
+              onClick={() => void apply(hunkKind === "staged" ? "unstage" : "stage", hunk, header)}
+            >
+              {hunkKind === "staged" ? (
+                <Minus size={14} strokeWidth={1.75} aria-hidden />
+              ) : (
+                <Plus size={14} strokeWidth={1.75} aria-hidden />
+              )}
+            </Button>
+          </span>
+        )
+      : undefined;
+
   if (state.kind === "loading") return <div className={styles.note}>{t("common.loading")}</div>;
   if (state.kind === "error") return <div className="form-error">{state.message}</div>;
   return (
     <div className={styles.diff}>
+      {hunkError !== null && <div className="form-error">{hunkError}</div>}
       {files.length === 0 && <div className={styles.note}>{t("gitPanel.noDiff")}</div>}
       {files.map((file, index) => (
         <div key={`${index}:${file.path}`}>
           {files.length > 1 && <div className={styles.diffFile}>{file.path}</div>}
-          <DiffLines lines={file.lines} />
+          <DiffBody file={file} mode={mode} review={review} hunkActions={hunkActions} />
         </div>
       ))}
       {state.truncated && <div className="form-error">{t("diff.truncated")}</div>}
@@ -83,6 +174,9 @@ interface RowActions {
   readonly canWrite: boolean;
   readonly confirming: string | null;
   readonly expanded: ReadonlySet<string>;
+  readonly mode: DiffMode;
+  readonly review: ReviewApi;
+  readonly refresh: () => void;
   readonly toggle: (key: string) => void;
   readonly stage: (rows: ReadonlyArray<GitRow>) => void;
   readonly unstage: (rows: ReadonlyArray<GitRow>) => void;
@@ -165,7 +259,17 @@ function FileRow({
           </span>
         )}
       </div>
-      {open && <RowDiff threadId={threadId} row={row} version={version} />}
+      {open && (
+        <RowDiff
+          threadId={threadId}
+          row={row}
+          version={version}
+          mode={actions.mode}
+          review={actions.review}
+          canWrite={actions.canWrite}
+          refresh={actions.refresh}
+        />
+      )}
     </div>
   );
 }
@@ -251,6 +355,8 @@ export function GitPanel({ threadId, status, refresh, canWrite, worktree }: GitP
   const [notice, setNotice] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<DiffMode>(loadDiffMode);
+  const review = useReview();
   const rows = useMemo(() => groupFiles(status?.files ?? []), [status]);
   const mode = commitMode(rows);
 
@@ -272,6 +378,9 @@ export function GitPanel({ threadId, status, refresh, canWrite, worktree }: GitP
     canWrite,
     confirming,
     expanded,
+    mode: viewMode,
+    review,
+    refresh,
     toggle: (key) =>
       setExpanded((current) => {
         const next = new Set(current);
@@ -335,16 +444,47 @@ export function GitPanel({ threadId, status, refresh, canWrite, worktree }: GitP
             </span>
           )}
         </span>
-        <Button
-          variant="ghost"
-          size="sm"
-          icon
-          aria-label={t("gitPanel.refresh")}
-          title={t("gitPanel.refresh")}
-          onClick={refresh}
-        >
-          <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
-        </Button>
+        <span className={styles.tools}>
+          {review.comments.length > 0 && (
+            <Button
+              size="xs"
+              variant="primary"
+              title={t("diffView.sendHint")}
+              onClick={() => review.send("the uncommitted changes in this thread")}
+            >
+              <MessageSquareText size={13} strokeWidth={1.75} aria-hidden />
+              {t("diffView.send", { count: review.comments.length })}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label={viewMode === "split" ? t("diff.unified") : t("diff.split")}
+            title={viewMode === "split" ? t("diff.unified") : t("diff.split")}
+            onClick={() => {
+              const next = viewMode === "split" ? "unified" : "split";
+              setViewMode(next);
+              saveDiffMode(next);
+            }}
+          >
+            {viewMode === "split" ? (
+              <Rows2 size={14} strokeWidth={1.75} aria-hidden />
+            ) : (
+              <Columns2 size={14} strokeWidth={1.75} aria-hidden />
+            )}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon
+            aria-label={t("gitPanel.refresh")}
+            title={t("gitPanel.refresh")}
+            onClick={refresh}
+          >
+            <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
+          </Button>
+        </span>
       </header>
       {status !== null && (
         <RemoteBar threadId={threadId} status={status} refresh={refresh} canWrite={canWrite} />

@@ -16,6 +16,8 @@ export interface GitOptions {
   readonly limit?: number;
   /** 超时就杀掉子进程,结果的 `timedOut` 为 true。默认 30 秒。 */
   readonly timeoutMs?: number;
+  /** 写进标准输入的内容(`git apply -` 读补丁用);不给就不接标准输入。 */
+  readonly input?: string;
 }
 
 export class GitError extends Error {
@@ -53,7 +55,7 @@ export function run(
     const child = spawn(command, [...args], {
       cwd,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...options.env },
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
       // 自成进程组:超时、截断时连 git 起的子进程(钩子、ssh)一起杀,不然它们攥着管道不放
       detached: process.platform !== "win32",
     });
@@ -66,6 +68,9 @@ export function run(
         // 已经退出
       }
     };
+    // 没有输入也立刻关掉标准输入(等于 ignore:git 读到 EOF);子进程提前退出时写入会报 EPIPE,结果以退出码为准
+    child.stdin.on("error", () => {});
+    child.stdin.end(options.input);
     const limit = options.limit ?? Number.POSITIVE_INFINITY;
     const chunks: Buffer[] = [];
     const errors: Buffer[] = [];

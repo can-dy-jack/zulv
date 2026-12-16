@@ -339,6 +339,9 @@ export function useThreadRightPanel({
       finishedRuns={finishedRuns}
       getTurnDiff={getTurnDiff}
       onScope={(next) => setState((current) => setDiffScope(current, next))}
+      onOpenFile={(path) =>
+        setState((current) => openFile(current, { path, line: null }, Date.now()))
+      }
     />
   );
 
@@ -484,6 +487,7 @@ function DiffSurface({
   finishedRuns,
   getTurnDiff,
   onScope,
+  onOpenFile,
 }: {
   readonly threadId: string;
   readonly scope: DiffScope;
@@ -492,6 +496,7 @@ function DiffSurface({
   readonly finishedRuns: number;
   readonly getTurnDiff: (runId: string) => Promise<TurnDiff>;
   readonly onScope: (scope: DiffScope) => void;
+  readonly onOpenFile: (path: string) => void;
 }) {
   const { t } = useTranslation();
   // 指定的那一轮被回退掉了,或者不是 worktree 线程却要看整分支:退回"最近一轮"
@@ -542,6 +547,7 @@ function DiffSurface({
       }
       load={load}
       empty={t("thread.panels.diffNoChanges")}
+      onOpenFile={onOpenFile}
     />
   );
 }
