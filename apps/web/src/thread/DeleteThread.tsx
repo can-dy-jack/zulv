@@ -56,6 +56,8 @@ export function useDeleteThread({ onDelete }: DeleteThreadOptions): {
     onDelete(stage.target, discardWorktree);
   };
   const status = stage.kind === "confirm" ? stage.status : null;
+  // 还有别的线程在用同一个 worktree:删这个线程不会动它,也就没有"丢弃"可选
+  const shared = status !== null && (status.sharedBy ?? 0) > 0;
   const dialog = (
     <Dialog
       open={stage.kind === "confirm"}
@@ -64,26 +66,34 @@ export function useDeleteThread({ onDelete }: DeleteThreadOptions): {
       description={
         status === null
           ? t("deleteThread.plain")
-          : status.exists
-            ? t("deleteThread.worktreeChanged", {
+          : shared
+            ? t("deleteThread.worktreeShared", {
+                count: status.sharedBy ?? 0,
                 branch: status.branch,
-                files: status.changedFiles,
-                ahead: status.commitsAhead,
               })
-            : t("deleteThread.worktreeGone", {
-                branch: status.branch,
-                ahead: status.commitsAhead,
-              })
+            : status.exists
+              ? t("deleteThread.worktreeChanged", {
+                  branch: status.branch,
+                  files: status.changedFiles,
+                  ahead: status.commitsAhead,
+                })
+              : t("deleteThread.worktreeGone", {
+                  branch: status.branch,
+                  ahead: status.commitsAhead,
+                })
       }
     >
       <div className="delete-actions">
-        {status !== null && (
+        {status !== null && !shared && (
           <Button variant="danger" onClick={() => confirm(true)}>
             {t("deleteThread.discard")}
           </Button>
         )}
-        <Button variant={status === null ? "danger" : "outline"} onClick={() => confirm(false)}>
-          {status === null ? t("common.delete") : t("deleteThread.keep")}
+        <Button
+          variant={status === null || shared ? "danger" : "outline"}
+          onClick={() => confirm(false)}
+        >
+          {status === null || shared ? t("common.delete") : t("deleteThread.keep")}
         </Button>
         <Button onClick={() => setStage({ kind: "idle" })}>{t("common.cancel")}</Button>
       </div>

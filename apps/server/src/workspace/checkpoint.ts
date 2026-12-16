@@ -9,7 +9,7 @@ import { getRun, getThread } from "../orchestration/projection.ts";
 import { getProject } from "./projects.ts";
 import type { Sink } from "../orchestration/sink.ts";
 import { git, gitOk, refExists } from "./git.ts";
-import { worktreeBaseRef } from "./worktree.ts";
+import { worktreeBaseRefOf } from "./worktree.ts";
 
 /** 碰整个工作区的命令(add、read-tree、checkout-index)在大仓库里可能很慢,不用默认的 30 秒。 */
 const LONG_TIMEOUT_MS = 5 * 60 * 1000;
@@ -291,7 +291,7 @@ export function createCheckpointService({
     // 对比基准:创建时记下的 base ref;旧数据没有就退回 merge-base
     const repo = project.rootPath;
     let base: string | null = null;
-    const baseRef = worktreeBaseRef(threadId);
+    const baseRef = worktreeBaseRefOf(worktree);
     if ((await git(["rev-parse", "--verify", "--quiet", baseRef], repo)).code === 0)
       base = (await gitOk(["rev-parse", baseRef], repo)).trim();
     else {

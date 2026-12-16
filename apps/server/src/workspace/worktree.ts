@@ -1,7 +1,7 @@
 import { defaultWorktreeBranch, type ThreadWorktree } from "@zulv/contracts";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { restoreWorkspace } from "./checkpoint.ts";
 import { git as runGit, refExists } from "./git.ts";
 import { runWorktreeSetup } from "./worktreeSetup.ts";
@@ -22,6 +22,13 @@ async function git(args: ReadonlyArray<string>, cwd: string): Promise<string> {
  * 整分支 diff 拿它当对比基准。删除线程时随分支一起清掉。
  */
 export const worktreeBaseRef = (threadId: string) => `refs/ade/worktree-base/${threadId}`;
+
+/**
+ * 线程的 worktree 的起点 ref。目录名就是创建它的线程的 id,几个线程共用一个 worktree 时,
+ * 后来的线程要认创建者的那条 ref,所以按目录名找,而不是按自己的线程 id。
+ */
+export const worktreeBaseRefOf = (worktree: Pick<ThreadWorktree, "path">) =>
+  worktreeBaseRef(basename(worktree.path));
 
 /**
  * 分支线程的起点:`checkpoint` 是源线程分支点那一轮结束时的检查点(提交,父提交是当时的 HEAD)。
@@ -46,26 +53,25 @@ const inFlight = new Map<string, Promise<{ created: boolean }>>();
  */
 export function ensureWorktree(
   repo: string,
-  threadId: string,
+  _threadId: string,
   worktree: ThreadWorktree,
   start?: WorktreeStart,
 ): Promise<{ created: boolean }> {
   const existing = inFlight.get(worktree.path);
   if (existing !== undefined) return existing;
-  const task = createWorktree(repo, threadId, worktree, start).finally(() =>
-    inFlight.delete(worktree.path),
-  );
+  const task = createWorktree(repo, worktree, start).finally(() => inFlight.delete(worktree.path));
   inFlight.set(worktree.path, task);
   return task;
 }
 
 async function createWorktree(
   repo: string,
-  threadId: string,
   worktree: ThreadWorktree,
   start: WorktreeStart | undefined,
 ): Promise<{ created: boolean }> {
   if (existsSync(join(worktree.path, ".git"))) return { created: false };
+  // 目录名是创建它的线程的 id:共用 worktree 的线程重建时也沿用它的 ref 和默认分支名
+  const owner = basename(worktree.path);
   await mkdir(dirname(worktree.path), { recursive: true });
   // 目录被手动删掉但 git 里还登记着:先清掉登记,否则 add 会报"已登记"
   await git(["worktree", "prune"], repo);
@@ -74,8 +80,8 @@ async function createWorktree(
     // 用户起的分支名必须是新分支:否则丢弃 worktree 时会把别人的分支一起删掉。
     // 只有这个线程自己的 worktree 被删后重建(留着 base ref)才沿用已有的分支
     if (
-      worktree.branch !== defaultWorktreeBranch(threadId) &&
-      !(await refExists(repo, worktreeBaseRef(threadId)))
+      worktree.branch !== defaultWorktreeBranch(owner) &&
+      !(await refExists(repo, worktreeBaseRef(owner)))
     )
       throw new Error(`The branch "${worktree.branch}" already exists. Pick a new branch name.`);
     await git(["worktree", "add", worktree.path, worktree.branch], repo);
@@ -93,7 +99,7 @@ async function createWorktree(
         ? (await git(["rev-parse", start.baseRef], repo)).trim()
         : head;
     await git(["worktree", "add", "-b", worktree.branch, worktree.path, head], repo);
-    await git(["update-ref", worktreeBaseRef(threadId), base], repo);
+    await git(["update-ref", worktreeBaseRef(owner), base], repo);
     await restoreWorkspace(worktree.path, start.checkpoint);
     return { created: true };
   }
@@ -103,7 +109,7 @@ async function createWorktree(
     ["worktree", "add", "--no-track", "-b", worktree.branch, worktree.path, startPoint],
     repo,
   );
-  await git(["update-ref", worktreeBaseRef(threadId), startPoint], repo);
+  await git(["update-ref", worktreeBaseRef(owner), startPoint], repo);
   return { created: true };
 }
 
@@ -179,7 +185,7 @@ export async function removeWorktree(
   await git(["worktree", "prune"], repo);
   if (await refExists(repo, `refs/heads/${worktree.branch}`))
     await git(["branch", "-D", worktree.branch], repo);
-  await git(["update-ref", "-d", worktreeBaseRef(threadId)], repo).catch(() => {});
+  await git(["update-ref", "-d", worktreeBaseRef(basename(target))], repo).catch(() => {});
 }
 
 /** worktree 目录里当前检出的分支(用户可以自己起分支名,不能再从线程 id 推);读不出来(分离 HEAD、目录坏了)返回 null。 */

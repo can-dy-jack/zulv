@@ -17,6 +17,7 @@ import {
   ClipboardCopy,
   Copy,
   Download,
+  FolderGit2,
   GitBranch,
   Hash,
   Pin,
@@ -686,6 +687,14 @@ export function ThreadView({
   const busy = activeRun !== undefined || queuedRuns.length > 0;
   const worktree = projection.thread.worktree;
   const copy = (text: string) => void navigator.clipboard?.writeText(text);
+  const newThreadInWorktree = () => {
+    if (worktree === undefined) return;
+    rememberNewThreadProject(projection.thread.projectId);
+    void navigate({
+      to: "/new",
+      search: { project: projection.thread.projectId, worktree: true, reuse: worktree.path },
+    });
+  };
   const threadMenuItems: MenuItem[] = [
     {
       label: pinned ? t("thread.header.unpin") : t("thread.header.pin"),
@@ -735,6 +744,15 @@ export function ThreadView({
             icon: <GitBranch size={14} strokeWidth={1.75} aria-hidden />,
             onSelect: () => copy(worktree.branch),
           },
+          ...(canWrite
+            ? [
+                {
+                  label: t("thread.header.newThreadInWorktree"),
+                  icon: <FolderGit2 size={14} strokeWidth={1.75} aria-hidden />,
+                  onSelect: newThreadInWorktree,
+                },
+              ]
+            : []),
         ]),
     {
       label: t("thread.header.copyThreadId"),

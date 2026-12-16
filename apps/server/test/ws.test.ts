@@ -10,6 +10,7 @@ import { allowedOriginsFor } from "../src/api/origin.ts";
 import { applyEvent, loadProjection } from "../src/orchestration/projection.ts";
 import { invalidateGitStatus } from "../src/workspace/gitStatus.ts";
 import { addProject, updateProject } from "../src/workspace/projects.ts";
+import { ensureWorktree } from "../src/workspace/worktree.ts";
 import { getSlashCommands, saveSlashCommands } from "../src/provider/slashCommands.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import {
@@ -639,6 +640,49 @@ describe("ws worktree status and thread deletion", () => {
     await expect(
       client.request("getPullRequest", { threadId: noGit.threadId }),
     ).rejects.toMatchObject({ code: "rejected" });
+  });
+
+  it("starts a thread in an existing worktree, verified against the disk", async () => {
+    await setup();
+    const client = await connect();
+    const repo = tempDir("ade-reuse-repo-");
+    const sh = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd: repo, encoding: "utf8" },
+      ).trimEnd();
+    sh("init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "init");
+    const project = addProject(core.db, repo);
+    const owner = id("thread");
+    const path = join(core.worktreeRoot, project.id.slice(0, 8), owner);
+    await ensureWorktree(repo, owner, { path, branch: "feature/x" });
+
+    const create = (reuseWorktree: string) => ({
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId: id("thread"),
+      projectId: project.id,
+      title: "t",
+      worktree: true,
+      reuseWorktree,
+      baseBranch: "main",
+    });
+    const ok = create(path);
+    await dispatch(client, ok);
+    expect(loadProjection(core.db, ok.threadId)!.thread.worktree).toEqual({
+      path,
+      branch: "feature/x",
+      baseBranch: "main",
+    });
+    await expect(dispatch(client, create(join(path, "..", "gone")))).rejects.toMatchObject({
+      code: "rejected",
+    });
+    const listed = await client.request("listWorktrees");
+    expect(listed).toMatchObject([{ path, projectId: project.id, inUse: true }]);
   });
 
   it("creates a worktree thread from a chosen base branch and merges it back", async () => {

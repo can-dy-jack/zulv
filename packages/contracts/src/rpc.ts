@@ -1752,6 +1752,7 @@ export type ProbeResult = typeof ProbeResult.Type;
 export const ManagedWorktree = Schema.Struct({
   path: Schema.String,
   threadId: Schema.String,
+  projectId: Schema.String,
   projectName: Schema.String,
   branch: Schema.String,
   inUse: Schema.Boolean,
@@ -1769,6 +1770,8 @@ export const WorktreeStatus = Schema.Struct({
   changedFiles: Schema.Number,
   /** 丢弃分支会丢掉的提交数:该分支上、其他分支和远端都没有的提交。 */
   commitsAhead: Schema.Number,
+  /** 还有几个别的线程在用这个 worktree;大于 0 时删线程不会删它。 */
+  sharedBy: Schema.optionalKey(Schema.Number),
 });
 export type WorktreeStatus = typeof WorktreeStatus.Type;
 

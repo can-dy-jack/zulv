@@ -211,6 +211,9 @@ export const zhCN = {
       copy: "复制表格",
       copyHint: "复制表格（可直接粘贴到 Excel、Numbers、文档）",
       downloadCsv: "下载 CSV",
+      pageRange: "第 {{from}}–{{to}} 行，共 {{total}} 行",
+      prevPage: "上一页",
+      nextPage: "下一页",
       resetSort: "恢复原顺序",
       sort: "按此列排序",
       sortedAsc: "已升序，点击改为降序",
@@ -452,6 +455,7 @@ export const zhCN = {
       unsettle: "取消收纳",
       settleBusy: "有运行中或排队中的消息时不能收纳",
       copyWorkspacePath: "复制路径",
+      newThreadInWorktree: "在此 worktree 中新建对话",
       copyBranch: "复制分支名",
       copyThreadId: "复制对话 ID",
       pin: "置顶对话",
@@ -660,6 +664,8 @@ export const zhCN = {
       "此对话有独立的 worktree {{branch}}:{{files}} 个文件有未提交的改动，分支上有 {{ahead}} 个其他分支和远端都没有的提交。",
     worktreeGone:
       "此对话有独立的 worktree {{branch}}：目录已经不存在，分支上有 {{ahead}} 个其他分支和远端都没有的提交。",
+    worktreeShared:
+      "另有 {{count}} 个对话在用 worktree {{branch}}，所以会保留它，最后一个用它的对话删除时才会一起删掉。",
     discard: "删除并丢弃 worktree 和分支",
     keep: "只删除对话，保留 worktree",
   },
@@ -827,6 +833,15 @@ export const zhCN = {
     deleteFailed: "这些方案没删掉：{{list}}",
   },
   worktreeOptions: {
+    modeExisting: "已有 worktree",
+    existing: "已有 worktree",
+    mergeInto: "合并到",
+    existingInUse: "使用中",
+    existingKept: "已保留",
+    existingChanges: "{{files}} 个文件有改动",
+    existingShared:
+      "另有对话在用这个 worktree：新对话会和它共用同一个目录和分支，同时运行可能互相干扰。",
+    workspace: "工作区",
     parallel: "并行方案数",
     parallelOne: "只试 1 个方案",
     parallelMany: "并行试 {{count}} 个方案",
@@ -1549,6 +1564,7 @@ export const zhCN = {
     clean: "没有改动",
     stats: "{{files}} 个未提交文件 · 领先 {{commits}} 个提交",
     confirmRemove: "确认删除（改动会丢）",
+    newThread: "在此新建对话",
     noneKept: "没有保留的 worktree",
   },
   agent: {

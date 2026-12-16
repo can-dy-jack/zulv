@@ -38,6 +38,7 @@ import type { Sink } from "./sink.ts";
 import type { Terminals } from "../workspace/terminals.ts";
 import { firstUserText, renderTitleContext, type TitleGenerator } from "../threads/threadTitle.ts";
 import { removeWorktree } from "../workspace/worktree.ts";
+import { otherWorktreeUsers } from "../workspace/worktreeCleanup.ts";
 import { deleteThreadCheckpointRefs } from "../workspace/checkpoint.ts";
 import type { Executors } from "./worker.ts";
 
@@ -492,7 +493,12 @@ export function createExecutors({
       const project = getProjectRecord(db, projectId)?.project;
       if (project === undefined || !project.isGit) return;
       await deleteThreadCheckpointRefs(project.rootPath, threadId);
-      if (worktree !== undefined && discardWorktree)
+      // 几个线程可以共用一个 worktree:线程已经删了,还有别的线程在用就留着,最后一个才真的删
+      if (
+        worktree !== undefined &&
+        discardWorktree &&
+        otherWorktreeUsers(db, worktree.path).length === 0
+      )
         await removeWorktree(project.rootPath, threadId, worktree, worktreeRoot, {
           teardown: project.worktreeTeardown,
         });

@@ -603,6 +603,12 @@ export const Command = Schema.Union([
     baseBranch: Schema.optionalKey(Schema.String),
     /** worktree 的分支名;不传用 `zulv/<线程 id 前 8 位>`。必须是新分支。 */
     branchName: Schema.optionalKey(Schema.String),
+    /**
+     * 不新建 worktree,接着用这个已有的(`listWorktrees` 里同一项目的 `path`,线程还在用的或保留下来的)。
+     * 要和 `worktree: true` 一起传,不能再给 `branchName`;`baseBranch` 可以给(合并回去的目标)。
+     * 几个线程共用一个 worktree 时,删线程只有最后一个才会真的删掉它。
+     */
+    reuseWorktree: Schema.optionalKey(Schema.String),
     /** 并行试多个方案时,同一批线程共用的编号(任意字符串,调用方生成)。 */
     parallelGroup: Schema.optionalKey(Id),
     /** 用哪个 agent;不传就用服务端默认。 */

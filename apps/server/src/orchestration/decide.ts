@@ -24,6 +24,7 @@ import {
   type RuntimeQuestion,
   type Thread,
   type ThreadProjection,
+  type ThreadWorktree,
   type TurnItem,
   isCompactRun,
 } from "@zulv/contracts";
@@ -45,6 +46,8 @@ export interface DecideContext {
   readonly worktreeRoot: string;
   /** 项目目录在仓库里的相对路径(子目录项目);worktree 线程的 cwd 要定在 worktree 里对应的子目录。 */
   readonly worktreeSubdir?: string | undefined;
+  /** `thread.create` 带 `reuseWorktree` 时,服务端已经核实过的那个 worktree(路径、实际分支、合并目标)。 */
+  readonly reusedWorktree?: ThreadWorktree | undefined;
   /** 新线程用的 agent:string = 已确认存在;null = 不认识;undefined = 没有 agent 的概念(测试)。 */
   readonly agentId?: string | null | undefined;
   /** 那个 agent 在设置里被关掉了。 */
@@ -426,6 +429,12 @@ export function decide(
         return reject("A base branch or branch name needs a worktree.");
       if (command.baseBranch !== undefined && !isValidBranchName(command.baseBranch))
         return reject("Invalid base branch.");
+      if (command.reuseWorktree !== undefined) {
+        if (command.worktree !== true) return reject("Reusing a worktree needs a worktree.");
+        if (command.branchName !== undefined)
+          return reject("A reused worktree keeps its own branch.");
+        if (ctx.reusedWorktree === undefined) return reject("Unknown worktree.");
+      }
       if (command.branchName !== undefined && !isValidBranchName(command.branchName))
         return reject("Invalid branch name.");
       if (ctx.agentId === null) return reject("Unknown agent.");
@@ -438,12 +447,14 @@ export function decide(
       if (command.contextWindow !== undefined && !validContextWindow(command.contextWindow))
         return reject("Invalid context size.");
       const worktree =
-        command.worktree === true
-          ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId, {
-              branchName: command.branchName,
-              baseBranch: command.baseBranch,
-            })
-          : null;
+        command.reuseWorktree !== undefined
+          ? (ctx.reusedWorktree ?? null)
+          : command.worktree === true
+            ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId, {
+                branchName: command.branchName,
+                baseBranch: command.baseBranch,
+              })
+            : null;
       const thread = {
         id: command.threadId,
         projectId: ctx.project.id,

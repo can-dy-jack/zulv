@@ -60,7 +60,7 @@ function ThreadRoute() {
 }
 
 function NewThreadRoute() {
-  const { project, worktree } = newThreadRoute.useSearch();
+  const { project, worktree, reuse } = newThreadRoute.useSearch();
   const navigate = useNavigate();
   const onGone = useCallback(() => void navigate({ to: "/", replace: true }), [navigate]);
   const onCreated = useCallback(
@@ -79,9 +79,10 @@ function NewThreadRoute() {
   );
   return (
     <NewThreadView
-      key={`${project}:${worktree}`}
+      key={`${project}:${worktree}:${reuse ?? ""}`}
       projectId={project}
       worktree={worktree}
+      reuse={reuse}
       onGone={onGone}
       onCreated={onCreated}
       onProjectChange={onProjectChange}
@@ -113,6 +114,9 @@ const newThreadRoute = createRoute({
   validateSearch: (search: Record<string, unknown>) => ({
     project: typeof search["project"] === "string" ? search["project"] : "",
     worktree: search["worktree"] === true,
+    ...(typeof search["reuse"] === "string" && search["reuse"] !== ""
+      ? { reuse: search["reuse"] }
+      : {}),
   }),
   component: NewThreadRoute,
 });

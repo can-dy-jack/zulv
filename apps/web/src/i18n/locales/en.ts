@@ -211,6 +211,9 @@ export const en = {
       copy: "Copy table",
       copyHint: "Copy table (pastes into Excel, Numbers or docs)",
       downloadCsv: "Download CSV",
+      pageRange: "{{from}}–{{to}} of {{total}} rows",
+      prevPage: "Previous page",
+      nextPage: "Next page",
       resetSort: "Restore original order",
       sort: "Sort by this column",
       sortedAsc: "Sorted ascending, click for descending",
@@ -456,6 +459,7 @@ export const en = {
       unsettle: "Unsettle",
       settleBusy: "Can't settle while messages are running or queued",
       copyWorkspacePath: "Copy path",
+      newThreadInWorktree: "Start a conversation in this worktree",
       copyBranch: "Copy branch name",
       copyThreadId: "Copy conversation ID",
       pin: "Pin conversation",
@@ -666,6 +670,8 @@ export const en = {
       "This conversation has its own worktree {{branch}}: {{files}} file(s) with uncommitted changes, and {{ahead}} commit(s) on the branch that no other branch or remote has.",
     worktreeGone:
       "This conversation has its own worktree {{branch}}: the directory no longer exists, and {{ahead}} commit(s) on the branch that no other branch or remote has.",
+    worktreeShared:
+      "{{count}} other conversation(s) are using the worktree {{branch}}, so it is kept and removed only when the last one is deleted.",
     discard: "Delete and discard the worktree and branch",
     keep: "Delete the conversation only, keep the worktree",
   },
@@ -843,6 +849,15 @@ export const en = {
     deleteFailed: "These attempts could not be deleted: {{list}}",
   },
   worktreeOptions: {
+    modeExisting: "Existing worktree",
+    existing: "Existing worktree",
+    mergeInto: "Merge into",
+    existingInUse: "in use",
+    existingKept: "kept",
+    existingChanges: "{{files}} changed file(s)",
+    existingShared:
+      "Another conversation is using this worktree: the new one shares its directory and branch, so running both at once can make them step on each other.",
+    workspace: "Workspace",
     parallel: "Parallel attempts",
     parallelOne: "Try 1 approach",
     parallelMany: "Try {{count}} approaches in parallel",
@@ -1619,6 +1634,7 @@ export const en = {
     clean: "No changes",
     stats: "{{files}} uncommitted files · {{commits}} commits ahead",
     confirmRemove: "Confirm (changes are lost)",
+    newThread: "Start a conversation here",
     noneKept: "No kept worktrees",
   },
   agent: {

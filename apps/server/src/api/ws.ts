@@ -70,9 +70,14 @@ import {
   collectPullRequestContext,
   parsePullRequestText,
 } from "../workspace/pullRequestText.ts";
-import { removeWorktree, worktreeBaseRef, worktreeInfo } from "../workspace/worktree.ts";
+import { removeWorktree, worktreeBaseRefOf, worktreeInfo } from "../workspace/worktree.ts";
 import { listBranches, mergeIntoBase, updateFromBase } from "../workspace/worktreeMerge.ts";
-import { listManagedWorktrees, removeManagedWorktree } from "../workspace/worktreeCleanup.ts";
+import {
+  listManagedWorktrees,
+  otherWorktreeUsers,
+  removeManagedWorktree,
+  resolveReusableWorktree,
+} from "../workspace/worktreeCleanup.ts";
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
 const encodeFrame = Schema.encodeSync(ServerFrameFromJson);
@@ -590,8 +595,29 @@ export async function startWsServer(options: WsServerOptions) {
           subscriptions.notifyProjects();
           return reply<"openScratchProject">(frame.id, scratch);
         }
-        case "dispatchCommand":
-          return reply<"dispatchCommand">(frame.id, core.sink.dispatch(frame.params));
+        case "dispatchCommand": {
+          const command = frame.params;
+          // 接着用已有 worktree:路径、实际分支要读磁盘核实,decide 是纯函数不做这件事
+          const reusedWorktree =
+            command.type === "thread.create" && command.reuseWorktree !== undefined
+              ? await resolveReusableWorktree(
+                  core.db,
+                  core.worktreeRoot,
+                  command.projectId,
+                  command.reuseWorktree,
+                  command.baseBranch,
+                ).catch((error: unknown) => {
+                  throw new RpcError(
+                    "rejected",
+                    error instanceof Error ? error.message : "Cannot use this worktree.",
+                  );
+                })
+              : undefined;
+          return reply<"dispatchCommand">(
+            frame.id,
+            core.sink.dispatch(command, reusedWorktree === undefined ? {} : { reusedWorktree }),
+          );
+        }
         case "uploadAttachment":
           try {
             return reply<"uploadAttachment">(frame.id, core.attachments.upload(frame.params));
@@ -654,7 +680,8 @@ export async function startWsServer(options: WsServerOptions) {
           if (worktree === undefined || project === null)
             return reply<"getWorktreeStatus">(frame.id, null);
           const info = await worktreeInfo(project.rootPath, worktree);
-          return reply<"getWorktreeStatus">(frame.id, { ...worktree, ...info });
+          const sharedBy = otherWorktreeUsers(core.db, worktree.path, thread.id).length;
+          return reply<"getWorktreeStatus">(frame.id, { ...worktree, ...info, sharedBy });
         }
         case "getGitStatus": {
           const thread = getThread(core.db, frame.params.threadId);
@@ -664,7 +691,8 @@ export async function startWsServer(options: WsServerOptions) {
           if (project?.isGit !== true || !existsSync(thread.cwd))
             return reply<"getGitStatus">(frame.id, null);
           // 起点是创建 worktree 时记在隐藏 ref 上的提交;旧数据没有这个 ref,rev-list 会失败,baseAhead 就是 null
-          const base = thread.worktree === undefined ? undefined : worktreeBaseRef(thread.id);
+          const base =
+            thread.worktree === undefined ? undefined : worktreeBaseRefOf(thread.worktree);
           return reply<"getGitStatus">(
             frame.id,
             await getSharedGitStatus(thread.cwd, { base, baseBranch: thread.worktree?.baseBranch }),
@@ -875,6 +903,11 @@ export async function startWsServer(options: WsServerOptions) {
           );
           if (cleanup && running === true)
             throw new RpcError("rejected", "Stop the running turn before removing the worktree.");
+          if (cleanup && otherWorktreeUsers(core.db, worktree.path, thread.id).length > 0)
+            throw new RpcError(
+              "rejected",
+              "Other threads are using this worktree; merge without removing it.",
+            );
           const { sha } = await mergeIntoBase({
             repo: project.rootPath,
             worktree: worktree.path,

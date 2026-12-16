@@ -5,6 +5,7 @@ import {
   type EffectRequest,
   type Run,
   type Thread,
+  type ThreadWorktree,
 } from "@zulv/contracts";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -104,7 +105,10 @@ export function createSink(
     if (hasEffects) bus.notifyEffects();
   };
 
-  function dispatch(command: Command): { sequence: number } {
+  function dispatch(
+    command: Command,
+    verified: { readonly reusedWorktree?: ThreadWorktree } = {},
+  ): { sequence: number } {
     const outcome = tx(db, (): { receipt: Receipt; stored: StoredEvent[]; effects: number } => {
       const existing = getReceipt(db, command.commandId);
       if (existing !== null) return { receipt: existing, stored: [], effects: 0 };
@@ -125,6 +129,9 @@ export function createSink(
         now,
         project,
         worktreeRoot,
+        ...(verified.reusedWorktree === undefined
+          ? {}
+          : { reusedWorktree: verified.reusedWorktree }),
         autoTitle: options.autoTitle === true,
         ...attachmentContext(command, state),
         ...(command.type === "thread.fork"

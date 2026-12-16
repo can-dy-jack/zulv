@@ -11,7 +11,11 @@ import { useAuthError, useConnectionStatus, useScopes, useStore } from "./state/
 import { rememberNewThreadProject } from "./new-thread/defaultTarget.ts";
 import { NewThreadDialog } from "./new-thread/NewThreadDialog.tsx";
 import { shell } from "./state/runtime.ts";
-import { OPEN_SETTINGS_EVENT, type SettingsPageId } from "./settings/openSettings.ts";
+import {
+  CLOSE_SETTINGS_EVENT,
+  OPEN_SETTINGS_EVENT,
+  type SettingsPageId,
+} from "./settings/openSettings.ts";
 import { useNotifications } from "./notifications/useNotifications.ts";
 import { UsageDialog } from "./usage/UsageDialog.tsx";
 import { AgentVersionsDialog } from "./agents/AgentVersionsDialog.tsx";
@@ -104,8 +108,13 @@ export function App() {
       setSettingsPage((event as CustomEvent<SettingsPageId>).detail);
       setSettingsOpen(true);
     };
+    const onClose = () => setSettingsOpen(false);
     window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
-    return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+    window.addEventListener(CLOSE_SETTINGS_EVENT, onClose);
+    return () => {
+      window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
+      window.removeEventListener(CLOSE_SETTINGS_EVENT, onClose);
+    };
   }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newThreadOpen, setNewThreadOpen] = useState(false);

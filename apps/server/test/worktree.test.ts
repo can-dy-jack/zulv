@@ -15,7 +15,12 @@ import {
 } from "../src/workspace/projects.ts";
 import { removeProject } from "../src/workspace/projectRemoval.ts";
 import { CommandRejected } from "../src/orchestration/sink.ts";
-import { listManagedWorktrees, removeManagedWorktree } from "../src/workspace/worktreeCleanup.ts";
+import {
+  listManagedWorktrees,
+  otherWorktreeUsers,
+  removeManagedWorktree,
+  resolveReusableWorktree,
+} from "../src/workspace/worktreeCleanup.ts";
 import {
   ended,
   fakeAgentAdapter,
@@ -571,5 +576,124 @@ describe("removing a project", () => {
     expect(again.id).toBe(project.id);
     expect(again.defaultThreadMode).toBeUndefined();
     expect(listProjects(core.db).map((p) => p.id)).toContain(project.id);
+  });
+});
+
+describe("reusing a worktree", () => {
+  async function ownerThread(core: Core, repo: string) {
+    const threadId = createThread(core, repo, true);
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    const projection = await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+    return {
+      threadId,
+      projectId: projection.thread.projectId,
+      worktree: projection.thread.worktree!,
+    };
+  }
+  const reuse = async (core: Core, owner: Awaited<ReturnType<typeof ownerThread>>) => {
+    const reusedWorktree = await resolveReusableWorktree(
+      core.db,
+      core.worktreeRoot,
+      owner.projectId,
+      owner.worktree.path,
+      "main",
+    );
+    const threadId = id("thread");
+    core.sink.dispatch(
+      {
+        type: "thread.create",
+        commandId: id("cmd"),
+        threadId,
+        projectId: owner.projectId,
+        title: "again",
+        worktree: true,
+        reuseWorktree: owner.worktree.path,
+        baseBranch: "main",
+      },
+      { reusedWorktree },
+    );
+    return threadId;
+  };
+  const del = async (core: Core, threadId: string) => {
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: true,
+    });
+    await settled(core, "thread.cleanup");
+  };
+
+  it("starts a second thread in the same directory and branch", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const owner = await ownerThread(core, repo);
+    const second = await reuse(core, owner);
+    const thread = loadProjection(core.db, second)!.thread;
+    expect(thread.worktree).toEqual({ ...owner.worktree, baseBranch: "main" });
+    expect(thread.cwd).toBe(owner.worktree.path);
+    expect(otherWorktreeUsers(core.db, owner.worktree.path, second)).toEqual([owner.threadId]);
+  });
+
+  it("keeps the worktree until the last thread using it is deleted", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const owner = await ownerThread(core, repo);
+    const second = await reuse(core, owner);
+
+    await del(core, owner.threadId);
+    expect(existsSync(owner.worktree.path)).toBe(true);
+    expect(sh(repo, "branch", "--list", owner.worktree.branch)).not.toBe("");
+
+    await del(core, second);
+    expect(existsSync(owner.worktree.path)).toBe(false);
+    expect(sh(repo, "branch", "--list", owner.worktree.branch)).toBe("");
+    expect(refs(repo)).toBe("");
+  });
+
+  it("reuses a kept worktree, and refuses other projects' and unknown paths", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const owner = await ownerThread(core, repo);
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId: owner.threadId,
+      discardWorktree: false,
+    });
+    await settled(core, "thread.cleanup");
+
+    const second = await reuse(core, owner);
+    expect(loadProjection(core.db, second)!.thread.worktree?.path).toBe(owner.worktree.path);
+
+    const other = addProject(core.db, makeRepo());
+    await expect(
+      resolveReusableWorktree(core.db, core.worktreeRoot, other.id, owner.worktree.path, undefined),
+    ).rejects.toThrow("does not belong");
+    await expect(
+      resolveReusableWorktree(
+        core.db,
+        core.worktreeRoot,
+        owner.projectId,
+        join(core.worktreeRoot, owner.projectId.slice(0, 8), "nope"),
+        undefined,
+      ),
+    ).rejects.toThrow("no longer exists");
+  });
+
+  it("rejects a reuse the server has not verified", () => {
+    const repo = makeRepo();
+    const core = start();
+    const project = addProject(core.db, repo);
+    const command = {
+      type: "thread.create" as const,
+      commandId: id("cmd"),
+      threadId: id("thread"),
+      projectId: project.id,
+      title: "t",
+      worktree: true,
+      reuseWorktree: "/somewhere",
+    };
+    expect(() => core.sink.dispatch(command)).toThrow(CommandRejected);
   });
 });

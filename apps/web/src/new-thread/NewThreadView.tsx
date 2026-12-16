@@ -34,11 +34,14 @@ import { effectiveUltracode, imagesBlocked, selectedModel } from "../agents/mode
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
 import { parallelTitle } from "./parallel.ts";
-import { HEAD_VALUE, WorktreeOptions } from "./WorktreeOptions.tsx";
+import { useReusableWorktrees } from "./useReusableWorktrees.ts";
+import { HEAD_VALUE, WorkspaceBar, type WorkspaceMode } from "./WorkspaceBar.tsx";
 
 interface NewThreadViewProps {
   readonly projectId: string;
   readonly worktree: boolean;
+  /** 一开始就选中的已有 worktree(路径),比如从线程菜单"在此 worktree 中新建对话"进来。 */
+  readonly reuse?: string | undefined;
   /** 项目不存在(地址过期,或项目已被移除):由路由决定回哪里。 */
   readonly onGone: () => void;
   /** 第一条消息发出、线程已经建好。 */
@@ -61,7 +64,8 @@ const noop = () => {};
  */
 export function NewThreadView({
   projectId,
-  worktree,
+  worktree: initialWorktree,
+  reuse: initialReuse,
   onGone,
   onCreated,
   onProjectChange,
@@ -107,6 +111,25 @@ export function NewThreadView({
   ]);
   const scratch = isScratchProject({ id: projectId });
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
+  // 项目目录 / 新 worktree / 已有 worktree:初始值来自路由(项目默认模式、⌘↵ 或线程菜单),之后在输入框下面的工作区条里随时切
+  const [mode, setMode] = useState<WorkspaceMode>(
+    initialReuse !== undefined ? "existing" : initialWorktree ? "worktree" : "local",
+  );
+  const [reusePath, setReusePath] = useState(initialReuse ?? "");
+  const canChooseWorkspace = canWrite && !scratch && project?.isGit === true;
+  const existing = useReusableWorktrees(projectId, canChooseWorkspace);
+  // 列表读回来后:选中的路径不在里面(已被删掉、或还没选)就退回第一个;一个都没有就退回新 worktree
+  useEffect(() => {
+    if (existing.length === 0) return;
+    if (!existing.some((item) => item.path === reusePath)) setReusePath(existing[0]!.path);
+  }, [existing, reusePath]);
+  useEffect(() => {
+    if (mode === "existing" && existing.length === 0 && initialReuse === undefined)
+      setMode("worktree");
+  }, [mode, existing, initialReuse]);
+  const reusing = mode === "existing" && reusePath !== "";
+  const worktree = mode !== "local";
+  const reusedBranch = existing.find((item) => item.path === reusePath)?.branch ?? null;
   const [error, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<ReadonlyArray<Command>>([]);
   /** 还没发完的创建 + 消息(重试时接着发);`first` 是发完后要打开的线程。 */
@@ -123,7 +146,7 @@ export function NewThreadView({
     setBranchName("");
     setParallel(1);
   }, [projectId]);
-  const branchInvalid = worktree && branchName !== "" && !isValidBranchName(branchName);
+  const branchInvalid = mode === "worktree" && branchName !== "" && !isValidBranchName(branchName);
 
   // 项目列表同步完才能判断项目是不是真的不存在("无项目"由服务端托管,第一次用之前不在列表里)
   const missing = !scratch && state.synced && project === undefined;
@@ -158,13 +181,18 @@ export function NewThreadView({
     if (plan === "" && attachments.length === 0) return setPlanMode(!planOn);
     const text = plan !== null && plan !== "" ? plan : input;
     const withPlan = planOn || (plan !== null && plan !== "");
-    const count = worktree && attachments.length === 0 ? parallel : 1;
-    if (worktree && parallel > 1 && attachments.length > 0)
+    const count = mode === "worktree" && attachments.length === 0 ? parallel : 1;
+    if (mode === "worktree" && parallel > 1 && attachments.length > 0)
       return setError(t("worktreeOptions.parallelNoAttachments"));
     const parallelGroup = count > 1 ? newId() : undefined;
     const list: Attempt[] = Array.from({ length: count }, (_, index) => {
       const threadId = newId();
-      const name = branchName === "" ? "" : count > 1 ? `${branchName}-${index + 1}` : branchName;
+      const name =
+        mode !== "worktree" || branchName === ""
+          ? ""
+          : count > 1
+            ? `${branchName}-${index + 1}`
+            : branchName;
       return {
         threadId,
         create: {
@@ -181,6 +209,7 @@ export function NewThreadView({
           ...(count > 1 ? { titleRenamed: true } : {}),
           ...(parallelGroup === undefined ? {} : { parallelGroup }),
           ...(worktree ? { worktree: true } : {}),
+          ...(reusing ? { reuseWorktree: reusePath } : {}),
           ...(worktree && baseBranch !== "" && baseBranch !== HEAD_VALUE ? { baseBranch } : {}),
           ...(worktree && name !== "" ? { branchName: name } : {}),
           ...(agentId === null ? {} : { agentId }),
@@ -225,7 +254,14 @@ export function NewThreadView({
         <NewThreadHero
           projectId={projectId}
           project={project}
-          worktree={worktree ? { branch: branchName === "" ? null : branchName } : undefined}
+          worktree={
+            worktree
+              ? {
+                  branch:
+                    mode === "existing" ? reusedBranch : branchName === "" ? null : branchName,
+                }
+              : undefined
+          }
           switcher={{
             projects: state.shell.projects,
             onChange: (next) =>
@@ -234,17 +270,6 @@ export function NewThreadView({
                 : onProjectChange(next.id, next.isGit && next.defaultThreadMode === "worktree"),
           }}
         />
-        {worktree && canWrite && (
-          <WorktreeOptions
-            projectId={projectId}
-            baseBranch={baseBranch}
-            onBaseBranch={setBaseBranch}
-            branchName={branchName}
-            onBranchName={setBranchName}
-            parallel={parallel}
-            onParallel={setParallel}
-          />
-        )}
         <div className="dock">
           <Composer
             draftKey={NEW_THREAD_DRAFT_KEY}
@@ -253,7 +278,7 @@ export function NewThreadView({
             onCancelQueued={noop}
             unconfirmed={unconfirmed}
             commandError={error}
-            disabled={!canWrite || branchInvalid}
+            disabled={!canWrite || branchInvalid || (mode === "existing" && !reusing)}
             disabledReason={canWrite ? t("worktreeOptions.invalid") : t("thread.readOnly")}
             leading={
               <>
@@ -292,6 +317,21 @@ export function NewThreadView({
             onSend={send}
             onStop={noop}
             onRetry={() => attempt.current !== null && void run(attempt.current)}
+          />
+          <WorkspaceBar
+            projectId={projectId}
+            canChoose={canChooseWorkspace}
+            mode={mode}
+            onMode={setMode}
+            existing={existing}
+            reusePath={reusePath}
+            onReusePath={setReusePath}
+            baseBranch={baseBranch}
+            onBaseBranch={setBaseBranch}
+            branchName={branchName}
+            onBranchName={setBranchName}
+            parallel={parallel}
+            onParallel={setParallel}
           />
         </div>
         <div className={emptyStyles.spacer} />

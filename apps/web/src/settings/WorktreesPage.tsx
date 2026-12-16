@@ -1,11 +1,14 @@
 import { isScratchProject, type ManagedWorktree, type Project } from "@zulv/contracts";
+import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
-import { useServerInfo, useStore } from "../state/hooks.ts";
+import { useScopes, useServerInfo, useStore } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Select } from "../ui/Select.tsx";
+import { rememberNewThreadProject } from "../new-thread/defaultTarget.ts";
+import { closeSettings } from "./openSettings.ts";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
 type SettingField = "worktreeSetup" | "worktreeCopy" | "worktreeTeardown";
@@ -65,6 +68,17 @@ function KeptWorktrees() {
   const [items, setItems] = useState<ReadonlyArray<ManagedWorktree>>([]);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
+  const canWrite = useScopes().has("write");
+
+  const startThread = (item: ManagedWorktree) => {
+    closeSettings();
+    rememberNewThreadProject(item.projectId);
+    void navigate({
+      to: "/new",
+      search: { project: item.projectId, worktree: true, reuse: item.path },
+    });
+  };
 
   const refresh = useCallback(() => {
     connection
@@ -96,19 +110,26 @@ function KeptWorktrees() {
               : t("worktrees.stats", { files: item.changedFiles, commits: item.commitsAhead })
           }
           control={
-            item.inUse ? (
-              <span>{t("worktrees.inUse")}</span>
-            ) : (
-              <Button
-                size="sm"
-                variant={confirming === item.path ? "primary" : "ghost"}
-                onClick={() =>
-                  confirming === item.path ? void remove(item) : setConfirming(item.path)
-                }
-              >
-                {confirming === item.path ? t("worktrees.confirmRemove") : t("common.delete")}
-              </Button>
-            )
+            <>
+              {canWrite && (
+                <Button size="sm" variant="ghost" onClick={() => startThread(item)}>
+                  {t("worktrees.newThread")}
+                </Button>
+              )}
+              {item.inUse ? (
+                <span>{t("worktrees.inUse")}</span>
+              ) : (
+                <Button
+                  size="sm"
+                  variant={confirming === item.path ? "primary" : "ghost"}
+                  onClick={() =>
+                    confirming === item.path ? void remove(item) : setConfirming(item.path)
+                  }
+                >
+                  {confirming === item.path ? t("worktrees.confirmRemove") : t("common.delete")}
+                </Button>
+              )}
+            </>
           }
         />
       ))}
