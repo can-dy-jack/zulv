@@ -232,8 +232,15 @@ describe("thread worktrees", () => {
       sh(repo, "for-each-ref", "--format=%(refname)", `refs/ade/checkpoints/${threadId}/`),
     ).not.toContain("branch-snapshot");
 
+    const files = await core.checkpoints.listDiffFiles({ threadId });
+    expect(files?.some((file) => file.path === "created.txt")).toBe(true);
+    const one = await core.checkpoints.getWorktreeDiff({ threadId, path: "created.txt" });
+    expect(one!.patch).toContain("created.txt");
+    expect(one!.patch).not.toContain("existing.txt");
+
     // 普通线程没有整分支 diff
     const plain = createThread(core, repo, false);
+    expect(await core.checkpoints.listDiffFiles({ threadId: plain })).toBeNull();
     expect(await core.checkpoints.getWorktreeDiff({ threadId: plain })).toBeNull();
   });
 

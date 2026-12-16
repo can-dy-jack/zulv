@@ -210,6 +210,24 @@ export function highlightDiffLines(
   return result;
 }
 
+/** 一次最多补读这么多个文件(再多就是真的太大了,让用户去终端里看)。 */
+export const MAX_FETCH_FILES = 300;
+
+/**
+ * diff 被截断后还缺哪些文件:文件清单里有、已经完整收到的补丁里没有的。
+ * 补丁最后一个文件可能被截到一半,当作没收到;重命名后的旧路径(清单里是单独的删除)已经在新路径那条里了,不再补。
+ */
+export function missingFiles(
+  parsed: ReadonlyArray<FileDiff>,
+  list: ReadonlyArray<{ readonly path: string }>,
+): string[] {
+  const complete = parsed.slice(0, -1);
+  const have = new Set(
+    complete.flatMap((file) => [file.path, ...(file.oldPath === null ? [] : [file.oldPath])]),
+  );
+  return list.map((file) => file.path).filter((path) => !have.has(path));
+}
+
 // ---- 行内(词级)差异 ----
 
 export interface Range {

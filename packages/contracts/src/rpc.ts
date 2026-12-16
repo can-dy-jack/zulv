@@ -1392,7 +1392,22 @@ export const ClientFrame = Schema.Union([
   Schema.Struct({
     id: Id,
     method: Schema.Literal("getTurnDiff"),
-    params: Schema.Struct({ threadId: Schema.String, runId: Schema.String }),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      runId: Schema.String,
+      /** 只要这一个文件的改动(路径相对仓库根);整份 diff 被截断后逐个文件补读用。 */
+      path: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+    }),
+  }),
+  /** 一份 diff(某一轮、或整分支)涉及的文件和各自的增删行数;diff 被截断后用它知道还缺哪些文件。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getDiffFileList"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      /** 不给就是整分支(worktree 线程)。 */
+      runId: Schema.optionalKey(Schema.String),
+    }),
   }),
   /**
    * 输入框 `/` 列表里 agent 的命令:线程开着的会话用的就是这个 agent 时给它报的;否则给 5 分钟内读过的;
@@ -1463,7 +1478,11 @@ export const ClientFrame = Schema.Union([
   Schema.Struct({
     id: Id,
     method: Schema.Literal("getWorktreeDiff"),
-    params: Schema.Struct({ threadId: Schema.String }),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      /** 只要这一个文件的改动(路径相对仓库根)。 */
+      path: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
+    }),
   }),
   /** 回退到某一轮时,勾选"还原文件"会改动哪些文件(和那一轮开始前的检查点比);不能还原时 files 为 null。 */
   Schema.Struct({
@@ -1953,6 +1972,8 @@ export interface RpcResults {
   readonly subscribeThread: Record<string, never>;
   readonly unsubscribe: Record<string, never>;
   readonly getTurnDiff: TurnDiff;
+  /** 没有 worktree(整分支)或没有检查点(某一轮)时为 null。 */
+  readonly getDiffFileList: ReadonlyArray<CheckpointFile> | null;
   readonly getToolDetail: ToolDetail | null;
   readonly getThreadItems: {
     readonly items: ReadonlyArray<TurnItem>;

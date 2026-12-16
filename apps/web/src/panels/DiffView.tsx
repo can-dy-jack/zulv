@@ -17,6 +17,9 @@ import styles from "./DiffView.module.css";
 
 export type DiffMode = "unified" | "split";
 
+/** 一个文件的 diff 一开始最多画这么多行,其余点一下再展开(几万行的文件会把页面拖死)。 */
+const INITIAL_RENDER_LINES = 2000;
+
 /** 超过这么多行的文件不做语法高亮(highlight.js 要把整个 hunk 过一遍)。 */
 const MAX_HIGHLIGHT_LINES = 4000;
 
@@ -144,6 +147,7 @@ export const DiffBody = memo(function DiffBody({ file, mode, review, hunkActions
   const { t } = useTranslation();
   const highlighter = useHighlighter();
   const [editing, setEditing] = useState<string | null>(null);
+  const [limit, setLimit] = useState(INITIAL_RENDER_LINES);
   const html = useMemo(
     () =>
       highlighter === null || file.lines.length > MAX_HIGHLIGHT_LINES
@@ -243,61 +247,80 @@ export const DiffBody = memo(function DiffBody({ file, mode, review, hunkActions
     </div>
   );
 
+  const rest = file.lines.length - limit;
+  const showRest =
+    rest > 0 ? (
+      <div className={styles.note} data-diff-rest>
+        <Button size="xs" variant="outline" onClick={() => setLimit(Number.POSITIVE_INFINITY)}>
+          {t("diffView.showRest", { count: rest })}
+        </Button>
+      </div>
+    ) : null;
+
   if (mode === "split") {
     return (
-      <div className={`${styles.lines} ${styles.split} selectable`}>
-        {toSplitRows(file.lines).map((row, index) =>
-          row.kind === "full" ? (
-            row.line.kind === "hunk" ? (
-              <Fragment key={index}>{hunkRow(row.line)}</Fragment>
+      <>
+        <div className={`${styles.lines} ${styles.split} selectable`}>
+          {toSplitRows(file.lines.slice(0, limit)).map((row, index) =>
+            row.kind === "full" ? (
+              row.line.kind === "hunk" ? (
+                <Fragment key={index}>{hunkRow(row.line)}</Fragment>
+              ) : (
+                <div key={index} className={styles.line} data-kind="meta">
+                  <span className={styles.text}>{row.line.text}</span>
+                </div>
+              )
             ) : (
-              <div key={index} className={styles.line} data-kind="meta">
-                <span className={styles.text}>{row.line.text}</span>
-              </div>
-            )
+              <Fragment key={index}>
+                <div className={styles.pair}>
+                  {[row.left, row.right].map((cell, side) => (
+                    <div
+                      key={side}
+                      className={styles.cell}
+                      data-kind={cell?.kind ?? "empty"}
+                      data-side={side === 0 ? "left" : "right"}
+                    >
+                      {cell !== null && (
+                        <>
+                          {gutter(cell, side === 0 ? cell.oldNo : cell.newNo)}
+                          {text(cell)}
+                        </>
+                      )}
+                    </div>
+                  ))}
+                </div>
+                {below(row.right ?? row.left)}
+                {row.left !== null &&
+                  row.right !== null &&
+                  row.left !== row.right &&
+                  below(row.left)}
+              </Fragment>
+            ),
+          )}
+        </div>
+        {showRest}
+      </>
+    );
+  }
+  return (
+    <>
+      <div className={`${styles.lines} selectable`}>
+        {file.lines.slice(0, limit).map((line, index) =>
+          line.kind === "hunk" ? (
+            <Fragment key={index}>{hunkRow(line)}</Fragment>
           ) : (
             <Fragment key={index}>
-              <div className={styles.pair}>
-                {[row.left, row.right].map((cell, side) => (
-                  <div
-                    key={side}
-                    className={styles.cell}
-                    data-kind={cell?.kind ?? "empty"}
-                    data-side={side === 0 ? "left" : "right"}
-                  >
-                    {cell !== null && (
-                      <>
-                        {gutter(cell, side === 0 ? cell.oldNo : cell.newNo)}
-                        {text(cell)}
-                      </>
-                    )}
-                  </div>
-                ))}
+              <div className={styles.line} data-kind={line.kind}>
+                {gutter(line, line.oldNo)}
+                {gutter(line, line.newNo)}
+                {text(line)}
               </div>
-              {below(row.right ?? row.left)}
-              {row.left !== null && row.right !== null && row.left !== row.right && below(row.left)}
+              {below(line)}
             </Fragment>
           ),
         )}
       </div>
-    );
-  }
-  return (
-    <div className={`${styles.lines} selectable`}>
-      {file.lines.map((line, index) =>
-        line.kind === "hunk" ? (
-          <Fragment key={index}>{hunkRow(line)}</Fragment>
-        ) : (
-          <Fragment key={index}>
-            <div className={styles.line} data-kind={line.kind}>
-              {gutter(line, line.oldNo)}
-              {gutter(line, line.newNo)}
-              {text(line)}
-            </div>
-            {below(line)}
-          </Fragment>
-        ),
-      )}
-    </div>
+      {showRest}
+    </>
   );
 });

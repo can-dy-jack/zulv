@@ -1,4 +1,4 @@
-import type { TurnDiff } from "@zulv/contracts";
+import type { CheckpointFile, TurnDiff } from "@zulv/contracts";
 import {
   ChevronRight,
   Columns2,
@@ -13,7 +13,13 @@ import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import styles from "./DiffPanel.module.css";
 import { Button } from "../ui/Button.tsx";
-import { buildTreeRows, parsePatch, type FileDiff } from "./diffModel.ts";
+import {
+  buildTreeRows,
+  MAX_FETCH_FILES,
+  missingFiles,
+  parsePatch,
+  type FileDiff,
+} from "./diffModel.ts";
 import { loadDiffMode, saveDiffMode } from "./diffPrefs.ts";
 import { DiffBody, type DiffMode } from "./DiffView.tsx";
 import { useReview, type ReviewApi } from "./useReview.ts";
@@ -24,6 +30,10 @@ interface DiffPanelProps {
   /** 加载补丁;调用方用 useCallback 固定身份,变了就重新加载。null:没有可看的,显示 `empty`。 */
   readonly load: (() => Promise<TurnDiff>) | null;
   readonly empty: string;
+  /** 这份 diff 涉及的文件清单,和 `loadFile` 一起用来补读被截断的部分;不给就没有"加载其余文件"。 */
+  readonly listFiles?: (() => Promise<ReadonlyArray<CheckpointFile> | null>) | undefined;
+  /** 只读一个文件的补丁(路径相对仓库根)。 */
+  readonly loadFile?: ((path: string) => Promise<TurnDiff>) | undefined;
   /** 在文件标签页里打开这个文件;不给就没有这个按钮。 */
   readonly onOpenFile?: ((path: string) => void) | undefined;
 }
@@ -128,7 +138,7 @@ type State =
  * 右侧面板里的 diff 标签页:顶栏是范围选择、文件数和增删行数、统一 / 并排、文件树、刷新;
  * 下面按文件列出,带语法高亮;点行号可以对那一行写评论,攒好后一键放进输入框发给 agent。
  */
-export function DiffPanel({ scope, load, empty, onOpenFile }: DiffPanelProps) {
+export function DiffPanel({ scope, load, empty, listFiles, loadFile, onOpenFile }: DiffPanelProps) {
   const { t } = useTranslation();
   const [state, setState] = useState<State>({ kind: "loading" });
   const [reload, setReload] = useState(0);
@@ -155,10 +165,50 @@ export function DiffPanel({ scope, load, empty, onOpenFile }: DiffPanelProps) {
     };
   }, [load, reload]);
 
-  const files = useMemo(
+  // diff 被截断后补读剩下的文件:先要文件清单,再一个个读,读到的接在已经完整收到的文件后面
+  const [more, setMore] = useState<
+    | { readonly kind: "loading"; readonly done: number; readonly total: number }
+    | { readonly kind: "error"; readonly message: string }
+    | {
+        readonly kind: "ready";
+        readonly files: ReadonlyArray<FileDiff>;
+        /** 单个文件本身就超过上限,仍然被截断的个数。 */
+        readonly stillTruncated: number;
+        /** 文件太多,只补读了前面一部分。 */
+        readonly capped: boolean;
+      }
+    | null
+  >(null);
+  useEffect(() => setMore(null), [load, reload]);
+  const parsed = useMemo(
     () => (state.kind === "ready" ? parsePatch(state.diff.patch) : []),
     [state],
   );
+  const files = useMemo(
+    () => (more?.kind === "ready" ? [...parsed.slice(0, -1), ...more.files] : parsed),
+    [parsed, more],
+  );
+  const loadRest = async () => {
+    if (listFiles === undefined || loadFile === undefined) return;
+    setMore({ kind: "loading", done: 0, total: 0 });
+    try {
+      const list = await listFiles();
+      if (list === null) throw new Error(t("diff.noFileList"));
+      const wanted = missingFiles(parsed, list);
+      const paths = wanted.slice(0, MAX_FETCH_FILES);
+      const got: FileDiff[] = [];
+      let stillTruncated = 0;
+      for (const [index, path] of paths.entries()) {
+        setMore({ kind: "loading", done: index, total: paths.length });
+        const diff = await loadFile(path);
+        got.push(...parsePatch(diff.patch));
+        if (diff.truncated) stillTruncated += 1;
+      }
+      setMore({ kind: "ready", files: got, stillTruncated, capped: wanted.length > paths.length });
+    } catch (reason) {
+      setMore({ kind: "error", message: errorText(reason) });
+    }
+  };
   const additions = files.reduce((sum, file) => sum + file.additions, 0);
   const deletions = files.reduce((sum, file) => sum + file.deletions, 0);
   const switchMode = (next: DiffMode) => {
@@ -247,7 +297,30 @@ export function DiffPanel({ scope, load, empty, onOpenFile }: DiffPanelProps) {
             {state.kind === "error" && <div className="form-error">{state.message}</div>}
             {state.kind === "ready" && (
               <>
-                {state.diff.truncated && <div className="form-error">{t("diff.truncated")}</div>}
+                {state.diff.truncated && more?.kind !== "ready" && (
+                  <div className="form-error" data-diff-truncated>
+                    {t("diff.truncated")}
+                    {listFiles !== undefined &&
+                      loadFile !== undefined &&
+                      more?.kind !== "loading" && (
+                        <Button size="xs" variant="outline" onClick={() => void loadRest()}>
+                          {t("diff.loadRest")}
+                        </Button>
+                      )}
+                    {more?.kind === "loading" && (
+                      <span>{t("diff.loadingRest", { done: more.done, total: more.total })}</span>
+                    )}
+                    {more?.kind === "error" && <span>{more.message}</span>}
+                  </div>
+                )}
+                {more?.kind === "ready" && (more.stillTruncated > 0 || more.capped) && (
+                  <div className="form-error">
+                    {more.capped ? t("diff.restCapped", { count: MAX_FETCH_FILES }) : ""}{" "}
+                    {more.stillTruncated > 0
+                      ? t("diff.restStillTruncated", { count: more.stillTruncated })
+                      : ""}
+                  </div>
+                )}
                 {files.length === 0 && <div className="empty">{t("diff.noChanges")}</div>}
                 {tree && files.length > 0 && <FileTree files={files} onPick={jumpTo} />}
                 {files.map((file, index) => (

@@ -110,7 +110,7 @@ export interface ThreadStore {
   readonly store: Store<ThreadState>;
   send(command: Command): Promise<void>;
   retry(commandId: string): Promise<void>;
-  getTurnDiff(runId: string): Promise<TurnDiff>;
+  getTurnDiff(runId: string, path?: string): Promise<TurnDiff>;
   /** 加载这些早期 run 的条目(分页,见 `olderRuns`);已加载、不存在的跳过,同一个 run 不会重复请求。 */
   readonly loadRuns: (runIds: ReadonlyArray<string>) => Promise<void>;
   /** 把剩下的早期回合全部加载(导出时用)。 */
@@ -211,7 +211,12 @@ export function createThreadStore(connection: Connection, threadId: string): Thr
       const command = store.getState().unconfirmed.find((c) => c.commandId === commandId);
       if (command !== undefined) await send(command);
     },
-    getTurnDiff: (runId) => connection.request("getTurnDiff", { threadId, runId }),
+    getTurnDiff: (runId, path) =>
+      connection.request("getTurnDiff", {
+        threadId,
+        runId,
+        ...(path === undefined ? {} : { path }),
+      }),
     start: () => connection.subscribe(spec),
   };
 }

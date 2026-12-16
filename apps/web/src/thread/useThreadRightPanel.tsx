@@ -79,7 +79,7 @@ interface Options {
   readonly canTerminal: boolean;
   /** 当前连接能不能发消息(网页版的内置浏览器要开转发端口,需要它)。 */
   readonly canWrite: boolean;
-  readonly getTurnDiff: (runId: string) => Promise<TurnDiff>;
+  readonly getTurnDiff: (runId: string, path?: string) => Promise<TurnDiff>;
   /** 线程工作目录的 Git 状态和重新读取(源代码管理标签页用)。 */
   readonly gitStatus: GitStatus | null;
   readonly refreshGitStatus: () => void;
@@ -495,7 +495,7 @@ function DiffSurface({
   readonly worktree: boolean;
   readonly changedRuns: ReadonlyArray<Run>;
   readonly finishedRuns: number;
-  readonly getTurnDiff: (runId: string) => Promise<TurnDiff>;
+  readonly getTurnDiff: (runId: string, path?: string) => Promise<TurnDiff>;
   readonly onScope: (scope: DiffScope) => void;
   readonly onOpenFile: (path: string) => void;
 }) {
@@ -522,6 +522,28 @@ function DiffSurface({
     return runId === null ? null : () => getTurnDiff(runId);
     // finishedRuns:整分支 diff 每结束一轮重取
   }, [effective.kind, runId, threadId, getTurnDiff, finishedRuns]);
+  // diff 太大被截断时,界面用这两个补读剩下的文件
+  const listFiles = useMemo(
+    () =>
+      load === null
+        ? undefined
+        : () =>
+            connection.request("getDiffFileList", {
+              threadId,
+              ...(effective.kind === "branch" || runId === null ? {} : { runId }),
+            }),
+    [load, threadId, effective.kind, runId],
+  );
+  const loadFile = useMemo(() => {
+    if (load === null) return undefined;
+    if (effective.kind === "branch")
+      return async (path: string) =>
+        (await connection.request("getWorktreeDiff", { threadId, path })) ?? {
+          patch: "",
+          truncated: false,
+        };
+    return runId === null ? undefined : (path: string) => getTurnDiff(runId, path);
+  }, [load, effective.kind, runId, threadId, getTurnDiff]);
   const options = [
     ...(worktree ? [{ value: "branch", label: t("diff.scopeBranch") }] : []),
     { value: "latest", label: t("diff.scopeLatest") },
@@ -547,6 +569,8 @@ function DiffSurface({
         />
       }
       load={load}
+      listFiles={listFiles}
+      loadFile={loadFile}
       empty={t("thread.panels.diffNoChanges")}
       onOpenFile={onOpenFile}
     />

@@ -672,6 +672,12 @@ export const en = {
   diff: {
     untitled: "Changes",
     truncated: "The patch is too large and was truncated",
+    loadRest: "Load the remaining files",
+    loadingRest: "Reading the remaining files ({{done}}/{{total}})…",
+    noFileList: "Cannot read the file list of this diff",
+    restCapped: "Too many files: only the first {{count}} were read.",
+    restStillTruncated_one: "{{count}} file is too large by itself and is still cut off.",
+    restStillTruncated_other: "{{count}} files are too large by themselves and are still cut off.",
     noChanges: "No file changes",
     refresh: "Refresh",
     fileTree: "File tree",
@@ -865,6 +871,8 @@ export const en = {
     mergedCleaned: "Merged into {{base}} ({{sha}}); the worktree and branch were deleted",
   },
   diffView: {
+    showRest_one: "Show the remaining {{count}} lines",
+    showRest_other: "Show the remaining {{count}} lines",
     comment: "Comment on this line",
     commentPlaceholder: "Write a comment (⌘↩ to add)",
     addComment: "Add comment",

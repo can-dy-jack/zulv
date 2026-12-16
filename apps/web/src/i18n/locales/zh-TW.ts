@@ -662,6 +662,12 @@ export const zhTW = {
   diff: {
     untitled: "變更",
     truncated: "修補檔過大，已截斷顯示",
+    loadRest: "載入其餘檔案",
+    loadingRest: "正在讀取其餘檔案（{{done}}/{{total}}）…",
+    noFileList: "讀不到這份 diff 的檔案清單",
+    restCapped: "檔案太多，只補讀了前 {{count}} 個。",
+    restStillTruncated_one: "有 {{count}} 個檔案本身太大，仍然被截斷。",
+    restStillTruncated_other: "有 {{count}} 個檔案本身太大，仍然被截斷。",
     noChanges: "沒有檔案變更",
     refresh: "重新整理",
     fileTree: "檔案樹",
@@ -844,6 +850,8 @@ export const zhTW = {
     mergedCleaned: "已合併到 {{base}}（{{sha}}），worktree 和分支已刪除",
   },
   diffView: {
+    showRest_one: "顯示其餘 {{count}} 行",
+    showRest_other: "顯示其餘 {{count}} 行",
     comment: "對這一行寫評論",
     commentPlaceholder: "寫下評論（⌘↩ 新增）",
     addComment: "新增評論",

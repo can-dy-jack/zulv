@@ -94,6 +94,33 @@ describe("checkpoints", () => {
     expect(diff.patch).not.toContain("ignored.log");
   });
 
+  it("serves the files of a diff and one file at a time, for reading what a truncation cut off", async () => {
+    const repo = makeRepo();
+    const c = start();
+    const { threadId } = createThread(c, repo);
+    const command = messageCommand(threadId, "please edit");
+    c.sink.dispatch(command);
+    await waitForProjection(c, threadId, (p) => p.checkpoints.length > 0);
+
+    const files = await c.checkpoints.listDiffFiles({ threadId, runId: command.runId });
+    expect(files?.map((file) => file.path).sort()).toEqual([
+      "created.txt",
+      "delete-me.txt",
+      "existing.txt",
+    ]);
+    const one = await c.checkpoints.getTurnDiff({
+      threadId,
+      runId: command.runId,
+      path: "created.txt",
+    });
+    expect(one.patch).toContain("created.txt");
+    expect(one.patch).not.toContain("existing.txt");
+    // 文件名里的通配符按字面意思,不会匹配到别的文件
+    const none = await c.checkpoints.getTurnDiff({ threadId, runId: command.runId, path: "*.txt" });
+    expect(none.patch).toBe("");
+    expect(await c.checkpoints.listDiffFiles({ threadId, runId: "nope" })).toBeNull();
+  });
+
   it("truncates oversized diffs", async () => {
     const repo = makeRepo();
     const c = start({ diffLimitBytes: 64 });

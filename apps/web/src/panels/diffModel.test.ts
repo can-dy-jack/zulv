@@ -7,6 +7,7 @@ import {
   highlightDiffLines,
   intralineMarks,
   intralineRanges,
+  missingFiles,
   parsePatch,
   splitHighlightedLines,
   toSplitRows,
@@ -294,5 +295,45 @@ describe("applyMarks", () => {
     expect(out.replace(/<[^>]+>/g, "")).toBe("let value = 1");
     expect(out.match(/<mark>/g)!.length).toBe(out.match(/<\/mark>/g)!.length);
     expect(out.replace(/<\/?mark>/g, "")).toBe(html);
+  });
+});
+
+describe("missingFiles", () => {
+  const patch = (...paths: string[]) =>
+    parsePatch(
+      paths
+        .map((p) => `diff --git a/${p} b/${p}\n--- a/${p}\n+++ b/${p}\n@@ -1 +1 @@\n-a\n+b\n`)
+        .join(""),
+    );
+
+  it("treats the last parsed file as cut off and returns everything after it", () => {
+    const parsed = patch("a.ts", "b.ts");
+    const list = ["a.ts", "b.ts", "c.ts", "d.ts"].map((path) => ({ path }));
+    expect(missingFiles(parsed, list)).toEqual(["b.ts", "c.ts", "d.ts"]);
+  });
+
+  it("does not refetch the old path of a rename that was received whole", () => {
+    const parsed = parsePatch(`diff --git a/old.ts b/new.ts
+similarity index 90%
+rename from old.ts
+rename to new.ts
+--- a/old.ts
++++ b/new.ts
+@@ -1 +1 @@
+-a
++b
+diff --git a/z.ts b/z.ts
+--- a/z.ts
++++ b/z.ts
+@@ -1 +1 @@
+-a
++b
+`);
+    const list = ["old.ts", "new.ts", "z.ts", "later.ts"].map((path) => ({ path }));
+    expect(missingFiles(parsed, list)).toEqual(["z.ts", "later.ts"]);
+  });
+
+  it("returns the whole list when nothing could be parsed", () => {
+    expect(missingFiles([], [{ path: "a" }])).toEqual(["a"]);
   });
 });

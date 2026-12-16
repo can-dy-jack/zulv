@@ -218,6 +218,13 @@ export interface CheckpointServiceOptions {
   readonly diffLimitBytes?: number;
 }
 
+/**
+ * 只看一个文件的 pathspec:numstat 和补丁里的路径都是相对仓库根的,而 git 命令在线程的 cwd(可能是子目录)里跑,
+ * 所以用 `top` 魔法按仓库根解释,`literal` 让文件名里的通配符按字面意思。
+ */
+const onlyPath = (path: string | undefined): string[] =>
+  path === undefined ? [] : ["--", `:(top,literal)${path}`];
+
 export function createCheckpointService({
   db,
   sink,
@@ -226,10 +233,18 @@ export function createCheckpointService({
   getTurnDiff(input: {
     threadId: string;
     runId: string;
+    /** 只要这一个文件(路径相对仓库根)。 */
+    path?: string | undefined;
   }): Promise<{ patch: string; truncated: boolean }>;
+  /** 一份 diff(某一轮:给 `runId`;整分支:不给)涉及的文件和增删行数;没有检查点 / 没有 worktree 为 null。 */
+  listDiffFiles(input: {
+    threadId: string;
+    runId?: string | undefined;
+  }): Promise<CheckpointFile[] | null>;
   /** 整分支 diff:worktree 从项目 HEAD 切出以来的全部改动(含未提交、未跟踪)。线程没有 worktree 时为 null。 */
   getWorktreeDiff(input: {
     threadId: string;
+    path?: string | undefined;
   }): Promise<{ patch: string; truncated: boolean } | null>;
   /** 把工作区还原到第 `ordinal` 轮开始前的检查点会动哪些文件;没有那个检查点(或不是 Git 项目)时为 null。 */
   previewRestore(threadId: string, ordinal: number): Promise<CheckpointFile[] | null>;
@@ -352,7 +367,25 @@ export function createCheckpointService({
       ]);
     },
 
-    async getTurnDiff({ threadId, runId }) {
+    async listDiffFiles({ threadId, runId }) {
+      if (runId === undefined)
+        return withWorktreeSnapshot(threadId, async ({ cwd, base, snapRef }) =>
+          parseNumstat(
+            await gitOk(["diff", "--numstat", "-z", "--no-renames", base, snapRef], cwd),
+          ),
+        );
+      const run = getRun(db, runId);
+      const cwd = gitRoot(threadId);
+      if (run === null || run.threadId !== threadId || cwd === null) return null;
+      const baseline = checkpointRef(threadId, run.ordinal, "baseline");
+      const final = checkpointRef(threadId, run.ordinal, "final");
+      if (!(await refExists(cwd, baseline)) || !(await refExists(cwd, final))) return null;
+      return parseNumstat(
+        await gitOk(["diff", "--numstat", "-z", "--no-renames", baseline, final], cwd),
+      );
+    },
+
+    async getTurnDiff({ threadId, runId, path }) {
       const run = getRun(db, runId);
       const cwd = gitRoot(threadId);
       if (run === null || run.threadId !== threadId || cwd === null)
@@ -360,7 +393,16 @@ export function createCheckpointService({
       const baseline = checkpointRef(threadId, run.ordinal, "baseline");
       const final = checkpointRef(threadId, run.ordinal, "final");
       const result = await git(
-        ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", baseline, final],
+        [
+          "diff",
+          "--no-color",
+          "--no-ext-diff",
+          "--no-textconv",
+          "--find-renames",
+          baseline,
+          final,
+          ...onlyPath(path),
+        ],
         cwd,
         { limit: diffLimitBytes },
       );
@@ -368,10 +410,19 @@ export function createCheckpointService({
       return { patch: result.stdout, truncated: result.truncated };
     },
 
-    async getWorktreeDiff({ threadId }) {
+    async getWorktreeDiff({ threadId, path }) {
       return withWorktreeSnapshot(threadId, async ({ cwd, base, snapRef }) => {
         const result = await git(
-          ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", base, snapRef],
+          [
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--find-renames",
+            base,
+            snapRef,
+            ...onlyPath(path),
+          ],
           cwd,
           { limit: diffLimitBytes },
         );

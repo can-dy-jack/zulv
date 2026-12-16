@@ -143,6 +143,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   subscribeShell: "read",
   subscribeThread: "read",
   getTurnDiff: "read",
+  getDiffFileList: "read",
   getToolDetail: "read",
   getThreadItems: "read",
   searchThread: "read",
@@ -1392,11 +1393,30 @@ export async function startWsServer(options: WsServerOptions) {
         }
         case "probeAgent":
           return reply<"probeAgent">(frame.id, await core.probeAgent(frame.params.agentId));
+        case "getDiffFileList": {
+          try {
+            return reply<"getDiffFileList">(
+              frame.id,
+              await core.checkpoints.listDiffFiles({
+                threadId: frame.params.threadId,
+                runId: frame.params.runId,
+              }),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Cannot list the files.",
+            );
+          }
+        }
         case "getWorktreeDiff": {
           try {
             return reply<"getWorktreeDiff">(
               frame.id,
-              await core.checkpoints.getWorktreeDiff({ threadId: frame.params.threadId }),
+              await core.checkpoints.getWorktreeDiff({
+                threadId: frame.params.threadId,
+                path: frame.params.path,
+              }),
             );
           } catch (error) {
             throw new RpcError(

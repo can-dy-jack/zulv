@@ -90,3 +90,26 @@ describe("DiffBody word-level marks", () => {
     }
   });
 });
+
+describe("DiffBody on a huge file", () => {
+  it("draws the first lines and offers the rest on request", () => {
+    const body = Array.from({ length: 5000 }, (_, i) => `+line ${i}`).join("\n");
+    const [file] = parsePatch(
+      `diff --git a/big.txt b/big.txt\nnew file mode 100644\n--- /dev/null\n+++ b/big.txt\n@@ -0,0 +1,5000 @@\n${body}\n`,
+    );
+    const html = renderToStaticMarkup(<DiffBody file={file!} mode="unified" />);
+    expect(html.match(/data-kind="add"/g)!.length).toBeLessThan(2100);
+    expect(html).toContain("data-diff-rest");
+    expect(
+      renderToStaticMarkup(<DiffBody file={parsePatch(PATCH_SMALL)[0]!} mode="unified" />),
+    ).not.toContain("data-diff-rest");
+  });
+});
+
+const PATCH_SMALL = `diff --git a/a b/a
+--- a/a
++++ b/a
+@@ -1 +1 @@
+-x
++y
+`;

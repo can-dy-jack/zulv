@@ -666,6 +666,12 @@ export const zhCN = {
   diff: {
     untitled: "改动",
     truncated: "补丁过大，已截断显示",
+    loadRest: "加载其余文件",
+    loadingRest: "正在读取其余文件（{{done}}/{{total}}）…",
+    noFileList: "读不到这份 diff 的文件清单",
+    restCapped: "文件太多，只补读了前 {{count}} 个。",
+    restStillTruncated_one: "有 {{count}} 个文件本身太大，仍然被截断。",
+    restStillTruncated_other: "有 {{count}} 个文件本身太大，仍然被截断。",
     noChanges: "没有文件改动",
     refresh: "刷新",
     fileTree: "文件树",
@@ -847,6 +853,8 @@ export const zhCN = {
     mergedCleaned: "已合并到 {{base}}（{{sha}}），worktree 和分支已删除",
   },
   diffView: {
+    showRest_one: "显示其余 {{count}} 行",
+    showRest_other: "显示其余 {{count}} 行",
     comment: "对这一行写评论",
     commentPlaceholder: "写下评论（⌘↩ 添加）",
     addComment: "添加评论",
