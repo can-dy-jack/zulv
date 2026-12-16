@@ -141,3 +141,73 @@
 .del {
   color: var(--danger);
 }
+
+.matrix {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+}
+
+.matrixRow + .matrixRow {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.matrixHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  padding: 6px var(--space-3);
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.matrixHead:hover {
+  background: var(--bg-hover);
+}
+
+.chips {
+  display: flex;
+  flex-shrink: 0;
+  gap: var(--space-2);
+  font-family: var(--font-mono);
+}
+
+.chip {
+  color: var(--text-disabled);
+}
+
+.chip[data-touched] {
+  color: var(--text-2);
+}
+
+.columns {
+  display: grid;
+  gap: 1px;
+  background: var(--border-subtle);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.column {
+  min-width: 0;
+  background: var(--bg-panel);
+}
+
+.columnHead {
+  padding: 4px var(--space-2);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.columnBody {
+  max-height: 40vh;
+  overflow: auto;
+}

@@ -7,9 +7,11 @@ import { newId } from "../state/hooks.ts";
 import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
+import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import { parsePatch, type FileDiff } from "../panels/diffModel.ts";
 import { DiffBody } from "../panels/DiffView.tsx";
+import { AttemptFiles } from "./AttemptFiles.tsx";
 import { attemptStatus, attemptsOf, type Attempt } from "./attempts.ts";
 import styles from "./AttemptsDialog.module.css";
 
@@ -173,6 +175,7 @@ export function AttemptsDialog({
   const { t } = useTranslation();
   const attempts = attemptsOf(threads, currentThreadId);
   const [summaries, setSummaries] = useState<Readonly<Record<string, AttemptSummary | null>>>({});
+  const [view, setView] = useState<"cards" | "files">("cards");
   const [adopting, setAdopting] = useState<Attempt | null>(null);
   const [deleteOthers, setDeleteOthers] = useState(true);
   const [pending, setPending] = useState(false);
@@ -257,26 +260,39 @@ export function AttemptsDialog({
     >
       <div className={styles.root}>
         {attempts.length === 0 && <div className={styles.note}>{t("attempts.none")}</div>}
-        {attempts.map((attempt) => (
-          <AttemptCard
-            key={attempt.entry.thread.id}
-            attempt={attempt}
-            count={attempts.length}
-            current={attempt.entry.thread.id === currentThreadId}
-            summary={summaries[attempt.entry.thread.id]}
-            busy={pending}
-            onOpen={() => {
-              if (attempt.entry.thread.id !== currentThreadId)
-                onOpenThread(attempt.entry.thread.id);
-              onOpenChange(false);
-            }}
-            onAdopt={() => {
-              setAdopting(attempt);
-              setNotice(null);
-              setError(null);
-            }}
+        {attempts.length > 1 && (
+          <SegmentedControl
+            label={t("attempts.view")}
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "cards", label: t("attempts.viewCards") },
+              { value: "files", label: t("attempts.viewFiles") },
+            ]}
           />
-        ))}
+        )}
+        {view === "files" && attempts.length > 1 && <AttemptFiles attempts={attempts} />}
+        {view === "cards" &&
+          attempts.map((attempt) => (
+            <AttemptCard
+              key={attempt.entry.thread.id}
+              attempt={attempt}
+              count={attempts.length}
+              current={attempt.entry.thread.id === currentThreadId}
+              summary={summaries[attempt.entry.thread.id]}
+              busy={pending}
+              onOpen={() => {
+                if (attempt.entry.thread.id !== currentThreadId)
+                  onOpenThread(attempt.entry.thread.id);
+                onOpenChange(false);
+              }}
+              onAdopt={() => {
+                setAdopting(attempt);
+                setNotice(null);
+                setError(null);
+              }}
+            />
+          ))}
         {adopting !== null && (
           <div className={styles.confirm} data-adopt-confirm>
             <div>
