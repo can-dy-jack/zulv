@@ -1,5 +1,6 @@
 import {
   Bell,
+  Globe,
   Bot,
   Code2,
   FileText,
@@ -27,6 +28,7 @@ import { AppearancePage } from "./AppearancePage.tsx";
 import { DevicesPage } from "./DevicesPage.tsx";
 import { EffortLabPage } from "./EffortLabPage.tsx";
 import { LanguagePage } from "./LanguagePage.tsx";
+import { BrowserPage } from "./BrowserPage.tsx";
 import { OpenSourcePage } from "./OpenSourcePage.tsx";
 import { NotificationsPage } from "../notifications/NotificationsPage.tsx";
 import { ShortcutsPage } from "./ShortcutsPage.tsx";
@@ -78,6 +80,11 @@ const GROUPS: ReadonlyArray<GroupDef> = [
         id: "notifications",
         icon: <Bell size={16} strokeWidth={1.75} aria-hidden />,
         render: () => <NotificationsPage />,
+      },
+      {
+        id: "browser",
+        icon: <Globe size={16} strokeWidth={1.75} aria-hidden />,
+        render: () => <BrowserPage />,
       },
     ],
   },

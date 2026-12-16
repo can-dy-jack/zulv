@@ -3,6 +3,7 @@ export type SettingsPageId =
   | "shortcuts"
   | "language"
   | "notifications"
+  | "browser"
   | "devices"
   | "agents"
   | "projects"

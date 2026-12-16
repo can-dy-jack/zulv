@@ -290,6 +290,13 @@ export const zhTW = {
   },
   shortcuts: {
     title: "快速鍵",
+    browserTitle: "瀏覽器分頁",
+    browser: {
+      "focus-address": "聚焦網址列",
+      reload: "重新載入頁面",
+      back: "上一頁",
+      forward: "下一頁",
+    },
     palette: "開啟命令面板",
     settings: "開啟設定",
     "toggle-sidebar": "收合/展開側邊欄",
@@ -687,6 +694,34 @@ export const zhTW = {
     closeAll: "全部關閉",
     closeTab: "關閉{{title}}",
   },
+  browserSettings: {
+    section: "內建瀏覽器",
+    links: "連結在哪裡開啟",
+    linksDescription: "對話和終端機裡的連結。按住 {{mod}} 點擊則相反。",
+    link: {
+      auto: "本機和區域網路位址用內建瀏覽器，其他用系統瀏覽器",
+      internal: "全部用內建瀏覽器",
+      external: "全部用系統瀏覽器",
+    },
+    autoOpen: "偵測到新服務時自動開啟",
+    autoOpenDescription:
+      "對話的終端機或 agent 啟動新的開發伺服器時，直接開一個瀏覽器分頁；關閉時只在右上角提示。",
+    clearData: "瀏覽資料",
+    clearDataDescription:
+      "所有對話的內建瀏覽器共用一份 Cookie 和登入狀態。要清除，請用選單「顯示方式 → 清除內建瀏覽器資料…」。",
+    webVersion: "網頁版的預覽",
+    webVersionDescription:
+      "網頁版透過伺服端開的轉送連接埠預覽伺服端本機的位址（localhost），無法截圖。透過 HTTPS 存取 zulv 時無法使用，請用桌面版。",
+    agentSection: "agent",
+    agent: "agent 控制瀏覽器",
+    agentDescription:
+      "agent 能否透過 zulv 的 MCP 開啟網頁、讀取頁面、點擊和截圖。只限本機位址可以防止網頁裡的提示注入把 agent 帶到你已登入的網站；你自己在分頁裡瀏覽不受影響。",
+    agentMode: {
+      off: "不允許",
+      local: "只能開啟本機和區域網路位址（建議）",
+      any: "不限制位址",
+    },
+  },
   browser: {
     newTab: "新分頁",
     newTabCommand: "新增瀏覽器分頁",
@@ -834,6 +869,7 @@ export const zhTW = {
       shortcuts: "快速鍵",
       language: "語言與時間",
       notifications: "通知",
+      browser: "瀏覽器",
       devices: "裝置與配對",
       agents: "供應商",
       projects: "專案",

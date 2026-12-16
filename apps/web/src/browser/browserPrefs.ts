@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import { createStore, type Store } from "@zulv/client-runtime/store";
 import type { LinkPreference } from "./linkRouting.ts";
 
@@ -67,3 +68,10 @@ const memoryStorage: Pick<Storage, "getItem" | "setItem"> = (() => {
 export const browserPrefsController = createBrowserPrefsController({
   storage: typeof window === "undefined" ? memoryStorage : localStorage,
 });
+
+const subscribe = (listener: () => void) => browserPrefsController.store.subscribe(listener);
+const getSnapshot = () => browserPrefsController.store.getState();
+
+export function useBrowserPrefs(): BrowserPreference {
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+}

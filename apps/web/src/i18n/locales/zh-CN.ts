@@ -293,6 +293,13 @@ export const zhCN = {
   },
   shortcuts: {
     title: "快捷键",
+    browserTitle: "浏览器标签页",
+    browser: {
+      "focus-address": "聚焦地址栏",
+      reload: "刷新页面",
+      back: "后退",
+      forward: "前进",
+    },
     palette: "打开命令面板",
     settings: "打开设置",
     "toggle-sidebar": "收起/展开侧栏",
@@ -691,6 +698,34 @@ export const zhCN = {
     closeAll: "全部关闭",
     closeTab: "关闭{{title}}",
   },
+  browserSettings: {
+    section: "内置浏览器",
+    links: "链接在哪儿打开",
+    linksDescription: "对话和终端里的链接。按住 {{mod}} 点击反过来。",
+    link: {
+      auto: "本机和局域网地址用内置浏览器，其他用系统浏览器",
+      internal: "全部用内置浏览器",
+      external: "全部用系统浏览器",
+    },
+    autoOpen: "检测到新服务时自动打开",
+    autoOpenDescription:
+      "线程的终端或 agent 起了新的开发服务器时，直接开一个浏览器标签页；关掉时只在右上角提示一下。",
+    clearData: "浏览数据",
+    clearDataDescription:
+      "所有线程的内置浏览器共用一份 Cookie 和登录状态。要清除，用菜单“视图 → 清除内置浏览器数据…”。",
+    webVersion: "网页版的预览",
+    webVersionDescription:
+      "网页版通过服务端开的转发端口预览服务端本机的地址（localhost），不能截图。通过 HTTPS 访问 zulv 时用不了，请用桌面版。",
+    agentSection: "agent",
+    agent: "agent 控制浏览器",
+    agentDescription:
+      "agent 能不能通过 zulv 的 MCP 打开网页、读取页面、点击和截图。只限本机地址可以防止网页里的提示注入把 agent 带到你已登录的网站；你自己在标签页里浏览不受影响。",
+    agentMode: {
+      off: "不允许",
+      local: "只能打开本机和局域网地址（推荐）",
+      any: "不限制地址",
+    },
+  },
   browser: {
     newTab: "新标签页",
     newTabCommand: "新建浏览器标签页",
@@ -838,6 +873,7 @@ export const zhCN = {
       shortcuts: "快捷键",
       language: "语言与时间",
       notifications: "通知",
+      browser: "浏览器",
       devices: "设备与配对",
       agents: "提供商",
       projects: "项目",

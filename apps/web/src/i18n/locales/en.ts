@@ -293,6 +293,13 @@ export const en = {
   },
   shortcuts: {
     title: "Keyboard shortcuts",
+    browserTitle: "Browser Tab",
+    browser: {
+      "focus-address": "Focus Address Bar",
+      reload: "Reload Page",
+      back: "Back",
+      forward: "Forward",
+    },
     palette: "Open command palette",
     settings: "Open settings",
     "toggle-sidebar": "Collapse/expand sidebar",
@@ -697,6 +704,35 @@ export const en = {
     closeAll: "Close all",
     closeTab: "Close {{title}}",
   },
+  browserSettings: {
+    section: "Built-in Browser",
+    links: "Where links open",
+    linksDescription:
+      "Links in conversations and terminals. Hold {{mod}} while clicking to do the opposite.",
+    link: {
+      auto: "Local and LAN addresses in the built-in browser, others in the system browser",
+      internal: "Always in the built-in browser",
+      external: "Always in the system browser",
+    },
+    autoOpen: "Open new services automatically",
+    autoOpenDescription:
+      "When a thread’s terminal or agent starts a new dev server, open a browser tab right away. When off, a notice appears at the top right.",
+    clearData: "Browsing data",
+    clearDataDescription:
+      "All threads share one set of cookies and sign-ins in the built-in browser. To clear them, use View → Clear Built-in Browser Data… in the menu.",
+    webVersion: "Previews in the web version",
+    webVersionDescription:
+      "The web version previews addresses on the zulv server (localhost) through ports the server forwards, without screenshots. It does not work when zulv is opened over HTTPS; use the desktop app.",
+    agentSection: "Agents",
+    agent: "Agent browser control",
+    agentDescription:
+      "Whether agents can open pages, read them, click and take screenshots through zulv’s MCP. Limiting them to local addresses keeps prompt injection from steering an agent to sites you are signed in to; your own browsing in tabs is not affected.",
+    agentMode: {
+      off: "Not allowed",
+      local: "Local and LAN addresses only (recommended)",
+      any: "Any address",
+    },
+  },
   browser: {
     newTab: "New Tab",
     newTabCommand: "New Browser Tab",
@@ -844,6 +880,7 @@ export const en = {
       shortcuts: "Shortcuts",
       language: "Language & time",
       notifications: "Notifications",
+      browser: "Browser",
       devices: "Devices & pairing",
       agents: "Providers",
       projects: "Projects",

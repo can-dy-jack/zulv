@@ -25,6 +25,8 @@ import { portLabel } from "./threadPorts.ts";
 import { browserMode } from "./driver.ts";
 import { REMOTE_ONLY } from "./iframeDriver.ts";
 import { usePicker } from "./usePicker.tsx";
+import { browserShortcut } from "./browserKeys.ts";
+import { isMacPlatform } from "../commands/shortcuts.ts";
 import styles from "./BrowserSurface.module.css";
 
 interface BrowserSurfaceProps {
@@ -109,8 +111,22 @@ function BrowserPage({
   const picker = usePicker({ threadId, surfaceId, placeholder, url: current });
   const webview = browserMode() === "webview";
 
+  // 焦点在标签页里(地址栏、工具栏按钮)时的浏览器快捷键,优先于同键位的全局命令
+  const onShortcut = (event: KeyboardEvent<HTMLDivElement>) => {
+    const command = browserShortcut(event, isMacPlatform());
+    if (command === null) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (command === "focus-address") {
+      address.current?.focus();
+      address.current?.select();
+    } else if (command === "reload") driver()?.reload();
+    else if (command === "back") driver()?.back();
+    else driver()?.forward();
+  };
+
   return (
-    <div className={styles.root} data-browser-surface={surfaceId}>
+    <div className={styles.root} data-browser-surface={surfaceId} onKeyDown={onShortcut}>
       <form className={styles.toolbar} onSubmit={submit}>
         <Button
           variant="ghost"
