@@ -712,6 +712,22 @@ export const zhTW = {
       pause: "停止 agent 控制",
       resume: "恢復 agent 控制",
     },
+    pick: {
+      element: "選取元素",
+      region: "框選區域",
+      elementHint: "點選一個元素，Esc 取消",
+      regionHint: "拖出一塊區域，Esc 取消",
+      title: "傳給 agent",
+      regionSize: "區域 {{width}} × {{height}}",
+      notePlaceholder: "說明（選填），例如：這個按鈕沒有對齊",
+      add: "加入對話",
+    },
+    annotation: {
+      page: "頁面",
+      element: "元素",
+      region: "區域",
+      note: "說明",
+    },
   },
   terminal: {
     numbered: "終端機 {{n}}",

@@ -175,9 +175,10 @@ export function Composer({
     setDraft((current) => appendToDraft(current, editing.text));
     setQueueNotice(t("composer.queuedLeftWhileEditing"));
   }, [editingGone, editing, t]);
-  useComposerInsert((text) => {
+  useComposerInsert((text, files) => {
     if (disabled) return;
-    setDraft((current) => appendToDraft(current, text));
+    if (text !== "") setDraft((current) => appendToDraft(current, text));
+    if (files.length > 0) addFiles(files);
     composerTrigger.close();
     placeCaret();
   });

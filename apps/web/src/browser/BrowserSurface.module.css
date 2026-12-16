@@ -37,6 +37,12 @@
   color: var(--text-1);
 }
 
+/* 选择元素 / 框选区域开着时按钮保持按下的样子 */
+.toggle[data-active] {
+  background: var(--bg-active);
+  color: var(--text-1);
+}
+
 /* agent 的标签页:工具栏上的状态;正在操作时用强调色("正在运行") */
 .agent {
   display: flex;

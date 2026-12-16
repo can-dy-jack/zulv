@@ -722,6 +722,22 @@ export const en = {
       pause: "Pause agent control",
       resume: "Resume agent control",
     },
+    pick: {
+      element: "Select Element",
+      region: "Select Area",
+      elementHint: "Click an element · Esc to cancel",
+      regionHint: "Drag to select an area · Esc to cancel",
+      title: "Send to agent",
+      regionSize: "Area {{width}} × {{height}}",
+      notePlaceholder: "Note (optional), e.g. this button is misaligned",
+      add: "Add to Chat",
+    },
+    annotation: {
+      page: "Page",
+      element: "Element",
+      region: "Area",
+      note: "Note",
+    },
   },
   terminal: {
     numbered: "Terminal {{n}}",

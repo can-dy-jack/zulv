@@ -5,11 +5,13 @@ import {
   Bot,
   CirclePause,
   CirclePlay,
+  Crosshair,
   ExternalLink,
   Globe,
   RotateCw,
   Server,
   SquareCode,
+  SquareDashedMousePointer,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
@@ -20,6 +22,7 @@ import type { BrowserOwner } from "../panels/rightPanelState.ts";
 import { browserStore, useBrowserView } from "./browserStore.ts";
 import { loadRecent, type RecentPage } from "./recent.ts";
 import { portLabel } from "./threadPorts.ts";
+import { usePicker } from "./usePicker.tsx";
 import styles from "./BrowserSurface.module.css";
 
 interface BrowserSurfaceProps {
@@ -101,6 +104,7 @@ function BrowserPage({
   };
   const loading = view?.loading ?? true;
   const error = view?.error ?? null;
+  const picker = usePicker({ threadId, surfaceId, placeholder, url: current });
 
   return (
     <div className={styles.root} data-browser-surface={surfaceId}>
@@ -158,6 +162,36 @@ function BrowserPage({
           onBlur={() => setDraft(null)}
           onKeyDown={onKeyDown}
         />
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("browser.pick.element")}
+          title={t("browser.pick.element")}
+          aria-pressed={picker.mode === "element"}
+          data-active={picker.mode === "element" || undefined}
+          className={styles.toggle}
+          data-browser-pick="element"
+          disabled={view === undefined || error !== null}
+          onClick={() => picker.toggle("element")}
+        >
+          <Crosshair size={14} strokeWidth={1.75} aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("browser.pick.region")}
+          title={t("browser.pick.region")}
+          aria-pressed={picker.mode === "region"}
+          data-active={picker.mode === "region" || undefined}
+          className={styles.toggle}
+          data-browser-pick="region"
+          disabled={view === undefined || error !== null}
+          onClick={() => picker.toggle("region")}
+        >
+          <SquareDashedMousePointer size={14} strokeWidth={1.75} aria-hidden />
+        </Button>
         {view?.owner === "agent" && (
           <>
             <span
@@ -227,6 +261,7 @@ function BrowserPage({
           </div>
         )}
       </div>
+      {picker.card}
     </div>
   );
 }

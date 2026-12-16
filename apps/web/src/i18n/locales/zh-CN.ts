@@ -716,6 +716,22 @@ export const zhCN = {
       pause: "停止 agent 控制",
       resume: "恢复 agent 控制",
     },
+    pick: {
+      element: "选择元素",
+      region: "框选区域",
+      elementHint: "点选一个元素，Esc 取消",
+      regionHint: "拖出一块区域，Esc 取消",
+      title: "发给 agent",
+      regionSize: "区域 {{width}} × {{height}}",
+      notePlaceholder: "说明（可选），例如：这个按钮没有对齐",
+      add: "添加到对话",
+    },
+    annotation: {
+      page: "页面",
+      element: "元素",
+      region: "区域",
+      note: "说明",
+    },
   },
   terminal: {
     numbered: "终端 {{n}}",
