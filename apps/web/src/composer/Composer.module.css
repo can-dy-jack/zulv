@@ -362,3 +362,21 @@
   top: 2px;
   right: 2px;
 }
+
+/* 回退到某条消息重新开始:输入区顶部的说明条(说明在左,取消 / 新对话发送在右) */
+.rewind {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--text-1) 2.5%, transparent);
+  cursor: default;
+}
+
+.rewindActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}

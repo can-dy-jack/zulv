@@ -4,6 +4,7 @@ import {
   isActiveRunStatus,
   isCompactRun,
   isScratchProject,
+  type Attachment,
   type Command,
   type RuntimeMode,
   type RuntimeAnswer,
@@ -73,9 +74,10 @@ import {
   Timeline,
   type TimelineNavigation,
   type TimelinePlanAction,
+  type EditedMessage,
   type TimelineRewind,
 } from "./Timeline.tsx";
-import type { EditedMessage } from "./UserMessageEditor.tsx";
+import { RewindBar } from "./RewindBar.tsx";
 import { copyAttachment } from "../composer/attachments.ts";
 import { errorText } from "../i18n/messages.ts";
 import type { MenuItem } from "../ui/Menu.tsx";
@@ -230,6 +232,15 @@ export function ThreadView({
   // 回退和分支(编辑消息、重新生成、重试、分支到新对话)
   const projectionRef = useRef(state.projection);
   projectionRef.current = state.projection;
+  // 正在"回退并重写"的那条用户消息:它放在底部输入框里,发送时才真正回退
+  const [rewinding, setRewinding] = useState<{
+    readonly nonce: string;
+    readonly runId: string;
+    readonly text: string;
+    readonly attachments: ReadonlyArray<Attachment>;
+    readonly restoreFiles: boolean;
+  } | null>(null);
+  useEffect(() => setRewinding(null), [threadId]);
   const rewindRun = useCallback(
     (runId: string, input: { readonly message?: EditedMessage; readonly restoreFiles: boolean }) =>
       void thread.send({
@@ -589,6 +600,9 @@ export function ThreadView({
         : settleBusy
           ? t("rewind.busy")
           : null;
+  useEffect(() => {
+    if (rewindBlocked !== null) setRewinding(null);
+  }, [rewindBlocked]);
   const sharedDirectory = projection?.thread.worktree === undefined;
   const rewind = useMemo<TimelineRewind | null>(
     () =>
@@ -612,6 +626,14 @@ export function ThreadView({
               connection
                 .request("previewRewind", { threadId, fromRunId: runId })
                 .then((result) => result.files),
+            beginEdit: (item) =>
+              setRewinding({
+                nonce: newId(),
+                runId: item.runId,
+                text: item.text,
+                attachments: item.attachments ?? [],
+                restoreFiles: false,
+              }),
             rewind: rewindRun,
             fork: (point, message) => void forkThread(point, message),
           }
@@ -1145,6 +1167,45 @@ export function ThreadView({
                         plan: !planUnsupported,
                       }}
                       plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
+                      rewinding={
+                        rewinding === null || rewind === null
+                          ? null
+                          : {
+                              nonce: rewinding.nonce,
+                              text: rewinding.text,
+                              attachments: rewinding.attachments,
+                              banner: (
+                                <RewindBar
+                                  key={rewinding.nonce}
+                                  laterTurns={rewind.laterTurns(rewinding.runId)}
+                                  sharedDirectory={rewind.sharedDirectory}
+                                  loadPreview={() => rewind.preview(rewinding.runId)}
+                                  restoreFiles={rewinding.restoreFiles}
+                                  onRestoreFilesChange={(restoreFiles) =>
+                                    setRewinding({ ...rewinding, restoreFiles })
+                                  }
+                                />
+                              ),
+                              onCancel: () => setRewinding(null),
+                              onSend: (text, attachments) => {
+                                setRewinding(null);
+                                rewindRun(rewinding.runId, {
+                                  message: { text, attachments },
+                                  restoreFiles: rewinding.restoreFiles,
+                                });
+                              },
+                              onSendInNewThread:
+                                rewind.fork === null
+                                  ? null
+                                  : (text, attachments) => {
+                                      setRewinding(null);
+                                      void forkThread(
+                                        { before: rewinding.runId },
+                                        { text, attachments },
+                                      );
+                                    },
+                            }
+                      }
                       onSend={(text, attachments) => {
                         // `/compact [说明]` 是压缩命令,不当作消息
                         const instructions =

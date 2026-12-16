@@ -607,10 +607,9 @@ export const en = {
     sharedDirectory:
       "This conversation works directly in the project directory; restoring overwrites your own changes to these files.",
     checking: "Checking file changes…",
-    send: "Send",
+    banner:
+      "Restart from this message: edit it, change the model or thinking effort if you like, then send.",
     sendInNewThread: "Send in a new conversation",
-    editLabel: "Edit message",
-    removeImage: "Remove image",
     busy: "A turn is running: stop it or wait for it to finish",
     forkFailed: "Could not branch: {{detail}}",
   },

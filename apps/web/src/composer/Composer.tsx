@@ -50,7 +50,13 @@ import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { AttachmentThumbs } from "./AttachmentThumbs.tsx";
 import { QueuedMessageEditor, type QueuedDraft } from "./QueuedMessageEditor.tsx";
-import { ACCEPT_ATTR, pickImages, readPreview, uploadImage } from "./attachments.ts";
+import {
+  ACCEPT_ATTR,
+  attachmentDataUrl,
+  pickImages,
+  readPreview,
+  uploadImage,
+} from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
 import {
   ComposerMenu,
@@ -68,6 +74,21 @@ import styles from "./Composer.module.css";
 import { Button } from "../ui/Button.tsx";
 import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { IconSwap } from "../ui/Motion.tsx";
+
+/** 回退到某条消息重新开始:消息放回输入框,发送时才真正回退(之后的回合丢弃);模型、思考强度照常在底栏改。 */
+export interface ComposerRewinding {
+  /** 每次开始回退换一个:变了就重新把消息放进输入框。 */
+  readonly nonce: string;
+  readonly text: string;
+  readonly attachments: ReadonlyArray<Attachment>;
+  /** 输入框顶部的说明(丢几轮、要不要还原文件)。 */
+  readonly banner: ReactNode;
+  readonly onCancel: () => void;
+  readonly onSend: (text: string, attachments: ReadonlyArray<Attachment>) => void;
+  readonly onSendInNewThread:
+    | ((text: string, attachments: ReadonlyArray<Attachment>) => void)
+    | null;
+}
 
 interface ComposerProps {
   readonly activeRun: Run | undefined;
@@ -111,6 +132,7 @@ interface ComposerProps {
    * 计划模式:"+" 菜单里的开关;开着时底栏有"计划模式"标签(图标悬停变 ×,点了关掉),
    * 占位文字换成计划的说法。不传就没有。
    */
+  readonly rewinding?: ComposerRewinding | null;
   readonly plan?: {
     readonly on: boolean;
     /** 这个 Provider 确定没有计划模式:菜单项置灰。 */
@@ -150,6 +172,7 @@ export function Composer({
   images: imageGate,
   menus,
   plan,
+  rewinding = null,
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
@@ -159,7 +182,8 @@ export function Composer({
   const [draft, setDraft] = useState(loaded.text);
   // 长粘贴收成草稿里的占位符,原文在这里,发送时换回去(见 pastedText.ts)
   const [pastes, setPastes] = useState<ReadonlyArray<Paste>>(loaded.pastes);
-  usePersistedDraft(draftKey, draft, pastes);
+  // 回退期间输入框里是那条消息,不能当草稿存下来
+  usePersistedDraft(rewinding === null ? draftKey : undefined, draft, pastes);
   const composerTrigger = useComposerTrigger();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -178,6 +202,44 @@ export function Composer({
     setDraft((current) => appendToDraft(current, editing.text));
     setQueueNotice(t("composer.queuedLeftWhileEditing"));
   }, [editingGone, editing, t]);
+  // 开始回退:原来的草稿和图片先收着,把那条消息放进输入框;结束(发送、取消)后原样放回
+  const stash = useRef<{
+    draft: string;
+    pastes: ReadonlyArray<Paste>;
+    images: ComposerImage[];
+  } | null>(null);
+  const rewindNonce = rewinding?.nonce;
+  useEffect(() => {
+    if (rewinding === null) {
+      if (stash.current === null) return;
+      setDraft(stash.current.draft);
+      setPastes(stash.current.pastes);
+      setImages(stash.current.images);
+      stash.current = null;
+      composerTrigger.reset("", 0);
+      return;
+    }
+    stash.current ??= { draft, pastes, images };
+    setDraft(rewinding.text);
+    setPastes([]);
+    setImageError(null);
+    const restored = rewinding.attachments.map<ComposerImage>((attachment) => ({
+      key: crypto.randomUUID(),
+      name: attachment.name,
+      preview: null,
+      status: "ready",
+      attachment,
+    }));
+    setImages(restored);
+    for (const image of restored)
+      void attachmentDataUrl(image.attachment!.id).then((preview) => {
+        if (preview !== null) patchImage(image.key, { preview });
+      });
+    composerTrigger.reset(rewinding.text, rewinding.text.length);
+    placeCaret();
+    // 只在开始 / 结束回退时跑
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rewindNonce]);
   useComposerInsert((text, files) => {
     if (disabled) return;
     if (text !== "") setDraft((current) => appendToDraft(current, text));
@@ -298,16 +360,26 @@ export function Composer({
 
   function send(text: string) {
     if (text === "" || sendBlocked) return;
-    onSend(
-      text,
-      images.flatMap((image) => (image.attachment === undefined ? [] : [image.attachment])),
+    const attachments = images.flatMap((image) =>
+      image.attachment === undefined ? [] : [image.attachment],
     );
+    if (rewinding === null) onSend(text, attachments);
+    else rewinding.onSend(text, attachments);
     setDraft("");
     setPastes([]);
     composerTrigger.reset("", 0);
     setImages([]);
     setImageError(null);
     setQueueNotice(null);
+  }
+
+  function sendInNewThread() {
+    const text = expandPastes(draft, pastes).trim();
+    if (rewinding?.onSendInNewThread == null || text === "" || sendBlocked) return;
+    rewinding.onSendInNewThread(
+      text,
+      images.flatMap((image) => (image.attachment === undefined ? [] : [image.attachment])),
+    );
   }
 
   function startEditing(run: Run) {
@@ -484,6 +556,10 @@ export function Composer({
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (onMenuKey(event) || onTokenKey(event)) return;
+    if (event.key === "Escape" && rewinding !== null) {
+      event.preventDefault();
+      return rewinding.onCancel();
+    }
     if (isSendKeyEvent(event.nativeEvent, sendKey, mac, draft)) {
       event.preventDefault();
       submit();
@@ -642,6 +718,26 @@ export function Composer({
                 ),
               )}
             </ul>
+          )}
+          {rewinding !== null && (
+            <div className={styles.rewind} data-composer-rewind>
+              {rewinding.banner}
+              <span className={styles.rewindActions}>
+                <Button size="sm" variant="ghost" onClick={rewinding.onCancel}>
+                  {t("common.cancel")}
+                </Button>
+                {rewinding.onSendInNewThread !== null && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={empty || sendBlocked}
+                    onClick={sendInNewThread}
+                  >
+                    {t("rewind.sendInNewThread")}
+                  </Button>
+                )}
+              </span>
+            </div>
           )}
           {images.length > 0 && (
             <ul className={styles.images} data-composer-images>

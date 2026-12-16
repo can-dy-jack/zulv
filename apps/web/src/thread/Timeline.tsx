@@ -1,5 +1,6 @@
 import {
   isActiveRunStatus,
+  type Attachment,
   type Checkpoint,
   type ThreadSearchResult,
   type CheckpointFile,
@@ -71,7 +72,6 @@ import { ToolDetailView } from "./ToolDetailView.tsx";
 import { FileLink } from "../panels/FileLink.tsx";
 import { FileLinkContext, mentionSegments, toolTarget } from "../panels/fileLinks.ts";
 import { RewindDialog, type RestorePreview } from "./RewindDialog.tsx";
-import { UserMessageEditor, type EditedMessage } from "./UserMessageEditor.tsx";
 import { OutlineRail } from "./OutlineRail.tsx";
 import { useThreadViewPrefs } from "./threadViewPrefs.ts";
 import { buildOutline, OUTLINE_MIN_ENTRIES } from "./outline.ts";
@@ -130,6 +130,11 @@ interface TimelineActions {
   readonly openForkSource: (() => void) | null;
 }
 
+export interface EditedMessage {
+  readonly text: string;
+  readonly attachments: ReadonlyArray<Attachment>;
+}
+
 /** 回退(编辑、重新生成、重试)和分支。时间线只管入口,命令由线程页组装。 */
 export interface TimelineRewind {
   /** 现在不能回退的原因(只读、有回合在跑、Provider 不可用);null = 可以。 */
@@ -140,6 +145,8 @@ export interface TimelineRewind {
   readonly laterTurns: (runId: string) => number;
   /** 勾选"还原文件"会动哪些文件;不能还原时为 null。 */
   readonly preview: (runId: string) => Promise<ReadonlyArray<CheckpointFile> | null>;
+  /** 编辑一条用户消息:把它放回底部输入框,发送时才从这一轮重新开始。 */
+  readonly beginEdit: (item: TurnItem) => void;
   /** 从这一轮重新开始;`message` 是编辑后的消息,不给就原样重发。 */
   readonly rewind: (
     runId: string,
@@ -305,14 +312,9 @@ const UserRow = memo(function UserRow({
   const rewind = useContext(RewindContext);
   const { ref, tallEnough } = useTallEnoughToFold<HTMLDivElement>();
   const [expanded, setExpanded] = useState(false);
-  const [editing, setEditing] = useState(false);
   const findQuery = useContext(FindQueryContext);
   const canEdit = rewindable && rewind !== null;
-  // 回合跑起来了(别处发了消息)就收起编辑框
   const blocked = rewind?.blocked ?? null;
-  useEffect(() => {
-    if (blocked !== null) setEditing(false);
-  }, [blocked]);
   // 查找词命中了就先不收起,命中的地方才看得见(这时也不显示"展开/收起")
   const findOpened = tallEnough && !expanded && hasOccurrence(item.text, findQuery);
   const folded = tallEnough && !expanded && !findOpened;
@@ -333,32 +335,6 @@ const UserRow = memo(function UserRow({
       {expanded ? t("timeline.showLess") : t("timeline.showMore")}
     </Button>
   );
-  if (editing && rewind !== null) {
-    const fork = rewind.fork;
-    return (
-      <div className={styles.user}>
-        <UserMessageEditor
-          item={item}
-          laterTurns={rewind.laterTurns(item.runId)}
-          sharedDirectory={rewind.sharedDirectory}
-          loadPreview={() => rewind.preview(item.runId)}
-          onCancel={() => setEditing(false)}
-          onSend={(message, restoreFiles) => {
-            setEditing(false);
-            rewind.rewind(item.runId, { message, restoreFiles });
-          }}
-          onSendInNewThread={
-            fork === null
-              ? null
-              : (message) => {
-                  setEditing(false);
-                  fork({ before: item.runId }, message);
-                }
-          }
-        />
-      </div>
-    );
-  }
   return (
     <div className={styles.user}>
       <div
@@ -393,10 +369,7 @@ const UserRow = memo(function UserRow({
               aria-label={t("timeline.edit")}
               title={blocked ?? t("timeline.edit")}
               disabled={blocked !== null}
-              onClick={() => {
-                onExpand();
-                setEditing(true);
-              }}
+              onClick={() => rewind?.beginEdit(item)}
             >
               <Pencil size={13} strokeWidth={1.75} aria-hidden />
             </Button>

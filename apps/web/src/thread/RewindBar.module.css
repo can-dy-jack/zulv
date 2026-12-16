@@ -1,0 +1,21 @@
+.bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 1;
+}
+
+.title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
+.hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 6px);
+}
