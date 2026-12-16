@@ -215,6 +215,9 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   terminalResize: "terminal",
   closeTerminal: "terminal",
   listTerminals: "terminal",
+  // 只列出命令和时长;结束进程和发消息同级(agent 自己就能结束它们)
+  listAgentProcesses: "read",
+  stopAgentProcess: "write",
   // 在服务端电脑上开应用:路径由服务端按线程定,应用只能是探测到的那些;另外要求是本机连接
   listEditors: "write",
   openInEditor: "write",
@@ -1073,6 +1076,15 @@ export async function startWsServer(options: WsServerOptions) {
           }
           return reply<"openInEditor">(frame.id, {});
         }
+        case "listAgentProcesses":
+          return reply<"listAgentProcesses">(
+            frame.id,
+            await core.agentProcesses.list(frame.params.threadId),
+          );
+        case "stopAgentProcess":
+          if (!(await core.agentProcesses.stop(frame.params.threadId, frame.params.pid)))
+            throw new RpcError("not_found", "No such agent process.");
+          return reply<"stopAgentProcess">(frame.id, {});
         case "listTerminals":
           return reply<"listTerminals">(frame.id, core.terminals.list(frame.params.threadId));
         case "subscribeTerminal": {

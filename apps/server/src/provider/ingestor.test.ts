@@ -131,4 +131,22 @@ describe("ingestor tool details", () => {
     expect(item.tool).toEqual({ kind: "edit", nativeId: "1" });
     expect(getToolDetail(db, "t", item.id)).toBeNull();
   });
+
+  it("子 agent 的标记原样带进条目", () => {
+    const { written, ingestor } = setup("realtime");
+    const event = tool();
+    ingestor.handle("t", {
+      ...event,
+      item: {
+        ...event.item,
+        tool: { kind: "think", nativeId: "1", subagent: true, parentId: "0" },
+      },
+    });
+    expect(items(written).at(-1)!.tool).toEqual({
+      kind: "think",
+      nativeId: "1",
+      subagent: true,
+      parentId: "0",
+    });
+  });
 });

@@ -344,6 +344,16 @@ export const TerminalInfo = Schema.Struct({
 });
 export type TerminalInfo = typeof TerminalInfo.Type;
 
+/** 线程 agent 启动的一个进程(agent 跑的一条命令,前台的长命令或留在后台的服务),对话详情卡片里列出。 */
+export const AgentProcess = Schema.Struct({
+  pid: Schema.Number,
+  /** 显示用的命令(shell 的 `-c` 脚本,解开 agent 的包装,只留第一行)。 */
+  command: Schema.String,
+  /** 已经运行了多少秒。 */
+  elapsedSeconds: Schema.Number,
+});
+export type AgentProcess = typeof AgentProcess.Type;
+
 /**
  * 线程里检测到的一个本机服务(开发服务器之类):线程的终端或 agent 起的进程在监听的 TCP 端口,
  * 或者终端输出里出现过、眼下确实有人在监听的 `http://localhost:端口` 地址。
@@ -1101,6 +1111,18 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("openInEditor"),
     params: Schema.Struct({ threadId: Schema.String, editorId: Schema.String }),
+  }),
+  /** 线程 agent 启动、还活着的进程(见 AgentProcess);只读。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("listAgentProcesses"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  /** 结束线程 agent 启动的一个进程(连同子孙进程,SIGTERM);只认 `listAgentProcesses` 眼下列得出的。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("stopAgentProcess"),
+    params: Schema.Struct({ threadId: Schema.String, pid: Schema.Number }),
   }),
   /** 线程里服务端还记着的终端(含已退出、还没关掉的),客户端用它对齐自己的标签页。 */
   Schema.Struct({
@@ -2124,6 +2146,9 @@ export interface RpcResults {
   readonly terminalResize: Record<string, never>;
   readonly closeTerminal: Record<string, never>;
   readonly listTerminals: ReadonlyArray<TerminalInfo>;
+  /** 查不到进程树(Windows、ps 出错)时为 null;线程没有活着的 agent 会话时是空列表。 */
+  readonly listAgentProcesses: ReadonlyArray<AgentProcess> | null;
+  readonly stopAgentProcess: Record<string, never>;
   readonly listEditors: {
     readonly local: boolean;
     readonly editors: ReadonlyArray<EditorInfo>;

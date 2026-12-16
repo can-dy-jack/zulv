@@ -2,12 +2,10 @@ import type { ThreadPort } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   createPortWatcher,
-  descendants,
   mergePorts,
   parseLsof,
   parseNetstat,
   parseProcNetTcp,
-  parsePsTree,
   urlsInOutput,
 } from "./ports.ts";
 
@@ -74,16 +72,6 @@ describe("parseNetstat", () => {
       { pid: 4242, process: null, host: "0.0.0.0", port: 5173 },
       { pid: 77, process: null, host: "::1", port: 3000 },
     ]);
-  });
-});
-
-describe("process tree", () => {
-  it("collects all descendants of the roots", () => {
-    const tree = parsePsTree(
-      ["  1     0", " 10     1", " 11    10", " 12    11", " 20     1", ""].join("\n"),
-    );
-    expect([...descendants(tree, [10])].sort((a, b) => a - b)).toEqual([10, 11, 12]);
-    expect([...descendants(tree, [20, 99])].sort((a, b) => a - b)).toEqual([20, 99]);
   });
 });
 

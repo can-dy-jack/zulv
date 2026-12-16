@@ -53,6 +53,7 @@ import {
   type ModeAxis,
   type ModeSetup,
 } from "./acpPlanMode.ts";
+import { subagentInfo } from "./acpSubagent.ts";
 import { acpToolDetail } from "./acpToolDetail.ts";
 import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
 
@@ -71,6 +72,9 @@ interface ToolState {
   rawInput?: unknown;
   content?: unknown;
   rawOutput?: unknown;
+  /** 从 `_meta` 认出来的子 agent 信息(后来的更新不带 `_meta` 时沿用)。 */
+  subagent?: true;
+  parentId?: string;
 }
 
 interface SessionUpdate {
@@ -1466,6 +1470,11 @@ class AcpSession implements ProviderSession {
           content: Array.isArray(content) ? content : known?.content,
           rawOutput: update.rawOutput ?? known?.rawOutput,
         };
+        const sub = subagentInfo(update._meta);
+        const subagent = sub === null ? known?.subagent : sub.subagent;
+        const parentId = sub?.parentId ?? known?.parentId;
+        if (subagent !== undefined) next.subagent = subagent;
+        if (parentId !== undefined) next.parentId = parentId;
         this.tools.set(id, next);
         const detail = acpToolDetail(next);
         const proposedPlan = next.kind === "switch_mode" ? proposedPlanOf(next) : undefined;
@@ -1477,7 +1486,12 @@ class AcpSession implements ProviderSession {
             type: "tool_call",
             status: next.status,
             text: next.title,
-            tool: { kind: next.kind, nativeId: id },
+            tool: {
+              kind: next.kind,
+              nativeId: id,
+              ...(next.subagent === undefined ? {} : { subagent: next.subagent }),
+              ...(next.parentId === undefined ? {} : { parentId: next.parentId }),
+            },
             ...(detail === undefined ? {} : { detail }),
             ...(proposedPlan === undefined ? {} : { proposedPlan }),
           },

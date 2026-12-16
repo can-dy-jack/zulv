@@ -71,10 +71,17 @@ const core = startCore({
   agents: (db) =>
     createAgentRegistry({
       db,
-      // demo:报用量、可以选上下文大小,不能自己压缩(演示兜底压缩)
+      // demo:报用量、可以选上下文大小,不能自己压缩(演示兜底压缩);提示词带 subagent / bgproc 演示对话详情
       ...(demoAgent
         ? {
-            fakeAgentCommand: [process.execPath, fakeAgent, "--usage", "--context", "--commands"],
+            fakeAgentCommand: [
+              process.execPath,
+              fakeAgent,
+              "--usage",
+              "--context",
+              "--commands",
+              "--subagents",
+            ],
           }
         : {}),
       piSessionDir: join(home, "pi-sessions"),

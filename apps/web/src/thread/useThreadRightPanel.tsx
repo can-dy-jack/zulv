@@ -85,6 +85,28 @@ interface Options {
   readonly refreshGitStatus: () => void;
 }
 
+/** 对话详情卡片里的一个终端(分屏的每一格各算一个)。 */
+export interface DetailTerminal {
+  readonly surfaceId: string;
+  readonly terminalId: string;
+  /** 编号名("终端 2")。 */
+  readonly name: string;
+  /** 前台在跑的命令;空闲是 null。 */
+  readonly running: string | null;
+}
+
+/** 对话详情卡片里的一个浏览器标签页。 */
+export interface DetailBrowser {
+  readonly surfaceId: string;
+  readonly title: string;
+  readonly url: string;
+  readonly favicon: string | null;
+  /** agent 开的标签页。 */
+  readonly agent: boolean;
+  /** agent 正在(刚刚)操作它。 */
+  readonly agentActive: boolean;
+}
+
 interface PendingClose {
   /** 确认后要关的标签页;只关一格时是 null。 */
   readonly surfaceIds: ReadonlyArray<string> | null;
@@ -121,32 +143,39 @@ export function useThreadRightPanel({
   stateRef.current = state;
   useEffect(() => saveRightPanel(threadId, state), [threadId, state]);
 
-  // 对齐服务端:还活着却没有标签页的终端补成标签页(本地记录被清掉、在别的设备上开的)
+  // 对齐服务端:还活着却没有标签页的终端补成标签页(本地记录被清掉、在别的设备上开的)。
+  // `fresh`:服务端报的前台命令覆盖本地的(不在当前页的终端没订阅输出流,本地记的会过期)
+  const syncTerminals = useCallback(
+    (fresh: boolean, live: () => boolean = () => true) => {
+      connection.request("listTerminals", { threadId }).then(
+        (terminals) => {
+          if (!live()) return;
+          serverIds.current = terminals.map((terminal) => terminal.terminalId);
+          const running = terminals.filter((terminal) => terminal.exited === null);
+          const server = Object.fromEntries(
+            running.map((terminal) => [terminal.terminalId, terminal.label]),
+          );
+          setLabels((current) => (fresh ? { ...current, ...server } : { ...server, ...current }));
+          setState((current) =>
+            adoptTerminals(
+              current,
+              running.map((terminal) => terminal.terminalId),
+            ),
+          );
+        },
+        () => {},
+      );
+    },
+    [threadId],
+  );
   useEffect(() => {
     if (!canTerminal) return;
     let live = true;
-    connection.request("listTerminals", { threadId }).then(
-      (terminals) => {
-        if (!live) return;
-        serverIds.current = terminals.map((terminal) => terminal.terminalId);
-        const running = terminals.filter((terminal) => terminal.exited === null);
-        setLabels((current) => ({
-          ...Object.fromEntries(running.map((terminal) => [terminal.terminalId, terminal.label])),
-          ...current,
-        }));
-        setState((current) =>
-          adoptTerminals(
-            current,
-            running.map((terminal) => terminal.terminalId),
-          ),
-        );
-      },
-      () => {},
-    );
+    syncTerminals(false, () => live);
     return () => {
       live = false;
     };
-  }, [threadId, canTerminal]);
+  }, [canTerminal, syncTerminals]);
 
   const newTerminalId = () => nextTerminalId(stateRef.current, serverIds.current);
 
@@ -177,7 +206,7 @@ export function useThreadRightPanel({
   );
   /** 终端的编号名("终端 2"),不随正在跑的命令变:确认框和"添加到对话"里用。 */
   const nameOfTerminal = (terminalId: string) => {
-    const n = terminalNumber(terminalId);
+    const n = terminalNumber(terminalId) ?? (terminalId === DEFAULT_TERMINAL_ID ? 1 : null);
     return n === null ? terminalId : t("terminal.numbered", { n });
   };
   const titleOfBrowser = (surfaceId: string, url: string) => {
@@ -299,6 +328,16 @@ export function useThreadRightPanel({
   };
   const actions = {
     toggle: () => setState(toggleOpen),
+    /** 打开面板并切到这个标签页(终端标签页可以同时聚焦其中一格)。 */
+    focusSurface: (surfaceId: string, terminalId?: string) =>
+      setState((current) => {
+        const next = activate(current, surfaceId);
+        return terminalId === undefined ? next : focusPane(next, surfaceId, terminalId);
+      }),
+    /** 重新读服务端的终端列表(对话详情卡片定期调,刷新不在当前页的终端在跑什么)。 */
+    refreshTerminals: () => {
+      if (canTerminal) syncTerminals(true);
+    },
     toggleTerminal: () => {
       if (terminalUnavailable === null)
         setState((current) => toggleTerminal(current, newTerminalId()));
@@ -470,9 +509,42 @@ export function useThreadRightPanel({
       />
     );
 
+  // ---- 对话详情卡片里的"后台任务" ----
+  const terminals: DetailTerminal[] = state.surfaces.flatMap((surface) =>
+    surface.kind === "terminal"
+      ? surface.terminalIds.map((terminalId) => ({
+          surfaceId: surface.id,
+          terminalId,
+          name: nameOfTerminal(terminalId),
+          running: labels[terminalId] ?? null,
+        }))
+      : [],
+  );
+  const browsers: DetailBrowser[] = state.surfaces.flatMap((surface) => {
+    if (surface.kind !== "browser") return [];
+    const view = browserStore.view(threadId, surface.id);
+    return [
+      {
+        surfaceId: surface.id,
+        title: titleOfBrowser(surface.id, surface.url),
+        url: surface.url,
+        favicon: view?.favicon ?? null,
+        agent: surface.owner === "agent",
+        agentActive: view?.agentActive === true,
+      },
+    ];
+  });
+  const openUrls = state.surfaces.flatMap((surface) =>
+    surface.kind === "browser" ? [surface.url] : [],
+  );
+  const services = (ports ?? []).filter((port) => !portOpenIn(port, openUrls));
+
   return {
     state,
     panel,
+    terminals,
+    browsers,
+    services,
     confirmDialog,
     portNotice: portNoticeElement,
     actions,

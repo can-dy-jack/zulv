@@ -79,6 +79,18 @@ function ThreadViewSection() {
           />
         }
       />
+      <SettingsRow
+        title={t("threadView.details")}
+        description={t("threadView.detailsDescription")}
+        control={
+          <Switch
+            checked={prefs.details}
+            onCheckedChange={(checked) => threadViewPrefsController.setDetails(checked)}
+            aria-label={t("threadView.details")}
+            title={t("threadView.details")}
+          />
+        }
+      />
     </SettingsSection>
   );
 }

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -25,6 +26,9 @@ import { createInterface } from "node:readline";
 //   switch_mode 的工具调用(rawInput.plan 是计划正文),再发权限请求(exit-plan-accept-edits / exit-plan-default /
 //   reject "No, keep planning");批准就切到对应模式(acceptEdits / default)并发 current_mode_update,拒绝则留在
 //   plan。提示词里带 noexit 时不发退出请求(模拟 Codex 这种把计划写在回复里的)。
+// 子 agent:--subagents 时,提示词带 subagent 就模拟 Claude 派出子 agent:一个 `_meta.claudeCode.toolName` 为 Agent 的
+//   工具调用,里面两个带 `parentToolUseId` 的子调用,再结束;提示词带 bgproc 时起一个 `sh -c 'sleep 600'` 子进程
+//   (演示对话详情里"agent 启动的进程",会话关掉时随 agent 一起结束)。
 // 待办清单:--plan-entries 时每次回复发三次 plan 更新(第一项进行中 → 第二项进行中 → 全部完成)。
 // 提问:--ask 时,客户端声明了 elicitation.form,提示词里带 askme(两题:单选带"其他"、多选)或 askone(一题)就在回复后
 //   发 elicitation/create(表单,字段形状和 Claude 的 AskUserQuestion 一样:question_<n>、question_<n>_custom),
@@ -115,6 +119,7 @@ const MODELS = [
 ];
 const planFlag = process.argv.includes("--plan");
 const planEntriesFlag = process.argv.includes("--plan-entries");
+const subagentsFlag = process.argv.includes("--subagents");
 const askFlag = process.argv.includes("--ask");
 let clientForms = false;
 const modesFlag = process.argv.includes("--modes") || planFlag;
@@ -328,6 +333,37 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
       thought(sessionId, part);
       await sleep(5);
     }
+  }
+  if (subagentsFlag && lower.includes("bgproc")) {
+    spawn("/bin/sh", ["-c", "sleep 600"], { stdio: "ignore" }).unref();
+  }
+  if (subagentsFlag && lower.includes("subagent")) {
+    const call = (toolCallId: string, title: string, kind: string, meta: unknown) =>
+      update(sessionId, {
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title,
+        kind,
+        status: "in_progress",
+        _meta: { claudeCode: meta },
+      });
+    const done = (toolCallId: string) =>
+      update(sessionId, { sessionUpdate: "tool_call_update", toolCallId, status: "completed" });
+    call("sa1", "Explore the timeline code", "think", { toolName: "Agent" });
+    await sleep(600);
+    call("sa1-1", "Read src/thread/Timeline.tsx", "read", {
+      toolName: "Read",
+      parentToolUseId: "sa1",
+    });
+    await sleep(600);
+    done("sa1-1");
+    call("sa1-2", "Search `buildTimelineRows`", "search", {
+      toolName: "Grep",
+      parentToolUseId: "sa1",
+    });
+    await sleep(600);
+    done("sa1-2");
+    done("sa1");
   }
   if (lower.includes("showcase")) {
     const stream = async (send: (part: string) => void, body: string, ms = 25) => {

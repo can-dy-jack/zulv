@@ -350,6 +350,10 @@ export const TurnItem = Schema.Struct({
     Schema.Struct({
       kind: Schema.String,
       nativeId: Schema.String,
+      /** 这次调用是派出一个子 agent(Claude 的 Agent / Task 工具);对话详情卡片据此列出子 agent。 */
+      subagent: Schema.optionalKey(Schema.Literal(true)),
+      /** 子 agent 内部的工具调用:派出它的那个调用的 `nativeId`。 */
+      parentId: Schema.optionalKey(Schema.String),
       /** 有详情(命令、输出、diff)可看:正文不随条目推送,展开时用 `getToolDetail` 取。diff 带行数统计。 */
       detail: Schema.optionalKey(
         Schema.Struct({

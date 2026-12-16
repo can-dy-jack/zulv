@@ -23,6 +23,8 @@ describe("parseThreadViewPreference", () => {
       outline: true,
       scrollToBottom: true,
       usage: true,
+      details: true,
+      detailsExpanded: true,
     });
     expect(parseThreadViewPreference(null)).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
     expect(parseThreadViewPreference("yes")).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
@@ -35,18 +37,29 @@ describe("parseThreadViewPreference", () => {
       outline: false,
       scrollToBottom: true,
       usage: true,
+      details: true,
+      detailsExpanded: true,
     });
     expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
       outline: true,
       scrollToBottom: false,
       usage: true,
+      details: true,
+      detailsExpanded: true,
     });
     expect(parseThreadViewPreference({ usage: false })).toEqual({
       outline: true,
       scrollToBottom: true,
       usage: false,
+      details: true,
+      detailsExpanded: true,
     });
     expect(parseThreadViewPreference({ usage: "no" }).usage).toBe(true);
+    expect(parseThreadViewPreference({ details: false, detailsExpanded: false })).toMatchObject({
+      details: false,
+      detailsExpanded: false,
+    });
+    expect(parseThreadViewPreference({ detailsExpanded: 1 }).detailsExpanded).toBe(true);
   });
 });
 
@@ -61,20 +74,31 @@ describe("threadViewPrefsController", () => {
       outline: false,
       scrollToBottom: true,
       usage: true,
+      details: true,
+      detailsExpanded: true,
     });
     expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
       outline: false,
       scrollToBottom: true,
       usage: true,
+      details: true,
+      detailsExpanded: true,
     });
 
     controller.setScrollToBottom(false);
     controller.setUsage(false);
+    controller.setDetailsExpanded(false);
+    expect(createThreadViewPrefsController({ storage }).store.getState().detailsExpanded).toBe(
+      false,
+    );
+    controller.setDetailsExpanded(true);
     const again = createThreadViewPrefsController({ storage });
     expect(again.store.getState()).toEqual({
       outline: false,
       scrollToBottom: false,
       usage: false,
+      details: true,
+      detailsExpanded: true,
     });
   });
 

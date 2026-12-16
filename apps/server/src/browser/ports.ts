@@ -2,6 +2,7 @@ import type { ThreadPort } from "@zulv/contracts";
 import { execFile } from "node:child_process";
 import { readFile, readdir, readlink } from "node:fs/promises";
 import { promisify } from "node:util";
+import { descendants, parsePsTree } from "../workspace/processTree.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -109,41 +110,6 @@ export function parseNetstat(output: string): ListeningSocket[] {
       sockets.push({ pid: Number.isInteger(pid) ? pid : null, process: null, ...address });
   }
   return sockets;
-}
-
-/** `ps -A -o pid=,ppid=` → 父进程 → 子进程们。 */
-export function parsePsTree(output: string): Map<number, number[]> {
-  const children = new Map<number, number[]>();
-  for (const line of output.split("\n")) {
-    const [pid, ppid] = line.trim().split(/\s+/).map(Number);
-    if (
-      pid === undefined ||
-      ppid === undefined ||
-      !Number.isInteger(pid) ||
-      !Number.isInteger(ppid)
-    )
-      continue;
-    const list = children.get(ppid) ?? [];
-    list.push(pid);
-    children.set(ppid, list);
-  }
-  return children;
-}
-
-/** 这些进程连同全部子孙进程。 */
-export function descendants(
-  tree: ReadonlyMap<number, ReadonlyArray<number>>,
-  roots: Iterable<number>,
-): Set<number> {
-  const seen = new Set<number>();
-  const queue = [...roots];
-  while (queue.length > 0) {
-    const pid = queue.pop()!;
-    if (seen.has(pid)) continue;
-    seen.add(pid);
-    queue.push(...(tree.get(pid) ?? []));
-  }
-  return seen;
 }
 
 const ANSI =

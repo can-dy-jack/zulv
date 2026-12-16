@@ -64,8 +64,17 @@ import { PanelCrash } from "../errors/CrashScreen.tsx";
 import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
 import { AttemptsDialog } from "./AttemptsDialog.tsx";
 import { attemptsOf } from "./attempts.ts";
+import { ThreadDetails } from "./ThreadDetails.tsx";
+import { currentPlan, subagentsOf } from "./threadSummary.ts";
+import { useThreadViewPrefs } from "./threadViewPrefs.ts";
+import { useAgentProcesses } from "./useAgentProcesses.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
-import { Timeline, type TimelinePlanAction, type TimelineRewind } from "./Timeline.tsx";
+import {
+  Timeline,
+  type TimelineNavigation,
+  type TimelinePlanAction,
+  type TimelineRewind,
+} from "./Timeline.tsx";
 import type { EditedMessage } from "./UserMessageEditor.tsx";
 import { copyAttachment } from "../composer/attachments.ts";
 import { errorText } from "../i18n/messages.ts";
@@ -518,6 +527,30 @@ export function ThreadView({
 
   const threadBodyRef = useRef<HTMLDivElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
+  const timelineNavigation = useRef<TimelineNavigation | null>(null);
+  const jumpToRun = useCallback(
+    (runId: string) => timelineNavigation.current?.jumpToRun(runId),
+    [],
+  );
+
+  // 对话详情卡片:agent 启动的进程定时刷新,同一节拍刷新终端在跑什么
+  const viewPrefs = useThreadViewPrefs();
+  const detailsOn = viewPrefs.details && hasTimeline;
+  const agentProcesses = useAgentProcesses({
+    threadId,
+    enabled: detailsOn,
+    refreshKey: finishedRunCount,
+    onTick: rightPanel.actions.refreshTerminals,
+  });
+  const turnItems = state.projection?.turnItems;
+  const projectionRuns = state.projection?.runs;
+  const details = useMemo(
+    () =>
+      turnItems === undefined || projectionRuns === undefined
+        ? null
+        : { plan: currentPlan(turnItems, projectionRuns), subagents: subagentsOf(turnItems) },
+    [turnItems, projectionRuns],
+  );
 
   // 输入区浮在时间线底部:把它的实时高度同步到 CSS 变量,供时间线底部留白和"回到底部"按钮避让
   useLayoutEffect(() => {
@@ -871,6 +904,7 @@ export function ThreadView({
                   }
                   onOpenAttempts={() => setAttemptsOpen(true)}
                   onNewThreadInProject={canWrite ? newThreadInProject : undefined}
+                  showBranch={!detailsOn}
                   reserveControls
                 />
                 {deletion.error !== null && <div className="form-error">{deletion.error}</div>}
@@ -916,6 +950,42 @@ export function ThreadView({
                         loadRuns={thread.loadRuns}
                         search={thread.search}
                         planAction={planAction}
+                        navigationRef={timelineNavigation}
+                      />
+                    </ErrorBoundary>
+                  )}
+                  {detailsOn && details !== null && (
+                    <ErrorBoundary
+                      resetKeys={[threadId]}
+                      fallback={({ error, componentStack, reset }) => (
+                        <PanelCrash error={error} componentStack={componentStack} onRetry={reset} />
+                      )}
+                    >
+                      <ThreadDetails
+                        findOpen={find.open}
+                        git={
+                          threadProject?.isGit === true
+                            ? {
+                                status: gitStatus,
+                                worktree,
+                                onOpenGit: gitStatus !== null ? openGit : undefined,
+                                onOpenChanges: openLatestDiff,
+                                onOpenBranchDiff: openBranchDiff,
+                              }
+                            : null
+                        }
+                        plan={details.plan}
+                        planMode={planOn}
+                        running={activeRun !== undefined}
+                        subagents={details.subagents}
+                        onJumpToRun={jumpToRun}
+                        terminals={rightPanel.terminals}
+                        browsers={rightPanel.browsers}
+                        services={rightPanel.services}
+                        processes={agentProcesses.processes}
+                        onFocusSurface={rightPanel.actions.focusSurface}
+                        onOpenService={rightPanel.actions.openBrowser}
+                        onStopProcess={canWrite ? agentProcesses.stop : undefined}
                       />
                     </ErrorBoundary>
                   )}

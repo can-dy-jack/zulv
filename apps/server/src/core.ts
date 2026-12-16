@@ -42,6 +42,7 @@ import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
 import { createPortWatcher } from "./browser/ports.ts";
+import { createAgentProcesses } from "./provider/agentProcesses.ts";
 import { createBrowserHosts } from "./browser/hosts.ts";
 import { createPreviewForwarder, parsePortRange } from "./browser/forward.ts";
 import { createEditors, type EditorsOptions } from "./workspace/editors.ts";
@@ -125,6 +126,10 @@ export function startCore(options: CoreOptions) {
   // 内置浏览器的"检测到的服务":线程的终端和 agent 起的进程在监听的端口(有订阅时才查)
   const ports = createPortWatcher({
     terminals: (threadId) => terminals.live(threadId),
+    agentPid: (threadId) => sessions.get(threadId)?.pid?.() ?? null,
+  });
+  // 对话详情卡片里"agent 启动的进程"
+  const agentProcesses = createAgentProcesses({
     agentPid: (threadId) => sessions.get(threadId)?.pid?.() ?? null,
   });
 
@@ -319,6 +324,7 @@ export function startCore(options: CoreOptions) {
     mcp,
     terminals,
     ports,
+    agentProcesses,
     browserHosts,
     previews,
     editors,

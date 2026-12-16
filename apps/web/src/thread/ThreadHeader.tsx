@@ -1,14 +1,5 @@
 import { isScratchProject, type GitStatus, type MessageRef, type Project } from "@zulv/contracts";
-import {
-  ChevronDown,
-  Copy,
-  FileDiff,
-  GitBranch,
-  GitCompare,
-  Pencil,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide-react";
+import { ChevronDown, GitBranch, GitCompare, Pencil, RefreshCw, TriangleAlert } from "lucide-react";
 import { useState, type MouseEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { serverMessage } from "../i18n/messages.ts";
@@ -19,6 +10,7 @@ import { Button } from "../ui/Button.tsx";
 import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { aheadBehindText, branchLabel, changedFiles, OPERATION_KEYS } from "./gitBadge.ts";
+import { useBranchMenuItems } from "./branchMenu.tsx";
 import { TitleInput } from "./TitleInput.tsx";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
@@ -65,6 +57,8 @@ interface ThreadHeaderProps {
   readonly onOpenGit?: (() => void) | undefined;
   /** 点项目名在这个项目里新建对话;不传就只是个提示。 */
   readonly onNewThreadInProject?: (() => void) | undefined;
+  /** 显示分支徽标;对话详情卡片在的时候不显示(卡片里有同样的信息和菜单)。 */
+  readonly showBranch?: boolean;
   /** 右边给浮在顶栏右上角的控件(`PanelControls` / `ThreadControls`)留出位置。 */
   readonly reserveControls?: boolean;
 }
@@ -91,6 +85,7 @@ export function ThreadHeader({
   attempt,
   onOpenAttempts,
   onNewThreadInProject,
+  showBranch = true,
   reserveControls = false,
 }: ThreadHeaderProps) {
   const { t } = useTranslation();
@@ -122,6 +117,11 @@ export function ThreadHeader({
     startRename();
   };
   const branch = branchLabel(gitStatus, worktree?.branch);
+  const branchItems = useBranchMenuItems(branch, worktree, {
+    onOpenGit,
+    onOpenChanges,
+    onOpenBranchDiff,
+  });
   const projectName =
     shownProject === undefined ? "" : projectLabel(shownProject, t("sidebar.noProject"));
   return (
@@ -227,7 +227,7 @@ export function ThreadHeader({
             <TriangleAlert size={13} strokeWidth={1.75} aria-hidden />
           </span>
         )}
-        {branch !== null && (
+        {showBranch && branch !== null && (
           <Menu
             align="start"
             trigger={
@@ -242,44 +242,7 @@ export function ThreadHeader({
                 {gitStatus !== null && <GitMeta status={gitStatus} />}
               </button>
             }
-            items={[
-              ...(onOpenGit === undefined
-                ? []
-                : [
-                    {
-                      label: t("thread.header.openGit"),
-                      icon: <GitBranch size={14} strokeWidth={1.75} aria-hidden />,
-                      onSelect: onOpenGit,
-                    },
-                  ]),
-              ...(worktree === undefined
-                ? onOpenChanges === undefined
-                  ? []
-                  : [
-                      {
-                        label: t("thread.header.viewChanges"),
-                        icon: <FileDiff size={14} strokeWidth={1.75} aria-hidden />,
-                        onSelect: onOpenChanges,
-                      },
-                    ]
-                : [
-                    {
-                      label: t("thread.header.branchDiff"),
-                      icon: <FileDiff size={14} strokeWidth={1.75} aria-hidden />,
-                      onSelect: onOpenBranchDiff,
-                    },
-                    {
-                      label: t("thread.header.copyPath"),
-                      icon: <Copy size={14} strokeWidth={1.75} aria-hidden />,
-                      onSelect: () => void navigator.clipboard?.writeText(worktree.path),
-                    },
-                  ]),
-              {
-                label: t("thread.header.copyBranch"),
-                icon: <Copy size={14} strokeWidth={1.75} aria-hidden />,
-                onSelect: () => void navigator.clipboard?.writeText(branch),
-              },
-            ]}
+            items={branchItems}
           />
         )}
         {attempt != null && onOpenAttempts !== undefined && (

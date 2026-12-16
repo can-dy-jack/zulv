@@ -46,6 +46,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
@@ -1118,6 +1119,14 @@ interface TimelineProps {
   readonly search?: ((query: string) => Promise<ThreadSearchResult>) | null;
   /** "按计划实施"(计划模式下最后一轮正常结束时);引用要稳定。 */
   readonly planAction?: TimelinePlanAction | null;
+  /** 时间线外面(对话详情卡片)要跳到某一轮时用:挂载期间填入导航方法。 */
+  readonly navigationRef?: RefObject<TimelineNavigation | null>;
+}
+
+/** 从时间线外面跳转。 */
+export interface TimelineNavigation {
+  /** 展开这一轮并跳到它的开头(用户消息);没有用户消息的轮次(agent 自发回合)不动。 */
+  readonly jumpToRun: (runId: string) => void;
 }
 
 const NO_OLDER_RUNS: ReadonlyArray<RunDigest> = [];
@@ -1183,6 +1192,7 @@ export function Timeline({
   loadRuns = loadNothing,
   search = null,
   planAction = null,
+  navigationRef,
 }: TimelineProps) {
   const { t } = useTranslation();
   // 长对话只挂一段连续的 run(见 timelineWindow):往上/往下翻到边上按批扩展,跳到远处整段换掉
@@ -1520,6 +1530,22 @@ export function Timeline({
   useEffect(() => {
     if (lastUserId !== undefined && !initialKeys.has(lastUserId)) toEnd();
   }, [lastUserId, initialKeys, toEnd]);
+  useLayoutEffect(() => {
+    if (navigationRef === undefined) return;
+    navigationRef.current = {
+      jumpToRun: (runId) => {
+        const entry = latest.current.outline.find((candidate) => candidate.runId === runId);
+        if (entry === undefined) return;
+        for (const item of itemsRef.current)
+          if (item.runId === runId) initialKeys.add(item.id).add(`group:${item.id}`);
+        setExpandedRuns((current) => (current.has(runId) ? current : new Set(current).add(runId)));
+        jump(entry.id, "smooth");
+      },
+    };
+    return () => {
+      navigationRef.current = null;
+    };
+  }, [navigationRef, initialKeys, jump]);
   const actions = useMemo<TimelineActions>(
     () => ({
       toggleRun: (runId) => {

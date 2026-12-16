@@ -9,6 +9,10 @@ export interface ThreadViewPreference {
   readonly scrollToBottom: boolean;
   /** 右上角的用量入口(当前对话 agent 的用量),默认开启;关掉后也不会自动查用量。 */
   readonly usage: boolean;
+  /** 时间线右上方的对话详情卡片(分支、待办、子 agent、后台任务),默认开启。 */
+  readonly details: boolean;
+  /** 宽度够时对话详情是展开的卡片(false 是收成小胶囊),默认展开。 */
+  readonly detailsExpanded: boolean;
 }
 
 export const THREAD_VIEW_PREFERENCE_KEY = "zulv.thread-view";
@@ -17,6 +21,8 @@ export const DEFAULT_THREAD_VIEW_PREFERENCE: ThreadViewPreference = {
   outline: true,
   scrollToBottom: true,
   usage: true,
+  details: true,
+  detailsExpanded: true,
 };
 
 const pick = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
@@ -24,11 +30,19 @@ const pick = (value: unknown, fallback: boolean) => (typeof value === "boolean" 
 /** 解析存过的偏好;坏数据、缺字段都回退默认(都默认开启)。 */
 export function parseThreadViewPreference(value: unknown): ThreadViewPreference {
   if (typeof value !== "object" || value === null) return DEFAULT_THREAD_VIEW_PREFERENCE;
-  const raw = value as { outline?: unknown; scrollToBottom?: unknown; usage?: unknown };
+  const raw = value as {
+    outline?: unknown;
+    scrollToBottom?: unknown;
+    usage?: unknown;
+    details?: unknown;
+    detailsExpanded?: unknown;
+  };
   return {
     outline: pick(raw.outline, DEFAULT_THREAD_VIEW_PREFERENCE.outline),
     scrollToBottom: pick(raw.scrollToBottom, DEFAULT_THREAD_VIEW_PREFERENCE.scrollToBottom),
     usage: pick(raw.usage, DEFAULT_THREAD_VIEW_PREFERENCE.usage),
+    details: pick(raw.details, DEFAULT_THREAD_VIEW_PREFERENCE.details),
+    detailsExpanded: pick(raw.detailsExpanded, DEFAULT_THREAD_VIEW_PREFERENCE.detailsExpanded),
   };
 }
 
@@ -37,6 +51,8 @@ export interface ThreadViewPrefsController {
   setOutline(value: boolean): void;
   setScrollToBottom(value: boolean): void;
   setUsage(value: boolean): void;
+  setDetails(value: boolean): void;
+  setDetailsExpanded(value: boolean): void;
 }
 
 export function createThreadViewPrefsController(env: {
@@ -57,7 +73,9 @@ export function createThreadViewPrefsController(env: {
     if (
       next.outline === current.outline &&
       next.scrollToBottom === current.scrollToBottom &&
-      next.usage === current.usage
+      next.usage === current.usage &&
+      next.details === current.details &&
+      next.detailsExpanded === current.detailsExpanded
     )
       return;
     try {
@@ -72,6 +90,8 @@ export function createThreadViewPrefsController(env: {
     setOutline: (value) => update({ outline: value }),
     setScrollToBottom: (value) => update({ scrollToBottom: value }),
     setUsage: (value) => update({ usage: value }),
+    setDetails: (value) => update({ details: value }),
+    setDetailsExpanded: (value) => update({ detailsExpanded: value }),
   };
 }
 

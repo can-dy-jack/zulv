@@ -80,7 +80,14 @@ export type AdapterEvent =
         readonly type: "assistant_message" | "reasoning" | "tool_call";
         readonly status: "running" | "completed" | "failed";
         readonly text: string;
-        readonly tool: { readonly kind: string; readonly nativeId: string } | null;
+        readonly tool: {
+          readonly kind: string;
+          readonly nativeId: string;
+          /** 派出子 agent 的调用。 */
+          readonly subagent?: true;
+          /** 子 agent 内部的调用:派出它的那个调用的 `nativeId`。 */
+          readonly parentId?: string;
+        } | null;
         /** 只有工具调用有;没有任何输入输出时不给。 */
         readonly detail?: ToolDetailInput;
         /** 退出计划模式的工具调用带的计划正文(Markdown)。 */

@@ -252,3 +252,52 @@ describe("AcpSession context management", () => {
     await session.close();
   });
 });
+
+describe("AcpSession subagent tool calls", () => {
+  it("marks Claude's Agent launch and its child calls, keeping them across updates", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "a1",
+      title: "Explore the repo",
+      kind: "think",
+      status: "pending",
+      _meta: { claudeCode: { toolName: "Agent" } },
+    });
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "c1",
+      title: "Read a.ts",
+      kind: "read",
+      status: "pending",
+      _meta: { claudeCode: { toolName: "Read", parentToolUseId: "a1" } },
+    });
+    agent.notify({ sessionUpdate: "tool_call_update", toolCallId: "a1", status: "completed" });
+    await flush();
+    const tools = events.flatMap((event) =>
+      event.type === "item.updated" && event.item.tool !== null ? [event.item.tool] : [],
+    );
+    expect(tools).toEqual([
+      { kind: "think", nativeId: "a1", subagent: true },
+      { kind: "read", nativeId: "c1", parentId: "a1" },
+      { kind: "think", nativeId: "a1", subagent: true },
+    ]);
+    await session.close();
+  });
+});
