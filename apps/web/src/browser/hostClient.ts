@@ -1,5 +1,6 @@
 import type { BrowserHostItem } from "@zulv/contracts";
 import { agentUrlAllowed } from "@zulv/shared/browser";
+import { loadRightPanel } from "../panels/rightPanelState.ts";
 import { connection } from "../state/runtime.ts";
 import { browserStore, type AgentTab } from "./browserStore.ts";
 import { evaluateScript, pageAgentCall, parseKeyCombo, type PageAgent } from "./pageAgent.ts";
@@ -114,7 +115,11 @@ async function execute(item: BrowserHostItem): Promise<unknown> {
     const url = str(args["url"]);
     if (!agentUrlAllowed(url, policy)) throw new AgentCommandError(`Not allowed: ${url}.`);
     if (tab === null) {
-      browserStore.open(threadId, url, "agent");
+      // 刷新过页面:标签页还在(存在本机),只是实例没了,接着用它,别再开一个
+      const previous = loadRightPanel(threadId).surfaces.find(
+        (surface) => surface.kind === "browser" && surface.owner === "agent",
+      );
+      browserStore.open(threadId, url, "agent", previous?.id);
       tab = browserStore.agentTab(threadId)!;
     } else {
       if (tab.view().agentPaused) throw paused();

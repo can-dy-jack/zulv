@@ -1,8 +1,8 @@
-/* 浮在线程区右上角、顶栏下面;盖在内置浏览器的层(z-index 3)和面板控件(5)之上 */
+/* 浮在线程区右上角,让开顶栏和浏览器标签页的工具栏;盖在内置浏览器的层(z-index 3)和面板控件(5)之上 */
 .root {
   composes: surface from "../ui/Popover.module.css";
   position: absolute;
-  top: calc(max(var(--titlebar-height), 41px) + var(--space-2));
+  top: calc(max(var(--titlebar-height), 41px) + 36px + var(--control-grow) + var(--space-2));
   right: var(--space-3);
   z-index: 6;
   display: flex;

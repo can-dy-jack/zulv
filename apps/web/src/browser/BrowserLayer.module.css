@@ -9,6 +9,11 @@
   z-index: 3;
 }
 
+/* 没写背景的网页在浏览器里是白底;webview 默认透明,会透出 zulv 的底色 */
+.layer > * {
+  background: white;
+}
+
 /* 拖分栏、拖标签页时鼠标经过网页,别让 webview 把事件吞掉 */
 .layer[data-dragging] > * {
   pointer-events: none;

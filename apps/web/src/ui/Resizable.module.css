@@ -10,8 +10,10 @@
   overflow: hidden !important;
 }
 
+/* z-index 高过内置浏览器的固定层(browser/BrowserLayer,3):不然网页盖住了分隔条在面板那一侧的命中区 */
 .handle {
   position: relative;
+  z-index: 4;
   flex: none;
   background: var(--border-subtle);
   transition: background var(--duration-fast) var(--ease);

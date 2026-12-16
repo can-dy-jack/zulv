@@ -11,6 +11,7 @@ import { createInterface } from "node:readline";
 //   long   连续输出几千块
 //   showcase  演示时间线:思考、几次工具调用(读文件/搜索/跑命令/改文件)、中间一句话,再流式输出一段带标题/列表/代码/表格的 Markdown
 //   mcp-tools / mcp-threads / mcp-send  通过收到的 mcpServers 调用 ADE 的 MCP(列工具 / list_threads / send_message),把结果当作回复
+//   mcp-call <工具名> <JSON 参数>       调用任意一个 MCP 工具(手动测内置浏览器之类),图片内容只回报大小
 // 模型:session/new 的响应里带 category 为 model 的配置项(fake-fast 默认、fake-smart),回复前缀里带当前模型(非默认时);
 //   session/set_config_option 切换,收到不认识的值报错;--legacy-models 改用旧的 `models` 状态加 session/set_model;--no-models 什么都不声明。
 // 思考强度:--effort 时 session/new 的响应里多一个 category 为 thought_level 的配置项(id 为 effort,可选值随模型变:
@@ -475,6 +476,30 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
       message(sessionId, "x");
       if (index % 200 === 0) await sleep(1);
     }
+    return finish(id, "end_turn");
+  }
+
+  const mcpCall = /mcp-call\s+(\S+)\s*([\s\S]*)$/.exec(text.trim());
+  if (mcpCall !== null) {
+    let args: unknown = {};
+    try {
+      args = mcpCall[2]!.trim() === "" ? {} : JSON.parse(mcpCall[2]!);
+    } catch {
+      message(sessionId, "MCP>bad JSON arguments<MCP");
+      return finish(id, "end_turn");
+    }
+    const raw = await callMcp("tools/call", { name: mcpCall[1], arguments: args });
+    // 手动测试时把图片存下来看看(FAKE_MCP_DUMP=目录)
+    const dump = process.env.FAKE_MCP_DUMP;
+    if (dump !== undefined)
+      for (const [index, match] of [...raw.matchAll(/"data":"([A-Za-z0-9+/=]{200,})"/g)].entries())
+        writeFileSync(`${dump}/mcp-${Date.now()}-${index}.jpg`, Buffer.from(match[1]!, "base64"));
+    // 截图是很长的 base64:只回报类型和长度
+    const result = raw.replace(
+      /"data":"([A-Za-z0-9+/=]{200,})"/g,
+      (_m, data: string) => `"data":"<${data.length} base64 chars>"`,
+    );
+    message(sessionId, `MCP>${result}<MCP`);
     return finish(id, "end_turn");
   }
 

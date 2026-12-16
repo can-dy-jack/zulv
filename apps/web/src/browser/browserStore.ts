@@ -271,8 +271,15 @@ function position(): void {
       style = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
     } else {
       // 保持上次的尺寸:网页不会因为被藏起来而重新排版
-      const size = /width:[^;]+;height:[^;]+/.exec(instance.lastStyle)?.[0];
-      style = `left:-100000px;top:0;${size ?? `width:${OFFSCREEN_SIZE.width}px;height:${OFFSCREEN_SIZE.height}px`}`;
+      const size =
+        /width:[^;]+;height:[^;]+/.exec(instance.lastStyle)?.[0] ??
+        `width:${OFFSCREEN_SIZE.width}px;height:${OFFSCREEN_SIZE.height}px`;
+      // agent 的标签页要在看不见时也能被点击、截图:移到视口外的 webview 不再渲染(sendInputEvent 不生效、
+      // capturePage 报 UnknownVizError),所以把它透明地停在视口里;用户的标签页照旧移到视口外,省得一直渲染
+      style =
+        instance.view.owner === "agent"
+          ? `left:0;top:0;${size};opacity:0;pointer-events:none;z-index:-1`
+          : `left:-100000px;top:0;${size}`;
     }
     if (style !== instance.lastStyle) {
       instance.lastStyle = style;
@@ -436,9 +443,16 @@ export const browserStore = {
     emit();
   },
 
-  /** 在这个线程里新开一个实例(网页弹窗);线程的右侧面板会把它补成标签页并切过去(`takeActivation`)。 */
-  open: (threadId: string, url: string, owner: BrowserOwner = "user"): string => {
-    const surfaceId = newBrowserSurfaceId();
+  /**
+   * 在这个线程里新开一个实例(网页弹窗、agent 的标签页);线程的右侧面板会把它补成标签页并切过去(`takeActivation`)。
+   * 给了 `surfaceId` 就用这个标签页(已有标签页、只是实例没了,比如刷新过页面)。
+   */
+  open: (
+    threadId: string,
+    url: string,
+    owner: BrowserOwner = "user",
+    surfaceId: string = newBrowserSurfaceId(),
+  ): string => {
     const instance = ensure(threadId, surfaceId, url, owner);
     instance.activate = true;
     emit();

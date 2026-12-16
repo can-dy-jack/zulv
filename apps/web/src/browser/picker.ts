@@ -132,12 +132,10 @@ function runPicker(mode: PickMode, color: string, hint: string): Promise<PickRes
     const finish = (result: PickResult | null) => {
       if (done) return;
       done = true;
-      window.removeEventListener("mousemove", onMove, true);
-      window.removeEventListener("mousedown", onDown, true);
-      window.removeEventListener("mouseup", onUp, true);
-      window.removeEventListener("click", swallow, true);
-      window.removeEventListener("pointerdown", swallow, true);
-      window.removeEventListener("pointerup", swallow, true);
+      window.removeEventListener("pointermove", onMove, true);
+      window.removeEventListener("pointerdown", onDown, true);
+      window.removeEventListener("pointerup", onUp, true);
+      for (const type of SWALLOWED) window.removeEventListener(type, swallow, true);
       window.removeEventListener("keydown", onKey, true);
       root.remove();
       if (host.__zulvPicker === controller) delete host.__zulvPicker;
@@ -145,6 +143,9 @@ function runPicker(mode: PickMode, color: string, hint: string): Promise<PickRes
       requestAnimationFrame(() => requestAnimationFrame(() => resolve(result)));
     };
     const controller = { cancel: () => finish(null) };
+    // 用 pointer 事件选;之后的鼠标兼容事件和点击都吞掉,别让页面自己响应
+    // (在 pointerdown 上 preventDefault 会让浏览器不再发 mousedown/mouseup,所以不能拿它们来选)
+    const SWALLOWED = ["mousedown", "mouseup", "click", "dblclick", "auxclick", "contextmenu"];
     host.__zulvPicker = controller;
 
     const swallow = (event: Event) => {
@@ -157,7 +158,7 @@ function runPicker(mode: PickMode, color: string, hint: string): Promise<PickRes
       swallow(event);
       finish(null);
     };
-    const onMove = (event: MouseEvent) => {
+    const onMove = (event: PointerEvent) => {
       if (mode === "region") {
         if (start === null) return;
         const left = Math.min(start.x, event.clientX);
@@ -179,12 +180,12 @@ function runPicker(mode: PickMode, color: string, hint: string): Promise<PickRes
       const rect = el.getBoundingClientRect();
       show(rect, `${describe(el)}  ${Math.round(rect.width)} × ${Math.round(rect.height)}`);
     };
-    const onDown = (event: MouseEvent) => {
+    const onDown = (event: PointerEvent) => {
       swallow(event);
       if (event.button !== 0) return;
       if (mode === "region") start = { x: event.clientX, y: event.clientY };
     };
-    const onUp = (event: MouseEvent) => {
+    const onUp = (event: PointerEvent) => {
       swallow(event);
       if (event.button !== 0) return;
       const base = { url: location.href, title: document.title };
@@ -226,12 +227,10 @@ function runPicker(mode: PickMode, color: string, hint: string): Promise<PickRes
         html: html.length > MAX_HTML ? `${html.slice(0, MAX_HTML)}…` : html,
       });
     };
-    window.addEventListener("mousemove", onMove, true);
-    window.addEventListener("mousedown", onDown, true);
-    window.addEventListener("mouseup", onUp, true);
-    window.addEventListener("click", swallow, true);
-    window.addEventListener("pointerdown", swallow, true);
-    window.addEventListener("pointerup", swallow, true);
+    window.addEventListener("pointermove", onMove, true);
+    window.addEventListener("pointerdown", onDown, true);
+    window.addEventListener("pointerup", onUp, true);
+    for (const type of SWALLOWED) window.addEventListener(type, swallow, true);
     window.addEventListener("keydown", onKey, true);
   });
 }
