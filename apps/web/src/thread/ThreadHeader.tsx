@@ -1,4 +1,4 @@
-import { isScratchProject, type MessageRef, type Project } from "@zulv/contracts";
+import { isScratchProject, type GitStatus, type MessageRef, type Project } from "@zulv/contracts";
 import {
   ChevronDown,
   Copy,
@@ -17,6 +17,7 @@ import styles from "./ThreadHeader.module.css";
 import { Button } from "../ui/Button.tsx";
 import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
+import { aheadBehindText, branchLabel, changedFiles, OPERATION_KEYS } from "./gitBadge.ts";
 import { TitleInput } from "./TitleInput.tsx";
 
 type ConnectionStatus = "connecting" | "open" | "waiting-retry" | "closed";
@@ -47,10 +48,14 @@ interface ThreadHeaderProps {
   readonly titleError: MessageRef | undefined;
   readonly titleActions: TitleActions | null;
   readonly worktree: { readonly branch: string; readonly path: string } | undefined;
+  /** 工作目录的 Git 状态;不是 Git 项目、worktree 还没建好、还没读到时为 null。 */
+  readonly gitStatus: GitStatus | null;
   readonly connection: ConnectionStatus;
   readonly synced: boolean;
   /** 打开整分支 diff(worktree 线程的分支菜单项)。 */
   readonly onOpenBranchDiff: () => void;
+  /** 打开最近一轮的改动(本地线程的分支菜单项);不给就没有这一项。 */
+  readonly onOpenChanges?: (() => void) | undefined;
   /** 点项目名在这个项目里新建对话;不传就只是个提示。 */
   readonly onNewThreadInProject?: (() => void) | undefined;
   /** 右边给浮在顶栏右上角的控件(`PanelControls` / `ThreadControls`)留出位置。 */
@@ -70,9 +75,11 @@ export function ThreadHeader({
   titleError,
   titleActions,
   worktree,
+  gitStatus,
   connection,
   synced,
   onOpenBranchDiff,
+  onOpenChanges,
   onNewThreadInProject,
   reserveControls = false,
 }: ThreadHeaderProps) {
@@ -104,6 +111,7 @@ export function ThreadHeader({
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     startRename();
   };
+  const branch = branchLabel(gitStatus, worktree?.branch);
   const projectName =
     shownProject === undefined ? "" : projectLabel(shownProject, t("sidebar.noProject"));
   return (
@@ -209,25 +217,48 @@ export function ThreadHeader({
             <TriangleAlert size={13} strokeWidth={1.75} aria-hidden />
           </span>
         )}
-        {worktree !== undefined && (
+        {branch !== null && (
           <Menu
             align="start"
             trigger={
-              <button type="button" className={`${styles.branch} no-drag`} title={worktree.path}>
+              <button
+                type="button"
+                className={`${styles.branch} no-drag`}
+                title={worktree?.path}
+                data-git-branch=""
+              >
                 <GitBranch size={11} strokeWidth={1.75} aria-hidden />
-                {worktree.branch}
+                <span className={styles.branchName}>{branch}</span>
+                {gitStatus !== null && <GitMeta status={gitStatus} />}
               </button>
             }
             items={[
+              ...(worktree === undefined
+                ? onOpenChanges === undefined
+                  ? []
+                  : [
+                      {
+                        label: t("thread.header.viewChanges"),
+                        icon: <FileDiff size={14} strokeWidth={1.75} aria-hidden />,
+                        onSelect: onOpenChanges,
+                      },
+                    ]
+                : [
+                    {
+                      label: t("thread.header.branchDiff"),
+                      icon: <FileDiff size={14} strokeWidth={1.75} aria-hidden />,
+                      onSelect: onOpenBranchDiff,
+                    },
+                    {
+                      label: t("thread.header.copyPath"),
+                      icon: <Copy size={14} strokeWidth={1.75} aria-hidden />,
+                      onSelect: () => void navigator.clipboard?.writeText(worktree.path),
+                    },
+                  ]),
               {
-                label: t("thread.header.branchDiff"),
-                icon: <FileDiff size={14} strokeWidth={1.75} aria-hidden />,
-                onSelect: onOpenBranchDiff,
-              },
-              {
-                label: t("thread.header.copyPath"),
+                label: t("thread.header.copyBranch"),
                 icon: <Copy size={14} strokeWidth={1.75} aria-hidden />,
-                onSelect: () => void navigator.clipboard?.writeText(worktree.path),
+                onSelect: () => void navigator.clipboard?.writeText(branch),
               },
             ]}
           />
@@ -242,5 +273,44 @@ export function ThreadHeader({
         </div>
       )}
     </header>
+  );
+}
+
+/** 分支 chip 里分支名后面的小字:改动文件数、领先落后、进行中的操作、冲突。 */
+function GitMeta({ status }: { readonly status: GitStatus }) {
+  const { t } = useTranslation();
+  const changes = changedFiles(status);
+  const arrows = aheadBehindText(status);
+  const { conflicted } = status.counts;
+  return (
+    <>
+      {status.operation !== null && (
+        <span className={styles.gitWarn}>
+          {t(`thread.header.operation.${OPERATION_KEYS[status.operation]}`)}
+        </span>
+      )}
+      {conflicted > 0 && (
+        <span className={styles.gitDanger}>
+          {t("thread.header.conflicts", { count: conflicted })}
+        </span>
+      )}
+      {arrows !== null && (
+        <span
+          className={styles.gitMeta}
+          title={t("thread.header.aheadBehind", {
+            ahead: status.ahead ?? 0,
+            behind: status.behind ?? 0,
+            upstream: status.upstream ?? "",
+          })}
+        >
+          {arrows}
+        </span>
+      )}
+      {changes > 0 && (
+        <span className={styles.gitChanges} title={t("thread.header.changes", { count: changes })}>
+          {changes}
+        </span>
+      )}
+    </>
   );
 }

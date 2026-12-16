@@ -142,7 +142,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 4px;
-  max-width: 220px;
+  max-width: 320px;
   padding: 2px 7px;
   overflow: hidden;
   border: none;
@@ -158,6 +158,46 @@
   transition:
     background-color var(--duration-fast) var(--ease),
     color var(--duration-fast) var(--ease);
+}
+
+.branchName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gitMeta,
+.gitChanges,
+.gitWarn,
+.gitDanger {
+  flex-shrink: 0;
+}
+
+.gitMeta {
+  color: var(--text-3);
+}
+
+.gitChanges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-1);
+}
+
+.gitChanges::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--warning);
+  content: "";
+}
+
+.gitWarn {
+  color: var(--warning);
+}
+
+.gitDanger {
+  color: var(--danger);
 }
 
 .branch:hover {

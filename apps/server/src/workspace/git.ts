@@ -1,0 +1,122 @@
+import { spawn } from "node:child_process";
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+
+export interface GitResult {
+  readonly code: number | null;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly truncated: boolean;
+  readonly timedOut: boolean;
+}
+
+export interface GitOptions {
+  readonly env?: Record<string, string>;
+  /** stdout 超过它就截断并结束子进程。 */
+  readonly limit?: number;
+  /** 超时就杀掉子进程,结果的 `timedOut` 为 true。默认 30 秒。 */
+  readonly timeoutMs?: number;
+}
+
+export class GitError extends Error {
+  readonly args: ReadonlyArray<string>;
+  readonly code: number | null;
+  readonly stderr: string;
+
+  constructor(args: ReadonlyArray<string>, code: number | null, stderr: string) {
+    super(`git ${args.join(" ")} failed: ${stderr.trim()}`);
+    this.name = "GitError";
+    this.args = args;
+    this.code = code;
+    this.stderr = stderr;
+  }
+}
+
+/**
+ * 所有 git 调用的统一入口:参数走数组、不经 shell;不让 git 在终端里等输入(`GIT_TERMINAL_PROMPT=0`);
+ * 输出固定成 C 语言环境,解析和错误文案不随系统语言变。
+ */
+export function git(
+  args: ReadonlyArray<string>,
+  cwd: string,
+  options: GitOptions = {},
+): Promise<GitResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", [...args], {
+      cwd,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...options.env },
+      stdio: ["ignore", "pipe", "pipe"],
+      // 自成进程组:超时、截断时连 git 起的子进程(钩子、ssh)一起杀,不然它们攥着管道不放
+      detached: process.platform !== "win32",
+    });
+    const kill = (signal: NodeJS.Signals) => {
+      try {
+        if (process.platform !== "win32" && child.pid !== undefined)
+          process.kill(-child.pid, signal);
+        else child.kill(signal);
+      } catch {
+        // 已经退出
+      }
+    };
+    const limit = options.limit ?? Number.POSITIVE_INFINITY;
+    const chunks: Buffer[] = [];
+    const errors: Buffer[] = [];
+    let size = 0;
+    let truncated = false;
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill("SIGKILL");
+    }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS);
+    timer.unref();
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (truncated) return;
+      const room = limit - size;
+      if (chunk.length > room) {
+        chunks.push(chunk.subarray(0, room));
+        size = limit;
+        truncated = true;
+        kill("SIGTERM");
+      } else {
+        chunks.push(chunk);
+        size += chunk.length;
+      }
+    });
+    child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve({
+        code,
+        stdout: Buffer.concat(chunks).toString("utf8"),
+        stderr: Buffer.concat(errors).toString("utf8"),
+        truncated,
+        timedOut,
+      });
+    });
+  });
+}
+
+/** 成功返回 stdout,失败抛 `GitError`。 */
+export async function gitOk(
+  args: ReadonlyArray<string>,
+  cwd: string,
+  options: GitOptions = {},
+): Promise<string> {
+  const result = await git(args, cwd, options);
+  if (result.code !== 0)
+    throw new GitError(args, result.code, result.timedOut ? "timed out" : result.stderr);
+  return result.stdout;
+}
+
+export async function refExists(cwd: string, ref: string): Promise<boolean> {
+  return (await git(["rev-parse", "--verify", "--quiet", ref], cwd)).code === 0;
+}
+
+export async function isGitRepo(cwd: string): Promise<boolean> {
+  const result = await git(["rev-parse", "--is-inside-work-tree"], cwd).catch(() => null);
+  return result?.stdout.trim() === "true";
+}

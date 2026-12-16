@@ -779,6 +779,12 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("getWorktreeStatus"),
     params: Schema.Struct({ threadId: Schema.String }),
   }),
+  /** 线程工作目录的 Git 状态(分支、upstream、改动文件、进行中的操作);只读。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getGitStatus"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
   /** 列出服务端管理的所有 worktree(含线程已删除后保留的),用于清理界面。 */
   Schema.Struct({ id: Id, method: Schema.Literal("listWorktrees") }),
   /** 删除一个保留的 worktree(目录、分支、base ref);还在被线程使用的会被拒绝。 */
@@ -1494,6 +1500,58 @@ export const WorktreeStatus = Schema.Struct({
 });
 export type WorktreeStatus = typeof WorktreeStatus.Type;
 
+export const GitChangeKind = Schema.Literals([
+  "modified",
+  "added",
+  "deleted",
+  "renamed",
+  "copied",
+  "typechange",
+  "untracked",
+  "conflicted",
+]);
+export type GitChangeKind = typeof GitChangeKind.Type;
+
+export const GitFileStatus = Schema.Struct({
+  /** 相对线程工作目录的路径。 */
+  path: Schema.String,
+  /** 重命名、复制的原路径。 */
+  origPath: Schema.optionalKey(Schema.String),
+  /** 暂存区相对 HEAD 的变化;没有就是 null。 */
+  staged: Schema.NullOr(GitChangeKind),
+  /** 工作区相对暂存区的变化(含未跟踪、冲突);没有就是 null。 */
+  unstaged: Schema.NullOr(GitChangeKind),
+});
+export type GitFileStatus = typeof GitFileStatus.Type;
+
+export const GitOperation = Schema.Literals(["merge", "rebase", "cherry-pick", "revert"]);
+export type GitOperation = typeof GitOperation.Type;
+
+export const GitStatus = Schema.Struct({
+  /** 当前分支;HEAD 分离时为 null。 */
+  branch: Schema.NullOr(Schema.String),
+  detached: Schema.Boolean,
+  /** HEAD 的短提交号;还没有任何提交时为 null。 */
+  head: Schema.NullOr(Schema.String),
+  upstream: Schema.NullOr(Schema.String),
+  /** 比 upstream 多出的提交数;没有 upstream 时为 null。 */
+  ahead: Schema.NullOr(Schema.Number),
+  behind: Schema.NullOr(Schema.Number),
+  /** worktree 线程:分支比创建时的起点多出的提交数;其他线程为 null。 */
+  baseAhead: Schema.NullOr(Schema.Number),
+  files: Schema.Array(GitFileStatus),
+  counts: Schema.Struct({
+    staged: Schema.Number,
+    unstaged: Schema.Number,
+    untracked: Schema.Number,
+    conflicted: Schema.Number,
+  }),
+  operation: Schema.NullOr(GitOperation),
+  /** `files` 只给了前面一部分(`counts` 仍是全量)。 */
+  truncated: Schema.Boolean,
+});
+export type GitStatus = typeof GitStatus.Type;
+
 export const TurnDiff = Schema.Struct({ patch: Schema.String, truncated: Schema.Boolean });
 export type TurnDiff = typeof TurnDiff.Type;
 
@@ -1606,6 +1664,8 @@ export interface RpcResults {
   readonly previewRewind: { readonly files: ReadonlyArray<CheckpointFile> | null };
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeStatus: WorktreeStatus | null;
+  /** 不是 Git 项目、工作目录还没建好、或读不出来时为 null。 */
+  readonly getGitStatus: GitStatus | null;
   readonly listWorktrees: ReadonlyArray<ManagedWorktree>;
   readonly removeWorktree: Record<string, never>;
   readonly openTerminal: TerminalInfo;

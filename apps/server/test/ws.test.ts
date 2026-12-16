@@ -470,6 +470,57 @@ describe("ws worktree status and thread deletion", () => {
     });
   });
 
+  it("reports the git status of a thread, null when there is nothing to report", async () => {
+    await setup();
+    const client = await connect();
+    await expect(client.request("getGitStatus", { threadId: "nope" })).rejects.toMatchObject({
+      code: "not_found",
+    });
+    // 不是 Git 项目
+    const plain = createThread(core);
+    expect(await client.request("getGitStatus", { threadId: plain.threadId })).toBeNull();
+
+    const repo = tempDir("ade-gs-repo-");
+    const sh = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd: repo },
+      );
+    sh("init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "i");
+    const { threadId } = createThread(core, repo);
+    writeFileSync(join(repo, "b.txt"), "new\n");
+    expect(await client.request("getGitStatus", { threadId })).toMatchObject({
+      branch: "main",
+      baseAhead: null,
+      counts: { untracked: 1 },
+      files: [{ path: "b.txt", unstaged: "untracked" }],
+    });
+
+    // worktree 线程:还没建好时没有状态,建好后是它自己分支的状态
+    const project = addProject(core.db, repo);
+    const worktreeThread = id("thread");
+    core.sink.dispatch({
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId: worktreeThread,
+      projectId: project.id,
+      title: "w",
+      worktree: true,
+    });
+    expect(await client.request("getGitStatus", { threadId: worktreeThread })).toBeNull();
+    await client.request("openTerminal", { threadId: worktreeThread, cols: 80, rows: 24 });
+    const branch = loadProjection(core.db, worktreeThread)!.thread.worktree!.branch;
+    expect(await client.request("getGitStatus", { threadId: worktreeThread })).toMatchObject({
+      branch,
+      baseAhead: 0,
+      files: [],
+    });
+  });
+
   it("tells subscribers about a deleted thread, in the shell list and the thread stream", async () => {
     await setup();
     const client = await connect();

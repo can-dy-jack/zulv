@@ -179,6 +179,7 @@ export function NewThreadView({
         titleError={undefined}
         titleActions={null}
         worktree={undefined}
+        gitStatus={null}
         connection={connectionStatus}
         synced={state.synced}
         onOpenBranchDiff={noop}

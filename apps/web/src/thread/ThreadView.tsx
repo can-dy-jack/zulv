@@ -55,6 +55,7 @@ import { compactState, latestCompaction } from "../composer/contextUsage.ts";
 import { OpenInButton } from "./OpenInButton.tsx";
 import { PanelControls, ThreadActions, ThreadControls } from "./PanelControls.tsx";
 import { ThreadUsageButton } from "./ThreadUsageButton.tsx";
+import { useGitStatus } from "./useGitStatus.ts";
 import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
 import { FileLinkContext, type FileTarget } from "../panels/fileLinks.ts";
 import { BrowserLinkContext } from "../browser/browserLinks.ts";
@@ -105,6 +106,11 @@ export function ThreadView({
     canWrite: scopes.has("write"),
     getTurnDiff,
   });
+  // 顶栏的分支徽标:每结束一轮重读一次(agent 刚改完文件)
+  const finishedRunCount = (state.projection?.runs ?? []).filter(
+    (run) => run.completedAt !== null,
+  ).length;
+  const gitStatus = useGitStatus(threadId, threadProject?.isGit === true, finishedRunCount);
   const panelOpen = rightPanel.state.open;
   const maximizedNow = panelOpen && rightPanel.state.maximized;
   const panelActions = useRef(rightPanel.actions);
@@ -153,6 +159,7 @@ export function ThreadView({
   );
   // 整分支 diff:worktree 从项目 HEAD 切出以来的全部改动(仅 worktree 线程有这个入口)
   const openBranchDiff = useCallback(() => panelActions.current.openDiff({ kind: "branch" }), []);
+  const openLatestDiff = useCallback(() => panelActions.current.openDiff({ kind: "latest" }), []);
 
   const runningRun = state.projection?.runs.find((run) => isActiveRunStatus(run.status));
   const settled = state.projection?.thread.settledAt !== undefined;
@@ -817,9 +824,11 @@ export function ThreadView({
                       : null
                   }
                   worktree={projection.thread.worktree}
+                  gitStatus={gitStatus}
                   connection={connectionStatus}
                   synced={state.synced}
                   onOpenBranchDiff={openBranchDiff}
+                  onOpenChanges={openLatestDiff}
                   onNewThreadInProject={canWrite ? newThreadInProject : undefined}
                   reserveControls
                 />

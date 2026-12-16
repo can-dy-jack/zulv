@@ -1,17 +1,19 @@
 import type { ThreadWorktree } from "@zulv/contracts";
-import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { restoreWorkspace } from "./checkpoint.ts";
+import { git as runGit, refExists } from "./git.ts";
 
-function git(args: ReadonlyArray<string>, cwd: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile("git", [...args], { cwd }, (error, stdout, stderr) => {
-      if (error === null) return resolve(stdout);
-      reject(new Error(stderr.trim() || error.message));
-    });
-  });
+/** worktree 的操作会检出整棵树,大仓库里可能很慢。 */
+const WORKTREE_TIMEOUT_MS = 5 * 60 * 1000;
+
+async function git(args: ReadonlyArray<string>, cwd: string): Promise<string> {
+  const result = await runGit(args, cwd, { timeoutMs: WORKTREE_TIMEOUT_MS });
+  if (result.code === 0) return result.stdout;
+  throw new Error(
+    result.timedOut ? "git timed out" : result.stderr.trim() || `git ${args[0]} failed`,
+  );
 }
 
 /**
@@ -19,12 +21,6 @@ function git(args: ReadonlyArray<string>, cwd: string): Promise<string> {
  * 整分支 diff 拿它当对比基准。删除线程时随分支一起清掉。
  */
 export const worktreeBaseRef = (threadId: string) => `refs/ade/worktree-base/${threadId}`;
-
-async function refExists(repo: string, refName: string): Promise<boolean> {
-  return git(["show-ref", "--verify", "--quiet", refName], repo)
-    .then(() => true)
-    .catch(() => false);
-}
 
 /**
  * 分支线程的起点:`checkpoint` 是源线程分支点那一轮结束时的检查点(提交,父提交是当时的 HEAD)。

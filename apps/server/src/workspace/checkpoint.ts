@@ -1,5 +1,4 @@
 import type { CheckpointFile } from "@zulv/contracts";
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -9,8 +8,11 @@ import type { CheckpointService } from "../orchestration/executors.ts";
 import { getRun, getThread } from "../orchestration/projection.ts";
 import { getProject } from "./projects.ts";
 import type { Sink } from "../orchestration/sink.ts";
+import { git, gitOk, refExists } from "./git.ts";
 import { worktreeBaseRef } from "./worktree.ts";
 
+/** 碰整个工作区的命令(add、read-tree、checkout-index)在大仓库里可能很慢,不用默认的 30 秒。 */
+const LONG_TIMEOUT_MS = 5 * 60 * 1000;
 const DEFAULT_DIFF_LIMIT = 2 * 1024 * 1024;
 const IDENTITY = {
   GIT_AUTHOR_NAME: "ade",
@@ -18,62 +20,6 @@ const IDENTITY = {
   GIT_COMMITTER_NAME: "ade",
   GIT_COMMITTER_EMAIL: "ade@local",
 };
-
-interface GitResult {
-  readonly code: number | null;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly truncated: boolean;
-}
-
-/** 参数走数组,不拼 shell 字符串。stdout 超过 limit 就截断并结束子进程。 */
-function git(
-  args: ReadonlyArray<string>,
-  cwd: string,
-  options: { env?: Record<string, string>; limit?: number } = {},
-): Promise<GitResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn("git", [...args], {
-      cwd,
-      env: { ...process.env, ...options.env },
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const limit = options.limit ?? Number.POSITIVE_INFINITY;
-    const chunks: Buffer[] = [];
-    const errors: Buffer[] = [];
-    let size = 0;
-    let truncated = false;
-    child.stdout.on("data", (chunk: Buffer) => {
-      if (truncated) return;
-      const room = limit - size;
-      if (chunk.length > room) {
-        chunks.push(chunk.subarray(0, room));
-        size = limit;
-        truncated = true;
-        child.kill();
-      } else {
-        chunks.push(chunk);
-        size += chunk.length;
-      }
-    });
-    child.stderr.on("data", (chunk: Buffer) => errors.push(chunk));
-    child.on("error", reject);
-    child.on("close", (code) =>
-      resolve({
-        code,
-        stdout: Buffer.concat(chunks).toString("utf8"),
-        stderr: Buffer.concat(errors).toString("utf8"),
-        truncated,
-      }),
-    );
-  });
-}
-
-async function gitOk(args: ReadonlyArray<string>, cwd: string, env?: Record<string, string>) {
-  const result = await git(args, cwd, env === undefined ? {} : { env });
-  if (result.code !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
-  return result.stdout;
-}
 
 /** 线程删除时清掉它的全部检查点 ref;被 ref 引用的对象这样才能被 git gc 回收。幂等。 */
 export async function deleteThreadCheckpointRefs(repo: string, threadId: string): Promise<void> {
@@ -89,10 +35,6 @@ export const checkpointRef = (threadId: string, ordinal: number, kind: "baseline
   `refs/ade/checkpoints/${threadId}/${ordinal}-${kind}`;
 
 const CHECKPOINT_KINDS = ["baseline", "final"] as const;
-
-export async function refExists(cwd: string, ref: string): Promise<boolean> {
-  return (await git(["rev-parse", "--verify", "--quiet", ref], cwd)).code === 0;
-}
 
 /** 回退后删掉序号 ≥ `fromOrdinal` 的检查点 ref(那些回合没了,序号会被新回合复用)。幂等。 */
 export async function pruneCheckpointRefs(
@@ -209,9 +151,12 @@ export async function restoreWorkspace(cwd: string, targetRef: string): Promise<
     const index = join(gitDir, `ade-index-${randomUUID()}`);
     const env = { GIT_INDEX_FILE: index };
     try {
-      await gitOk(["read-tree", targetRef], cwd, env);
+      await gitOk(["read-tree", targetRef], cwd, { env, timeoutMs: LONG_TIMEOUT_MS });
       // 临时 index 里是目标的整棵树;checkout-index 的路径和上面 --relative 的一样,都相对 cwd
-      await gitOk(["checkout-index", "-f", "--", ...write], cwd, env);
+      await gitOk(["checkout-index", "-f", "--", ...write], cwd, {
+        env,
+        timeoutMs: LONG_TIMEOUT_MS,
+      });
     } finally {
       await rm(index, { force: true });
     }
@@ -230,14 +175,17 @@ export async function captureRef(cwd: string, ref: string): Promise<void> {
   const env = { GIT_INDEX_FILE: index, ...IDENTITY };
   try {
     const hasHead = (await git(["rev-parse", "--verify", "--quiet", "HEAD"], cwd)).code === 0;
-    await gitOk(hasHead ? ["read-tree", "HEAD"] : ["read-tree", "--empty"], cwd, env);
-    await gitOk(["add", "-A", "--", "."], cwd, env);
-    const tree = (await gitOk(["write-tree"], cwd, env)).trim();
+    await gitOk(hasHead ? ["read-tree", "HEAD"] : ["read-tree", "--empty"], cwd, {
+      env,
+      timeoutMs: LONG_TIMEOUT_MS,
+    });
+    await gitOk(["add", "-A", "--", "."], cwd, { env, timeoutMs: LONG_TIMEOUT_MS });
+    const tree = (await gitOk(["write-tree"], cwd, { env, timeoutMs: LONG_TIMEOUT_MS })).trim();
     const commit = (
       await gitOk(
         ["commit-tree", tree, ...(hasHead ? ["-p", "HEAD"] : []), "-m", "ade checkpoint"],
         cwd,
-        env,
+        { env, timeoutMs: LONG_TIMEOUT_MS },
       )
     ).trim();
     await gitOk(["update-ref", ref, commit], cwd);

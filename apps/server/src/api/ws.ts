@@ -48,7 +48,8 @@ import { getServerSettings, updateServerSettings } from "../persistence/settings
 import { CommandRejected } from "../orchestration/sink.ts";
 import { setModelFavorite, updateAgentModels } from "../agents/agentModels.ts";
 import { createSubscriptions } from "./subscriptions.ts";
-import { worktreeInfo } from "../workspace/worktree.ts";
+import { getSharedGitStatus } from "../workspace/gitStatus.ts";
+import { worktreeBaseRef, worktreeInfo } from "../workspace/worktree.ts";
 import { listManagedWorktrees, removeManagedWorktree } from "../workspace/worktreeCleanup.ts";
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
@@ -132,6 +133,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getWorktreeDiff: "read",
   previewRewind: "read",
   getWorktreeStatus: "read",
+  // 只返回分支和改动的文件名,不含内容;和 getWorktreeDiff 同级
+  getGitStatus: "read",
   listWorktrees: "read",
   removeWorktree: "write",
   dispatchCommand: "write",
@@ -588,6 +591,17 @@ export async function startWsServer(options: WsServerOptions) {
             return reply<"getWorktreeStatus">(frame.id, null);
           const info = await worktreeInfo(project.rootPath, worktree);
           return reply<"getWorktreeStatus">(frame.id, { ...worktree, ...info });
+        }
+        case "getGitStatus": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          const project = getProject(core.db, thread.projectId);
+          // worktree 还没建好时 cwd 不存在:不回退到项目目录,免得把项目的状态当成线程的
+          if (project?.isGit !== true || !existsSync(thread.cwd))
+            return reply<"getGitStatus">(frame.id, null);
+          // 起点是创建 worktree 时记在隐藏 ref 上的提交;旧数据没有这个 ref,rev-list 会失败,baseAhead 就是 null
+          const base = thread.worktree === undefined ? undefined : worktreeBaseRef(thread.id);
+          return reply<"getGitStatus">(frame.id, await getSharedGitStatus(thread.cwd, { base }));
         }
         case "openTerminal": {
           const thread = getThread(core.db, frame.params.threadId);
