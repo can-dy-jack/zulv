@@ -9,9 +9,10 @@ import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";
-import { parsePatch, type FileDiff } from "../panels/diffModel.ts";
-import { DiffBody } from "../panels/DiffView.tsx";
+import { parsePatch } from "../panels/diffModel.ts";
+import { AttemptDiffFile } from "./AttemptDiffFile.tsx";
 import { AttemptFiles } from "./AttemptFiles.tsx";
+import { AttemptPair } from "./AttemptPair.tsx";
 import { attemptStatus, attemptsOf, type Attempt } from "./attempts.ts";
 import styles from "./AttemptsDialog.module.css";
 
@@ -23,25 +24,6 @@ interface AttemptsDialogProps {
   readonly threads: ReadonlyArray<ShellThread>;
   readonly currentThreadId: string;
   readonly onOpenThread: (threadId: string) => void;
-}
-
-function DiffFile({ file }: { readonly file: FileDiff }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details
-      className={styles.file}
-      onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
-    >
-      <summary className={styles.fileHead}>
-        <span className={styles.filePath}>
-          {file.oldPath === null ? file.path : `${file.oldPath} → ${file.path}`}
-        </span>
-        <span className={styles.add}>+{file.additions}</span>
-        <span className={styles.del}>−{file.deletions}</span>
-      </summary>
-      {open && <DiffBody file={file} mode="unified" />}
-    </details>
-  );
 }
 
 /** 一个方案相对创建起点的整分支 diff:按文件折叠,展开哪个才渲染哪个。 */
@@ -69,7 +51,7 @@ function AttemptDiff({ threadId }: { readonly threadId: string }) {
     <div className={styles.diff} data-attempt-diff>
       {files.length === 0 && <div className={styles.note}>{t("diff.noChanges")}</div>}
       {files.map((file, index) => (
-        <DiffFile key={`${index}:${file.path}`} file={file} />
+        <AttemptDiffFile key={`${index}:${file.path}`} file={file} />
       ))}
       {state.truncated && <div className="form-error">{t("diff.truncated")}</div>}
     </div>
@@ -175,7 +157,7 @@ export function AttemptsDialog({
   const { t } = useTranslation();
   const attempts = attemptsOf(threads, currentThreadId);
   const [summaries, setSummaries] = useState<Readonly<Record<string, AttemptSummary | null>>>({});
-  const [view, setView] = useState<"cards" | "files">("cards");
+  const [view, setView] = useState<"cards" | "files" | "pair">("cards");
   const [adopting, setAdopting] = useState<Attempt | null>(null);
   const [deleteOthers, setDeleteOthers] = useState(true);
   const [pending, setPending] = useState(false);
@@ -268,10 +250,12 @@ export function AttemptsDialog({
             options={[
               { value: "cards", label: t("attempts.viewCards") },
               { value: "files", label: t("attempts.viewFiles") },
+              { value: "pair", label: t("attempts.viewPair") },
             ]}
           />
         )}
         {view === "files" && attempts.length > 1 && <AttemptFiles attempts={attempts} />}
+        {view === "pair" && attempts.length > 1 && <AttemptPair attempts={attempts} />}
         {view === "cards" &&
           attempts.map((attempt) => (
             <AttemptCard

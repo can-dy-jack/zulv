@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type UIEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { parsePatch, type FileDiff } from "../panels/diffModel.ts";
@@ -53,6 +53,21 @@ export function AttemptFiles({ attempts }: { readonly attempts: ReadonlyArray<At
     // attempts 每次渲染都是新数组;内容变了才重读
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
+  // 并排的几列一起滚:一列滚了就把别的列拉到同一个位置(拉动别的列触发的滚动事件用 `syncing` 挡掉)
+  const syncing = useRef(false);
+  const syncScroll = (event: UIEvent<HTMLDivElement>) => {
+    const source = event.target as HTMLElement;
+    if (syncing.current || source.dataset["syncScroll"] === undefined) return;
+    syncing.current = true;
+    for (const other of event.currentTarget.querySelectorAll<HTMLElement>("[data-sync-scroll]"))
+      if (other !== source) {
+        other.scrollTop = source.scrollTop;
+        other.scrollLeft = source.scrollLeft;
+      }
+    requestAnimationFrame(() => {
+      syncing.current = false;
+    });
+  };
   const rows = useMemo(() => (state.kind === "ready" ? fileMatrix(state.files) : []), [state]);
 
   if (state.kind === "loading") return <div className={styles.note}>{t("common.loading")}</div>;
@@ -94,6 +109,7 @@ export function AttemptFiles({ attempts }: { readonly attempts: ReadonlyArray<At
               <div
                 className={styles.columns}
                 style={{ gridTemplateColumns: `repeat(${attempts.length}, minmax(0, 1fr))` }}
+                onScrollCapture={syncScroll}
               >
                 {row.perAttempt.map((file, index) => (
                   <div key={attempts[index]!.entry.thread.id} className={styles.column}>
@@ -106,7 +122,7 @@ export function AttemptFiles({ attempts }: { readonly attempts: ReadonlyArray<At
                     {file === null ? (
                       <div className={styles.note}>{t("attempts.untouched")}</div>
                     ) : (
-                      <div className={styles.columnBody}>
+                      <div className={styles.columnBody} data-sync-scroll>
                         <DiffBody file={file} mode="unified" />
                       </div>
                     )}

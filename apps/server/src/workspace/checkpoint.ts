@@ -233,6 +233,11 @@ export function createCheckpointService({
   }): Promise<{ patch: string; truncated: boolean } | null>;
   /** 把工作区还原到第 `ordinal` 轮开始前的检查点会动哪些文件;没有那个检查点(或不是 Git 项目)时为 null。 */
   previewRestore(threadId: string, ordinal: number): Promise<CheckpointFile[] | null>;
+  /** 两个 worktree 线程当前工作区(含未提交)之间的 diff:`otherThreadId` 相对 `threadId` 多改了什么。 */
+  diffWorktrees(input: {
+    threadId: string;
+    otherThreadId: string;
+  }): Promise<{ patch: string; truncated: boolean }>;
   /** worktree 线程相对创建起点的改动统计(含未提交);没有 worktree 为 null。 */
   getWorktreeStats(input: { threadId: string }): Promise<{
     files: number;
@@ -373,6 +378,39 @@ export function createCheckpointService({
         if (result.code !== 0 && !result.truncated) throw new Error("Failed to compute the diff.");
         return { patch: result.stdout, truncated: result.truncated };
       });
+    },
+
+    async diffWorktrees({ threadId, otherThreadId }) {
+      const side = (id: string) => {
+        const thread = getThread(db, id);
+        const project = thread === null ? null : getProject(db, thread.projectId);
+        if (thread === null || project === null || thread.worktree === undefined)
+          throw new Error("Both threads need a worktree.");
+        if (!existsSync(join(thread.worktree.path, ".git")))
+          throw new Error("The worktree has not been created yet.");
+        return { path: thread.worktree.path, repo: project.rootPath, projectId: thread.projectId };
+      };
+      const a = side(threadId);
+      const b = side(otherThreadId);
+      if (a.projectId !== b.projectId) throw new Error("The threads belong to different projects.");
+      // 各自把工作区(含未提交、未跟踪)拍成临时 ref;同一个仓库的对象库是共用的,所以能直接互相比
+      const token = randomUUID().slice(0, 8);
+      const refA = `refs/ade/tmp/compare-${token}-a`;
+      const refB = `refs/ade/tmp/compare-${token}-b`;
+      try {
+        await captureRef(a.path, refA);
+        await captureRef(b.path, refB);
+        const result = await git(
+          ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", refA, refB],
+          a.repo,
+          { limit: diffLimitBytes },
+        );
+        if (result.code !== 0 && !result.truncated) throw new Error("Failed to compute the diff.");
+        return { patch: result.stdout, truncated: result.truncated };
+      } finally {
+        await git(["update-ref", "-d", refA], a.repo).catch(() => {});
+        await git(["update-ref", "-d", refB], a.repo).catch(() => {});
+      }
     },
 
     async getWorktreeStats({ threadId }) {

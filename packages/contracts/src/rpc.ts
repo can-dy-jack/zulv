@@ -978,6 +978,12 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("getAttemptSummary"),
     params: Schema.Struct({ threadId: Schema.String }),
   }),
+  /** 两个 worktree 线程的工作区之间的 diff(`otherThreadId` 相对 `threadId` 多改了什么),并行方案两两比较用。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAttemptsDiff"),
+    params: Schema.Struct({ threadId: Schema.String, otherThreadId: Schema.String }),
+  }),
   /** 项目里能选作 worktree 基准的分支(本地的和远端的)。 */
   Schema.Struct({
     id: Id,
@@ -1982,6 +1988,7 @@ export interface RpcResults {
   };
   readonly listBranches: BranchList;
   readonly getAttemptSummary: AttemptSummary;
+  readonly getAttemptsDiff: TurnDiff;
   readonly updateWorktreeFromBase: { readonly conflicts: boolean; readonly upToDate: boolean };
   readonly mergeWorktree: { readonly sha: string; readonly cleaned: boolean };
   readonly getPullRequest: PullRequestState;

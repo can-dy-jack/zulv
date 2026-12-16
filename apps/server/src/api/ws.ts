@@ -176,6 +176,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listBranches: "read",
   // 只读:改动统计和 agent 回复的开头(对话本来就能看到)
   getAttemptSummary: "read",
+  getAttemptsDiff: "read",
   // 合并分支、删 worktree
   updateWorktreeFromBase: "write",
   mergeWorktree: "write",
@@ -788,6 +789,22 @@ export async function startWsServer(options: WsServerOptions) {
             stats,
             lastReply: lastAssistant === undefined ? null : lastAssistant.text.trim().slice(0, 600),
           });
+        }
+        case "getAttemptsDiff": {
+          const { threadId, otherThreadId } = frame.params;
+          for (const id of [threadId, otherThreadId])
+            if (getThread(core.db, id) === null) throw new RpcError("not_found", "Unknown thread.");
+          try {
+            return reply<"getAttemptsDiff">(
+              frame.id,
+              await core.checkpoints.diffWorktrees({ threadId, otherThreadId }),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot compute the diff.",
+            );
+          }
         }
         case "listBranches": {
           const project = getProject(core.db, frame.params.projectId);

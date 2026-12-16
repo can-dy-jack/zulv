@@ -870,6 +870,64 @@ describe("ws worktree status and thread deletion", () => {
     ).rejects.toMatchObject({ code: "rejected" });
   });
 
+  it("diffs the working trees of two attempts against each other", async () => {
+    await setup();
+    const client = await connect();
+    const repo = tempDir("ade-attempts-repo-");
+    const sh = (cwd: string, ...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd, encoding: "utf8" },
+      ).trimEnd();
+    sh(repo, "init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh(repo, "add", "-A");
+    sh(repo, "commit", "-q", "-m", "init");
+    const project = addProject(core.db, repo);
+    let counter = 0;
+    const make = async () => {
+      const threadId = id("thread");
+      core.sink.dispatch({
+        type: "thread.create",
+        commandId: id("cmd"),
+        threadId,
+        projectId: project.id,
+        title: "w",
+        worktree: true,
+        // 测试里的线程 id 很短,默认分支名(取前 8 位)会撞
+        branchName: `attempt-${(counter += 1)}`,
+        parallelGroup: "g",
+      });
+      await client.request("openTerminal", { threadId, cols: 80, rows: 24 });
+      return { threadId, path: loadProjection(core.db, threadId)!.thread.worktree!.path };
+    };
+    const first = await make();
+    const second = await make();
+    writeFileSync(join(first.path, "a.txt"), "first\n");
+    writeFileSync(join(second.path, "a.txt"), "second\n");
+    writeFileSync(join(second.path, "extra.txt"), "x\n");
+
+    const diff = await client.request("getAttemptsDiff", {
+      threadId: first.threadId,
+      otherThreadId: second.threadId,
+    });
+    expect(diff.patch).toContain("-first");
+    expect(diff.patch).toContain("+second");
+    expect(diff.patch).toContain("extra.txt");
+    expect(sh(repo, "for-each-ref", "refs/ade/tmp")).toBe("");
+
+    await expect(
+      client.request("getAttemptsDiff", {
+        threadId: first.threadId,
+        otherThreadId: createThread(core).threadId,
+      }),
+    ).rejects.toMatchObject({ code: "rejected" });
+    await expect(
+      client.request("getAttemptsDiff", { threadId: first.threadId, otherThreadId: "nope" }),
+    ).rejects.toMatchObject({ code: "not_found" });
+  });
+
   it("says commit messages are unavailable without a title generator", async () => {
     await setup();
     const client = await connect();
