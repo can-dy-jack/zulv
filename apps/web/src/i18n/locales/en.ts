@@ -785,6 +785,22 @@ export const en = {
       ghLogin: "Run gh auth login on the server to create and view pull requests",
     },
   },
+  crash: {
+    pageTitle: "Something went wrong",
+    pageHint:
+      "The interface hit an unexpected error. Reloading usually fixes it; your conversations are stored on the server and are not lost.",
+    staleTitle: "The app was just updated",
+    staleHint:
+      "This page is an old version and a file it needs is gone. Reload to use the new version.",
+    panelTitle: "This part failed",
+    panelHint:
+      "The rest of the page still works. Try again, or copy the error details to report it.",
+    reload: "Reload",
+    retry: "Try again",
+    home: "Back to home",
+    copy: "Copy error details",
+    details: "Technical details",
+  },
   attempts: {
     attempt: "Attempt {{index}}/{{count}}",
     compare: "Compare the parallel attempts",

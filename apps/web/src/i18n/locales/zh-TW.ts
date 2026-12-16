@@ -770,6 +770,20 @@ export const zhTW = {
       ghLogin: "在伺服器端執行 gh auth login 登入後，可以建立和檢視 PR",
     },
   },
+  crash: {
+    pageTitle: "頁面出錯了",
+    pageHint:
+      "介面遇到了沒預料到的錯誤。重新載入通常就能恢復；你的對話都儲存在伺服器端，不會遺失。",
+    staleTitle: "應用程式剛更新過",
+    staleHint: "這個頁面還是舊版本，需要的檔案已經找不到了。重新載入就能用上新版本。",
+    panelTitle: "這一塊出錯了",
+    panelHint: "頁面的其餘部分還能用。可以重試，或者複製錯誤詳情回報給我們。",
+    reload: "重新載入",
+    retry: "重試",
+    home: "回到首頁",
+    copy: "複製錯誤詳情",
+    details: "技術細節",
+  },
   attempts: {
     attempt: "方案 {{index}}/{{count}}",
     compare: "比較並行方案",

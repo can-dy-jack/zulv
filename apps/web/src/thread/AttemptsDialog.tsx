@@ -1,5 +1,7 @@
 import type { AttemptSummary, ShellThread } from "@zulv/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PanelCrash } from "../errors/CrashScreen.tsx";
+import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { parallelTopic } from "../new-thread/parallel.ts";
@@ -240,78 +242,84 @@ export function AttemptsDialog({
       description={t("attempts.hint")}
       variant="wide"
     >
-      <div className={styles.root}>
-        {attempts.length === 0 && <div className={styles.note}>{t("attempts.none")}</div>}
-        {attempts.length > 1 && (
-          <SegmentedControl
-            label={t("attempts.view")}
-            value={view}
-            onChange={setView}
-            options={[
-              { value: "cards", label: t("attempts.viewCards") },
-              { value: "files", label: t("attempts.viewFiles") },
-              { value: "pair", label: t("attempts.viewPair") },
-            ]}
-          />
+      <ErrorBoundary
+        fallback={({ error, componentStack, reset }) => (
+          <PanelCrash error={error} componentStack={componentStack} onRetry={reset} />
         )}
-        {view === "files" && attempts.length > 1 && <AttemptFiles attempts={attempts} />}
-        {view === "pair" && attempts.length > 1 && <AttemptPair attempts={attempts} />}
-        {view === "cards" &&
-          attempts.map((attempt) => (
-            <AttemptCard
-              key={attempt.entry.thread.id}
-              attempt={attempt}
-              count={attempts.length}
-              current={attempt.entry.thread.id === currentThreadId}
-              summary={summaries[attempt.entry.thread.id]}
-              busy={pending}
-              onOpen={() => {
-                if (attempt.entry.thread.id !== currentThreadId)
-                  onOpenThread(attempt.entry.thread.id);
-                onOpenChange(false);
-              }}
-              onAdopt={() => {
-                setAdopting(attempt);
-                setNotice(null);
-                setError(null);
-              }}
+      >
+        <div className={styles.root}>
+          {attempts.length === 0 && <div className={styles.note}>{t("attempts.none")}</div>}
+          {attempts.length > 1 && (
+            <SegmentedControl
+              label={t("attempts.view")}
+              value={view}
+              onChange={setView}
+              options={[
+                { value: "cards", label: t("attempts.viewCards") },
+                { value: "files", label: t("attempts.viewFiles") },
+                { value: "pair", label: t("attempts.viewPair") },
+              ]}
             />
-          ))}
-        {adopting !== null && (
-          <div className={styles.confirm} data-adopt-confirm>
-            <div>
-              {t("attempts.confirm", {
-                index: adopting.index,
-                base: adopting.entry.thread.worktree?.baseBranch ?? "",
-              })}
-            </div>
-            <label className={styles.inline}>
-              <Switch
-                size="sm"
-                checked={deleteOthers}
-                onCheckedChange={setDeleteOthers}
-                aria-label={t("attempts.deleteOthers")}
+          )}
+          {view === "files" && attempts.length > 1 && <AttemptFiles attempts={attempts} />}
+          {view === "pair" && attempts.length > 1 && <AttemptPair attempts={attempts} />}
+          {view === "cards" &&
+            attempts.map((attempt) => (
+              <AttemptCard
+                key={attempt.entry.thread.id}
+                attempt={attempt}
+                count={attempts.length}
+                current={attempt.entry.thread.id === currentThreadId}
+                summary={summaries[attempt.entry.thread.id]}
+                busy={pending}
+                onOpen={() => {
+                  if (attempt.entry.thread.id !== currentThreadId)
+                    onOpenThread(attempt.entry.thread.id);
+                  onOpenChange(false);
+                }}
+                onAdopt={() => {
+                  setAdopting(attempt);
+                  setNotice(null);
+                  setError(null);
+                }}
               />
-              <span>{t("attempts.deleteOthers")}</span>
-            </label>
-            <div className={styles.actions}>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={pending}
-                onClick={() => void adopt(adopting)}
-              >
-                {pending ? t("worktreeBar.merging") : t("attempts.confirmAdopt")}
-              </Button>
-              <Button size="sm" disabled={pending} onClick={() => setAdopting(null)}>
-                {t("common.cancel")}
-              </Button>
+            ))}
+          {adopting !== null && (
+            <div className={styles.confirm} data-adopt-confirm>
+              <div>
+                {t("attempts.confirm", {
+                  index: adopting.index,
+                  base: adopting.entry.thread.worktree?.baseBranch ?? "",
+                })}
+              </div>
+              <label className={styles.inline}>
+                <Switch
+                  size="sm"
+                  checked={deleteOthers}
+                  onCheckedChange={setDeleteOthers}
+                  aria-label={t("attempts.deleteOthers")}
+                />
+                <span>{t("attempts.deleteOthers")}</span>
+              </label>
+              <div className={styles.actions}>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={pending}
+                  onClick={() => void adopt(adopting)}
+                >
+                  {pending ? t("worktreeBar.merging") : t("attempts.confirmAdopt")}
+                </Button>
+                <Button size="sm" disabled={pending} onClick={() => setAdopting(null)}>
+                  {t("common.cancel")}
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
-        {error !== null && <div className="form-error">{error}</div>}
-        {notice !== null && <div className={styles.note}>{notice}</div>}
-      </div>
+          )}
+          {error !== null && <div className="form-error">{error}</div>}
+          {notice !== null && <div className={styles.note}>{notice}</div>}
+        </div>
+      </ErrorBoundary>
     </Dialog>
   );
 }

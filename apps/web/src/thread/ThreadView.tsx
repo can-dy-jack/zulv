@@ -59,6 +59,8 @@ import { useGitStatus } from "./useGitStatus.ts";
 import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
 import { FileLinkContext, type FileTarget } from "../panels/fileLinks.ts";
 import { BrowserLinkContext } from "../browser/browserLinks.ts";
+import { PanelCrash } from "../errors/CrashScreen.tsx";
+import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
 import { AttemptsDialog } from "./AttemptsDialog.tsx";
 import { attemptsOf } from "./attempts.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
@@ -875,21 +877,28 @@ export function ThreadView({
                       }
                     />
                   ) : (
-                    <Timeline
-                      items={projection.turnItems}
-                      runs={projection.runs}
-                      checkpoints={projection.checkpoints}
-                      agentId={currentAgentId}
-                      onOpenDiff={openDiff}
-                      forkedFrom={forkedFrom}
-                      onOpenForkSource={openForkSource}
-                      rewind={rewind}
-                      find={{ ...find, onClose: closeFind }}
-                      olderRuns={state.olderRuns}
-                      loadRuns={thread.loadRuns}
-                      search={thread.search}
-                      planAction={planAction}
-                    />
+                    <ErrorBoundary
+                      resetKeys={[threadId]}
+                      fallback={({ error, componentStack, reset }) => (
+                        <PanelCrash error={error} componentStack={componentStack} onRetry={reset} />
+                      )}
+                    >
+                      <Timeline
+                        items={projection.turnItems}
+                        runs={projection.runs}
+                        checkpoints={projection.checkpoints}
+                        agentId={currentAgentId}
+                        onOpenDiff={openDiff}
+                        forkedFrom={forkedFrom}
+                        onOpenForkSource={openForkSource}
+                        rewind={rewind}
+                        find={{ ...find, onClose: closeFind }}
+                        olderRuns={state.olderRuns}
+                        loadRuns={thread.loadRuns}
+                        search={thread.search}
+                        planAction={planAction}
+                      />
+                    </ErrorBoundary>
                   )}
                   <div className="dock" ref={dockRef}>
                     {pending.map((request, index) => (

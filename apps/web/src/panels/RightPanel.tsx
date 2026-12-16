@@ -10,6 +10,8 @@ import {
   type ReactNode,
   type WheelEvent,
 } from "react";
+import { PanelCrash } from "../errors/CrashScreen.tsx";
+import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { ContextMenu } from "../ui/ContextMenu.tsx";
@@ -126,7 +128,14 @@ export function RightPanel({
         {active === undefined ? (
           <EmptyState options={options} onAdd={onAdd} />
         ) : (
-          renderSurface(active)
+          <ErrorBoundary
+            resetKeys={[active.id]}
+            fallback={({ error, componentStack, reset }) => (
+              <PanelCrash error={error} componentStack={componentStack} onRetry={reset} />
+            )}
+          >
+            {renderSurface(active)}
+          </ErrorBoundary>
         )}
       </div>
     </section>

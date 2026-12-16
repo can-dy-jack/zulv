@@ -1,3 +1,5 @@
+import { CrashPage } from "./errors/CrashScreen.tsx";
+import { recordGlobalError } from "./errors/crash.ts";
 import {
   createRootRoute,
   createRoute,
@@ -123,6 +125,16 @@ const tokensRoute = createRoute({
 
 export const router = createRouter({
   routeTree: rootRoute.addChildren([indexRoute, threadRoute, newThreadRoute, tokensRoute]),
+  // 路由里渲染出错:用统一的崩溃页(重试 / 回首页 / 复制详情),不用 TanStack 自带的英文错误页
+  defaultErrorComponent: ({ error, reset, info }) => (
+    <CrashPage
+      error={error}
+      componentStack={info?.componentStack ?? null}
+      onRetry={reset}
+      onHome={() => void router.navigate({ to: "/", replace: true })}
+    />
+  ),
+  defaultOnCatch: (error) => recordGlobalError(error),
 });
 
 declare module "@tanstack/react-router" {

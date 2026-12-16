@@ -3,6 +3,9 @@ import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./i18n/index.ts";
+import { CrashPage } from "./errors/CrashScreen.tsx";
+import { installGlobalErrorTrap } from "./errors/crash.ts";
+import { ErrorBoundary } from "./errors/ErrorBoundary.tsx";
 import { preloadMarkdown } from "./markdown/RichText.tsx";
 import { router } from "./router.tsx";
 import "./theme/index.ts";
@@ -16,13 +19,22 @@ if (container === null) {
   throw new Error("missing #zulv root element");
 }
 
+installGlobalErrorTrap();
+
+// 最外层兜底:路由、Provider 之外的渲染错误也有个能点的界面,而不是白屏
 createRoot(container).render(
   <StrictMode>
-    <MotionProvider>
-      <TooltipProvider>
-        <RouterProvider router={router} />
-      </TooltipProvider>
-    </MotionProvider>
+    <ErrorBoundary
+      fallback={({ error, componentStack, reset }) => (
+        <CrashPage error={error} componentStack={componentStack} onRetry={reset} />
+      )}
+    >
+      <MotionProvider>
+        <TooltipProvider>
+          <RouterProvider router={router} />
+        </TooltipProvider>
+      </MotionProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );
 
