@@ -151,3 +151,16 @@
   color: var(--text-3);
   font-size: var(--font-size-sm);
 }
+
+/* 词级差异:成对的删除 / 新增行里真正改了的那几个词,底色比整行深一档 */
+.line[data-kind="add"] mark,
+.cell[data-kind="add"] mark {
+  background: color-mix(in srgb, var(--success) 32%, transparent);
+  color: inherit;
+}
+
+.line[data-kind="del"] mark,
+.cell[data-kind="del"] mark {
+  background: color-mix(in srgb, var(--danger) 32%, transparent);
+  color: inherit;
+}

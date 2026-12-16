@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  applyMarks,
   buildTreeRows,
   commentTarget,
   formatReview,
   highlightDiffLines,
+  intralineMarks,
+  intralineRanges,
   parsePatch,
   splitHighlightedLines,
   toSplitRows,
@@ -227,5 +230,69 @@ describe("review comments", () => {
         "  `const x = 'a';`",
       ].join("\n"),
     );
+  });
+});
+
+describe("intralineRanges", () => {
+  const marked = (text: string, ranges: ReadonlyArray<{ start: number; end: number }>) =>
+    ranges.map((range) => text.slice(range.start, range.end));
+
+  it("marks only the words that changed", () => {
+    const oldText = "const total = price * count;";
+    const newText = "const total = price * quantity + tax;";
+    const pair = intralineRanges(oldText, newText)!;
+    expect(marked(oldText, pair.old)).toEqual(["count"]);
+    expect(marked(newText, pair.new)).toEqual(["quantity + tax"]);
+  });
+
+  it("joins neighbouring changed words and handles non-latin text", () => {
+    const pair = intralineRanges("你好 世界 foo", "你好 地球 foo")!;
+    expect(marked("你好 世界 foo", pair.old)).toEqual(["世界"]);
+  });
+
+  it("gives up on lines that are too different, identical in words, or huge", () => {
+    expect(intralineRanges("alpha beta gamma", "x")).toBeNull();
+    expect(intralineRanges("same words", "same words")).toBeNull();
+    expect(intralineRanges("a ".repeat(400), "b ".repeat(400))).toBeNull();
+  });
+});
+
+describe("intralineMarks", () => {
+  it("pairs removed and added lines one to one and skips unpaired ones", () => {
+    const [file] = parsePatch(`diff --git a/a b/a
+--- a/a
++++ b/a
+@@ -1,3 +1,3 @@
+-let value = 1;
+-only removed
++let value = 2;
+ keep
+`);
+    const marks = intralineMarks(file!.lines);
+    const [removed, , added] = file!.lines.filter(
+      (line) => line.kind === "del" || line.kind === "add",
+    );
+    expect(marks.get(removed!)).toEqual([{ start: 12, end: 13 }]);
+    expect(marks.get(added!)).toEqual([{ start: 12, end: 13 }]);
+    expect(marks.size).toBe(2);
+  });
+});
+
+describe("applyMarks", () => {
+  it("wraps plain text ranges and counts an entity as one character", () => {
+    expect(applyMarks("a &amp; b &lt; c", [{ start: 2, end: 5 }])).toBe(
+      "a <mark>&amp; b</mark> &lt; c",
+    );
+    expect(applyMarks("abc", [])).toBe("abc");
+  });
+
+  it("closes and reopens the mark around highlight.js tags so the nesting stays valid", () => {
+    const html = 'let <span class="k">value</span> = 1';
+    const out = applyMarks(html, [{ start: 2, end: 9 }]);
+    expect(out).toBe('le<mark>t </mark><span class="k"><mark>value</mark></span> = 1');
+    // 去掉标签后文本不变,标签仍然配平
+    expect(out.replace(/<[^>]+>/g, "")).toBe("let value = 1");
+    expect(out.match(/<mark>/g)!.length).toBe(out.match(/<\/mark>/g)!.length);
+    expect(out.replace(/<\/?mark>/g, "")).toBe(html);
   });
 });

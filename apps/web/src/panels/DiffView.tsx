@@ -3,8 +3,10 @@ import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from "re
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import {
+  applyMarks,
   commentTarget,
   highlightDiffLines,
+  intralineMarks,
   toSplitRows,
   type DiffLine,
   type FileDiff,
@@ -17,6 +19,9 @@ export type DiffMode = "unified" | "split";
 
 /** 超过这么多行的文件不做语法高亮(highlight.js 要把整个 hunk 过一遍)。 */
 const MAX_HIGHLIGHT_LINES = 4000;
+
+const escapeHtml = (text: string) =>
+  text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 
 type Highlighter = (path: string, text: string) => string | null;
 let loaded: Highlighter | null = null;
@@ -146,6 +151,11 @@ export const DiffBody = memo(function DiffBody({ file, mode, review, hunkActions
         : highlightDiffLines(file.lines, (text) => highlighter(file.path, text)),
     [highlighter, file],
   );
+  // 词级差异:成对的删除 / 新增行里真正改动的片段(太大的文件不算)
+  const marks = useMemo(
+    () => (file.lines.length > MAX_HIGHLIGHT_LINES ? new Map() : intralineMarks(file.lines)),
+    [file],
+  );
   const htmlOf = useMemo(
     () => new Map(file.lines.map((line, i) => [line, html?.[i] ?? null])),
     [file, html],
@@ -175,7 +185,10 @@ export const DiffBody = memo(function DiffBody({ file, mode, review, hunkActions
     );
 
   const text = (line: DiffLine) => {
-    const markup = htmlOf.get(line) ?? null;
+    const highlighted = htmlOf.get(line) ?? null;
+    const ranges = marks.get(line);
+    const markup =
+      ranges === undefined ? highlighted : applyMarks(highlighted ?? escapeHtml(line.text), ranges);
     return markup === null ? (
       <span className={styles.text}>{line.kind === "hunk" ? line.text : line.text || " "}</span>
     ) : (

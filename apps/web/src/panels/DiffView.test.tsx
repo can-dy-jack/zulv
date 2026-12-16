@@ -73,3 +73,20 @@ describe("DiffBody once highlight.js is loaded", () => {
     expect(html).toContain("hljs-string");
   });
 });
+
+describe("DiffBody word-level marks", () => {
+  it("marks the changed words of a paired removed and added line, in both views", () => {
+    const [file] = parsePatch(`diff --git a/n.txt b/n.txt
+--- a/n.txt
++++ b/n.txt
+@@ -1 +1 @@
+-the quick brown fox
++the quick red fox
+`);
+    for (const mode of ["unified", "split"] as const) {
+      const html = renderToStaticMarkup(<DiffBody file={file!} mode={mode} />);
+      expect(html).toContain("<mark>brown</mark>");
+      expect(html).toContain("<mark>red</mark>");
+    }
+  });
+});

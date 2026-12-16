@@ -210,6 +210,147 @@ export function highlightDiffLines(
   return result;
 }
 
+// ---- 行内(词级)差异 ----
+
+export interface Range {
+  readonly start: number;
+  readonly end: number;
+}
+
+const TOKEN = /[\p{L}\p{N}_]+|\s+|[^\s\p{L}\p{N}_]/gu;
+/** 一行超过这么多个词、或两行的词数相乘超过 `MAX_CELLS` 就不做词级比较(DP 表会太大)。 */
+const MAX_TOKENS = 300;
+const MAX_CELLS = 60_000;
+/** 两行相同的字符占比低于这个就当整行换掉了,不标词(满行都是标记反而没用)。 */
+const MIN_SIMILARITY = 0.3;
+
+interface Token {
+  readonly text: string;
+  readonly start: number;
+}
+
+const tokenize = (text: string): Token[] =>
+  Array.from(text.matchAll(TOKEN), (match) => ({ text: match[0], start: match.index }));
+
+/** 把连续(或只隔着空白)的被标记的词合成一段。 */
+function toRanges(tokens: ReadonlyArray<Token>, changed: ReadonlyArray<boolean>): Range[] {
+  const ranges: Range[] = [];
+  tokens.forEach((token, index) => {
+    if (!changed[index]) return;
+    const end = token.start + token.text.length;
+    const last = ranges.at(-1);
+    if (last !== undefined && last.end === token.start)
+      ranges[ranges.length - 1] = { start: last.start, end };
+    else ranges.push({ start: token.start, end });
+  });
+  return ranges;
+}
+
+/**
+ * 一对删除 / 新增行里真正改动的片段:按词(字母数字串、空白、单个符号)做最长公共子序列,
+ * 不在公共部分里的词就是改动。返回旧行和新行各自要标记的字符区间;
+ * 两行太长、太不像(没几个词一样)或者词完全一样(只差尾部换行之类)时返回 null。
+ */
+export function intralineRanges(
+  oldText: string,
+  newText: string,
+): { readonly old: Range[]; readonly new: Range[] } | null {
+  const a = tokenize(oldText);
+  const b = tokenize(newText);
+  if (a.length === 0 || b.length === 0 || a.length > MAX_TOKENS || b.length > MAX_TOKENS)
+    return null;
+  if ((a.length + 1) * (b.length + 1) > MAX_CELLS) return null;
+  const width = b.length + 1;
+  const table = new Uint16Array((a.length + 1) * width);
+  for (let i = a.length - 1; i >= 0; i -= 1)
+    for (let j = b.length - 1; j >= 0; j -= 1)
+      table[i * width + j] =
+        a[i]!.text === b[j]!.text
+          ? table[(i + 1) * width + j + 1]! + 1
+          : Math.max(table[(i + 1) * width + j]!, table[i * width + j + 1]!);
+  const oldChanged = a.map(() => true);
+  const newChanged = b.map(() => true);
+  let sameChars = 0;
+  for (let i = 0, j = 0; i < a.length && j < b.length;) {
+    if (a[i]!.text === b[j]!.text) {
+      oldChanged[i] = false;
+      newChanged[j] = false;
+      sameChars += a[i]!.text.length;
+      i += 1;
+      j += 1;
+    } else if (table[(i + 1) * width + j]! >= table[i * width + j + 1]!) i += 1;
+    else j += 1;
+  }
+  if (!oldChanged.includes(true) && !newChanged.includes(true)) return null;
+  if (sameChars / Math.max(oldText.length, newText.length) < MIN_SIMILARITY) return null;
+  return { old: toRanges(a, oldChanged), new: toRanges(b, newChanged) };
+}
+
+/**
+ * 一个文件所有"删除行后紧跟新增行"的配对(一对一,按顺序),每个能算出词级差异的行对应要标记的区间。
+ * 只有一边的行(纯新增、纯删除)没有。
+ */
+export function intralineMarks(lines: ReadonlyArray<DiffLine>): Map<DiffLine, Range[]> {
+  const marks = new Map<DiffLine, Range[]>();
+  let index = 0;
+  while (index < lines.length) {
+    if (lines[index]!.kind !== "del") {
+      index += 1;
+      continue;
+    }
+    const removed: DiffLine[] = [];
+    const added: DiffLine[] = [];
+    while (lines[index]?.kind === "del") removed.push(lines[index++]!);
+    while (lines[index]?.kind === "add") added.push(lines[index++]!);
+    for (let i = 0; i < Math.min(removed.length, added.length); i += 1) {
+      const pair = intralineRanges(removed[i]!.text, added[i]!.text);
+      if (pair === null) continue;
+      marks.set(removed[i]!, pair.old);
+      marks.set(added[i]!, pair.new);
+    }
+  }
+  return marks;
+}
+
+/**
+ * 在一行的 HTML(highlight.js 的输出,或转义过的纯文本)里给文本区间套上 `<mark>`。
+ * 区间是文本字符的偏移(标签不算,`&amp;` 这样的实体算一个字符);标记跨过标签边界时在标签前后关上再打开,
+ * 保证嵌套合法。
+ */
+export function applyMarks(html: string, ranges: ReadonlyArray<Range>): string {
+  if (ranges.length === 0) return html;
+  let out = "";
+  let position = 0;
+  let open = false;
+  let next = 0;
+  let index = 0;
+  while (index < html.length) {
+    if (html[index] === "<") {
+      const end = html.indexOf(">", index) + 1 || html.length;
+      const tag = html.slice(index, end);
+      // 标记跨过标签:先关上,下一个要标记的字符前再打开(不会留下空的 <mark>)
+      out += open ? `</mark>${tag}` : tag;
+      open = false;
+      index = end;
+      continue;
+    }
+    let unit = html[index]!;
+    if (unit === "&") {
+      const semicolon = html.indexOf(";", index);
+      if (semicolon !== -1 && semicolon - index <= 8) unit = html.slice(index, semicolon + 1);
+    }
+    while (next < ranges.length && ranges[next]!.end <= position) next += 1;
+    const wanted = next < ranges.length && ranges[next]!.start <= position;
+    if (wanted && !open) out += "<mark>";
+    else if (!wanted && open) out += "</mark>";
+    open = wanted;
+    out += unit;
+    index += unit.length;
+    position += 1;
+  }
+  return open ? `${out}</mark>` : out;
+}
+
 // ---- 文件树 ----
 
 export interface TreeRow {
