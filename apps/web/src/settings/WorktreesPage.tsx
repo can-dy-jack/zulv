@@ -2,6 +2,8 @@ import { isScratchProject, type ManagedWorktree, type Project } from "@zulv/cont
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useState } from "react";
 import { useScopes, useServerInfo, useStore } from "../state/hooks.ts";
+import { useDateTimeFormat } from "../i18n/format.ts";
+import { formatBytes } from "./InstallProgress.tsx";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { connection, shell } from "../state/runtime.ts";
@@ -62,11 +64,18 @@ function SettingInput({
   );
 }
 
-/** 保留的 worktree 列表:线程删掉后留下的;两步确认后删除(改动会丢)。 */
+const CLEANUP_DAYS = [0, 1, 3, 7, 14, 30, 90];
+
+/** 保留的 worktree(线程删掉后留下的):自动清理的开关、立即清理、逐个查看磁盘占用和删除(两步确认,改动会丢)。 */
 function KeptWorktrees() {
   const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
   const [items, setItems] = useState<ReadonlyArray<ManagedWorktree>>([]);
+  const [sizes, setSizes] = useState<ReadonlyMap<string, number | null>>(new Map());
+  const [cleanupDays, setCleanupDays] = useState<number | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [cleaning, setCleaning] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const navigate = useNavigate();
   const canWrite = useScopes().has("write");
@@ -84,8 +93,46 @@ function KeptWorktrees() {
     connection
       .request("listWorktrees")
       .then(setItems, (reason: unknown) => setError(errorText(reason)));
+    // 算大小要遍历目录,慢:列表先出来,大小随后补上
+    connection.request("getWorktreeUsage").then(
+      (usage) => setSizes(new Map(usage.map((entry) => [entry.path, entry.bytes]))),
+      () => {},
+    );
   }, []);
   useEffect(refresh, [refresh]);
+  useEffect(() => {
+    connection.request("getServerSettings").then(
+      (settings) => setCleanupDays(settings.worktreeCleanupDays),
+      () => {},
+    );
+  }, []);
+
+  const saveDays = async (days: number) => {
+    setError(null);
+    try {
+      setCleanupDays(
+        (await connection.request("updateServerSettings", { worktreeCleanupDays: days }))
+          .worktreeCleanupDays,
+      );
+    } catch (reason) {
+      setError(errorText(reason));
+    }
+  };
+
+  const cleanNow = async () => {
+    setError(null);
+    setNotice(null);
+    setCleaning(true);
+    try {
+      const { removed, kept } = await connection.request("cleanupWorktrees");
+      setNotice(t("worktrees.cleanupDone", { removed: removed.length, kept }));
+      refresh();
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setCleaning(false);
+    }
+  };
 
   const remove = async (item: ManagedWorktree) => {
     setError(null);
@@ -98,44 +145,94 @@ function KeptWorktrees() {
     }
   };
 
+  const known = [...sizes.values()].filter((bytes): bytes is number => bytes !== null);
+  const total = known.reduce((sum, bytes) => sum + bytes, 0);
+  const daysLabel = (value: number) =>
+    value === 0 ? t("threadSettings.off") : t("threadSettings.days", { count: value });
+  const choices =
+    cleanupDays === null || CLEANUP_DAYS.includes(cleanupDays)
+      ? CLEANUP_DAYS
+      : [...CLEANUP_DAYS, cleanupDays];
+
   return (
-    <SettingsSection title={t("worktrees.kept")}>
-      {items.map((item) => (
+    <>
+      <SettingsSection title={t("worktrees.cleanup")}>
         <SettingsRow
-          key={item.path}
-          title={`${item.projectName} · ${item.branch}`}
-          description={
-            item.changedFiles === 0 && item.commitsAhead === 0
-              ? t("worktrees.clean")
-              : t("worktrees.stats", { files: item.changedFiles, commits: item.commitsAhead })
-          }
+          title={t("worktrees.autoCleanup")}
+          description={t("worktrees.autoCleanupHint")}
           control={
-            <>
-              {canWrite && (
-                <Button size="sm" variant="ghost" onClick={() => startThread(item)}>
-                  {t("worktrees.newThread")}
-                </Button>
-              )}
-              {item.inUse ? (
-                <span>{t("worktrees.inUse")}</span>
-              ) : (
-                <Button
-                  size="sm"
-                  variant={confirming === item.path ? "primary" : "ghost"}
-                  onClick={() =>
-                    confirming === item.path ? void remove(item) : setConfirming(item.path)
-                  }
-                >
-                  {confirming === item.path ? t("worktrees.confirmRemove") : t("common.delete")}
-                </Button>
-              )}
-            </>
+            cleanupDays !== null && (
+              <Select
+                label={t("worktrees.autoCleanup")}
+                value={String(cleanupDays)}
+                options={choices.map((value) => ({
+                  value: String(value),
+                  label: daysLabel(value),
+                }))}
+                onChange={(value) => void saveDays(Number(value))}
+              />
+            )
           }
         />
-      ))}
-      {items.length === 0 && <SettingsRow title={t("worktrees.noneKept")} />}
-      {error !== null && <div className="form-error">{error}</div>}
-    </SettingsSection>
+        <SettingsRow
+          title={t("worktrees.cleanNow")}
+          description={notice ?? t("worktrees.cleanNowHint")}
+          control={
+            <Button size="sm" disabled={cleaning} onClick={() => void cleanNow()}>
+              {cleaning ? t("worktrees.cleaning") : t("worktrees.cleanNowButton")}
+            </Button>
+          }
+        />
+      </SettingsSection>
+      <SettingsSection
+        title={
+          known.length === 0
+            ? t("worktrees.kept")
+            : `${t("worktrees.kept")} · ${formatBytes(total)}`
+        }
+      >
+        {items.map((item) => {
+          const size = sizes.get(item.path);
+          return (
+            <SettingsRow
+              key={item.path}
+              title={`${item.projectName} · ${item.branch}`}
+              description={[
+                item.changedFiles === 0 && item.commitsAhead === 0
+                  ? t("worktrees.clean")
+                  : t("worktrees.stats", { files: item.changedFiles, commits: item.commitsAhead }),
+                t("worktrees.lastUsed", { time: formatDateTime(item.lastActivityAt) }),
+                ...(size === undefined || size === null ? [] : [formatBytes(size)]),
+              ].join(" · ")}
+              control={
+                <>
+                  {canWrite && (
+                    <Button size="sm" variant="ghost" onClick={() => startThread(item)}>
+                      {t("worktrees.newThread")}
+                    </Button>
+                  )}
+                  {item.inUse ? (
+                    <span>{t("worktrees.inUse")}</span>
+                  ) : (
+                    <Button
+                      size="sm"
+                      variant={confirming === item.path ? "primary" : "ghost"}
+                      onClick={() =>
+                        confirming === item.path ? void remove(item) : setConfirming(item.path)
+                      }
+                    >
+                      {confirming === item.path ? t("worktrees.confirmRemove") : t("common.delete")}
+                    </Button>
+                  )}
+                </>
+              }
+            />
+          );
+        })}
+        {items.length === 0 && <SettingsRow title={t("worktrees.noneKept")} />}
+        {error !== null && <div className="form-error">{error}</div>}
+      </SettingsSection>
+    </>
   );
 }
 

@@ -217,6 +217,12 @@ export const AutoSettleDays = Schema.Number.pipe(
 );
 export const DEFAULT_AUTO_SETTLE_DAYS = 7;
 
+/** 删线程时保留下来的 worktree,干净又已合并、闲置超过这么多天就自动删掉;0 = 关闭。 */
+export const WorktreeCleanupDays = Schema.Number.pipe(
+  Schema.check(Schema.isInt(), Schema.isBetween({ minimum: 0, maximum: 365 })),
+);
+export const DEFAULT_WORKTREE_CLEANUP_DAYS = 0;
+
 /**
  * 回复文本怎么推给客户端。realtime:边生成边推(每 50ms 合并一次);
  * paragraph:只在 Markdown 块写完时推(段落、列表项、闭合的代码块),最多每 400ms 一次,
@@ -250,6 +256,7 @@ export const DEFAULT_BROWSER_AGENT: BrowserAgentMode = "local";
 
 export const ServerSettings = Schema.Struct({
   autoSettleDays: AutoSettleDays,
+  worktreeCleanupDays: WorktreeCleanupDays,
   responseStreaming: ResponseStreaming,
   autoCompactPercent: AutoCompactPercent,
   browserAgent: BrowserAgentMode,
@@ -749,6 +756,7 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("updateServerSettings"),
     params: Schema.Struct({
       autoSettleDays: Schema.optionalKey(AutoSettleDays),
+      worktreeCleanupDays: Schema.optionalKey(WorktreeCleanupDays),
       responseStreaming: Schema.optionalKey(ResponseStreaming),
       autoCompactPercent: Schema.optionalKey(AutoCompactPercent),
       browserAgent: Schema.optionalKey(BrowserAgentMode),
@@ -1025,6 +1033,13 @@ export const ClientFrame = Schema.Union([
   }),
   /** 列出服务端管理的所有 worktree(含线程已删除后保留的),用于清理界面。 */
   Schema.Struct({ id: Id, method: Schema.Literal("listWorktrees") }),
+  /** 每个 worktree 目录占的磁盘(字节,读不出来为 null);要遍历目录,所以和列表分开取。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("getWorktreeUsage") }),
+  /**
+   * 立刻清理能放心删的保留 worktree:没有线程在用、没有未提交改动、分支上没有别处没有的提交
+   * (和"自动清理"同一条规则,不看闲置天数)。有改动或有未合并提交的一个都不动。
+   */
+  Schema.Struct({ id: Id, method: Schema.Literal("cleanupWorktrees") }),
   /** 删除一个保留的 worktree(目录、分支、base ref);还在被线程使用的会被拒绝。 */
   Schema.Struct({
     id: Id,
@@ -1758,6 +1773,8 @@ export const ManagedWorktree = Schema.Struct({
   inUse: Schema.Boolean,
   changedFiles: Schema.Number,
   commitsAhead: Schema.Number,
+  /** 最近一次动过它的时间:分支最后一次提交和目录修改时间里较晚的那个(ISO)。 */
+  lastActivityAt: Schema.String,
 });
 export type ManagedWorktree = typeof ManagedWorktree.Type;
 
@@ -2056,6 +2073,19 @@ export interface RpcResults {
   readonly createPullRequest: { readonly url: string };
   readonly generatePullRequestText: { readonly title: string; readonly body: string };
   readonly listWorktrees: ReadonlyArray<ManagedWorktree>;
+  readonly getWorktreeUsage: ReadonlyArray<{
+    readonly path: string;
+    readonly bytes: number | null;
+  }>;
+  readonly cleanupWorktrees: {
+    readonly removed: ReadonlyArray<{
+      readonly path: string;
+      readonly branch: string;
+      readonly projectName: string;
+    }>;
+    /** 因为有改动、有未合并提交或删不掉而留下的个数。 */
+    readonly kept: number;
+  };
   readonly removeWorktree: Record<string, never>;
   readonly openTerminal: TerminalInfo;
   readonly terminalInput: Record<string, never>;

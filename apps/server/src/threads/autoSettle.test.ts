@@ -103,24 +103,28 @@ describe("server settings", () => {
     const { db } = createCore();
     expect(getServerSettings(db)).toEqual({
       autoSettleDays: 7,
+      worktreeCleanupDays: 0,
       responseStreaming: "realtime",
       autoCompactPercent: 85,
       browserAgent: "local",
     });
     expect(updateServerSettings(db, { autoSettleDays: 30 })).toEqual({
       autoSettleDays: 30,
+      worktreeCleanupDays: 0,
       responseStreaming: "realtime",
       autoCompactPercent: 85,
       browserAgent: "local",
     });
     expect(updateServerSettings(db, {})).toEqual({
       autoSettleDays: 30,
+      worktreeCleanupDays: 0,
       responseStreaming: "realtime",
       autoCompactPercent: 85,
       browserAgent: "local",
     });
     expect(updateServerSettings(db, { responseStreaming: "paragraph" })).toEqual({
       autoSettleDays: 30,
+      worktreeCleanupDays: 0,
       responseStreaming: "paragraph",
       autoCompactPercent: 85,
       browserAgent: "local",

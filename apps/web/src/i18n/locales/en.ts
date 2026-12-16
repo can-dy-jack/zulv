@@ -1634,6 +1634,18 @@ export const en = {
     clean: "No changes",
     stats: "{{files}} uncommitted files · {{commits}} commits ahead",
     confirmRemove: "Confirm (changes are lost)",
+    cleanup: "Cleanup",
+    autoCleanup: "Auto-remove idle worktrees",
+    autoCleanupHint:
+      "Kept worktrees (their conversations are gone) are removed once they have been idle this long — but only if nothing uses them, they have no uncommitted changes and no commits that exist nowhere else. Checked hourly. Worktrees with work in them are never removed automatically.",
+    cleanNow: "Clean up now",
+    cleanNowHint:
+      "Remove every kept worktree that is safe to remove: unused, no uncommitted changes, nothing unmerged.",
+    cleanNowButton: "Clean up",
+    cleaning: "Cleaning up…",
+    cleanupDone:
+      "Removed {{removed}} worktree(s); {{kept}} left because they have changes, unmerged commits or could not be removed.",
+    lastUsed: "last used {{time}}",
     newThread: "Start a conversation here",
     noneKept: "No kept worktrees",
   },

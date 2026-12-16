@@ -10,6 +10,7 @@ import { saveFetchedModels } from "./agents/agentModels.ts";
 import { modelForContext } from "./agents/contextVariants.ts";
 import { startAgentHealth, type AgentHealthOptions } from "./agents/agentHealth.ts";
 import { startAutoSettle } from "./threads/autoSettle.ts";
+import { startWorktreeCleanup } from "./workspace/worktreeCleanup.ts";
 import { createBus } from "./orchestration/bus.ts";
 import { createCheckpointService } from "./workspace/checkpoint.ts";
 import {
@@ -69,6 +70,8 @@ export interface CoreOptions {
   readonly keepEvents?: number;
   /** 自动收纳的扫描间隔;默认 10 分钟。 */
   readonly autoSettleIntervalMs?: number;
+  /** 保留的 worktree 自动清理的扫描间隔;默认 1 小时。 */
+  readonly worktreeCleanupIntervalMs?: number;
   /**
    * 起标题的生成器(默认用线程自己的 agent 开一次性会话,见 `createTitleGenerator`)。
    * 不传就不自动起标题(第一条消息后标题保持原样),测试默认不碰外部命令;手动"重新生成标题"也不会换。
@@ -181,6 +184,11 @@ export function startCore(options: CoreOptions) {
     ...(options.retryBaseMs === undefined ? {} : { retryBaseMs: options.retryBaseMs }),
   });
   worker.wake();
+  const stopWorktreeCleanup = startWorktreeCleanup(
+    db,
+    worktreeRoot,
+    options.worktreeCleanupIntervalMs,
+  );
   const stopAutoSettle = startAutoSettle(
     db,
     sink,
@@ -325,6 +333,7 @@ export function startCore(options: CoreOptions) {
       closed = true;
       stopAgentHealth();
       stopAutoSettle();
+      stopWorktreeCleanup();
       terminals.closeAll();
       ports.close();
       previews.closeAll();

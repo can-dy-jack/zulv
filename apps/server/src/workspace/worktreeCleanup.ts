@@ -6,11 +6,17 @@ import {
   type Thread,
   type ThreadWorktree,
 } from "@zulv/contracts";
-import { existsSync, readdirSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { promisify } from "node:util";
 import type { Db } from "../persistence/db.ts";
+import { getServerSettings } from "../persistence/settings.ts";
+import { git as runGit } from "./git.ts";
 import { listProjects } from "./projects.ts";
 import { removeWorktree, worktreeBranch, worktreeInfo } from "./worktree.ts";
+
+const execFileAsync = promisify(execFile);
 
 /** 线程还在用的 worktree 路径集合(线程删掉后保留的才算"可清理")。 */
 export function worktreePathsInUse(db: Db): Set<string> {
@@ -68,13 +74,15 @@ function projectForDir(db: Db, dir: string) {
   return listProjects(db).find((p) => p.isGit && p.id.startsWith(dir));
 }
 
-/**
- * 列出 root 之下管理的所有 worktree,带上未提交改动和领先提交数(清理时给用户看的代价)。
- * 项目已删除的目录跳过:拿不到仓库就删不掉分支,先不管。
- */
-export async function listManagedWorktrees(db: Db, root: string): Promise<ManagedWorktree[]> {
-  const inUse = worktreePathsInUse(db);
-  const out: ManagedWorktree[] = [];
+interface Found {
+  readonly path: string;
+  readonly threadId: string;
+  readonly project: Project;
+}
+
+/** root 之下管理的所有 worktree 目录(不读 git,很快)。项目已删除的目录跳过:拿不到仓库就删不掉分支,先不管。 */
+function enumerateWorktrees(db: Db, root: string): Found[] {
+  const out: Found[] = [];
   let groups: string[];
   try {
     groups = readdirSync(root);
@@ -93,26 +101,139 @@ export async function listManagedWorktrees(db: Db, root: string): Promise<Manage
     }
     for (const threadId of entries) {
       const path = join(dir, threadId);
-      if (!existsSync(join(path, ".git"))) continue;
-      const branch = (await worktreeBranch(path)) ?? defaultWorktreeBranch(threadId);
-      const info = await worktreeInfo(project.rootPath, { path, branch }).catch(() => ({
-        exists: true,
-        changedFiles: 0,
-        commitsAhead: 0,
-      }));
-      out.push({
+      if (existsSync(join(path, ".git"))) out.push({ path, threadId, project });
+    }
+  }
+  return out;
+}
+
+/** 分支最后一次提交和目录修改时间里较晚的那个。 */
+async function lastActivity(found: Found, branch: string): Promise<number> {
+  let latest = 0;
+  try {
+    latest = statSync(found.path).mtimeMs;
+  } catch {}
+  const committed = await runGit(["log", "-1", "--format=%ct", branch], found.project.rootPath)
+    .then((result) => (result.code === 0 ? Number(result.stdout.trim()) * 1000 : 0))
+    .catch(() => 0);
+  return Math.max(latest, Number.isFinite(committed) ? committed : 0);
+}
+
+/**
+ * 列出 root 之下管理的所有 worktree,带上未提交改动和领先提交数(清理时给用户看的代价)。
+ * `known` 为 false 表示 git 读不出这个目录的状态:界面上按"没有改动"显示,但自动清理不能当它是干净的。
+ */
+async function collectWorktrees(
+  db: Db,
+  root: string,
+): Promise<ReadonlyArray<{ readonly item: ManagedWorktree; readonly known: boolean }>> {
+  const inUse = worktreePathsInUse(db);
+  const out: { item: ManagedWorktree; known: boolean }[] = [];
+  for (const found of enumerateWorktrees(db, root)) {
+    const { path, threadId, project } = found;
+    const branch = (await worktreeBranch(path)) ?? defaultWorktreeBranch(threadId);
+    const info = await worktreeInfo(project.rootPath, { path, branch }).catch(() => null);
+    out.push({
+      known: info !== null,
+      item: {
         path,
         threadId,
         projectId: project.id,
         projectName: project.name,
         branch,
         inUse: inUse.has(path),
-        changedFiles: info.changedFiles,
-        commitsAhead: info.commitsAhead,
-      });
-    }
+        changedFiles: info?.changedFiles ?? 0,
+        commitsAhead: info?.commitsAhead ?? 0,
+        lastActivityAt: new Date(await lastActivity(found, branch)).toISOString(),
+      },
+    });
   }
   return out;
+}
+
+export async function listManagedWorktrees(db: Db, root: string): Promise<ManagedWorktree[]> {
+  return (await collectWorktrees(db, root)).map(({ item }) => item);
+}
+
+/** 每个 worktree 目录占的磁盘(字节);`du` 读不出来(超时、没有这个命令)就是 null。 */
+export async function worktreeUsage(
+  db: Db,
+  root: string,
+): Promise<{ path: string; bytes: number | null }[]> {
+  const out: { path: string; bytes: number | null }[] = [];
+  for (const { path } of enumerateWorktrees(db, root)) {
+    const kilobytes = await execFileAsync("du", ["-sk", path], { timeout: 60_000 }).then(
+      ({ stdout }) => Number.parseInt(stdout, 10),
+      () => Number.NaN,
+    );
+    out.push({ path, bytes: Number.isFinite(kilobytes) ? kilobytes * 1024 : null });
+  }
+  return out;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * 清理保留下来的 worktree(线程早就删了的)。只删放心的:没有线程在用、没有未提交改动、
+ * 分支上没有别处没有的提交(读不出状态的不算);`inactiveDays` 之内动过的也留着。
+ * 有改动或未合并提交的一个都不动。删不掉的留着,计入 kept。
+ */
+export async function cleanupKeptWorktrees(
+  db: Db,
+  root: string,
+  options: { readonly inactiveDays: number; readonly nowMs?: number },
+): Promise<{
+  removed: { path: string; branch: string; projectName: string }[];
+  kept: number;
+}> {
+  const cutoff = (options.nowMs ?? Date.now()) - options.inactiveDays * DAY_MS;
+  const removed: { path: string; branch: string; projectName: string }[] = [];
+  let kept = 0;
+  for (const { item, known } of await collectWorktrees(db, root)) {
+    if (item.inUse) continue;
+    const safe =
+      known &&
+      item.changedFiles === 0 &&
+      item.commitsAhead === 0 &&
+      Date.parse(item.lastActivityAt) <= cutoff;
+    if (!safe) {
+      kept += 1;
+      continue;
+    }
+    try {
+      await removeManagedWorktree(db, root, item.path);
+      removed.push({ path: item.path, branch: item.branch, projectName: item.projectName });
+    } catch {
+      kept += 1;
+    }
+  }
+  return { removed, kept };
+}
+
+/** 按设置里的天数定期清理保留的 worktree;关闭(0 天)时什么也不做。启动时先跑一次。 */
+export function startWorktreeCleanup(
+  db: Db,
+  root: string,
+  intervalMs = 60 * 60 * 1000,
+): () => void {
+  let running = false;
+  const run = async () => {
+    const days = getServerSettings(db).worktreeCleanupDays;
+    if (days === 0 || running) return;
+    running = true;
+    try {
+      const { removed } = await cleanupKeptWorktrees(db, root, { inactiveDays: days });
+      if (removed.length > 0) console.info(`[server] removed ${removed.length} unused worktree(s)`);
+    } catch (error) {
+      console.error("[server] worktree cleanup failed:", error);
+    } finally {
+      running = false;
+    }
+  };
+  void run();
+  const timer = setInterval(() => void run(), intervalMs);
+  timer.unref();
+  return () => clearInterval(timer);
 }
 
 /**

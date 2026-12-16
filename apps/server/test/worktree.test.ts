@@ -15,7 +15,9 @@ import {
 } from "../src/workspace/projects.ts";
 import { removeProject } from "../src/workspace/projectRemoval.ts";
 import { CommandRejected } from "../src/orchestration/sink.ts";
+import { ensureWorktree } from "../src/workspace/worktree.ts";
 import {
+  cleanupKeptWorktrees,
   listManagedWorktrees,
   otherWorktreeUsers,
   removeManagedWorktree,
@@ -695,5 +697,65 @@ describe("reusing a worktree", () => {
       reuseWorktree: "/somewhere",
     };
     expect(() => core.sink.dispatch(command)).toThrow(CommandRejected);
+  });
+});
+
+describe("cleaning up kept worktrees", () => {
+  async function keptWorktree(core: Core, repo: string, name: string) {
+    const project = listProjects(core.db)[0] ?? addProject(core.db, repo);
+    const path = join(core.worktreeRoot, project.id.slice(0, 8), name);
+    const branch = `zulv/${name}`;
+    await ensureWorktree(repo, name, { path, branch });
+    return { path, branch };
+  }
+  const commitIn = (cwd: string) => {
+    writeFileSync(join(cwd, "new.txt"), "x\n");
+    sh(cwd, "add", "-A");
+    sh(cwd, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "work");
+  };
+
+  it("removes only the clean, fully merged, idle ones", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const clean = await keptWorktree(core, repo, "clean");
+    const dirty = await keptWorktree(core, repo, "dirty");
+    const ahead = await keptWorktree(core, repo, "ahead");
+    writeFileSync(join(dirty.path, "wip.txt"), "x\n");
+    commitIn(ahead.path);
+
+    const result = await cleanupKeptWorktrees(core.db, core.worktreeRoot, { inactiveDays: 0 });
+    expect(result.removed.map((item) => item.path)).toEqual([clean.path]);
+    expect(result.kept).toBe(2);
+    expect(existsSync(clean.path)).toBe(false);
+    expect(sh(repo, "branch", "--list", clean.branch)).toBe("");
+    expect(existsSync(dirty.path)).toBe(true);
+    expect(existsSync(ahead.path)).toBe(true);
+  });
+
+  it("leaves recently used worktrees alone until they have been idle long enough", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const fresh = await keptWorktree(core, repo, "fresh");
+    const week = 7 * 24 * 60 * 60 * 1000;
+    expect(await cleanupKeptWorktrees(core.db, core.worktreeRoot, { inactiveDays: 7 })).toEqual({
+      removed: [],
+      kept: 1,
+    });
+    const later = await cleanupKeptWorktrees(core.db, core.worktreeRoot, {
+      inactiveDays: 7,
+      nowMs: Date.now() + week + 60_000,
+    });
+    expect(later.removed.map((item) => item.path)).toEqual([fresh.path]);
+  });
+
+  it("never touches a worktree a thread is using", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const threadId = createThread(core, repo, true);
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    const projection = await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+    const result = await cleanupKeptWorktrees(core.db, core.worktreeRoot, { inactiveDays: 0 });
+    expect(result).toEqual({ removed: [], kept: 0 });
+    expect(existsSync(projection.thread.worktree!.path)).toBe(true);
   });
 });

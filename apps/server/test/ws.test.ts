@@ -1298,12 +1298,14 @@ describe("ws rpc", () => {
     const client = await connect();
     expect(await client.request("getServerSettings")).toEqual({
       autoSettleDays: 7,
+      worktreeCleanupDays: 0,
       responseStreaming: "realtime",
       autoCompactPercent: 85,
       browserAgent: "local",
     });
     expect(await client.request("updateServerSettings", { autoSettleDays: 14 })).toEqual({
       autoSettleDays: 14,
+      worktreeCleanupDays: 0,
       responseStreaming: "realtime",
       autoCompactPercent: 85,
       browserAgent: "local",
@@ -1312,24 +1314,30 @@ describe("ws rpc", () => {
       await client.request("updateServerSettings", { responseStreaming: "paragraph" }),
     ).toEqual({
       autoSettleDays: 14,
+      worktreeCleanupDays: 0,
       responseStreaming: "paragraph",
       autoCompactPercent: 85,
       browserAgent: "local",
     });
     expect(await client.request("updateServerSettings", { autoCompactPercent: 90 })).toEqual({
       autoSettleDays: 14,
+      worktreeCleanupDays: 0,
       responseStreaming: "paragraph",
       autoCompactPercent: 90,
       browserAgent: "local",
     });
     expect(await client.request("getServerSettings")).toEqual({
       autoSettleDays: 14,
+      worktreeCleanupDays: 0,
       responseStreaming: "paragraph",
       autoCompactPercent: 90,
       browserAgent: "local",
     });
     expect(await client.request("updateServerSettings", { browserAgent: "off" })).toMatchObject({
       browserAgent: "off",
+    });
+    expect(await client.request("updateServerSettings", { worktreeCleanupDays: 7 })).toMatchObject({
+      worktreeCleanupDays: 7,
     });
   });
 

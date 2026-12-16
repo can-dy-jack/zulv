@@ -1564,6 +1564,17 @@ export const zhCN = {
     clean: "没有改动",
     stats: "{{files}} 个未提交文件 · 领先 {{commits}} 个提交",
     confirmRemove: "确认删除（改动会丢）",
+    cleanup: "清理",
+    autoCleanup: "自动清理闲置的 worktree",
+    autoCleanupHint:
+      "线程已删除、保留下来的 worktree，闲置超过这个时间就自动删掉——前提是没有线程在用、没有未提交的改动、分支上没有别处没有的提交。每小时检查一次。有未保存工作的永远不会被自动删除。",
+    cleanNow: "立即清理",
+    cleanNowHint: "删除所有能放心删的保留 worktree：没人用、没有未提交改动、没有未合并的提交。",
+    cleanNowButton: "清理",
+    cleaning: "清理中…",
+    cleanupDone:
+      "已删除 {{removed}} 个 worktree；另有 {{kept}} 个因为有改动、有未合并的提交或删不掉而保留。",
+    lastUsed: "最近使用 {{time}}",
     newThread: "在此新建对话",
     noneKept: "没有保留的 worktree",
   },

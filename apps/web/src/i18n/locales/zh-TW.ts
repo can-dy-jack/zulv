@@ -1562,6 +1562,17 @@ export const zhTW = {
     clean: "沒有改動",
     stats: "{{files}} 個未提交檔案 · 領先 {{commits}} 個提交",
     confirmRemove: "確認刪除（改動會丟失）",
+    cleanup: "清理",
+    autoCleanup: "自動清理閒置的 worktree",
+    autoCleanupHint:
+      "對話已刪除、保留下來的 worktree，閒置超過這段時間就自動刪除——前提是沒有對話在用、沒有未提交的變更、分支上沒有別處沒有的提交。每小時檢查一次。有未儲存工作的永遠不會被自動刪除。",
+    cleanNow: "立即清理",
+    cleanNowHint: "刪除所有可以放心刪除的保留 worktree：沒人用、沒有未提交變更、沒有未合併的提交。",
+    cleanNowButton: "清理",
+    cleaning: "清理中…",
+    cleanupDone:
+      "已刪除 {{removed}} 個 worktree；另有 {{kept}} 個因為有變更、有未合併的提交或刪不掉而保留。",
+    lastUsed: "最近使用 {{time}}",
     newThread: "在此新增對話",
     noneKept: "沒有保留的 worktree",
   },

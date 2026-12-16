@@ -73,10 +73,12 @@ import {
 import { removeWorktree, worktreeBaseRefOf, worktreeInfo } from "../workspace/worktree.ts";
 import { listBranches, mergeIntoBase, updateFromBase } from "../workspace/worktreeMerge.ts";
 import {
+  cleanupKeptWorktrees,
   listManagedWorktrees,
   otherWorktreeUsers,
   removeManagedWorktree,
   resolveReusableWorktree,
+  worktreeUsage,
 } from "../workspace/worktreeCleanup.ts";
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
@@ -195,6 +197,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   createPullRequest: "write",
   generatePullRequestText: "write",
   listWorktrees: "read",
+  // 要遍历每个 worktree 目录算大小,较慢但不改任何东西
+  getWorktreeUsage: "read",
+  // 会删目录和分支,影响所有项目:和设置页里的清理开关一样只有 admin
+  cleanupWorktrees: "admin",
   removeWorktree: "write",
   dispatchCommand: "write",
   uploadAttachment: "write",
@@ -660,6 +666,16 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"listWorktrees">(
             frame.id,
             await listManagedWorktrees(core.db, core.worktreeRoot),
+          );
+        case "getWorktreeUsage":
+          return reply<"getWorktreeUsage">(
+            frame.id,
+            await worktreeUsage(core.db, core.worktreeRoot),
+          );
+        case "cleanupWorktrees":
+          return reply<"cleanupWorktrees">(
+            frame.id,
+            await cleanupKeptWorktrees(core.db, core.worktreeRoot, { inactiveDays: 0 }),
           );
         case "removeWorktree": {
           try {
