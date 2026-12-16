@@ -773,6 +773,20 @@ describe("ws worktree status and thread deletion", () => {
       done: true,
     });
     expect(readFileSync(join(repo, "a.txt"), "utf8")).toBe("feature\n");
+    const log = await client.request("getGitLog", { threadId, limit: 2, skip: 0 });
+    expect(log.commits).toHaveLength(2);
+    expect(log.hasMore).toBe(true);
+    expect(
+      (await client.request("getGitCommit", { threadId, sha: log.commits[0]!.sha })).message,
+    ).toContain("Merge");
+    expect((await client.request("getGitBlame", { threadId, path: "a.txt" })).lines).toHaveLength(
+      1,
+    );
+    await expect(
+      client.request("getGitCommit", { threadId, sha: "nothex!" }),
+    ).rejects.toMatchObject({
+      code: "invalid",
+    });
     const worktreeThread = id("thread");
     core.sink.dispatch({
       type: "thread.create",

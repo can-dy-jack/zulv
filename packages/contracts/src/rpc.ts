@@ -843,6 +843,35 @@ export const ClientFrame = Schema.Union([
       from: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
     }),
   }),
+  /** 当前分支的提交历史(分页),可以限定到一个文件。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getGitLog"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      limit: Schema.Number.check(Schema.isInt(), Schema.isBetween({ minimum: 1, maximum: 100 })),
+      skip: Schema.Number.check(
+        Schema.isInt(),
+        Schema.isBetween({ minimum: 0, maximum: 1_000_000 }),
+      ),
+      path: Schema.optionalKey(GitPath),
+    }),
+  }),
+  /** 一个提交的完整说明和改动。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getGitCommit"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      sha: Schema.String.check(Schema.isMaxLength(40)),
+    }),
+  }),
+  /** 文件每一行是谁、哪个提交改的。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getGitBlame"),
+    params: Schema.Struct({ threadId: Schema.String, path: GitPath }),
+  }),
   /** 解决一个冲突文件:取我方 / 对方的整个文件,或标记手工改好的为已解决(都会 `git add`)。 */
   Schema.Struct({
     id: Id,
@@ -1730,6 +1759,36 @@ export const BranchList = Schema.Struct({
 });
 export type BranchList = typeof BranchList.Type;
 
+export const CommitSummary = Schema.Struct({
+  sha: Schema.String,
+  shortSha: Schema.String,
+  author: Schema.String,
+  /** 作者时间,ISO 8601。 */
+  date: Schema.String,
+  subject: Schema.String,
+  /** 指向这个提交的分支和标签。 */
+  refs: Schema.Array(Schema.String),
+});
+export type CommitSummary = typeof CommitSummary.Type;
+
+export const CommitDetail = Schema.Struct({
+  message: Schema.String,
+  patch: Schema.String,
+  truncated: Schema.Boolean,
+});
+export type CommitDetail = typeof CommitDetail.Type;
+
+export const BlameInfo = Schema.Struct({
+  /** 提交的作者、时间、标题,按完整 sha 查;全 0 的 sha 是还没提交的行。 */
+  commits: Schema.Record(
+    Schema.String,
+    Schema.Struct({ author: Schema.String, date: Schema.String, summary: Schema.String }),
+  ),
+  /** 文件每一行对应的提交 sha(第 1 行是下标 0)。 */
+  lines: Schema.Array(Schema.String),
+});
+export type BlameInfo = typeof BlameInfo.Type;
+
 export const PullRequestInfo = Schema.Struct({
   number: Schema.Number,
   url: Schema.String,
@@ -1875,6 +1934,12 @@ export interface RpcResults {
   readonly gitResolveConflict: Record<string, never>;
   readonly gitOperation: { readonly done: boolean };
   readonly gitSwitchBranch: { readonly branch: string };
+  readonly getGitLog: {
+    readonly commits: ReadonlyArray<CommitSummary>;
+    readonly hasMore: boolean;
+  };
+  readonly getGitCommit: CommitDetail;
+  readonly getGitBlame: BlameInfo;
   readonly gitCommit: { readonly sha: string; readonly subject: string };
   readonly generateCommitMessage: { readonly message: string };
   readonly gitSync: Record<string, never>;

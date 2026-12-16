@@ -31,6 +31,7 @@ import {
   type GitRows,
   type GitSection,
 } from "./gitRows.ts";
+import { GitHistory } from "./GitHistory.tsx";
 import { RemoteBar } from "./RemoteBar.tsx";
 import { WorktreeBar } from "./WorktreeBar.tsx";
 import styles from "./GitPanel.module.css";
@@ -704,6 +705,7 @@ export function GitPanel({
               version={status}
             />
             {status.truncated && <div className="form-error">{t("gitPanel.truncated")}</div>}
+            <GitHistory threadId={threadId} head={status.head} mode={viewMode} />
           </>
         )}
       </div>

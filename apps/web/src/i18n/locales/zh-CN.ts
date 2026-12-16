@@ -680,6 +680,9 @@ export const zhCN = {
     fileCount_other: "{{count}} 个文件",
   },
   gitPanel: {
+    history: "提交历史",
+    noCommits: "还没有提交",
+    loadMore: "加载更多",
     conflict: {
       ours: "我方",
       theirs: "对方",
@@ -833,6 +836,8 @@ export const zhCN = {
     },
   },
   fileView: {
+    blame: "显示每一行是谁改的",
+    notCommitted: "还没提交",
     refresh: "重新读取",
     copyPath: "复制路径",
     loading: "正在读取…",

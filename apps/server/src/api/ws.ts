@@ -55,6 +55,7 @@ import {
   collectCommitContext,
   sanitizeCommitMessage,
 } from "../workspace/commitMessage.ts";
+import { gitBlame, gitLog, gitShow } from "../workspace/gitHistory.ts";
 import { switchBranch } from "../workspace/gitBranches.ts";
 import { resolveConflict, runOperation } from "../workspace/gitConflicts.ts";
 import { applyHunk } from "../workspace/gitHunk.ts";
@@ -155,6 +156,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 只返回分支和改动的文件名,不含内容;和 getWorktreeDiff 同级
   getGitStatus: "read",
   getGitFileDiff: "read",
+  // 提交历史和 blame:作者、时间、提交说明和改动,和 diff 同级
+  getGitLog: "read",
+  getGitCommit: "read",
+  getGitBlame: "read",
   // 会改仓库(暂存、丢弃、提交)或用线程的 agent 开一次性会话(spawn agent)
   gitSetStaged: "write",
   gitDiscard: "write",
@@ -689,6 +694,23 @@ export async function startWsServer(options: WsServerOptions) {
           });
           return reply<"gitApplyHunk">(frame.id, {});
         }
+        case "getGitLog": {
+          const { threadId, limit, skip, path } = frame.params;
+          return reply<"getGitLog">(
+            frame.id,
+            await gitLog(gitCwd(threadId).cwd, { limit, skip, path }),
+          );
+        }
+        case "getGitCommit":
+          return reply<"getGitCommit">(
+            frame.id,
+            await gitShow(gitCwd(frame.params.threadId).cwd, frame.params.sha),
+          );
+        case "getGitBlame":
+          return reply<"getGitBlame">(
+            frame.id,
+            await gitBlame(gitCwd(frame.params.threadId).cwd, frame.params.path),
+          );
         case "gitSwitchBranch": {
           const { cwd, thread } = gitCwd(frame.params.threadId);
           if (thread.worktree !== undefined)

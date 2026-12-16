@@ -676,6 +676,9 @@ export const zhTW = {
     fileCount_other: "{{count}} 個檔案",
   },
   gitPanel: {
+    history: "提交歷史",
+    noCommits: "還沒有提交",
+    loadMore: "載入更多",
     conflict: {
       ours: "我方",
       theirs: "對方",
@@ -829,6 +832,8 @@ export const zhTW = {
     },
   },
   fileView: {
+    blame: "顯示每一行是誰改的",
+    notCommitted: "還沒提交",
     refresh: "重新讀取",
     copyPath: "複製路徑",
     loading: "正在讀取…",

@@ -1,6 +1,6 @@
-import type { WorkspaceFile } from "@zulv/contracts";
+import type { BlameInfo, WorkspaceFile } from "@zulv/contracts";
 import { RpcRequestError } from "@zulv/client-runtime/connection";
-import { RefreshCw } from "lucide-react";
+import { RefreshCw, UserRound } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
@@ -54,6 +54,23 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
       live = false;
     };
   }, [threadId, path, reload, t]);
+  const [blameOn, setBlameOn] = useState(false);
+  const [blame, setBlame] = useState<BlameInfo | null>(null);
+  const [blameError, setBlameError] = useState<string | null>(null);
+  // 文件换了、刷新了就丢掉旧的 blame;开着的话重新读
+  useEffect(() => {
+    setBlame(null);
+    setBlameError(null);
+    if (!blameOn) return;
+    let live = true;
+    connection.request("getGitBlame", { threadId, path }).then(
+      (info) => live && setBlame(info),
+      (reason: unknown) => live && setBlameError(errorText(reason)),
+    );
+    return () => {
+      live = false;
+    };
+  }, [blameOn, threadId, path, reload]);
   const file = loaded.status === "ready" ? loaded.file : null;
   const rendered = useMemo(
     () => (file === null || file.binary ? null : renderFile(file.path, file.content)),
@@ -87,6 +104,17 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
           variant="ghost"
           size="xs"
           icon
+          aria-label={t("fileView.blame")}
+          title={t("fileView.blame")}
+          aria-pressed={blameOn}
+          onClick={() => setBlameOn((current) => !current)}
+        >
+          <UserRound size={13} strokeWidth={1.75} aria-hidden />
+        </Button>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
           aria-label={t("fileView.refresh")}
           title={t("fileView.refresh")}
           onClick={() => setReload((n) => n + 1)}
@@ -115,10 +143,36 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
       ) : (
         <>
           {loaded.file.truncated && <p className={styles.notice}>{t("fileView.truncated")}</p>}
+          {blameError !== null && <p className={styles.notice}>{blameError}</p>}
           <div ref={scroller} className={styles.scroller}>
             <div className={styles.code}>
               {band !== null && (
                 <div className={styles.band} style={{ top: band.top, height: band.height }} />
+              )}
+              {blameOn && blame !== null && (
+                <div className={styles.blame} data-blame>
+                  {blame.lines.map((sha, index) => {
+                    const first = index === 0 || blame.lines[index - 1] !== sha;
+                    const info = blame.commits[sha];
+                    const uncommitted = /^0+$/.test(sha);
+                    return (
+                      <span
+                        key={index}
+                        title={
+                          uncommitted || info === undefined
+                            ? t("fileView.notCommitted")
+                            : `${info.summary}\n${info.author} · ${info.date.slice(0, 10)} · ${sha.slice(0, 7)}`
+                        }
+                      >
+                        {first
+                          ? uncommitted
+                            ? "·"
+                            : `${sha.slice(0, 7)} ${info?.author ?? ""}`
+                          : "\u00a0"}
+                      </span>
+                    );
+                  })}
+                </div>
               )}
               <div className={styles.gutter} aria-hidden>
                 {Array.from({ length: rendered?.lines ?? 0 }, (_, index) => (

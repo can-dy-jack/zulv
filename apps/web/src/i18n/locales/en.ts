@@ -686,6 +686,9 @@ export const en = {
     fileCount_other: "{{count}} files",
   },
   gitPanel: {
+    history: "History",
+    noCommits: "No commits yet",
+    loadMore: "Load more",
     conflict: {
       ours: "Ours",
       theirs: "Theirs",
@@ -849,6 +852,8 @@ export const en = {
     },
   },
   fileView: {
+    blame: "Show who changed each line",
+    notCommitted: "Not committed yet",
     refresh: "Reload",
     copyPath: "Copy path",
     loading: "Reading…",

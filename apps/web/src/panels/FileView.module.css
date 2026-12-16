@@ -99,3 +99,20 @@
   background: transparent;
   font: inherit;
 }
+
+.blame {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 14em;
+  padding: 0 var(--space-2) 0 var(--space-3);
+  background: var(--bg-panel);
+  color: var(--text-3);
+  user-select: none;
+}
+
+.blame span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
