@@ -36,13 +36,21 @@ export class GitError extends Error {
  * 所有 git 调用的统一入口:参数走数组、不经 shell;不让 git 在终端里等输入(`GIT_TERMINAL_PROMPT=0`);
  * 输出固定成 C 语言环境,解析和错误文案不随系统语言变。
  */
-export function git(
+export const git = (
+  args: ReadonlyArray<string>,
+  cwd: string,
+  options: GitOptions = {},
+): Promise<GitResult> => run("git", args, cwd, options);
+
+/** 同一套跑法给 `gh` 之类的命令行工具用(命令不存在时 reject,`error.code === "ENOENT"`)。 */
+export function run(
+  command: string,
   args: ReadonlyArray<string>,
   cwd: string,
   options: GitOptions = {},
 ): Promise<GitResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn("git", [...args], {
+    const child = spawn(command, [...args], {
       cwd,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...options.env },
       stdio: ["ignore", "pipe", "pipe"],
@@ -136,4 +144,24 @@ export function withRepoLock<T>(key: string, task: () => Promise<T>): Promise<T>
     if (locks.get(key) === tail) locks.delete(key);
   });
   return next;
+}
+
+/**
+ * 推送、拉取用哪个远端:分支的 upstream 所在的远端;没有 upstream 时用 `origin`,
+ * 没有 origin 但只有一个远端就用它;其余(没有远端、有好几个又没 origin)返回 null。
+ */
+export function pickRemote(remotes: ReadonlyArray<string>, upstream: string | null): string | null {
+  if (upstream !== null) {
+    const owner = remotes
+      .filter((remote) => upstream.startsWith(`${remote}/`))
+      .sort((a, b) => b.length - a.length)[0];
+    if (owner !== undefined) return owner;
+  }
+  if (remotes.includes("origin")) return "origin";
+  return remotes.length === 1 ? remotes[0]! : null;
+}
+
+export async function listRemotes(cwd: string): Promise<string[]> {
+  const result = await git(["remote"], cwd);
+  return result.code === 0 ? result.stdout.split("\n").filter((line) => line !== "") : [];
 }

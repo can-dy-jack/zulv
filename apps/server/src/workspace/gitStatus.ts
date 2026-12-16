@@ -1,7 +1,7 @@
 import type { GitChangeKind, GitFileStatus, GitOperation, GitStatus } from "@zulv/contracts";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { git, gitOk } from "./git.ts";
+import { git, gitOk, listRemotes, pickRemote } from "./git.ts";
 
 /** `files` 最多给这么多条(`counts` 仍是全量),免得巨大的未跟踪目录撑爆响应。 */
 const MAX_FILES = 2000;
@@ -126,7 +126,7 @@ export async function getGitStatus(
   cwd: string,
   options: { readonly base?: string | undefined } = {},
 ): Promise<GitStatus> {
-  const [dirs, status] = await Promise.all([
+  const [dirs, status, remotes] = await Promise.all([
     gitOk(["rev-parse", "--absolute-git-dir", "--show-prefix"], cwd),
     gitOk(
       [
@@ -141,6 +141,7 @@ export async function getGitStatus(
       ],
       cwd,
     ),
+    listRemotes(cwd),
   ]);
   const [gitDir = "", prefix = ""] = dirs.split("\n");
   const parsed = parseStatus(status, prefix);
@@ -154,6 +155,7 @@ export async function getGitStatus(
     detached: parsed.branch === null && parsed.oid !== null,
     head: parsed.oid === null ? null : parsed.oid.slice(0, 7),
     upstream: parsed.upstream,
+    remote: pickRemote(remotes, parsed.upstream),
     ahead: parsed.ahead,
     behind: parsed.behind,
     baseAhead,

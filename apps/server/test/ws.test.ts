@@ -592,6 +592,44 @@ describe("ws worktree status and thread deletion", () => {
     ).rejects.toMatchObject({ code: "not_found" });
   });
 
+  it("syncs a branch with its remote and reports the pull request state", async () => {
+    await setup();
+    const client = await connect();
+    const remote = tempDir("ade-sync-remote-");
+    execFileSync("git", ["init", "-q", "--bare", "-b", "main"], { cwd: remote });
+    const repo = tempDir("ade-sync-repo-");
+    const sh = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd: repo, encoding: "utf8" },
+      ).trimEnd();
+    sh("init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "init");
+    const { threadId } = createThread(core, repo);
+    await expect(client.request("gitSync", { threadId, action: "push" })).rejects.toMatchObject({
+      code: "rejected",
+    });
+    sh("remote", "add", "origin", remote);
+    await client.request("gitSync", { threadId, action: "push" });
+    expect(await client.request("getGitStatus", { threadId })).toMatchObject({
+      remote: "origin",
+      upstream: "origin/main",
+      ahead: 0,
+      behind: 0,
+    });
+    await client.request("gitSync", { threadId, action: "fetch" });
+    await expect(
+      client.request("generatePullRequestText", { threadId, base: "main" }),
+    ).rejects.toMatchObject({ code: "rejected" });
+    const noGit = createThread(core);
+    await expect(
+      client.request("getPullRequest", { threadId: noGit.threadId }),
+    ).rejects.toMatchObject({ code: "rejected" });
+  });
+
   it("says commit messages are unavailable without a title generator", async () => {
     await setup();
     const client = await connect();

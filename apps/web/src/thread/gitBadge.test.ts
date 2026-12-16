@@ -7,6 +7,7 @@ const status = (overrides: Partial<GitStatus> = {}): GitStatus => ({
   detached: false,
   head: "abc1234",
   upstream: null,
+  remote: null,
   ahead: null,
   behind: null,
   baseAhead: null,

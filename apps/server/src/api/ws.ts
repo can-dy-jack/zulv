@@ -54,7 +54,14 @@ import {
   sanitizeCommitMessage,
 } from "../workspace/commitMessage.ts";
 import { commitChanges, discardChanges, fileDiff, setStaged } from "../workspace/gitOps.ts";
-import { getSharedGitStatus } from "../workspace/gitStatus.ts";
+import { syncRemote } from "../workspace/gitRemote.ts";
+import { getSharedGitStatus, invalidateGitStatus } from "../workspace/gitStatus.ts";
+import { createPullRequest, getPullRequestState } from "../workspace/github.ts";
+import {
+  buildPullRequestPrompt,
+  collectPullRequestContext,
+  parsePullRequestText,
+} from "../workspace/pullRequestText.ts";
 import { worktreeBaseRef, worktreeInfo } from "../workspace/worktree.ts";
 import { listManagedWorktrees, removeManagedWorktree } from "../workspace/worktreeCleanup.ts";
 
@@ -147,6 +154,11 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   gitDiscard: "write",
   gitCommit: "write",
   generateCommitMessage: "write",
+  // 联网、用服务端这台电脑上的 git / gh 凭据,会推送到远端或在 GitHub 上建 PR
+  gitSync: "write",
+  getPullRequest: "write",
+  createPullRequest: "write",
+  generatePullRequestText: "write",
   listWorktrees: "read",
   removeWorktree: "write",
   dispatchCommand: "write",
@@ -677,6 +689,52 @@ export async function startWsServer(options: WsServerOptions) {
           if (message === "")
             throw new RpcError("rejected", "This provider cannot write commit messages.");
           return reply<"generateCommitMessage">(frame.id, { message });
+        }
+        case "gitSync": {
+          await syncRemote(gitCwd(frame.params.threadId).cwd, frame.params.action);
+          return reply<"gitSync">(frame.id, {});
+        }
+        case "getPullRequest":
+          return reply<"getPullRequest">(
+            frame.id,
+            await getPullRequestState(gitCwd(frame.params.threadId).cwd),
+          );
+        case "createPullRequest": {
+          const { threadId, title, body, base, draft } = frame.params;
+          const cwd = gitCwd(threadId).cwd;
+          try {
+            return reply<"createPullRequest">(
+              frame.id,
+              await createPullRequest(cwd, { title, body, base, draft }),
+            );
+          } finally {
+            invalidateGitStatus(cwd);
+          }
+        }
+        case "generatePullRequestText": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          const titles = core.titles;
+          if (titles?.ask === undefined)
+            throw new RpcError("rejected", "Text generation is not available.");
+          const context = await collectPullRequestContext(cwd, frame.params.base);
+          if (context === null)
+            throw new RpcError("rejected", "This branch has no commits beyond the base branch.");
+          let answer: string | null;
+          try {
+            answer = await titles.ask({
+              agentId: thread.agentId ?? core.agents.defaultId(),
+              prompt: buildPullRequestPrompt(context),
+            });
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot generate the text.",
+            );
+          }
+          const text = answer === null ? { title: "", body: "" } : parsePullRequestText(answer);
+          if (text.title === "")
+            throw new RpcError("rejected", "This provider cannot write pull request text.");
+          return reply<"generatePullRequestText">(frame.id, text);
         }
         case "openTerminal": {
           const thread = getThread(core.db, frame.params.threadId);

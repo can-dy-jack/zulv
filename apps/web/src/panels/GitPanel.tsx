@@ -15,6 +15,7 @@ import {
   type GitRow,
   type GitSection,
 } from "./gitRows.ts";
+import { RemoteBar } from "./RemoteBar.tsx";
 import styles from "./GitPanel.module.css";
 
 interface GitPanelProps {
@@ -342,6 +343,9 @@ export function GitPanel({ threadId, status, refresh, canWrite }: GitPanelProps)
           <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
         </Button>
       </header>
+      {status !== null && (
+        <RemoteBar threadId={threadId} status={status} refresh={refresh} canWrite={canWrite} />
+      )}
       <div className={styles.body}>
         {canWrite ? (
           <div className={styles.commit}>

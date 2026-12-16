@@ -837,6 +837,42 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("generateCommitMessage"),
     params: Schema.Struct({ threadId: Schema.String }),
   }),
+  /** 联网同步当前分支:fetch、快进式 pull、push(没有 upstream 时顺便建立);从不强推。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitSync"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      action: Schema.Literals(["fetch", "pull", "push"]),
+    }),
+  }),
+  /** 当前分支在 GitHub 上的 PR(用服务端的 `gh`);会联网。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getPullRequest"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  /** 推送当前分支并开一个 PR,返回它的地址。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("createPullRequest"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      title: Schema.String.check(Schema.isMaxLength(256)),
+      body: Schema.String.check(Schema.isMaxLength(60_000)),
+      base: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))),
+      draft: Schema.Boolean,
+    }),
+  }),
+  /** 用线程 agent 的便宜模型,按当前分支比 `base` 多出的改动起 PR 的标题和描述。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("generatePullRequestText"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      base: Schema.String.check(Schema.isMaxLength(200)),
+    }),
+  }),
   /** 列出服务端管理的所有 worktree(含线程已删除后保留的),用于清理界面。 */
   Schema.Struct({ id: Id, method: Schema.Literal("listWorktrees") }),
   /** 删除一个保留的 worktree(目录、分支、base ref);还在被线程使用的会被拒绝。 */
@@ -1586,6 +1622,8 @@ export const GitStatus = Schema.Struct({
   /** HEAD 的短提交号;还没有任何提交时为 null。 */
   head: Schema.NullOr(Schema.String),
   upstream: Schema.NullOr(Schema.String),
+  /** 推送、拉取用的远端名(upstream 所在的远端,没有就 origin 或唯一的那个);没有远端为 null。 */
+  remote: Schema.NullOr(Schema.String),
   /** 比 upstream 多出的提交数;没有 upstream 时为 null。 */
   ahead: Schema.NullOr(Schema.Number),
   behind: Schema.NullOr(Schema.Number),
@@ -1603,6 +1641,30 @@ export const GitStatus = Schema.Struct({
   truncated: Schema.Boolean,
 });
 export type GitStatus = typeof GitStatus.Type;
+
+export const PullRequestInfo = Schema.Struct({
+  number: Schema.Number,
+  url: Schema.String,
+  title: Schema.String,
+  state: Schema.Literals(["OPEN", "CLOSED", "MERGED"]),
+  isDraft: Schema.Boolean,
+  base: Schema.String,
+  /** 检查项汇总;没有检查项为 null。 */
+  checks: Schema.NullOr(
+    Schema.Struct({ passing: Schema.Number, failing: Schema.Number, pending: Schema.Number }),
+  ),
+});
+export type PullRequestInfo = typeof PullRequestInfo.Type;
+
+export const PullRequestState = Schema.Struct({
+  /** `gh` 的情况:没装 / 没登录 / 这个仓库的远端不是 GitHub / 可用。 */
+  gh: Schema.Literals(["missing", "unauthenticated", "unsupported", "ready"]),
+  /** 当前分支已有的 PR。 */
+  pr: Schema.NullOr(PullRequestInfo),
+  /** 远端的默认分支,开 PR 时的默认目标。 */
+  defaultBase: Schema.NullOr(Schema.String),
+});
+export type PullRequestState = typeof PullRequestState.Type;
 
 export const TurnDiff = Schema.Struct({ patch: Schema.String, truncated: Schema.Boolean });
 export type TurnDiff = typeof TurnDiff.Type;
@@ -1723,6 +1785,10 @@ export interface RpcResults {
   readonly gitDiscard: Record<string, never>;
   readonly gitCommit: { readonly sha: string; readonly subject: string };
   readonly generateCommitMessage: { readonly message: string };
+  readonly gitSync: Record<string, never>;
+  readonly getPullRequest: PullRequestState;
+  readonly createPullRequest: { readonly url: string };
+  readonly generatePullRequestText: { readonly title: string; readonly body: string };
   readonly listWorktrees: ReadonlyArray<ManagedWorktree>;
   readonly removeWorktree: Record<string, never>;
   readonly openTerminal: TerminalInfo;
