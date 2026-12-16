@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { BrowserOwner } from "../panels/rightPanelState.ts";
 import { BROWSER_PARTITION, type BrowserCommand } from "@zulv/shared/browser";
 import { webviewDriver, type BrowserDriver, type WebviewElement } from "./driver.ts";
 import { rememberRecent } from "./recent.ts";
@@ -33,11 +34,41 @@ export interface BrowserView {
   readonly error: BrowserLoadError | null;
   /** 每次请求聚焦地址栏(焦点在网页里按 ⌘L)加一。 */
   readonly addressFocusRequest: number;
+  /** 谁开的:agent 开的标签页由 agent 通过 `browser_*` 工具操作。 */
+  readonly owner: BrowserOwner;
+  /** agent 正在(刚刚)操作这个标签页。 */
+  readonly agentActive: boolean;
+  /** 用户按了"停止 agent 控制":之后 agent 的命令一律拒绝,直到恢复。 */
+  readonly agentPaused: boolean;
 }
 
 export interface LiveBrowser {
   readonly surfaceId: string;
   readonly url: string;
+  readonly owner: BrowserOwner;
+}
+
+/** 网页的一条控制台消息(给 agent 的 `browser_console`)。 */
+export interface ConsoleEntry {
+  readonly level: "verbose" | "info" | "warning" | "error";
+  readonly text: string;
+  readonly source: string;
+  readonly at: number;
+}
+
+/** agent 操作自己那个标签页用的句柄(hostClient 用)。 */
+export interface AgentTab {
+  readonly surfaceId: string;
+  readonly driver: BrowserDriver;
+  readonly view: () => BrowserView;
+  readonly console: () => ReadonlyArray<ConsoleEntry>;
+  readonly clearConsole: () => void;
+  /** 等 dom-ready(新建的实例)。 */
+  readonly ready: () => Promise<void>;
+  /** 等页面加载完:先等一小会儿看有没有开始导航,在加载就等 did-stop-loading,最多 `timeoutMs`。 */
+  readonly settle: (timeoutMs?: number) => Promise<void>;
+  /** 标记 agent 正在操作(工具栏和标签页上显示),结束后过一会儿自动熄灭。 */
+  readonly busy: <T>(work: () => Promise<T>) => Promise<T>;
 }
 
 interface Instance {
@@ -55,7 +86,17 @@ interface Instance {
   lastStyle: string;
   /** 由 `open` 新建、还等着标签页切过去的。 */
   activate: boolean;
+  console: ConsoleEntry[];
+  readonly readyWaiters: Set<() => void>;
+  readonly loadWaiters: Set<() => void>;
+  agentTimer: ReturnType<typeof setTimeout> | null;
 }
+
+/** 每个标签页留的控制台消息条数。 */
+const MAX_CONSOLE = 200;
+const CONSOLE_LEVELS = ["verbose", "info", "warning", "error"] as const;
+/** agent 的命令结束后"正在操作"再亮这么久(连续的命令之间不闪)。 */
+const AGENT_ACTIVE_LINGER_MS = 1500;
 
 /** 屏幕外的 webview 用的尺寸(还从没显示过的,比如网页弹窗变成的新标签页)。 */
 const OFFSCREEN_SIZE = { width: 1024, height: 768 };
@@ -86,7 +127,12 @@ function syncNavigation(instance: Instance): Partial<BrowserView> {
   return { canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward() };
 }
 
-function createInstance(threadId: string, surfaceId: string, url: string): Instance {
+function createInstance(
+  threadId: string,
+  surfaceId: string,
+  url: string,
+  owner: BrowserOwner,
+): Instance {
   const wrapper = document.createElement("div");
   wrapper.dataset["browserFrame"] = surfaceId;
   const webview = document.createElement("webview") as WebviewElement;
@@ -117,22 +163,48 @@ function createInstance(threadId: string, surfaceId: string, url: string): Insta
       canGoForward: false,
       error: null,
       addressFocusRequest: 0,
+      owner,
+      agentActive: false,
+      agentPaused: false,
     },
     placeholder: null,
     lastShownAt: Date.now(),
     lastStyle: "",
     activate: false,
+    console: [],
+    readyWaiters: new Set(),
+    loadWaiters: new Set(),
+    agentTimer: null,
   };
   webview.addEventListener("dom-ready", () => {
     instance.ready = true;
     instance.webContentsId = webview.getWebContentsId();
+    for (const resolve of instance.readyWaiters) resolve();
+    instance.readyWaiters.clear();
     update(instance, syncNavigation(instance));
+  });
+  webview.addEventListener("console-message", (event) => {
+    const { level, message, sourceId, line } = event as Event & {
+      level: number;
+      message: string;
+      sourceId: string;
+      line: number;
+    };
+    instance.console.push({
+      level: CONSOLE_LEVELS[level] ?? "info",
+      text: message.slice(0, 2000),
+      source: sourceId === "" ? "" : `${sourceId}:${line}`,
+      at: Date.now(),
+    });
+    if (instance.console.length > MAX_CONSOLE) instance.console.shift();
   });
   webview.addEventListener("did-start-loading", () =>
     update(instance, { loading: true, error: null }),
   );
   webview.addEventListener("did-stop-loading", () => {
     update(instance, { loading: false, ...syncNavigation(instance) });
+    for (const resolve of instance.loadWaiters) resolve();
+    instance.loadWaiters.clear();
     const { url: current, title } = instance.view;
     if (instance.view.error === null) rememberRecent({ url: current, title, at: Date.now() });
   });
@@ -161,6 +233,8 @@ function createInstance(threadId: string, surfaceId: string, url: string): Insta
       isMainFrame: boolean;
     };
     if (!failure.isMainFrame || failure.errorCode === ABORTED) return;
+    for (const resolve of instance.loadWaiters) resolve();
+    instance.loadWaiters.clear();
     update(instance, {
       loading: false,
       error: {
@@ -249,23 +323,66 @@ export function pickEvictions(candidates: ReadonlyArray<EvictionCandidate>, max:
 function evict(): void {
   const candidates = [...instances.entries()].map(([key, instance]) => ({
     key,
-    keep: instance.placeholder !== null || instance.activate,
+    // agent 的标签页也不回收:回收了 agent 手上的页面就没了
+    keep: instance.placeholder !== null || instance.activate || instance.view.owner === "agent",
     lastShownAt: instance.lastShownAt,
   }));
   for (const key of pickEvictions(candidates, MAX_LIVE_BROWSERS)) remove(key);
 }
 
-function ensure(threadId: string, surfaceId: string, url: string): Instance {
+function ensure(
+  threadId: string,
+  surfaceId: string,
+  url: string,
+  owner: BrowserOwner = "user",
+): Instance {
   const key = keyOf(threadId, surfaceId);
   let instance = instances.get(key);
   if (instance === undefined) {
-    instance = createInstance(threadId, surfaceId, url);
+    instance = createInstance(threadId, surfaceId, url, owner);
     instances.set(key, instance);
     mount(instance);
     evict();
     emit();
   }
   return instance;
+}
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+function agentHandle(instance: Instance): AgentTab {
+  return {
+    surfaceId: instance.surfaceId,
+    driver: instance.driver,
+    view: () => instance.view,
+    console: () => instance.console,
+    clearConsole: () => void (instance.console = []),
+    ready: () =>
+      instance.ready
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => instance.readyWaiters.add(resolve)),
+    async settle(timeoutMs = 10_000) {
+      await sleep(150);
+      if (!instance.view.loading) return;
+      await Promise.race([
+        new Promise<void>((resolve) => instance.loadWaiters.add(resolve)),
+        sleep(timeoutMs),
+      ]);
+    },
+    async busy(work) {
+      if (instance.agentTimer !== null) clearTimeout(instance.agentTimer);
+      instance.agentTimer = null;
+      if (!instance.view.agentActive) update(instance, { agentActive: true });
+      try {
+        return await work();
+      } finally {
+        instance.agentTimer = setTimeout(() => {
+          instance.agentTimer = null;
+          update(instance, { agentActive: false });
+        }, AGENT_ACTIVE_LINGER_MS);
+      }
+    },
+  };
 }
 
 const byWebContents = (webContentsId: number) =>
@@ -288,8 +405,14 @@ export const browserStore = {
   },
 
   /** 标签页显示出来:没有实例就按 `url` 建一个,并盖到占位元素上。 */
-  show: (threadId: string, surfaceId: string, url: string, placeholder: HTMLElement): void => {
-    const instance = ensure(threadId, surfaceId, url);
+  show: (
+    threadId: string,
+    surfaceId: string,
+    url: string,
+    placeholder: HTMLElement,
+    owner: BrowserOwner = "user",
+  ): void => {
+    const instance = ensure(threadId, surfaceId, url, owner);
     instance.placeholder = placeholder;
     instance.lastShownAt = Date.now();
     instance.activate = false;
@@ -314,9 +437,9 @@ export const browserStore = {
   },
 
   /** 在这个线程里新开一个实例(网页弹窗);线程的右侧面板会把它补成标签页并切过去(`takeActivation`)。 */
-  open: (threadId: string, url: string): string => {
+  open: (threadId: string, url: string, owner: BrowserOwner = "user"): string => {
     const surfaceId = newBrowserSurfaceId();
-    const instance = ensure(threadId, surfaceId, url);
+    const instance = ensure(threadId, surfaceId, url, owner);
     instance.activate = true;
     emit();
     return surfaceId;
@@ -352,7 +475,11 @@ export const browserStore = {
   list: (threadId: string): LiveBrowser[] => {
     return [...instances.values()]
       .filter((instance) => instance.threadId === threadId)
-      .map((instance) => ({ surfaceId: instance.surfaceId, url: instance.view.url }));
+      .map((instance) => ({
+        surfaceId: instance.surfaceId,
+        url: instance.view.url,
+        owner: instance.view.owner,
+      }));
   },
 
   view: (threadId: string, surfaceId: string): BrowserView | undefined => {
@@ -362,6 +489,20 @@ export const browserStore = {
   driver: (threadId: string, surfaceId: string): BrowserDriver | undefined => {
     const instance = instances.get(keyOf(threadId, surfaceId));
     return instance?.ready === true ? instance.driver : undefined;
+  },
+
+  /** 停止 / 恢复 agent 对这个标签页的控制。 */
+  setAgentPaused: (threadId: string, surfaceId: string, paused: boolean): void => {
+    const instance = instances.get(keyOf(threadId, surfaceId));
+    if (instance !== undefined) update(instance, { agentPaused: paused });
+  },
+
+  /** 这个线程里 agent 自己的那个标签页;没有是 null。 */
+  agentTab: (threadId: string): AgentTab | null => {
+    const instance = [...instances.values()].find(
+      (candidate) => candidate.threadId === threadId && candidate.view.owner === "agent",
+    );
+    return instance === undefined ? null : agentHandle(instance);
   },
 
   subscribe: (listener: () => void): (() => void) => {

@@ -23,3 +23,48 @@ export interface BrowserCommandDetail {
   readonly webContentsId: number;
   readonly command: BrowserCommand;
 }
+
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+/** 主机名是不是本机或局域网:localhost、`*.localhost`、`*.local`、回环、0.0.0.0、10/8、172.16/12、192.168/16、169.254/16。 */
+export function isLocalHost(hostname: string): boolean {
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+  if (
+    host === "::1" ||
+    host === "::" ||
+    host.startsWith("fe80:") ||
+    /^f[cd][0-9a-f]{2}:/.test(host)
+  )
+    return true;
+  const ipv4 = IPV4.exec(host);
+  if (ipv4 === null) return false;
+  const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+  return (
+    a === 127 ||
+    a === 10 ||
+    (a === 0 && host === "0.0.0.0") ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 169 && b === 254)
+  );
+}
+
+/** agent 能用浏览器打开哪些地址:off 不能用;local 只能本机和局域网;any 不限(都只限 http(s))。 */
+export type BrowserAgentPolicy = "off" | "local" | "any";
+
+/** 这个地址 agent 能不能打开(服务端和浏览器宿主各查一遍)。 */
+export function agentUrlAllowed(url: string, policy: BrowserAgentPolicy): boolean {
+  if (policy === "off") return false;
+  if (url === "about:blank") return true;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    return policy === "any" || isLocalHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+}

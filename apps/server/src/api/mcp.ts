@@ -9,6 +9,8 @@ import type { Db } from "../persistence/db.ts";
 import { getThread, loadProjection, loadShell } from "../orchestration/projection.ts";
 import { listProjects } from "../workspace/projects.ts";
 import { CommandRejected, type Sink } from "../orchestration/sink.ts";
+import { browserTools, type BrowserToolDeps } from "../browser/browserTools.ts";
+import { decodeArgs, ToolContent, ToolError, type McpPrincipal, type Tool } from "./mcpTool.ts";
 
 /**
  * 让 agent 反向调用 ADE 的能力:一个无状态的 MCP 服务(Streamable HTTP,POST /mcp,JSON 响应)。
@@ -18,11 +20,7 @@ import { CommandRejected, type Sink } from "../orchestration/sink.ts";
  * 而且只能看自己所在项目;`write` 的工具(新建线程、发消息)只给显式配对出来的外部客户端。
  */
 
-export interface McpPrincipal {
-  readonly scopes: ReadonlySet<Scope>;
-  /** 限定在这个项目内(agent 令牌);没有就是不限。 */
-  readonly projectId?: string;
-}
+export type { McpPrincipal } from "./mcpTool.ts";
 
 const SUPPORTED_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_BODY_BYTES = 1024 * 1024;
@@ -30,16 +28,6 @@ const MAX_TEXT = 2000;
 
 const clip = (text: string, max = MAX_TEXT) =>
   text.length > max ? `${text.slice(0, max)}…(truncated)` : text;
-
-class ToolError extends Error {}
-
-interface Tool {
-  readonly name: string;
-  readonly description: string;
-  readonly scope: Scope;
-  readonly inputSchema: Record<string, unknown>;
-  readonly run: (args: unknown, principal: McpPrincipal) => unknown | Promise<unknown>;
-}
 
 export interface McpDeps {
   readonly db: Db;
@@ -51,6 +39,8 @@ export interface McpDeps {
       runId: string;
     }): Promise<{ patch: string; truncated: boolean }>;
   };
+  /** 内置浏览器(agent 控制浏览器的 `browser_*` 工具);不给就没有这些工具。 */
+  readonly browser?: BrowserToolDeps;
 }
 
 export function createMcp(deps: McpDeps) {
@@ -59,15 +49,7 @@ export function createMcp(deps: McpDeps) {
   const agentTokens = new Map<string, { threadId: string; projectId: string }>();
   let baseUrl: string | null = null;
 
-  const decode = <A>(schema: Schema.Decoder<A>, args: unknown): A => {
-    try {
-      return Schema.decodeUnknownSync(schema)(args ?? {});
-    } catch (error) {
-      throw new ToolError(
-        `Invalid arguments: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-  };
+  const decode = decodeArgs;
 
   const inProject = (principal: McpPrincipal, projectId: string) =>
     principal.projectId === undefined || principal.projectId === projectId;
@@ -554,8 +536,13 @@ export function createMcp(deps: McpDeps) {
     }
   }
 
-  const visibleTools = (principal: McpPrincipal) =>
-    tools.filter((t) => principal.scopes.has(t.scope));
+  const allTools: ReadonlyArray<Tool> = [
+    ...tools,
+    ...(deps.browser === undefined ? [] : browserTools(deps.browser)),
+  ];
+  const canSee = (tool: Tool, principal: McpPrincipal) =>
+    principal.scopes.has(tool.scope) && (tool.visible?.(principal) ?? true);
+  const visibleTools = (principal: McpPrincipal) => allTools.filter((t) => canSee(t, principal));
 
   type Response = {
     jsonrpc: "2.0";
@@ -596,7 +583,7 @@ export function createMcp(deps: McpDeps) {
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: "zulv", version: "0.0.0" },
             instructions:
-              "zulv is a control plane for coding agents. Use these tools to look at other threads and their changes.",
+              "zulv is a control plane for coding agents. Use these tools to look at other threads and their changes. When the browser_* tools are listed, you can also drive a built-in browser tab in the user's zulv app (open your dev server, read the page with browser_snapshot, click, type, take screenshots).",
           },
         };
       }
@@ -611,14 +598,15 @@ export function createMcp(deps: McpDeps) {
               name: t.name,
               description: t.description,
               inputSchema: t.inputSchema,
-              annotations: { readOnlyHint: t.scope === "read" },
+              annotations: { readOnlyHint: t.readOnly ?? t.scope === "read" },
             })),
           },
         };
       case "tools/call": {
         const name = params?.["name"];
-        const tool = tools.find((t) => t.name === name);
-        if (tool === undefined) return rpcError(id, -32602, `Unknown tool: ${String(name)}`);
+        const tool = allTools.find((t) => t.name === name);
+        if (tool === undefined || (tool.visible !== undefined && !tool.visible(principal)))
+          return rpcError(id, -32602, `Unknown tool: ${String(name)}`);
         // 看不到的工具等同于不存在,但给个明确的原因
         if (!principal.scopes.has(tool.scope))
           return {
@@ -634,7 +622,12 @@ export function createMcp(deps: McpDeps) {
           return {
             jsonrpc: "2.0",
             id,
-            result: { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] },
+            result: {
+              content:
+                value instanceof ToolContent
+                  ? value.content
+                  : [{ type: "text", text: JSON.stringify(value, null, 2) }],
+            },
           };
         } catch (error) {
           if (!(error instanceof ToolError)) console.error("mcp tool failed", error);
@@ -686,12 +679,12 @@ export function createMcp(deps: McpDeps) {
         if (who.threadId === threadId) agentTokens.delete(token);
     },
 
-    /** agent 令牌 → 权限:只读,且限定在自己的项目。 */
+    /** agent 令牌 → 权限:只读,且限定在自己的项目;带上自己的线程(浏览器工具只操作这个线程的标签页)。 */
     agentPrincipal(token: string): McpPrincipal | null {
       const who = agentTokens.get(token);
       return who === undefined
         ? null
-        : { scopes: new Set<Scope>(["read"]), projectId: who.projectId };
+        : { scopes: new Set<Scope>(["read"]), projectId: who.projectId, threadId: who.threadId };
     },
 
     agentTokenCount: (): number => agentTokens.size,

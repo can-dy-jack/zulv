@@ -715,6 +715,13 @@ export const en = {
     portReady: "{{address}} is ready",
     open: "Open",
     dismiss: "Dismiss",
+    agent: {
+      owned: "Agent’s tab",
+      active: "Agent is using this tab",
+      paused: "Agent control paused",
+      pause: "Pause agent control",
+      resume: "Resume agent control",
+    },
   },
   terminal: {
     numbered: "Terminal {{n}}",

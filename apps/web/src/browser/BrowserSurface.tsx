@@ -2,6 +2,9 @@ import type { ThreadPort } from "@zulv/contracts";
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
+  CirclePause,
+  CirclePlay,
   ExternalLink,
   Globe,
   RotateCw,
@@ -13,6 +16,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { displayAddress, normalizeAddress } from "./address.ts";
+import type { BrowserOwner } from "../panels/rightPanelState.ts";
 import { browserStore, useBrowserView } from "./browserStore.ts";
 import { loadRecent, type RecentPage } from "./recent.ts";
 import { portLabel } from "./threadPorts.ts";
@@ -23,6 +27,7 @@ interface BrowserSurfaceProps {
   readonly surfaceId: string;
   /** 标签页记的地址;空是新标签页。 */
   readonly url: string;
+  readonly owner: BrowserOwner;
   /** 新标签页里打开了一个地址(实例由此建出来)。 */
   readonly onNavigate: (url: string) => void;
   /** 线程里检测到的本机服务(新标签页里列出来);还不知道是 null。 */
@@ -41,17 +46,19 @@ export function BrowserSurface({
   threadId,
   surfaceId,
   url,
+  owner,
   onNavigate,
   ports,
 }: BrowserSurfaceProps) {
   if (url === "") return <NewTab onNavigate={onNavigate} ports={ports} />;
-  return <BrowserPage threadId={threadId} surfaceId={surfaceId} url={url} />;
+  return <BrowserPage threadId={threadId} surfaceId={surfaceId} url={url} owner={owner} />;
 }
 
 function BrowserPage({
   threadId,
   surfaceId,
   url,
+  owner,
 }: Omit<BrowserSurfaceProps, "onNavigate" | "ports">) {
   const { t } = useTranslation();
   const placeholder = useRef<HTMLDivElement>(null);
@@ -59,12 +66,12 @@ function BrowserPage({
   const view = useBrowserView(threadId, surfaceId);
   /** 正在改的地址;null 是没在改,显示当前页面的地址。 */
   const [draft, setDraft] = useState<string | null>(null);
-  const initialUrl = useRef(url);
+  const initial = useRef({ url, owner });
 
   useEffect(() => {
     const element = placeholder.current;
     if (element === null) return;
-    browserStore.show(threadId, surfaceId, initialUrl.current, element);
+    browserStore.show(threadId, surfaceId, initial.current.url, element, initial.current.owner);
     return () => browserStore.hide(threadId, surfaceId, element);
   }, [threadId, surfaceId]);
 
@@ -151,6 +158,37 @@ function BrowserPage({
           onBlur={() => setDraft(null)}
           onKeyDown={onKeyDown}
         />
+        {view?.owner === "agent" && (
+          <>
+            <span
+              className={styles.agent}
+              data-active={(view.agentActive && !view.agentPaused) || undefined}
+              data-browser-agent-state
+            >
+              <Bot size={12} strokeWidth={2} aria-hidden />
+              {view.agentPaused
+                ? t("browser.agent.paused")
+                : view.agentActive
+                  ? t("browser.agent.active")
+                  : t("browser.agent.owned")}
+            </span>
+            <Button
+              variant="ghost"
+              size="xs"
+              icon
+              aria-label={view.agentPaused ? t("browser.agent.resume") : t("browser.agent.pause")}
+              title={view.agentPaused ? t("browser.agent.resume") : t("browser.agent.pause")}
+              data-browser-agent-toggle
+              onClick={() => browserStore.setAgentPaused(threadId, surfaceId, !view.agentPaused)}
+            >
+              {view.agentPaused ? (
+                <CirclePlay size={14} strokeWidth={1.75} aria-hidden />
+              ) : (
+                <CirclePause size={14} strokeWidth={1.75} aria-hidden />
+              )}
+            </Button>
+          </>
+        )}
         <Button
           variant="ghost"
           size="xs"

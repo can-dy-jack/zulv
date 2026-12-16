@@ -26,7 +26,7 @@ import { portOpenIn } from "../browser/threadPorts.ts";
 import { useThreadPorts } from "../browser/useThreadPorts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { DiffPanel } from "../panels/DiffPanel.tsx";
-import { RightPanel, type SurfaceOption } from "../panels/RightPanel.tsx";
+import { RightPanel, type SurfaceOption, type TabBadge } from "../panels/RightPanel.tsx";
 import {
   activate,
   addBrowser,
@@ -188,6 +188,10 @@ export function useThreadRightPanel({
           : t("rightPanel.surface.diff");
   const faviconOf = (surface: Surface) =>
     surface.kind === "browser" ? (browserStore.view(threadId, surface.id)?.favicon ?? null) : null;
+  const badgeOf = (surface: Surface): TabBadge | null => {
+    if (surface.kind !== "browser" || surface.owner !== "agent") return null;
+    return browserStore.view(threadId, surface.id)?.agentActive === true ? "agent-active" : "agent";
+  };
 
   // ---- 可用性 ----
   const isGit = project?.isGit === true;
@@ -319,6 +323,7 @@ export function useThreadRightPanel({
         threadId={threadId}
         surfaceId={surface.id}
         url={surface.url}
+        owner={surface.owner}
         ports={ports}
         onNavigate={(url) => setState((current) => setBrowserUrl(current, surface.id, url))}
       />
@@ -370,6 +375,7 @@ export function useThreadRightPanel({
       options={options}
       titleOf={titleOf}
       faviconOf={faviconOf}
+      badgeOf={badgeOf}
       onActivate={(id) => setState((current) => activate(current, id))}
       onClose={closeTabs}
       onMove={(from, to) => setState((current) => moveSurface(current, from, to))}

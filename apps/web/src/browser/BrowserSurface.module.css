@@ -37,6 +37,22 @@
   color: var(--text-1);
 }
 
+/* agent 的标签页:工具栏上的状态;正在操作时用强调色("正在运行") */
+.agent {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 0 var(--space-1);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.agent[data-active] {
+  color: var(--accent);
+}
+
 /* 加载中:顶上一条来回走的细线(强调色只用于"正在运行") */
 .progress {
   position: relative;

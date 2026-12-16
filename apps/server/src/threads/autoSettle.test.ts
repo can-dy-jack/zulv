@@ -105,21 +105,25 @@ describe("server settings", () => {
       autoSettleDays: 7,
       responseStreaming: "realtime",
       autoCompactPercent: 85,
+      browserAgent: "local",
     });
     expect(updateServerSettings(db, { autoSettleDays: 30 })).toEqual({
       autoSettleDays: 30,
       responseStreaming: "realtime",
       autoCompactPercent: 85,
+      browserAgent: "local",
     });
     expect(updateServerSettings(db, {})).toEqual({
       autoSettleDays: 30,
       responseStreaming: "realtime",
       autoCompactPercent: 85,
+      browserAgent: "local",
     });
     expect(updateServerSettings(db, { responseStreaming: "paragraph" })).toEqual({
       autoSettleDays: 30,
       responseStreaming: "paragraph",
       autoCompactPercent: 85,
+      browserAgent: "local",
     });
     expect(updateServerSettings(db, { autoCompactPercent: 0 })).toMatchObject({
       autoCompactPercent: 0,

@@ -705,6 +705,13 @@ export const zhTW = {
     portReady: "{{address}} 已就緒",
     open: "開啟",
     dismiss: "關閉提示",
+    agent: {
+      owned: "agent 的分頁",
+      active: "agent 正在操作",
+      paused: "已停止 agent 控制",
+      pause: "停止 agent 控制",
+      resume: "恢復 agent 控制",
+    },
   },
   terminal: {
     numbered: "終端機 {{n}}",

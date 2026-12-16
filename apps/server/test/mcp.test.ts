@@ -4,6 +4,8 @@ import { startCore, type Core } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/api/origin.ts";
 import { addProject } from "../src/workspace/projects.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
+import { updateServerSettings } from "../src/persistence/settings.ts";
+import { TestClient } from "./wsClient.ts";
 import {
   FAKE_AGENT,
   createThread,
@@ -378,5 +380,98 @@ describe("MCP for agents", () => {
     await core.sessions.closeThread(threadId);
 
     expect(core.mcp.agentTokenCount()).toBe(0);
+  });
+});
+
+describe("MCP endpoint: browser tools", () => {
+  /** 这个线程的 agent 令牌(和真正开会话时签发的一样)。 */
+  const agentToken = (threadId: string) => {
+    const [config] = core.mcp.serversFor(threadId, "p");
+    return config!.headers[0]!.value.slice("Bearer ".length);
+  };
+  const names = async (token: string) =>
+    (await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, token)).json.result.tools.map(
+      (t: { name: string }) => t.name,
+    ) as string[];
+
+  it("shows the browser tools only to agent tokens, and hides them when turned off", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const token = agentToken(threadId);
+    expect(await names(token)).toContain("browser_snapshot");
+    expect(await names(owner)).not.toContain("browser_snapshot");
+    updateServerSettings(core.db, { browserAgent: "off" });
+    expect(await names(token)).not.toContain("browser_open");
+    expect(
+      (await call("browser_open", { url: "http://localhost:3000" }, token)).json.error,
+    ).toMatchObject({
+      code: -32602,
+    });
+  });
+
+  it("refuses public addresses in local mode and explains when no browser host is open", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const token = agentToken(threadId);
+    const outside = await call("browser_open", { url: "https://example.com/" }, token);
+    expect(outside.isError).toBe(true);
+    expect(outside.text).toMatch(/local and private-network/);
+    const noHost = await call("browser_open", { url: "localhost:5173" }, token);
+    expect(noHost.isError).toBe(true);
+    expect(noHost.text).toMatch(/desktop app/);
+  });
+
+  it("routes commands to the browser host and returns its answers, images included", async () => {
+    await setup();
+    const { threadId } = createThread(core);
+    const token = agentToken(threadId);
+    const host = await TestClient.authed(server.port, owner);
+    try {
+      const sub = await host.subscribe("subscribeBrowserHost", {
+        capabilities: ["screenshot", "input"],
+      });
+      const answer = async (index: number, result: unknown) => {
+        const item = await host.until(() => host.items(sub)[index]);
+        await host.request("respondBrowserCommand", { requestId: item.requestId, result });
+        return item;
+      };
+
+      const opened = call("browser_open", { url: "localhost:5173" }, token);
+      const openItem = await answer(0, { url: "http://localhost:5173/", title: "App" });
+      expect(openItem).toMatchObject({
+        kind: "browserCommand",
+        threadId,
+        op: "open",
+        args: { url: "http://localhost:5173" },
+        policy: "local",
+      });
+      expect(payload(await opened)).toEqual({ url: "http://localhost:5173/", title: "App" });
+
+      const snapshot = call("browser_snapshot", {}, token);
+      await answer(1, {
+        url: "http://localhost:5173/",
+        title: "App",
+        snapshot: '- button "Go" [ref=e1]',
+      });
+      expect((await snapshot).text).toBe(
+        'URL: http://localhost:5173/\nTitle: App\n\n- button "Go" [ref=e1]',
+      );
+
+      const shot = call("browser_screenshot", {}, token);
+      await answer(2, { mimeType: "image/jpeg", data: "AAAA" });
+      expect((await shot).json.result.content).toEqual([
+        { type: "image", data: "AAAA", mimeType: "image/jpeg" },
+      ]);
+
+      const failing = call("browser_click", { ref: "e9" }, token);
+      const clickItem = await host.until(() => host.items(sub)[3]);
+      await host.request("respondBrowserCommand", {
+        requestId: clickItem.requestId,
+        error: "Unknown ref e9.",
+      });
+      expect(await failing).toMatchObject({ isError: true, text: "Unknown ref e9." });
+    } finally {
+      host.close();
+    }
   });
 });

@@ -709,6 +709,13 @@ export const zhCN = {
     portReady: "{{address}} 已就绪",
     open: "打开",
     dismiss: "关闭提示",
+    agent: {
+      owned: "agent 的标签页",
+      active: "agent 正在操作",
+      paused: "已停止 agent 控制",
+      pause: "停止 agent 控制",
+      resume: "恢复 agent 控制",
+    },
   },
   terminal: {
     numbered: "终端 {{n}}",

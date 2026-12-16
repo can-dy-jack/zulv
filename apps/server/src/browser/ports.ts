@@ -355,9 +355,11 @@ export function createPortWatcher(deps: PortWatcherDeps) {
     return { tree, sockets: null };
   }
 
-  async function scan(): Promise<void> {
-    const threadIds = [...subscribers.keys()];
-    if (threadIds.length === 0) return;
+  /** 查这些线程的服务列表(`firstSeenOf` 给每个线程记首次出现时间的表)。 */
+  async function compute(
+    threadIds: ReadonlyArray<string>,
+    firstSeenOf: (threadId: string) => Map<number, number>,
+  ): Promise<Map<string, ThreadPort[]>> {
     const tree = await processTree();
     const plans = threadIds.map((threadId) => {
       const terminals = deps.terminals(threadId);
@@ -373,23 +375,37 @@ export function createPortWatcher(deps: PortWatcherDeps) {
     const allPids = new Set(plans.flatMap((plan) => [...plan.pids]));
     const { sockets } = await snapshot(allPids, tree);
     const listening = sockets === null ? null : new Set(sockets.map((socket) => socket.port));
-    for (const plan of plans) {
-      const listeners = subscribers.get(plan.threadId);
+    const result = new Map<string, ThreadPort[]>();
+    for (const plan of plans)
+      result.set(
+        plan.threadId,
+        mergePorts({
+          sockets: (sockets ?? []).filter(
+            (socket) => socket.pid !== null && plan.pids.has(socket.pid),
+          ),
+          outputUrls: plan.terminals.flatMap((terminal) => urlsInOutput(terminal.output)),
+          listening,
+          firstSeen: firstSeenOf(plan.threadId),
+          now: now(),
+        }),
+      );
+    return result;
+  }
+
+  async function scan(): Promise<void> {
+    const threadIds = [...subscribers.keys()];
+    if (threadIds.length === 0) return;
+    const firstSeen = new Map(
+      threadIds.map((threadId) => [threadId, last.get(threadId)?.firstSeen ?? new Map()]),
+    );
+    const results = await compute(threadIds, (threadId) => firstSeen.get(threadId)!);
+    for (const [threadId, ports] of results) {
+      const listeners = subscribers.get(threadId);
       if (listeners === undefined) continue;
-      const previous = last.get(plan.threadId);
-      const firstSeen = previous?.firstSeen ?? new Map<number, number>();
-      const ports = mergePorts({
-        sockets: (sockets ?? []).filter(
-          (socket) => socket.pid !== null && plan.pids.has(socket.pid),
-        ),
-        outputUrls: plan.terminals.flatMap((terminal) => urlsInOutput(terminal.output)),
-        listening,
-        firstSeen,
-        now: now(),
-      });
+      const previous = last.get(threadId);
       const json = JSON.stringify(ports);
       if (previous?.json === json) continue;
-      last.set(plan.threadId, { json, ports, firstSeen });
+      last.set(threadId, { json, ports, firstSeen: firstSeen.get(threadId)! });
       for (const listener of listeners) listener(ports);
     }
   }
@@ -435,6 +451,13 @@ export function createPortWatcher(deps: PortWatcherDeps) {
           timer = null;
         }
       };
+    },
+    /** 查一次这个线程眼下的服务(给 agent 的 `browser_list_ports`);有订阅时直接用最近一份。 */
+    async list(threadId: string): Promise<ThreadPort[]> {
+      const cached = last.get(threadId);
+      if (cached !== undefined && subscribers.has(threadId)) return cached.ports;
+      const firstSeen = new Map<number, number>();
+      return (await compute([threadId], () => firstSeen)).get(threadId) ?? [];
     },
     /** 立刻查一次,等到连同补查都查完(测试用)。 */
     async scan(): Promise<void> {

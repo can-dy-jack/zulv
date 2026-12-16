@@ -1,7 +1,9 @@
 import {
+  DEFAULT_BROWSER_AGENT,
   DEFAULT_AUTO_COMPACT_PERCENT,
   DEFAULT_AUTO_SETTLE_DAYS,
   DEFAULT_RESPONSE_STREAMING,
+  type BrowserAgentMode,
   type ResponseStreaming,
   type ServerSettings,
 } from "@zulv/contracts";
@@ -10,6 +12,7 @@ import type { Db } from "./db.ts";
 const AUTO_SETTLE_KEY = "auto_settle_days";
 const RESPONSE_STREAMING_KEY = "response_streaming";
 const AUTO_COMPACT_KEY = "auto_compact_percent";
+const BROWSER_AGENT_KEY = "browser_agent";
 
 const readMeta = (db: Db, key: string): string | undefined =>
   (db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined)
@@ -34,12 +37,19 @@ export function getAutoCompactPercent(db: Db): number {
     : DEFAULT_AUTO_COMPACT_PERCENT;
 }
 
+/** agent 能不能控制内置浏览器、能打开哪些地址。 */
+export function getBrowserAgent(db: Db): BrowserAgentMode {
+  const value = readMeta(db, BROWSER_AGENT_KEY);
+  return value === "off" || value === "local" || value === "any" ? value : DEFAULT_BROWSER_AGENT;
+}
+
 export function getServerSettings(db: Db): ServerSettings {
   const days = Number(readMeta(db, AUTO_SETTLE_KEY) ?? Number.NaN);
   return {
     autoSettleDays: Number.isInteger(days) && days >= 0 ? days : DEFAULT_AUTO_SETTLE_DAYS,
     responseStreaming: getResponseStreaming(db),
     autoCompactPercent: getAutoCompactPercent(db),
+    browserAgent: getBrowserAgent(db),
   };
 }
 
@@ -50,5 +60,6 @@ export function updateServerSettings(db: Db, input: Partial<ServerSettings>): Se
     writeMeta(db, RESPONSE_STREAMING_KEY, input.responseStreaming);
   if (input.autoCompactPercent !== undefined)
     writeMeta(db, AUTO_COMPACT_KEY, String(input.autoCompactPercent));
+  if (input.browserAgent !== undefined) writeMeta(db, BROWSER_AGENT_KEY, input.browserAgent);
   return getServerSettings(db);
 }

@@ -113,6 +113,29 @@
   display: flex;
 }
 
+.badge {
+  display: flex;
+  flex: none;
+  color: var(--text-3);
+}
+
+.badge[data-active] {
+  color: var(--accent);
+  animation: badge-pulse 1.2s var(--ease) infinite alternate;
+}
+
+@keyframes badge-pulse {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge[data-active] {
+    animation: none;
+  }
+}
+
 .favicon {
   width: 12px;
   height: 12px;

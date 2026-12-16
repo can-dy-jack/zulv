@@ -1,4 +1,4 @@
-import { FileDiff, FileText, Globe, Plus, SquareTerminal, X } from "lucide-react";
+import { Bot, FileDiff, FileText, Globe, Plus, SquareTerminal, X } from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -24,6 +24,8 @@ import {
 } from "./rightPanelState.ts";
 import styles from "./RightPanel.module.css";
 
+export type TabBadge = "agent" | "agent-active";
+
 /** 能打开的面板种类;`unavailable` 是不能用的原因(置灰并在提示里说)。 */
 export interface SurfaceOption {
   readonly kind: AddableSurfaceKind;
@@ -36,6 +38,8 @@ interface RightPanelProps {
   readonly titleOf: (surface: Surface) => string;
   /** 标签页自己的图标地址(浏览器的网站图标);null 或加载失败用这种面板的默认图标。 */
   readonly faviconOf?: ((surface: Surface) => string | null) | undefined;
+  /** 标签页标题后面的小标记:agent 的标签页(active = 正在操作)。 */
+  readonly badgeOf?: ((surface: Surface) => TabBadge | null) | undefined;
   readonly onActivate: (id: string) => void;
   /** 关掉这些标签页(终端会先问一下、再结束进程,由调用方处理)。 */
   readonly onClose: (ids: ReadonlyArray<string>) => void;
@@ -65,6 +69,7 @@ export function RightPanel({
   options,
   titleOf,
   faviconOf,
+  badgeOf,
   onActivate,
   onClose,
   onMove,
@@ -88,6 +93,7 @@ export function RightPanel({
           state={state}
           titleOf={titleOf}
           faviconOf={faviconOf}
+          badgeOf={badgeOf}
           onActivate={onActivate}
           onClose={onClose}
           onMove={onMove}
@@ -125,10 +131,14 @@ function TabStrip({
   state,
   titleOf,
   faviconOf,
+  badgeOf,
   onActivate,
   onClose,
   onMove,
-}: Pick<RightPanelProps, "state" | "titleOf" | "faviconOf" | "onActivate" | "onClose" | "onMove">) {
+}: Pick<
+  RightPanelProps,
+  "state" | "titleOf" | "faviconOf" | "badgeOf" | "onActivate" | "onClose" | "onMove"
+>) {
   const { t } = useTranslation();
   const scroller = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -249,11 +259,28 @@ function TabStrip({
                 <X className={styles.x} size={12} strokeWidth={2} aria-hidden />
               </button>
               <span className={styles.title}>{title}</span>
+              <AgentBadge badge={badgeOf?.(surface) ?? null} />
             </div>
           </ContextMenu>
         );
       })}
     </div>
+  );
+}
+
+/** agent 的标签页在标题后面带个小机器人;正在操作时用强调色(属于"正在运行")。 */
+function AgentBadge({ badge }: { readonly badge: TabBadge | null }) {
+  const { t } = useTranslation();
+  if (badge === null) return null;
+  const active = badge === "agent-active";
+  return (
+    <span
+      className={styles.badge}
+      data-active={active || undefined}
+      title={active ? t("browser.agent.active") : t("browser.agent.owned")}
+    >
+      <Bot size={11} strokeWidth={2} aria-hidden />
+    </span>
   );
 }
 

@@ -240,10 +240,19 @@ export const AutoCompactPercent = Schema.Number.pipe(
 );
 export const DEFAULT_AUTO_COMPACT_PERCENT = 85;
 
+/**
+ * agent 能不能通过 zulv 的 MCP 控制内置浏览器(`browser_*` 工具):off 不能;local(默认)只能打开本机和局域网地址
+ * (防止提示注入把 agent 带到用户已登录的网站);any 不限。用户自己在标签页里导航不受影响。
+ */
+export const BrowserAgentMode = Schema.Literals(["off", "local", "any"]);
+export type BrowserAgentMode = typeof BrowserAgentMode.Type;
+export const DEFAULT_BROWSER_AGENT: BrowserAgentMode = "local";
+
 export const ServerSettings = Schema.Struct({
   autoSettleDays: AutoSettleDays,
   responseStreaming: ResponseStreaming,
   autoCompactPercent: AutoCompactPercent,
+  browserAgent: BrowserAgentMode,
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -324,6 +333,41 @@ export const ThreadPort = Schema.Struct({
   firstSeenAt: Schema.Number,
 });
 export type ThreadPort = typeof ThreadPort.Type;
+
+/** 浏览器宿主(桌面版页面)能做的事:截图(跨源 iframe 做不到)、发可信的鼠标键盘事件。 */
+export const BrowserHostCapability = Schema.Literals(["screenshot", "input"]);
+export type BrowserHostCapability = typeof BrowserHostCapability.Type;
+
+/** agent 能对浏览器做的操作(MCP 的 `browser_*` 工具,`browser_list_ports` 在服务端自己做)。 */
+export const BrowserOp = Schema.Literals([
+  "open",
+  "navigate",
+  "snapshot",
+  "screenshot",
+  "click",
+  "type",
+  "press",
+  "scroll",
+  "wait",
+  "console",
+  "evaluate",
+]);
+export type BrowserOp = typeof BrowserOp.Type;
+
+/**
+ * `subscribeBrowserHost` 的推送:服务端交给这个宿主执行的一条命令(都是操作线程里 agent 自己的那个标签页)。
+ * `policy` 是此刻的 `browserAgent` 设置,宿主在执行前再核对一遍当前页面的地址。
+ * 宿主用 `respondBrowserCommand` 回结果,超时(30 秒)没回就当失败。
+ */
+export const BrowserHostItem = Schema.Struct({
+  kind: Schema.Literal("browserCommand"),
+  requestId: Schema.String,
+  threadId: Schema.String,
+  op: BrowserOp,
+  args: Schema.Record(Schema.String, Schema.Unknown),
+  policy: Schema.Literals(["local", "any"]),
+});
+export type BrowserHostItem = typeof BrowserHostItem.Type;
 
 /** `subscribePorts` 的推送:每次变化推一份完整列表(按端口排)。 */
 export const PortStreamItem = Schema.Struct({
@@ -683,6 +727,7 @@ export const ClientFrame = Schema.Union([
       autoSettleDays: Schema.optionalKey(AutoSettleDays),
       responseStreaming: Schema.optionalKey(ResponseStreaming),
       autoCompactPercent: Schema.optionalKey(AutoCompactPercent),
+      browserAgent: Schema.optionalKey(BrowserAgentMode),
     }),
   }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
@@ -815,6 +860,25 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("subscribePorts"),
     params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  /**
+   * 声明这个连接能当内置浏览器的宿主(桌面版页面):之后 agent 调用 `browser_*` 工具时,服务端把命令推给最近活跃的、
+   * 能力够的宿主(推送是 BrowserHostItem)。连接断开或取消订阅就不再是宿主。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("subscribeBrowserHost"),
+    params: Schema.Struct({ capabilities: Schema.Array(BrowserHostCapability) }),
+  }),
+  /** 宿主回复一条浏览器命令:成功带 `result`(JSON),失败带 `error`(英文,原样给 agent 看)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("respondBrowserCommand"),
+    params: Schema.Struct({
+      requestId: Schema.String,
+      result: Schema.optionalKey(Schema.Unknown),
+      error: Schema.optionalKey(Schema.String),
+    }),
   }),
   Schema.Struct({ id: Id, method: Schema.Literal("getDiagnostics") }),
   /** 开一个临时会话再关掉,确认 agent 真的能起来;会 spawn 进程,所以是 admin。 */
@@ -1547,6 +1611,8 @@ export interface RpcResults {
   readonly openInEditor: Record<string, never>;
   readonly subscribeTerminal: Record<string, never>;
   readonly subscribePorts: Record<string, never>;
+  readonly subscribeBrowserHost: Record<string, never>;
+  readonly respondBrowserCommand: Record<string, never>;
   readonly createPairing: PairingInfo;
   readonly listAuthSessions: ReadonlyArray<AuthSessionInfo>;
   readonly revokeAuthSession: Record<string, never>;
@@ -1600,7 +1666,13 @@ export const ServerFrame = Schema.Union([
   }),
   Schema.Struct({
     sub: Schema.Number,
-    item: Schema.Union([ThreadStreamItem, ShellStreamItem, TerminalStreamItem, PortStreamItem]),
+    item: Schema.Union([
+      ThreadStreamItem,
+      ShellStreamItem,
+      TerminalStreamItem,
+      PortStreamItem,
+      BrowserHostItem,
+    ]),
   }),
 ]);
 export type ServerFrame = typeof ServerFrame.Type;

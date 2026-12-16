@@ -149,6 +149,9 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   subscribeTerminal: "terminal",
   // 只列出端口、进程名和地址;打开(内置浏览器)在客户端
   subscribePorts: "read",
+  // 当浏览器宿主:替 agent 打开网页、点击、截图,和发消息同级
+  subscribeBrowserHost: "write",
+  respondBrowserCommand: "write",
   addProject: "admin",
   // 会暴露服务端的目录结构,和 addProject 同级
   listDirectory: "admin",
@@ -413,6 +416,8 @@ export async function startWsServer(options: WsServerOptions) {
     /** 配对码换会话时,hello 的结果里带上新会话的 token(只此一次)。 */
     let issuedSessionToken: string | undefined;
     const subs = new Map<number, () => void>();
+    /** 这个连接注册的浏览器宿主(回复命令时只认它们)。 */
+    const browserHostIds = new Set<string>();
     const helloTimer = setTimeout(
       () => socket.close(1008, "hello required"),
       options.helloTimeoutMs ?? HELLO_TIMEOUT_MS,
@@ -674,6 +679,31 @@ export async function startWsServer(options: WsServerOptions) {
             ),
           );
           return reply<"subscribePorts">(frame.id, {});
+        }
+        case "subscribeBrowserHost": {
+          if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
+          const host = core.browserHosts.register(frame.params.capabilities, (item) =>
+            send({ sub: frame.id, item }),
+          );
+          browserHostIds.add(host.id);
+          subs.set(frame.id, () => {
+            browserHostIds.delete(host.id);
+            host.unregister();
+          });
+          return reply<"subscribeBrowserHost">(frame.id, {});
+        }
+        case "respondBrowserCommand": {
+          const { requestId, result, error } = frame.params;
+          // 只认发给这个连接(它注册的宿主)的命令
+          for (const hostId of browserHostIds)
+            if (
+              core.browserHosts.respond(hostId, requestId, {
+                ...(result === undefined ? {} : { result }),
+                ...(error === undefined ? {} : { error }),
+              })
+            )
+              break;
+          return reply<"respondBrowserCommand">(frame.id, {});
         }
         case "getDiagnostics":
           if (!diagnosticsEnabled)

@@ -12,7 +12,11 @@ import { startAgentHealth, type AgentHealthOptions } from "./agents/agentHealth.
 import { startAutoSettle } from "./threads/autoSettle.ts";
 import { createBus } from "./orchestration/bus.ts";
 import { createCheckpointService } from "./workspace/checkpoint.ts";
-import { getAutoCompactPercent, getResponseStreaming } from "./persistence/settings.ts";
+import {
+  getAutoCompactPercent,
+  getBrowserAgent,
+  getResponseStreaming,
+} from "./persistence/settings.ts";
 import { openDatabase, type Db } from "./persistence/db.ts";
 import {
   createExecutors,
@@ -37,6 +41,7 @@ import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
 import { createPortWatcher } from "./browser/ports.ts";
+import { createBrowserHosts } from "./browser/hosts.ts";
 import { createEditors, type EditorsOptions } from "./workspace/editors.ts";
 import { createWorkspaceFileSearch } from "./workspace/fileSearch.ts";
 import { startWorker } from "./orchestration/worker.ts";
@@ -112,7 +117,21 @@ export function startCore(options: CoreOptions) {
     captureBaseline: (input) => (options.checkpoints ?? checkpoints).captureBaseline(input),
     ...(options.flushMs === undefined ? {} : { flushMs: options.flushMs }),
   });
-  const mcp = createMcp({ db, sink, agents, checkpoints });
+  // 内置浏览器的"检测到的服务":线程的终端和 agent 起的进程在监听的端口(有订阅时才查)
+  const ports = createPortWatcher({
+    terminals: (threadId) => terminals.live(threadId),
+    agentPid: (threadId) => sessions.get(threadId)?.pid?.() ?? null,
+  });
+
+  // agent 控制内置浏览器:命令交给声明了宿主身份的桌面版页面执行
+  const browserHosts = createBrowserHosts();
+  const mcp = createMcp({
+    db,
+    sink,
+    agents,
+    checkpoints,
+    browser: { hosts: browserHosts, ports, policy: () => getBrowserAgent(db) },
+  });
   const sessions = createSessions({
     db,
     agents,
@@ -121,12 +140,6 @@ export function startCore(options: CoreOptions) {
     ...(options.interruptWatchdogMs === undefined
       ? {}
       : { interruptWatchdogMs: options.interruptWatchdogMs }),
-  });
-
-  // 内置浏览器的"检测到的服务":线程的终端和 agent 起的进程在监听的端口(有订阅时才查)
-  const ports = createPortWatcher({
-    terminals: (threadId) => terminals.live(threadId),
-    agentPid: (threadId) => sessions.get(threadId)?.pid?.() ?? null,
   });
 
   // 启动对账:依赖已死子进程的副作用作废,可重做的放回队列,没结束的 run 明确标成已中断。
@@ -291,6 +304,7 @@ export function startCore(options: CoreOptions) {
     mcp,
     terminals,
     ports,
+    browserHosts,
     editors,
     files,
     ingestor,
