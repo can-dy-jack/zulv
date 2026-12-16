@@ -58,7 +58,7 @@ import {
   sanitizeCommitMessage,
 } from "../workspace/commitMessage.ts";
 import { gitBlame, gitLog, gitShow } from "../workspace/gitHistory.ts";
-import { switchBranch } from "../workspace/gitBranches.ts";
+import { deleteBranch, switchBranch } from "../workspace/gitBranches.ts";
 import { resolveConflict, runOperation } from "../workspace/gitConflicts.ts";
 import { applyHunk } from "../workspace/gitHunk.ts";
 import { commitChanges, discardChanges, fileDiff, setStaged } from "../workspace/gitOps.ts";
@@ -169,6 +169,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   gitResolveConflict: "write",
   gitOperation: "write",
   gitSwitchBranch: "write",
+  gitDeleteBranch: "write",
   gitCommit: "write",
   generateCommitMessage: "write",
   // 联网、用服务端这台电脑上的 git / gh 凭据,会推送到远端或在 GitHub 上建 PR
@@ -733,6 +734,27 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"gitSwitchBranch">(
             frame.id,
             await switchBranch(cwd, { branch, create, from }),
+          );
+        }
+        case "gitDeleteBranch": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          if (thread.worktree !== undefined)
+            throw new RpcError("rejected", "Branches are managed from a local thread.");
+          // 所有线程的 worktree 分支(包括别的线程的、worktree 还没建好的)都不能在这里删
+          const rows = core.db
+            .prepare("SELECT payload_json FROM projection_threads WHERE project_id = ?")
+            .all(thread.projectId) as { payload_json: string }[];
+          const protectedBranches = new Set(
+            rows.flatMap((row) => {
+              const branch = (JSON.parse(row.payload_json) as { worktree?: { branch?: string } })
+                .worktree?.branch;
+              return branch === undefined ? [] : [branch];
+            }),
+          );
+          const { branch, force } = frame.params;
+          return reply<"gitDeleteBranch">(
+            frame.id,
+            await deleteBranch(cwd, { branch, force, protectedBranches }),
           );
         }
         case "gitResolveConflict": {

@@ -762,6 +762,14 @@ describe("ws worktree status and thread deletion", () => {
       from: "main",
     });
     await client.request("gitSwitchBranch", { threadId, branch: "main", create: false });
+    expect(
+      await client.request("gitDeleteBranch", { threadId, branch: "topic", force: false }),
+    ).toMatchObject({
+      deleted: true,
+    });
+    await expect(
+      client.request("gitDeleteBranch", { threadId, branch: "main", force: false }),
+    ).rejects.toMatchObject({ code: "rejected" });
     try {
       sh("merge", "feature");
     } catch {

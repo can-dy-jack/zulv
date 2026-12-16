@@ -877,6 +877,16 @@ export const en = {
     noContent: "Nothing to show",
   },
   branchMenu: {
+    deleteMenu: "Delete a branch…",
+    deleteTitle: "Delete a branch",
+    deleteHint:
+      "Local branches only; the current branch and a thread's own worktree branch cannot be deleted.",
+    noOthers: "There is no other local branch to delete",
+    delete: "Delete {{name}}",
+    unmerged: "Has unmerged commits",
+    forceDelete: "Delete anyway",
+    deleted:
+      "Deleted {{name}} (it pointed at {{sha}}; to get it back: git branch {{name}} {{sha}})",
     switch: "Switch branch",
     remote: "Remote branch",
     new: "New branch…",

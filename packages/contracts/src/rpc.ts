@@ -890,6 +890,16 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("getGitBlame"),
     params: Schema.Struct({ threadId: Schema.String, path: GitPath }),
   }),
+  /** 本地线程:删一个本地分支;没合并的提交会先返回 `notMerged`,确认后带 `force` 再来。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("gitDeleteBranch"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      branch: Schema.String.check(Schema.isMaxLength(200)),
+      force: Schema.Boolean,
+    }),
+  }),
   /** 解决一个冲突文件:取我方 / 对方的整个文件,或标记手工改好的为已解决(都会 `git add`)。 */
   Schema.Struct({
     id: Id,
@@ -1970,6 +1980,13 @@ export interface RpcResults {
   readonly gitResolveConflict: Record<string, never>;
   readonly gitOperation: { readonly done: boolean };
   readonly gitSwitchBranch: { readonly branch: string };
+  readonly gitDeleteBranch: {
+    readonly deleted: boolean;
+    /** 有没合并的提交,没删。 */
+    readonly notMerged: boolean;
+    /** 分支原来指向的提交,删错了可以找回。 */
+    readonly was: string | null;
+  };
   readonly getGitLog: {
     readonly commits: ReadonlyArray<CommitSummary>;
     readonly hasMore: boolean;

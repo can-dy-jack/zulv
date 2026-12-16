@@ -58,3 +58,49 @@ export async function switchBranch(
     }
   });
 }
+
+export interface DeleteBranchResult {
+  readonly deleted: boolean;
+  /** 还有没合并的提交,没删(`force` 才会删)。 */
+  readonly notMerged: boolean;
+  /** 删掉的分支原来指向的提交,删错了可以 `git branch <名字> <提交>` 找回。 */
+  readonly was: string | null;
+}
+
+/**
+ * 删一个本地分支:默认 `branch -d`(没合并的提交会被拒绝,返回 `notMerged`,调用方确认后带 `force` 再来 → `-D`)。
+ * 当前分支、别的 worktree 检出着的分支(git 自己会拒绝)、`protectedBranches`(线程自己的 worktree 分支)都不删。
+ */
+export async function deleteBranch(
+  cwd: string,
+  input: {
+    readonly branch: string;
+    readonly force: boolean;
+    readonly protectedBranches: ReadonlySet<string>;
+  },
+): Promise<DeleteBranchResult> {
+  const { branch, force } = input;
+  if (!isValidBranchName(branch)) throw new RpcError("invalid", "Invalid branch name.");
+  return withRepoLock(cwd, async () => {
+    try {
+      const tip = await git(["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], cwd);
+      if (tip.code !== 0) throw new RpcError("rejected", `The branch "${branch}" was not found.`);
+      const current = await git(["symbolic-ref", "--quiet", "--short", "HEAD"], cwd);
+      if (current.stdout.trim() === branch)
+        throw new RpcError("rejected", "The current branch cannot be deleted: switch away first.");
+      if (input.protectedBranches.has(branch))
+        throw new RpcError(
+          "rejected",
+          "This branch belongs to a thread's worktree: delete the thread instead.",
+        );
+      const was = tip.stdout.trim();
+      const result = await git(["branch", force ? "-D" : "-d", "--", branch], cwd);
+      if (result.code === 0) return { deleted: true, notMerged: false, was };
+      const text = (result.stderr.trim() || result.stdout.trim()).slice(-1000);
+      if (!force && /not fully merged/i.test(text)) return { deleted: false, notMerged: true, was };
+      throw new RpcError("rejected", text || "git branch failed.");
+    } finally {
+      invalidateGitStatus(cwd);
+    }
+  });
+}

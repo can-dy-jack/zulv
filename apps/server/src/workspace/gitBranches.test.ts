@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { tempDir } from "../../test/helpers.ts";
-import { switchBranch } from "./gitBranches.ts";
+import { deleteBranch, switchBranch } from "./gitBranches.ts";
 
 const sh = (cwd: string, ...args: string[]) =>
   execFileSync(
@@ -93,5 +93,70 @@ describe("switchBranch", () => {
     await expect(switchBranch(dir, { branch: "feature", create: false })).rejects.toMatchObject({
       message: expect.stringContaining("merge is in progress"),
     });
+  });
+});
+
+describe("deleteBranch", () => {
+  const none = new Set<string>();
+
+  it("deletes a merged branch and reports where it pointed", async () => {
+    const dir = repo();
+    sh(dir, "branch", "done");
+    const sha = sh(dir, "rev-parse", "done");
+    expect(
+      await deleteBranch(dir, { branch: "done", force: false, protectedBranches: none }),
+    ).toEqual({
+      deleted: true,
+      notMerged: false,
+      was: sha,
+    });
+    expect(sh(dir, "branch", "--list", "done")).toBe("");
+  });
+
+  it("asks before dropping unmerged commits, and force really deletes", async () => {
+    const dir = repo();
+    sh(dir, "checkout", "-q", "-b", "wip");
+    writeFileSync(join(dir, "w.txt"), "w\n");
+    sh(dir, "add", "-A");
+    sh(dir, "commit", "-q", "-m", "wip");
+    sh(dir, "checkout", "-q", "main");
+    const first = await deleteBranch(dir, { branch: "wip", force: false, protectedBranches: none });
+    expect(first).toMatchObject({ deleted: false, notMerged: true });
+    expect(sh(dir, "branch", "--list", "wip")).toContain("wip");
+    const forced = await deleteBranch(dir, { branch: "wip", force: true, protectedBranches: none });
+    expect(forced.deleted).toBe(true);
+    // 删错了可以按返回的提交找回
+    sh(dir, "branch", "wip", forced.was!);
+    expect(sh(dir, "log", "-1", "--format=%s", "wip")).toBe("wip");
+  });
+
+  it("refuses the current branch, a thread's worktree branch, unknown and unsafe names", async () => {
+    const dir = repo();
+    sh(dir, "branch", "zulv/abc");
+    await expect(
+      deleteBranch(dir, { branch: "main", force: true, protectedBranches: none }),
+    ).rejects.toMatchObject({ message: expect.stringContaining("current branch") });
+    await expect(
+      deleteBranch(dir, {
+        branch: "zulv/abc",
+        force: true,
+        protectedBranches: new Set(["zulv/abc"]),
+      }),
+    ).rejects.toMatchObject({ message: expect.stringContaining("worktree") });
+    await expect(
+      deleteBranch(dir, { branch: "nope", force: false, protectedBranches: none }),
+    ).rejects.toMatchObject({ message: expect.stringContaining("not found") });
+    await expect(
+      deleteBranch(dir, { branch: "--evil", force: true, protectedBranches: none }),
+    ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("leaves a branch that another worktree has checked out to git to refuse", async () => {
+    const dir = repo();
+    const other = tempDir("ade-delete-wt-");
+    sh(dir, "worktree", "add", "-q", "-b", "elsewhere", join(other, "w"));
+    await expect(
+      deleteBranch(dir, { branch: "elsewhere", force: true, protectedBranches: none }),
+    ).rejects.toMatchObject({ code: "rejected" });
   });
 });
