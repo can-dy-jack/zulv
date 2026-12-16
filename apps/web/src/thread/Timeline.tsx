@@ -1598,6 +1598,7 @@ export function Timeline({
                 {viewPrefs.outline && outline.length >= OUTLINE_MIN_ENTRIES && (
                   <OutlineRail
                     entries={outline}
+                    side={viewPrefs.outlineSide}
                     scrollRef={scrollRef}
                     onJump={jump}
                     revision={`${lo}\0${hi}\0${turns.length}`}

@@ -142,8 +142,10 @@ export function OutlineRail({
   entries,
   scrollRef,
   onJump,
+  side = "left",
   revision = "",
 }: {
+  readonly side?: "left" | "right";
   readonly entries: ReadonlyArray<OutlineEntry>;
   readonly scrollRef: RefObject<HTMLElement | null>;
   readonly onJump: (id: string, behavior: "smooth" | "instant") => void;
@@ -284,6 +286,7 @@ export function OutlineRail({
   return (
     <nav
       className={`${styles.rail} no-drag`}
+      data-side={side}
       aria-label={t("timeline.outline.label")}
       onBlur={(event) => {
         if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;

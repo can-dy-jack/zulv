@@ -12,7 +12,12 @@ import {
   useSendKey,
   type SendKey,
 } from "../composer/sendKey.ts";
-import { useThreadViewPrefs, threadViewPrefsController } from "../thread/threadViewPrefs.ts";
+import {
+  OUTLINE_SIDES,
+  useThreadViewPrefs,
+  threadViewPrefsController,
+  type OutlineSide,
+} from "../thread/threadViewPrefs.ts";
 import { Button } from "../ui/Button.tsx";
 import { Select } from "../ui/Select.tsx";
 import { Switch } from "../ui/Switch.tsx";
@@ -55,6 +60,23 @@ function ThreadViewSection() {
           />
         }
       />
+      {prefs.outline && (
+        <SettingsRow
+          title={t("threadView.outlineSide")}
+          description={t("threadView.outlineSideDescription")}
+          control={
+            <Select
+              label={t("threadView.outlineSide")}
+              value={prefs.outlineSide}
+              options={OUTLINE_SIDES.map((value) => ({
+                value,
+                label: t(`threadView.outlineSide_${value}`),
+              }))}
+              onChange={(value) => threadViewPrefsController.setOutlineSide(value as OutlineSide)}
+            />
+          }
+        />
+      )}
       <SettingsRow
         title={t("threadView.scrollToBottom")}
         description={t("threadView.scrollToBottomDescription")}

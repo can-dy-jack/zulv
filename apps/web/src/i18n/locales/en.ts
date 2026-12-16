@@ -333,6 +333,10 @@ export const en = {
     outline: "Message outline",
     outlineDescription:
       "A short line for each of your messages along the left side: hover to preview one, click to jump to it. Hidden for short conversations and in narrow windows.",
+    outlineSide: "Outline position",
+    outlineSideDescription: "Which side of the conversation the outline sits on.",
+    outlineSide_left: "Left",
+    outlineSide_right: "Right",
     scrollToBottom: "Scroll-to-bottom button",
     scrollToBottomDescription:
       "The button that floats above the composer while you read back through the history; it takes you to the latest reply.",

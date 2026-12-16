@@ -21,6 +21,7 @@ describe("parseThreadViewPreference", () => {
   it("默认都开启", () => {
     expect(DEFAULT_THREAD_VIEW_PREFERENCE).toEqual({
       outline: true,
+      outlineSide: "left",
       scrollToBottom: true,
       usage: true,
       details: true,
@@ -35,6 +36,7 @@ describe("parseThreadViewPreference", () => {
   it("接受明确的布尔值,缺的字段回退默认", () => {
     expect(parseThreadViewPreference({ outline: false })).toEqual({
       outline: false,
+      outlineSide: "left",
       scrollToBottom: true,
       usage: true,
       details: true,
@@ -42,6 +44,7 @@ describe("parseThreadViewPreference", () => {
     });
     expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
       outline: true,
+      outlineSide: "left",
       scrollToBottom: false,
       usage: true,
       details: true,
@@ -49,6 +52,7 @@ describe("parseThreadViewPreference", () => {
     });
     expect(parseThreadViewPreference({ usage: false })).toEqual({
       outline: true,
+      outlineSide: "left",
       scrollToBottom: true,
       usage: false,
       details: true,
@@ -72,6 +76,7 @@ describe("threadViewPrefsController", () => {
     controller.setOutline(false);
     expect(controller.store.getState()).toEqual({
       outline: false,
+      outlineSide: "left",
       scrollToBottom: true,
       usage: true,
       details: true,
@@ -79,6 +84,7 @@ describe("threadViewPrefsController", () => {
     });
     expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
       outline: false,
+      outlineSide: "left",
       scrollToBottom: true,
       usage: true,
       details: true,
@@ -95,6 +101,7 @@ describe("threadViewPrefsController", () => {
     const again = createThreadViewPrefsController({ storage });
     expect(again.store.getState()).toEqual({
       outline: false,
+      outlineSide: "left",
       scrollToBottom: false,
       usage: false,
       details: true,

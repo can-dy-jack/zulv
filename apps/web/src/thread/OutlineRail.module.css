@@ -7,6 +7,11 @@
   transform: translateY(-50%);
 }
 
+.rail[data-side="right"] {
+  right: var(--space-3);
+  left: auto;
+}
+
 /* 内容列 760px 居中、带 16px 内边距:窄到正文左边放不下目录(12px + 36px + 余量)时藏起来 */
 @container (width < 840px) {
   .rail {
@@ -44,6 +49,10 @@
     #000 calc(100% - 2.5rem),
     transparent
   );
+}
+
+.rail[data-side="right"] .row {
+  justify-content: flex-end;
 }
 
 .row {
@@ -148,6 +157,11 @@
   margin-top: var(--space-2);
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
+}
+
+.rail[data-side="right"] .preview {
+  right: calc(100% + var(--space-1));
+  left: auto;
 }
 
 /* 底部一行:左边第几条/共几条,右边这条消息的时间 */

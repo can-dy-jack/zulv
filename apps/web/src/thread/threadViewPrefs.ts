@@ -1,10 +1,15 @@
 import { useSyncExternalStore } from "react";
 import { createStore, type Store } from "@zulv/client-runtime/store";
 
+export type OutlineSide = "left" | "right";
+export const OUTLINE_SIDES: ReadonlyArray<OutlineSide> = ["left", "right"];
+
 /** 对话界面上这几处浮层和入口的显示偏好,都存在本机(每台设备自己决定)。 */
 export interface ThreadViewPreference {
   /** 时间线左侧的对话目录,默认开启。 */
   readonly outline: boolean;
+  /** 对话目录靠哪一侧,默认左侧。 */
+  readonly outlineSide: OutlineSide;
   /** 往上翻看历史时浮出的「回到底部」按钮,默认开启。 */
   readonly scrollToBottom: boolean;
   /** 右上角的用量入口(当前对话 agent 的用量),默认开启;关掉后也不会自动查用量。 */
@@ -19,6 +24,7 @@ export const THREAD_VIEW_PREFERENCE_KEY = "zulv.thread-view";
 
 export const DEFAULT_THREAD_VIEW_PREFERENCE: ThreadViewPreference = {
   outline: true,
+  outlineSide: "left",
   scrollToBottom: true,
   usage: true,
   details: true,
@@ -32,6 +38,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
   if (typeof value !== "object" || value === null) return DEFAULT_THREAD_VIEW_PREFERENCE;
   const raw = value as {
     outline?: unknown;
+    outlineSide?: unknown;
     scrollToBottom?: unknown;
     usage?: unknown;
     details?: unknown;
@@ -39,6 +46,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
   };
   return {
     outline: pick(raw.outline, DEFAULT_THREAD_VIEW_PREFERENCE.outline),
+    outlineSide: raw.outlineSide === "right" ? "right" : "left",
     scrollToBottom: pick(raw.scrollToBottom, DEFAULT_THREAD_VIEW_PREFERENCE.scrollToBottom),
     usage: pick(raw.usage, DEFAULT_THREAD_VIEW_PREFERENCE.usage),
     details: pick(raw.details, DEFAULT_THREAD_VIEW_PREFERENCE.details),
@@ -49,6 +57,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
 export interface ThreadViewPrefsController {
   readonly store: Store<ThreadViewPreference>;
   setOutline(value: boolean): void;
+  setOutlineSide(value: OutlineSide): void;
   setScrollToBottom(value: boolean): void;
   setUsage(value: boolean): void;
   setDetails(value: boolean): void;
@@ -72,6 +81,7 @@ export function createThreadViewPrefsController(env: {
     const next: ThreadViewPreference = { ...current, ...patch };
     if (
       next.outline === current.outline &&
+      next.outlineSide === current.outlineSide &&
       next.scrollToBottom === current.scrollToBottom &&
       next.usage === current.usage &&
       next.details === current.details &&
@@ -88,6 +98,7 @@ export function createThreadViewPrefsController(env: {
   return {
     store,
     setOutline: (value) => update({ outline: value }),
+    setOutlineSide: (value) => update({ outlineSide: value }),
     setScrollToBottom: (value) => update({ scrollToBottom: value }),
     setUsage: (value) => update({ usage: value }),
     setDetails: (value) => update({ details: value }),

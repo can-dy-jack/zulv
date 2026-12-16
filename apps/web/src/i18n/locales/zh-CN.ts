@@ -332,6 +332,10 @@ export const zhCN = {
     outline: "对话目录",
     outlineDescription:
       "对话左侧每个提问画一条短横线，悬停可以预览，点击跳过去；消息少于 4 条时不显示，窗口太窄时也自动隐藏。",
+    outlineSide: "目录位置",
+    outlineSideDescription: "对话目录显示在对话的哪一侧。",
+    outlineSide_left: "左侧",
+    outlineSide_right: "右侧",
     scrollToBottom: "回到底部按钮",
     scrollToBottomDescription: "往上翻看历史时，输入框上方浮出的按钮，点一下回到最新的回复。",
     usage: "用量按钮",
