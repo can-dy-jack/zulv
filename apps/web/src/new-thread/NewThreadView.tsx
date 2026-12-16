@@ -117,19 +117,20 @@ export function NewThreadView({
   );
   const [reusePath, setReusePath] = useState(initialReuse ?? "");
   const canChooseWorkspace = canWrite && !scratch && project?.isGit === true;
-  const existing = useReusableWorktrees(projectId, canChooseWorkspace);
-  // 列表读回来后:选中的路径不在里面(已被删掉、或还没选)就退回第一个;一个都没有就退回新 worktree
-  useEffect(() => {
-    if (existing.length === 0) return;
-    if (!existing.some((item) => item.path === reusePath)) setReusePath(existing[0]!.path);
-  }, [existing, reusePath]);
-  useEffect(() => {
-    if (mode === "existing" && existing.length === 0 && initialReuse === undefined)
-      setMode("worktree");
-  }, [mode, existing, initialReuse]);
-  const reusing = mode === "existing" && reusePath !== "";
-  const worktree = mode !== "local";
-  const reusedBranch = existing.find((item) => item.path === reusePath)?.branch ?? null;
+  const [opened, setOpened] = useState(false);
+  const existing = useReusableWorktrees(
+    projectId,
+    canChooseWorkspace && (opened || initialReuse !== undefined),
+  );
+  const selected =
+    mode === "existing" ? existing.items.find((item) => item.path === reusePath) : undefined;
+  const reusing = selected !== undefined;
+  const worktree = canChooseWorkspace && mode !== "local";
+  const inheritedBase = selected?.inUse
+    ? state.shell.threads.find(
+        ({ thread }) => thread.worktree?.path === selected.path && thread.worktree.baseBranch,
+      )?.thread.worktree?.baseBranch
+    : undefined;
   const [error, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<ReadonlyArray<Command>>([]);
   /** 还没发完的创建 + 消息(重试时接着发);`first` 是发完后要打开的线程。 */
@@ -139,7 +140,8 @@ export function NewThreadView({
   // 并行试几个方案:同一个任务在 N 个独立的 worktree 里各做一遍(只有 worktree 模式)
   const [parallel, setParallel] = useState(1);
   // worktree 线程的基准分支和分支名(换项目就重来)
-  const [baseBranch, setBaseBranch] = useState("");
+  const [chosenBase, setBaseBranch] = useState("");
+  const baseBranch = inheritedBase ?? chosenBase;
   const [branchName, setBranchName] = useState("");
   useEffect(() => {
     setBaseBranch("");
@@ -254,14 +256,7 @@ export function NewThreadView({
         <NewThreadHero
           projectId={projectId}
           project={project}
-          worktree={
-            worktree
-              ? {
-                  branch:
-                    mode === "existing" ? reusedBranch : branchName === "" ? null : branchName,
-                }
-              : undefined
-          }
+          worktree={undefined}
           switcher={{
             projects: state.shell.projects,
             onChange: (next) =>
@@ -278,8 +273,17 @@ export function NewThreadView({
             onCancelQueued={noop}
             unconfirmed={unconfirmed}
             commandError={error}
-            disabled={!canWrite || branchInvalid || (mode === "existing" && !reusing)}
-            disabledReason={canWrite ? t("worktreeOptions.invalid") : t("thread.readOnly")}
+            disabled={!canWrite}
+            disabledReason={t("thread.readOnly")}
+            sendBlockedReason={
+              branchInvalid
+                ? t("worktreeOptions.invalid")
+                : mode === "existing" && (!reusing || !worktree)
+                  ? t(existing.loading ? "common.loading" : "worktreeOptions.missing")
+                  : worktree && !baseBranch
+                    ? t("common.loading")
+                    : undefined
+            }
             leading={
               <>
                 <ProviderModelPicker
@@ -309,8 +313,14 @@ export function NewThreadView({
               </>
             }
             images={{
-              blocked: imagesBlocked(selectedModel(agents, selection)),
-              reason: t("attach.blocked"),
+              blocked:
+                (mode === "worktree" && parallel > 1) ||
+                imagesBlocked(selectedModel(agents, selection)),
+              reason: t(
+                mode === "worktree" && parallel > 1
+                  ? "worktreeOptions.parallelNoAttachments"
+                  : "attach.blocked",
+              ),
             }}
             menus={{ agentId, projectId, plan: !planUnsupported }}
             plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
@@ -324,6 +334,8 @@ export function NewThreadView({
             mode={mode}
             onMode={setMode}
             existing={existing}
+            onOpen={() => setOpened(true)}
+            inherited={inheritedBase !== undefined}
             reusePath={reusePath}
             onReusePath={setReusePath}
             baseBranch={baseBranch}

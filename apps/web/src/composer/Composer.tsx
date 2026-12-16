@@ -80,6 +80,8 @@ interface ComposerProps {
   readonly commandError: string | null;
   readonly disabled: boolean;
   readonly disabledReason?: string;
+  /** 工作区还未就绪时仍可编辑草稿，只阻止发送。 */
+  readonly sendBlockedReason?: string | undefined;
   /** 草稿的存放位置(`composerDrafts.ts`):切线程、刷新后还在;不传就不记。 */
   readonly draftKey?: string;
   readonly onSend: (text: string, attachments: ReadonlyArray<Attachment>) => void;
@@ -138,6 +140,7 @@ export function Composer({
   commandError,
   disabled,
   disabledReason,
+  sendBlockedReason,
   draftKey,
   onSend,
   onStop,
@@ -234,7 +237,8 @@ export function Composer({
   const empty = draft.trim() === "";
   const imagesBlocked = imageGate?.blocked === true;
   const imagesPending = images.some((image) => image.status !== "ready");
-  const sendBlocked = (imagesBlocked && images.length > 0) || imagesPending;
+  const sendBlocked =
+    sendBlockedReason !== undefined || (imagesBlocked && images.length > 0) || imagesPending;
   const imagesFull = images.length >= MAX_ATTACHMENTS;
   const addItems: ReadonlyArray<MenuItem> = [
     ...(imageGate === undefined
@@ -826,7 +830,7 @@ export function Composer({
                     ? activeRun.stopRequested
                       ? t("composer.stopping")
                       : t("composer.stop")
-                    : sendTitle
+                    : (sendBlockedReason ?? sendTitle)
                 }
                 onClick={showStop ? () => onStop(activeRun) : undefined}
               >

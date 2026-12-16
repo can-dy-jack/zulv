@@ -1,8 +1,11 @@
 import type { WorktreeSetupSnapshot, WorktreeSetupStage } from "@zulv/contracts";
-import { Check, CircleAlert, LoaderCircle, Minus, X } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, LoaderCircle, Minus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
+import { errorText } from "../i18n/messages.ts";
+import { connection } from "../state/runtime.ts";
+import { useWorktreeSetup } from "./useWorktreeSetup.ts";
 import styles from "./WorktreeSetupCard.module.css";
 
 interface WorktreeSetupCardProps {
@@ -10,6 +13,45 @@ interface WorktreeSetupCardProps {
   /** 重新复制文件并跑创建后命令;不给就没有按钮(只读连接)。 */
   readonly onRetry: (() => void) | undefined;
   readonly onDismiss: () => void;
+  readonly retryError: string | null;
+  readonly retrying: boolean;
+}
+
+export function WorktreeSetupCard({
+  threadId,
+  busy,
+  canWrite,
+}: {
+  threadId: string;
+  busy: boolean;
+  canWrite: boolean;
+}) {
+  const [retrying, setRetrying] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const { snapshot, refresh, dismiss } = useWorktreeSetup(threadId, true, busy || retrying);
+  if (!snapshot) return null;
+  const retry = async () => {
+    setRetrying(true);
+    setError(null);
+    try {
+      await connection.request("rerunWorktreeSetup", { threadId });
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setRetrying(false);
+      refresh();
+    }
+  };
+  return (
+    <SetupDetails
+      key={snapshot.startedAt}
+      snapshot={snapshot}
+      retrying={retrying}
+      retryError={error}
+      onRetry={canWrite ? () => void retry() : undefined}
+      onDismiss={dismiss}
+    />
+  );
 }
 
 const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
@@ -38,7 +80,13 @@ function StageIcon({ status }: { readonly status: WorktreeSetupStage["status"] }
 }
 
 /** worktree 的创建进度:建 worktree、复制文件、创建后命令各一行,运行中带计时和命令输出的末尾,失败留着原因。 */
-export function WorktreeSetupCard({ snapshot, onRetry, onDismiss }: WorktreeSetupCardProps) {
+function SetupDetails({
+  snapshot,
+  onRetry,
+  onDismiss,
+  retryError,
+  retrying,
+}: WorktreeSetupCardProps) {
   const { t } = useTranslation();
   const running = snapshot.phase === "running";
   const [now, setNow] = useState(Date.now);
@@ -49,36 +97,47 @@ export function WorktreeSetupCard({ snapshot, onRetry, onDismiss }: WorktreeSetu
   }, [running]);
 
   const setupFailed = snapshot.stages.some((stage) => stage.status === "failed");
-  const title = running
-    ? t("worktreeSetup.running")
-    : snapshot.phase === "failed"
-      ? t("worktreeSetup.failed")
-      : setupFailed
-        ? t("worktreeSetup.doneWithFailure")
-        : t("worktreeSetup.done");
+  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const open = expanded ?? setupFailed;
+  const active = snapshot.stages.find((stage) => stage.status === "running");
+  const title =
+    running && active
+      ? t(`worktreeSetup.stage.${active.id}`)
+      : running
+        ? t("worktreeSetup.running")
+        : snapshot.phase === "failed"
+          ? t("worktreeSetup.failed")
+          : setupFailed
+            ? t("worktreeSetup.doneWithFailure")
+            : t("worktreeSetup.done");
   const shown = snapshot.stages.filter((stage) => stage.status !== "skipped");
   return (
-    <div
-      className={styles.root}
-      data-phase={snapshot.phase}
-      data-warn={setupFailed || undefined}
-      role="status"
-    >
+    <div className={styles.root} data-phase={snapshot.phase} data-warn={setupFailed || undefined}>
       <div className={styles.head}>
-        {running ? (
-          <LoaderCircle {...ICON} className={styles.spin} />
-        ) : snapshot.phase === "failed" || setupFailed ? (
-          <CircleAlert {...ICON} />
-        ) : (
-          <Check {...ICON} />
-        )}
-        <span className={styles.title}>{title}</span>
-        {running && (
-          <span className={styles.time}>{duration(seconds(snapshot.startedAt, now))}</span>
-        )}
-        <span className={styles.spacer} />
-        {!running && setupFailed && onRetry !== undefined && (
-          <Button size="xs" variant="outline" onClick={onRetry}>
+        <button
+          type="button"
+          className={styles.toggle}
+          aria-label={title}
+          aria-expanded={open}
+          onClick={() => setExpanded(!open)}
+        >
+          <ChevronRight {...ICON} />
+          {running ? (
+            <LoaderCircle {...ICON} className={styles.spin} />
+          ) : snapshot.phase === "failed" || setupFailed ? (
+            <CircleAlert {...ICON} />
+          ) : (
+            <Check {...ICON} />
+          )}
+          <span className={styles.title} role="status">
+            {title}
+          </span>
+          {running && (
+            <span className={styles.time}>{duration(seconds(snapshot.startedAt, now))}</span>
+          )}
+        </button>
+        {!running && snapshot.phase !== "failed" && setupFailed && onRetry !== undefined && (
+          <Button size="xs" variant="ghost" disabled={retrying} onClick={onRetry}>
             {t("worktreeSetup.retry")}
           </Button>
         )}
@@ -94,7 +153,8 @@ export function WorktreeSetupCard({ snapshot, onRetry, onDismiss }: WorktreeSetu
           </Button>
         )}
       </div>
-      {shown.length > 0 && (
+      {retryError && <div className="form-error">{retryError}</div>}
+      {open && shown.length > 0 && (
         <ul className={styles.stages}>
           {shown.map((stage) => (
             <li key={stage.id} className={styles.stage} data-status={stage.status}>
@@ -114,7 +174,7 @@ export function WorktreeSetupCard({ snapshot, onRetry, onDismiss }: WorktreeSetu
           ))}
         </ul>
       )}
-      {snapshot.output !== undefined && snapshot.output !== "" && (
+      {open && snapshot.output !== undefined && snapshot.output !== "" && (
         <pre className={styles.output}>{snapshot.output}</pre>
       )}
     </div>

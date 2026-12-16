@@ -1,9 +1,11 @@
 import { isValidBranchName, type BranchList, type ManagedWorktree } from "@zulv/contracts";
-import { Folder, FolderGit2, GitBranch } from "lucide-react";
+import { ChevronDown, Folder, FolderGit2, GitBranch, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { connection } from "../state/runtime.ts";
-import { Select } from "../ui/Select.tsx";
+import { PickerList } from "../ui/PickerList.tsx";
+import { Popover } from "../ui/Popover.tsx";
+import type { useReusableWorktrees } from "./useReusableWorktrees.ts";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import styles from "./WorkspaceBar.module.css";
 
@@ -20,7 +22,9 @@ interface WorkspaceBarProps {
   readonly mode: WorkspaceMode;
   readonly onMode: (mode: WorkspaceMode) => void;
   /** 能接着用的 worktree;为空就不提供"已有 worktree"。 */
-  readonly existing: ReadonlyArray<ManagedWorktree>;
+  readonly existing: ReturnType<typeof useReusableWorktrees>;
+  readonly onOpen: () => void;
+  readonly inherited: boolean;
   /** 选中的已有 worktree 的路径。 */
   readonly reusePath: string;
   readonly onReusePath: (path: string) => void;
@@ -47,6 +51,8 @@ export function WorkspaceBar({
   mode,
   onMode,
   existing,
+  onOpen,
+  inherited,
   reusePath,
   onReusePath,
   baseBranch,
@@ -58,10 +64,13 @@ export function WorkspaceBar({
 }: WorkspaceBarProps) {
   const { t } = useTranslation();
   const [list, setList] = useState<BranchList | null>(null);
-  const worktree = mode !== "local";
+  const [popup, setPopup] = useState<"workspace" | "base" | "options" | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [revision, retry] = useState(0);
+  const worktree = mode !== "local" && !inherited;
   useEffect(() => {
-    setList(null);
-    if (!canChoose || !worktree) return;
+    if (!canChoose || !worktree || list !== null) return;
+    setFailed(false);
     let live = true;
     connection.request("listBranches", { projectId }).then(
       (next) => {
@@ -69,14 +78,14 @@ export function WorkspaceBar({
         setList(next);
         onBaseBranch(next.current ?? HEAD_VALUE);
       },
-      () => {},
+      () => {
+        if (live) setFailed(true);
+      },
     );
     return () => {
       live = false;
     };
-    // 换项目、或第一次切到 worktree 才读;onBaseBranch 每次渲染都是新函数,不进依赖
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, canChoose, worktree]);
+  }, [projectId, canChoose, worktree, list, onBaseBranch, revision]);
 
   if (!canChoose) return null;
   const invalid = mode === "worktree" && branchName !== "" && !isValidBranchName(branchName);
@@ -90,101 +99,190 @@ export function WorkspaceBar({
           : branch.name,
     })),
   ];
-  const selected = existing.find((item) => item.path === reusePath);
+  const selected =
+    mode === "existing" ? existing.items.find((item) => item.path === reusePath) : undefined;
   const existingLabel = (item: ManagedWorktree) =>
     [
-      item.branch,
       item.inUse ? t("worktreeOptions.existingInUse") : t("worktreeOptions.existingKept"),
       ...(item.changedFiles > 0
         ? [t("worktreeOptions.existingChanges", { files: item.changedFiles })]
         : []),
     ].join(" · ");
-  const baseSelect = (label: string) =>
-    list !== null &&
-    baseBranch !== "" && (
-      <Select label={label} value={baseBranch} options={branchOptions} onChange={onBaseBranch} />
-    );
+  const local = t("newThreadDialog.modeLocal");
+  const fresh = t("worktreeOptions.new");
+  const workspace =
+    mode === "local"
+      ? local
+      : mode === "worktree"
+        ? fresh
+        : (selected?.branch ?? t("worktreeOptions.modeExisting"));
+  const WorkspaceIcon = mode === "local" ? Folder : FolderGit2;
+  const choose = (next: WorkspaceMode, path?: string) => {
+    if (path !== undefined) onReusePath(path);
+    onMode(next);
+    setPopup(null);
+  };
+  const label = t(mode === "worktree" ? "worktreeOptions.base" : "worktreeOptions.mergeInto");
+  const base = baseBranch === HEAD_VALUE ? t("worktreeOptions.head") : baseBranch;
   return (
     <div className={styles.root} data-workspace-bar>
-      <SegmentedControl
-        label={t("worktreeOptions.workspace")}
-        value={mode}
-        onChange={onMode}
-        options={[
-          {
-            value: "local",
-            label: (
-              <span className={styles.mode}>
-                <Folder {...ICON} />
-                {t("newThreadDialog.modeLocal")}
-              </span>
-            ),
-          },
-          {
-            value: "worktree",
-            label: (
-              <span className={styles.mode}>
+      <Popover
+        open={popup === "workspace"}
+        onOpenChange={(open) => {
+          if (open) {
+            onOpen();
+            existing.reload();
+          }
+          setPopup(open ? "workspace" : null);
+        }}
+        trigger={
+          <button
+            type="button"
+            className={styles.trigger}
+            title={selected?.path ?? workspace}
+            aria-label={`${t("worktreeOptions.workspace")}: ${workspace}`}
+          >
+            <WorkspaceIcon {...ICON} />
+            <span>{workspace}</span>
+            <ChevronDown {...ICON} />
+          </button>
+        }
+      >
+        <PickerList
+          placeholder={t("worktreeOptions.search")}
+          emptyText={t("worktreeOptions.empty")}
+          items={[
+            {
+              id: "local",
+              label: local,
+              icon: <Folder {...ICON} />,
+              selected: mode === "local",
+              onSelect: () => choose("local"),
+            },
+            {
+              id: "new",
+              label: fresh,
+              icon: <FolderGit2 {...ICON} />,
+              selected: mode === "worktree",
+              onSelect: () => choose("worktree"),
+            },
+            ...existing.items.map((item) => ({
+              id: item.path,
+              label: item.branch,
+              icon: <GitBranch {...ICON} />,
+              selected: item.path === selected?.path,
+              detail: existingLabel(item),
+              onSelect: () => choose("existing", item.path),
+            })),
+          ]}
+        />
+        {existing.loading && <div className={styles.feedback}>{t("common.loading")}</div>}
+        {existing.error && (
+          <div className={styles.feedback}>
+            {existing.error} <button onClick={existing.reload}>{t("common.retry")}</button>
+          </div>
+        )}
+      </Popover>
+      {(mode === "worktree" || selected) &&
+        (failed && !inherited ? (
+          <button className={styles.trigger} onClick={() => retry((n) => n + 1)}>
+            {label} · {t("common.retry")}
+          </button>
+        ) : (
+          <Popover
+            open={popup === "base"}
+            onOpenChange={(open) => setPopup(open ? "base" : null)}
+            trigger={
+              <button
+                type="button"
+                className={styles.trigger}
+                title={`${label} ${base}`}
+                disabled={inherited || !list}
+              >
                 <GitBranch {...ICON} />
-                {t("newThreadDialog.modeWorktree")}
-              </span>
-            ),
-          },
-          ...(existing.length === 0
-            ? []
-            : [
-                {
-                  value: "existing" as const,
-                  label: (
-                    <span className={styles.mode}>
-                      <FolderGit2 {...ICON} />
-                      {t("worktreeOptions.modeExisting")}
-                    </span>
-                  ),
+                {label}
+                <span>{base || t("common.loading")}</span>
+                {!inherited && <ChevronDown {...ICON} />}
+              </button>
+            }
+          >
+            <PickerList
+              placeholder={t("worktreeOptions.search")}
+              emptyText={t("worktreeOptions.empty")}
+              items={branchOptions.map((option) => ({
+                id: option.value,
+                label: option.label,
+                selected: option.value === baseBranch,
+                onSelect: () => {
+                  onBaseBranch(option.value);
+                  setPopup(null);
                 },
-              ]),
-        ]}
-      />
+              }))}
+            />
+          </Popover>
+        ))}
       {mode === "worktree" && (
-        <>
-          <span className={styles.label}>{t("worktreeOptions.base")}</span>
-          {baseSelect(t("worktreeOptions.base"))}
-          <input
-            className={styles.input}
-            value={branchName}
-            placeholder={t("worktreeOptions.branchPlaceholder")}
-            aria-label={t("worktreeOptions.branch")}
-            aria-invalid={invalid || undefined}
-            onChange={(event) => onBranchName(event.target.value.trim())}
-          />
-          <Select
-            label={t("worktreeOptions.parallel")}
-            value={String(parallel)}
-            options={[1, 2, 3, 4].map((count) => ({
-              value: String(count),
-              label:
-                count === 1
-                  ? t("worktreeOptions.parallelOne")
-                  : t("worktreeOptions.parallelMany", { count }),
-            }))}
-            onChange={(value) => onParallel(Number(value))}
-          />
-          {invalid && <span className={styles.error}>{t("worktreeOptions.invalid")}</span>}
-        </>
+        <Popover
+          open={popup === "options"}
+          onOpenChange={(open) => setPopup(open ? "options" : null)}
+          align="end"
+          trigger={
+            <button
+              className={styles.trigger}
+              type="button"
+              title={t("worktreeOptions.options")}
+              aria-label={t("worktreeOptions.options")}
+            >
+              <SlidersHorizontal {...ICON} />
+              {branchName && <span>{branchName}</span>}
+              {parallel > 1 && `×${parallel}`}
+            </button>
+          }
+        >
+          <div className={styles.options}>
+            {t("worktreeOptions.branch")}
+            <input
+              className={styles.input}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && !invalid) {
+                  event.preventDefault();
+                  setPopup(null);
+                }
+              }}
+              value={branchName}
+              placeholder={t("worktreeOptions.branchPlaceholder")}
+              aria-label={t("worktreeOptions.branch")}
+              aria-invalid={invalid || undefined}
+              onChange={(event) => onBranchName(event.target.value.trim())}
+            />
+            {invalid && <span className={styles.error}>{t("worktreeOptions.invalid")}</span>}
+            {t("worktreeOptions.parallel")}
+            <SegmentedControl
+              label={t("worktreeOptions.parallel")}
+              value={String(parallel)}
+              options={[1, 2, 3, 4].map((count) => ({
+                value: String(count),
+                label: String(count),
+              }))}
+              onChange={(value) => onParallel(Number(value))}
+            />
+          </div>
+        </Popover>
       )}
-      {mode === "existing" && (
-        <>
-          <Select
-            label={t("worktreeOptions.existing")}
-            value={reusePath}
-            options={existing.map((item) => ({ value: item.path, label: existingLabel(item) }))}
-            onChange={onReusePath}
-          />
-          <span className={styles.label}>{t("worktreeOptions.mergeInto")}</span>
-          {baseSelect(t("worktreeOptions.mergeInto"))}
-          {selected?.inUse === true && (
-            <span className={styles.note}>{t("worktreeOptions.existingShared")}</span>
-          )}
-        </>
+      {invalid && popup !== "options" && (
+        <span role="alert" className={styles.error}>
+          {t("worktreeOptions.invalid")}
+        </span>
+      )}
+      {mode === "existing" && !selected && (
+        <span role="status" className={styles.note}>
+          {existing.loading
+            ? t("common.loading")
+            : (existing.error ?? t("worktreeOptions.missing"))}
+        </span>
+      )}
+      {selected?.inUse === true && (
+        <span className={styles.note}>{t("worktreeOptions.existingShared")}</span>
       )}
     </div>
   );

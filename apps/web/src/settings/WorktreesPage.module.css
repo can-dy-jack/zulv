@@ -1,0 +1,23 @@
+.project + .project {
+  border-top: 1px solid var(--border-subtle);
+}
+.project summary {
+  padding: var(--space-3);
+  cursor: pointer;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.project summary:hover {
+  background: var(--bg-hover);
+}
+.project summary strong {
+  font-weight: 500;
+  color: var(--text-1);
+}
+.project summary span {
+  margin-left: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--text-3);
+}
