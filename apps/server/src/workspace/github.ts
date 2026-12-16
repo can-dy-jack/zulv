@@ -43,7 +43,8 @@ export function summarizeChecks(rollup: unknown): PullRequestInfo["checks"] {
   let pending = 0;
   for (const item of rollup as Array<Record<string, unknown>>) {
     // CheckRun 有 status + conclusion,StatusContext 只有 state
-    const verdict = String(item["conclusion"] || item["state"] || "").toUpperCase();
+    const raw = item["conclusion"] || item["state"];
+    const verdict = (typeof raw === "string" ? raw : "").toUpperCase();
     if (["SUCCESS", "NEUTRAL", "SKIPPED"].includes(verdict)) passing += 1;
     else if (
       ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "ERROR", "STARTUP_FAILURE"].includes(

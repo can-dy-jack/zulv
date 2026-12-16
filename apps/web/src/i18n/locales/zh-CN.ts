@@ -768,6 +768,10 @@ export const zhCN = {
     },
   },
   worktreeOptions: {
+    parallel: "并行方案数",
+    parallelOne: "只试 1 个方案",
+    parallelMany: "并行试 {{count}} 个方案",
+    parallelNoAttachments: "并行试多个方案时暂不支持带图片：先改成 1 个方案，或去掉图片",
     base: "基于",
     branch: "新分支",
     branchPlaceholder: "留空自动命名（zulv/…）",

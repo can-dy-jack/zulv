@@ -780,6 +780,11 @@ export const en = {
     },
   },
   worktreeOptions: {
+    parallel: "Parallel attempts",
+    parallelOne: "Try 1 approach",
+    parallelMany: "Try {{count}} approaches in parallel",
+    parallelNoAttachments:
+      "Images are not supported with parallel attempts yet: use 1 attempt or remove the images",
     base: "Based on",
     branch: "New branch",
     branchPlaceholder: "Leave empty to name it automatically (zulv/…)",

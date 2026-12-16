@@ -33,6 +33,7 @@ import {
 import { effectiveUltracode, imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
+import { parallelTitle } from "./parallel.ts";
 import { HEAD_VALUE, WorktreeOptions } from "./WorktreeOptions.tsx";
 
 interface NewThreadViewProps {
@@ -108,13 +109,19 @@ export function NewThreadView({
   const project = state.shell.projects.find((candidate) => candidate.id === projectId);
   const [error, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<ReadonlyArray<Command>>([]);
-  const attempt = useRef<Attempt | null>(null);
+  /** 还没发完的创建 + 消息(重试时接着发);`first` 是发完后要打开的线程。 */
+  const attempt = useRef<{ readonly list: ReadonlyArray<Attempt>; readonly first: string } | null>(
+    null,
+  );
+  // 并行试几个方案:同一个任务在 N 个独立的 worktree 里各做一遍(只有 worktree 模式)
+  const [parallel, setParallel] = useState(1);
   // worktree 线程的基准分支和分支名(换项目就重来)
   const [baseBranch, setBaseBranch] = useState("");
   const [branchName, setBranchName] = useState("");
   useEffect(() => {
     setBaseBranch("");
     setBranchName("");
+    setParallel(1);
   }, [projectId]);
   const branchInvalid = worktree && branchName !== "" && !isValidBranchName(branchName);
 
@@ -124,18 +131,23 @@ export function NewThreadView({
     if (missing) onGone();
   }, [missing, onGone]);
 
-  async function run(current: Attempt) {
+  async function run(pending: { readonly list: ReadonlyArray<Attempt>; readonly first: string }) {
     setError(null);
     setUnconfirmed([]);
+    let remaining = pending.list;
     try {
       if (scratch) await shell.openScratchProject();
-      // 同一个 commandId 重发是幂等的:创建成功、消息没发出去时,重试不会建出第二个线程
-      await connection.request("dispatchCommand", current.create);
-      await connection.request("dispatchCommand", current.message);
-      attempt.current = null;
-      onCreated(current.threadId);
+      for (const current of pending.list) {
+        // 同一个 commandId 重发是幂等的:创建成功、消息没发出去时,重试不会建出第二个线程
+        await connection.request("dispatchCommand", current.create);
+        await connection.request("dispatchCommand", current.message);
+        remaining = remaining.slice(1);
+        attempt.current = remaining.length === 0 ? null : { list: remaining, first: pending.first };
+      }
+      onCreated(pending.first);
     } catch (reason) {
-      if (reason instanceof ConnectionLost) setUnconfirmed([current.message]);
+      attempt.current = { list: remaining, first: pending.first };
+      if (reason instanceof ConnectionLost) setUnconfirmed([remaining[0]!.message]);
       else setError(errorText(reason));
     }
   }
@@ -146,19 +158,29 @@ export function NewThreadView({
     if (plan === "" && attachments.length === 0) return setPlanMode(!planOn);
     const text = plan !== null && plan !== "" ? plan : input;
     const withPlan = planOn || (plan !== null && plan !== "");
-    const threadId = newId();
-    void run(
-      (attempt.current = {
+    const count = worktree && attachments.length === 0 ? parallel : 1;
+    if (worktree && parallel > 1 && attachments.length > 0)
+      return setError(t("worktreeOptions.parallelNoAttachments"));
+    const list: Attempt[] = Array.from({ length: count }, (_, index) => {
+      const threadId = newId();
+      const name = branchName === "" ? "" : count > 1 ? `${branchName}-${index + 1}` : branchName;
+      return {
         threadId,
         create: {
           type: "thread.create",
           commandId: newId(),
           threadId,
           projectId,
-          title: worktree ? t("app.newWorktreeThread") : t("app.newThread"),
+          title:
+            count > 1
+              ? parallelTitle(text, index + 1, count)
+              : worktree
+                ? t("app.newWorktreeThread")
+                : t("app.newThread"),
+          ...(count > 1 ? { titleRenamed: true } : {}),
           ...(worktree ? { worktree: true } : {}),
           ...(worktree && baseBranch !== "" && baseBranch !== HEAD_VALUE ? { baseBranch } : {}),
-          ...(worktree && branchName !== "" ? { branchName } : {}),
+          ...(worktree && name !== "" ? { branchName: name } : {}),
           ...(agentId === null ? {} : { agentId }),
           ...(modelId === null ? {} : { modelId }),
           ...(thinkingLevel === null ? {} : { thinkingLevel }),
@@ -177,8 +199,9 @@ export function NewThreadView({
           text,
           ...(attachments.length === 0 ? {} : { attachments }),
         },
-      }),
-    );
+      };
+    });
+    void run((attempt.current = { list, first: list[0]!.threadId }));
   }
 
   return (
@@ -216,6 +239,8 @@ export function NewThreadView({
             onBaseBranch={setBaseBranch}
             branchName={branchName}
             onBranchName={setBranchName}
+            parallel={parallel}
+            onParallel={setParallel}
           />
         )}
         <div className="dock">

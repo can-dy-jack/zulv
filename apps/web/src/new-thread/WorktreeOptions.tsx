@@ -16,6 +16,9 @@ interface WorktreeOptionsProps {
   readonly onBaseBranch: (name: string) => void;
   readonly branchName: string;
   readonly onBranchName: (name: string) => void;
+  /** 并行试几个方案(1 = 只开一个)。 */
+  readonly parallel: number;
+  readonly onParallel: (count: number) => void;
 }
 
 /** 新建 worktree 线程时:基于哪个分支切出来(也是之后合并回去的目标),以及新分支叫什么。 */
@@ -25,6 +28,8 @@ export function WorktreeOptions({
   onBaseBranch,
   branchName,
   onBranchName,
+  parallel,
+  onParallel,
 }: WorktreeOptionsProps) {
   const { t } = useTranslation();
   const [list, setList] = useState<BranchList | null>(null);
@@ -77,6 +82,18 @@ export function WorktreeOptions({
         aria-label={t("worktreeOptions.branch")}
         aria-invalid={invalid || undefined}
         onChange={(event) => onBranchName(event.target.value.trim())}
+      />
+      <Select
+        label={t("worktreeOptions.parallel")}
+        value={String(parallel)}
+        options={[1, 2, 3, 4].map((count) => ({
+          value: String(count),
+          label:
+            count === 1
+              ? t("worktreeOptions.parallelOne")
+              : t("worktreeOptions.parallelMany", { count }),
+        }))}
+        onChange={(value) => onParallel(Number(value))}
       />
       {invalid && <span className={styles.error}>{t("worktreeOptions.invalid")}</span>}
     </div>
