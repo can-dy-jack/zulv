@@ -5,6 +5,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { tempDir } from "../../test/helpers.ts";
 import {
   buildWorkspaceIndex,
+  listIndexDirectory,
   scoreEntry,
   searchWorkspaceIndex,
   withDirectories,
@@ -65,6 +66,46 @@ describe("buildWorkspaceIndex", () => {
 
     const paths = (await buildWorkspaceIndex(dir)).entries.map((entry) => entry.path).sort();
     expect(paths).toEqual(["lib", "lib/util.js", "notes.md"]);
+  });
+});
+
+describe("listIndexDirectory", () => {
+  const index: WorkspaceIndex = {
+    entries: withDirectories([
+      ".env.example",
+      "README.md",
+      "a10.ts",
+      "a2.ts",
+      "src/b/deep/x.ts",
+      "src/app.ts",
+      "src/.hidden",
+      "srcery/z.ts",
+    ]),
+    truncated: false,
+  };
+  const list = (directory: string, limit?: number) =>
+    listIndexDirectory(index, directory, limit).entries.map((entry) => entry.path);
+
+  it("根层:目录在前,自然排序,点开头的最后", () => {
+    expect(list("")).toEqual(["src", "srcery", "a2.ts", "a10.ts", "README.md", ".env.example"]);
+  });
+
+  it("子目录只给直接子项,不把名字前缀相同的目录算进来", () => {
+    expect(list("src")).toEqual(["src/b", "src/app.ts", "src/.hidden"]);
+    expect(list("src/b/deep")).toEqual(["src/b/deep/x.ts"]);
+  });
+
+  it("规范化路径,拒绝 ..,不存在的目录是空", () => {
+    expect(list("./src/")).toEqual(list("src"));
+    expect(list("../src")).toEqual([]);
+    expect(list("nope")).toEqual([]);
+  });
+
+  it("超过上限或索引没收全时标 truncated", () => {
+    expect(listIndexDirectory(index, "", 2)).toMatchObject({ truncated: true });
+    expect(list("", 2)).toHaveLength(2);
+    expect(listIndexDirectory({ ...index, truncated: true }, "src").truncated).toBe(true);
+    expect(listIndexDirectory(index, "src").truncated).toBe(false);
   });
 });
 

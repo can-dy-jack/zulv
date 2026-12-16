@@ -151,6 +151,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listSlashCommands: "write",
   // 会列出项目里的文件名;只有能发消息的输入框才用得到
   searchWorkspaceFiles: "write",
+  // 同样会列出项目里的文件名(查的是 `@` 搜索那份索引),和它同级
+  listWorkspaceDirectory: "write",
   // 能读到工作目录里所有文件(含被 .gitignore 的,比如 .env),所以和发消息同级,只读连接不给
   readWorkspaceFile: "write",
   getWorktreeDiff: "read",
@@ -1451,6 +1453,16 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"searchWorkspaceFiles">(
             frame.id,
             cwd === null ? { entries: [], truncated: false } : await core.files.search(cwd, query),
+          );
+        }
+        case "listWorkspaceDirectory": {
+          const { projectId, threadId, path, refresh } = frame.params;
+          const cwd = workspaceSearchCwd(core.db, projectId, threadId);
+          return reply<"listWorkspaceDirectory">(
+            frame.id,
+            cwd === null
+              ? { entries: [], truncated: false }
+              : await core.files.list(cwd, path, refresh),
           );
         }
         case "listSlashCommands":

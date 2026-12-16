@@ -31,6 +31,7 @@ import {
   type GitRows,
   type GitSection,
 } from "./gitRows.ts";
+import { GitFiles } from "./GitFiles.tsx";
 import { GitHistory } from "./GitHistory.tsx";
 import { RemoteBar } from "./RemoteBar.tsx";
 import { WorktreeBar } from "./WorktreeBar.tsx";
@@ -46,6 +47,8 @@ interface GitPanelProps {
   readonly worktree: ThreadWorktree | undefined;
   /** 线程所属项目(本地线程的分支菜单用它列分支)。 */
   readonly projectId: string;
+  /** 在文件标签页里打开一个文件;没有(或只读连接)就不显示底部的"文件"区。 */
+  readonly onOpenFile?: ((path: string) => void) | undefined;
 }
 
 /** 展开一个文件时的 diff:新的状态来了(`version` 变了)就重新读,读的时候先留着旧的;能在 hunk 头上暂存 / 丢弃单个 hunk。 */
@@ -472,6 +475,7 @@ export function GitPanel({
   canWrite,
   worktree,
   projectId,
+  onOpenFile,
 }: GitPanelProps) {
   const { t } = useTranslation();
   const [message, setMessage] = useState("");
@@ -711,6 +715,15 @@ export function GitPanel({
               version={status}
             />
             {status.truncated && <div className="form-error">{t("gitPanel.truncated")}</div>}
+            {canWrite && onOpenFile !== undefined && (
+              <GitFiles
+                key={threadId}
+                threadId={threadId}
+                projectId={projectId}
+                status={status}
+                onOpenFile={onOpenFile}
+              />
+            )}
             <GitHistory threadId={threadId} head={status.head} mode={viewMode} />
           </>
         )}

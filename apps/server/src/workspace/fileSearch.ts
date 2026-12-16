@@ -168,6 +168,41 @@ export function searchWorkspaceIndex(
   };
 }
 
+/** 文件区一个目录最多给这么多条。 */
+export const MAX_DIRECTORY_ENTRIES = 2000;
+
+/**
+ * 索引里某个目录的直接子项(`directory` 相对工作目录,"" 是根):目录在前,名字自然排序,
+ * 点开头的排最后。超过 `limit` 或索引本身没收全就标 truncated。
+ */
+export function listIndexDirectory(
+  index: WorkspaceIndex,
+  rawDirectory: string,
+  limit = MAX_DIRECTORY_ENTRIES,
+): { readonly entries: WorkspaceEntry[]; readonly truncated: boolean } {
+  const directory = rawDirectory
+    .replaceAll("\\", "/")
+    .replace(/^(\.\/+)+/, "")
+    .replace(/^\/+|\/+$/g, "");
+  if (directory.split("/").includes("..")) return { entries: [], truncated: false };
+  const prefix = directory === "" ? "" : `${directory}/`;
+  const nameOf = (entry: WorkspaceEntry) => entry.path.slice(prefix.length);
+  const hidden = (entry: WorkspaceEntry) => (nameOf(entry).startsWith(".") ? 1 : 0);
+  const children = index.entries
+    .filter((entry) => entry.path.startsWith(prefix) && !nameOf(entry).includes("/"))
+    .filter((entry) => nameOf(entry) !== "")
+    .sort(
+      (a, b) =>
+        hidden(a) - hidden(b) ||
+        (a.kind === b.kind ? 0 : a.kind === "directory" ? -1 : 1) ||
+        nameOf(a).localeCompare(nameOf(b), undefined, { numeric: true, sensitivity: "base" }),
+    );
+  return {
+    entries: children.slice(0, limit),
+    truncated: index.truncated || children.length > limit,
+  };
+}
+
 /**
  * `@` 搜哪个目录:线程的 cwd(已经建好时);worktree 还没建就搜项目目录(内容就是它切出来的起点,
  * 相对路径一样);"无项目"只搜线程自己的子目录,新对话里没有可搜的(null)。
@@ -203,6 +238,10 @@ export function createWorkspaceFileSearch() {
   return {
     async search(cwd: string, query: string, limit?: number) {
       return searchWorkspaceIndex(await indexOf(cwd), query, limit);
+    },
+    async list(cwd: string, directory: string, refresh = false) {
+      if (refresh) indexes.delete(cwd);
+      return listIndexDirectory(await indexOf(cwd), directory);
     },
   };
 }

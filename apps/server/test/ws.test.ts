@@ -1629,6 +1629,49 @@ describe("workspace files", () => {
       await client.request("searchWorkspaceFiles", { projectId: SCRATCH_PROJECT_ID, query: "" }),
     ).toEqual({ entries: [], truncated: false });
   });
+
+  it("lists one directory level of the thread's directory", async () => {
+    await setup();
+    const client = await connect();
+    const { threadId, project, cwd } = createThread(core);
+    mkdirSync(join(cwd, "src", "deep"), { recursive: true });
+    writeFileSync(join(cwd, "src", "app.ts"), "x");
+    writeFileSync(join(cwd, "src", "deep", "inner.ts"), "x");
+    writeFileSync(join(cwd, "readme.md"), "x");
+    const list = (path: string, refresh?: boolean) =>
+      client.request("listWorkspaceDirectory", {
+        projectId: project.id,
+        threadId,
+        path,
+        ...(refresh === undefined ? {} : { refresh }),
+      });
+
+    expect(await list("")).toEqual({
+      entries: [
+        { path: "src", kind: "directory" },
+        { path: "readme.md", kind: "file" },
+      ],
+      truncated: false,
+    });
+    expect(await list("src")).toEqual({
+      entries: [
+        { path: "src/deep", kind: "directory" },
+        { path: "src/app.ts", kind: "file" },
+      ],
+      truncated: false,
+    });
+    writeFileSync(join(cwd, "src", "later.ts"), "x");
+    const paths = async (path: string, refresh?: boolean) =>
+      ((await list(path, refresh)).entries as Array<{ path: string }>).map((entry) => entry.path);
+    expect(await paths("src")).not.toContain("src/later.ts");
+    expect(await paths("src", true)).toContain("src/later.ts");
+    expect(
+      await client.request("listWorkspaceDirectory", {
+        projectId: SCRATCH_PROJECT_ID,
+        path: "",
+      }),
+    ).toEqual({ entries: [], truncated: false });
+  });
 });
 
 describe("ws ports", () => {

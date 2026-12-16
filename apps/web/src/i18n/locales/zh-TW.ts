@@ -685,6 +685,11 @@ export const zhTW = {
     history: "提交歷史",
     noCommits: "還沒有提交",
     loadMore: "載入更多",
+    files: "檔案",
+    filesEmpty: "這個目錄裡沒有檔案",
+    filesTruncated: "目錄太大，只列出了一部分，可以用輸入框裡的 @ 搜尋。",
+    filesRefresh: "重新整理檔案列表",
+    fileChanged: "裡面有改動",
     conflict: {
       ours: "我方",
       theirs: "對方",

@@ -695,6 +695,12 @@ export const en = {
     history: "History",
     noCommits: "No commits yet",
     loadMore: "Load more",
+    files: "Files",
+    filesEmpty: "No files in this directory",
+    filesTruncated:
+      "This directory is large; only part of it is listed. Use @ in the composer to search.",
+    filesRefresh: "Refresh file list",
+    fileChanged: "Contains changes",
     conflict: {
       ours: "Ours",
       theirs: "Theirs",

@@ -70,6 +70,43 @@ const LETTERS: Record<GitChangeKind, string> = {
 
 export const statusLetter = (kind: GitChangeKind): string => LETTERS[kind];
 
+export interface GitFileMarks {
+  /** 一个文件的改动种类(冲突 > 工作区的改动 > 暂存的改动);没改动是 null。 */
+  readonly fileKind: (path: string) => GitChangeKind | null;
+  /** 目录里有没有改动的文件(含整个目录都是未跟踪的)。 */
+  readonly dirChanged: (path: string) => boolean;
+}
+
+/**
+ * 文件区的改动标记:路径都是相对项目目录的。整个目录未跟踪时 git 只报 `dir/`(整个项目目录未跟踪时是 `.`),
+ * 它下面的文件都按未跟踪算。
+ */
+export function gitFileMarks(files: ReadonlyArray<GitFileStatus>): GitFileMarks {
+  const kinds = new Map<string, GitChangeKind>();
+  const untrackedDirs: string[] = [];
+  const changedDirs = new Set<string>();
+  for (const file of files) {
+    const kind = file.unstaged === "conflicted" ? "conflicted" : (file.unstaged ?? file.staged);
+    if (kind === null) continue;
+    if (file.path === ".") {
+      untrackedDirs.push("");
+      continue;
+    }
+    const wholeDir = file.path.endsWith("/");
+    const path = wholeDir ? file.path.slice(0, -1) : file.path;
+    if (wholeDir) untrackedDirs.push(`${path}/`);
+    else kinds.set(path, kind);
+    const parts = path.split("/");
+    for (let depth = wholeDir ? parts.length : parts.length - 1; depth > 0; depth -= 1)
+      changedDirs.add(parts.slice(0, depth).join("/"));
+  }
+  const underUntracked = (path: string) => untrackedDirs.some((dir) => path.startsWith(dir));
+  return {
+    fileKind: (path) => kinds.get(path) ?? (underUntracked(path) ? "untracked" : null),
+    dirChanged: (path) => changedDirs.has(path) || underUntracked(`${path}/`),
+  };
+}
+
 /** 路径拆成目录(含结尾的 `/`)和文件名;目录条目(`dir/`)的文件名保留结尾的 `/`。 */
 export function splitPath(path: string): { readonly dir: string; readonly name: string } {
   const trimmed = path.endsWith("/") ? path.slice(0, -1) : path;

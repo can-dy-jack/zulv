@@ -357,6 +357,11 @@ export function useThreadRightPanel({
         canWrite={canWrite}
         worktree={worktree}
         projectId={projection?.thread.projectId ?? ""}
+        onOpenFile={
+          projection === undefined
+            ? undefined
+            : (path) => setState((current) => openFile(current, { path, line: null }, Date.now()))
+        }
       />
     ) : surface.kind === "browser" ? (
       <BrowserSurface

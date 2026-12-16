@@ -1448,6 +1448,21 @@ export const ClientFrame = Schema.Union([
     }),
   }),
   /**
+   * 源代码管理里"文件"区:列工作目录里某个目录的直接子项(`path` 相对工作目录,"" 是根)。
+   * 和 `searchWorkspaceFiles` 查同一份索引(不读磁盘目录),所以看不到被忽略的文件和空目录;
+   * `refresh` 丢掉索引缓存重新建。目录在前,按名字自然排序。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("listWorkspaceDirectory"),
+    params: Schema.Struct({
+      projectId: Schema.String,
+      threadId: Schema.optionalKey(Schema.String),
+      path: Schema.String.check(Schema.isMaxLength(4096)),
+      refresh: Schema.optionalKey(Schema.Boolean),
+    }),
+  }),
+  /**
    * 线程早期回合的条目(长对话分页,见 snapshot 的 `olderRuns`):按传入顺序取整个 run 的条目,
    * 累计到大小上限为止(至少一个 run);result 的 `runIds` 是实际取到的(不存在的 run 跳过)。
    */
@@ -1985,6 +2000,11 @@ export interface RpcResults {
   readonly searchWorkspaceFiles: {
     readonly entries: ReadonlyArray<WorkspaceEntry>;
     /** 结果或目录太多,没列全(再多打几个字缩小范围)。 */
+    readonly truncated: boolean;
+  };
+  readonly listWorkspaceDirectory: {
+    readonly entries: ReadonlyArray<WorkspaceEntry>;
+    /** 这个目录太大或索引没收全,没列全。 */
     readonly truncated: boolean;
   };
   /** 线程没有 worktree 时为 null。 */
