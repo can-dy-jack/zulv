@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import { parsePatch } from "./diffModel.ts";
-import { DiffBody } from "./DiffView.tsx";
+import { DiffBody, preloadHighlighter } from "./DiffView.tsx";
 import type { ReviewApi } from "./useReview.ts";
 
 const PATCH = `diff --git a/a.ts b/a.ts
@@ -55,5 +55,21 @@ describe("DiffBody", () => {
     );
     expect(renamed).toMatchObject({ status: "renamed", oldPath: "x", path: "y" });
     expect(renderToStaticMarkup(<DiffBody file={renamed!} mode="unified" />)).toContain("<div");
+  });
+});
+
+describe("DiffBody once highlight.js is loaded", () => {
+  it("renders highlighted lines instead of crashing on the stored highlighter function", async () => {
+    await preloadHighlighter();
+    const [ts] = parsePatch(`diff --git a/x.ts b/x.ts
+--- a/x.ts
++++ b/x.ts
+@@ -1 +1 @@
+-const a = 1;
++const b = "two";
+`);
+    const html = renderToStaticMarkup(<DiffBody file={ts!} mode="unified" />);
+    expect(html).toContain("hljs-keyword");
+    expect(html).toContain("hljs-string");
   });
 });

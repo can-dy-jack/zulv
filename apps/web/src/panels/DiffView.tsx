@@ -22,14 +22,26 @@ type Highlighter = (path: string, text: string) => string | null;
 let loaded: Highlighter | null = null;
 let loading: Promise<Highlighter> | null = null;
 
-/** highlight.js 很大,第一次要显示 diff 时才加载;加载完所有 diff 一起重新渲染成带颜色的。 */
+function loadHighlighter(): Promise<Highlighter> {
+  loading ??= import("./fileRender.ts").then((module) => (loaded = module.highlightText));
+  return loading;
+}
+
+/** 提前把 highlight.js 加载好(测试里让第一次渲染就带颜色);之后的 diff 一出来就是高亮的。 */
+export async function preloadHighlighter(): Promise<void> {
+  await loadHighlighter();
+}
+
+/**
+ * highlight.js 很大,第一次要显示 diff 时才加载;加载完所有 diff 一起重新渲染成带颜色的。
+ * 注意:高亮函数本身是函数,放进 `useState` 要包一层 `() =>`,否则 React 会把它当成惰性初始化函数去调用。
+ */
 function useHighlighter(): Highlighter | null {
-  const [highlighter, setHighlighter] = useState<Highlighter | null>(loaded);
+  const [highlighter, setHighlighter] = useState<Highlighter | null>(() => loaded);
   useEffect(() => {
     if (loaded !== null) return setHighlighter(() => loaded);
     let live = true;
-    loading ??= import("./fileRender.ts").then((module) => (loaded = module.highlightText));
-    void loading.then((next) => live && setHighlighter(() => next));
+    void loadHighlighter().then((next) => live && setHighlighter(() => next));
     return () => {
       live = false;
     };
