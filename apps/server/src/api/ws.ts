@@ -17,6 +17,7 @@ import { extname, resolve, sep } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { serveMcp } from "./mcp.ts";
 import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
+import { PreviewError } from "../browser/forward.ts";
 import type { Core } from "../core.ts";
 import { listDirectory } from "../workspace/directories.ts";
 import { RpcError } from "../errors.ts";
@@ -152,6 +153,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 当浏览器宿主:替 agent 打开网页、点击、截图,和发消息同级
   subscribeBrowserHost: "write",
   respondBrowserCommand: "write",
+  // 开一个转发端口,能访问服务端本机回环地址上的服务(只限回环,见 browser/forward.ts)
+  openPreview: "write",
   addProject: "admin",
   // 会暴露服务端的目录结构,和 addProject 同级
   listDirectory: "admin",
@@ -201,6 +204,8 @@ const MIME: Record<string, string> = {
 const CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: https: http://127.0.0.1:* http://localhost:*; " +
+  // 网页版内置浏览器把服务端转发的预览(别的端口)放进 iframe:写不出静态的端口规则,只能按协议放行
+  "frame-src http: https:; " +
   "connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 function serveStatic(root: string, request: IncomingMessage, response: ServerResponse): boolean {
@@ -705,6 +710,22 @@ export async function startWsServer(options: WsServerOptions) {
               break;
           return reply<"respondBrowserCommand">(frame.id, {});
         }
+        case "openPreview": {
+          const { threadId, url } = frame.params;
+          try {
+            return reply<"openPreview">(
+              frame.id,
+              await core.previews.open({
+                threadId,
+                url,
+                parentOrigin: upgrade.headers.origin ?? null,
+              }),
+            );
+          } catch (error) {
+            if (error instanceof PreviewError) throw new RpcError("invalid", error.message);
+            throw error;
+          }
+        }
         case "getDiagnostics":
           if (!diagnosticsEnabled)
             throw new RpcError("not_found", "Diagnostics are not enabled on this server.");
@@ -1145,6 +1166,7 @@ export async function startWsServer(options: WsServerOptions) {
   });
   // agent 在本机运行,用回环地址连回来
   core.mcp.setBaseUrl(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
+  core.previews.setHost(options.host ?? "127.0.0.1");
 
   return {
     port: (http.address() as AddressInfo).port,

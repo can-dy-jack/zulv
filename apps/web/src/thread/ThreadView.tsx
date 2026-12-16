@@ -102,6 +102,7 @@ export function ThreadView({
     projection: state.projection,
     project: threadProject,
     canTerminal: scopes.has("terminal"),
+    canWrite: scopes.has("write"),
     getTurnDiff,
   });
   const panelOpen = rightPanel.state.open;

@@ -452,7 +452,9 @@ export const en = {
       terminalUnavailable: "This connection has no terminal access",
       diffNotGit: "Diff is only available for Git projects",
       diffNoChanges: "No file changes yet",
-      browserDesktopOnly: "The built-in browser is only available in the desktop app",
+      browserHttps:
+        "The built-in browser is unavailable when zulv is opened over HTTPS (previews are forwarded over plain http and the browser blocks them). Use the desktop app.",
+      browserReadOnly: "This connection cannot send messages, so it cannot open previews",
     },
   },
   threadFind: {
@@ -706,6 +708,7 @@ export const en = {
     addressPlaceholder: "Enter an address or search, e.g. localhost:5173",
     openExternal: "Open in System Browser",
     devTools: "Developer Tools",
+    remoteOnly: "The web version can only preview addresses on the zulv server itself (localhost)",
     loadFailed: "Can’t open this page",
     retry: "Try Again",
     recent: "Recently Visited",

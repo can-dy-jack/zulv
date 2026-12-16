@@ -445,7 +445,9 @@ export const zhTW = {
       terminalUnavailable: "目前連線沒有終端機權限",
       diffNotGit: "只有 Git 專案才有 diff",
       diffNoChanges: "還沒有檔案變更",
-      browserDesktopOnly: "內建瀏覽器只在桌面版可用",
+      browserHttps:
+        "透過 HTTPS 存取 zulv 時無法使用內建瀏覽器（預覽的轉送連接埠是 http，會被瀏覽器擋下），請用桌面版",
+      browserReadOnly: "目前連線沒有傳送訊息的權限，無法開啟預覽",
     },
   },
   threadFind: {
@@ -696,6 +698,7 @@ export const zhTW = {
     addressPlaceholder: "輸入網址或搜尋，例如 localhost:5173",
     openExternal: "在系統瀏覽器中開啟",
     devTools: "開發者工具",
+    remoteOnly: "網頁版只能預覽 zulv 伺服端本機的位址（localhost）",
     loadFailed: "無法開啟這個頁面",
     retry: "重試",
     recent: "最近造訪",

@@ -18,9 +18,13 @@ export interface PageAgent {
   focus(ref: string, clear: boolean): void;
   scroll(ref: string | null, dx: number, dy: number): { x: number; y: number };
   hasText(text: string): boolean;
+  /** 用页面里合成的事件点击(网页版没有可信事件时用)。 */
+  click(ref: string, clicks: number, button: "left" | "right" | "middle"): void;
+  /** 用页面里合成的事件按键(网页版):回车会提交表单,能输入的字符直接插进焦点。 */
+  press(key: string, modifiers: ReadonlyArray<string>): void;
 }
 
-const VERSION = 1;
+const VERSION = 2;
 
 /* eslint-disable */
 function installPageAgent(version: number): void {
@@ -377,6 +381,57 @@ function installPageAgent(version: number): void {
     },
     hasText(text) {
       return (document.body?.innerText ?? "").includes(text);
+    },
+    click(ref, clicks, button) {
+      const el = resolve(ref) as HTMLElement;
+      el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const box = el.getBoundingClientRect();
+      const init = {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX: box.left + box.width / 2,
+        clientY: box.top + box.height / 2,
+        button: button === "middle" ? 1 : button === "right" ? 2 : 0,
+        view: window,
+      };
+      el.dispatchEvent(
+        new PointerEvent("pointerdown", { ...init, pointerType: "mouse", isPrimary: true }),
+      );
+      el.dispatchEvent(new MouseEvent("mousedown", init));
+      if (typeof el.focus === "function") el.focus();
+      el.dispatchEvent(
+        new PointerEvent("pointerup", { ...init, pointerType: "mouse", isPrimary: true }),
+      );
+      el.dispatchEvent(new MouseEvent("mouseup", init));
+      if (button === "right") {
+        el.dispatchEvent(new MouseEvent("contextmenu", init));
+        return;
+      }
+      // click() 会走默认行为(跟链接、勾选、提交),合成的 click 事件不会
+      for (let i = 1; i <= clicks; i += 1) el.click();
+      if (clicks > 1) el.dispatchEvent(new MouseEvent("dblclick", { ...init, detail: 2 }));
+    },
+    press(key, modifiers) {
+      const target = (document.activeElement ?? document.body) as HTMLElement;
+      const init = {
+        key,
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        ctrlKey: modifiers.includes("control"),
+        shiftKey: modifiers.includes("shift"),
+        altKey: modifiers.includes("alt"),
+        metaKey: modifiers.includes("meta"),
+      };
+      const proceed = target.dispatchEvent(new KeyboardEvent("keydown", init));
+      if (proceed && !init.ctrlKey && !init.metaKey) {
+        if (key === "Enter" && target instanceof HTMLInputElement && target.form !== null)
+          target.form.requestSubmit();
+        else if (key.length === 1) document.execCommand("insertText", false, key);
+        else if (key === "Backspace") document.execCommand("delete");
+      }
+      target.dispatchEvent(new KeyboardEvent("keyup", init));
     },
   };
   host.__zulvAgent = agent;

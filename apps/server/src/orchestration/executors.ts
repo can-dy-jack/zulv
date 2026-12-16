@@ -59,6 +59,8 @@ export interface CheckpointService {
 
 export interface ExecutorDeps {
   readonly terminals: Terminals;
+  /** 网页版内置浏览器的端口转发:删线程时关掉只被它用着的。 */
+  readonly previews?: { closeThread(threadId: string): void };
   /** worktree 的存放根目录:删除时只允许动这里面的目录。 */
   readonly worktreeRoot: string;
   readonly db: Db;
@@ -113,6 +115,7 @@ function previousAgentId(db: Db, run: Run): string | undefined {
 
 export function createExecutors({
   terminals,
+  previews,
   worktreeRoot,
   db,
   sink,
@@ -483,6 +486,7 @@ export function createExecutors({
     }) => {
       await sessions.closeThread(threadId);
       terminals.closeThread(threadId);
+      previews?.closeThread(threadId);
       attachments.removeThread(threadId);
       // 项目可能已经移除(连同线程一起):照样要清掉它仓库里的检查点和 worktree
       const project = getProjectRecord(db, projectId)?.project;

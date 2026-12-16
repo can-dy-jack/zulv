@@ -22,6 +22,8 @@ import type { BrowserOwner } from "../panels/rightPanelState.ts";
 import { browserStore, useBrowserView } from "./browserStore.ts";
 import { loadRecent, type RecentPage } from "./recent.ts";
 import { portLabel } from "./threadPorts.ts";
+import { browserMode } from "./driver.ts";
+import { REMOTE_ONLY } from "./iframeDriver.ts";
 import { usePicker } from "./usePicker.tsx";
 import styles from "./BrowserSurface.module.css";
 
@@ -105,6 +107,7 @@ function BrowserPage({
   const loading = view?.loading ?? true;
   const error = view?.error ?? null;
   const picker = usePicker({ threadId, surfaceId, placeholder, url: current });
+  const webview = browserMode() === "webview";
 
   return (
     <div className={styles.root} data-browser-surface={surfaceId}>
@@ -233,31 +236,46 @@ function BrowserPage({
         >
           <ExternalLink size={14} strokeWidth={1.75} aria-hidden />
         </Button>
-        <Button
-          variant="ghost"
-          size="xs"
-          icon
-          aria-label={t("browser.devTools")}
-          title={t("browser.devTools")}
-          onClick={() => driver()?.openDevTools()}
-        >
-          <SquareCode size={14} strokeWidth={1.75} aria-hidden />
-        </Button>
+        {/* 网页版(iframe)没有开发者工具可开 */}
+        {webview && (
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-label={t("browser.devTools")}
+            title={t("browser.devTools")}
+            onClick={() => driver()?.openDevTools()}
+          >
+            <SquareCode size={14} strokeWidth={1.75} aria-hidden />
+          </Button>
+        )}
       </form>
       <div className={styles.progress} data-active={loading || undefined} aria-hidden />
       <div ref={placeholder} className={styles.content}>
         {error !== null && (
           <div className={styles.error} role="alert">
             <Globe size={28} strokeWidth={1.5} aria-hidden />
-            <h2 className={styles.errorTitle}>{t("browser.loadFailed")}</h2>
+            <h2 className={styles.errorTitle}>
+              {error.code === REMOTE_ONLY ? t("browser.remoteOnly") : t("browser.loadFailed")}
+            </h2>
             <p className={styles.errorDetail}>
               {displayAddress(error.url)}
-              <br />
-              <code>{error.description}</code>
+              {error.code !== REMOTE_ONLY && (
+                <>
+                  <br />
+                  <code>{error.description}</code>
+                </>
+              )}
             </p>
-            <Button size="sm" onClick={() => driver()?.navigate(error.url)}>
-              {t("browser.retry")}
-            </Button>
+            {error.code === REMOTE_ONLY ? (
+              <Button size="sm" onClick={() => openExternally(error.url)}>
+                {t("browser.openExternal")}
+              </Button>
+            ) : (
+              <Button size="sm" onClick={() => driver()?.navigate(error.url)}>
+                {t("browser.retry")}
+              </Button>
+            )}
           </div>
         )}
       </div>

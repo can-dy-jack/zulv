@@ -76,7 +76,7 @@ export function browserTools(deps: BrowserToolDeps): Tool[] {
     principal: McpPrincipal,
     op: BrowserOp,
     args: Record<string, unknown>,
-    needs: ReadonlyArray<BrowserHostCapability> = ["input"],
+    needs: ReadonlyArray<BrowserHostCapability> = [],
   ): Promise<unknown> {
     const policy = deps.policy();
     if (principal.threadId === undefined || policy === "off")

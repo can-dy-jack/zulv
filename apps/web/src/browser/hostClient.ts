@@ -3,10 +3,11 @@ import { agentUrlAllowed } from "@zulv/shared/browser";
 import { loadRightPanel } from "../panels/rightPanelState.ts";
 import { connection } from "../state/runtime.ts";
 import { browserStore, type AgentTab } from "./browserStore.ts";
+import { webviewSupported } from "./driver.ts";
 import { evaluateScript, pageAgentCall, parseKeyCombo, type PageAgent } from "./pageAgent.ts";
 
 /**
- * 桌面版页面当内置浏览器的宿主:订阅 `subscribeBrowserHost`,执行服务端转来的 agent 命令(MCP 的 `browser_*` 工具),
+ * 页面当内置浏览器的宿主(桌面版 webview;网页版 iframe,能力少一些:不能截图,点击和按键在页面里合成):订阅 `subscribeBrowserHost`,执行服务端转来的 agent 命令(MCP 的 `browser_*` 工具),
  * 用 `respondBrowserCommand` 回结果。每条命令只操作线程里 agent 自己的那个标签页(`open` 没有就新开一个并切过去)。
  * 报错是英文,原样给 agent 看。
  */
@@ -67,10 +68,15 @@ async function compress(dataUrl: string): Promise<{ mimeType: string; data: stri
 }
 
 async function click(tab: AgentTab, args: Record<string, unknown>) {
-  const { x, y } = await page(tab, "point", str(args["ref"]));
   const button =
     args["button"] === "right" || args["button"] === "middle" ? args["button"] : "left";
   const clicks = args["doubleClick"] === true ? 2 : 1;
+  // 网页版(iframe)发不了可信事件:在页面里合成
+  if (tab.driver.kind === "iframe") {
+    await page(tab, "click", str(args["ref"]), clicks, button);
+    return;
+  }
+  const { x, y } = await page(tab, "point", str(args["ref"]));
   tab.driver.sendInput({ type: "mouseMove", x, y });
   for (let clickCount = 1; clickCount <= clicks; clickCount += 1) {
     tab.driver.sendInput({ type: "mouseDown", x, y, button, clickCount });
@@ -78,9 +84,22 @@ async function click(tab: AgentTab, args: Record<string, unknown>) {
   }
 }
 
-function press(tab: AgentTab, combo: string) {
+async function press(tab: AgentTab, combo: string) {
   const { keyCode, modifiers, char } = parseKeyCombo(combo);
   if (keyCode === "") throw new AgentCommandError(`Unknown key "${combo}".`);
+  if (tab.driver.kind === "iframe") {
+    // 页面里的 KeyboardEvent 用浏览器自己的键名
+    const DOM_KEYS: Record<string, string> = {
+      Return: "Enter",
+      Up: "ArrowUp",
+      Down: "ArrowDown",
+      Left: "ArrowLeft",
+      Right: "ArrowRight",
+      Space: " ",
+    };
+    await page(tab, "press", DOM_KEYS[keyCode] ?? keyCode, modifiers);
+    return;
+  }
   tab.driver.sendInput({ type: "keyDown", keyCode, modifiers });
   if (char !== null) tab.driver.sendInput({ type: "char", keyCode: char, modifiers });
   tab.driver.sendInput({ type: "keyUp", keyCode, modifiers });
@@ -168,13 +187,15 @@ async function execute(item: BrowserHostItem): Promise<unknown> {
         await current.settle();
         return summary(current);
       case "type":
+        // 先让标签页(iframe)拿到焦点,再聚焦里面的输入框:反过来的话,iframe 拿焦点时会把里面的焦点重置掉
+        current.driver.focus();
         await page(current, "focus", str(args["ref"]), args["clear"] === true);
         await current.driver.insertText(str(args["text"]));
-        if (args["submit"] === true) press(current, "Enter");
+        if (args["submit"] === true) await press(current, "Enter");
         await current.settle();
         return summary(current);
       case "press":
-        press(current, str(args["key"]));
+        await press(current, str(args["key"]));
         await current.settle();
         return summary(current);
       case "scroll": {
@@ -237,7 +258,8 @@ async function handle(item: BrowserHostItem): Promise<void> {
 export function startBrowserHost(): () => void {
   return connection.subscribe({
     method: "subscribeBrowserHost",
-    params: () => ({ capabilities: ["screenshot", "input"] }),
+    // 网页版(iframe)不能截图、发不了可信事件
+    params: () => ({ capabilities: webviewSupported() ? ["screenshot", "input"] : [] }),
     onItem: (raw) => {
       const item = raw as BrowserHostItem;
       if (item.kind === "browserCommand") void handle(item);

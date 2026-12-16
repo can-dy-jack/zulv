@@ -75,4 +75,23 @@ describe("browser hosts", () => {
     await expect(pending).rejects.toBeInstanceOf(BrowserHostError);
     expect(hosts.count()).toBe(0);
   });
+
+  it("keeps sending a thread's commands to the host that served it", async () => {
+    let clock = 0;
+    const hosts = createBrowserHosts({ now: () => clock });
+    const sentA: BrowserHostItem[] = [];
+    const sentB: BrowserHostItem[] = [];
+    const a = hosts.register([], (item) => sentA.push(item));
+    const first = call(hosts);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    hosts.respond(a.id, sentA[0]!.requestId, { result: 1 });
+    await first;
+    clock = 10;
+    hosts.register([], (item) => sentB.push(item));
+    void call(hosts);
+    void call(hosts, "other");
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(sentA).toHaveLength(2);
+    expect(sentB.map((item) => item.threadId)).toEqual(["other"]);
+  });
 });

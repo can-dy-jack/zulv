@@ -448,7 +448,9 @@ export const zhCN = {
       terminalUnavailable: "当前连接没有终端权限",
       diffNotGit: "只有 Git 项目才有 diff",
       diffNoChanges: "还没有文件改动",
-      browserDesktopOnly: "内置浏览器只在桌面版可用",
+      browserHttps:
+        "通过 HTTPS 访问 zulv 时用不了内置浏览器（预览的转发端口是 http，会被浏览器拦下），请用桌面版",
+      browserReadOnly: "当前连接没有发消息的权限，打不开预览",
     },
   },
   threadFind: {
@@ -700,6 +702,7 @@ export const zhCN = {
     addressPlaceholder: "输入网址或搜索，例如 localhost:5173",
     openExternal: "在系统浏览器中打开",
     devTools: "开发者工具",
+    remoteOnly: "网页版只能预览 zulv 服务端本机的地址（localhost）",
     loadFailed: "无法打开这个页面",
     retry: "重试",
     recent: "最近访问",

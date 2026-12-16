@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from "react";
 import type { BrowserOwner } from "../panels/rightPanelState.ts";
 import { BROWSER_PARTITION, type BrowserCommand } from "@zulv/shared/browser";
-import { webviewDriver, type BrowserDriver, type WebviewElement } from "./driver.ts";
+import {
+  webviewDriver,
+  webviewSupported,
+  type BrowserDriver,
+  type WebviewElement,
+} from "./driver.ts";
+import { createIframeBrowser } from "./iframeDriver.ts";
 import { rememberRecent } from "./recent.ts";
 
 /**
@@ -75,8 +81,9 @@ interface Instance {
   readonly threadId: string;
   readonly surfaceId: string;
   readonly wrapper: HTMLDivElement;
-  readonly webview: WebviewElement;
   readonly driver: BrowserDriver;
+  /** 能不能后退/前进(webview 能问出来;iframe 只能猜)。 */
+  navState: () => Partial<BrowserView>;
   ready: boolean;
   webContentsId: number | null;
   view: BrowserView;
@@ -122,10 +129,18 @@ function update(instance: Instance, patch: Partial<BrowserView>): void {
 }
 
 function syncNavigation(instance: Instance): Partial<BrowserView> {
-  if (!instance.ready) return {};
-  const { webview } = instance;
-  return { canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward() };
+  return instance.ready ? instance.navState() : {};
 }
+
+const settleLoad = (instance: Instance) => {
+  for (const resolve of instance.loadWaiters) resolve();
+  instance.loadWaiters.clear();
+};
+
+const pushConsole = (instance: Instance, entry: ConsoleEntry) => {
+  instance.console.push(entry);
+  if (instance.console.length > MAX_CONSOLE) instance.console.shift();
+};
 
 function createInstance(
   threadId: string,
@@ -135,23 +150,10 @@ function createInstance(
 ): Instance {
   const wrapper = document.createElement("div");
   wrapper.dataset["browserFrame"] = surfaceId;
-  const webview = document.createElement("webview") as WebviewElement;
-  webview.setAttribute("partition", BROWSER_PARTITION);
-  // 弹窗(window.open、target=_blank)不会真的开窗口:主进程拒绝后派发 BROWSER_OPEN_EVENT,在新标签页里打开
-  webview.setAttribute("allowpopups", "");
-  // 移到屏幕外时别被节流:agent 还要能操作、截图
-  webview.setAttribute("webpreferences", "backgroundThrottling=no");
-  webview.setAttribute("src", url);
-  webview.style.width = "100%";
-  webview.style.height = "100%";
-  webview.style.display = "flex";
-  wrapper.append(webview);
-  const instance: Instance = {
+  const base = {
     threadId,
     surfaceId,
     wrapper,
-    webview,
-    driver: webviewDriver(webview),
     ready: false,
     webContentsId: null,
     view: {
@@ -172,15 +174,76 @@ function createInstance(
     lastStyle: "",
     activate: false,
     console: [],
-    readyWaiters: new Set(),
-    loadWaiters: new Set(),
+    readyWaiters: new Set<() => void>(),
+    loadWaiters: new Set<() => void>(),
     agentTimer: null,
   };
+  return webviewSupported() ? createWebview(base, url) : createFrame(base, url);
+}
+
+type InstanceBase = Omit<Instance, "driver" | "navState">;
+
+const markReady = (instance: Instance) => {
+  instance.ready = true;
+  for (const resolve of instance.readyWaiters) resolve();
+  instance.readyWaiters.clear();
+};
+
+/** 网页版:iframe 装服务端转发的预览(iframeDriver.ts)。 */
+function createFrame(base: InstanceBase, url: string): Instance {
+  let instance: Instance;
+  const frame = createIframeBrowser(base.threadId, {
+    loading: () => update(instance, { loading: true, error: null }),
+    loaded: () => {
+      update(instance, { loading: false });
+      settleLoad(instance);
+      const { url: current, title } = instance.view;
+      if (instance.view.error === null) rememberRecent({ url: current, title, at: Date.now() });
+    },
+    ready: () => markReady(instance),
+    state: ({ url: next, title, canGoBack }) =>
+      update(instance, { url: next, title, canGoBack, canGoForward: true, error: null }),
+    console: ({ level, text, source }) =>
+      pushConsole(instance, {
+        level: (CONSOLE_LEVELS as ReadonlyArray<string>).includes(level)
+          ? (level as ConsoleEntry["level"])
+          : "info",
+        text: text.slice(0, 2000),
+        source,
+        at: Date.now(),
+      }),
+    failed: (error) => {
+      settleLoad(instance);
+      update(instance, { loading: false, error });
+    },
+  });
+  base.wrapper.append(frame.element);
+  instance = { ...base, driver: frame.driver, navState: () => ({}) };
+  frame.open(url);
+  return instance;
+}
+
+/** 桌面版:加固过的 webview(主进程在 will-attach-webview 里再管一遍)。 */
+function createWebview(base: InstanceBase, url: string): Instance {
+  const webview = document.createElement("webview") as WebviewElement;
+  webview.setAttribute("partition", BROWSER_PARTITION);
+  // 弹窗(window.open、target=_blank)不会真的开窗口:主进程拒绝后派发 BROWSER_OPEN_EVENT,在新标签页里打开
+  webview.setAttribute("allowpopups", "");
+  // 移到屏幕外时别被节流:agent 还要能操作、截图
+  webview.setAttribute("webpreferences", "backgroundThrottling=no");
+  webview.setAttribute("src", url);
+  webview.style.width = "100%";
+  webview.style.height = "100%";
+  webview.style.display = "flex";
+  base.wrapper.append(webview);
+  const instance: Instance = {
+    ...base,
+    driver: webviewDriver(webview),
+    navState: () => ({ canGoBack: webview.canGoBack(), canGoForward: webview.canGoForward() }),
+  };
   webview.addEventListener("dom-ready", () => {
-    instance.ready = true;
     instance.webContentsId = webview.getWebContentsId();
-    for (const resolve of instance.readyWaiters) resolve();
-    instance.readyWaiters.clear();
+    markReady(instance);
     update(instance, syncNavigation(instance));
   });
   webview.addEventListener("console-message", (event) => {
@@ -190,21 +253,19 @@ function createInstance(
       sourceId: string;
       line: number;
     };
-    instance.console.push({
+    pushConsole(instance, {
       level: CONSOLE_LEVELS[level] ?? "info",
       text: message.slice(0, 2000),
       source: sourceId === "" ? "" : `${sourceId}:${line}`,
       at: Date.now(),
     });
-    if (instance.console.length > MAX_CONSOLE) instance.console.shift();
   });
   webview.addEventListener("did-start-loading", () =>
     update(instance, { loading: true, error: null }),
   );
   webview.addEventListener("did-stop-loading", () => {
     update(instance, { loading: false, ...syncNavigation(instance) });
-    for (const resolve of instance.loadWaiters) resolve();
-    instance.loadWaiters.clear();
+    settleLoad(instance);
     const { url: current, title } = instance.view;
     if (instance.view.error === null) rememberRecent({ url: current, title, at: Date.now() });
   });
@@ -233,8 +294,7 @@ function createInstance(
       isMainFrame: boolean;
     };
     if (!failure.isMainFrame || failure.errorCode === ABORTED) return;
-    for (const resolve of instance.loadWaiters) resolve();
-    instance.loadWaiters.clear();
+    settleLoad(instance);
     update(instance, {
       loading: false,
       error: {
@@ -364,10 +424,14 @@ function agentHandle(instance: Instance): AgentTab {
     view: () => instance.view,
     console: () => instance.console,
     clearConsole: () => void (instance.console = []),
+    // 最多等 10 秒(iframe 里的页面可能根本没有桥接脚本):之后的调用自己会报出原因
     ready: () =>
       instance.ready
         ? Promise.resolve()
-        : new Promise<void>((resolve) => instance.readyWaiters.add(resolve)),
+        : Promise.race([
+            new Promise<void>((resolve) => instance.readyWaiters.add(resolve)),
+            sleep(10_000),
+          ]),
     async settle(timeoutMs = 10_000) {
       await sleep(150);
       if (!instance.view.loading) return;

@@ -870,6 +870,15 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("subscribeBrowserHost"),
     params: Schema.Struct({ capabilities: Schema.Array(BrowserHostCapability) }),
   }),
+  /**
+   * 网页版内置浏览器的预览:服务端为这个本机回环地址开(或复用)一个转发端口,给一张一次性票据。
+   * 页面用 `http://<自己的主机名>:<port><path>?zulv_preview=<ticket>` 放进 iframe。只接受 localhost / 127.0.0.1 之类。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("openPreview"),
+    params: Schema.Struct({ threadId: Schema.String, url: Schema.String }),
+  }),
   /** 宿主回复一条浏览器命令:成功带 `result`(JSON),失败带 `error`(英文,原样给 agent 看)。 */
   Schema.Struct({
     id: Id,
@@ -1613,6 +1622,14 @@ export interface RpcResults {
   readonly subscribePorts: Record<string, never>;
   readonly subscribeBrowserHost: Record<string, never>;
   readonly respondBrowserCommand: Record<string, never>;
+  readonly openPreview: {
+    readonly port: number;
+    readonly ticket: string;
+    /** 目标地址里的路径、查询和锚点。 */
+    readonly path: string;
+    /** 目标的来源(`http://localhost:5173`),地址栏显示用。 */
+    readonly target: string;
+  };
   readonly createPairing: PairingInfo;
   readonly listAuthSessions: ReadonlyArray<AuthSessionInfo>;
   readonly revokeAuthSession: Record<string, never>;

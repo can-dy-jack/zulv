@@ -42,6 +42,7 @@ import type { TitleGenerator } from "./threads/threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
 import { createPortWatcher } from "./browser/ports.ts";
 import { createBrowserHosts } from "./browser/hosts.ts";
+import { createPreviewForwarder, parsePortRange } from "./browser/forward.ts";
 import { createEditors, type EditorsOptions } from "./workspace/editors.ts";
 import { createWorkspaceFileSearch } from "./workspace/fileSearch.ts";
 import { startWorker } from "./orchestration/worker.ts";
@@ -125,6 +126,10 @@ export function startCore(options: CoreOptions) {
 
   // agent 控制内置浏览器:命令交给声明了宿主身份的桌面版页面执行
   const browserHosts = createBrowserHosts();
+  // 网页版内置浏览器的端口转发(监听地址等 ws 服务器起来后设)
+  const previews = createPreviewForwarder({
+    ports: parsePortRange(process.env.ZULV_PREVIEW_PORTS),
+  });
   const mcp = createMcp({
     db,
     sink,
@@ -150,6 +155,7 @@ export function startCore(options: CoreOptions) {
 
   const executors = createExecutors({
     terminals,
+    previews,
     worktreeRoot,
     db,
     sink,
@@ -305,6 +311,7 @@ export function startCore(options: CoreOptions) {
     terminals,
     ports,
     browserHosts,
+    previews,
     editors,
     files,
     ingestor,
@@ -318,6 +325,7 @@ export function startCore(options: CoreOptions) {
       stopAutoSettle();
       terminals.closeAll();
       ports.close();
+      previews.closeAll();
       agentAuth.closeAll();
       await sessions.closeAll();
       await worker.stop();

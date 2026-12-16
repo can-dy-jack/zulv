@@ -68,3 +68,31 @@ export function agentUrlAllowed(url: string, policy: BrowserAgentPolicy): boolea
     return false;
   }
 }
+
+/** 主机名是不是本机回环(localhost、`*.localhost`、127.x、::1、0.0.0.0)。网页版的预览只能转发到这些地址。 */
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .replace(/\.$/, "");
+  return (
+    host === "localhost" ||
+    host.endsWith(".localhost") ||
+    host === "::1" ||
+    host === "0.0.0.0" ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)
+  );
+}
+
+/** 网页版能预览的地址:http(s) 且是服务端本机的回环地址。 */
+export function previewable(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      isLoopbackHost(parsed.hostname)
+    );
+  } catch {
+    return false;
+  }
+}

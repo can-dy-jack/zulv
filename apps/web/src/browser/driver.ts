@@ -3,6 +3,8 @@
  * 或者换成 WebContentsView,只需要另写一个实现,上层(标签页、store、agent 控制)不变。
  */
 export interface BrowserDriver {
+  /** webview:桌面版,能截图、发可信事件;iframe:网页版,经服务端端口转发 + 页面里的桥接脚本,不能截图。 */
+  readonly kind: BrowserMode;
   readonly navigate: (url: string) => void;
   readonly back: () => void;
   readonly forward: () => void;
@@ -68,6 +70,17 @@ export interface WebviewElement extends HTMLElement {
   insertText(text: string): Promise<void>;
 }
 
+export type BrowserMode = "webview" | "iframe";
+
+/**
+ * 内置浏览器在这个页面里怎么跑:桌面版用 webview;网页版用 iframe 装服务端转发的预览。
+ * 页面是 https 时(zulv 在 TLS 反向代理后面)转发端口是明文 http,会被当成混合内容拦掉,用不了:null。
+ */
+export function browserMode(): BrowserMode | null {
+  if (webviewSupported()) return "webview";
+  return typeof location !== "undefined" && location.protocol === "http:" ? "iframe" : null;
+}
+
 /** 当前页面能不能用 `<webview>`:只有桌面壳打开了 webviewTag 时 Electron 才注册这个元素。 */
 export function webviewSupported(): boolean {
   return typeof customElements !== "undefined" && customElements.get("webview") !== undefined;
@@ -75,6 +88,7 @@ export function webviewSupported(): boolean {
 
 export function webviewDriver(webview: WebviewElement): BrowserDriver {
   return {
+    kind: "webview",
     navigate: (url) => void webview.loadURL(url).catch(() => {}),
     back: () => webview.goBack(),
     forward: () => webview.goForward(),

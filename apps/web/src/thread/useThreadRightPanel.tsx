@@ -20,7 +20,8 @@ import { isMacPlatform } from "../commands/shortcuts.ts";
 import { BrowserSurface } from "../browser/BrowserSurface.tsx";
 import { browserStore, newBrowserSurfaceId, useBrowserVersion } from "../browser/browserStore.ts";
 import { browserPrefsController } from "../browser/browserPrefs.ts";
-import { webviewSupported } from "../browser/driver.ts";
+import { browserMode } from "../browser/driver.ts";
+import { previewable } from "@zulv/shared/browser";
 import { PortNotice } from "../browser/PortNotice.tsx";
 import { portOpenIn } from "../browser/threadPorts.ts";
 import { useThreadPorts } from "../browser/useThreadPorts.ts";
@@ -73,6 +74,8 @@ interface Options {
   readonly project: Project | undefined;
   /** 当前连接有没有终端权限。 */
   readonly canTerminal: boolean;
+  /** 当前连接能不能发消息(网页版的内置浏览器要开转发端口,需要它)。 */
+  readonly canWrite: boolean;
   readonly getTurnDiff: (runId: string) => Promise<TurnDiff>;
 }
 
@@ -96,6 +99,7 @@ export function useThreadRightPanel({
   projection,
   project,
   canTerminal,
+  canWrite,
   getTurnDiff,
 }: Options) {
   const { t } = useTranslation();
@@ -198,7 +202,14 @@ export function useThreadRightPanel({
   const worktree = projection?.thread.worktree;
   const terminalUnavailable = canTerminal ? null : t("thread.panels.terminalUnavailable");
   const diffUnavailable = isGit ? null : t("thread.panels.diffNotGit");
-  const browserUnavailable = webviewSupported() ? null : t("thread.panels.browserDesktopOnly");
+  // 桌面版用 webview;网页版用服务端转发的预览(要能发消息的权限,页面不能是 https)
+  const mode = browserMode();
+  const browserUnavailable =
+    mode === null
+      ? t("thread.panels.browserHttps")
+      : mode === "iframe" && !canWrite
+        ? t("thread.panels.browserReadOnly")
+        : null;
   const options: SurfaceOption[] = [
     { kind: "terminal", unavailable: terminalUnavailable },
     { kind: "diff", unavailable: diffUnavailable },
@@ -241,8 +252,11 @@ export function useThreadRightPanel({
 
   // ---- 操作 ----
   const openBrowser = (url: string) => {
-    if (browserUnavailable === null)
-      setState((current) => addBrowser(current, newBrowserSurfaceId(), url));
+    if (browserUnavailable !== null) return;
+    // 网页版只能预览服务端本机的地址:别的(局域网、公网)交给系统浏览器
+    if (mode === "iframe" && url !== "" && !previewable(url))
+      return void window.open(url, "_blank", "noopener,noreferrer");
+    setState((current) => addBrowser(current, newBrowserSurfaceId(), url));
   };
 
   // 线程里检测到的本机服务:新标签页里列出来;新出现的在右上角提示(或按偏好直接打开)

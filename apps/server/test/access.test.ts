@@ -244,6 +244,8 @@ describe("serving the built web UI", () => {
     expect(await page.text()).toContain("<title>zulv</title>");
     expect(page.headers.get("content-security-policy")).toContain("script-src 'self'");
     expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    // 网页版内置浏览器的预览在别的端口,iframe 只能按协议放行
+    expect(page.headers.get("content-security-policy")).toContain("frame-src http: https:");
     expect(page.headers.get("cache-control")).toBe("no-cache");
     const asset = await get("/assets/app-abc123.js");
     expect(asset.headers.get("content-type")).toContain("javascript");
