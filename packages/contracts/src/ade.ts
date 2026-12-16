@@ -212,6 +212,8 @@ export const Thread = Schema.Struct({
   pinnedAt: Schema.optionalKey(Iso),
   /** 从别的线程分支出来的:源线程(可能已被删除)、分支时它的标题、复制过来的最后一轮在本线程里的序号(0 = 没带历史)。 */
   forkedFrom: Schema.optionalKey(ThreadFork),
+  /** 并行试多个方案时,同一批线程共用的编号;界面据此把它们归成一组、能互相对比。 */
+  parallelGroup: Schema.optionalKey(Id),
 });
 export type Thread = typeof Thread.Type;
 
@@ -601,6 +603,8 @@ export const Command = Schema.Union([
     baseBranch: Schema.optionalKey(Schema.String),
     /** worktree 的分支名;不传用 `zulv/<线程 id 前 8 位>`。必须是新分支。 */
     branchName: Schema.optionalKey(Schema.String),
+    /** 并行试多个方案时,同一批线程共用的编号(任意字符串,调用方生成)。 */
+    parallelGroup: Schema.optionalKey(Id),
     /** 用哪个 agent;不传就用服务端默认。 */
     agentId: Schema.optionalKey(Id),
     /** 用哪个模型(见 listAgentModels);不传就用 agent 自己的默认。 */

@@ -233,6 +233,13 @@ export function createCheckpointService({
   }): Promise<{ patch: string; truncated: boolean } | null>;
   /** 把工作区还原到第 `ordinal` 轮开始前的检查点会动哪些文件;没有那个检查点(或不是 Git 项目)时为 null。 */
   previewRestore(threadId: string, ordinal: number): Promise<CheckpointFile[] | null>;
+  /** worktree 线程相对创建起点的改动统计(含未提交);没有 worktree 为 null。 */
+  getWorktreeStats(input: { threadId: string }): Promise<{
+    files: number;
+    additions: number;
+    deletions: number;
+    commits: number;
+  } | null>;
 } {
   const gitRoot = (threadId: string) => {
     const thread = getThread(db, threadId);
@@ -246,6 +253,41 @@ export function createCheckpointService({
     const project = thread === null ? null : getProject(db, thread.projectId);
     return project?.isGit === true ? project.rootPath : null;
   };
+
+  /**
+   * worktree 线程相对创建起点的改动(含未提交、未跟踪的):把工作区快照成临时 ref 再和起点比,比完删掉。
+   * 线程没有 worktree 时为 null;worktree 还没建好抛错。
+   */
+  async function withWorktreeSnapshot<T>(
+    threadId: string,
+    use: (context: { cwd: string; base: string; snapRef: string }) => Promise<T>,
+  ): Promise<T | null> {
+    const thread = getThread(db, threadId);
+    const project = thread === null ? null : getProject(db, thread.projectId);
+    if (thread === null || project === null || thread.worktree === undefined) return null;
+    const worktree = thread.worktree;
+    if (!existsSync(join(worktree.path, ".git")))
+      throw new Error("The worktree has not been created yet.");
+    // 对比基准:创建时记下的 base ref;旧数据没有就退回 merge-base
+    const repo = project.rootPath;
+    let base: string | null = null;
+    const baseRef = worktreeBaseRef(threadId);
+    if ((await git(["rev-parse", "--verify", "--quiet", baseRef], repo)).code === 0)
+      base = (await gitOk(["rev-parse", baseRef], repo)).trim();
+    else {
+      const mb = await git(["merge-base", worktree.branch, "HEAD"], repo);
+      if (mb.code === 0 && mb.stdout.trim() !== "") base = mb.stdout.trim();
+    }
+    if (base === null) throw new Error("No base commit recorded for this worktree.");
+    // diff 要含未跟踪文件:先把工作区(尊重 .gitignore)快照成一个临时 ref,再跟 base 比
+    const snapRef = `refs/ade/checkpoints/${threadId}/branch-snapshot`;
+    await captureRef(worktree.path, snapRef);
+    try {
+      return await use({ cwd: worktree.path, base, snapRef });
+    } finally {
+      await git(["update-ref", "-d", snapRef], repo).catch(() => {});
+    }
+  }
 
   return {
     async restoreBaseline(threadId, ordinal) {
@@ -322,37 +364,30 @@ export function createCheckpointService({
     },
 
     async getWorktreeDiff({ threadId }) {
-      const thread = getThread(db, threadId);
-      const project = thread === null ? null : getProject(db, thread.projectId);
-      if (thread === null || project === null || thread.worktree === undefined) return null;
-      const worktree = thread.worktree;
-      if (!existsSync(join(worktree.path, ".git")))
-        throw new Error("The worktree has not been created yet.");
-      // 对比基准:创建时记下的 base ref;旧数据没有就退回 merge-base
-      const repo = project.rootPath;
-      let base: string | null = null;
-      const baseRef = worktreeBaseRef(threadId);
-      if ((await git(["rev-parse", "--verify", "--quiet", baseRef], repo)).code === 0)
-        base = (await gitOk(["rev-parse", baseRef], repo)).trim();
-      else {
-        const mb = await git(["merge-base", worktree.branch, "HEAD"], repo);
-        if (mb.code === 0 && mb.stdout.trim() !== "") base = mb.stdout.trim();
-      }
-      if (base === null) throw new Error("No base commit recorded for this worktree.");
-      // diff 要含未跟踪文件:先把工作区(尊重 .gitignore)快照成一个临时 ref,再跟 base 比
-      const snapRef = `refs/ade/checkpoints/${threadId}/branch-snapshot`;
-      await captureRef(worktree.path, snapRef);
-      try {
+      return withWorktreeSnapshot(threadId, async ({ cwd, base, snapRef }) => {
         const result = await git(
           ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", base, snapRef],
-          worktree.path,
+          cwd,
           { limit: diffLimitBytes },
         );
         if (result.code !== 0 && !result.truncated) throw new Error("Failed to compute the diff.");
         return { patch: result.stdout, truncated: result.truncated };
-      } finally {
-        await git(["update-ref", "-d", snapRef], repo).catch(() => {});
-      }
+      });
+    },
+
+    async getWorktreeStats({ threadId }) {
+      return withWorktreeSnapshot(threadId, async ({ cwd, base, snapRef }) => {
+        const files = parseNumstat(
+          await gitOk(["diff", "--numstat", "-z", "--no-renames", base, snapRef], cwd),
+        );
+        const ahead = await git(["rev-list", "--count", `${base}..HEAD`], cwd);
+        return {
+          files: files.length,
+          additions: files.reduce((sum, file) => sum + file.additions, 0),
+          deletions: files.reduce((sum, file) => sum + file.deletions, 0),
+          commits: ahead.code === 0 ? Number(ahead.stdout.trim()) || 0 : 0,
+        };
+      });
     },
   };
 }

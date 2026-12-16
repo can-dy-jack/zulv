@@ -30,6 +30,7 @@ import {
   getThread,
   getToolDetail,
   listActiveRuns,
+  listThreadItems,
   loadProjection,
   loadRunItems,
 } from "../orchestration/projection.ts";
@@ -173,6 +174,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 联网、用服务端这台电脑上的 git / gh 凭据,会推送到远端或在 GitHub 上建 PR
   gitSync: "write",
   listBranches: "read",
+  // 只读:改动统计和 agent 回复的开头(对话本来就能看到)
+  getAttemptSummary: "read",
   // 合并分支、删 worktree
   updateWorktreeFromBase: "write",
   mergeWorktree: "write",
@@ -771,6 +774,20 @@ export async function startWsServer(options: WsServerOptions) {
           if (message === "")
             throw new RpcError("rejected", "This provider cannot write commit messages.");
           return reply<"generateCommitMessage">(frame.id, { message });
+        }
+        case "getAttemptSummary": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          const stats = await core.checkpoints
+            .getWorktreeStats({ threadId: thread.id })
+            .catch(() => null);
+          const lastAssistant = listThreadItems(core.db, thread.id).findLast(
+            (item) => item.type === "assistant_message" && item.status === "completed",
+          );
+          return reply<"getAttemptSummary">(frame.id, {
+            stats,
+            lastReply: lastAssistant === undefined ? null : lastAssistant.text.trim().slice(0, 600),
+          });
         }
         case "listBranches": {
           const project = getProject(core.db, frame.params.projectId);

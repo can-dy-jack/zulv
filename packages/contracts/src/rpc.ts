@@ -256,6 +256,22 @@ export const ServerSettings = Schema.Struct({
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
+export const AttemptSummary = Schema.Struct({
+  /** 相对创建起点的改动统计(含未提交);worktree 还没建好、读不出来为 null。 */
+  stats: Schema.NullOr(
+    Schema.Struct({
+      files: Schema.Number,
+      additions: Schema.Number,
+      deletions: Schema.Number,
+      /** worktree 的分支比起点多出的提交数。 */
+      commits: Schema.Number,
+    }),
+  ),
+  /** agent 最近一次完整回复的开头(给对比用);还没有回复为 null。 */
+  lastReply: Schema.NullOr(Schema.String),
+});
+export type AttemptSummary = typeof AttemptSummary.Type;
+
 export const MergeStrategy = Schema.Literals(["merge", "squash", "ff"]);
 export type MergeStrategy = typeof MergeStrategy.Type;
 
@@ -955,6 +971,12 @@ export const ClientFrame = Schema.Union([
       threadId: Schema.String,
       base: Schema.String.check(Schema.isMaxLength(200)),
     }),
+  }),
+  /** 并行方案对比用:一个 worktree 线程的改动统计和 agent 最近一次回复的开头。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getAttemptSummary"),
+    params: Schema.Struct({ threadId: Schema.String }),
   }),
   /** 项目里能选作 worktree 基准的分支(本地的和远端的)。 */
   Schema.Struct({
@@ -1959,6 +1981,7 @@ export interface RpcResults {
     readonly tail: string;
   };
   readonly listBranches: BranchList;
+  readonly getAttemptSummary: AttemptSummary;
   readonly updateWorktreeFromBase: { readonly conflicts: boolean; readonly upToDate: boolean };
   readonly mergeWorktree: { readonly sha: string; readonly cleaned: boolean };
   readonly getPullRequest: PullRequestState;

@@ -458,6 +458,7 @@ export function decide(
         createdAt: ctx.now,
         updatedAt: ctx.now,
         ...(worktree === null ? {} : { worktree }),
+        ...(command.parallelGroup === undefined ? {} : { parallelGroup: command.parallelGroup }),
         ...(ctx.agentId === undefined ? {} : { agentId: ctx.agentId }),
         ...(modelId === undefined ? {} : { modelId }),
         ...(thinkingLevel === undefined ? {} : { thinkingLevel }),

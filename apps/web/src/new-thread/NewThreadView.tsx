@@ -161,6 +161,7 @@ export function NewThreadView({
     const count = worktree && attachments.length === 0 ? parallel : 1;
     if (worktree && parallel > 1 && attachments.length > 0)
       return setError(t("worktreeOptions.parallelNoAttachments"));
+    const parallelGroup = count > 1 ? newId() : undefined;
     const list: Attempt[] = Array.from({ length: count }, (_, index) => {
       const threadId = newId();
       const name = branchName === "" ? "" : count > 1 ? `${branchName}-${index + 1}` : branchName;
@@ -178,6 +179,7 @@ export function NewThreadView({
                 ? t("app.newWorktreeThread")
                 : t("app.newThread"),
           ...(count > 1 ? { titleRenamed: true } : {}),
+          ...(parallelGroup === undefined ? {} : { parallelGroup }),
           ...(worktree ? { worktree: true } : {}),
           ...(worktree && baseBranch !== "" && baseBranch !== HEAD_VALUE ? { baseBranch } : {}),
           ...(worktree && name !== "" ? { branchName: name } : {}),

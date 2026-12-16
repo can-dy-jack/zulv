@@ -59,6 +59,8 @@ import { useGitStatus } from "./useGitStatus.ts";
 import { useThreadRightPanel } from "./useThreadRightPanel.tsx";
 import { FileLinkContext, type FileTarget } from "../panels/fileLinks.ts";
 import { BrowserLinkContext } from "../browser/browserLinks.ts";
+import { AttemptsDialog } from "./AttemptsDialog.tsx";
+import { attemptsOf } from "./attempts.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
 import { Timeline, type TimelinePlanAction, type TimelineRewind } from "./Timeline.tsx";
 import type { EditedMessage } from "./UserMessageEditor.tsx";
@@ -123,6 +125,10 @@ export function ThreadView({
   panelActions.current = rightPanel.actions;
   const navigate = useNavigate();
   const [renaming, setRenaming] = useState(false);
+  // 并行方案:这个线程在一组里排第几,以及对比对话框
+  const attempts = useMemo(() => attemptsOf(shellThreads, threadId), [shellThreads, threadId]);
+  const myAttempt = attempts.find((attempt) => attempt.entry.thread.id === threadId);
+  const [attemptsOpen, setAttemptsOpen] = useState(false);
   useEffect(() => setRenaming(false), [threadId]);
   // 对话内查找:focusRequest 每次 ⌘F 加一,栏已经开着时重新聚焦并全选
   const [find, setFind] = useState({ open: false, focusRequest: 0 });
@@ -837,11 +843,24 @@ export function ThreadView({
                   onOpenBranchDiff={openBranchDiff}
                   onOpenChanges={openLatestDiff}
                   onOpenGit={gitStatus !== null ? openGit : undefined}
+                  attempt={
+                    myAttempt === undefined
+                      ? null
+                      : { index: myAttempt.index, count: attempts.length }
+                  }
+                  onOpenAttempts={() => setAttemptsOpen(true)}
                   onNewThreadInProject={canWrite ? newThreadInProject : undefined}
                   reserveControls
                 />
                 {deletion.error !== null && <div className="form-error">{deletion.error}</div>}
                 {deletion.dialog}
+                <AttemptsDialog
+                  open={attemptsOpen}
+                  onOpenChange={setAttemptsOpen}
+                  threads={shellThreads}
+                  currentThreadId={threadId}
+                  onOpenThread={onOpenThread}
+                />
                 <div className="thread-body" ref={threadBodyRef}>
                   {isEmpty ? (
                     <NewThreadHero

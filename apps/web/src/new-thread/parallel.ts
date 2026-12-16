@@ -13,3 +13,8 @@ export function parallelTitle(text: string, index: number, count: number): strin
     graphemes.length > MAX_TOPIC_CHARS ? `${graphemes.slice(0, MAX_TOPIC_CHARS).join("")}…` : line;
   return `${topic} · ${index}/${count}`;
 }
+
+/** 去掉 `parallelTitle` 加的 ` · k/N` 后缀(采用某个方案时拿任务本身当提交说明)。 */
+export function parallelTopic(title: string): string {
+  return title.replace(/ · \d+\/\d+$/, "");
+}

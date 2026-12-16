@@ -676,6 +676,7 @@ describe("ws worktree status and thread deletion", () => {
       worktree: true,
       baseBranch: "develop",
       branchName: "feature/ws",
+      parallelGroup: "group-1",
     });
     const worktree = loadProjection(core.db, threadId)!.thread.worktree!;
     expect(worktree).toMatchObject({ branch: "feature/ws", baseBranch: "develop" });
@@ -692,6 +693,14 @@ describe("ws worktree status and thread deletion", () => {
     sh(worktree.path, "commit", "-q", "-m", "feature");
     invalidateGitStatus(worktree.path); // 状态结果会共用 1 秒;提交是在界面之外做的
     expect(await client.request("getGitStatus", { threadId })).toMatchObject({ baseAhead: 1 });
+    expect(loadProjection(core.db, threadId)!.thread.parallelGroup).toBe("group-1");
+    expect(await client.request("getAttemptSummary", { threadId })).toEqual({
+      stats: { files: 1, additions: 1, deletions: 0, commits: 1 },
+      lastReply: null,
+    });
+    await expect(client.request("getAttemptSummary", { threadId: "nope" })).rejects.toMatchObject({
+      code: "not_found",
+    });
     // develop 没被任何目录检出:走临时 worktree
     const merged = await client.request("mergeWorktree", {
       threadId,

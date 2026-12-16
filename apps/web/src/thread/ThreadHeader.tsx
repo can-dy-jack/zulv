@@ -4,6 +4,7 @@ import {
   Copy,
   FileDiff,
   GitBranch,
+  GitCompare,
   Pencil,
   RefreshCw,
   TriangleAlert,
@@ -56,6 +57,10 @@ interface ThreadHeaderProps {
   readonly onOpenBranchDiff: () => void;
   /** 打开最近一轮的改动(本地线程的分支菜单项);不给就没有这一项。 */
   readonly onOpenChanges?: (() => void) | undefined;
+  /** 并行方案里的第几个(共几个);不是并行方案为 null。 */
+  readonly attempt?: { readonly index: number; readonly count: number } | null | undefined;
+  /** 打开并行方案的对比。 */
+  readonly onOpenAttempts?: (() => void) | undefined;
   /** 打开源代码管理面板(分支菜单项);不给就没有这一项。 */
   readonly onOpenGit?: (() => void) | undefined;
   /** 点项目名在这个项目里新建对话;不传就只是个提示。 */
@@ -83,6 +88,8 @@ export function ThreadHeader({
   onOpenBranchDiff,
   onOpenChanges,
   onOpenGit,
+  attempt,
+  onOpenAttempts,
   onNewThreadInProject,
   reserveControls = false,
 }: ThreadHeaderProps) {
@@ -274,6 +281,18 @@ export function ThreadHeader({
               },
             ]}
           />
+        )}
+        {attempt != null && onOpenAttempts !== undefined && (
+          <button
+            type="button"
+            className={`${styles.attempts} no-drag`}
+            title={t("attempts.compare")}
+            data-attempts
+            onClick={onOpenAttempts}
+          >
+            <GitCompare size={11} strokeWidth={1.75} aria-hidden />
+            {t("attempts.attempt", attempt)}
+          </button>
         )}
       </div>
       {!healthy && (
