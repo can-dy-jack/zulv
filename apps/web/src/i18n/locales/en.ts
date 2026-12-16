@@ -871,6 +871,19 @@ export const en = {
     invalid:
       "Branch names may only use letters, digits and . _ / -, cannot start with - or . and cannot contain ..",
   },
+  worktreeSetup: {
+    running: "Setting up the worktree…",
+    done: "Worktree ready",
+    doneWithFailure: "Worktree ready, but the setup command failed",
+    failed: "Could not create the worktree",
+    retry: "Run again",
+    dismiss: "Dismiss",
+    stage: {
+      create: "Create the worktree",
+      copy: "Copy files from the project",
+      setup: "Run the setup command",
+    },
+  },
   worktreeBar: {
     rerunSetup: "Prepare environment again",
     rerunSetupHint:

@@ -469,6 +469,10 @@ describe("ws worktree status and thread deletion", () => {
     const client = await connect();
     const { threadId } = createThread(core);
     expect(await client.request("getWorktreeStatus", { threadId })).toBeNull();
+    expect(await client.request("getWorktreeSetup", { threadId })).toBeNull();
+    await expect(client.request("getWorktreeSetup", { threadId: "nope" })).rejects.toMatchObject({
+      code: "not_found",
+    });
     await expect(client.request("getWorktreeStatus", { threadId: "nope" })).rejects.toMatchObject({
       code: "not_found",
     });

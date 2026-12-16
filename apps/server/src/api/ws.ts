@@ -71,6 +71,7 @@ import {
   parsePullRequestText,
 } from "../workspace/pullRequestText.ts";
 import { removeWorktree, worktreeBaseRefOf, worktreeInfo } from "../workspace/worktree.ts";
+import { getWorktreeSetup } from "../workspace/worktreeSetupState.ts";
 import { listBranches, mergeIntoBase, updateFromBase } from "../workspace/worktreeMerge.ts";
 import {
   cleanupKeptWorktrees,
@@ -165,6 +166,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getWorktreeDiff: "read",
   previewRewind: "read",
   getWorktreeStatus: "read",
+  // 创建进度:阶段和命令输出的末尾(时间线里本来就会出现同样的失败提示)
+  getWorktreeSetup: "read",
   // 只返回分支和改动的文件名,不含内容;和 getWorktreeDiff 同级
   getGitStatus: "read",
   getGitFileDiff: "read",
@@ -667,6 +670,14 @@ export async function startWsServer(options: WsServerOptions) {
             frame.id,
             await listManagedWorktrees(core.db, core.worktreeRoot),
           );
+        case "getWorktreeSetup": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          return reply<"getWorktreeSetup">(
+            frame.id,
+            thread.worktree === undefined ? null : getWorktreeSetup(thread.worktree.path),
+          );
+        }
         case "getWorktreeUsage":
           return reply<"getWorktreeUsage">(
             frame.id,

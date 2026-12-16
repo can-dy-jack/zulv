@@ -16,6 +16,7 @@ import {
 import { removeProject } from "../src/workspace/projectRemoval.ts";
 import { CommandRejected } from "../src/orchestration/sink.ts";
 import { ensureWorktree } from "../src/workspace/worktree.ts";
+import { getWorktreeSetup } from "../src/workspace/worktreeSetupState.ts";
 import {
   cleanupKeptWorktrees,
   listManagedWorktrees,
@@ -220,6 +221,66 @@ describe("thread worktrees", () => {
     expect(notice?.text).toContain("setup-went-wrong");
     // worktree 照常可用
     expect(existsSync(join(projection.thread.cwd, "created.txt"))).toBe(true);
+    // 进度记录:worktree 建好了,创建后命令失败并留下原因(界面据此显示重试)
+    const progress = getWorktreeSetup(projection.thread.worktree!.path);
+    expect(progress).toMatchObject({
+      phase: "done",
+      output: expect.stringContaining("setup-went-wrong"),
+    });
+    expect(progress?.stages.map((stage) => [stage.id, stage.status])).toEqual([
+      ["create", "done"],
+      ["copy", "skipped"],
+      ["setup", "failed"],
+    ]);
+  });
+
+  it("records progress while the setup command runs, then drops it once everything went fine", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const project = addProject(core.db, repo);
+    updateProject(core.db, { projectId: project.id, worktreeSetup: "echo installing; sleep 1" });
+    const threadId = createThread(core, repo, true);
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    const worktree = (
+      await waitForProjection(core, threadId, (p) => p.thread.worktree !== undefined)
+    ).thread.worktree!;
+    const deadline = Date.now() + 10_000;
+    let running = getWorktreeSetup(worktree.path);
+    while (running?.stages.find((stage) => stage.id === "setup")?.status !== "running") {
+      if (Date.now() > deadline)
+        throw new Error(`setup never seen running: ${JSON.stringify(running)}`);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      running = getWorktreeSetup(worktree.path);
+    }
+    expect(running).toMatchObject({ phase: "running" });
+    expect(running?.stages[0]?.status).toBe("done");
+    await waitForProjection(core, threadId, (p) => p.checkpoints.length > 0);
+    expect(getWorktreeSetup(worktree.path)).toMatchObject({ phase: "done" });
+    expect(getWorktreeSetup(worktree.path)?.output).toBeUndefined();
+  });
+
+  it("keeps the reason when the worktree could not be created", async () => {
+    const repo = makeRepo();
+    const core = start();
+    const project = addProject(core.db, repo);
+    const threadId = id("thread");
+    core.sink.dispatch({
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId,
+      projectId: project.id,
+      title: "t",
+      worktree: true,
+      baseBranch: "nope",
+    });
+    core.sink.dispatch(messageCommand(threadId, "please edit"));
+    await waitForProjection(core, threadId, (p) => p.runs.some((run) => run.status === "failed"));
+    const path = loadProjection(core.db, threadId)!.thread.worktree!.path;
+    expect(getWorktreeSetup(path)).toMatchObject({
+      phase: "failed",
+      output: expect.stringContaining("nope"),
+    });
+    expect(getWorktreeSetup(path)?.stages[0]).toMatchObject({ id: "create", status: "failed" });
   });
 
   it("produces a whole-branch diff including uncommitted and untracked changes", async () => {

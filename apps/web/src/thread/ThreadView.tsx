@@ -74,6 +74,8 @@ import { saveBlob } from "../ui/saveBlob.ts";
 import { projectLabel } from "../sidebar/sidebarThreads.ts";
 import { exportFileName, threadToMarkdown } from "./threadMarkdown.ts";
 import { FadeIn } from "../ui/Motion.tsx";
+import { useWorktreeSetup } from "./useWorktreeSetup.ts";
+import { WorktreeSetupCard } from "./WorktreeSetupCard.tsx";
 import { defaultWorktreeFor, rememberNewThreadProject } from "../new-thread/defaultTarget.ts";
 import { SplitGroup, SplitHandle, SplitPanel } from "../ui/Resizable.tsx";
 
@@ -685,6 +687,15 @@ export function ThreadView({
 
   // 标题菜单里的线程操作:收纳、复制、删除
   const busy = activeRun !== undefined || queuedRuns.length > 0;
+  const setup = useWorktreeSetup(threadId, projection.thread.worktree !== undefined, busy);
+  // 重跑可能要几分钟:先发出去,马上去读进度(进度条才会动),跑完再读一次
+  const retrySetup = () => {
+    void connection
+      .request("rerunWorktreeSetup", { threadId })
+      .catch(() => {})
+      .finally(setup.refresh);
+    setTimeout(setup.refresh, 300);
+  };
   const worktree = projection.thread.worktree;
   const copy = (text: string) => void navigator.clipboard?.writeText(text);
   const newThreadInWorktree = () => {
@@ -919,6 +930,15 @@ export function ThreadView({
                     </ErrorBoundary>
                   )}
                   <div className="dock" ref={dockRef}>
+                    {setup.snapshot !== null && (
+                      <FadeIn from="up">
+                        <WorktreeSetupCard
+                          snapshot={setup.snapshot}
+                          onRetry={canWrite ? retrySetup : undefined}
+                          onDismiss={setup.dismiss}
+                        />
+                      </FadeIn>
+                    )}
                     {pending.map((request, index) => (
                       <FadeIn key={request.id} from="up">
                         {request.questions === undefined ? (

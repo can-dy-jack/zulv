@@ -1033,6 +1033,12 @@ export const ClientFrame = Schema.Union([
   }),
   /** 列出服务端管理的所有 worktree(含线程已删除后保留的),用于清理界面。 */
   Schema.Struct({ id: Id, method: Schema.Literal("listWorktrees") }),
+  /** worktree 线程的创建进度(建 worktree、复制文件、创建后命令);没在准备、也没有失败记录时为 null。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getWorktreeSetup"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
   /** 每个 worktree 目录占的磁盘(字节,读不出来为 null);要遍历目录,所以和列表分开取。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getWorktreeUsage") }),
   /**
@@ -1778,6 +1784,31 @@ export const ManagedWorktree = Schema.Struct({
 });
 export type ManagedWorktree = typeof ManagedWorktree.Type;
 
+export const WorktreeSetupStageId = Schema.Literals(["create", "copy", "setup"]);
+export type WorktreeSetupStageId = typeof WorktreeSetupStageId.Type;
+
+export const WorktreeSetupStage = Schema.Struct({
+  /** create = 建 worktree(检出文件);copy = 复制项目设置里的文件;setup = 创建后命令。 */
+  id: WorktreeSetupStageId,
+  status: Schema.Literals(["pending", "running", "done", "failed", "skipped"]),
+  startedAt: Schema.optionalKey(Schema.String),
+  endedAt: Schema.optionalKey(Schema.String),
+});
+export type WorktreeSetupStage = typeof WorktreeSetupStage.Type;
+
+/**
+ * 一个 worktree 的创建进度(只在服务端内存里,重启就没了)。
+ * `failed` 是 worktree 没建成;创建后命令失败时 worktree 已经能用,phase 仍是 `done`,只有 setup 阶段是 `failed`。
+ */
+export const WorktreeSetupSnapshot = Schema.Struct({
+  phase: Schema.Literals(["running", "done", "failed"]),
+  stages: Schema.Array(WorktreeSetupStage),
+  startedAt: Schema.String,
+  /** 运行中是正在跑的命令输出的末尾;失败时是失败原因。 */
+  output: Schema.optionalKey(Schema.String),
+});
+export type WorktreeSetupSnapshot = typeof WorktreeSetupSnapshot.Type;
+
 export const WorktreeStatus = Schema.Struct({
   path: Schema.String,
   branch: Schema.String,
@@ -2073,6 +2104,7 @@ export interface RpcResults {
   readonly createPullRequest: { readonly url: string };
   readonly generatePullRequestText: { readonly title: string; readonly body: string };
   readonly listWorktrees: ReadonlyArray<ManagedWorktree>;
+  readonly getWorktreeSetup: WorktreeSetupSnapshot | null;
   readonly getWorktreeUsage: ReadonlyArray<{
     readonly path: string;
     readonly bytes: number | null;

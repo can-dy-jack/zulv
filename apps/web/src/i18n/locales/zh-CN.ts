@@ -853,6 +853,19 @@ export const zhCN = {
     current: "{{name}}（当前）",
     invalid: "分支名只能用字母、数字和 . _ / -，不能以 - 或 . 开头，不能含 ..",
   },
+  worktreeSetup: {
+    running: "正在准备 worktree…",
+    done: "Worktree 已就绪",
+    doneWithFailure: "Worktree 已就绪，但创建后命令失败",
+    failed: "创建 worktree 失败",
+    retry: "重新运行",
+    dismiss: "关闭",
+    stage: {
+      create: "创建 worktree",
+      copy: "从项目复制文件",
+      setup: "运行创建后命令",
+    },
+  },
   worktreeBar: {
     rerunSetup: "重新准备环境",
     rerunSetupHint: "重新复制配置里的文件（已有的不覆盖）并再跑一次创建后命令",

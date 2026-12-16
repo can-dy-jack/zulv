@@ -1,0 +1,117 @@
+/* worktree 创建进度卡:和输入框同一条内容列,比审批卡轻——只是状态,不要求操作 */
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.root[data-phase="failed"] .head svg:first-child {
+  color: var(--danger);
+}
+
+.root[data-warn] .head svg:first-child {
+  color: var(--warning);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: calc(24px + var(--control-grow));
+  color: var(--text-1);
+}
+
+.head svg {
+  flex-shrink: 0;
+}
+
+.title {
+  font-weight: 600;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.time {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.stages {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 var(--space-1);
+  list-style: none;
+}
+
+.stage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: calc(var(--font-size-sm) + 6px);
+}
+
+.stage svg,
+.dot {
+  flex-shrink: 0;
+}
+
+.stage[data-status="pending"] {
+  color: var(--text-3);
+}
+
+.stage[data-status="failed"] {
+  color: var(--danger);
+}
+
+.dot {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  transform: scale(0.5);
+}
+
+.output {
+  max-height: calc(6 * (var(--font-size-code) + 6px));
+  margin: 0;
+  overflow: auto;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  color: var(--text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-code);
+  line-height: calc(var(--font-size-code) + 6px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation-duration: 3s;
+  }
+}

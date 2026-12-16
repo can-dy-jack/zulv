@@ -1,9 +1,9 @@
 import { isScratchProject, SCRATCH_PROJECT_ID, type Project, type Thread } from "@zulv/contracts";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { nowIso, type Db } from "../persistence/db.ts";
 import { expandHome } from "./directories.ts";
 import { messageText, ref } from "../messages.ts";
@@ -11,6 +11,7 @@ import { checkpointRef } from "./checkpoint.ts";
 import { ensureWorktree, worktreeBaseRef } from "./worktree.ts";
 import { copyIntoWorktree } from "./worktreeFiles.ts";
 import { runWorktreeSetup } from "./worktreeSetup.ts";
+import { beginWorktreeSetup, type WorktreeSetupProgress } from "./worktreeSetupState.ts";
 
 interface ProjectRow {
   project_id: string;
@@ -243,25 +244,41 @@ async function prepareThreadCwd(db: Db, thread: Thread): Promise<ThreadCwdReady>
   if (project === null) throw new Error(messageText(ref("project.missing")));
   // 分支出来的线程:文件按复制过来的分支点检查点还原(thread.fork.prepare 先把 ref 复制过来;没有就从 HEAD 切)
   const fork = thread.forkedFrom;
-  const { created } = await ensureWorktree(
-    project.rootPath,
-    thread.id,
-    worktree,
-    fork === undefined || fork.throughOrdinal === 0
-      ? undefined
-      : {
-          checkpoint: checkpointRef(thread.id, fork.throughOrdinal, "final"),
-          baseRef: worktreeBaseRef(fork.threadId),
-        },
-  );
-  // 子目录项目的 cwd 是 worktree 里的某个子目录;子目录可能没有已提交的文件而不存在
-  if (thread.cwd !== worktree.path) await mkdir(thread.cwd, { recursive: true });
-  // 只在第一次创建时准备环境(复制文件、跑创建后命令);重建(目录被删)也算第一次
-  if (created) {
-    const result = await prepareWorktreeEnvironment(project, thread);
-    if (result.ran && !result.ok) return { setupFailed: result.tail };
+  // 目录已经在就不用准备,也不记进度(没有东西可显示)
+  const progress = existsSync(join(worktree.path, ".git"))
+    ? undefined
+    : beginWorktreeSetup(worktree.path, ["create", "copy", "setup"]);
+  progress?.start("create");
+  let created: boolean;
+  try {
+    ({ created } = await ensureWorktree(
+      project.rootPath,
+      thread.id,
+      worktree,
+      fork === undefined || fork.throughOrdinal === 0
+        ? undefined
+        : {
+            checkpoint: checkpointRef(thread.id, fork.throughOrdinal, "final"),
+            baseRef: worktreeBaseRef(fork.threadId),
+          },
+    ));
+    // 子目录项目的 cwd 是 worktree 里的某个子目录;子目录可能没有已提交的文件而不存在
+    if (thread.cwd !== worktree.path) await mkdir(thread.cwd, { recursive: true });
+  } catch (error) {
+    progress?.fail("create", error instanceof Error ? error.message : String(error));
+    progress?.finish();
+    throw error;
   }
-  return {};
+  progress?.done("create");
+  // 只在第一次创建时准备环境(复制文件、跑创建后命令);重建(目录被删)也算第一次
+  if (!created) {
+    progress?.skip("copy");
+    progress?.skip("setup");
+    progress?.finish();
+    return {};
+  }
+  const result = await prepareWorktreeEnvironment(project, thread, progress);
+  return result.ran && !result.ok ? { setupFailed: result.tail } : {};
 }
 
 export interface EnvironmentResult {
@@ -279,20 +296,44 @@ export interface EnvironmentResult {
 export async function prepareWorktreeEnvironment(
   project: Project,
   thread: Thread,
+  /** 创建流程里已经开着的进度记录;不给(手动重跑)就自己记一份 copy + setup。 */
+  existing?: WorktreeSetupProgress,
 ): Promise<EnvironmentResult> {
   const worktree = thread.worktree!;
-  if (project.worktreeCopy !== undefined && project.worktreeCopy.trim() !== "") {
-    const { skipped } = await copyIntoWorktree(project.rootPath, thread.cwd, project.worktreeCopy);
-    if (skipped.length > 0) console.warn(`worktree copy skipped ${skipped.length} entr(ies)`);
+  const progress = existing ?? beginWorktreeSetup(worktree.path, ["copy", "setup"]);
+  try {
+    if (project.worktreeCopy !== undefined && project.worktreeCopy.trim() !== "") {
+      progress.start("copy");
+      try {
+        const { skipped } = await copyIntoWorktree(
+          project.rootPath,
+          thread.cwd,
+          project.worktreeCopy,
+        );
+        if (skipped.length > 0) console.warn(`worktree copy skipped ${skipped.length} entr(ies)`);
+        progress.done("copy");
+      } catch (error) {
+        progress.fail("copy", error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    } else progress.skip("copy");
+    if (project.worktreeSetup === undefined || project.worktreeSetup.trim() === "") {
+      progress.skip("setup");
+      return { ran: false, ok: true, tail: "" };
+    }
+    progress.start("setup");
+    const result = await runWorktreeSetup({
+      command: project.worktreeSetup,
+      cwd: thread.cwd,
+      projectRoot: project.rootPath,
+      worktreeRoot: worktree.path,
+      threadId: thread.id,
+      onOutput: progress.output,
+    });
+    if (result.ok) progress.done("setup");
+    else progress.fail("setup", result.tail);
+    return { ran: true, ok: result.ok, tail: result.tail };
+  } finally {
+    progress.finish();
   }
-  if (project.worktreeSetup === undefined || project.worktreeSetup.trim() === "")
-    return { ran: false, ok: true, tail: "" };
-  const result = await runWorktreeSetup({
-    command: project.worktreeSetup,
-    cwd: thread.cwd,
-    projectRoot: project.rootPath,
-    worktreeRoot: worktree.path,
-    threadId: thread.id,
-  });
-  return { ran: true, ok: result.ok, tail: result.tail };
 }

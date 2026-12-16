@@ -34,6 +34,8 @@ export function runWorktreeSetup(input: {
   /** 线程 id:给命令一个稳定的端口(`ZULV_PORT`),每个 worktree 不同,免得几个 dev server 抢同一个。 */
   readonly threadId?: string;
   readonly timeoutMs?: number;
+  /** 每收到一段输出就调用一次,参数是输出的末尾(界面显示创建进度用)。 */
+  readonly onOutput?: (tail: string) => void;
 }): Promise<WorktreeSetupResult> {
   const timeoutMs = input.timeoutMs ?? TIMEOUT_MS;
   const shell = process.env.SHELL ?? "/bin/sh";
@@ -53,6 +55,7 @@ export function runWorktreeSetup(input: {
     let output = "";
     const append = (chunk: Buffer) => {
       output = (output + chunk.toString("utf8")).slice(-TAIL_LIMIT);
+      input.onOutput?.(output.trim());
     };
     child.stdout.on("data", append);
     child.stderr.on("data", append);

@@ -851,6 +851,19 @@ export const zhTW = {
     current: "{{name}}（目前）",
     invalid: "分支名只能用字母、數字和 . _ / -，不能以 - 或 . 開頭，不能含 ..",
   },
+  worktreeSetup: {
+    running: "正在準備 worktree…",
+    done: "Worktree 已就緒",
+    doneWithFailure: "Worktree 已就緒，但建立後指令失敗",
+    failed: "建立 worktree 失敗",
+    retry: "重新執行",
+    dismiss: "關閉",
+    stage: {
+      create: "建立 worktree",
+      copy: "從專案複製檔案",
+      setup: "執行建立後指令",
+    },
+  },
   worktreeBar: {
     rerunSetup: "重新準備環境",
     rerunSetupHint: "重新複製設定裡的檔案（已有的不覆蓋）並再執行一次建立後指令",
