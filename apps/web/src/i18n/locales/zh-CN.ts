@@ -778,6 +778,8 @@ export const zhCN = {
     noChanges: "还没有改动",
     commits_one: "{{count}} 个提交",
     commits_other: "{{count}} 个提交",
+    showDiff: "查看改动",
+    hideDiff: "收起改动",
     open: "打开这个方案",
     close: "关闭对比",
     adopt: "采用这个方案",

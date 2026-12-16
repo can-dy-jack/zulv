@@ -774,6 +774,8 @@ export const zhTW = {
     noChanges: "還沒有變更",
     commits_one: "{{count}} 個提交",
     commits_other: "{{count}} 個提交",
+    showDiff: "檢視變更",
+    hideDiff: "收合變更",
     open: "開啟這個方案",
     close: "關閉比較",
     adopt: "採用這個方案",

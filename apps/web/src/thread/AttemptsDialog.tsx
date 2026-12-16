@@ -1,5 +1,5 @@
 import type { AttemptSummary, ShellThread } from "@zulv/contracts";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { parallelTopic } from "../new-thread/parallel.ts";
@@ -8,6 +8,8 @@ import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { Switch } from "../ui/Switch.tsx";
+import { parsePatch, type FileDiff } from "../panels/diffModel.ts";
+import { DiffBody } from "../panels/DiffView.tsx";
 import { attemptStatus, attemptsOf, type Attempt } from "./attempts.ts";
 import styles from "./AttemptsDialog.module.css";
 
@@ -19,6 +21,57 @@ interface AttemptsDialogProps {
   readonly threads: ReadonlyArray<ShellThread>;
   readonly currentThreadId: string;
   readonly onOpenThread: (threadId: string) => void;
+}
+
+function DiffFile({ file }: { readonly file: FileDiff }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className={styles.file}
+      onToggle={(event) => setOpen((event.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary className={styles.fileHead}>
+        <span className={styles.filePath}>
+          {file.oldPath === null ? file.path : `${file.oldPath} → ${file.path}`}
+        </span>
+        <span className={styles.add}>+{file.additions}</span>
+        <span className={styles.del}>−{file.deletions}</span>
+      </summary>
+      {open && <DiffBody file={file} mode="unified" />}
+    </details>
+  );
+}
+
+/** 一个方案相对创建起点的整分支 diff:按文件折叠,展开哪个才渲染哪个。 */
+function AttemptDiff({ threadId }: { readonly threadId: string }) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<
+    | { readonly kind: "loading" }
+    | { readonly kind: "error"; readonly message: string }
+    | { readonly kind: "ready"; readonly patch: string; readonly truncated: boolean }
+  >({ kind: "loading" });
+  useEffect(() => {
+    let live = true;
+    connection.request("getWorktreeDiff", { threadId }).then(
+      (diff) => live && setState({ kind: "ready", ...(diff ?? { patch: "", truncated: false }) }),
+      (reason: unknown) => live && setState({ kind: "error", message: errorText(reason) }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [threadId]);
+  const files = useMemo(() => (state.kind === "ready" ? parsePatch(state.patch) : []), [state]);
+  if (state.kind === "loading") return <div className={styles.note}>{t("common.loading")}</div>;
+  if (state.kind === "error") return <div className="form-error">{state.message}</div>;
+  return (
+    <div className={styles.diff} data-attempt-diff>
+      {files.length === 0 && <div className={styles.note}>{t("diff.noChanges")}</div>}
+      {files.map((file, index) => (
+        <DiffFile key={`${index}:${file.path}`} file={file} />
+      ))}
+      {state.truncated && <div className="form-error">{t("diff.truncated")}</div>}
+    </div>
+  );
 }
 
 function AttemptCard({
@@ -43,6 +96,7 @@ function AttemptCard({
   const status = attemptStatus(attempt.entry);
   const stats = summary?.stats ?? null;
   const base = thread.worktree?.baseBranch;
+  const [showDiff, setShowDiff] = useState(false);
   const adoptBlocked =
     status === "running"
       ? t("attempts.blockedRunning")
@@ -77,7 +131,17 @@ function AttemptCard({
       {summary?.lastReply != null && (
         <div className={`${styles.reply} selectable`}>{summary.lastReply}</div>
       )}
+      {showDiff && <AttemptDiff threadId={thread.id} />}
       <div className={styles.actions}>
+        <Button
+          size="xs"
+          variant="ghost"
+          aria-pressed={showDiff}
+          disabled={stats === null || (stats.files === 0 && !showDiff)}
+          onClick={() => setShowDiff((current) => !current)}
+        >
+          {showDiff ? t("attempts.hideDiff") : t("attempts.showDiff")}
+        </Button>
         <Button size="xs" variant="outline" onClick={onOpen}>
           {current ? t("attempts.close") : t("attempts.open")}
         </Button>

@@ -790,6 +790,8 @@ export const en = {
     noChanges: "No changes yet",
     commits_one: "{{count}} commit",
     commits_other: "{{count}} commits",
+    showDiff: "Show changes",
+    hideDiff: "Hide changes",
     open: "Open this attempt",
     close: "Close",
     adopt: "Adopt this attempt",
