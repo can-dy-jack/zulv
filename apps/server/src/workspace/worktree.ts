@@ -1,4 +1,4 @@
-import type { ThreadWorktree } from "@zulv/contracts";
+import { defaultWorktreeBranch, type ThreadWorktree } from "@zulv/contracts";
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
@@ -70,6 +70,13 @@ async function createWorktree(
   await git(["worktree", "prune"], repo);
   // 显式判断分支是否存在,而不是解析 git 的报错文案(文案随系统语言变化)
   if (await refExists(repo, `refs/heads/${worktree.branch}`)) {
+    // 用户起的分支名必须是新分支:否则丢弃 worktree 时会把别人的分支一起删掉。
+    // 只有这个线程自己的 worktree 被删后重建(留着 base ref)才沿用已有的分支
+    if (
+      worktree.branch !== defaultWorktreeBranch(threadId) &&
+      !(await refExists(repo, worktreeBaseRef(threadId)))
+    )
+      throw new Error(`The branch "${worktree.branch}" already exists. Pick a new branch name.`);
     await git(["worktree", "add", worktree.path, worktree.branch], repo);
     return { created: false };
   }
@@ -89,9 +96,23 @@ async function createWorktree(
     await restoreWorkspace(worktree.path, start.checkpoint);
     return { created: true };
   }
-  await git(["worktree", "add", "-b", worktree.branch, worktree.path, "HEAD"], repo);
-  await git(["update-ref", worktreeBaseRef(threadId), "HEAD"], repo);
+  const startPoint =
+    worktree.baseBranch === undefined ? "HEAD" : await resolveBaseCommit(repo, worktree.baseBranch);
+  await git(
+    ["worktree", "add", "--no-track", "-b", worktree.branch, worktree.path, startPoint],
+    repo,
+  );
+  await git(["update-ref", worktreeBaseRef(threadId), startPoint], repo);
   return { created: true };
+}
+
+/** 本地分支或远端分支(`origin/main`)当前指向的提交;找不到就抛错(在创建 worktree 时才发现,run 会失败并提示)。 */
+export async function resolveBaseCommit(repo: string, baseBranch: string): Promise<string> {
+  for (const ref of [`refs/heads/${baseBranch}`, `refs/remotes/${baseBranch}`]) {
+    const result = await runGit(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], repo);
+    if (result.code === 0) return result.stdout.trim();
+  }
+  throw new Error(`The base branch "${baseBranch}" was not found.`);
 }
 
 export interface WorktreeInfo {
@@ -145,4 +166,13 @@ export async function removeWorktree(
   if (await refExists(repo, `refs/heads/${worktree.branch}`))
     await git(["branch", "-D", worktree.branch], repo);
   await git(["update-ref", "-d", worktreeBaseRef(threadId)], repo).catch(() => {});
+}
+
+/** worktree 目录里当前检出的分支(用户可以自己起分支名,不能再从线程 id 推);读不出来(分离 HEAD、目录坏了)返回 null。 */
+export async function worktreeBranch(path: string): Promise<string | null> {
+  const result = await runGit(["symbolic-ref", "--quiet", "--short", "HEAD"], path).catch(
+    () => null,
+  );
+  const name = result?.stdout.trim() ?? "";
+  return result?.code === 0 && name !== "" ? name : null;
 }

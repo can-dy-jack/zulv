@@ -38,6 +38,54 @@ describe("ensureWorktree", () => {
     expect(sh(repo, "rev-parse", worktreeBaseRef("t1"))).toBe(sh(repo, "rev-parse", "HEAD"));
   });
 
+  it("cuts the branch from the chosen base branch, without tracking it", async () => {
+    const repo = makeRepo();
+    sh(repo, "checkout", "-q", "-b", "develop");
+    writeFileSync(join(repo, "dev.txt"), "dev\n");
+    sh(repo, "add", "-A");
+    sh(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "dev");
+    sh(repo, "checkout", "-q", "main");
+    const worktree = { ...wt("t-base"), branch: "feature/login", baseBranch: "develop" };
+
+    await ensureWorktree(repo, "t-base", worktree);
+
+    expect(existsSync(join(worktree.path, "dev.txt"))).toBe(true);
+    expect(sh(worktree.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("feature/login");
+    expect(sh(repo, "rev-parse", worktreeBaseRef("t-base"))).toBe(sh(repo, "rev-parse", "develop"));
+    // 没设 upstream:`config --get` 查不到会退出 1
+    expect(() => sh(repo, "config", "--get", "branch.feature/login.merge")).toThrow();
+  });
+
+  it("starts from a remote branch and fails clearly for an unknown base", async () => {
+    const remote = tempDir("ade-wt-remote-");
+    sh(remote, "init", "-q", "--bare", "-b", "main");
+    const repo = makeRepo();
+    sh(repo, "remote", "add", "origin", remote);
+    sh(repo, "push", "-q", "origin", "main");
+    sh(repo, "fetch", "-q");
+    const worktree = { ...wt("t-remote"), baseBranch: "origin/main" };
+    await ensureWorktree(repo, "t-remote", worktree);
+    expect(sh(worktree.path, "rev-parse", "HEAD")).toBe(sh(repo, "rev-parse", "origin/main"));
+
+    await expect(
+      ensureWorktree(repo, "t-bad", { ...wt("t-bad"), baseBranch: "nope" }),
+    ).rejects.toThrow('The base branch "nope" was not found.');
+  });
+
+  it("refuses to adopt an existing branch under a custom name, but reuses its own after a delete", async () => {
+    const repo = makeRepo();
+    sh(repo, "branch", "someones-branch");
+    await expect(
+      ensureWorktree(repo, "t-own", { ...wt("t-own"), branch: "someones-branch" }),
+    ).rejects.toThrow("already exists");
+
+    const worktree = { ...wt("t-own2"), branch: "mine/feature" };
+    await ensureWorktree(repo, "t-own2", worktree);
+    sh(repo, "worktree", "remove", "--force", worktree.path);
+    expect(await ensureWorktree(repo, "t-own2", worktree)).toEqual({ created: false });
+    expect(sh(worktree.path, "rev-parse", "--abbrev-ref", "HEAD")).toBe("mine/feature");
+  });
+
   it("reuses an existing branch when the worktree directory is gone", async () => {
     const repo = makeRepo();
     const worktree = wt("t2");

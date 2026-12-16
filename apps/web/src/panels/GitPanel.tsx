@@ -1,4 +1,4 @@
-import type { GitStatus } from "@zulv/contracts";
+import type { GitStatus, ThreadWorktree } from "@zulv/contracts";
 import { ChevronRight, Minus, Plus, RefreshCw, Sparkles, Undo2 } from "lucide-react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
@@ -16,6 +16,7 @@ import {
   type GitSection,
 } from "./gitRows.ts";
 import { RemoteBar } from "./RemoteBar.tsx";
+import { WorktreeBar } from "./WorktreeBar.tsx";
 import styles from "./GitPanel.module.css";
 
 interface GitPanelProps {
@@ -24,6 +25,8 @@ interface GitPanelProps {
   readonly refresh: () => void;
   /** 有写权限才能暂存、提交、丢弃;只读连接只能看。 */
   readonly canWrite: boolean;
+  /** worktree 线程的信息(基准分支、分支名);本地线程没有。 */
+  readonly worktree: ThreadWorktree | undefined;
 }
 
 /** 展开一个文件时的 diff:新的状态来了(`version` 变了)就重新读,读的时候先留着旧的。 */
@@ -240,7 +243,7 @@ function Section({
  * 每个文件可以展开看 diff、暂存、丢弃。数据来自线程的 Git 状态(`useGitStatus`),
  * 动作做完后重新读一次状态。
  */
-export function GitPanel({ threadId, status, refresh, canWrite }: GitPanelProps) {
+export function GitPanel({ threadId, status, refresh, canWrite, worktree }: GitPanelProps) {
   const { t } = useTranslation();
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<"commit" | "generate" | "action" | null>(null);
@@ -346,6 +349,15 @@ export function GitPanel({ threadId, status, refresh, canWrite }: GitPanelProps)
       {status !== null && (
         <RemoteBar threadId={threadId} status={status} refresh={refresh} canWrite={canWrite} />
       )}
+      {status !== null && worktree !== undefined && (
+        <WorktreeBar
+          threadId={threadId}
+          status={status}
+          worktree={worktree}
+          refresh={refresh}
+          canWrite={canWrite}
+        />
+      )}
       <div className={styles.body}>
         {canWrite ? (
           <div className={styles.commit}>
@@ -381,7 +393,9 @@ export function GitPanel({ threadId, status, refresh, canWrite }: GitPanelProps)
         {error !== null && <div className="form-error">{error}</div>}
         {notice !== null && <div className={styles.note}>{notice}</div>}
         {status === null ? (
-          <div className="empty">{t("common.loading")}</div>
+          <div className="empty">
+            {worktree === undefined ? t("common.loading") : t("gitPanel.worktreePending")}
+          </div>
         ) : (
           <>
             {total === 0 && <div className="empty">{t("gitPanel.clean")}</div>}

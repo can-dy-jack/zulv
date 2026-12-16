@@ -117,6 +117,13 @@ export function parseStatus(output: string, prefix: string): Parsed {
   return { oid, branch, upstream, ahead, behind, files, counts, truncated };
 }
 
+/** 本地分支或远端分支(`origin/main`)的完整 ref 名;都不存在返回 null。 */
+export async function resolveBranchRef(cwd: string, name: string): Promise<string | null> {
+  for (const ref of [`refs/heads/${name}`, `refs/remotes/${name}`])
+    if ((await git(["rev-parse", "--verify", "--quiet", ref], cwd)).code === 0) return ref;
+  return null;
+}
+
 /**
  * `cwd`(仓库或子目录)的 Git 状态,不动仓库:`--no-optional-locks` 不抢 index.lock,不 fetch,
  * ahead/behind 只反映本地已知的 upstream。文件只算 `cwd` 这棵子树,分支和 upstream 是整个仓库的。
@@ -124,7 +131,7 @@ export function parseStatus(output: string, prefix: string): Parsed {
  */
 export async function getGitStatus(
   cwd: string,
-  options: { readonly base?: string | undefined } = {},
+  options: { readonly base?: string | undefined; readonly baseBranch?: string | undefined } = {},
 ): Promise<GitStatus> {
   const [dirs, status, remotes] = await Promise.all([
     gitOk(["rev-parse", "--absolute-git-dir", "--show-prefix"], cwd),
@@ -146,9 +153,19 @@ export async function getGitStatus(
   const [gitDir = "", prefix = ""] = dirs.split("\n");
   const parsed = parseStatus(status, prefix);
   let baseAhead: number | null = null;
-  if (options.base !== undefined && parsed.oid !== null) {
-    const result = await git(["rev-list", "--count", `${options.base}..HEAD`], cwd);
-    if (result.code === 0) baseAhead = Number(result.stdout.trim()) || 0;
+  let baseBehind: number | null = null;
+  if (parsed.oid !== null) {
+    // 有基准分支就和它的当前位置比(合并之后领先数归零);读不到它(被删了)或没选过就退回创建时记的起点
+    const baseRef =
+      options.baseBranch === undefined ? null : await resolveBranchRef(cwd, options.baseBranch);
+    const count = async (range: string) => {
+      const result = await git(["rev-list", "--count", range], cwd);
+      return result.code === 0 ? Number(result.stdout.trim()) || 0 : null;
+    };
+    if (baseRef !== null) {
+      baseAhead = await count(`${baseRef}..HEAD`);
+      baseBehind = await count(`HEAD..${baseRef}`);
+    } else if (options.base !== undefined) baseAhead = await count(`${options.base}..HEAD`);
   }
   return {
     branch: parsed.branch,
@@ -159,6 +176,8 @@ export async function getGitStatus(
     ahead: parsed.ahead,
     behind: parsed.behind,
     baseAhead,
+    base: options.baseBranch ?? null,
+    baseBehind,
     files: parsed.files,
     counts: parsed.counts,
     operation: detectOperation(gitDir),
@@ -178,9 +197,9 @@ const shared = new Map<
  */
 export function getSharedGitStatus(
   cwd: string,
-  options: { readonly base?: string | undefined } = {},
+  options: { readonly base?: string | undefined; readonly baseBranch?: string | undefined } = {},
 ): Promise<GitStatus | null> {
-  const key = `${cwd}\0${options.base ?? ""}`;
+  const key = `${cwd}\0${options.base ?? ""}\0${options.baseBranch ?? ""}`;
   const cached = shared.get(key);
   if (cached !== undefined && Date.now() - cached.at < SHARE_TTL_MS) return cached.result;
   const result = getGitStatus(cwd, options).catch((error: unknown) => {

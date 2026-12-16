@@ -72,6 +72,8 @@ export function createMcp(deps: McpDeps) {
     projectId: Schema.String,
     title: Schema.optionalKey(Schema.String),
     worktree: Schema.optionalKey(Schema.Boolean),
+    baseBranch: Schema.optionalKey(Schema.String),
+    branchName: Schema.optionalKey(Schema.String),
     agentId: Schema.optionalKey(Schema.String),
     modelId: Schema.optionalKey(Schema.String),
     thinkingLevel: Schema.optionalKey(Schema.String),
@@ -253,6 +255,16 @@ export function createMcp(deps: McpDeps) {
             type: "boolean",
             description: "Work in a dedicated git worktree (git projects only).",
           },
+          baseBranch: {
+            type: "string",
+            description:
+              "With worktree: the branch to cut the worktree from, and the branch it merges back into (a local branch or a remote one such as origin/main). Omit to cut from the project's current HEAD.",
+          },
+          branchName: {
+            type: "string",
+            description:
+              "With worktree: the name of the new branch (must not exist yet). Omit for zulv/<thread id>.",
+          },
           agentId: {
             type: "string",
             description:
@@ -300,6 +312,8 @@ export function createMcp(deps: McpDeps) {
             title: input.title?.trim() || "MCP thread",
             ...(input.title?.trim() ? { titleRenamed: true } : {}),
             ...(input.worktree === true ? { worktree: true } : {}),
+            ...(input.baseBranch === undefined ? {} : { baseBranch: input.baseBranch }),
+            ...(input.branchName === undefined ? {} : { branchName: input.branchName }),
             ...(input.agentId === undefined ? {} : { agentId: input.agentId }),
             ...(input.modelId === undefined ? {} : { modelId: input.modelId }),
             ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),

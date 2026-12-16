@@ -1,5 +1,6 @@
 import {
   ClientFrameFromJson,
+  isActiveRunStatus,
   type Diagnostics,
   type Scope,
   type ServerMode,
@@ -29,6 +30,7 @@ import {
   getThread,
   getToolDetail,
   listActiveRuns,
+  loadProjection,
   loadRunItems,
 } from "../orchestration/projection.ts";
 import { searchThread } from "../threads/search.ts";
@@ -62,7 +64,8 @@ import {
   collectPullRequestContext,
   parsePullRequestText,
 } from "../workspace/pullRequestText.ts";
-import { worktreeBaseRef, worktreeInfo } from "../workspace/worktree.ts";
+import { removeWorktree, worktreeBaseRef, worktreeInfo } from "../workspace/worktree.ts";
+import { listBranches, mergeIntoBase, updateFromBase } from "../workspace/worktreeMerge.ts";
 import { listManagedWorktrees, removeManagedWorktree } from "../workspace/worktreeCleanup.ts";
 
 const decodeFrame = Schema.decodeUnknownOption(ClientFrameFromJson);
@@ -156,6 +159,10 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   generateCommitMessage: "write",
   // 联网、用服务端这台电脑上的 git / gh 凭据,会推送到远端或在 GitHub 上建 PR
   gitSync: "write",
+  listBranches: "read",
+  // 合并分支、删 worktree
+  updateWorktreeFromBase: "write",
+  mergeWorktree: "write",
   getPullRequest: "write",
   createPullRequest: "write",
   generatePullRequestText: "write",
@@ -635,7 +642,10 @@ export async function startWsServer(options: WsServerOptions) {
             return reply<"getGitStatus">(frame.id, null);
           // 起点是创建 worktree 时记在隐藏 ref 上的提交;旧数据没有这个 ref,rev-list 会失败,baseAhead 就是 null
           const base = thread.worktree === undefined ? undefined : worktreeBaseRef(thread.id);
-          return reply<"getGitStatus">(frame.id, await getSharedGitStatus(thread.cwd, { base }));
+          return reply<"getGitStatus">(
+            frame.id,
+            await getSharedGitStatus(thread.cwd, { base, baseBranch: thread.worktree?.baseBranch }),
+          );
         }
         case "getGitFileDiff": {
           const { path, origPath, kind } = frame.params;
@@ -689,6 +699,54 @@ export async function startWsServer(options: WsServerOptions) {
           if (message === "")
             throw new RpcError("rejected", "This provider cannot write commit messages.");
           return reply<"generateCommitMessage">(frame.id, { message });
+        }
+        case "listBranches": {
+          const project = getProject(core.db, frame.params.projectId);
+          if (project === null) throw new RpcError("not_found", "Unknown project.");
+          if (!project.isGit || !existsSync(project.rootPath))
+            throw new RpcError("rejected", "This project is not a Git repository.");
+          return reply<"listBranches">(frame.id, await listBranches(project.rootPath));
+        }
+        case "updateWorktreeFromBase": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          const baseBranch = thread.worktree?.baseBranch;
+          if (baseBranch === undefined)
+            throw new RpcError("rejected", "This thread has no base branch.");
+          try {
+            return reply<"updateWorktreeFromBase">(frame.id, await updateFromBase(cwd, baseBranch));
+          } finally {
+            invalidateGitStatus(cwd);
+          }
+        }
+        case "mergeWorktree": {
+          const { cwd, thread } = gitCwd(frame.params.threadId);
+          const worktree = thread.worktree;
+          const project = getProject(core.db, thread.projectId);
+          if (worktree?.baseBranch === undefined || project === null)
+            throw new RpcError("rejected", "This thread has no base branch to merge into.");
+          const { strategy, message, cleanup } = frame.params;
+          const running = loadProjection(core.db, thread.id)?.runs.some((run) =>
+            isActiveRunStatus(run.status),
+          );
+          if (cleanup && running === true)
+            throw new RpcError("rejected", "Stop the running turn before removing the worktree.");
+          const { sha } = await mergeIntoBase({
+            repo: project.rootPath,
+            worktree: worktree.path,
+            branch: worktree.branch,
+            baseBranch: worktree.baseBranch,
+            strategy,
+            message,
+            tempRoot: core.worktreeRoot,
+          });
+          if (cleanup) {
+            // 线程留着:agent 会话和终端还开在要删的目录里,先关掉;下次用线程时按基准分支重新建 worktree
+            await core.sessions.closeThread(thread.id);
+            core.terminals.closeThread(thread.id);
+            await removeWorktree(project.rootPath, thread.id, worktree, core.worktreeRoot);
+            invalidateGitStatus(cwd);
+          }
+          return reply<"mergeWorktree">(frame.id, { sha, cleaned: cleanup });
         }
         case "gitSync": {
           await syncRemote(gitCwd(frame.params.threadId).cwd, frame.params.action);

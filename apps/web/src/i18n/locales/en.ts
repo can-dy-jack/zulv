@@ -682,6 +682,8 @@ export const en = {
     fileCount_other: "{{count}} files",
   },
   gitPanel: {
+    worktreePending:
+      "The worktree is not created yet: it is made when you send the first message or open a terminal",
     refresh: "Refresh",
     messagePlaceholder: "Commit message (⌘↩ to commit)",
     generate: "Generate a commit message with AI",
@@ -741,6 +743,44 @@ export const en = {
       ghMissing: "Install the GitHub CLI (gh) to create and view pull requests here",
       ghLogin: "Run gh auth login on the server to create and view pull requests",
     },
+  },
+  worktreeOptions: {
+    base: "Based on",
+    branch: "New branch",
+    branchPlaceholder: "Leave empty to name it automatically (zulv/…)",
+    head: "Current HEAD",
+    current: "{{name}} (current)",
+    invalid:
+      "Branch names may only use letters, digits and . _ / -, cannot start with - or . and cannot contain ..",
+  },
+  worktreeBar: {
+    basedOn: "Based on {{base}}",
+    baseTitle: "The base branch chosen when this worktree was created, and where it merges back to",
+    update: "Update from {{base}}",
+    merge: "Merge into {{base}}",
+    commitFirst: "Commit or discard the changes in the worktree first",
+    upToDate: "Already contains everything in {{base}}",
+    updated: "Merged {{base}} into this branch",
+    updateConflicts:
+      "Merging {{base}} left conflicts: resolve them in this worktree and commit (an agent can help)",
+    mergeTitle: "Merge {{branch}} into {{base}}",
+    mergeHint:
+      "The merge happens in the directory where {{base}} is checked out, which must have no uncommitted changes. On conflicts it is undone completely.",
+    strategy: "Merge method",
+    strategyMerge: "Merge commit",
+    strategySquash: "Squash",
+    strategyFf: "Fast-forward",
+    strategyHint: {
+      merge: "Keeps every commit of the branch and adds a merge commit.",
+      squash: "Squashes all the changes of the branch into one new commit.",
+      ff: "Only works if {{base}} has not moved on; creates no new commit.",
+    },
+    messagePlaceholder: "Commit message (empty uses Merge branch '{{branch}}')",
+    cleanup: "Delete the worktree and branch after merging",
+    cleanupHint: "The thread stays; using it again creates a fresh worktree from the base branch.",
+    merging: "Merging…",
+    merged: "Merged into {{base}} ({{sha}})",
+    mergedCleaned: "Merged into {{base}} ({{sha}}); the worktree and branch were deleted",
   },
   openIn: {
     open: "Open in editor",

@@ -1,9 +1,14 @@
-import type { ManagedWorktree, Project, Thread } from "@zulv/contracts";
+import {
+  defaultWorktreeBranch,
+  type ManagedWorktree,
+  type Project,
+  type Thread,
+} from "@zulv/contracts";
 import { existsSync, readdirSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import type { Db } from "../persistence/db.ts";
 import { listProjects } from "./projects.ts";
-import { removeWorktree, worktreeInfo } from "./worktree.ts";
+import { removeWorktree, worktreeBranch, worktreeInfo } from "./worktree.ts";
 
 /** 线程还在用的 worktree 路径集合(线程删掉后保留的才算"可清理")。 */
 function worktreePathsInUse(db: Db): Set<string> {
@@ -49,7 +54,7 @@ export async function listManagedWorktrees(db: Db, root: string): Promise<Manage
     for (const threadId of entries) {
       const path = join(dir, threadId);
       if (!existsSync(join(path, ".git"))) continue;
-      const branch = `zulv/${threadId.slice(0, 8)}`;
+      const branch = (await worktreeBranch(path)) ?? defaultWorktreeBranch(threadId);
       const info = await worktreeInfo(project.rootPath, { path, branch }).catch(() => ({
         exists: true,
         changedFiles: 0,
@@ -85,7 +90,7 @@ export async function removeManagedWorktree(db: Db, root: string, path: string):
   await removeWorktree(
     project.rootPath,
     threadId,
-    { path: target, branch: `zulv/${threadId.slice(0, 8)}` },
+    { path: target, branch: (await worktreeBranch(target)) ?? defaultWorktreeBranch(threadId) },
     root,
   );
 }
@@ -116,7 +121,7 @@ export async function removeKeptWorktrees(
     await removeWorktree(
       project.rootPath,
       threadId,
-      { path, branch: `zulv/${threadId.slice(0, 8)}` },
+      { path, branch: (await worktreeBranch(path)) ?? defaultWorktreeBranch(threadId) },
       root,
     ).catch(() => failed.push(path));
   }

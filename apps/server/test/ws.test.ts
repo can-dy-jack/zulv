@@ -8,6 +8,7 @@ import { loadOrCreateToken } from "../src/api/auth.ts";
 import { startCore, type Core, type CoreOptions } from "../src/core.ts";
 import { allowedOriginsFor } from "../src/api/origin.ts";
 import { applyEvent, loadProjection } from "../src/orchestration/projection.ts";
+import { invalidateGitStatus } from "../src/workspace/gitStatus.ts";
 import { addProject } from "../src/workspace/projects.ts";
 import { getSlashCommands, saveSlashCommands } from "../src/provider/slashCommands.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
@@ -628,6 +629,84 @@ describe("ws worktree status and thread deletion", () => {
     await expect(
       client.request("getPullRequest", { threadId: noGit.threadId }),
     ).rejects.toMatchObject({ code: "rejected" });
+  });
+
+  it("creates a worktree thread from a chosen base branch and merges it back", async () => {
+    await setup();
+    const client = await connect();
+    const repo = tempDir("ade-basebranch-repo-");
+    const sh = (cwd: string, ...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd, encoding: "utf8" },
+      ).trimEnd();
+    sh(repo, "init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh(repo, "add", "-A");
+    sh(repo, "commit", "-q", "-m", "init");
+    sh(repo, "branch", "develop");
+    const project = addProject(core.db, repo);
+
+    expect(await client.request("listBranches", { projectId: project.id })).toEqual({
+      current: "main",
+      branches: [
+        { name: "main", kind: "local" },
+        { name: "develop", kind: "local" },
+      ],
+    });
+
+    const threadId = id("thread");
+    core.sink.dispatch({
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId,
+      projectId: project.id,
+      title: "w",
+      worktree: true,
+      baseBranch: "develop",
+      branchName: "feature/ws",
+    });
+    const worktree = loadProjection(core.db, threadId)!.thread.worktree!;
+    expect(worktree).toMatchObject({ branch: "feature/ws", baseBranch: "develop" });
+    await client.request("openTerminal", { threadId, cols: 80, rows: 24 });
+    expect(await client.request("getGitStatus", { threadId })).toMatchObject({
+      branch: "feature/ws",
+      base: "develop",
+      baseAhead: 0,
+      baseBehind: 0,
+    });
+
+    writeFileSync(join(worktree.path, "f.txt"), "f\n");
+    sh(worktree.path, "add", "-A");
+    sh(worktree.path, "commit", "-q", "-m", "feature");
+    invalidateGitStatus(worktree.path); // 状态结果会共用 1 秒;提交是在界面之外做的
+    expect(await client.request("getGitStatus", { threadId })).toMatchObject({ baseAhead: 1 });
+    // develop 没被任何目录检出:走临时 worktree
+    const merged = await client.request("mergeWorktree", {
+      threadId,
+      strategy: "squash",
+      message: "Add f",
+      cleanup: true,
+    });
+    expect(merged.cleaned).toBe(true);
+    expect(sh(repo, "show", "develop:f.txt")).toBe("f");
+    expect(existsSync(worktree.path)).toBe(false);
+    expect(sh(repo, "branch", "--list", "feature/ws")).toBe("");
+
+    await expect(
+      client.request("mergeWorktree", {
+        threadId: createThread(core).threadId,
+        strategy: "merge",
+        cleanup: false,
+      }),
+    ).rejects.toMatchObject({ code: "rejected" });
+    await expect(
+      client.request("updateWorktreeFromBase", { threadId: createThread(core).threadId }),
+    ).rejects.toMatchObject({ code: "rejected" });
+    await expect(client.request("listBranches", { projectId: "nope" })).rejects.toMatchObject({
+      code: "not_found",
+    });
   });
 
   it("says commit messages are unavailable without a title generator", async () => {

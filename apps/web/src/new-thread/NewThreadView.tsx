@@ -2,6 +2,7 @@ import { ConnectionLost } from "@zulv/client-runtime/connection";
 import {
   DEFAULT_RUNTIME_MODE,
   isScratchProject,
+  isValidBranchName,
   SCRATCH_PROJECT_ID,
   type Attachment,
   type Command,
@@ -32,6 +33,7 @@ import {
 import { effectiveUltracode, imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
+import { HEAD_VALUE, WorktreeOptions } from "./WorktreeOptions.tsx";
 
 interface NewThreadViewProps {
   readonly projectId: string;
@@ -107,6 +109,14 @@ export function NewThreadView({
   const [error, setError] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<ReadonlyArray<Command>>([]);
   const attempt = useRef<Attempt | null>(null);
+  // worktree 线程的基准分支和分支名(换项目就重来)
+  const [baseBranch, setBaseBranch] = useState("");
+  const [branchName, setBranchName] = useState("");
+  useEffect(() => {
+    setBaseBranch("");
+    setBranchName("");
+  }, [projectId]);
+  const branchInvalid = worktree && branchName !== "" && !isValidBranchName(branchName);
 
   // 项目列表同步完才能判断项目是不是真的不存在("无项目"由服务端托管,第一次用之前不在列表里)
   const missing = !scratch && state.synced && project === undefined;
@@ -147,6 +157,8 @@ export function NewThreadView({
           projectId,
           title: worktree ? t("app.newWorktreeThread") : t("app.newThread"),
           ...(worktree ? { worktree: true } : {}),
+          ...(worktree && baseBranch !== "" && baseBranch !== HEAD_VALUE ? { baseBranch } : {}),
+          ...(worktree && branchName !== "" ? { branchName } : {}),
           ...(agentId === null ? {} : { agentId }),
           ...(modelId === null ? {} : { modelId }),
           ...(thinkingLevel === null ? {} : { thinkingLevel }),
@@ -188,7 +200,7 @@ export function NewThreadView({
         <NewThreadHero
           projectId={projectId}
           project={project}
-          worktree={worktree ? { branch: null } : undefined}
+          worktree={worktree ? { branch: branchName === "" ? null : branchName } : undefined}
           switcher={{
             projects: state.shell.projects,
             onChange: (next) =>
@@ -197,6 +209,15 @@ export function NewThreadView({
                 : onProjectChange(next.id, next.isGit && next.defaultThreadMode === "worktree"),
           }}
         />
+        {worktree && canWrite && (
+          <WorktreeOptions
+            projectId={projectId}
+            baseBranch={baseBranch}
+            onBaseBranch={setBaseBranch}
+            branchName={branchName}
+            onBranchName={setBranchName}
+          />
+        )}
         <div className="dock">
           <Composer
             draftKey={NEW_THREAD_DRAFT_KEY}
@@ -205,8 +226,8 @@ export function NewThreadView({
             onCancelQueued={noop}
             unconfirmed={unconfirmed}
             commandError={error}
-            disabled={!canWrite}
-            disabledReason={t("thread.readOnly")}
+            disabled={!canWrite || branchInvalid}
+            disabledReason={canWrite ? t("worktreeOptions.invalid") : t("thread.readOnly")}
             leading={
               <>
                 <ProviderModelPicker

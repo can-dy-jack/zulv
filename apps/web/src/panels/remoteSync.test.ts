@@ -11,6 +11,8 @@ const status = (overrides: Partial<GitStatus>): GitStatus => ({
   ahead: 0,
   behind: 0,
   baseAhead: null,
+  base: null,
+  baseBehind: null,
   files: [],
   counts: { staged: 0, unstaged: 0, untracked: 0, conflicted: 0 },
   operation: null,

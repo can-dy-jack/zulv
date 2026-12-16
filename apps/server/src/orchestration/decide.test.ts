@@ -281,6 +281,40 @@ describe("decide", () => {
     expect(decide(null, create, { now, project: git, worktreeRoot })).toEqual(decision);
   });
 
+  it("records the chosen base branch and branch name, and rejects unsafe ones", () => {
+    const git = { ...project, isGit: true };
+    const create = {
+      type: "thread.create",
+      commandId: "c",
+      threadId: "abcdef0123456789",
+      projectId: "p",
+      title: "x",
+      worktree: true,
+    } as const;
+    const ctx = { now, project: git, worktreeRoot };
+    const ok = decide(
+      null,
+      { ...create, baseBranch: "origin/main", branchName: "feat/login" },
+      ctx,
+    );
+    expect(ok.ok && ok.events[0]).toMatchObject({
+      payload: {
+        worktree: {
+          path: "/wt/p/abcdef0123456789",
+          branch: "feat/login",
+          baseBranch: "origin/main",
+        },
+      },
+    });
+    for (const bad of ["--evil", "a..b", "a b", "x.lock", "/abs", "", "a//b", "a@{1}"]) {
+      expect(decide(null, { ...create, branchName: bad }, ctx).ok).toBe(false);
+      expect(decide(null, { ...create, baseBranch: bad }, ctx).ok).toBe(false);
+    }
+    // 没有 worktree 就没有基准分支和分支名
+    const { worktree: _worktree, ...local } = create;
+    expect(decide(null, { ...local, baseBranch: "main" }, ctx).ok).toBe(false);
+  });
+
   it("points the cwd at the matching subdirectory for a project inside a bigger repository", () => {
     const git = { ...project, isGit: true };
     const decision = decide(

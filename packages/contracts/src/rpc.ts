@@ -256,6 +256,9 @@ export const ServerSettings = Schema.Struct({
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
+export const MergeStrategy = Schema.Literals(["merge", "squash", "ff"]);
+export type MergeStrategy = typeof MergeStrategy.Type;
+
 const GitPath = Schema.String.check(Schema.isMaxLength(4096));
 const GitPaths = Schema.Array(GitPath).check(Schema.isMaxLength(5000));
 
@@ -871,6 +874,29 @@ export const ClientFrame = Schema.Union([
     params: Schema.Struct({
       threadId: Schema.String,
       base: Schema.String.check(Schema.isMaxLength(200)),
+    }),
+  }),
+  /** 项目里能选作 worktree 基准的分支(本地的和远端的)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("listBranches"),
+    params: Schema.Struct({ projectId: Schema.String }),
+  }),
+  /** worktree 线程:把基准分支合进线程的分支(在 worktree 里做);有冲突就停在合并中。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("updateWorktreeFromBase"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  /** worktree 线程:把线程的分支合并进基准分支;`cleanup` 时合并后删掉 worktree 和分支(线程留着,下次用会重新建)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("mergeWorktree"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      strategy: MergeStrategy,
+      message: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(20_000))),
+      cleanup: Schema.Boolean,
     }),
   }),
   /** 列出服务端管理的所有 worktree(含线程已删除后保留的),用于清理界面。 */
@@ -1627,8 +1653,12 @@ export const GitStatus = Schema.Struct({
   /** 比 upstream 多出的提交数;没有 upstream 时为 null。 */
   ahead: Schema.NullOr(Schema.Number),
   behind: Schema.NullOr(Schema.Number),
-  /** worktree 线程:分支比创建时的起点多出的提交数;其他线程为 null。 */
+  /** worktree 线程:分支比 `base` 分支多出的提交数(没有 base 分支时比创建时的起点);其他线程为 null。 */
   baseAhead: Schema.NullOr(Schema.Number),
+  /** worktree 线程:创建时选的基准分支(也是合并回去的目标);没有为 null。 */
+  base: Schema.NullOr(Schema.String),
+  /** `base` 分支上有、当前分支没有的提交数(基准分支往前走了多少);读不到 `base` 时为 null。 */
+  baseBehind: Schema.NullOr(Schema.Number),
   files: Schema.Array(GitFileStatus),
   counts: Schema.Struct({
     staged: Schema.Number,
@@ -1641,6 +1671,15 @@ export const GitStatus = Schema.Struct({
   truncated: Schema.Boolean,
 });
 export type GitStatus = typeof GitStatus.Type;
+
+export const BranchList = Schema.Struct({
+  /** 项目目录当前检出的分支;HEAD 分离为 null。 */
+  current: Schema.NullOr(Schema.String),
+  branches: Schema.Array(
+    Schema.Struct({ name: Schema.String, kind: Schema.Literals(["local", "remote"]) }),
+  ),
+});
+export type BranchList = typeof BranchList.Type;
 
 export const PullRequestInfo = Schema.Struct({
   number: Schema.Number,
@@ -1786,6 +1825,9 @@ export interface RpcResults {
   readonly gitCommit: { readonly sha: string; readonly subject: string };
   readonly generateCommitMessage: { readonly message: string };
   readonly gitSync: Record<string, never>;
+  readonly listBranches: BranchList;
+  readonly updateWorktreeFromBase: { readonly conflicts: boolean; readonly upToDate: boolean };
+  readonly mergeWorktree: { readonly sha: string; readonly cleaned: boolean };
   readonly getPullRequest: PullRequestState;
   readonly createPullRequest: { readonly url: string };
   readonly generatePullRequestText: { readonly title: string; readonly body: string };

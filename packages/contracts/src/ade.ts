@@ -45,8 +45,28 @@ export const DEFAULT_RUNTIME_MODE: RuntimeMode = "approval-required";
 export const RUNTIME_MODES: ReadonlyArray<RuntimeMode> = RuntimeMode.literals;
 
 /** 线程独占的 git worktree:cwd 指向它,线程之间对同一个仓库的改动互不干扰。 */
-export const ThreadWorktree = Schema.Struct({ path: Schema.String, branch: Schema.String });
+export const ThreadWorktree = Schema.Struct({
+  path: Schema.String,
+  branch: Schema.String,
+  /** 从哪个分支切出来、合并时回到哪个分支(本地分支名,或 `origin/main` 这样的远端分支);旧线程没有。 */
+  baseBranch: Schema.optionalKey(Schema.String),
+});
 export type ThreadWorktree = typeof ThreadWorktree.Type;
+
+/** worktree 线程没指定分支名时用的分支。 */
+export const defaultWorktreeBranch = (threadId: string) => `zulv/${threadId.slice(0, 8)}`;
+
+/**
+ * 分支名是否能放心交给 git:只允许字母数字和 `._/-`,不以 `-`、`/`、`.` 开头,
+ * 不含 `..`、`//`、`@{`,不以 `/`、`.`、`.lock` 结尾,每一段都不以 `.` 开头。是 git 规则的一个保守子集。
+ */
+export function isValidBranchName(name: string): boolean {
+  if (name.length < 1 || name.length > 100) return false;
+  if (!/^[A-Za-z0-9_][A-Za-z0-9._/-]*$/.test(name)) return false;
+  if (name.includes("..") || name.includes("//") || name.includes("@{")) return false;
+  if (name.endsWith("/") || name.endsWith(".") || name.endsWith(".lock")) return false;
+  return name.split("/").every((part) => !part.startsWith(".") && !part.endsWith(".lock"));
+}
 
 /** 服务端产生的、需要按界面语言翻译的提示。`text` 里仍存英文兜底,给 MCP/agent 和旧客户端用。 */
 export const ServerMessageKey = Schema.Literals([
@@ -573,6 +593,10 @@ export const Command = Schema.Union([
     titleRenamed: Schema.optionalKey(Schema.Boolean),
     /** 为这个线程建独立的 git worktree(项目必须是 Git 仓库)。 */
     worktree: Schema.optionalKey(Schema.Boolean),
+    /** worktree 线程从哪个分支切出、之后合并回哪个分支;不传就从项目当前的 HEAD 切、没有合并目标。 */
+    baseBranch: Schema.optionalKey(Schema.String),
+    /** worktree 的分支名;不传用 `zulv/<线程 id 前 8 位>`。必须是新分支。 */
+    branchName: Schema.optionalKey(Schema.String),
     /** 用哪个 agent;不传就用服务端默认。 */
     agentId: Schema.optionalKey(Id),
     /** 用哪个模型(见 listAgentModels);不传就用 agent 自己的默认。 */

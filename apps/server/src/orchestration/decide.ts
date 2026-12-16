@@ -6,8 +6,10 @@ import {
   MAX_QUEUED_RUNS,
   MAX_THREAD_TITLE_CHARS,
   QUESTION_SUBMIT_OPTION,
+  defaultWorktreeBranch,
   isActiveRunStatus,
   isScratchProject,
+  isValidBranchName,
   isShellVisibleRun,
   threadActivityAt,
   usedAgentsFromRuns,
@@ -66,10 +68,19 @@ export interface DecideContext {
 }
 
 /** 线程的 worktree:路径与分支名只由 threadId 决定,所以重复创建是幂等的。 */
-export function worktreeFor(root: string, project: Project, threadId: string) {
+export function worktreeFor(
+  root: string,
+  project: Project,
+  threadId: string,
+  options: {
+    readonly branchName?: string | undefined;
+    readonly baseBranch?: string | undefined;
+  } = {},
+) {
   return {
     path: join(root, project.id.slice(0, 8), threadId),
-    branch: `zulv/${threadId.slice(0, 8)}`,
+    branch: options.branchName ?? defaultWorktreeBranch(threadId),
+    ...(options.baseBranch === undefined ? {} : { baseBranch: options.baseBranch }),
   };
 }
 
@@ -408,6 +419,15 @@ export function decide(
       if (ctx.project === null) return reject("Unknown project.");
       if (command.worktree === true && !ctx.project.isGit)
         return reject("A worktree needs a Git project.");
+      if (
+        command.worktree !== true &&
+        (command.baseBranch !== undefined || command.branchName !== undefined)
+      )
+        return reject("A base branch or branch name needs a worktree.");
+      if (command.baseBranch !== undefined && !isValidBranchName(command.baseBranch))
+        return reject("Invalid base branch.");
+      if (command.branchName !== undefined && !isValidBranchName(command.branchName))
+        return reject("Invalid branch name.");
       if (ctx.agentId === null) return reject("Unknown agent.");
       if (ctx.agentDisabled === true) return reject(AGENT_DISABLED);
       const modelId = command.modelId?.trim();
@@ -419,7 +439,10 @@ export function decide(
         return reject("Invalid context size.");
       const worktree =
         command.worktree === true
-          ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId)
+          ? worktreeFor(ctx.worktreeRoot, ctx.project, command.threadId, {
+              branchName: command.branchName,
+              baseBranch: command.baseBranch,
+            })
           : null;
       const thread = {
         id: command.threadId,
@@ -635,7 +658,11 @@ export function decide(
       const origin = source.thread;
       const threadId = command.threadId;
       const worktree =
-        origin.worktree === undefined ? null : worktreeFor(ctx.worktreeRoot, ctx.project, threadId);
+        origin.worktree === undefined
+          ? null
+          : worktreeFor(ctx.worktreeRoot, ctx.project, threadId, {
+              baseBranch: origin.worktree.baseBranch,
+            });
       const subdir =
         origin.worktree === undefined ? "" : relative(origin.worktree.path, origin.cwd);
       const title = clipGraphemes(
