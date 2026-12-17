@@ -94,6 +94,24 @@
   line-height: calc(var(--font-size-base) + 8px);
 }
 
+.inputWrap {
+  position: relative;
+}
+
+/* 占位文字是下一步建议时,右上角提示怎么接受 */
+.suggestHint {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-3);
+  padding: 0 var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 6px);
+  pointer-events: none;
+}
+
 .input:focus,
 .input:focus-visible {
   outline: none;

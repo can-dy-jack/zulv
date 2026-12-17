@@ -157,6 +157,14 @@ export type AdapterEvent =
       };
     }
   | {
+      /**
+       * agent 预测的用户下一条消息(整份替换);`null` = 没有或被撤回(用户发了新 prompt、agent 又开始干活)。
+       * 不属于某个回合:一轮结束后才来。
+       */
+      readonly type: "promptSuggestion.updated";
+      readonly text: string | null;
+    }
+  | {
       /** 一次上下文压缩的进展;同一个 `nativeKey` 是同一次压缩。`summary` 给了就是完整的最新摘要。 */
       readonly type: "compaction.updated";
       readonly runId: string;

@@ -107,6 +107,7 @@ describe("server settings", () => {
       responseStreaming: "realtime",
       autoCompactPercent: 85,
       browserAgent: "local",
+      promptSuggestions: true,
     });
     expect(updateServerSettings(db, { autoSettleDays: 30 })).toEqual({
       autoSettleDays: 30,
@@ -114,6 +115,7 @@ describe("server settings", () => {
       responseStreaming: "realtime",
       autoCompactPercent: 85,
       browserAgent: "local",
+      promptSuggestions: true,
     });
     expect(updateServerSettings(db, {})).toEqual({
       autoSettleDays: 30,
@@ -121,6 +123,7 @@ describe("server settings", () => {
       responseStreaming: "realtime",
       autoCompactPercent: 85,
       browserAgent: "local",
+      promptSuggestions: true,
     });
     expect(updateServerSettings(db, { responseStreaming: "paragraph" })).toEqual({
       autoSettleDays: 30,
@@ -128,6 +131,7 @@ describe("server settings", () => {
       responseStreaming: "paragraph",
       autoCompactPercent: 85,
       browserAgent: "local",
+      promptSuggestions: true,
     });
     expect(updateServerSettings(db, { autoCompactPercent: 0 })).toMatchObject({
       autoCompactPercent: 0,

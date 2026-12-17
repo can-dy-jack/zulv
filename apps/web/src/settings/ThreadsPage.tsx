@@ -232,6 +232,20 @@ function AutoSettleSection() {
           )
         }
       />
+      <SettingsRow
+        title={t("threadSettings.promptSuggestions")}
+        description={t("threadSettings.promptSuggestionsHint")}
+        control={
+          settings !== null && (
+            <Switch
+              checked={settings.promptSuggestions}
+              onCheckedChange={(checked) => void save({ promptSuggestions: checked })}
+              aria-label={t("threadSettings.promptSuggestions")}
+              title={t("threadSettings.promptSuggestions")}
+            />
+          )
+        }
+      />
       {error !== null && <div className="form-error">{error}</div>}
     </SettingsSection>
   );

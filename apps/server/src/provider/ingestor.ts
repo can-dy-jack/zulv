@@ -680,6 +680,25 @@ export function createIngestor({
         );
     },
 
+    /** agent 预测的下一条消息(`null` = 撤回)。线程已经换了 agent 的话,旧会话报的不要。 */
+    promptSuggestion(threadId: string, agentId: string, text: string | null): void {
+      sink.writeIfThread(threadId, (thread) => {
+        if (thread.agentId !== undefined && thread.agentId !== agentId) return null;
+        if ((thread.promptSuggestion ?? null) === text) return null;
+        const { promptSuggestion: _previous, ...rest } = thread;
+        return {
+          events: [
+            {
+              type: "thread.promptSuggestionChanged",
+              threadId,
+              occurredAt: nowIso(),
+              payload: text === null ? rest : { ...rest, promptSuggestion: text },
+            },
+          ],
+        };
+      });
+    },
+
     /** 会话重开了(兜底压缩、换了 agent):之前谁报过用量不再作数。 */
     forgetContext(threadId: string): void {
       const entry = contexts.get(threadId);
@@ -692,6 +711,7 @@ export function createIngestor({
       if (
         event.type === "context.updated" ||
         event.type === "commands.updated" ||
+        event.type === "promptSuggestion.updated" ||
         event.type === "mode.changed" ||
         event.type === "turn.started"
       )

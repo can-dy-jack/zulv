@@ -619,6 +619,7 @@ export const zhCN = {
     placeholder: "输入消息…",
     placeholderWithMenus: "输入消息，@ 引用文件，/ 使用命令",
     placeholderPlan: "描述要做的事，提供商会先调研并给出计划",
+    suggestionHint: "Tab",
     label: "消息",
     stopping: "正在停止",
     stop: "停止",
@@ -1595,6 +1596,9 @@ export const zhCN = {
     streamingRealtime: "实时",
     streamingParagraph: "按段落",
     autoCompact: "自动压缩上下文",
+    promptSuggestions: "下一步建议",
+    promptSuggestionsHint:
+      "一轮结束后,把提供商预测你接下来会发的消息显示在输入框里,按 Tab 或 → 填入。目前只有 Claude Code 会给建议,每轮多一次走缓存的请求。对新开的会话生效。",
     autoCompactHint:
       "上下文用量达到这个比例时，对不会自己压缩的提供商自动压缩一次（当前回合结束后进行）：先让它写一份摘要，再用摘要开新会话。Claude Code、Codex、pi 会自己压缩，不受影响。",
     percent: "{{value}}%",

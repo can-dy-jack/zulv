@@ -615,6 +615,7 @@ export const zhTW = {
     placeholder: "輸入訊息…",
     placeholderWithMenus: "輸入訊息，@ 引用檔案，/ 使用命令",
     placeholderPlan: "描述要做的事，供應商會先調查並提出計畫",
+    suggestionHint: "Tab",
     label: "訊息",
     stopping: "正在停止",
     stop: "停止",
@@ -1593,6 +1594,9 @@ export const zhTW = {
     streamingRealtime: "即時",
     streamingParagraph: "按段落",
     autoCompact: "自動壓縮上下文",
+    promptSuggestions: "下一步建議",
+    promptSuggestionsHint:
+      "一輪結束後，把供應商預測你接下來會發的訊息顯示在輸入框裡，按 Tab 或 → 填入。目前只有 Claude Code 會給建議，每輪多一次走快取的請求。對新開的工作階段生效。",
     autoCompactHint:
       "上下文用量達到這個比例時，對不會自行壓縮的供應商自動壓縮一次（目前回合結束後進行）：先讓它寫一份摘要，再用摘要開新工作階段。Claude Code、Codex、pi 會自行壓縮，不受影響。",
     percent: "{{value}}%",

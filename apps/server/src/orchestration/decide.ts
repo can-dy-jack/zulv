@@ -399,18 +399,30 @@ function startMessageRun(
     state.runs.length === 0 &&
     state.thread.titleRenamed !== true &&
     state.thread.titleRegeneration === undefined;
+  // 发了新消息,上一轮的下一步建议就作废了
+  const { promptSuggestion: staleSuggestion, ...bareThread } = state.thread;
+  const bare: ThreadProjection = { ...state, thread: bareThread };
   const title: DomainEvent[] = titling
     ? [
         titleChanged(
           {
-            ...withoutTitleState(unsettledThread(state, now)),
+            ...withoutTitleState(unsettledThread(bare, now)),
             title: seedTitle(input.text) ?? state.thread.title,
             titleRegeneration: { requestId: input.commandId, startedAt: now },
           },
           now,
         ),
       ]
-    : [];
+    : staleSuggestion === undefined
+      ? []
+      : [
+          {
+            type: "thread.promptSuggestionChanged",
+            threadId: state.thread.id,
+            occurredAt: now,
+            payload: unsettledThread(bare, now),
+          },
+        ];
   return {
     events: [
       ...title,
@@ -931,6 +943,7 @@ export function decide(
         ultracode: _ultracode,
         contextWindow: _window,
         context: _context,
+        promptSuggestion: _suggestion,
         ...thread
       } = state.thread;
       return {

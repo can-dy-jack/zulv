@@ -1,13 +1,14 @@
 import { PassThrough } from "node:stream";
 import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
 import { describe, expect, it } from "vite-plus/test";
-import { createAcpAdapter } from "./acpAdapter.ts";
+import { createAcpAdapter, promptSuggestionOf } from "./acpAdapter.ts";
 
 type Message = { id?: number; method?: string; params?: any; result?: any };
 
 /** 内存里的脚本化 ACP agent:`on` 按方法名回应请求(返回 undefined 就不回),`notify` 发 session/update。 */
 function scriptedAgent(
   on: (message: Message, agent: { notify: (update: unknown) => void }) => unknown,
+  adapterOptions: { promptSuggestions?: () => boolean } = {},
 ) {
   const toAgent = new PassThrough();
   const fromAgent = new PassThrough();
@@ -35,6 +36,7 @@ function scriptedAgent(
   });
   const adapter = createAcpAdapter({
     connect: () => ({ input: fromAgent, output: toAgent, close: () => fromAgent.end() }),
+    ...adapterOptions,
   });
   return { adapter, sent, agent };
 }
@@ -299,5 +301,61 @@ describe("AcpSession subagent tool calls", () => {
       { kind: "think", nativeId: "a1", subagent: true },
     ]);
     await session.close();
+  });
+});
+
+describe("AcpSession prompt suggestions", () => {
+  const script = (message: Message) =>
+    message.method === "initialize"
+      ? { protocolVersion: 1 }
+      : message.method === "session/new"
+        ? { sessionId: "s1" }
+        : null;
+  const suggestion = (text: string) => ({
+    sessionUpdate: "prompt_suggestions_update",
+    suggestions: [{ prompt: [{ type: "text", text }] }],
+  });
+
+  it("declares the capability only when asked, and not for a throwaway session", async () => {
+    const off = scriptedAgent(script);
+    await off.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(
+      off.sent.find((m) => m.method === "initialize")?.params.clientCapabilities.session,
+    ).toEqual({ compaction: {} });
+
+    const on = scriptedAgent(script, { promptSuggestions: () => true });
+    await on.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(
+      on.sent.find((m) => m.method === "initialize")?.params.clientCapabilities.session,
+    ).toEqual({ compaction: {}, promptSuggestions: {} });
+
+    const throwaway = scriptedAgent(script, { promptSuggestions: () => true });
+    await throwaway.adapter.openSession({ threadId: "t", cwd: "/tmp", ephemeral: true });
+    expect(
+      throwaway.sent.find((m) => m.method === "initialize")?.params.clientCapabilities.session,
+    ).toEqual({ compaction: {} });
+  });
+
+  it("turns the update into an event, and an empty list into a withdrawal", async () => {
+    const { adapter, agent } = scriptedAgent(script, { promptSuggestions: () => true });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    agent.notify(suggestion("  Now add tests for it  "));
+    agent.notify({ sessionUpdate: "prompt_suggestions_update", suggestions: [] });
+    await flush();
+    expect(events.filter((event) => event.type === "promptSuggestion.updated")).toEqual([
+      { type: "promptSuggestion.updated", text: "Now add tests for it" },
+      { type: "promptSuggestion.updated", text: null },
+    ]);
+  });
+
+  it("ignores blanks, placeholders, bare tags and over-long text", () => {
+    const of = (text: string) => promptSuggestionOf(suggestion(text) as never);
+    expect(of("   ")).toBeNull();
+    expect(of("_(no suggestion)_")).toBeNull();
+    expect(of('<signal type="empty" />')).toBeNull();
+    expect(of("x".repeat(501))).toBeNull();
+    expect(of("run the tests")).toBe("run the tests");
   });
 });

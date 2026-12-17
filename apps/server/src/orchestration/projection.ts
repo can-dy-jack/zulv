@@ -448,6 +448,7 @@ export function applyEvent(db: Db, event: DomainEvent): void {
     case "thread.planModeChanged":
     case "thread.contextWindowChanged":
     case "thread.contextChanged":
+    case "thread.promptSuggestionChanged":
     case "thread.titleChanged":
       upsertThread(db, event.payload, json);
       return;

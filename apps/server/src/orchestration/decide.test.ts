@@ -824,6 +824,25 @@ describe("decide", () => {
       ).toEqual([]);
     });
 
+    it("drops the previous next-step suggestion when a message is sent", () => {
+      const withSuggestion = {
+        ...state([run({ status: "completed" })]),
+        thread: { ...state().thread, promptSuggestion: "run the tests" },
+      };
+      const decision = decide(withSuggestion, message, ctx);
+      expect(decision.ok && decision.events.map((e) => e.type)).toEqual([
+        "thread.promptSuggestionChanged",
+        "run.created",
+        "turn-item.updated",
+      ]);
+      expect(decision.ok && decision.events[0]?.payload).not.toHaveProperty("promptSuggestion");
+      const plain = decide(state([run({ status: "completed" })]), message, ctx);
+      expect(plain.ok && plain.events.map((e) => e.type)).toEqual([
+        "run.created",
+        "turn-item.updated",
+      ]);
+    });
+
     it("renames by hand: single line, capped, not auto-overwritten, cancelling a pending generation", () => {
       const rename = (title: string, projection = titled()) =>
         decide(projection, { type: "thread.rename", commandId: "c", threadId: "t", title }, ctx);

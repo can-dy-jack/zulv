@@ -253,6 +253,7 @@ export const DEFAULT_AUTO_COMPACT_PERCENT = 85;
 export const BrowserAgentMode = Schema.Literals(["off", "local", "any"]);
 export type BrowserAgentMode = typeof BrowserAgentMode.Type;
 export const DEFAULT_BROWSER_AGENT: BrowserAgentMode = "local";
+export const DEFAULT_PROMPT_SUGGESTIONS = true;
 
 export const ServerSettings = Schema.Struct({
   autoSettleDays: AutoSettleDays,
@@ -260,6 +261,8 @@ export const ServerSettings = Schema.Struct({
   responseStreaming: ResponseStreaming,
   autoCompactPercent: AutoCompactPercent,
   browserAgent: BrowserAgentMode,
+  /** 一轮结束后在输入框里显示 agent 预测的下一条消息(目前只有 Claude Code 会给);默认开。关掉后新会话不再向 agent 声明这个能力。 */
+  promptSuggestions: Schema.Boolean,
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -770,6 +773,7 @@ export const ClientFrame = Schema.Union([
       responseStreaming: Schema.optionalKey(ResponseStreaming),
       autoCompactPercent: Schema.optionalKey(AutoCompactPercent),
       browserAgent: Schema.optionalKey(BrowserAgentMode),
+      promptSuggestions: Schema.optionalKey(Schema.Boolean),
     }),
   }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */

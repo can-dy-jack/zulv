@@ -60,6 +60,8 @@ import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
   readonly connect: (cwd: string) => AcpSpawnOptions | AcpConnectionStreams;
+  /** 要不要向 agent 声明接收"下一步建议"(开会话时读一次);不传就是不要。一次性会话不会声明。 */
+  readonly promptSuggestions?: () => boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -98,6 +100,10 @@ interface SessionUpdate {
   readonly cost?: { readonly amount?: number; readonly currency?: string } | null;
   /** available_commands_update */
   readonly availableCommands?: ReadonlyArray<AcpAvailableCommand> | null;
+  /** prompt_suggestions_update */
+  readonly suggestions?: ReadonlyArray<{
+    readonly prompt?: ReadonlyArray<{ readonly type?: string; readonly text?: string }>;
+  }> | null;
   /** compaction_update / compaction_summary_chunk */
   readonly compactionId?: string;
   readonly summary?: ReadonlyArray<{ readonly type?: string; readonly text?: string }> | null;
@@ -486,14 +492,36 @@ async function readAuthStatus(
   };
 }
 
-async function initialize(connection: AcpConnection): Promise<InitializeResult | null> {
+const MAX_SUGGESTION_CHARS = 500;
+const PLACEHOLDER_SUGGESTION = /^(?:_?\(no suggestion\)_?|<[^>]*\/?>)$/i;
+
+/**
+ * `prompt_suggestions_update` 里的第一条建议的文字;空列表(撤回)、空白、占位符(`_(no suggestion)_`、
+ * 光秃秃的标签)和过长的(截断了反而误导)都当作没有。
+ */
+export function promptSuggestionOf(update: SessionUpdate): string | null {
+  const first = update.suggestions?.[0];
+  const text = (first?.prompt ?? [])
+    .map((block) => (block.type === "text" && typeof block.text === "string" ? block.text : ""))
+    .join("")
+    .trim();
+  return text === "" || text.length > MAX_SUGGESTION_CHARS || PLACEHOLDER_SUGGESTION.test(text)
+    ? null
+    : text;
+}
+
+async function initialize(
+  connection: AcpConnection,
+  promptSuggestions = false,
+): Promise<InitializeResult | null> {
   return connection.request<InitializeResult | null>("initialize", {
     protocolVersion: 1,
     clientCapabilities: {
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
-      // 声明了才会收到 compaction_update(否则 agent 只用一段普通文字说"压缩完了")
-      session: { compaction: {} },
+      // 声明了才会收到 compaction_update(否则 agent 只用一段普通文字说"压缩完了");
+      // 声明了 promptSuggestions 才会收到 prompt_suggestions_update(agent 每轮多一次预测请求,所以可以关)
+      session: { compaction: {}, ...(promptSuggestions ? { promptSuggestions: {} } : {}) },
       // 声明了表单,agent 才会把向用户提问(Claude 的 AskUserQuestion)发过来;否则它直接禁用这个工具
       elicitation: { form: {} },
     },
@@ -587,7 +615,10 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         if (message.method === "session/update" && update !== undefined) early.push(update);
       });
       try {
-        const init = await initialize(connection);
+        const init = await initialize(
+          connection,
+          ephemeral !== true && options.promptSuggestions?.() === true,
+        );
         // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)。一次性会话不接 MCP
         const mcp =
           ephemeral !== true &&
@@ -1356,6 +1387,10 @@ class AcpSession implements ProviderSession {
       case "session_info_update": {
         const busy = agentBusyOf(update);
         if (busy !== null) this.onAgentBusy(busy);
+        return;
+      }
+      case "prompt_suggestions_update": {
+        this.emit({ type: "promptSuggestion.updated", text: promptSuggestionOf(update) });
         return;
       }
       case "available_commands_update": {

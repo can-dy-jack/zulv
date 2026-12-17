@@ -133,6 +133,8 @@ interface ComposerProps {
    * 占位文字换成计划的说法。不传就没有。
    */
   readonly rewinding?: ComposerRewinding | null;
+  /** agent 预测的下一条消息:输入框为空时当作占位文字,Tab 或 → 填进输入框(不发送)。 */
+  readonly suggestion?: string | undefined;
   readonly plan?: {
     readonly on: boolean;
     /** 这个 Provider 确定没有计划模式:菜单项置灰。 */
@@ -173,6 +175,7 @@ export function Composer({
   menus,
   plan,
   rewinding = null,
+  suggestion,
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
@@ -554,8 +557,33 @@ export function Composer({
     return true;
   }
 
+  const shownSuggestion =
+    suggestion !== undefined &&
+    draft === "" &&
+    !disabled &&
+    rewinding === null &&
+    editing === null &&
+    images.length === 0
+      ? suggestion
+      : null;
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (onMenuKey(event) || onTokenKey(event)) return;
+    if (
+      shownSuggestion !== null &&
+      (event.key === "Tab" || event.key === "ArrowRight") &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.nativeEvent.isComposing
+    ) {
+      event.preventDefault();
+      setDraft(shownSuggestion);
+      composerTrigger.reset(shownSuggestion, shownSuggestion.length);
+      placeCaret(shownSuggestion.length);
+      return;
+    }
     if (event.key === "Escape" && rewinding !== null) {
       event.preventDefault();
       return rewinding.onCancel();
@@ -806,42 +834,54 @@ export function Composer({
               ))}
             </ul>
           )}
-          <textarea
-            ref={textarea}
-            className={styles.input}
-            data-density="compact"
-            rows={1}
-            placeholder={
-              disabled
-                ? disabledReason
-                : plan?.on === true
-                  ? t("composer.placeholderPlan")
-                  : // 有 `/` 和 `@` 时在占位文字里提一句,不然用户不知道有
-                    menus === undefined
-                    ? t("composer.placeholder")
-                    : t("composer.placeholderWithMenus")
-            }
-            aria-label={t("composer.label")}
-            data-composer
-            value={draft}
-            disabled={disabled}
-            aria-autocomplete={menus === undefined ? undefined : "list"}
-            aria-expanded={menus === undefined ? undefined : trigger !== null}
-            aria-controls={trigger !== null && menuItems.length > 0 ? menuId : undefined}
-            aria-activedescendant={
-              menuActiveId === null ? undefined : menuOptionId(menuId, menuActiveId)
-            }
-            onChange={(event) => {
-              setDraft(event.target.value);
-              composerTrigger.onEdit(event.target.value, event.target.selectionStart);
-            }}
-            onSelect={(event) =>
-              composerTrigger.onCaret(event.currentTarget.value, event.currentTarget.selectionStart)
-            }
-            onBlur={() => composerTrigger.close()}
-            onKeyDown={onKeyDown}
-            onPaste={onPaste}
-          />
+          <div className={styles.inputWrap}>
+            <textarea
+              ref={textarea}
+              className={styles.input}
+              data-density="compact"
+              rows={1}
+              placeholder={
+                disabled
+                  ? disabledReason
+                  : shownSuggestion !== null
+                    ? shownSuggestion
+                    : plan?.on === true
+                      ? t("composer.placeholderPlan")
+                      : // 有 `/` 和 `@` 时在占位文字里提一句,不然用户不知道有
+                        menus === undefined
+                        ? t("composer.placeholder")
+                        : t("composer.placeholderWithMenus")
+              }
+              aria-label={t("composer.label")}
+              data-composer
+              value={draft}
+              disabled={disabled}
+              aria-autocomplete={menus === undefined ? undefined : "list"}
+              aria-expanded={menus === undefined ? undefined : trigger !== null}
+              aria-controls={trigger !== null && menuItems.length > 0 ? menuId : undefined}
+              aria-activedescendant={
+                menuActiveId === null ? undefined : menuOptionId(menuId, menuActiveId)
+              }
+              onChange={(event) => {
+                setDraft(event.target.value);
+                composerTrigger.onEdit(event.target.value, event.target.selectionStart);
+              }}
+              onSelect={(event) =>
+                composerTrigger.onCaret(
+                  event.currentTarget.value,
+                  event.currentTarget.selectionStart,
+                )
+              }
+              onBlur={() => composerTrigger.close()}
+              onKeyDown={onKeyDown}
+              onPaste={onPaste}
+            />
+            {shownSuggestion !== null && (
+              <span className={styles.suggestHint} data-composer-suggestion aria-hidden>
+                {t("composer.suggestionHint")}
+              </span>
+            )}
+          </div>
           <div className={styles.bar}>
             <span className={styles.lead}>
               {imageGate !== undefined && (

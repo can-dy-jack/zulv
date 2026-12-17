@@ -69,6 +69,7 @@ import {
 } from "./modelGroups/index.ts";
 import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
+import { getPromptSuggestions } from "../persistence/settings.ts";
 
 /** 内置 agent 的固定 id;其中 demo 不依赖任何外部命令。 */
 export const DEMO_AGENT_ID = "demo";
@@ -1352,6 +1353,7 @@ export function createAgentRegistry({
               ensureProfile(agent);
               return { command: file, args, cwd, ...extraEnv };
             },
+            promptSuggestions: () => getPromptSuggestions(db),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

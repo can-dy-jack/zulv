@@ -1043,6 +1043,11 @@ export function ThreadView({
                     <Composer
                       draftKey={threadDraftKey(threadId)}
                       activeRun={activeRun}
+                      suggestion={
+                        activeRun === undefined && queuedRuns.length === 0
+                          ? projection.thread.promptSuggestion
+                          : undefined
+                      }
                       queuedRuns={queuedRuns}
                       onCancelQueued={(run) =>
                         void thread.send({

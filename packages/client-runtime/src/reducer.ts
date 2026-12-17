@@ -73,6 +73,7 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
     case "thread.agentChanged":
     case "thread.contextWindowChanged":
     case "thread.contextChanged":
+    case "thread.promptSuggestionChanged":
     case "thread.titleChanged":
       return { ...projection, thread: event.payload };
     case "thread.deleted":

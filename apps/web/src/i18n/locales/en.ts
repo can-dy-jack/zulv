@@ -625,6 +625,7 @@ export const en = {
     placeholder: "Type a message…",
     placeholderWithMenus: "Type a message. @ files, / commands",
     placeholderPlan: "Describe what to do; the provider will research and propose a plan first",
+    suggestionHint: "Tab",
     label: "Message",
     stopping: "Stopping",
     stop: "Stop",
@@ -1666,6 +1667,9 @@ export const en = {
     streamingRealtime: "Real time",
     streamingParagraph: "By paragraph",
     autoCompact: "Compact context automatically",
+    promptSuggestions: "Next-step suggestions",
+    promptSuggestionsHint:
+      "After a turn, show the message the provider predicts you will send next in the composer; press Tab or → to fill it in. Only Claude Code gives suggestions, at the cost of one extra cached request per turn. Takes effect for new sessions.",
     autoCompactHint:
       "When context usage reaches this share, providers that cannot compact on their own are compacted once (after the current turn): zulv asks for a summary and continues in a fresh session from it. Claude Code, Codex and pi compact themselves and are not affected.",
     percent: "{{value}}%",

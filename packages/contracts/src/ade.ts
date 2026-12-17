@@ -204,6 +204,8 @@ export const Thread = Schema.Struct({
   contextWindow: Schema.optionalKey(Schema.Number),
   /** 当前会话的上下文用量;不知道就没有。 */
   context: Schema.optionalKey(ContextUsage),
+  /** agent 预测的用户下一条消息(一轮结束后给);用户发了新消息、换 agent、回退时清掉。 */
+  promptSuggestion: Schema.optionalKey(Schema.String),
   /** 收纳(settled)的时刻;没有就是没收纳。收纳只改侧栏里的位置,新消息会自动取消。 */
   settledAt: Schema.optionalKey(Iso),
   /** 最近一次被取消收纳的时刻:算作一次活动,让线程重新计时,而不是从此免于自动收纳。 */
@@ -494,6 +496,8 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.contextWindowChanged", Thread),
   /** 上下文用量变了(agent 上报、估算、压缩后清掉)。不推给侧栏。 */
   eventOf("thread.contextChanged", Thread),
+  /** 下一步建议变了(agent 给出、被清掉)。不推给侧栏。 */
+  eventOf("thread.promptSuggestionChanged", Thread),
   /** 标题变了:用户改名、自动生成开始/结束/失败。 */
   eventOf("thread.titleChanged", Thread),
   /**
