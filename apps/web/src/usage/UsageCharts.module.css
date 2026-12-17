@@ -1,0 +1,132 @@
+.charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(370px, 1fr);
+}
+.trend,
+.composition {
+  padding: var(--gutter);
+  min-width: 0;
+}
+.trend {
+  display: flex;
+  flex-direction: column;
+}
+.composition {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-subtle);
+}
+.charts h2 {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.header,
+.composition h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: calc(28px + var(--control-grow));
+}
+.plot,
+.noPrice {
+  height: clamp(165px, 21vh, 250px);
+  margin-top: var(--space-4);
+}
+.noPrice {
+  display: flex;
+  color: var(--text-3);
+  justify-content: center;
+  align-items: center;
+  font-size: var(--font-size-sm);
+}
+.accessible {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.body {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--gutter);
+  margin-top: var(--space-3);
+}
+.donut {
+  position: relative;
+  display: grid;
+  width: min(35%, 178px);
+  aspect-ratio: 1;
+  flex: none;
+  place-items: center;
+}
+.pie {
+  position: absolute;
+  inset: 0;
+}
+.donut strong {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.legend {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.legend div,
+.legend dt {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.legend div {
+  padding-block: var(--space-2);
+}
+.legend div + div {
+  border-top: 1px solid var(--border-subtle);
+}
+.legend dt {
+  color: var(--text-2);
+  margin-right: auto;
+}
+.legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-sm);
+  flex: none;
+}
+.legend dd {
+  margin: 0;
+}
+.legend dd:last-child {
+  min-width: 4ch;
+  text-align: right;
+  color: var(--text-3);
+}
+@container (width < 930px) {
+  .charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .composition {
+    border-left: none;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .donut {
+    width: min(33%, 122px);
+  }
+}
+@container (width < 425px) {
+  .body {
+    flex-direction: column;
+  }
+  .donut {
+    width: 138px;
+  }
+  .legend {
+    width: 100%;
+    flex: none;
+  }
+}

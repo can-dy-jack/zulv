@@ -135,6 +135,12 @@ export const OPEN_SOURCE_DEPENDENCIES: ReadonlyArray<OpenSourceDependency> = [
     scopes: ["shared"],
   },
   {
+    name: "echarts",
+    license: "Apache-2.0",
+    url: "https://echarts.apache.org/",
+    scopes: ["web"],
+  },
+  {
     name: "effect",
     license: "MIT",
     url: "https://effect.website",

@@ -1,14 +1,15 @@
 import type { UsageSummaryParams, UsageTotals } from "@zulv/contracts";
 import { ChartNoAxesCombined, Coins, DatabaseZap, Layers, MessagesSquare } from "lucide-react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { useAgents } from "../agents/agents.ts";
+import { PanelCrash } from "../errors/CrashScreen.tsx";
+import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import styles from "./Page.module.css";
 import overview from "./TokensPage.module.css";
-import { UsageBarChart } from "./UsageBarChart.tsx";
 import type { UsageOption } from "./UsageMultiFilter.tsx";
 import { UsageRankList } from "./UsageRankList.tsx";
 import { UsageSidebar, type Dimension } from "./UsageSidebar.tsx";
@@ -17,6 +18,7 @@ import { localOffsetMinutes, rangeBounds, type UsageRange } from "./usageRange.t
 import { only, selectionParam, type Selection } from "./usageSelection.ts";
 import { useUsageSummary } from "./useUsageSummary.ts";
 
+const UsageCharts = lazy(() => import("./UsageCharts.tsx"));
 const dimensions = ["agent", "model", "project"] as const;
 const all = { agent: null, model: null, project: null };
 const defaultRange: UsageRange = "30d";
@@ -107,12 +109,26 @@ export function TokensPage() {
           <section className={styles.panel} aria-busy={loading}>
             <Overview totals={hasData ? data.totals : null} />
             {hasData ? (
-              <UsageBarChart
-                data={data}
-                metric={metric}
-                onChange={setMetric}
-                allTime={range === "all"}
-              />
+              <ErrorBoundary
+                fallback={({ error, componentStack, reset }) => (
+                  <PanelCrash error={error} componentStack={componentStack} onRetry={reset} />
+                )}
+              >
+                <Suspense
+                  fallback={
+                    <div role="status" className={styles.empty}>
+                      {t("tokensPage.loading")}
+                    </div>
+                  }
+                >
+                  <UsageCharts
+                    data={data}
+                    metric={metric}
+                    onChange={setMetric}
+                    allTime={range === "all"}
+                  />
+                </Suspense>
+              </ErrorBoundary>
             ) : (
               <div className={styles.empty} role="status">
                 <ChartNoAxesCombined size={32} strokeWidth={1.4} />

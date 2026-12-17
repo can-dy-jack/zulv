@@ -200,7 +200,7 @@ export const en = {
     reasoningLine: "{{tokens}} reasoning tokens",
     cacheHit: "Cache hit rate",
     trend: "Daily usage",
-    partlyUnpriced: "partly unpriced",
+    unpricedCount: "{{tokens}} unpriced tokens",
     onlyThis: "Only",
     noData: "No usage recorded yet",
     unknownModel: "Unknown model",

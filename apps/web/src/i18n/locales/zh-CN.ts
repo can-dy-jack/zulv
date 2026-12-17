@@ -195,7 +195,7 @@ export const zhCN = {
     reasoningLine: "推理 {{tokens}} Token",
     cacheHit: "缓存命中率",
     trend: "每日用量",
-    partlyUnpriced: "部分未定价",
+    unpricedCount: "{{tokens}} Token 未定价",
     onlyThis: "只看此项",
     noData: "还没有用量记录",
     unknownModel: "未知模型",

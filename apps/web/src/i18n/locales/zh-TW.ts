@@ -192,7 +192,7 @@ export const zhTW = {
     reasoningLine: "推理 {{tokens}} Token",
     cacheHit: "快取命中率",
     trend: "每日用量",
-    partlyUnpriced: "部分未定價",
+    unpricedCount: "{{tokens}} Token 未定價",
     onlyThis: "只看此項",
     noData: "還沒有用量記錄",
     unknownModel: "未知模型",
