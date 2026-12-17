@@ -83,7 +83,7 @@ describe("thread titles", () => {
   it("does not title again after the first message, and not at all when the user chose a title", async () => {
     const { core, requests } = start(async () => "Generated");
     const { threadId } = createThread(core);
-    core.sink.dispatch(messageCommand(threadId, "first"));
+    core.sink.dispatch(messageCommand(threadId, "first message, long enough to be a real subject"));
     await titleOf(core, threadId, (title) => title === "Generated");
     await waitForProjection(core, threadId, ended);
     core.sink.dispatch(messageCommand(threadId, "second"));
@@ -156,7 +156,7 @@ describe("thread titles", () => {
       request.mode === "initial" ? "First title" : "Better title",
     );
     const { threadId } = createThread(core);
-    core.sink.dispatch(messageCommand(threadId, "what is the plan"));
+    core.sink.dispatch(messageCommand(threadId, "what is the plan for the big refactor"));
     await waitForProjection(core, threadId, ended);
     await titleOf(core, threadId, (title) => title === "First title");
     core.sink.dispatch({ type: "thread.rename", commandId: "r1", threadId, title: "Typo" });
@@ -166,8 +166,19 @@ describe("thread titles", () => {
     expect(projection.thread).not.toHaveProperty("titleRenamed");
     const request = requests.at(-1)!;
     expect(request).toMatchObject({ mode: "regenerate", previousTitle: "Typo" });
-    expect(request.text).toContain("User: what is the plan");
-    expect(request.text).toContain("Assistant: echo: what is the plan");
+    expect(request.text).toContain("User: what is the plan for the big refactor");
+    expect(request.text).toContain("Assistant: echo: what is the plan for the big refactor");
+  });
+
+  it("refines the title after the first turn when the first message says too little", async () => {
+    const { core, requests } = start(async (request) =>
+      request.mode === "initial" ? "Hmm" : "Refined from reply",
+    );
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "look at this"));
+    await titleOf(core, threadId, (title) => title === "Refined from reply");
+    expect(requests.map((r) => r.mode)).toEqual(["initial", "regenerate"]);
+    expect(requests[1]!.text).toContain("Assistant: echo: look at this");
   });
 
   it("keeps the title when the generator has nothing to say, and refuses an empty thread", async () => {

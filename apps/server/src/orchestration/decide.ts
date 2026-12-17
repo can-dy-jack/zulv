@@ -316,6 +316,37 @@ function titleChanged(thread: Thread, now: string): DomainEvent {
   return { type: "thread.titleChanged", threadId: thread.id, occurredAt: now, payload: thread };
 }
 
+/** 第一条消息信息量太低(太短、只有附件),只靠它起的标题不可信。 */
+const WEAK_FIRST_MESSAGE_CHARS = 24;
+
+/**
+ * 第一个回合正常结束后,要不要用"用户消息 + 助手回复"补起一次标题:用户没自己定过标题、没有正在进行的生成,
+ * 并且第一条消息信息量太低或上次生成失败了。返回要追加的事件和副作用;不需要就返回 null。纯函数。
+ */
+export function refineTitleAfterFirstRun(
+  state: ThreadProjection,
+  finishing: Pick<Run, "id" | "ordinal" | "kind">,
+  status: string,
+  now: string,
+): { events: DomainEvent[]; effects: EffectRequest[] } | null {
+  const { thread } = state;
+  if (status !== "completed" || finishing.ordinal !== 1 || isCompactRun(finishing)) return null;
+  if (thread.titleRenamed === true || thread.titleRegeneration !== undefined) return null;
+  const first = state.turnItems.find((item) => item.type === "user_message");
+  const weak = first === undefined || first.text.trim().length < WEAK_FIRST_MESSAGE_CHARS;
+  if (!weak && thread.titleError === undefined) return null;
+  const requestId = `refine-${finishing.id}`;
+  return {
+    events: [
+      titleChanged(
+        { ...withoutTitleState(thread), titleRegeneration: { requestId, startedAt: now } },
+        now,
+      ),
+    ],
+    effects: [{ type: "thread.title.generate", requestId, mode: "regenerate" }],
+  };
+}
+
 function runUpdated(run: Run, now: string): DomainEvent {
   return { type: "run.updated", threadId: run.threadId, occurredAt: now, payload: run };
 }

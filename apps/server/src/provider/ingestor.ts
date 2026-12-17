@@ -20,6 +20,7 @@ import { messageText, ref } from "../messages.ts";
 import {
   autoCompactionAfter,
   promoteNextQueued,
+  refineTitleAfterFirstRun,
   startCompaction,
 } from "../orchestration/decide.ts";
 import {
@@ -58,6 +59,8 @@ export interface IngestorOptions {
   readonly retryMs?: number;
   /** 兜底自动压缩的阈值(百分比,0 = 关),每次回合结束时读一次;不传就是关。 */
   readonly autoCompactPercent?: () => number;
+  /** 第一个回合结束后按需补起标题(要配了标题生成器才开);不传就是关。 */
+  readonly refineTitle?: boolean;
   /** agent 没报上下文窗口时,按模型能力补一个(估算用量时也用它);不知道是 null。 */
   readonly contextWindowOf?: (agentId: string, modelId: string | null) => number | null;
   /** 上下文用量两次写库的最小间隔。 */
@@ -166,6 +169,7 @@ export function createIngestor({
   idleFlushMs = 800,
   retryMs = 100,
   autoCompactPercent = () => 0,
+  refineTitle = false,
   contextWindowOf = () => null,
   contextMs = 3000,
   captureBaseline,
@@ -413,11 +417,18 @@ export function createIngestor({
               })
             : promoteNextQueued(projection, runId, at, state.nextOrdinal);
       events.push(...(next?.events ?? []));
+      // 第一个回合结束:第一条消息信息量太低或上次起标题失败的,用有了回复的对话补起一次标题
+      const refine =
+        refineTitle && projection !== null
+          ? refineTitleAfterFirstRun(projection, run, status, at)
+          : null;
+      events.push(...(refine?.events ?? []));
       const project = thread === null ? null : getProject(db, thread.projectId);
       const agentId = state.session?.agentId;
       return {
         events,
         effects: [
+          ...(refine?.effects ?? []),
           ...(project?.isGit === true ? [{ type: "checkpoint.capture" as const, runId }] : []),
           ...(fallbackDone && agentId !== undefined
             ? [{ type: "provider-session.reset" as const, agentId }]

@@ -119,6 +119,7 @@ export function startCore(options: CoreOptions) {
     attachments,
     streaming: () => getResponseStreaming(db),
     autoCompactPercent: () => getAutoCompactPercent(db),
+    refineTitle: options.titleGenerator !== undefined,
     contextWindowOf: (agentId, modelId) => agents.contextWindow(agentId, modelId),
     captureBaseline: (input) => (options.checkpoints ?? checkpoints).captureBaseline(input),
     ...(options.flushMs === undefined ? {} : { flushMs: options.flushMs }),
