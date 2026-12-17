@@ -89,6 +89,19 @@ export function sanitizeTitle(raw: string): string {
   return cut ? `${clipped.trimEnd()}…` : clipped;
 }
 
+const squash = (text: string): string => text.replace(/\s+/g, " ").trim().toLowerCase();
+
+/**
+ * agent 推来的标题只是首条消息的占位:以省略号结尾(截断的),或者就是首条消息的开头(原样、截断)。
+ * 这样的不当作标题,继续等真正的标题或用我们自己的生成。
+ */
+export function isProvisionalTitle(title: string, firstMessage: string): boolean {
+  const text = title.trim();
+  if (text === "" || /(?:…|\.{3})$/.test(text)) return true;
+  const stripped = squash(text);
+  return stripped !== "" && squash(firstMessage).startsWith(stripped);
+}
+
 export type TitleMode = "initial" | "regenerate";
 
 const RULES = `Rules:

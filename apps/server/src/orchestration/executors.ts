@@ -80,6 +80,8 @@ export interface ExecutorDeps {
   ) => string;
   /** 没有就不起标题:请求直接结束,标题保持原样。 */
   readonly titles: TitleGenerator | undefined;
+  /** 第一条消息的标题:先等 agent 自己推标题多久,没等到再用我们的生成器(默认 10 秒)。 */
+  readonly titleAgentGraceMs?: number;
   readonly checkpoints?: CheckpointService | undefined;
 }
 
@@ -127,6 +129,7 @@ export function createExecutors({
   imageInput,
   modelFor,
   titles,
+  titleAgentGraceMs = 10_000,
   checkpoints,
 }: ExecutorDeps): Executors {
   return {
@@ -570,6 +573,14 @@ export function createExecutors({
       { requestId, mode }: { requestId: string; mode: "initial" | "regenerate" },
       row,
     ) => {
+      if (mode === "initial") {
+        // 不少 agent 自己会起标题(见 Ingestor.agentTitle):先给它们一点时间,来了这个请求就过期了
+        const deadline = Date.now() + titleAgentGraceMs;
+        while (Date.now() < deadline) {
+          if (getThread(db, row.thread_id)?.titleRegeneration?.requestId !== requestId) return;
+          await new Promise((resolve) => setTimeout(resolve, Math.min(250, titleAgentGraceMs)));
+        }
+      }
       const thread = getThread(db, row.thread_id);
       if (thread === null || thread.titleRegeneration?.requestId !== requestId) return;
       const items = listThreadItems(db, thread.id);

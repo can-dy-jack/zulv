@@ -138,6 +138,7 @@ export function createSessions({
       }
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
+      if (event.type === "title.updated") return ingestor.agentTitle(threadId, agentId, event.text);
       if (event.type === "promptSuggestion.updated")
         return ingestor.promptSuggestion(threadId, agentId, event.text);
       if (event.type === "mode.changed") return ingestor.modeChanged(threadId, agentId, event);

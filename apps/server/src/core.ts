@@ -78,6 +78,8 @@ export interface CoreOptions {
    * 不传就不自动起标题(第一条消息后标题保持原样),测试默认不碰外部命令;手动"重新生成标题"也不会换。
    */
   readonly titleGenerator?: (agents: AgentRegistry) => TitleGenerator;
+  /** 第一条消息的标题:先等 agent 自己推标题多久(毫秒);默认 10 秒,测试里设 0。 */
+  readonly titleAgentGraceMs?: number;
   /** 后台检查 Provider 状态(会 spawn 进程)。不传就不检查,测试默认不碰外部命令。 */
   readonly agentHealth?: Omit<AgentHealthOptions, "agents">;
 }
@@ -183,6 +185,9 @@ export function startCore(options: CoreOptions) {
       );
     },
     titles,
+    ...(options.titleAgentGraceMs === undefined
+      ? {}
+      : { titleAgentGraceMs: options.titleAgentGraceMs }),
     checkpoints: options.checkpoints ?? checkpoints,
   });
   const worker = startWorker(db, bus, executors, {

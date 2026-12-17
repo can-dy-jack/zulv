@@ -123,7 +123,12 @@ export const MessageRef = Schema.Struct({
 export type MessageRef = typeof MessageRef.Type;
 
 /** 正在自动生成标题:`requestId` 是触发它的命令 id,只有它对得上的结果才会生效(其间被改名、又被重新触发都算过期)。 */
-export const TitleRegeneration = Schema.Struct({ requestId: Id, startedAt: Iso });
+export const TitleRegeneration = Schema.Struct({
+  requestId: Id,
+  startedAt: Iso,
+  /** `initial`:第一条消息触发的(agent 自己推来的标题可以顶替它);没有这个字段是用户点的或补起的。 */
+  mode: Schema.optionalKey(Schema.Literal("initial")),
+});
 export type TitleRegeneration = typeof TitleRegeneration.Type;
 
 /**

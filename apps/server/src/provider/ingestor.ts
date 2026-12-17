@@ -17,6 +17,7 @@ import {
 import type { AttachmentStore } from "../threads/attachments.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
 import { messageText, ref } from "../messages.ts";
+import { isProvisionalTitle, sanitizeTitle } from "../threads/threadTitle.ts";
 import {
   autoCompactionAfter,
   promoteNextQueued,
@@ -680,6 +681,33 @@ export function createIngestor({
         );
     },
 
+    /**
+     * agent 自己起的标题:只在第一条消息触发的标题还没出来时采用(顶替我们自己的生成),用户改过名的不动。
+     * 首条消息的截断或原样(先推占位、后推真标题的 agent 很多,Kimi、DeepSeek 只推这个)不算标题。
+     */
+    agentTitle(threadId: string, agentId: string, raw: string): void {
+      const first = listThreadItems(db, threadId).find((item) => item.type === "user_message");
+      if (isProvisionalTitle(raw, first?.text ?? "")) return;
+      const title = sanitizeTitle(raw);
+      if (title === "") return;
+      sink.writeIfThread(threadId, (thread) => {
+        if (thread.agentId !== undefined && thread.agentId !== agentId) return null;
+        if (thread.titleRenamed === true || thread.titleRegeneration?.mode !== "initial")
+          return null;
+        const { titleRegeneration: _regeneration, titleError: _error, ...rest } = thread;
+        return {
+          events: [
+            {
+              type: "thread.titleChanged",
+              threadId,
+              occurredAt: nowIso(),
+              payload: { ...rest, title },
+            },
+          ],
+        };
+      });
+    },
+
     /** agent 预测的下一条消息(`null` = 撤回)。线程已经换了 agent 的话,旧会话报的不要。 */
     promptSuggestion(threadId: string, agentId: string, text: string | null): void {
       sink.writeIfThread(threadId, (thread) => {
@@ -712,6 +740,7 @@ export function createIngestor({
         event.type === "context.updated" ||
         event.type === "commands.updated" ||
         event.type === "promptSuggestion.updated" ||
+        event.type === "title.updated" ||
         event.type === "mode.changed" ||
         event.type === "turn.started"
       )

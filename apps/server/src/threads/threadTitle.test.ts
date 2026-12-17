@@ -10,6 +10,7 @@ import type { AgentDef, AgentResolver } from "../agents/agents.ts";
 import {
   buildTitlePrompt,
   createTitleGenerator,
+  isProvisionalTitle,
   firstUserText,
   renderTitleContext,
   sanitizeTitle,
@@ -338,5 +339,22 @@ describe("title generator", () => {
     const demo = harness({ demo: true });
     await expect(demo.titles.generate({ ...request, agentId: "demo" })).resolves.toBeNull();
     expect(demo.opened).toEqual([]);
+  });
+});
+
+describe("isProvisionalTitle", () => {
+  const first = "Please help me design a retry policy for flaky HTTP calls";
+  it("treats a truncated or verbatim copy of the first message as a placeholder", () => {
+    expect(isProvisionalTitle("Please help me design a retry policy for", first)).toBe(true);
+    expect(isProvisionalTitle(first, first)).toBe(true);
+    expect(isProvisionalTitle("please  help me design", first)).toBe(true);
+    expect(isProvisionalTitle("Design a retry policy for flaky HTTP calls ...", first)).toBe(true);
+    expect(isProvisionalTitle("Please help me design a retry policy for flaky…", first)).toBe(true);
+    expect(isProvisionalTitle("   ", first)).toBe(true);
+  });
+
+  it("accepts a real title", () => {
+    expect(isProvisionalTitle("Retry policy for flaky HTTP calls", first)).toBe(false);
+    expect(isProvisionalTitle("Retry policy", "")).toBe(false);
   });
 });

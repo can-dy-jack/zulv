@@ -1387,6 +1387,8 @@ class AcpSession implements ProviderSession {
       case "session_info_update": {
         const busy = agentBusyOf(update);
         if (busy !== null) this.onAgentBusy(busy);
+        if (typeof update.title === "string" && update.title.trim() !== "")
+          this.emit({ type: "title.updated", text: update.title.trim() });
         return;
       }
       case "prompt_suggestions_update": {

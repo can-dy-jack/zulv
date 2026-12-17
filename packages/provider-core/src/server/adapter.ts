@@ -165,6 +165,11 @@ export type AdapterEvent =
       readonly text: string | null;
     }
   | {
+      /** agent 自己给会话起的(或更新的)标题;可能先是首条消息的截断,之后才换成真正的标题。不属于某个回合。 */
+      readonly type: "title.updated";
+      readonly text: string;
+    }
+  | {
       /** 一次上下文压缩的进展;同一个 `nativeKey` 是同一次压缩。`summary` 给了就是完整的最新摘要。 */
       readonly type: "compaction.updated";
       readonly runId: string;

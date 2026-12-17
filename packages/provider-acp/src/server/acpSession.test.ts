@@ -359,3 +359,25 @@ describe("AcpSession prompt suggestions", () => {
     expect(of("run the tests")).toBe("run the tests");
   });
 });
+
+describe("AcpSession titles", () => {
+  it("forwards a title from session_info_update and ignores updates without one", async () => {
+    const { adapter, agent } = scriptedAgent((message) =>
+      message.method === "initialize"
+        ? { protocolVersion: 1 }
+        : message.method === "session/new"
+          ? { sessionId: "s1" }
+          : null,
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    agent.notify({ sessionUpdate: "session_info_update", _meta: { x: 1 } });
+    agent.notify({ sessionUpdate: "session_info_update", title: "  Retry policy  " });
+    agent.notify({ sessionUpdate: "session_info_update", title: "   " });
+    await flush();
+    expect(events.filter((event) => event.type === "title.updated")).toEqual([
+      { type: "title.updated", text: "Retry policy" },
+    ]);
+  });
+});

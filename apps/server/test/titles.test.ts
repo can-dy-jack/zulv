@@ -44,6 +44,7 @@ function start(generate: (request: TitleRequest) => Promise<string | null>) {
     dbPath: ":memory:",
     agents: singleAgent(fakeAgentAdapter()),
     titleGenerator: () => titles,
+    titleAgentGraceMs: 0,
     retryBaseMs: 5,
   });
   cores.push(core);

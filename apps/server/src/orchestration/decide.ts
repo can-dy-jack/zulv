@@ -408,7 +408,7 @@ function startMessageRun(
           {
             ...withoutTitleState(unsettledThread(bare, now)),
             title: seedTitle(input.text) ?? state.thread.title,
-            titleRegeneration: { requestId: input.commandId, startedAt: now },
+            titleRegeneration: { requestId: input.commandId, startedAt: now, mode: "initial" },
           },
           now,
         ),
