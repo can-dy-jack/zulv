@@ -148,7 +148,7 @@ export function ThreadHeader({
                   data-clickable={onNewThreadInProject !== undefined || undefined}
                   onClick={onNewThreadInProject}
                 >
-                  <ProjectIcon project={shownProject} size={13} />
+                  <ProjectIcon project={shownProject} size={14} />
                   <span className={styles.projectName}>{projectName}</span>
                 </button>
               }

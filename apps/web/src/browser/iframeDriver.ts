@@ -1,4 +1,5 @@
 import { previewable } from "@zulv/shared/browser";
+import { connection } from "../state/runtime.ts";
 import type { BrowserDriver } from "./driver.ts";
 
 /**
@@ -195,8 +196,6 @@ export function createIframeBrowser(
       return;
     }
     try {
-      // 用到时才取连接:这个模块会被单元测试(没有页面环境)间接 import
-      const { connection } = await import("../state/runtime.ts");
       const opened = await connection.request("openPreview", { threadId, url });
       preview = { origin: `http://${location.hostname}:${opened.port}`, target: opened.target };
       bridgeReady = false;

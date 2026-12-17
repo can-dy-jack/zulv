@@ -23,6 +23,11 @@
   top: calc(var(--space-2) + 36px + var(--control-grow) + var(--space-3));
 }
 
+.card,
+.popover {
+  --shadow-popover: 0 0 0 1px var(--border), var(--shadow-composer);
+}
+
 .card {
   composes: surface from "../ui/Popover.module.css";
   display: flex;

@@ -16,12 +16,13 @@ import {
   Smartphone,
   X,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { PanelCrash } from "../errors/CrashScreen.tsx";
+import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
 import { useScopes, useServerInfo } from "../state/hooks.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
 import { Button } from "../ui/Button.tsx";
-import { AgentsPage } from "./AgentsPage.tsx";
 import { CodeIconsPage } from "./CodeIconsPage.tsx";
 import { MarkdownPreviewPage } from "./MarkdownPreviewPage.tsx";
 import { AppearancePage } from "./AppearancePage.tsx";
@@ -37,6 +38,9 @@ import { ThreadsPage } from "./ThreadsPage.tsx";
 import { WorktreesPage } from "./WorktreesPage.tsx";
 import type { SettingsPageId as PageId } from "./openSettings.ts";
 import styles from "./SettingsDialog.module.css";
+
+// 提供商管理包含安装、登录和模型配置等界面,进入这一页时才加载。
+const AgentsPage = lazy(() => import("./AgentsPage.tsx").then((m) => ({ default: m.AgentsPage })));
 
 interface PageDef {
   readonly id: PageId;
@@ -296,13 +300,22 @@ export function SettingsDialog({ open, onOpenChange, page: requestedPage }: Sett
               </Button>
             </DialogClose>
           </header>
-          {page?.fill === true ? (
-            <div className={styles.fill}>{page.render()}</div>
-          ) : (
-            <div className={styles.scroll}>
-              <div className={styles.page}>{page?.render()}</div>
-            </div>
-          )}
+          <ErrorBoundary
+            resetKeys={[pageId]}
+            fallback={({ error, componentStack, reset }) => (
+              <PanelCrash error={error} componentStack={componentStack} onRetry={reset} />
+            )}
+          >
+            <Suspense fallback={<div className={styles.empty}>{t("common.loading")}</div>}>
+              {page?.fill === true ? (
+                <div className={styles.fill}>{page.render()}</div>
+              ) : (
+                <div className={styles.scroll}>
+                  <div className={styles.page}>{page?.render()}</div>
+                </div>
+              )}
+            </Suspense>
+          </ErrorBoundary>
         </section>
       </div>
     </Dialog>

@@ -15,7 +15,7 @@ function captureCredentials(): { pairing: string | null } {
   history.replaceState(null, "", location.pathname + location.search);
   return { pairing };
 }
-let pendingPairing = captureCredentials().pairing;
+let pendingPairing: string | null = null;
 
 // 只连同源的 /ws:开发时由 Vite 代理到 server。不要把服务端地址写进构建产物。
 //
@@ -35,6 +35,11 @@ export const connection = createConnection({
     localStorage.setItem(SESSION_KEY, sessionToken);
   },
 });
-connection.start();
+
+// 纯逻辑模块在 Node 中也会间接导入这里。只在页面里读取地址并启动连接。
+if (typeof window !== "undefined") {
+  pendingPairing = captureCredentials().pairing;
+  connection.start();
+}
 
 export const shell = createShellStore(connection);
