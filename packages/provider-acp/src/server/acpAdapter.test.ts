@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { acpContextSize, acpModelCatalog, parseCacheUsage, parseTokenCount } from "./acpAdapter.ts";
+import {
+  acpContextSize,
+  acpModelCatalog,
+  parseCacheUsage,
+  parseTokenCount,
+  parseTurnUsage,
+} from "./acpAdapter.ts";
 
 describe("parseTokenCount", () => {
   it("reads the usual ways of writing a context size", () => {
@@ -163,6 +169,43 @@ describe("parseCacheUsage", () => {
     expect(parseCacheUsage({ cachedReadTokens: 10 })).toBeUndefined();
     expect(parseCacheUsage({ inputTokens: 10, cachedReadTokens: null })).toBeUndefined();
     expect(parseCacheUsage({ inputTokens: -1, cachedReadTokens: 5 })).toBeUndefined();
+  });
+});
+
+describe("parseTurnUsage", () => {
+  it("maps the codex-acp prompt usage onto non-overlapping counts", () => {
+    expect(
+      parseTurnUsage({
+        totalTokens: 73_543,
+        inputTokens: 603,
+        cachedReadTokens: 72_448,
+        cachedWriteTokens: 0,
+        outputTokens: 492,
+        thoughtTokens: 324,
+      }),
+    ).toEqual({ input: 603, cacheRead: 72_448, cacheWrite: 0, output: 492, reasoning: 324 });
+  });
+  it("treats missing optional counts as zero and reads grok's cache write name", () => {
+    expect(parseTurnUsage({ inputTokens: 10, outputTokens: 2 })).toEqual({
+      input: 10,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 2,
+      reasoning: 0,
+    });
+    expect(
+      parseTurnUsage({ inputTokens: 1, outputTokens: 1, cacheCreationTokens: 7 })?.cacheWrite,
+    ).toBe(7);
+  });
+  it("is undefined unless the agent really reported input and output", () => {
+    expect(parseTurnUsage(undefined)).toBeUndefined();
+    expect(parseTurnUsage(null)).toBeUndefined();
+    expect(parseTurnUsage({ inputTokens: 10 })).toBeUndefined();
+    expect(parseTurnUsage({ outputTokens: 10 })).toBeUndefined();
+    expect(parseTurnUsage({ inputTokens: -1, outputTokens: 1 })).toBeUndefined();
+    expect(
+      parseTurnUsage({ inputTokens: 1, outputTokens: 1, cachedReadTokens: "x" }),
+    ).toBeUndefined();
   });
 });
 

@@ -162,7 +162,10 @@ export const singleAgent =
 export const FAKE_AGENT = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
 
 export const fakeAgentAdapter = (command = process.execPath, args: string[] = [FAKE_AGENT]) =>
-  createAcpAdapter({ connect: (cwd) => ({ command, args, cwd }) });
+  createAcpAdapter({
+    connect: (cwd) => ({ command, args, cwd }),
+    reportTurnUsage: args.includes("--turn-usage"),
+  });
 
 export const FAKE_PI = fileURLToPath(new URL("./fake-pi.ts", import.meta.url));
 

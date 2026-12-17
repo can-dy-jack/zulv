@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { ensureUsageSchema } from "../usage/schema.ts";
 
 export type Db = DatabaseSync;
 
@@ -198,6 +199,7 @@ export function openDatabase(path: string): Db {
   migrateAgentModels(db);
   migrateAgentInstances(db);
   migrateProviderSessions(db);
+  ensureUsageSchema(db);
   keepBuiltinAgentsInUse(db);
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
     SCHEMA_VERSION,

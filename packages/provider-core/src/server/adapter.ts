@@ -197,6 +197,26 @@ export type AdapterEvent =
       readonly origin: "agent";
     }
   | {
+      /**
+       * 一个回合(`startTurn` 发出的那次 prompt)消耗的 token。只在 agent 真的上报了才发,不上报 ≠ 0。
+       * 各项互不重叠:`input` 不含缓存部分,`reasoning` 是 `output` 的子集(只用于展示)。
+       * 用于用量统计(`apps/server/src/usage`),和上下文占用(`context.updated`)无关。
+       */
+      readonly type: "turn.usage";
+      readonly runId: string;
+      readonly tokens: {
+        readonly input: number;
+        readonly cacheRead: number;
+        readonly cacheWrite: number;
+        readonly output: number;
+        readonly reasoning: number;
+      };
+      /** agent 自己说的模型名(拿不到 zulv 记录的模型时的兜底)。 */
+      readonly model?: string;
+      /** agent 上报的真实费用(美元);大多数 agent 没有。 */
+      readonly costUsd?: number;
+    }
+  | {
       readonly type: "turn.terminal";
       readonly runId: string;
       readonly status: "completed" | "interrupted" | "failed";

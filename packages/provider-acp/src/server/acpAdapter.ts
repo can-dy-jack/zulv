@@ -62,6 +62,11 @@ export interface AcpAdapterOptions {
   readonly connect: (cwd: string) => AcpSpawnOptions | AcpConnectionStreams;
   /** 要不要向 agent 声明接收"下一步建议"(开会话时读一次);不传就是不要。一次性会话不会声明。 */
   readonly promptSuggestions?: () => boolean;
+  /**
+   * 回合末 `usage` 的口径核对过的 agent(现在只有 codex-acp)才打开:打开后把它发成 `turn.usage` 供用量统计。
+   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发。
+   */
+  readonly reportTurnUsage?: boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -217,6 +222,39 @@ type CacheUsage = NonNullable<Extract<AdapterEvent, { type: "context.updated" }>
 const isRecordValue = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 /** `inputTokens` 按 Anthropic 口径不含缓存部分(Claude Code 就是这样报的);缺 `inputTokens` 或 `cachedReadTokens` 返回 undefined。 */
+/**
+ * 回合末 `usage` 里的 token 消耗(ACP 的 End-Turn Token Usage,草案):缺 `inputTokens` 或 `outputTokens`、
+ * 或有一项不是非负有限数就是 undefined(没上报 ≠ 0)。`inputTokens` 按 Anthropic 口径不含缓存部分(codex-acp 已经减过);
+ * `thoughtTokens` 是 `outputTokens` 的子集。
+ */
+export function parseTurnUsage(
+  usage: unknown,
+): Extract<AdapterEvent, { type: "turn.usage" }>["tokens"] | undefined {
+  if (typeof usage !== "object" || usage === null) return undefined;
+  const record = usage as Record<string, unknown>;
+  const input = count(record["inputTokens"]);
+  const output = count(record["outputTokens"]);
+  if (input === undefined || output === undefined) return undefined;
+  const optional = (value: unknown): number | undefined | null => {
+    if (value === undefined || value === null) return 0;
+    return count(value) ?? null;
+  };
+  const cacheRead = optional(record["cachedReadTokens"]);
+  const cacheWrite = optional(record["cachedWriteTokens"] ?? record["cacheCreationTokens"]);
+  const reasoning = optional(record["thoughtTokens"]);
+  if (cacheRead == null || cacheWrite == null || reasoning == null) return undefined;
+  return { input, cacheRead, cacheWrite, output, reasoning };
+}
+
+/** codex-acp 在 `_meta.quota.model_usage[0].model` 里带这个回合用的模型名。 */
+function turnUsageModel(meta: unknown): string | undefined {
+  const quota = isRecordValue(meta) && isRecordValue(meta["quota"]) ? meta["quota"] : null;
+  const list = quota?.["model_usage"];
+  const first = Array.isArray(list) ? (list[0] as unknown) : undefined;
+  const model = isRecordValue(first) ? first["model"] : undefined;
+  return typeof model === "string" && model !== "" ? model : undefined;
+}
+
 export function parseCacheUsage(usage: unknown): CacheUsage | undefined {
   if (typeof usage !== "object" || usage === null) return undefined;
   const record = usage as Record<string, unknown>;
@@ -668,6 +706,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         if (contextWindow !== undefined)
           await session.setContextWindow(contextWindow).catch(() => {});
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
+        session.reportsTurnUsage = options.reportTurnUsage === true;
         session.cwd = cwd;
         // 权限模式:请求按它处理立刻生效;原生模式切不过去也不影响开会话(回合开始前调用方会再试一次并提示)
         if (runtimeMode !== undefined) await session.setRuntimeMode(runtimeMode).catch(() => {});
@@ -832,6 +871,8 @@ class AcpSession implements ProviderSession {
   private compactRun = false;
   /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
   acceptsImages = false;
+  /** 回合末 `usage` 要不要发成 `turn.usage`(见 `AcpAdapterOptions.reportTurnUsage`)。 */
+  reportsTurnUsage = false;
   /** 线程的工作目录:自动批准文件改动时判断路径在不在里面。 */
   cwd = "";
   /** 线程的权限模式;null = 不干预(权限请求都问用户)。 */
@@ -952,6 +993,8 @@ class AcpSession implements ProviderSession {
       .then(
         (result) => {
           this.recordTurnUsage(result);
+          // 先于下面的 runId 判断:迟到的响应消耗的也是这个 run 的 token
+          this.reportTurnUsage(runId, result);
           // prompt 的回合早已被 `idle` 交接给 agent 自己的新回合:迟到的响应不收尾别人的 run
           if (this.runId !== runId) return;
           switch (result.stopReason) {
@@ -1035,6 +1078,17 @@ class AcpSession implements ProviderSession {
       ...(this.lastCache === undefined ? {} : { cache: this.lastCache }),
     };
     this.emit(this.lastUsage);
+  }
+
+  private reportTurnUsage(
+    runId: string,
+    result: { readonly usage?: unknown; readonly _meta?: unknown },
+  ): void {
+    if (!this.reportsTurnUsage) return;
+    const tokens = parseTurnUsage(result.usage);
+    if (tokens === undefined) return;
+    const model = turnUsageModel(result._meta);
+    this.emit({ type: "turn.usage", runId, tokens, ...(model === undefined ? {} : { model }) });
   }
 
   /**

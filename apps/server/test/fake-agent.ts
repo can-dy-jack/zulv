@@ -39,6 +39,8 @@ import { createInterface } from "node:readline";
 // Ultracode:--ultracode 时模拟 Claude Code:fake-smart 多一档 xhigh,公布 /effort 命令(参数提示里写着 ultracode),
 //   收到 `/effort ultracode on|off` 就开关(回一句话,不算回合内容),开着时回复前缀里带 `<ultracode>`;
 //   改强度或换模型会把它关掉。
+// 回合用量:--turn-usage 时每个 prompt 的响应里带 codex-acp 形状的 `usage`(603 输入、72448 缓存读、492 输出、324 思考)
+//   和 `_meta.quota.model_usage`(模型名 fake-model)。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
@@ -148,6 +150,7 @@ const modeSetup = () =>
 const effortFlag = process.argv.includes("--effort");
 const contextFlag = process.argv.includes("--context");
 const usageFlag = process.argv.includes("--usage");
+const turnUsageFlag = process.argv.includes("--turn-usage");
 const compactFlag = process.argv.includes("--compact");
 let contextSize = "200k";
 let contextUsed = 0;
@@ -247,7 +250,28 @@ async function autonomousTurns(sessionId: string, slow: boolean) {
 const finish = (id: number, stopReason: string) => {
   if (usageFlag) reportUsage(currentSession);
   if (autonomousFlag) threadStatus(currentSession, "idle");
-  send({ jsonrpc: "2.0", id, result: { stopReason } });
+  send({
+    jsonrpc: "2.0",
+    id,
+    result: {
+      stopReason,
+      ...(turnUsageFlag
+        ? {
+            usage: {
+              totalTokens: 73_543,
+              inputTokens: 603,
+              cachedReadTokens: 72_448,
+              cachedWriteTokens: 0,
+              outputTokens: 492,
+              thoughtTokens: 324,
+            },
+            _meta: {
+              quota: { model_usage: [{ model: "fake-model", token_count: {} }] },
+            },
+          }
+        : {}),
+    },
+  });
   if (autonomousFlag && stopReason !== "cancelled" && lastPrompt.toLowerCase().includes("goal"))
     void autonomousTurns(currentSession, lastPrompt.toLowerCase().includes("slow"));
 };

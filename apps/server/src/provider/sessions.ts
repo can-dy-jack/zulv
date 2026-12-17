@@ -8,6 +8,7 @@ import {
   putProviderSession,
 } from "./providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
+import type { TurnUsageEvent } from "../usage/recorder.ts";
 import { normalizeSlashCommands, saveSlashCommands } from "./slashCommands.ts";
 import type { SlashCommand } from "@zulv/contracts";
 import type {
@@ -47,6 +48,8 @@ export interface SessionsOptions {
   };
   readonly agents: AgentResolver;
   readonly ingestor: Ingestor;
+  /** 用量统计:agent 上报一个回合的 token 时交给它记;不传就不记(测试)。 */
+  readonly usage?: { record(threadId: string, agentId: string, event: TurnUsageEvent): void };
   /** interrupt 之后等多久还没收到 turn.terminal,就杀进程并自己补发。 */
   readonly interruptWatchdogMs?: number;
 }
@@ -57,6 +60,7 @@ export function createSessions({
   mcp,
   agents,
   ingestor,
+  usage,
   interruptWatchdogMs = 10_000,
 }: SessionsOptions) {
   const sessions = new Map<string, ProviderSession>();
@@ -138,6 +142,7 @@ export function createSessions({
       }
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
+      if (event.type === "turn.usage") return usage?.record(threadId, agentId, event);
       if (event.type === "title.updated") return ingestor.agentTitle(threadId, agentId, event.text);
       if (event.type === "promptSuggestion.updated")
         return ingestor.promptSuggestion(threadId, agentId, event.text);

@@ -1316,6 +1316,10 @@ export function createAgentRegistry({
     };
   };
 
+  /** 回合末用量(`turn.usage`)口径核对过的 agent:现在只有 Codex(内置预设、它的额外实例、Registry 里的 codex-acp)。 */
+  const reportsTurnUsage = (agent: AgentDef): boolean =>
+    ["codex", "codex-acp"].includes(agent.base ?? agent.id);
+
   function adapterFor(agent: AgentDef): ProviderAdapter {
     const command = launchCommand(agent);
     const key = `${agent.kind}\0${command.join("\0")}\0${envKey(launchEnv(agent))}`;
@@ -1354,6 +1358,7 @@ export function createAgentRegistry({
               return { command: file, args, cwd, ...extraEnv };
             },
             promptSuggestions: () => getPromptSuggestions(db),
+            reportTurnUsage: reportsTurnUsage(agent),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

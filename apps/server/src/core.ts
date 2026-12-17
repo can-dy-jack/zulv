@@ -30,6 +30,7 @@ import { reconcileAfterRestart } from "./orchestration/outbox.ts";
 import type { AgentRegistry } from "./agents/agents.ts";
 import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
+import { createUsage } from "./usage/index.ts";
 import {
   getSlashCommands,
   isSlashCommandsFresh,
@@ -149,11 +150,13 @@ export function startCore(options: CoreOptions) {
     checkpoints,
     browser: { hosts: browserHosts, ports, policy: () => getBrowserAgent(db) },
   });
+  const usage = createUsage(db);
   const sessions = createSessions({
     db,
     agents,
     ingestor,
     mcp,
+    usage,
     ...(options.interruptWatchdogMs === undefined
       ? {}
       : { interruptWatchdogMs: options.interruptWatchdogMs }),
@@ -323,6 +326,7 @@ export function startCore(options: CoreOptions) {
     agents,
     agentAuth,
     quotas,
+    usage,
     agentVersions,
     probeAgent,
     fetchAgentModels,
