@@ -1,6 +1,6 @@
 import type { EditorInfo } from "@zulv/contracts";
-import { ChevronDown, Code, Folder, SquareTerminal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ChevronDown, Code, Folder, LoaderCircle, SquareTerminal } from "lucide-react";
+import { useEffect, useState } from "react";
 import { useCommands } from "../commands/registry.ts";
 import { formatShortcut, isMacPlatform, SHORTCUTS } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -15,10 +15,19 @@ import styles from "./OpenInButton.module.css";
 
 function EditorIcon({ editor, size }: { readonly editor: EditorInfo; readonly size: number }) {
   if (editor.icon !== null)
-    return <img className={styles.appIcon} src={editor.icon} width={size} height={size} alt="" />;
+    return (
+      <img
+        className={styles.appIcon}
+        src={editor.icon}
+        width={size}
+        height={size}
+        draggable={false}
+        alt=""
+      />
+    );
   const Icon =
     editor.kind === "file-manager" ? Folder : editor.kind === "terminal" ? SquareTerminal : Code;
-  return <Icon size={size} strokeWidth={1.75} aria-hidden />;
+  return <Icon size={size - 4} className={styles.fallback} strokeWidth={1.75} aria-hidden />;
 }
 
 /**
@@ -32,8 +41,9 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
   const local = useServerInfo()?.localClient === true;
   const [editors, setEditors] = useState<ReadonlyArray<EditorInfo> | null>(null);
   const [last, setLast] = useState(readLastEditor);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const errorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refresh = () => {
     connection.request("listEditors").then(
@@ -44,12 +54,11 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
   useEffect(() => {
     if (local) refresh();
   }, [local]);
-  useEffect(
-    () => () => {
-      if (errorTimer.current !== null) clearTimeout(errorTimer.current);
-    },
-    [],
-  );
+  useEffect(() => {
+    if (error === null) return;
+    const timer = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(timer);
+  }, [error]);
 
   const nameOf = (editor: EditorInfo) =>
     editor.kind === "file-manager"
@@ -58,16 +67,18 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
   const preferred = editors === null ? undefined : pickEditor(editors, last);
 
   const open = (editor: EditorInfo) => {
-    rememberEditor(editor.id);
-    setLast(editor.id);
+    if (opening) return;
+    setMenuOpen(false);
+    setOpening(true);
     setError(null);
     connection
       .request("openInEditor", { threadId, editorId: editor.id })
-      .catch((reason: unknown) => {
-        setError(errorText(reason));
-        if (errorTimer.current !== null) clearTimeout(errorTimer.current);
-        errorTimer.current = setTimeout(() => setError(null), 6000);
-      });
+      .then(() => {
+        rememberEditor(editor.id);
+        setLast(editor.id);
+      })
+      .catch((reason: unknown) => setError(errorText(reason)))
+      .finally(() => setOpening(false));
   };
 
   useCommands([
@@ -93,7 +104,7 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
       : `${t("openIn.openIn", { name: nameOf(preferred) })} (${shortcut})`;
 
   return (
-    <div className={styles.root} data-open-in>
+    <div className={styles.root} data-open-in aria-busy={opening}>
       <Tooltip
         side="bottom"
         trigger={
@@ -103,13 +114,14 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
               icon
               aria-label={mainLabel}
               disabled={preferred === undefined}
+              aria-disabled={opening || undefined}
               onClick={() => preferred !== undefined && open(preferred)}
               data-open-in-main
             >
               {preferred === undefined ? (
                 <Code size={16} strokeWidth={1.75} aria-hidden />
               ) : (
-                <EditorIcon editor={preferred} size={18} />
+                <EditorIcon editor={preferred} size={20} />
               )}
             </Button>
           </span>
@@ -119,13 +131,26 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
       </Tooltip>
       <Menu
         align="end"
-        onOpenChange={(next) => next && refresh()}
+        className={styles.menu ?? ""}
+        modal={false}
+        open={menuOpen}
+        onOpenChange={(next) => {
+          if (next && opening) return;
+          setMenuOpen(next);
+          if (next) refresh();
+        }}
         items={
           editors === null || editors.length === 0
-            ? [{ label: t("openIn.none"), disabled: true, onSelect: () => {} }]
+            ? [
+                {
+                  label: editors === null ? t("common.loading") : t("openIn.none"),
+                  disabled: true,
+                  onSelect: () => {},
+                },
+              ]
             : editors.map((editor, index) => ({
                 label: nameOf(editor),
-                icon: <EditorIcon editor={editor} size={16} />,
+                icon: <EditorIcon editor={editor} size={22} />,
                 checked: editor.id === preferred?.id,
                 separatorBefore: index > 0 && editor.kind !== editors[index - 1]!.kind,
                 onSelect: () => open(editor),
@@ -134,13 +159,18 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
         trigger={
           <Button
             variant="ghost"
-            size="xs"
             icon
+            className={styles.choose}
             aria-label={t("openIn.choose")}
+            aria-disabled={opening || undefined}
             title={t("openIn.choose")}
             data-open-in-menu
           >
-            <ChevronDown size={12} strokeWidth={2} aria-hidden />
+            {opening ? (
+              <LoaderCircle className={styles.spinner} size={12} aria-hidden />
+            ) : (
+              <ChevronDown size={12} strokeWidth={2} aria-hidden />
+            )}
           </Button>
         }
       />

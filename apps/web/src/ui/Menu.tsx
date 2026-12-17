@@ -25,6 +25,7 @@ interface MenuProps {
   readonly trigger: ReactNode;
   readonly items: ReadonlyArray<MenuItem>;
   readonly align?: "start" | "end";
+  readonly className?: string;
   /** 禁用:触发器点不开。不能只靠按钮自己的 disabled,Radix 的触发器有它自己的 disabled。 */
   readonly disabled?: boolean;
   /** 受控打开(比如右键别处也要打开这个菜单);不传就由触发器自己管。 */
@@ -40,6 +41,7 @@ export function Menu({
   trigger,
   items,
   align = "end",
+  className,
   disabled = false,
   open,
   onOpenChange,
@@ -56,7 +58,7 @@ export function Menu({
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
-          className={`${styles.content} no-drag`}
+          className={`${styles.content} ${className ?? ""} no-drag`}
           align={align}
           sideOffset={4}
           collisionPadding={8}

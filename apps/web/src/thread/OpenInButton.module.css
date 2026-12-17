@@ -4,7 +4,6 @@
   position: relative;
   display: flex;
   align-items: center;
-  padding-right: 4px;
   border-radius: var(--radius-md);
   background: var(--bg-hover);
 }
@@ -13,11 +12,50 @@
   display: flex;
 }
 
+/* 启动中保留键盘焦点,菜单收起时仍能把焦点还给箭头。 */
+.root[aria-busy="true"] button {
+  pointer-events: none;
+}
+
+.root[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* 原来箭头右侧的留白也可点击,两边和顶栏的其他按钮同高。 */
+.root .choose {
+  width: calc(24px + var(--control-grow));
+}
+
+.menu {
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .spinner {
+    animation: spin 1s linear infinite;
+  }
+
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+
 /* 应用自己的图标(位图):不跟主题变色 */
 .appIcon {
   display: block;
   flex: none;
   object-fit: contain;
+}
+
+/* 线框图标没有应用图标自带的透明留白。 */
+.fallback {
+  flex: none;
+  margin: 2px;
+  color: var(--text-2);
 }
 
 /* 打开失败:在按钮下面停几秒 */
