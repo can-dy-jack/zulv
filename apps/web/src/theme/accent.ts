@@ -14,18 +14,14 @@ export type AccentTokens = Readonly<Record<(typeof ACCENT_TOKENS)[number], strin
 
 /** 外观页里的预设色板(值是数据,不是样式);显示名读 `appearance.colors.<id>`。 */
 export const ACCENT_PRESETS = [
-  { id: "gold", color: "#eec643" },
-  { id: "oceanBlue", color: "#22579a" },
-  { id: "plum", color: "#5e3545" },
-  { id: "turquoise", color: "#3fc2c4" },
-  { id: "raspberry", color: "#b8125a" },
-  { id: "periwinkle", color: "#7088c0" },
-  { id: "pine", color: "#145443" },
-  { id: "peach", color: "#e6bdb5" },
-  { id: "burgundy", color: "#7a0c18" },
-  { id: "blush", color: "#ebb3bb" },
-  { id: "tangerine", color: "#e2702b" },
-  { id: "sage", color: "#93ae7c" },
+  { id: "blue", color: "#3d8bff" },
+  { id: "purple", color: "#8b6cf0" },
+  { id: "pink", color: "#ec5f9a" },
+  { id: "red", color: "#ee5d5d" },
+  { id: "orange", color: "#f0913a" },
+  { id: "yellow", color: "#d9a516" },
+  { id: "green", color: "#3fb36b" },
+  { id: "cyan", color: "#2fc4a8" },
 ] as const;
 
 const HEX = /^#[0-9a-f]{6}$/i;

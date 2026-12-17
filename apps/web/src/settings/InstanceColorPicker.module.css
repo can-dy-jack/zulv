@@ -49,8 +49,7 @@
 
 .swatches {
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  justify-items: center;
+  grid-template-columns: repeat(8, 1fr);
   gap: var(--space-1);
 }
 
