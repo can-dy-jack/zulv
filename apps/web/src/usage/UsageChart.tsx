@@ -1,13 +1,20 @@
 import type { UsageSeries } from "@zulv/contracts";
-import { ChartNoAxesCombined, DollarSign, TrendingUp } from "lucide-react";
-import { memo, useMemo } from "react";
+import {
+  ChartArea,
+  ChartColumnStacked,
+  ChartLine,
+  ChartNoAxesCombined,
+  DollarSign,
+  TrendingUp,
+} from "lucide-react";
+import { memo, useMemo, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { Chart } from "../ui/charts/Chart.tsx";
 import type { ChartOption } from "../ui/charts/chartCore.ts";
 import { useChartTheme } from "../ui/charts/chartTheme.ts";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
-import { mixColors } from "./canvasColor.ts";
-import { formatPercent, formatTokens, formatUsd, type Metric } from "./usageFormat.ts";
+import { mixColors, parseColor } from "./canvasColor.ts";
+import { formatPercent, formatTokens, formatUsd, metricValue, type Metric } from "./usageFormat.ts";
 import {
   bucketLabel,
   bucketStats,
@@ -22,6 +29,41 @@ import styles from "./UsageChart.module.css";
 const TOOLTIP_ROWS = 10;
 const ZOOM_FROM_BUCKETS = 60;
 const DIMENSIONS: ReadonlyArray<Dimension> = ["agent", "model", "project"];
+const CHART_TYPES = ["bar", "line", "area"] as const;
+type ChartType = (typeof CHART_TYPES)[number];
+const CHART_ICONS = { bar: ChartColumnStacked, line: ChartLine, area: ChartArea };
+const CHART_TYPE_KEY = "zulv.usage.chartType";
+
+function loadChartType(): ChartType {
+  try {
+    const saved = localStorage.getItem(CHART_TYPE_KEY);
+    return CHART_TYPES.find((id) => id === saved) ?? "bar";
+  } catch {
+    return "bar";
+  }
+}
+
+function verticalGradient(top: string, bottom: string) {
+  return {
+    type: "linear" as const,
+    x: 0,
+    y: 0,
+    x2: 0,
+    y2: 1,
+    colorStops: [
+      { offset: 0, color: top },
+      { offset: 1, color: bottom },
+    ],
+  };
+}
+
+function areaGradient(color: string, stacked: boolean) {
+  const rgb = parseColor(color).join(",");
+  return verticalGradient(
+    `rgba(${rgb},${stacked ? 0.68 : 0.24})`,
+    `rgba(${rgb},${stacked ? 0.32 : 0.01})`,
+  );
+}
 
 interface Props {
   readonly series: UsageSeries;
@@ -38,7 +80,7 @@ function element(tag: string, className?: string, text?: string): HTMLElement {
   return node;
 }
 
-/** 用量堆叠柱状图:横轴是时间(粒度随范围),纵轴是 Token 或金额,按 Agent / 模型 / 项目叠加。 */
+/** 折线图逐系列比较,柱状图和面积图按同一时间桶堆叠。 */
 export default memo(function UsageChart({
   series,
   metric,
@@ -50,11 +92,22 @@ export default memo(function UsageChart({
   const locale = i18n.language;
   const { tokens, axisLabel, tooltip, base } = useChartTheme();
   const colors = useSeriesColors();
+  const [chartType, setChartType] = useState(loadChartType);
+  const changeChartType = (next: ChartType) => {
+    setChartType(next);
+    try {
+      localStorage.setItem(CHART_TYPE_KEY, next);
+    } catch {
+      // 存储不可用时仍能切换视图。
+    }
+  };
+  const isBar = chartType === "bar";
+  const isArea = chartType === "area";
   const { granularity, buckets } = series;
   const isCost = metric === "cost";
   const stacks = useMemo(() => stackSeries(series, dimension, metric), [series, dimension, metric]);
   const { amounts, peak, peakIndex, average } = bucketStats(stacks, metric);
-  const label = `${t("tokensPage.usageChart")} · ${t(`tokensPage.metric.${metric}`)} · ${t(`tokensPage.granularity.${granularity}`)}`;
+  const label = `${t("tokensPage.usageChart")} · ${t(`tokensPage.chartType.${chartType}`)} · ${t(`tokensPage.metric.${metric}`)} · ${t(`tokensPage.granularity.${granularity}`)}`;
   if (peak === null || average === null) {
     return (
       <section className={styles.noPrice} aria-label={label}>
@@ -67,6 +120,9 @@ export default memo(function UsageChart({
   const colorIndex = seriesColorIndex(
     stacks.map(({ key, total }) => ({ key, totalTokens: total.totalTokens })),
   );
+  // 整个系列都未定价时不画零线,但仍保留它的配色位置和 tooltip 未定价提示。
+  const plotted =
+    isCost && !isBar ? stacks.filter((item) => metricValue(item.total, metric) !== null) : stacks;
   const colorOf = (key: string) => colors[(colorIndex.get(key) ?? 0) % colors.length]!;
   const format = (value: number) =>
     isCost ? formatUsd(value, locale) : formatTokens(value, locale);
@@ -76,8 +132,12 @@ export default memo(function UsageChart({
     currency: "USD",
     maximumFractionDigits: 4,
   });
+  const axisMax =
+    isCost && chartType === "line"
+      ? plotted.reduce((max, item) => Math.max(max, ...item.values), 0)
+      : peak;
   const axisFormat = (amount: number) =>
-    isCost && peak > 0 && peak < 0.1 ? preciseCost.format(amount) : format(amount);
+    isCost && axisMax > 0 && axisMax < 0.1 ? preciseCost.format(amount) : format(amount);
   const exact = new Intl.NumberFormat(locale);
   const value = (amount: number | null) =>
     amount === null ? "—" : isCost ? formatUsd(amount, locale) : exact.format(amount);
@@ -94,7 +154,9 @@ export default memo(function UsageChart({
       ]),
     );
     const zoom = buckets.length > ZOOM_FROM_BUCKETS;
-    const tops = buckets.map((_, at) => stacks.findLastIndex((item) => item.values[at]! > 0));
+    const tops = isBar
+      ? buckets.map((_, at) => stacks.findLastIndex((item) => item.values[at]! > 0))
+      : [];
     const radius = parseFloat(tokens["radius-sm"]);
     const details = (at: number) => {
       const rows = stacks
@@ -177,7 +239,7 @@ export default memo(function UsageChart({
           fontSize: axisLabel.fontSize,
           color: tokens["text-3"],
         },
-        data: stacks.map((item) => names.get(item.key)!),
+        data: plotted.map((item) => names.get(item.key)!),
       },
       grid: { top: 39, left: 0, right: 0, bottom: zoom ? 34 : 2, outerBoundsMode: "same" },
       tooltip: {
@@ -185,7 +247,9 @@ export default memo(function UsageChart({
         // 富文本模式没法给每一行配不同的颜色,这里用 DOM 元素(样式在 UsageChart.module.css)
         renderMode: "html",
         trigger: "axis",
-        axisPointer: { type: "shadow", shadowStyle: { color: tokens["bg-hover"] } },
+        axisPointer: isBar
+          ? { type: "shadow", shadowStyle: { color: tokens["bg-hover"] } }
+          : { type: "line", lineStyle: { type: "dashed", color: tokens["text-3"] } },
         formatter: (params) => {
           const item = Array.isArray(params) ? params[0] : params;
           return item === undefined ? "" : details(item.dataIndex);
@@ -193,6 +257,7 @@ export default memo(function UsageChart({
       },
       xAxis: {
         type: "category",
+        boundaryGap: isBar,
         data: buckets.map((bucket) => bucketLabel(bucket, granularity)),
         axisTick: { show: false },
         axisLine: { lineStyle: { color: tokens.border } },
@@ -221,29 +286,45 @@ export default memo(function UsageChart({
             },
           ]
         : [],
-      series: stacks.map((item, index) => {
+      series: plotted.map((item, index) => {
         const at = colorIndex.get(item.key) ?? 0;
         const color = colorOf(item.key);
+        const name = names.get(item.key)!;
+        const opacity = at < colors.length ? 1 : 0.65;
+        if (!isBar) {
+          const fill = isArea || plotted.length === 1;
+          // 未定价不是零支出。折线在该系列断开,堆叠面积只在整桶都未定价时断开。
+          const data = item.values.map((amount, i) =>
+            isCost && (isArea ? amounts[i] : metricValue(item.totals[i]!, metric)) === null
+              ? "-"
+              : amount,
+          );
+          return {
+            type: "line" as const,
+            name,
+            ...(isArea ? { stack: "usage" } : {}),
+            smooth: 0.2,
+            smoothMonotone: "x" as const,
+            symbol: "circle",
+            symbolSize: 6,
+            showSymbol: buckets.length <= 12 || data.includes("-"),
+            lineStyle: { color, width: isArea ? 1.5 : 2.25, opacity },
+            itemStyle: { color, borderColor: tokens["bg-raised"], borderWidth: 1.5 },
+            ...(fill ? { areaStyle: { opacity, color: areaGradient(color, isArea) } } : {}),
+            emphasis: { focus: "series" as const },
+            data,
+          };
+        }
         return {
           type: "bar" as const,
           stack: "usage",
-          name: names.get(item.key)!,
+          name,
           barMaxWidth: 44,
           barCategoryGap: "32%",
           emphasis: { focus: "series" as const },
           itemStyle: {
-            color: {
-              type: "linear" as const,
-              x: 0,
-              y: 0,
-              x2: 0,
-              y2: 1,
-              colorStops: [
-                { offset: 0, color },
-                { offset: 1, color: mixColors(color, tokens["bg-raised"], 0.24) },
-              ],
-            },
-            opacity: at < colors.length ? 1 : 0.65,
+            color: verticalGradient(color, mixColors(color, tokens["bg-raised"], 0.24)),
+            opacity,
             borderColor: tokens["bg-raised"],
             borderWidth: 0.5,
           },
@@ -271,7 +352,11 @@ export default memo(function UsageChart({
           <div>
             <dt>
               <TrendingUp size={15} aria-hidden />
-              {t("tokensPage.peak")}
+              {t(
+                chartType === "line" && plotted.length > 1
+                  ? "tokensPage.totalPeak"
+                  : "tokensPage.peak",
+              )}
             </dt>
             <dd title={value(peak)}>
               {format(peak)}
@@ -279,12 +364,27 @@ export default memo(function UsageChart({
             </dd>
           </div>
         </dl>
-        <SegmentedControl
-          value={dimension}
-          onChange={onDimension}
-          label={t("tokensPage.dimension")}
-          options={DIMENSIONS.map((id) => ({ value: id, label: t(`tokensPage.filter.${id}`) }))}
-        />
+        <div className={styles.controls}>
+          <SegmentedControl
+            value={chartType}
+            onChange={changeChartType}
+            label={t("tokensPage.chartType.label")}
+            options={CHART_TYPES.map((id) => {
+              const Icon = CHART_ICONS[id];
+              return {
+                value: id,
+                label: <Icon className={styles.typeIcon} size={15} aria-hidden />,
+                tooltip: t(`tokensPage.chartType.${id}`),
+              };
+            })}
+          />
+          <SegmentedControl
+            value={dimension}
+            onChange={onDimension}
+            label={t("tokensPage.dimension")}
+            options={DIMENSIONS.map((id) => ({ value: id, label: t(`tokensPage.filter.${id}`) }))}
+          />
+        </div>
       </div>
       <Chart className={styles.plot} option={option} label={label} />
       <ol className={styles.accessible}>

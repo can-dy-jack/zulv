@@ -14,7 +14,7 @@ interface Props {
   readonly labelOf: (dimension: Dimension, key: string) => string;
 }
 
-/** 图表页:用量堆叠图占满剩余高度,Token 构成条在下面。 */
+/** 图表页:用量趋势占满剩余高度,Token 构成条在下面。 */
 export default function UsageChartTab({ data, metric, dimension, onDimension, labelOf }: Props) {
   return (
     <FadeIn className={styles.root}>

@@ -212,6 +212,8 @@ export const zhCN = {
     removedProject: "{{name}}（已移除）",
     tabs: { label: "视图", chart: "图表", table: "表格", pivot: "透视图" },
     usageChart: "用量趋势",
+    chartType: { label: "图表类型", bar: "堆叠柱状图", line: "折线图", area: "堆叠面积图" },
+    totalPeak: "合计峰值",
     average: { hour: "每小时平均", day: "日均", month: "月均", year: "年均" },
     averageHint: "按图中全部 {{count}} 个时段平均，包含空时段",
     peak: "峰值",

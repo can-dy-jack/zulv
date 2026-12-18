@@ -23,7 +23,8 @@
   background: transparent;
 }
 
-.item[data-state="on"] {
+/* Tooltip 和 ToggleGroup 共用触发器时,data-state 表示提示是否打开。 */
+.item[aria-checked="true"] {
   color: var(--text-1);
 }
 

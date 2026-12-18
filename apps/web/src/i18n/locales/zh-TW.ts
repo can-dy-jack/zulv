@@ -209,6 +209,8 @@ export const zhTW = {
     removedProject: "{{name}}（已移除）",
     tabs: { label: "檢視", chart: "圖表", table: "表格", pivot: "樞紐分析" },
     usageChart: "用量趨勢",
+    chartType: { label: "圖表類型", bar: "堆疊長條圖", line: "折線圖", area: "堆疊面積圖" },
+    totalPeak: "合計峰值",
     average: { hour: "每小時平均", day: "日均", month: "月均", year: "年均" },
     averageHint: "按圖中全部 {{count}} 個時段平均，包含空時段",
     peak: "峰值",

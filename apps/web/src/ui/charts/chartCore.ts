@@ -1,4 +1,4 @@
-import { BarChart, type BarSeriesOption } from "echarts/charts";
+import { BarChart, LineChart, type BarSeriesOption, type LineSeriesOption } from "echarts/charts";
 import {
   DataZoomSliderComponent,
   GridComponent,
@@ -14,6 +14,7 @@ import { SVGRenderer } from "echarts/renderers";
 
 use([
   BarChart,
+  LineChart,
   GridComponent,
   LegendScrollComponent,
   TooltipComponent,
@@ -23,6 +24,7 @@ use([
 
 export type ChartOption = ComposeOption<
   | BarSeriesOption
+  | LineSeriesOption
   | GridComponentOption
   | LegendComponentOption
   | TooltipComponentOption

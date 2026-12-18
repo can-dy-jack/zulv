@@ -217,6 +217,13 @@ export const en = {
     removedProject: "{{name}} (removed)",
     tabs: { label: "View", chart: "Chart", table: "Table", pivot: "Pivot" },
     usageChart: "Usage trend",
+    chartType: {
+      label: "Chart type",
+      bar: "Stacked bars",
+      line: "Line chart",
+      area: "Stacked area",
+    },
+    totalPeak: "Combined peak",
     average: { hour: "Hourly avg.", day: "Daily avg.", month: "Monthly avg.", year: "Yearly avg." },
     averageHint: "Average across all {{count}} intervals, including empty ones",
     peak: "Peak",
