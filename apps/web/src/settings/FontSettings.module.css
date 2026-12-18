@@ -1,0 +1,536 @@
+.previewCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.previewHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.previewTitle {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.previewMetrics {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.previewDot {
+  opacity: 0.5;
+}
+
+.previewProse {
+  margin: 0;
+  color: var(--text-1);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-base);
+  line-height: var(--leading-base);
+}
+
+.previewCode {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--text-1);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-code);
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+.previewCodeLine {
+  font: inherit;
+  white-space: pre;
+}
+
+.tokKeyword {
+  color: var(--syntax-keyword);
+}
+
+.tokFn {
+  color: var(--syntax-function);
+}
+
+.tokType {
+  color: var(--syntax-type);
+}
+
+.tokString {
+  color: var(--syntax-string);
+}
+
+.tokComment {
+  color: var(--syntax-comment);
+}
+
+/* 字号 4 档视觉阶梯条 */
+.sizeGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 520px) {
+  .sizeGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sizeCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 9px 8px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.sizeCard:hover:not([aria-checked="true"]) {
+  border-color: var(--border-strong);
+  color: var(--text-1);
+}
+
+.sizeCard[aria-checked="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-raised));
+  box-shadow: 0 0 0 1px var(--accent);
+  color: var(--text-1);
+}
+
+.sizeCard:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sizeGlyphWrap {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  min-height: 22px;
+  color: var(--text-1);
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.sizeCard[aria-checked="true"] .sizeGlyphWrap {
+  color: var(--accent);
+}
+
+.sizeGlyphCode {
+  font-family: var(--font-mono);
+}
+
+.glyphSm {
+  font-size: var(--font-size-xs);
+}
+
+.glyphMd {
+  font-size: var(--font-size-sm);
+}
+
+.glyphLg {
+  font-size: var(--font-size-base);
+}
+
+.glyphXl {
+  font-size: var(--font-size-lg);
+}
+
+.sizeMeta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--font-size-xs);
+}
+
+.sizeName {
+  font-weight: 500;
+}
+
+.sizePx {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+}
+
+.sizeCard[aria-checked="true"] .sizePx {
+  color: var(--text-2);
+}
+
+/* 字体选择器 */
+.pickerRoot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pickerBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.trigger {
+  display: flex;
+  flex: 1 1 240px;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-width: 0;
+  height: calc(36px + var(--control-grow));
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+.trigger:hover {
+  border-color: var(--border-strong);
+}
+
+.trigger:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.triggerName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerTrail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.triggerSample {
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.chevron {
+  flex: none;
+  color: var(--text-3);
+}
+
+.stackToggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: calc(36px + var(--control-grow));
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+.stackToggle:hover {
+  border-color: var(--border-strong);
+  color: var(--text-1);
+}
+
+.stackToggle[aria-expanded="true"] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 7%, var(--bg-raised));
+  color: var(--text-1);
+}
+
+.stackToggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Popover 列表 */
+.popover {
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(400px, var(--radix-popover-content-available-height, 400px));
+}
+
+.searchRow {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-3);
+}
+
+.searchInput {
+  flex: 1;
+  min-width: 0;
+  height: calc(36px + var(--control-grow));
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+.searchInput:focus,
+.searchInput:focus-visible {
+  outline: none;
+  border: none;
+  box-shadow: none;
+}
+
+.list {
+  min-height: 0;
+  padding: var(--space-1);
+  overflow-y: auto;
+}
+
+.empty {
+  padding: var(--space-4) var(--space-2);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
+
+.group :global([cmdk-group-heading]) {
+  padding: 6px var(--space-2) 4px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.item[data-selected="true"] {
+  background: var(--bg-hover);
+}
+
+.itemUnavailable {
+  opacity: 0.65;
+}
+
+.itemLead {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.itemName {
+  overflow: hidden;
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.itemBadge {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent-subtle);
+  color: var(--link);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.itemMissingTag {
+  flex: none;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--bg-inset);
+  color: var(--text-3);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+}
+
+.itemTrail {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.itemSample {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.itemCheck {
+  flex: none;
+  color: var(--accent);
+}
+
+.localFooter {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+}
+
+.localBtn {
+  display: inline-flex;
+  width: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: calc(30px + var(--control-grow));
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease),
+    background-color var(--duration-fast) var(--ease);
+}
+
+.localBtn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.localBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.localError {
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+  text-align: center;
+  width: 100%;
+}
+
+/* 自定义字体栈与生效检测胶囊 */
+.stackPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-panel);
+}
+
+.stackInput {
+  width: 100%;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
+.chipDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--text-3);
+}
+
+.chipDotReady {
+  background: var(--success);
+}
+
+.chipDotMissing {
+  background: var(--warning);
+}
+
+.chipStatus {
+  color: var(--text-3);
+}
+
+.missingHint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+}

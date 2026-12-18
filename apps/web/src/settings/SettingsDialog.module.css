@@ -230,9 +230,9 @@
   padding: var(--space-5) var(--space-5) 48px;
 }
 
-/* 字号调大时按文字撑开,不让选项折行 */
-.segmented {
-  min-width: 260px;
+.fontPreviewWrap {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
 }
 
 .code {
@@ -256,10 +256,6 @@
 .hint {
   color: var(--text-3);
   font-size: var(--font-size-sm);
-}
-
-.fontInput {
-  width: 100%;
 }
 
 .themeScopeBadge {

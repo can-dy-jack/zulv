@@ -27,5 +27,13 @@ export function useFonts(): FontPreference {
 export { ACCENT_PRESETS } from "./accent.ts";
 export type { ThemeMode, ThemePreference, ThemeState } from "./controller.ts";
 export type { ColorScheme, ThemeDefinition, ThemeInput, TerminalPalette } from "./tokens.ts";
-export { FONT_SIZE_STEPS, terminalFontSize } from "./fonts.ts";
+export {
+  codeFontSizePx,
+  cssFontStack,
+  FONT_SIZE_DELTA,
+  FONT_SIZE_STEPS,
+  interfaceFontSizePx,
+  parseFontFamilies,
+  terminalFontSize,
+} from "./fonts.ts";
 export type { FontPreference, FontSizeStep } from "./fonts.ts";

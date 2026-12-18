@@ -406,9 +406,11 @@ if (!app.requestSingleInstanceLock()) app.quit();
 else
   void app.whenReady().then(async () => {
     setLocale(resolveLocale(app.getPreferredSystemLanguages()));
-    // 网页只需要写剪贴板(复制配对链接)和弹系统通知(回复完成、需要审批);其他权限(摄像头、定位……)一律拒绝
+    // 网页只需要写剪贴板(复制配对链接)、弹系统通知(回复完成、需要审批)和读取本机字体列表(外观设置);其他权限一律拒绝
     const allowed = (permission: string) =>
-      permission === "clipboard-sanitized-write" || permission === "notifications";
+      permission === "clipboard-sanitized-write" ||
+      permission === "notifications" ||
+      permission === "local-fonts";
     session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) =>
       callback(allowed(permission)),
     );

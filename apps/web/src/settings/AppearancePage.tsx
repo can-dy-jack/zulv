@@ -6,10 +6,8 @@ import {
   useBubbleStyle,
 } from "../thread/bubbleStyle.ts";
 import { Button } from "../ui/Button.tsx";
-import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import {
-  FONT_SIZE_STEPS,
   fontController,
   themeController,
   useFonts,
@@ -18,6 +16,7 @@ import {
 } from "../theme/index.ts";
 import { AccentColorPicker } from "./AccentColorPicker.tsx";
 import { BubbleStylePicker } from "./BubbleStylePicker.tsx";
+import { FontFamilyPicker, FontSizeSteps, TypographyPreview } from "./FontSettings.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 import styles from "./SettingsDialog.module.css";
 import { ThemeGallery, ThemeModePicker } from "./ThemePicker.tsx";
@@ -161,23 +160,32 @@ function FontsSection() {
       set: (step: FontSizeStep) => fontController.setCodeSize(step),
     },
   ] as const;
-  const stepOptions = FONT_SIZE_STEPS.map((value) => ({
-    value,
-    label: t(`appearance.fontSizes.${value}`),
-  }));
   return (
     <SettingsSection title={t("appearance.fontSection")}>
+      <div className={styles.fontPreviewWrap}>
+        <TypographyPreview />
+      </div>
       {sizes.map(({ key, title, description, value, set }) => (
         <SettingsRow
           key={key}
           title={title}
           description={description}
           control={
-            <div className={styles.segmented}>
-              <SegmentedControl label={title} value={value} options={stepOptions} onChange={set} />
-            </div>
+            value !== "md" && (
+              <Button size="sm" onClick={() => set("md")}>
+                {t("appearance.restoreDefault")}
+              </Button>
+            )
           }
-        />
+        >
+          <FontSizeSteps
+            slot={key}
+            label={title}
+            value={value}
+            interfaceSize={fonts.size}
+            onChange={set}
+          />
+        </SettingsRow>
       ))}
       {rows.map(({ key, title, description, value, set }) => (
         <SettingsRow
@@ -192,20 +200,7 @@ function FontsSection() {
             )
           }
         >
-          <input
-            key={value}
-            className={styles.fontInput}
-            type="text"
-            defaultValue={value}
-            placeholder={t("appearance.fontPlaceholder")}
-            aria-label={title}
-            spellCheck={false}
-            onBlur={(event) => set(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.nativeEvent.isComposing)
-                event.currentTarget.blur();
-            }}
-          />
+          <FontFamilyPicker slot={key} title={title} value={value} onChange={set} />
         </SettingsRow>
       ))}
     </SettingsSection>

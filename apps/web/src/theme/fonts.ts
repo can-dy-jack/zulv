@@ -23,6 +23,16 @@ export const FONT_SIZE_DELTA: Readonly<Record<FontSizeStep, number>> = {
   xl: 2,
 };
 
+/** 界面正文(--font-size-base / --fs-5)在各档对应的 px 值。 */
+export function interfaceFontSizePx(step: FontSizeStep): number {
+  return 14 + FONT_SIZE_DELTA[step];
+}
+
+/** 代码块(--font-size-code = max(10px, --fs-3 + --code-delta))在当前两档联动下的 px 值。 */
+export function codeFontSizePx(sizeStep: FontSizeStep, codeStep: FontSizeStep): number {
+  return Math.max(10, 12 + FONT_SIZE_DELTA[sizeStep] + FONT_SIZE_DELTA[codeStep]);
+}
+
 const isFontSizeStep = (value: unknown): value is FontSizeStep =>
   (FONT_SIZE_STEPS as ReadonlyArray<unknown>).includes(value);
 const normalizeStep = (value: unknown): FontSizeStep => (isFontSizeStep(value) ? value : "md");
