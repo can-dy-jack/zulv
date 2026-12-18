@@ -1,24 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
-import {
-  MODELS_SCHEMA_SQL,
-  MODELS_SCHEMA_VERSION,
-  readModelData,
-  type ModelData,
-} from "@zulv/models";
 import { describe, expect, it } from "vite-plus/test";
 import {
-  buildDraft,
+  buildRow,
   flatten,
   groupEntries,
   isFirstParty,
   keyOf,
   kindOf,
+  modelDataFromModelsDev,
   pickPrice,
-  planImport,
-  writeDrafts,
 } from "./modelsDev.ts";
 
 const model = (over: Record<string, unknown>) => ({
@@ -102,8 +91,6 @@ const RAW = {
   },
 };
 
-const NONE: ModelData = { models: [], aliases: [] };
-
 describe("flatten / groupEntries", () => {
   it("keeps what the database can use and reads cost, limits, modalities and efforts", () => {
     const entry = flatten(RAW).find((item) => item.provider === "acme" && item.id === "acme-fast")!;
@@ -159,56 +146,41 @@ describe("pickPrice", () => {
   const group = (key: string) => groups.find((item) => item.key === key)!;
 
   it("takes the maker's own price when there is one", () => {
-    expect(pickPrice(group("acme-fast"))).toEqual({
-      price: { input: 1, output: 4, cacheRead: 0.1 },
-      note: "价格取自 acme",
-    });
+    expect(pickPrice(group("acme-fast"))).toEqual({ input: 1, output: 4, cacheRead: 0.1 });
   });
 
   it("does not record a 0 cache price: it means 'no separate cache price', not free", () => {
     const raw = {
+      ...RAW,
       acme: {
         models: {
-          "acme-z": model({
-            id: "acme-z",
+          "acme-fast": model({
+            id: "acme-fast",
             cost: { input: 1, output: 4, cache_read: 0, cache_write: 0 },
           }),
         },
       },
     };
-    const group = groupEntries(flatten(raw))[0]!;
-    expect(pickPrice(group).price).toEqual({ input: 1, output: 4 });
+    expect(
+      pickPrice(groupEntries(flatten(raw)).find((group) => group.key === "acme-fast")!),
+    ).toEqual({ input: 1, output: 4 });
   });
 
   it("does not turn a free or subscription 0 from the maker into a price", () => {
-    const result = pickPrice(group("acme-old"));
-    expect(result.price).toBeUndefined();
-    expect(result.note).toContain("0");
+    expect(pickPrice(group("acme-old"))).toBeUndefined();
   });
 
-  it("leaves resellers' prices out unless asked, and then uses the middle one without the 0 plan", () => {
-    const off = pickPrice(group("acme-new"));
-    expect(off.price).toBeUndefined();
-    expect(off.note).toContain("没录");
-    const on = pickPrice(group("acme-new"), true);
-    // 2 和 3 两个转售价(0 价的订阅套餐不算),居中取靠前的那个
-    expect(on.price).toEqual({ input: 2, output: 8 });
-    expect(on.note).toContain("转售平台");
+  it("leaves resellers' prices out", () => {
+    expect(pickPrice(group("acme-new"))).toBeUndefined();
   });
 });
 
-describe("buildDraft", () => {
+describe("buildRow", () => {
   const groups = groupEntries(flatten(RAW));
-  const draft = (key: string, resellerPrices = false) =>
-    buildDraft(
-      groups.find((group) => group.key === key)!,
-      "2026-12-18",
-      resellerPrices,
-    );
+  const row = (key: string) => buildRow(groups.find((group) => group.key === key)!);
 
-  it("is a draft: no verification date, a note saying so, and the capabilities of the maker's entry", () => {
-    const row = draft("acme-fast");
-    expect(row).toMatchObject({
+  it("takes the capabilities and the price of the maker's entry", () => {
+    expect(row("acme-fast")).toMatchObject({
       model: "acme-fast",
       vendor: "acme",
       name: "Acme Fast",
@@ -222,10 +194,7 @@ describe("buildDraft", () => {
       price: { input: 1, output: 4, cacheRead: 0.1 },
       releaseDate: "2026-05-01",
       knowledgeCutoff: "2025-12",
-      source: "models.dev (import draft)",
     });
-    expect(row.verifiedAt).toBeUndefined();
-    expect(row.note).toMatch(/^草稿:2026-12-18 从 models\.dev 导入/);
   });
 
   it("takes the context and the output limit from the same entry, so the output never exceeds the context", () => {
@@ -258,10 +227,7 @@ describe("buildDraft", () => {
       },
     };
     const [q, r] = ["acme-q", "acme-r"].map((key) =>
-      buildDraft(
-        groupEntries(flatten(raw)).find((group) => group.key === key)!,
-        "2026-12-18",
-      ),
+      buildRow(groupEntries(flatten(raw)).find((group) => group.key === key)!),
     );
     // acme 自己写的一对(128000 / 131072)是第一方的值,不跟别的平台拼;但输出比上下文大是写错了,输出不录
     expect(q?.contextWindow).toBe(128_000);
@@ -271,9 +237,22 @@ describe("buildDraft", () => {
     expect(r).not.toHaveProperty("maxOutput");
   });
 
+  it("leaves the thinking levels out for a model that does not think", () => {
+    const raw = {
+      acme: {
+        models: {
+          "acme-p": model({ id: "acme-p", reasoning: false, canonical_model_id: "acme/acme-p" }),
+        },
+      },
+    };
+    const group = groupEntries(flatten(raw))[0]!;
+    expect(buildRow(group)).toMatchObject({ reasoning: false });
+    expect(buildRow(group)).not.toHaveProperty("thinkingLevels");
+  });
+
   it("marks a deprecated model, and decides the kind from the modalities", () => {
-    expect(draft("acme-old").status).toBe("deprecated");
-    expect(draft("pixel-1").kind).toBe("image-generation");
+    expect(row("acme-old").status).toBe("deprecated");
+    expect(row("pixel-1").kind).toBe("image-generation");
     expect(kindOf("x", ["audio"], ["text"])).toBe("speech-to-text");
     expect(kindOf("x", ["text"], ["audio"])).toBe("text-to-speech");
     expect(kindOf("x", ["text"], ["video"])).toBe("video-generation");
@@ -283,136 +262,49 @@ describe("buildDraft", () => {
   });
 });
 
-describe("planImport", () => {
-  const importedOn = "2026-12-18";
-
-  it("imports a whole vendor, and leaves the rows that are already there alone", () => {
-    const current: ModelData = {
-      models: [{ model: "acme-fast", name: "Mine", vendor: "acme", kind: "chat" }],
-      aliases: [],
-    };
-    const plan = planImport(RAW, current, { vendors: ["acme"], importedOn });
-    expect(plan.rows.map((row) => row.model)).toEqual(["acme-new", "acme-old"]);
-    expect(plan.existing).toEqual(["acme-fast"]);
-  });
-
-  it("imports what an agent reported that the database cannot find, and reports what models.dev lacks too", () => {
-    const plan = planImport(RAW, NONE, {
-      importedOn,
-      queries: [
-        { id: "resellerA/acme/acme-fast" },
-        { id: "acme-new", name: "Acme New" },
-        { id: "no-such-model" },
-      ],
-    });
-    expect(plan.rows.map((row) => row.model).sort()).toEqual(["acme-fast", "acme-new"]);
-    expect(plan.unmatched).toEqual(["no-such-model"]);
-  });
-
-  it("does not import what the database can already find", () => {
-    const current: ModelData = {
-      models: [{ model: "acme-new", name: "Acme New", vendor: "acme", kind: "chat" }],
-      aliases: [],
-    };
-    const plan = planImport(RAW, current, { importedOn, queries: [{ id: "acme-new" }] });
-    expect(plan.rows).toEqual([]);
-    expect(plan.unmatched).toEqual([]);
-  });
-
-  it("adds an alias for a platform's own spelling of an id, and only when it would not be found otherwise", () => {
-    const raw = {
-      acme: { models: { "acme-fast": model({ id: "acme-fast", cost: { input: 1, output: 4 } }) } },
-      bedrock: {
-        models: {
-          "apac.acme.acme-fast-v1:0": model({
-            id: "apac.acme.acme-fast-v1:0",
-            canonical_model_id: "acme/acme-fast",
-          }),
-        },
+describe("modelDataFromModelsDev", () => {
+  it("makes one row per model, sorted, and leaves out what resellers list on their own", () => {
+    const data = modelDataFromModelsDev({
+      ...RAW,
+      // 平台自己单列的、不知道是谁家的模型(它的名字没在任何 canonical 前缀里出现过)
+      gateway: {
+        models: { "mystery-1": model({ id: "mystery-1", cost: { input: 1, output: 2 } }) },
       },
-    };
-    const plan = planImport(raw, NONE, {
-      importedOn,
-      queries: [{ id: "bedrock/apac.acme.acme-fast-v1:0" }, { id: "acme-fast" }],
     });
-    expect(plan.rows.map((row) => row.model)).toEqual(["acme-fast"]);
-    expect(plan.aliases).toEqual([
-      { alias: "bedrock/apac.acme.acme-fast-v1:0", model: "acme-fast" },
+    expect(data.models.map((row) => `${row.vendor}/${row.model}`)).toEqual([
+      "acme/acme-fast",
+      "acme/acme-new",
+      "acme/acme-old",
+      "pixelco/pixel-1",
     ]);
-  });
-
-  it("does not start a row for a dated spelling whose undated model is there, and only adds an alias when needed", () => {
-    const raw = {
-      acme: {
-        models: {
-          "acme-fast-20260101": model({ id: "acme-fast-20260101", cost: { input: 1, output: 4 } }),
-        },
-      },
-    };
-    const current: ModelData = {
-      models: [{ model: "acme-fast", name: "Acme Fast", vendor: "acme", kind: "chat" }],
-      aliases: [],
-    };
-    // 日期写法本来就认得出来:不用导入,也不用别名
-    const found = planImport(raw, current, { importedOn, queries: [{ id: "acme-fast-20260101" }] });
-    expect(found.rows).toEqual([]);
-    expect(found.aliases).toEqual([]);
-    // 平台的写法认不出来时,别名指向不带日期的那个
-    const odd = planImport(raw, current, {
-      importedOn,
-      queries: [{ id: "x.acme-fast-20260101-v1:0" }],
-    });
-    expect(odd.unmatched).toEqual(["x.acme-fast-20260101-v1:0"]);
+    expect(data.aliases).toEqual([]);
   });
 
   it("keeps the model on more platforms when two makers claim the same key", () => {
-    const raw = {
-      one: { models: { x: model({ id: "x", canonical_model_id: "makerone/shared" }) } },
-      two: { models: { y: model({ id: "y", canonical_model_id: "makertwo/shared" }) } },
-      three: { models: { z: model({ id: "z", canonical_model_id: "makertwo/shared" }) } },
-    };
-    const plan = planImport(raw, NONE, { importedOn, vendors: ["makerone", "makertwo"] });
-    expect(plan.rows.map((row) => row.vendor)).toEqual(["makertwo"]);
-    expect(plan.conflicts).toHaveLength(1);
+    const entry = (canonical: string) =>
+      model({ id: "twin", canonical_model_id: canonical, cost: { input: 1, output: 2 } });
+    const data = modelDataFromModelsDev({
+      a: { models: { twin: entry("makerA/twin") } },
+      b: { models: { twin: entry("makerB/twin") } },
+      c: { models: { twin: entry("makerB/twin") } },
+    });
+    expect(data.models.map((row) => row.vendor)).toEqual(["makerb"]);
   });
-});
 
-describe("writeDrafts", () => {
-  it("writes drafts into a database with the real schema, and the reader reads them back", () => {
-    const dir = mkdtempSync(join(tmpdir(), "zulv-import-"));
-    try {
-      const path = join(dir, "models.sqlite");
-      const db = new DatabaseSync(path);
-      db.exec("PRAGMA foreign_keys = ON");
-      db.exec(MODELS_SCHEMA_SQL);
-      db.prepare("INSERT INTO meta VALUES ('schema_version', ?)").run(
-        String(MODELS_SCHEMA_VERSION),
-      );
-      const plan = planImport(RAW, NONE, {
-        vendors: ["acme", "pixelco"],
-        importedOn: "2026-12-18",
-      });
-      writeDrafts(db, { ...plan, aliases: [{ alias: "acme-latest", model: "acme-fast" }] });
-      // 再写一遍会撞主键:整个事务回滚,不留半截
-      expect(() => writeDrafts(db, plan)).toThrow();
-      db.close();
-      const data = readModelData(path);
-      expect(data.models.map((row) => row.model)).toEqual([
-        "acme-fast",
-        "acme-new",
-        "acme-old",
-        "pixel-1",
-      ]);
-      expect(
-        data.models.every((row) => row.verifiedAt === undefined && row.note?.startsWith("草稿")),
-      ).toBe(true);
-      expect(data.models.find((row) => row.model === "acme-fast")).toMatchObject({
-        thinkingLevels: ["low", "high"],
-        price: { input: 1, output: 4, cacheRead: 0.1 },
-      });
-      expect(data.aliases).toEqual([{ alias: "acme-latest", model: "acme-fast" }]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it("does not keep a dated spelling when the undated model is there with the same price", () => {
+    const entry = (id: string, input: number) =>
+      model({ id, canonical_model_id: `acme/${id}`, cost: { input, output: 4 } });
+    const data = modelDataFromModelsDev({
+      acme: {
+        models: {
+          "acme-m": entry("acme-m", 1),
+          "acme-m-20260101": entry("acme-m-20260101", 1),
+          "acme-n": entry("acme-n", 1),
+          // 带日期的价格不一样:单独留着
+          "acme-n-2026-01-01": entry("acme-n-2026-01-01", 2),
+        },
+      },
+    });
+    expect(data.models.map((row) => row.model)).toEqual(["acme-m", "acme-n", "acme-n-2026-01-01"]);
   });
 });

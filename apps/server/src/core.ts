@@ -53,7 +53,7 @@ import { startWorker } from "./orchestration/worker.ts";
 
 export interface CoreOptions {
   readonly dbPath: string;
-  /** 模型库(价格、能力);不传就按 `findModelsPath` 找 `models.sqlite` 读。 */
+  /** 模型库(价格、能力);不传就读随客户端带的快照(不联网)。 */
   readonly models?: ModelBook;
   /** agent 注册表;用打开的数据库构造(自定义 agent 存在库里)。 */
   readonly agents: (db: Db) => AgentRegistry;

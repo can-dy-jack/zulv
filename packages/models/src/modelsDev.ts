@@ -1,30 +1,19 @@
-import type { DatabaseSync } from "node:sqlite";
-import {
-  MODALITIES,
-  type Modality,
-  type ModelData,
-  type ModelKind,
-  type ModelRow,
-  type ModelStatus,
-} from "@zulv/models";
-import {
-  catalogEntriesOf,
-  createCatalogIndex,
-  type CatalogEntry,
-} from "../src/agents/modelCatalog.ts";
+import { MODALITIES } from "./schema.ts";
+import type { Modality, ModelData, ModelKind, ModelRow } from "./types.ts";
 
-// 开发者用的工具(不随客户端发,运行时也不联网):把 models.dev 的数据导成模型库的"草稿"行,
-// 再由人去核对、修改。入口是 `import-models-dev.ts`,这里是纯逻辑(除了最后写库的 `writeDrafts`)。
+// models.dev 的数据 → 模型库(`ModelData`)。纯逻辑,联网和缓存在服务端的 `apps/server/src/models`。
 //
 // models.dev 一个模型会被几十个转售平台各列一遍(价格还差很多),所以先按 `canonical_model_id`
 // (`厂商/模型`)把它们合成一组,一组一行:厂商取前缀,没有 canonical 的第一方条目按"平台/id"补一个,
-// 才能和转售平台的同一个模型合到一起。
+// 才能和转售平台的同一个模型合到一起。能力优先取第一方的;价格只取第一方的(转售价各家不一样,拿来算金额会误导)。
 
 export interface DevEntry {
   readonly provider: string;
   readonly id: string;
   readonly name: string;
   readonly canonical: string;
+  /** models.dev 没给 `canonical_model_id`,`canonical` 是按"平台/id"补的。 */
+  readonly synthetic: boolean;
   readonly family?: string;
   readonly cost?: {
     readonly input?: number;
@@ -107,6 +96,7 @@ export function flatten(raw: unknown): DevEntry[] {
         id,
         name: text(model["name"]) ?? id,
         canonical: text(model["canonical_model_id"]) ?? `${provider}/${id}`,
+        synthetic: text(model["canonical_model_id"]) === undefined,
         deprecated: model["status"] === "deprecated",
         ...(family === undefined ? {} : { family }),
         ...(input === undefined && output === undefined
@@ -141,10 +131,21 @@ export const keyOf = (name: string): string =>
     .replace(/:[^/:]*$/, "")
     .trim();
 
-/** 把同一个模型在各个平台的条目合成一组。key 为空的丢掉。 */
+/**
+ * 把同一个模型在各个平台的条目合成一组。key 为空的丢掉。
+ * 没有 canonical 的条目(平台自己的模型)只在这个平台是个厂商(别的条目的 canonical 前缀里出现过)时留下:
+ * 转售平台自己单列的、不知道是谁家的模型,拿不准厂商,价格也只是那个平台的价,不要。
+ */
 export function groupEntries(entries: ReadonlyArray<DevEntry>): DevGroup[] {
+  const makers = new Set(
+    entries.flatMap((entry) => {
+      const slash = entry.canonical.indexOf("/");
+      return entry.synthetic || slash <= 0 ? [] : [entry.canonical.slice(0, slash).toLowerCase()];
+    }),
+  );
   const groups = new Map<string, DevEntry[]>();
   for (const entry of entries) {
+    if (entry.synthetic && !makers.has(entry.provider.toLowerCase())) continue;
     const list = groups.get(entry.canonical) ?? [];
     list.push(entry);
     groups.set(entry.canonical, list);
@@ -216,61 +217,40 @@ export function kindOf(
   return "chat";
 }
 
-interface PricePick {
-  readonly price?: NonNullable<ModelRow["price"]>;
-  readonly note?: string;
-}
-
 /**
- * 价格:第一方标了就用第一方的(标 0 是免费或订阅,不当价格);没有第一方价格默认不录
- * (转售平台各家价格差很多,拿来算金额会误导);`resellerPrices` 打开才取转售平台里价格居中的那一条
- * (整条一起拿,不拼凑),并写明这不是官方价。0 价的转售条目(订阅套餐、免费档)不参与。
+ * 价格:第一方标了就用第一方的(标 0 是免费或订阅,不当价格);没有第一方价格就不录
+ * (转售平台的价格各家不一样,不当官方价用;查不到价的由 LiteLLM 的价格兜底,见 `litellm.ts`)。
+ * 缓存价写 0 多半是"没有单独的缓存价"(不是免费):不录,统计时按输入价算。
  */
-export function pickPrice(group: DevGroup, resellerPrices = false): PricePick {
-  const priced = (entry: DevEntry) =>
-    entry.cost?.input !== undefined && entry.cost.output !== undefined;
+export function pickPrice(group: DevGroup): ModelRow["price"] {
   const own = group.entries.filter(
-    (entry) => isFirstParty(group.vendor, entry.provider) && priced(entry),
+    (entry) =>
+      isFirstParty(group.vendor, entry.provider) &&
+      entry.cost?.input !== undefined &&
+      entry.cost.output !== undefined,
   );
   const first = own.find((entry) => entry.provider === group.vendor) ?? own[0];
-  const toPrice = (entry: DevEntry): NonNullable<ModelRow["price"]> => ({
-    input: entry.cost!.input!,
-    output: entry.cost!.output!,
-    // models.dev 里缓存价写 0 多半是"没有单独的缓存价"(不是免费):不录,统计时按输入价算
-    ...(!entry.cost!.cacheRead ? {} : { cacheRead: entry.cost!.cacheRead }),
-    ...(!entry.cost!.cacheWrite ? {} : { cacheWrite: entry.cost!.cacheWrite }),
-  });
-  if (first !== undefined) {
-    const price = toPrice(first);
-    return price.input > 0 && price.output > 0
-      ? { price, note: `价格取自 ${first.provider}` }
-      : { note: `${first.provider} 标的价格是 0(免费或订阅),价格没录` };
-  }
-  const resale = group.entries
-    .filter((entry) => priced(entry) && entry.cost!.input! > 0 && entry.cost!.output! > 0)
-    .sort((a, b) => a.cost!.input! - b.cost!.input! || a.cost!.output! - b.cost!.output!);
-  if (resale.length === 0) return {};
-  if (!resellerPrices)
-    return { note: `没有第一方价格,价格没录(转售平台的价格各家不一样,不当官方价用)` };
-  const median = resale[Math.floor((resale.length - 1) / 2)]!;
-  const lo = resale[0]!.cost!.input!;
-  const hi = resale[resale.length - 1]!.cost!.input!;
+  if (first?.cost === undefined) return undefined;
+  const { input, output, cacheRead, cacheWrite } = first.cost;
+  if (!input || !output) return undefined;
   return {
-    price: toPrice(median),
-    note: `没有第一方价格:取的是 ${resale.length} 个转售平台里居中的(输入价 ${lo}–${hi}),不是官方价`,
+    input,
+    output,
+    ...(!cacheRead ? {} : { cacheRead }),
+    ...(!cacheWrite ? {} : { cacheWrite }),
   };
 }
 
-/** 一组条目 → 模型库的一行草稿(`verifiedAt` 留空 = 还没核对)。 */
-export function buildDraft(group: DevGroup, importedOn: string, resellerPrices = false): ModelRow {
+/** 一组条目 → 模型库的一行。 */
+export function buildRow(group: DevGroup): ModelRow {
   const input = pick(group, (entry) => entry.input);
   const output = pick(group, (entry) => entry.output);
-  const { price, note: priceNote } = pickPrice(group, resellerPrices);
+  const price = pickPrice(group);
   const name = pick(group, (entry) => entry.name) ?? group.key;
   const family = pick(group, (entry) => entry.family);
   // 上下文和最大输出要来自同一个平台的同一条(各取各的会凑出"输出比上下文还大"):
   // 有成对的就取成对的(第一方优先,否则出现最多的),没有成对的各取各的;最后输出超过上下文的丢掉
-  // (models.dev 自己也有写错的,宁可不录,留给人核对)
+  // (models.dev 自己也有写错的,宁可不录)
   const limits = pick(group, (entry) =>
     entry.context !== undefined && entry.maxOutput !== undefined
       ? { context: entry.context, maxOutput: entry.maxOutput }
@@ -283,18 +263,14 @@ export function buildDraft(group: DevGroup, importedOn: string, resellerPrices =
       ? undefined
       : pickedOutput;
   const reasoning = pick(group, (entry) => entry.reasoning);
-  const thinkingLevels = pick(group, (entry) => entry.efforts);
+  // 转售平台常给不会思考的模型也标一套强度:自己说不会思考就不留
+  const thinkingLevels = reasoning === false ? undefined : pick(group, (entry) => entry.efforts);
   const knowledgeCutoff = pick(group, (entry) => entry.knowledge);
   const own = group.entries.filter((entry) => isFirstParty(group.vendor, entry.provider));
   const releaseDate = [...(own.length > 0 ? own : group.entries)]
     .flatMap((entry) => (entry.releaseDate === undefined ? [] : [entry.releaseDate]))
     .sort()[0];
-  const deprecated = pick(group, (entry) => entry.deprecated);
-  const status: ModelStatus = deprecated === true ? "deprecated" : "active";
-  const notes = [
-    `草稿:${importedOn} 从 models.dev 导入(${group.entries.length} 个平台),没有核对官方页`,
-    ...(priceNote === undefined ? [] : [priceNote]),
-  ];
+  const status = pick(group, (entry) => entry.deprecated) === true ? "deprecated" : "active";
   return {
     model: group.key,
     name,
@@ -311,161 +287,32 @@ export function buildDraft(group: DevGroup, importedOn: string, resellerPrices =
     ...(price === undefined ? {} : { price }),
     ...(releaseDate === undefined ? {} : { releaseDate }),
     ...(knowledgeCutoff === undefined ? {} : { knowledgeCutoff }),
-    source: "models.dev (import draft)",
-    sourceUrl: "https://models.dev/",
-    note: notes.join(";"),
   };
 }
 
 const DATE_SUFFIX = /-(\d{8}|\d{4}-\d{2}-\d{2})$/;
 
-export interface GapQuery {
-  readonly id: string;
-  readonly name?: string | undefined;
-  readonly description?: string | undefined;
-}
-
-export interface ImportPlan {
-  readonly rows: ReadonlyArray<ModelRow>;
-  readonly aliases: ReadonlyArray<{ readonly alias: string; readonly model: string }>;
-  /** 要导入、但库里已经有同名 key 的(不覆盖)。 */
-  readonly existing: ReadonlyArray<string>;
-  /** 查不到(models.dev 里也没有)的 id,只能手动补。 */
-  readonly unmatched: ReadonlyArray<string>;
-  /** 同一个 key 被不同组争抢,只留了平台最多的那个。 */
-  readonly conflicts: ReadonlyArray<string>;
-}
-
-export interface PlanOptions {
-  /** 整家厂商导入(canonical 前缀)。 */
-  readonly vendors?: ReadonlyArray<string>;
-  /** agent 报的模型:库里没有的会去 models.dev 里找,找到就导入。 */
-  readonly queries?: ReadonlyArray<GapQuery>;
-  readonly importedOn: string;
-  /** 没有第一方价格时也取转售平台的中位数(默认不取)。 */
-  readonly resellerPrices?: boolean;
-}
+const samePrice = (a: ModelRow["price"], b: ModelRow["price"]): boolean =>
+  JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
- * 算出要往库里加什么:不动已有的行,只加新的草稿行;
- * 按 agent 的模型导入时,再检查导入之后它们真的能被查到,查不到的补一条别名(转售平台自己的 id 写法)。
+ * 整份 models.dev 的 api.json → 模型库。同一个 key 被不同厂商争抢时留平台最多的那个。
+ * 带日期的写法(`claude-haiku-4-5-20251001`)在查价和补全里本来就认"名字 + 日期":
+ * 不带日期的那个在、价格也一样就不另起一行;价格不一样的(`gpt-4o-2024-05-13`)才单独留着。
  */
-export function planImport(
-  raw: unknown,
-  current: ModelData,
-  { vendors = [], queries = [], importedOn, resellerPrices = false }: PlanOptions,
-): ImportPlan {
-  const groups = groupEntries(flatten(raw));
-  const byEntry = new Map<string, DevGroup>();
-  for (const group of groups)
-    for (const entry of group.entries) byEntry.set(`${entry.provider}\0${entry.id}`, group);
-
+export function modelDataFromModelsDev(raw: unknown): ModelData {
   const chosen = new Map<string, DevGroup>();
-  const conflicts: string[] = [];
-  const choose = (group: DevGroup) => {
+  for (const group of groupEntries(flatten(raw))) {
     const same = chosen.get(group.key);
-    if (same === undefined || same.canonical === group.canonical) {
+    if (same === undefined || group.entries.length > same.entries.length)
       chosen.set(group.key, group);
-      return;
-    }
-    conflicts.push(`${group.key}: ${same.canonical} / ${group.canonical}`);
-    if (group.entries.length > same.entries.length) chosen.set(group.key, group);
-  };
-
-  const wanted = new Set(vendors.map((vendor) => vendor.toLowerCase()));
-  for (const group of groups) if (wanted.has(group.vendor)) choose(group);
-
-  const currentIndex = createCatalogIndex(catalogEntriesOf(current));
-  const devIndex = createCatalogIndex(
-    flatten(raw).map((entry): CatalogEntry => ({
-      provider: entry.provider,
-      id: entry.id,
-      name: entry.name,
-    })),
-  );
-  const unmatched: string[] = [];
-  const viaQuery = new Map<string, DevGroup>();
-  for (const query of queries) {
-    if (currentIndex.lookup(query) !== null) continue;
-    const hit = devIndex.lookup(query);
-    const group = hit === null ? undefined : byEntry.get(`${hit.provider}\0${hit.id}`);
-    if (group === undefined) unmatched.push(query.id);
-    else {
-      choose(group);
-      viaQuery.set(query.id, group);
-    }
   }
-
-  const existingKeys = new Set(current.models.map((row) => row.model));
-  const existing = [...chosen.keys()].filter((key) => existingKeys.has(key));
-  // 带日期的写法(`claude-haiku-4-5-20251001`)在价格和补全里本来就认"名字 + 日期":
-  // 不带日期的那个已经在库里(或这次一起导入)就不另起一行,只在需要时补别名
-  const targetOf = (key: string): string => {
-    const base = key.replace(DATE_SUFFIX, "");
-    return base !== key && (existingKeys.has(base) || chosen.has(base)) ? base : key;
-  };
-  const rows = [...chosen.values()]
-    .filter((group) => !existingKeys.has(group.key) && targetOf(group.key) === group.key)
-    .map((group) => buildDraft(group, importedOn, resellerPrices))
-    .sort((a, b) => a.vendor.localeCompare(b.vendor) || a.model.localeCompare(b.model));
-
-  // 导入之后还查不到的(平台自己的 id 写法,如 bedrock 的 `au.anthropic.…`):补别名
-  const after = createCatalogIndex(
-    catalogEntriesOf({ models: [...current.models, ...rows], aliases: current.aliases }),
-  );
-  const takenAliases = new Set(current.aliases.map((entry) => entry.alias));
-  const aliases: Array<{ alias: string; model: string }> = [];
-  for (const query of queries) {
-    const group = viaQuery.get(query.id);
-    if (group === undefined || after.lookup(query) !== null) continue;
-    const alias = query.id.toLowerCase();
-    const model = targetOf(group.key);
-    if (alias === model || existingKeys.has(alias) || takenAliases.has(alias)) continue;
-    takenAliases.add(alias);
-    aliases.push({ alias, model });
-  }
-  return { rows, aliases, existing, unmatched, conflicts };
-}
-
-/** 写进模型库(只加不改,一个事务)。要求这个库已经是新结构。 */
-export function writeDrafts(db: DatabaseSync, plan: ImportPlan): void {
-  const insert = db.prepare(`INSERT INTO models
-    (model, name, vendor, family, kind, status, context_window, max_output, input_modalities, output_modalities,
-     reasoning, thinking_levels, input_price, output_price, cache_read_price, cache_write_price,
-     release_date, knowledge_cutoff, source, source_url, note, verified_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`);
-  const json = (value: unknown) => (value === undefined ? null : JSON.stringify(value));
-  db.exec("BEGIN");
-  try {
-    for (const row of plan.rows)
-      insert.run(
-        row.model,
-        row.name,
-        row.vendor,
-        row.family ?? null,
-        row.kind,
-        row.status ?? null,
-        row.contextWindow ?? null,
-        row.maxOutput ?? null,
-        json(row.input),
-        json(row.output),
-        row.reasoning === undefined ? null : row.reasoning ? 1 : 0,
-        json(row.thinkingLevels),
-        row.price?.input ?? null,
-        row.price?.output ?? null,
-        row.price?.cacheRead ?? null,
-        row.price?.cacheWrite ?? null,
-        row.releaseDate ?? null,
-        row.knowledgeCutoff ?? null,
-        row.source ?? null,
-        row.sourceUrl ?? null,
-        row.note ?? null,
-      );
-    const alias = db.prepare("INSERT INTO model_aliases (alias, model) VALUES (?, ?)");
-    for (const entry of plan.aliases) alias.run(entry.alias, entry.model);
-    db.exec("COMMIT");
-  } catch (error) {
-    db.exec("ROLLBACK");
-    throw error;
-  }
+  const rows = new Map([...chosen].map(([key, group]) => [key, buildRow(group)] as const));
+  const kept = [...rows.values()].filter((row) => {
+    const base = row.model.replace(DATE_SUFFIX, "");
+    const baseRow = base === row.model ? undefined : rows.get(base);
+    return baseRow === undefined || !samePrice(baseRow.price, row.price);
+  });
+  kept.sort((a, b) => a.vendor.localeCompare(b.vendor) || a.model.localeCompare(b.model));
+  return { models: kept, aliases: [] };
 }

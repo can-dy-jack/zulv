@@ -1,8 +1,8 @@
 import type { Modality, ModelCapabilities } from "@zulv/contracts";
 import type { ModelData } from "@zulv/models";
 
-// 模型能力的补全来源:模型库(`models.sqlite`,开发者维护、随客户端发,见 `apps/server/src/models`)。
-// 只补 agent 自己没说的字段,所以优先级最低;匹配不上就不补(不猜)。不联网。
+// 模型能力的补全来源:模型库(models.dev 整理出的快照,见 `apps/server/src/models`)。
+// 只补 agent 自己没说的字段,所以优先级最低;匹配不上就不补(不猜)。
 
 /** 一条:只留补全用得上的字段。`provider` 是模型库里的厂商(vendor),agent 预设按它缩小查找范围。 */
 export interface CatalogEntry {
@@ -200,4 +200,21 @@ export function catalogEntriesOf(data: ModelData): CatalogEntry[] {
 
 export function createModelCatalog(data: ModelData): ModelCatalog {
   return createCatalogIndex(catalogEntriesOf(data));
+}
+
+/** 跟着模型库走的补全:库在后台刷新、换了数据以后,下一次查就用新的。 */
+export function createLiveModelCatalog(book: {
+  readonly data: ModelData;
+  subscribe(listener: () => void): () => void;
+}): ModelCatalog {
+  let current = createModelCatalog(book.data);
+  book.subscribe(() => {
+    current = createModelCatalog(book.data);
+  });
+  return {
+    lookup: (query) => current.lookup(query),
+    get size() {
+      return current.size;
+    },
+  };
 }
