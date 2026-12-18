@@ -105,6 +105,12 @@ export const OPEN_SOURCE_DEPENDENCIES: ReadonlyArray<OpenSourceDependency> = [
     scopes: ["web"],
   },
   {
+    name: "@visactor/vtable",
+    license: "MIT",
+    url: "https://visactor.io/vtable",
+    scopes: ["web"],
+  },
+  {
     name: "@xterm/addon-fit",
     license: "MIT",
     url: "https://github.com/xtermjs/xterm.js",

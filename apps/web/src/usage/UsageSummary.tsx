@@ -17,13 +17,32 @@ export function UsageSummary({ totals, metric, onMetric }: Props) {
   const isCost = metric === "cost";
   const value =
     totals && (isCost ? costText(totals, locale) : formatTokens(totals.totalTokens, locale));
-  const hint =
+  const exact = totals
+    ? isCost
+      ? new Intl.NumberFormat(locale, {
+          style: "currency",
+          currency: "USD",
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 4,
+        }).format(totals.costUsd)
+      : totals.totalTokens.toLocaleString(locale)
+    : undefined;
+  const unpriced = totals !== null && totals.unpricedTokens > 0;
+  const turns =
     totals &&
-    (isCost
-      ? totals.unpricedTokens > 0
+    t("tokensPage.turnsCount", {
+      count: totals.turns,
+      turns: totals.turns.toLocaleString(locale),
+    });
+  const detail = totals
+    ? isCost
+      ? unpriced
         ? t("tokensPage.unpricedHint", { tokens: formatTokens(totals.unpricedTokens, locale) })
         : t("tokensPage.estimatedHint")
-      : t("tokensPage.reasoningLine", { tokens: formatTokens(totals.reasoning, locale) }));
+      : totals.reasoning > 0
+        ? t("tokensPage.reasoningLine", { tokens: formatTokens(totals.reasoning, locale) })
+        : null
+    : null;
   return (
     <section
       className={styles.root}
@@ -41,8 +60,13 @@ export function UsageSummary({ totals, metric, onMetric }: Props) {
           ]}
         />
       </div>
-      <strong title={totals?.totalTokens.toLocaleString(locale)}>{value ?? "—"}</strong>
-      {hint && <small>{hint}</small>}
+      <strong title={exact}>{value ?? "—"}</strong>
+      {(turns || detail) && (
+        <div className={styles.meta}>
+          {turns && <span>{turns}</span>}
+          {detail && <span data-tone={isCost && unpriced ? "warning" : undefined}>{detail}</span>}
+        </div>
+      )}
     </section>
   );
 }

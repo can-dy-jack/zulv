@@ -1,18 +1,17 @@
 import { useTheme } from "../theme/index.ts";
 
-/** 分类色板:按主题里的语义色取,系列比色多时轮流使用(堆叠图里相邻的系列仍然不同)。 */
+/** 分类色板:主题里的一组分得开的系列色,按固定顺序取用;系列比色多时轮流使用(相邻的系列仍然不同)。 */
 const PALETTE = [
-  "link",
-  "success",
-  "warning",
-  "syntax-keyword",
-  "syntax-string",
-  "syntax-function",
-  "syntax-number",
-  "syntax-type",
-  "syntax-variable",
-  "syntax-attr",
-  "danger",
+  "chart-1",
+  "chart-2",
+  "chart-3",
+  "chart-4",
+  "chart-5",
+  "chart-6",
+  "chart-7",
+  "chart-8",
+  "chart-9",
+  "chart-10",
 ] as const;
 
 export function useSeriesColors(): ReadonlyArray<string> {

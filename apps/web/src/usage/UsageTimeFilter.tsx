@@ -5,6 +5,7 @@ import { Select } from "../ui/Select.tsx";
 import {
   USAGE_RANGES,
   isSteppable,
+  localDateKey,
   rangeDates,
   stepRange,
   usageRange,
@@ -19,10 +20,12 @@ interface Props {
   /** 当前时刻和客户端时区(本地减 UTC 的分钟数):算范围覆盖的日期用。 */
   readonly now: number;
   readonly tzOffsetMinutes: number;
+  /** 最早一条记录的时间(毫秒);`all` 范围用它写"统计起始于…"。 */
+  readonly earliest: number | null;
 }
 
 /** 时间范围:预设(今天 / 近 7 天 / … / 今年 / 全部)、前后翻周期、自定义起止日期。 */
-export function UsageTimeFilter({ range, onRange, now, tzOffsetMinutes }: Props) {
+export function UsageTimeFilter({ range, onRange, now, tzOffsetMinutes, earliest }: Props) {
   const { t } = useTranslation();
   const dates = rangeDates(range, now, tzOffsetMinutes);
   const steppable = isSteppable(range);
@@ -59,6 +62,11 @@ export function UsageTimeFilter({ range, onRange, now, tzOffsetMinutes }: Props)
         options={USAGE_RANGES.map((id) => ({ value: id, label: t(`tokensPage.range.${id}`) }))}
         onChange={pick}
       />
+      {range.id === "all" && earliest !== null && (
+        <p className={styles.since}>
+          {t("tokensPage.range.since", { date: localDateKey(earliest, tzOffsetMinutes) })}
+        </p>
+      )}
       {steppable && (
         <div className={styles.stepper}>
           <Button

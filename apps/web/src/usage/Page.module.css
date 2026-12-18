@@ -18,6 +18,21 @@
   height: var(--toolbar-height);
   padding: 0 clamp(12px, 2cqw, 32px);
 }
+.activeFilters {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+.activeFilterText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .body {
   --gutter: clamp(14px, 1.6cqw, 28px);
   display: flex;
@@ -47,9 +62,6 @@
   min-height: 320px;
   overflow: hidden;
 }
-.error {
-  color: var(--danger);
-}
 .empty {
   display: flex;
   flex: 1;
@@ -66,6 +78,35 @@
 .empty strong {
   color: var(--text-1);
   font-size: var(--font-size-lg);
+}
+.emptyDetail {
+  max-width: 420px;
+  margin: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.lazyLoading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 240px;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+.spinning {
+  animation: page-spin 1s linear infinite;
+}
+@keyframes page-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinning {
+    animation: none;
+  }
 }
 .label {
   display: inline-flex;

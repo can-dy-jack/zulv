@@ -101,7 +101,14 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
           </span>
         )}
       </div>
-      <div className={styles.barTrack} aria-hidden>
+      <div
+        className={styles.barTrack}
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={used}
+      >
         <div
           className={styles.barFill}
           data-level={barLevel(used)}

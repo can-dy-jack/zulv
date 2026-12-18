@@ -21,6 +21,9 @@ export const localOffsetMinutes = (now: Date = new Date()): number => -now.getTi
 const dateKey = (at: number, tz: number): string =>
   new Date(at + tz * 60_000).toISOString().slice(0, 10);
 
+/** 某一时刻在客户端时区里的本地日历日 `YYYY-MM-DD`。 */
+export const localDateKey = dateKey;
+
 const startOfLocalDay = (at: number, tz: number): number =>
   Math.floor((at + tz * 60_000) / DAY_MS) * DAY_MS - tz * 60_000;
 

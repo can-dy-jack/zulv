@@ -29,6 +29,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.since {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
 .custom {
   display: flex;
   align-items: center;

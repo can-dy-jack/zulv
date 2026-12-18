@@ -38,7 +38,11 @@ export function UsageMultiFilter(props: Props) {
       trigger={
         <Button disabled={!options.length} aria-label={`${title}: ${summary}`}>
           <span className={styles.title}>{title}</span>
-          <span className={styles.summary} title={summary}>
+          <span
+            className={styles.summary}
+            data-active={selection !== null || undefined}
+            title={selection === null ? summary : picked.map((item) => item.label).join(", ")}
+          >
             {summary}
           </span>
           <ChevronDown size={13} />

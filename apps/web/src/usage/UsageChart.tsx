@@ -45,17 +45,53 @@ export default memo(function UsageChart({
   const { granularity, buckets } = series;
   const isCost = metric === "cost";
   const stacks = useMemo(() => stackSeries(series, dimension, metric), [series, dimension, metric]);
+  // 系列色按总 Token 固定分配(不跟当前统计口径的排序变),切换 Token / 金额时同一个系列不会换颜色
+  const colorIndex = useMemo(
+    () =>
+      new Map(
+        [...stacks]
+          .sort((a, b) => b.total.totalTokens - a.total.totalTokens || a.key.localeCompare(b.key))
+          .map((item, index) => [item.key, index] as const),
+      ),
+    [stacks],
+  );
+  const colorOf = (key: string) => colors[(colorIndex.get(key) ?? 0) % colors.length]!;
   const format = (value: number) =>
     isCost ? formatUsd(value, locale) : formatTokens(value, locale);
+  // 金额很小时(不足 $0.01 的刻度)坐标轴要留着小数位,否则每个刻度都写成 <$0.01
+  const maxValue = stacks.reduce(
+    (max, item) => item.values.reduce((sum, value) => Math.max(sum, value), max),
+    0,
+  );
+  const preciseCost = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 4,
+  });
+  const axisFormat = (amount: number) =>
+    isCost && maxValue > 0 && maxValue < 0.1 ? preciseCost.format(amount) : format(amount);
   const exact = new Intl.NumberFormat(locale);
   const value = (amount: number) => (isCost ? formatUsd(amount, locale) : exact.format(amount));
 
   const option: ChartOption = (() => {
-    const names = stacks.map((item) => labelOf(dimension, item.key));
+    // 同名系列(例如两个同名的 Provider 实例)在图例和 tooltip 里加键的前几位区分
+    const rawNames = stacks.map((item) => ({ key: item.key, name: labelOf(dimension, item.key) }));
+    const nameCounts = new Map<string, number>();
+    for (const { name } of rawNames) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    const names = new Map(
+      rawNames.map(({ key, name }) => [
+        key,
+        (nameCounts.get(name) ?? 0) > 1 ? `${name} (${key.slice(0, 8)})` : name,
+      ]),
+    );
     const zoom = buckets.length > ZOOM_FROM_BUCKETS;
     const details = (at: number) => {
       const rows = stacks
-        .map((item, index) => ({ index, amount: cellMetric(item.totals[at]!, metric) }))
+        .map((item) => ({
+          key: item.key,
+          name: names.get(item.key)!,
+          amount: cellMetric(item.totals[at]!, metric),
+        }))
         .filter((row) => row.amount > 0)
         .sort((a, b) => b.amount - a.amount);
       const total = rows.reduce((sum, row) => sum + row.amount, 0);
@@ -67,13 +103,13 @@ export default memo(function UsageChart({
         element("span", undefined, value(total)),
       );
       root.append(head);
-      for (const { index, amount } of rows.slice(0, TOOLTIP_ROWS)) {
+      for (const { key, name, amount } of rows.slice(0, TOOLTIP_ROWS)) {
         const row = element("div", styles.tipRow);
         const dot = element("i");
-        dot.style.background = colors[index % colors.length]!;
+        dot.style.background = colorOf(key);
         row.append(
           dot,
-          element("span", styles.tipName, names[index]),
+          element("span", styles.tipName, name),
           element("span", undefined, value(amount)),
           element("span", styles.tipShare, formatPercent(amount / total, locale)),
         );
@@ -129,7 +165,7 @@ export default memo(function UsageChart({
           fontSize: axisLabel.fontSize,
           color: tokens["text-3"],
         },
-        data: names,
+        data: stacks.map((item) => names.get(item.key)!),
       },
       grid: { top: 40, left: 0, right: 0, bottom: zoom ? 34 : 2, outerBoundsMode: "same" },
       tooltip: {
@@ -155,7 +191,7 @@ export default memo(function UsageChart({
         splitNumber: 4,
         minInterval: isCost ? 0 : 1,
         splitLine: { lineStyle: { color: tokens["border-subtle"] } },
-        axisLabel: { ...axisLabel, formatter: (amount: number) => format(amount) },
+        axisLabel: { ...axisLabel, formatter: (amount: number) => axisFormat(amount) },
       },
       dataZoom: zoom
         ? [
@@ -173,20 +209,23 @@ export default memo(function UsageChart({
             },
           ]
         : [],
-      series: stacks.map((item, index) => ({
-        type: "bar" as const,
-        stack: "usage",
-        name: names[index]!,
-        barMaxWidth: 44,
-        emphasis: { focus: "series" as const },
-        itemStyle: {
-          color: colors[index % colors.length]!,
-          opacity: index < colors.length ? 1 : 0.65,
-          borderColor: tokens["bg-raised"],
-          borderWidth: 0.5,
-        },
-        data: [...item.values],
-      })),
+      series: stacks.map((item) => {
+        const at = colorIndex.get(item.key) ?? 0;
+        return {
+          type: "bar" as const,
+          stack: "usage",
+          name: names.get(item.key)!,
+          barMaxWidth: 44,
+          emphasis: { focus: "series" as const },
+          itemStyle: {
+            color: colors[at % colors.length]!,
+            opacity: at < colors.length ? 1 : 0.65,
+            borderColor: tokens["bg-raised"],
+            borderWidth: 0.5,
+          },
+          data: [...item.values],
+        };
+      }),
     };
   })();
 

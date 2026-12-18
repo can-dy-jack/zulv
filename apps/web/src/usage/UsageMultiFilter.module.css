@@ -13,6 +13,10 @@
 .summary {
   margin-left: auto;
 }
+.summary[data-active] {
+  color: var(--text-1);
+  font-weight: 550;
+}
 .panel,
 .inline {
   display: flex;
@@ -24,9 +28,10 @@
   max-height: min(390px, var(--radix-popover-content-available-height));
   padding: var(--space-1);
 }
+/* 选项少时自己收住,不把下面的模型/项目筛选顶到侧栏底;多了在列表里滚 */
 .inline {
-  flex: 1;
-  min-height: 120px;
+  flex: none;
+  max-height: min(46vh, 420px);
   padding: var(--space-1) var(--space-2) var(--space-2);
 }
 .inline .actions {
@@ -57,6 +62,7 @@
 .inline .list {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
 }
 @media (height < 420px) {
   .inline .actions {

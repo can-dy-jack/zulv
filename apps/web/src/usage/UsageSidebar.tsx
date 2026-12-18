@@ -17,6 +17,7 @@ interface Props {
   readonly onRange: (range: UsageRange) => void;
   readonly now: number;
   readonly tzOffsetMinutes: number;
+  readonly earliest: number | null;
   readonly options: Record<Dimension, ReadonlyArray<UsageOption>>;
   readonly filters: Record<Dimension, Selection>;
   readonly onSelect: (id: Dimension, selection: Selection) => void;
@@ -38,6 +39,7 @@ export function UsageSidebar({
   onRange,
   now,
   tzOffsetMinutes,
+  earliest,
   options,
   filters,
   onSelect,
@@ -71,7 +73,7 @@ export function UsageSidebar({
           disabled={loading}
           onClick={onRefresh}
         >
-          <RefreshCw size={14} />
+          <RefreshCw size={14} className={loading ? styles.spinning : undefined} />
         </Button>
       </header>
       <div className={styles.body} data-density="compact">
@@ -80,6 +82,7 @@ export function UsageSidebar({
           onRange={onRange}
           now={now}
           tzOffsetMinutes={tzOffsetMinutes}
+          earliest={earliest}
         />
         <UsageChoices
           inline
@@ -98,7 +101,13 @@ export function UsageSidebar({
               onChange={(next) => onSelect(id, next)}
             />
           ))}
-          <Button size="sm" variant="ghost" disabled={!filtered} onClick={onReset}>
+          <Button
+            size="sm"
+            variant="ghost"
+            className={styles.reset}
+            disabled={!filtered}
+            onClick={onReset}
+          >
             <RotateCcw size={13} />
             {t("tokensPage.reset")}
           </Button>

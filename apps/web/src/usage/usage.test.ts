@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { cacheHitRate, costText, formatPercent, formatTokens, formatUsd } from "./usageFormat.ts";
 import {
   isSteppable,
+  localDateKey,
   rangeBounds,
   rangeDates,
   stepRange,
@@ -66,6 +67,10 @@ describe("rangeBounds", () => {
         -480,
       ).from,
     ).toBe(Date.UTC(2026, 11, 17, 8, 0));
+  });
+  it("formats a timestamp as the local calendar date", () => {
+    expect(localDateKey(Date.UTC(2026, 11, 16, 17, 0), 480)).toBe("2026-12-17");
+    expect(localDateKey(Date.UTC(2026, 11, 16, 14, 0), 480)).toBe("2026-12-16");
   });
 });
 

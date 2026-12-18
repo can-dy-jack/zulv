@@ -1,5 +1,13 @@
 import type { UsageSummaryParams } from "@zulv/contracts";
-import { ChartNoAxesCombined, ChartColumnStacked, Grid3x3, Table2 } from "lucide-react";
+import {
+  ChartNoAxesCombined,
+  ChartColumnStacked,
+  Grid3x3,
+  ListFilter,
+  RefreshCw,
+  RotateCcw,
+  Table2,
+} from "lucide-react";
 import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
 import { useAgents } from "../agents/agents.ts";
 import { PanelCrash } from "../errors/CrashScreen.tsx";
@@ -7,6 +15,7 @@ import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { useTranslation } from "../i18n/index.ts";
 import { ShellLayout } from "../layout/ShellLayout.tsx";
+import { Alert } from "../ui/Alert.tsx";
 import { Button } from "../ui/Button.tsx";
 import { TabList } from "../ui/TabList.tsx";
 import styles from "./Page.module.css";
@@ -103,9 +112,21 @@ export function TokensPage() {
     (dimension: Dimension, key: string) => optionOf(dimension, key).label,
     [optionOf],
   );
-  const first = data?.coverage.first;
+  const first = data?.coverage.first ?? null;
   const hasData = data !== null && data.totals.turns > 0;
   const groups = { agent: data?.byAgent, project: data?.byProject, model: data?.byModel };
+  const activeFilters = dimensions.flatMap((id) => {
+    const selection = filters[id];
+    if (selection === null) return [];
+    const picked = options[id].filter((item) => selection.has(item.value));
+    const value =
+      picked.length === 1 ? picked[0]!.label : `${selection.size}/${options[id].length}`;
+    return [`${t(`tokensPage.filter.${id}`)}: ${value}`];
+  });
+  const clearFilters = () => {
+    setFilters(all);
+    refresh();
+  };
   const showAll = () => {
     setFilters(all);
     changeRange(usageRange("all", Date.now(), tzOffsetMinutes));
@@ -119,6 +140,7 @@ export function TokensPage() {
           onRange={changeRange}
           now={anchor}
           tzOffsetMinutes={tzOffsetMinutes}
+          earliest={first}
           options={options}
           filters={filters}
           onSelect={select}
@@ -146,12 +168,37 @@ export function TokensPage() {
               return { value: id, label: t(`tokensPage.tabs.${id}`), icon: <Icon size={14} /> };
             })}
           />
+          {activeFilters.length > 0 && (
+            <div className={styles.activeFilters}>
+              <ListFilter size={13} aria-hidden />
+              <span className={styles.activeFilterText} title={activeFilters.join(" · ")}>
+                {activeFilters.join(" · ")}
+              </span>
+              <Button
+                variant="ghost"
+                size="xs"
+                icon
+                aria-label={t("tokensPage.reset")}
+                title={t("tokensPage.reset")}
+                onClick={clearFilters}
+              >
+                <RotateCcw size={12} />
+              </Button>
+            </div>
+          )}
         </header>
         <div className={styles.body} aria-busy={loading}>
-          {error !== null && (
-            <div role="alert" className={styles.error}>
-              {error}
-            </div>
+          {error !== null && hasData && (
+            <Alert
+              tone="danger"
+              title={t("tokensPage.loadFailed")}
+              description={error}
+              action={
+                <Button size="sm" onClick={refresh}>
+                  {t("common.retry")}
+                </Button>
+              }
+            />
           )}
           {hasData ? (
             tab === "chart" ? (
@@ -165,7 +212,7 @@ export function TokensPage() {
                 />
               </Lazy>
             ) : tab === "table" ? (
-              <section className={styles.panel} style={{ flex: "none" }}>
+              <section className={`${styles.panel} ${styles.panelFill}`}>
                 <UsageRankList
                   key={`${rankDimension}-${anchor}`}
                   dimension={rankDimension}
@@ -205,18 +252,27 @@ export function TokensPage() {
             )
           ) : (
             <div className={styles.empty} role="status">
-              <ChartNoAxesCombined size={32} strokeWidth={1.4} />
               {loading ? (
-                t("tokensPage.loading")
-              ) : error !== null ? (
-                <Button onClick={refresh}>{t("tokensPage.refresh")}</Button>
-              ) : first == null ? (
                 <>
+                  <RefreshCw size={26} strokeWidth={1.5} className={styles.spinning} aria-hidden />
+                  <span>{t("tokensPage.loading")}</span>
+                </>
+              ) : error !== null ? (
+                <>
+                  <ChartNoAxesCombined size={32} strokeWidth={1.4} aria-hidden />
+                  <strong>{t("tokensPage.loadFailed")}</strong>
+                  <p className={styles.emptyDetail}>{error}</p>
+                  <Button onClick={refresh}>{t("common.retry")}</Button>
+                </>
+              ) : first === null ? (
+                <>
+                  <ChartNoAxesCombined size={32} strokeWidth={1.4} aria-hidden />
                   <strong>{t("tokensPage.noData")}</strong>
-                  {t("tokensPage.empty")}
+                  <p className={styles.emptyDetail}>{t("tokensPage.empty")}</p>
                 </>
               ) : (
                 <>
+                  <ChartNoAxesCombined size={32} strokeWidth={1.4} aria-hidden />
                   <strong>{t("tokensPage.noMatch")}</strong>
                   <Button onClick={showAll}>{t("tokensPage.showAll")}</Button>
                 </>
@@ -240,8 +296,9 @@ function Lazy({ children }: { readonly children: ReactNode }) {
     >
       <Suspense
         fallback={
-          <div role="status" className={styles.empty}>
-            {t("tokensPage.loading")}
+          <div role="status" className={styles.lazyLoading}>
+            <RefreshCw size={22} strokeWidth={1.6} className={styles.spinning} aria-hidden />
+            <span>{t("tokensPage.loading")}</span>
           </div>
         }
       >

@@ -221,8 +221,10 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
   return (
     <section className={styles.root}>
       <div className={styles.controls}>
-        {slot("row", t("tokensPage.pivot.rows"), false)}
-        {slot("rowSub", t("tokensPage.pivot.rowsSub"), true)}
+        <div className={styles.group}>
+          {slot("row", t("tokensPage.pivot.rows"), false)}
+          {slot("rowSub", t("tokensPage.pivot.rowsSub"), true)}
+        </div>
         <Button
           icon
           variant="ghost"
@@ -233,8 +235,10 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
         >
           <ArrowLeftRight size={14} />
         </Button>
-        {slot("column", t("tokensPage.pivot.columns"), true)}
-        {slot("columnSub", t("tokensPage.pivot.columnsSub"), true)}
+        <div className={styles.group}>
+          {slot("column", t("tokensPage.pivot.columns"), true)}
+          {slot("columnSub", t("tokensPage.pivot.columnsSub"), true)}
+        </div>
         <label>
           <span>{t("tokensPage.pivot.values")}</span>
           <Select
