@@ -38,7 +38,7 @@ export function setSendKey(value: SendKey): void {
 const subscribe = (listener: () => void) => store.subscribe(listener);
 const getSnapshot = () => store.getState();
 
-export const useSendKey = (): SendKey => useSyncExternalStore(subscribe, getSnapshot);
+export const useSendKey = (): SendKey => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
 type KeyEventLike = Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey"> & {
   readonly isComposing: boolean;

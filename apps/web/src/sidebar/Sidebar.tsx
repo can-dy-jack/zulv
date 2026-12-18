@@ -38,7 +38,7 @@ import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import styles from "./Sidebar.module.css";
 import { useCommands } from "../commands/registry.ts";
-import { formatShortcut, isMacPlatform, SHORTCUTS } from "../commands/shortcuts.ts";
+import { isMacPlatform, useShortcuts, withShortcutHint } from "../commands/shortcuts.ts";
 import { ProjectScopePicker } from "./ProjectScopePicker.tsx";
 import { connection, shell } from "../state/runtime.ts";
 import { errorText } from "../i18n/messages.ts";
@@ -308,6 +308,7 @@ export function Sidebar({
 }: SidebarProps) {
   const { t } = useTranslation();
   const mac = isMacPlatform();
+  const { bindings: shortcuts } = useShortcuts();
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const scopes = useScopes();
@@ -550,7 +551,7 @@ export function Sidebar({
   })();
 
   const newThreadLabel = t("sidebar.newThread");
-  const paletteShortcut = formatShortcut(SHORTCUTS.palette.keys, mac);
+  const paletteTooltip = withShortcutHint(t("sidebar.commandPalette"), shortcuts.palette, mac);
 
   return (
     <aside className={styles.root} data-density="compact" inert={collapsed}>
@@ -568,7 +569,7 @@ export function Sidebar({
             </Button>
           }
         >
-          {`${t("sidebar.commandPalette")} (${paletteShortcut})`}
+          {paletteTooltip}
         </Tooltip>
       </div>
       <div className={styles.header}>
@@ -614,7 +615,7 @@ export function Sidebar({
                 </Button>
               }
             >
-              {`${newThreadLabel} (${formatShortcut(SHORTCUTS["new-thread"].keys, mac)})`}
+              {withShortcutHint(newThreadLabel, shortcuts["new-thread"], mac)}
             </Tooltip>
           )}
         </div>

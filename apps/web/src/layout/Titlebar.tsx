@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, PanelLeft } from "lucide-react";
-import { formatShortcut, isMacPlatform, SHORTCUTS } from "../commands/shortcuts.ts";
+import { isMacPlatform, useShortcuts, withShortcutHint } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { useHistoryNav } from "./historyNav.ts";
 import styles from "./Titlebar.module.css";
@@ -23,6 +23,7 @@ const NAV_ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
   const { t } = useTranslation();
   const mac = isMacPlatform();
+  const { bindings: shortcuts } = useShortcuts();
   const { canGoBack, canGoForward, back, forward } = useHistoryNav();
   const sidebarLabel = sidebarCollapsed
     ? t("titlebar.expandSidebar")
@@ -45,7 +46,7 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
           </Button>
         }
       >
-        {`${sidebarLabel} (${formatShortcut(SHORTCUTS["toggle-sidebar"].keys, mac)})`}
+        {withShortcutHint(sidebarLabel, shortcuts["toggle-sidebar"], mac)}
       </Tooltip>
       <div className={styles.nav}>
         <Tooltip
@@ -63,7 +64,7 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
             </Button>
           }
         >
-          {`${backLabel} (${formatShortcut(SHORTCUTS["go-back"].keys, mac)})`}
+          {withShortcutHint(backLabel, shortcuts["go-back"], mac)}
         </Tooltip>
         <Tooltip
           disabled={!canGoForward}
@@ -80,7 +81,7 @@ export function Titlebar({ sidebarCollapsed, onToggleSidebar }: TitlebarProps) {
             </Button>
           }
         >
-          {`${forwardLabel} (${formatShortcut(SHORTCUTS["go-forward"].keys, mac)})`}
+          {withShortcutHint(forwardLabel, shortcuts["go-forward"], mac)}
         </Tooltip>
       </div>
     </div>

@@ -2,7 +2,7 @@ import type { EditorInfo } from "@zulv/contracts";
 import { ChevronDown, Code, Folder, LoaderCircle, SquareTerminal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useCommands } from "../commands/registry.ts";
-import { formatShortcut, isMacPlatform, SHORTCUTS } from "../commands/shortcuts.ts";
+import { isMacPlatform, useShortcuts, withShortcutHint } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { useServerInfo } from "../state/hooks.ts";
@@ -38,6 +38,7 @@ function EditorIcon({ editor, size }: { readonly editor: EditorInfo; readonly si
 export function OpenInButton({ threadId }: { readonly threadId: string }) {
   const { t } = useTranslation();
   const mac = isMacPlatform();
+  const { bindings: shortcuts } = useShortcuts();
   const local = useServerInfo()?.localClient === true;
   const [editors, setEditors] = useState<ReadonlyArray<EditorInfo> | null>(null);
   const [last, setLast] = useState(readLastEditor);
@@ -95,13 +96,16 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
   ]);
 
   if (!local) return null;
-  const shortcut = formatShortcut(SHORTCUTS["open-in-editor"].keys, mac);
   const mainLabel =
     preferred === undefined
       ? editors === null
         ? t("openIn.open")
         : t("openIn.none")
-      : `${t("openIn.openIn", { name: nameOf(preferred) })} (${shortcut})`;
+      : withShortcutHint(
+          t("openIn.openIn", { name: nameOf(preferred) }),
+          shortcuts["open-in-editor"],
+          mac,
+        );
 
   return (
     <div className={styles.root} data-open-in aria-busy={opening}>

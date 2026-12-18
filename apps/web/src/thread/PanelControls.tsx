@@ -1,6 +1,6 @@
 import { Maximize2, Minimize2, PanelRight, Search } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { formatShortcut, isMacPlatform, SHORTCUTS } from "../commands/shortcuts.ts";
+import { isMacPlatform, useShortcuts, withShortcutHint } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
@@ -53,13 +53,14 @@ function useReserveWidth() {
 export function ThreadActions({ find, usage, openIn }: ThreadActionsProps) {
   const { t } = useTranslation();
   const mac = isMacPlatform();
+  const { bindings: shortcuts } = useShortcuts();
   const findLabel = t("shortcuts.find-in-thread");
   return (
     <>
       {find !== undefined && (
         <Control
           label={findLabel}
-          tooltip={`${findLabel} (${formatShortcut(SHORTCUTS["find-in-thread"].keys, mac)})`}
+          tooltip={withShortcutHint(findLabel, shortcuts["find-in-thread"], mac)}
           pressed={find.open}
           onClick={find.onToggle}
           data-panel-toggle="find"
@@ -86,6 +87,7 @@ export function PanelControls({
 }: PanelControlsProps) {
   const { t } = useTranslation();
   const mac = isMacPlatform();
+  const { bindings: shortcuts } = useShortcuts();
   const ref = useReserveWidth();
   const panelLabel = t("shortcuts.toggle-right-panel");
   return (
@@ -106,7 +108,7 @@ export function PanelControls({
       {threadActions}
       <Control
         label={panelLabel}
-        tooltip={`${panelLabel} (${formatShortcut(SHORTCUTS["toggle-right-panel"].keys, mac)})`}
+        tooltip={withShortcutHint(panelLabel, shortcuts["toggle-right-panel"], mac)}
         pressed={panelOpen}
         onClick={onTogglePanel}
         data-panel-toggle="right"

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { MENU_COMMAND_EVENT } from "@zulv/shared/shortcuts";
-import { isMacPlatform, isShortcutId, matchesShortcut, SHORTCUTS } from "./shortcuts.ts";
+import { getShortcutKeys, isMacPlatform, isShortcutId, matchesShortcut } from "./shortcuts.ts";
 
 export interface AppCommand {
   /** 在 SHORTCUTS 里登记过的 id 会自动绑定快捷键。 */
@@ -55,7 +55,7 @@ export function useShortcutHost(): void {
       if (event.defaultPrevented || event.isComposing) return;
       const blocked = dialogOpen();
       for (const command of listCommands()) {
-        if (!isShortcutId(command.id) || !matchesShortcut(event, SHORTCUTS[command.id].keys, mac))
+        if (!isShortcutId(command.id) || !matchesShortcut(event, getShortcutKeys(command.id), mac))
           continue;
         if (blocked && command.id !== "palette") continue;
         event.preventDefault();

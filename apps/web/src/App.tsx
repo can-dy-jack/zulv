@@ -2,7 +2,7 @@ import { SUPPORTED_LOCALES } from "@zulv/shared/i18n";
 import { Outlet, useNavigate, useParams, useRouterState, useSearch } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
-import { formatShortcut, isMacPlatform, isShortcutId, SHORTCUTS } from "./commands/shortcuts.ts";
+import { formatShortcut, isMacPlatform, isShortcutId, useShortcuts } from "./commands/shortcuts.ts";
 import { DevPanel } from "./panels/DevPanel.tsx";
 import { BrowserLayer } from "./browser/BrowserLayer.tsx";
 import { GalleryHost } from "./gallery/GalleryHost.tsx";
@@ -201,23 +201,27 @@ export function App() {
   ]);
 
   const mac = isMacPlatform();
+  const { bindings: shortcuts } = useShortcuts();
   const paletteItems: PaletteItem[] = paletteOpen
     ? listCommands()
         .filter((command) => command.hidden !== true)
-        .map((command) => ({
-          id: command.id,
-          title: command.title,
-          group: command.group,
-          ...(command.keywords === undefined ? {} : { keywords: command.keywords }),
-          ...(isShortcutId(command.id)
-            ? { shortcut: formatShortcut(SHORTCUTS[command.id].keys, mac) }
-            : {}),
-          // 等面板关闭、焦点还回去以后再执行,否则"聚焦输入框"之类会被抢回焦点
-          onSelect: () => {
-            setPaletteOpen(false);
-            setTimeout(command.run, 60);
-          },
-        }))
+        .map((command) => {
+          const shortcut = isShortcutId(command.id)
+            ? formatShortcut(shortcuts[command.id], mac)
+            : "";
+          return {
+            id: command.id,
+            title: command.title,
+            group: command.group,
+            ...(command.keywords === undefined ? {} : { keywords: command.keywords }),
+            ...(shortcut === "" ? {} : { shortcut }),
+            // 等面板关闭、焦点还回去以后再执行,否则"聚焦输入框"之类会被抢回焦点
+            onSelect: () => {
+              setPaletteOpen(false);
+              setTimeout(command.run, 60);
+            },
+          };
+        })
     : [];
 
   return (
