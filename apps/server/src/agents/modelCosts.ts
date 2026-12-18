@@ -1,22 +1,16 @@
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import type { ModelPricing, ModelPricingTier } from "@zulv/contracts";
 import { isAgentNamed, type GroupSubject } from "./modelGroups/rule.ts";
 
-// 有的 agent 的模型清单(ACP)不带价格,但它自己的命令行能说清"这个账号下哪些模型免费 / 什么价位"。
-// 读取模型时顺带问一次,免费的打上 `free`,有档位或单价的记到 `pricing`。问不出来就不打(宁可不标,也别误标)。
+// 有的 agent 的模型清单(ACP)不带价格,但它自己的命令行或 RPC 能说清"这个账号下哪些模型免费 / 什么价位"。
+// 读取模型时顺带问一次,免费的打上 `free`,有档位、单价或倍率的记到 `pricing`。问不出来就不打(宁可不标,也别误标)。
 //
-// Devin:`devin models list --format json` 的每个变体带 `cost_tier` 和 `cost_summary`:
-// - `cost_tier`: "Free" | "Low cost" | "Med cost" | "High cost"(按当前登录账号的套餐动态算:
-//   Pro / Max / Teams 上 SWE-2、SWE-2.1、SWE-2 Flash 的非 Priority / Ultrafast 档免费,
-//   免费版和试用版不是,试用期的优惠到期也会跟着变);
-// - `cost_summary`: 每百万 token 的美元单价,Fusion 组合还会附带副模型是否免费或副模型单价。
-//
-// opencode(2.x):`opencode api model.list` 问它的后台服务,每个模型带 `cost`(每百万 token 美元,
-// 可能按上下文分几档)。只认 opencode 自己托管的 Zen / Go(`opencode`、`opencode-go`)里每档输入、
-// 输出、缓存都是 0 的:比按名字里的 `-free` 准(Big Pickle、`*-contributor` 这类不带 free 字样的
-// 也是 0 价);别的 Provider 不认,因为本地模型和没写价格的自定义 Provider 价格也是 0。
-// 服务刚起来时清单可能还是空的(插件没就绪),空清单当作问不出来,隔一会儿再问。
+// Devin:`devin models list --format json` 的每个变体带 `cost_tier` 和 `cost_summary`(按当前账号套餐动态算)。
+// opencode(2.x):`opencode api model.list` 给每个模型带 `cost[]`(每百万 token 美元,按上下文分档);
+//   只认托管的 Zen / Go(`opencode`、`opencode-go`)里全 0 的模型为免费;付费模型取基础档单价。
+// omp:`omp --mode rpc --no-session` 发一次 `get_available_models`,返回全部模型的 `cost`(每百万 token 美元)。
+// Kiro:`kiro-cli chat --list-models --format json` 返回每个模型的 `rate_multiplier` 和 `rate_unit`(积分倍率)。
 
 const TIMEOUT_MS = 20_000;
 const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
@@ -33,6 +27,19 @@ export type ModelCostsProbe = (
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+
+const nonNeg = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+
+const posNum = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+
+/** Provider 没有自带档位文字时,按每百万 token 输入/输出美元单价推断高中低档。 */
+export const deriveUsdPriceTier = (input: number, output: number): ModelPricingTier =>
+  input >= 3 || output >= 15 ? "high" : input >= 0.5 || output >= 2.5 ? "medium" : "low";
+
+const deriveMultiplierTier = (multiplier: number): ModelPricingTier =>
+  multiplier > 1 ? "high" : multiplier > 0.3 ? "medium" : "low";
 
 const DEVIN_TIER_MAP: Readonly<Record<string, ModelPricingTier>> = {
   "Low cost": "low",
@@ -151,11 +158,30 @@ const isZeroCost = (cost: unknown): boolean => {
   );
 };
 
+function opencodePricingOf(costs: ReadonlyArray<unknown>): ModelPricing | undefined {
+  const base = costs.find((entry) => isRecord(entry) && entry["tier"] === undefined) ?? costs[0];
+  if (!isRecord(base)) return undefined;
+  const input = nonNeg(base["input"]);
+  const output = nonNeg(base["output"]);
+  if (input === undefined || output === undefined || (input === 0 && output === 0))
+    return undefined;
+  const cache = isRecord(base["cache"]) ? base["cache"] : undefined;
+  const cacheRead = posNum(cache?.["read"]);
+  const cacheWrite = posNum(cache?.["write"]);
+  return {
+    tier: deriveUsdPriceTier(input, output),
+    input,
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    output,
+  };
+}
+
 /**
- * `opencode api model.list` → 免费模型在 ACP 清单里的 id(`<providerID>/<模型 id>`);
+ * `opencode api model.list` → 免费模型集合与付费模型基础单价(ACP id 为 `<providerID>/<模型 id>`);
  * 不是预期的形状、或清单还是空的就是 null。
  */
-export function parseOpencodeFreeModels(raw: string): ReadonlySet<string> | null {
+export function parseOpencodeModelCosts(raw: string): ModelCostInfo | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -165,22 +191,94 @@ export function parseOpencodeFreeModels(raw: string): ReadonlySet<string> | null
   const models = isRecord(parsed) ? parsed["data"] : undefined;
   if (!Array.isArray(models) || models.length === 0) return null;
   const free = new Set<string>();
+  const pricing = new Map<string, ModelPricing>();
   for (const model of models) {
     if (!isRecord(model)) continue;
     const provider = model["providerID"];
     const cost = model["cost"];
-    if (
-      typeof provider !== "string" ||
-      !OPENCODE_HOSTED.has(provider) ||
-      !Array.isArray(cost) ||
-      cost.length === 0 ||
-      !cost.every(isZeroCost)
-    )
+    if (typeof provider !== "string" || !Array.isArray(cost) || cost.length === 0) continue;
+    const ids = [model["id"], model["modelID"]].filter(
+      (id): id is string => typeof id === "string" && id !== "",
+    );
+    if (ids.length === 0) continue;
+    if (OPENCODE_HOSTED.has(provider) && cost.every(isZeroCost)) {
+      for (const id of ids) free.add(`${provider}/${id}`);
       continue;
-    for (const id of [model["id"], model["modelID"]])
-      if (typeof id === "string") free.add(`${provider}/${id}`);
+    }
+    const price = opencodePricingOf(cost);
+    if (price !== undefined) {
+      for (const id of ids) pricing.set(`${provider}/${id}`, price);
+    }
   }
-  return free;
+  return { free, pricing };
+}
+
+/** `opencode api model.list` → 免费模型在 ACP 清单里的 id(`<providerID>/<模型 id>`)。 */
+export function parseOpencodeFreeModels(raw: string): ReadonlySet<string> | null {
+  return parseOpencodeModelCosts(raw)?.free ?? null;
+}
+
+/** `omp --mode rpc` 的 `get_available_models` 响应 → ACP id(`<provider>/<id>`)到美元单价。 */
+export function parseOmpModelCosts(raw: string): ModelCostInfo | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const data = isRecord(parsed) ? parsed["data"] : undefined;
+  const list = isRecord(data) ? data["models"] : isRecord(parsed) ? parsed["models"] : undefined;
+  if (!Array.isArray(list)) return null;
+  const pricing = new Map<string, ModelPricing>();
+  for (const entry of list) {
+    if (!isRecord(entry)) continue;
+    const provider = entry["provider"];
+    const id = entry["id"];
+    const cost = entry["cost"];
+    if (typeof provider !== "string" || typeof id !== "string" || !isRecord(cost)) continue;
+    const input = nonNeg(cost["input"]);
+    const output = nonNeg(cost["output"]);
+    if (input === undefined || output === undefined || (input === 0 && output === 0)) continue;
+    const cacheRead = posNum(cost["cacheRead"]);
+    const cacheWrite = posNum(cost["cacheWrite"]);
+    pricing.set(`${provider}/${id}`, {
+      tier: deriveUsdPriceTier(input, output),
+      input,
+      ...(cacheRead === undefined ? {} : { cacheRead }),
+      ...(cacheWrite === undefined ? {} : { cacheWrite }),
+      output,
+    });
+  }
+  return { free: new Set(), pricing };
+}
+
+/** `kiro-cli chat --list-models --format json` → 模型 id 到积分倍率。 */
+export function parseKiroModelCosts(raw: string): ModelCostInfo | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  const models = isRecord(parsed) ? parsed["models"] : undefined;
+  if (!Array.isArray(models)) return null;
+  const pricing = new Map<string, ModelPricing>();
+  for (const entry of models) {
+    if (!isRecord(entry)) continue;
+    const id = entry["model_id"];
+    const multiplier = posNum(entry["rate_multiplier"]);
+    if (typeof id !== "string" || id === "" || multiplier === undefined) continue;
+    const unit =
+      typeof entry["rate_unit"] === "string" && entry["rate_unit"].trim() !== ""
+        ? entry["rate_unit"].trim()
+        : undefined;
+    pricing.set(id, {
+      tier: deriveMultiplierTier(multiplier),
+      multiplier,
+      ...(unit === undefined ? {} : { multiplierUnit: unit }),
+    });
+  }
+  return { free: new Set(), pricing };
 }
 
 const runJson = <T>(
@@ -215,20 +313,64 @@ const runDevinModels: ModelCostsProbe = (command, env) =>
 
 const OPENCODE_ATTEMPTS = 3;
 const OPENCODE_RETRY_MS = 1500;
-const EMPTY_PRICING: ReadonlyMap<string, ModelPricing> = new Map();
 
 const runOpencodeModels: ModelCostsProbe = async (command, env) => {
   for (let attempt = 1; ; attempt++) {
-    const free = await runJson(command, ["api", "model.list"], env, parseOpencodeFreeModels);
-    if (free !== null) return { free, pricing: EMPTY_PRICING };
-    if (attempt >= OPENCODE_ATTEMPTS) return null;
+    const info = await runJson(command, ["api", "model.list"], env, parseOpencodeModelCosts);
+    if (info !== null || attempt >= OPENCODE_ATTEMPTS) return info;
     await new Promise((resolve) => setTimeout(resolve, OPENCODE_RETRY_MS));
   }
 };
+
+const runOmpModels: ModelCostsProbe = (command, env) =>
+  new Promise((resolve) => {
+    const child = spawn(command, ["--mode", "rpc", "--no-session"], {
+      cwd: tmpdir(),
+      env: { ...env, NO_COLOR: "1" },
+      stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
+    });
+    let settled = false;
+    let buffer = "";
+    const finish = (result: ModelCostInfo | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.kill();
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish(null), TIMEOUT_MS);
+    child.on("error", () => finish(null));
+    child.on("close", () => finish(null));
+    child.stdout.on("data", (chunk: Buffer) => {
+      buffer += chunk.toString("utf8");
+      if (buffer.length > MAX_OUTPUT_BYTES) {
+        finish(null);
+        return;
+      }
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (trimmed === "" || !trimmed.includes("get_available_models")) continue;
+        const parsed = parseOmpModelCosts(trimmed);
+        if (parsed !== null) {
+          finish(parsed);
+          return;
+        }
+      }
+    });
+    child.stdin.write(`${JSON.stringify({ id: "1", type: "get_available_models" })}\n`);
+  });
+
+const runKiroModels: ModelCostsProbe = (command, env) =>
+  runJson(command, ["chat", "--list-models", "--format", "json"], env, parseKiroModelCosts);
 
 /** 这个 agent 问免费模型和价格的办法;没有就是 undefined(清单里不标)。 */
 export function modelCostsProbeOf(agent: GroupSubject): ModelCostsProbe | undefined {
   if (isAgentNamed(agent, "devin")) return runDevinModels;
   if (isAgentNamed(agent, "opencode")) return runOpencodeModels;
+  if (isAgentNamed(agent, "omp")) return runOmpModels;
+  if (isAgentNamed(agent, "kiro") || isAgentNamed(agent, "kiro-cli")) return runKiroModels;
   return undefined;
 }

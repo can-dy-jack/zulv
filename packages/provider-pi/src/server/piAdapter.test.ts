@@ -153,6 +153,48 @@ describe("pi models", () => {
     });
   });
 
+  it("reads positive USD pricing from cost and ignores zero-cost local entries", () => {
+    const catalog = piModelCatalog(
+      {
+        models: [
+          {
+            id: "deepseek-flash",
+            provider: "deepseek",
+            name: "DeepSeek Flash",
+            cost: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 },
+          },
+          {
+            id: "claude-opus",
+            provider: "anthropic",
+            name: "Claude Opus",
+            cost: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
+          },
+          {
+            id: "local-llama",
+            provider: "ollama",
+            name: "Local Llama",
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          },
+        ],
+      },
+      null,
+    );
+    expect(catalog.models[0]?.pricing).toEqual({
+      tier: "low",
+      input: 0.3,
+      cacheRead: 0.006,
+      output: 1.2,
+    });
+    expect(catalog.models[1]?.pricing).toEqual({
+      tier: "high",
+      input: 5,
+      cacheRead: 0.5,
+      cacheWrite: 6.25,
+      output: 25,
+    });
+    expect(catalog.models[2]?.pricing).toBeUndefined();
+  });
+
   it("only offers xhigh and max when the map allows them, and drops null levels", () => {
     const ids = (model: unknown) => piThinkingLevels(model).map((level) => level.id);
     expect(ids({ reasoning: true })).toEqual(["off", "minimal", "low", "medium", "high"]);

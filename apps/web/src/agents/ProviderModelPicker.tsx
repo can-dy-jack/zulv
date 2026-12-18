@@ -14,7 +14,7 @@ import {
   effectiveThinkingLevel,
   effectiveUltracode,
   formatTokens,
-  pricingTierSymbol,
+  pricingRowTag,
   selectedModel,
   selectableThinkingLevels,
   thinkingLevelLabel,
@@ -599,6 +599,7 @@ export function ProviderModelPicker({
                 const selected = isSelected(row);
                 const heading = headings.get(row.key);
                 const fusionPick = row.fusion?.find((combo) => combo.id === value?.modelId);
+                const priceTag = pricingRowTag(row.model);
                 return (
                   <Fragment key={row.key}>
                     {heading !== undefined && (
@@ -641,15 +642,15 @@ export function ProviderModelPicker({
                           {t("model.free")}
                         </span>
                       )}
-                      {row.model?.free !== true && row.model?.pricing?.tier !== undefined && (
+                      {priceTag !== null && (
                         <span
                           className={styles.tag}
-                          data-cost-tier={row.model.pricing.tier}
+                          data-cost-tier={priceTag.tier}
                           title={
                             describePricing(row.model, modelTranslate(t)).join("\n") || undefined
                           }
                         >
-                          {pricingTierSymbol(row.model.pricing.tier)}
+                          {priceTag.label}
                         </span>
                       )}
                       {row.model?.allowance !== undefined && (

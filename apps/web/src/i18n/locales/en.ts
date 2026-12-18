@@ -1978,7 +1978,10 @@ export const en = {
     pricingTieredRates: "Pricing ({{tier}}): {{rates}}",
     pricingInput: "In {{price}}/1M",
     pricingCacheRead: "Cache {{price}}/1M",
+    pricingCacheWrite: "Cache write {{price}}/1M",
     pricingOutput: "Out {{price}}/1M",
+    pricingMultiplier: "Rate: {{value}} {{unit}}",
+    pricingMultiplierOnly: "Rate: {{value}}",
     pricingSidekickFree: "Sidekick: Free",
     pricingSidekickRates: "Sidekick: {{rates}}",
     estimated: "Partly from the model database; may be inexact",
@@ -1990,6 +1993,7 @@ export const en = {
     input: "Input",
     cacheRead: "Cached",
     output: "Output",
+    multiplier: "Rate",
     sidekickSummary: "Sidekick: In {{input}} · Out {{output}} / 1M",
   },
   agents: {

@@ -81,11 +81,17 @@ export const ModelPricing = Schema.Struct({
   /** 主模型单价(美元 / 1M tokens)。 */
   input: Schema.optionalKey(Schema.Number),
   cacheRead: Schema.optionalKey(Schema.Number),
+  /** 缓存写入单价(美元 / 1M tokens,如 opencode / pi / omp)。 */
+  cacheWrite: Schema.optionalKey(Schema.Number),
   output: Schema.optionalKey(Schema.Number),
   /** 组合模型(如 Devin Fusion)的副模型是否免费。 */
   sidekickFree: Schema.optionalKey(Schema.Boolean),
   /** 组合模型(如 Devin Fusion)的副模型单价(美元 / 1M tokens)。 */
   sidekick: Schema.optionalKey(ModelTokenRates),
+  /** 积分/额度消耗倍率(如 Kiro 的 `1.3x Credit`)。 */
+  multiplier: Schema.optionalKey(Schema.Number),
+  /** 倍率单位(如 `"Credit"`)。 */
+  multiplierUnit: Schema.optionalKey(Schema.String),
 });
 export type ModelPricing = typeof ModelPricing.Type;
 

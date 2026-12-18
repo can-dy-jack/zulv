@@ -4,6 +4,7 @@ import { useTranslation } from "../i18n/index.ts";
 import type { zhCN } from "../i18n/locales/zh-CN.ts";
 import {
   contextSizeLabel,
+  formatMultiplier,
   formatTokens,
   formatUsd,
   selectableContextWindows,
@@ -33,6 +34,7 @@ function formatRatesParts(
   rates: {
     readonly input?: number | undefined;
     readonly cacheRead?: number | undefined;
+    readonly cacheWrite?: number | undefined;
     readonly output?: number | undefined;
   },
   t: Translate,
@@ -44,6 +46,9 @@ function formatRatesParts(
     ...(rates.cacheRead === undefined
       ? []
       : [t("modelInfo.pricingCacheRead", { price: formatUsd(rates.cacheRead) })]),
+    ...(rates.cacheWrite === undefined
+      ? []
+      : [t("modelInfo.pricingCacheWrite", { price: formatUsd(rates.cacheWrite) })]),
     ...(rates.output === undefined
       ? []
       : [t("modelInfo.pricingOutput", { price: formatUsd(rates.output) })]),
@@ -58,6 +63,15 @@ export function describePricing(model: AgentModel | undefined, t: Translate): st
   const pricing = model.pricing;
   if (pricing === undefined) return [];
   const lines: string[] = [];
+  if (pricing.multiplier !== undefined) {
+    const value = formatMultiplier(pricing.multiplier);
+    lines.push(
+      pricing.multiplierUnit === undefined
+        ? t("modelInfo.pricingMultiplierOnly", { value })
+        : t("modelInfo.pricingMultiplier", { value, unit: pricing.multiplierUnit }),
+    );
+    return lines;
+  }
   const mainRates = formatRatesParts(pricing, t);
   const tierLabel = pricing.tier === undefined ? null : t(TIER_LABEL_KEY[pricing.tier]);
   if (mainRates !== null && tierLabel !== null) {

@@ -1889,7 +1889,10 @@ export const zhTW = {
     pricingTieredRates: "價格（{{tier}}）：{{rates}}",
     pricingInput: "輸入 {{price}}/1M",
     pricingCacheRead: "快取 {{price}}/1M",
+    pricingCacheWrite: "快取寫入 {{price}}/1M",
     pricingOutput: "輸出 {{price}}/1M",
+    pricingMultiplier: "消耗倍率：{{value}} {{unit}}",
+    pricingMultiplierOnly: "消耗倍率：{{value}}",
     pricingSidekickFree: "副模型：免費",
     pricingSidekickRates: "副模型：{{rates}}",
     estimated: "部分資訊來自模型庫，僅供參考",
@@ -1901,6 +1904,7 @@ export const zhTW = {
     input: "輸入",
     cacheRead: "快取",
     output: "輸出",
+    multiplier: "消耗倍率",
     sidekickSummary: "副模型：輸入 {{input}} · 輸出 {{output}} / 1M",
   },
   agents: {

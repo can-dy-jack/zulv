@@ -344,6 +344,17 @@ export interface ModelCapabilitiesInfo {
   readonly defaultThinkingLevel?: string;
 }
 
+/** 适配器直接上报的模型价格(如 pi 的 `get_available_models` 自带 `cost`)。 */
+export interface ModelPricingInfo {
+  readonly tier?: "low" | "medium" | "high";
+  readonly input?: number;
+  readonly cacheRead?: number;
+  readonly cacheWrite?: number;
+  readonly output?: number;
+  readonly multiplier?: number;
+  readonly multiplierUnit?: string;
+}
+
 /** agent 声明的一个可选模型。`id` 原样回传给 agent,不解释。 */
 export interface ModelInfo {
   readonly id: string;
@@ -352,6 +363,7 @@ export interface ModelInfo {
   /** agent 在分组选项里给的分组名(ACP 的 grouped select);没有就是平铺。 */
   readonly group?: string;
   readonly capabilities?: ModelCapabilitiesInfo;
+  readonly pricing?: ModelPricingInfo;
 }
 
 /** 会话眼下用的模型,以及它的思考强度(`thinking` 为 null = agent 没有这个概念或没说)和可选的上下文大小。 */

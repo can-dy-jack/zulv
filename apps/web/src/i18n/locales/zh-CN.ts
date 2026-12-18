@@ -1891,7 +1891,10 @@ export const zhCN = {
     pricingTieredRates: "价格（{{tier}}）：{{rates}}",
     pricingInput: "输入 {{price}}/1M",
     pricingCacheRead: "缓存 {{price}}/1M",
+    pricingCacheWrite: "缓存写 {{price}}/1M",
     pricingOutput: "输出 {{price}}/1M",
+    pricingMultiplier: "消耗倍率：{{value}} {{unit}}",
+    pricingMultiplierOnly: "消耗倍率：{{value}}",
     pricingSidekickFree: "副模型：免费",
     pricingSidekickRates: "副模型：{{rates}}",
     estimated: "部分信息来自模型库，仅供参考",
@@ -1903,6 +1906,7 @@ export const zhCN = {
     input: "输入",
     cacheRead: "缓存",
     output: "输出",
+    multiplier: "消耗倍率",
     sidekickSummary: "副模型：输入 {{input}} · 输出 {{output}} / 1M",
   },
   agents: {

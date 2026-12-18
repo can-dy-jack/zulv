@@ -1,28 +1,37 @@
 import type { AgentModel } from "@zulv/contracts";
 
-export type CostMetric = "input" | "cacheRead" | "output";
+export type CostMetric = "input" | "cacheRead" | "output" | "multiplier";
 
-export const COST_METRICS: ReadonlyArray<CostMetric> = ["input", "cacheRead", "output"];
+export const USD_COST_METRICS: ReadonlyArray<"input" | "cacheRead" | "output"> = [
+  "input",
+  "cacheRead",
+  "output",
+];
 
 export interface PriceBounds {
   readonly min: number;
   readonly max: number;
 }
 
-/** 当前 Provider 里带价格的模型太少或跨度太窄时的参考锚点(美元 / 1M tokens)。 */
+/** 当前 Provider 里带价格的模型太少或跨度太窄时的参考锚点(美元 / 1M tokens 或积分倍率)。 */
 const DEFAULT_BOUNDS: Readonly<Record<CostMetric, PriceBounds>> = {
   input: { min: 0.05, max: 20 },
   cacheRead: { min: 0.01, max: 2 },
   output: { min: 0.2, max: 100 },
+  multiplier: { min: 0.05, max: 2 },
 };
 
 /** 付费模型在渐变条上的左起点(0 留给免费模型,拉开免费和低价的视觉间隔)。 */
 const PAID_START = 0.12;
 const MIN_SPREAD_RATIO = 4;
 
-/** 取出模型在某个维度上的每百万 token 美元单价;免费模型统一为 0,不知道为 null。 */
+/** 取出模型在某个维度上的单价或倍率;免费模型在美元维度统一为 0,不知道为 null。 */
 export function modelMetricPrice(model: AgentModel | undefined, metric: CostMetric): number | null {
   if (model === undefined) return null;
+  if (metric === "multiplier") {
+    const raw = model.pricing?.multiplier;
+    return raw !== undefined && Number.isFinite(raw) && raw > 0 ? raw : null;
+  }
   if (model.free === true) return 0;
   const pricing = model.pricing;
   if (pricing === undefined) return null;
@@ -35,11 +44,13 @@ export function modelMetricPrice(model: AgentModel | undefined, metric: CostMetr
   return raw !== undefined && Number.isFinite(raw) && raw >= 0 ? raw : null;
 }
 
-/** 当前模型在价格面板里可以展示的维度(免费模型展示全部三项,否则只留有数值的维度)。 */
+/** 当前模型在价格面板里可以展示的维度(免费/美元模型展示美元维度,倍率模型展示倍率维度)。 */
 export function availableCostMetrics(model: AgentModel | undefined): CostMetric[] {
   if (model === undefined) return [];
-  if (model.free === true) return [...COST_METRICS];
-  return COST_METRICS.filter((metric) => modelMetricPrice(model, metric) !== null);
+  if (model.free === true) return [...USD_COST_METRICS];
+  const usd = USD_COST_METRICS.filter((metric) => modelMetricPrice(model, metric) !== null);
+  if (usd.length > 0) return usd;
+  return modelMetricPrice(model, "multiplier") !== null ? ["multiplier"] : [];
 }
 
 /**
@@ -70,9 +81,9 @@ export function metricScaleBounds(
 }
 
 /**
- * 把单价映射到渐变条的归一化位置 [0, 1]:
+ * 把单价或倍率映射到渐变条的归一化位置 [0, 1]:
  * - 免费 / 0 → 0(最左端绿色);
- * - 付费 → 按对数刻度映射到 [PAID_START, 1],解决 0.05 ~ 100 跨度几百倍导致的挤压问题。
+ * - 付费 / 正倍率 → 按对数刻度映射到 [PAID_START, 1],解决跨度几百倍导致的挤压问题。
  */
 export function costBarPosition(price: number, bounds: PriceBounds): number {
   if (!Number.isFinite(price) || price <= 0) return 0;

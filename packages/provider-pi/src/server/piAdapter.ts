@@ -6,6 +6,7 @@ import type {
   ModelCapabilitiesInfo,
   ModelCatalog,
   ModelInfo,
+  ModelPricingInfo,
   PlanModeSupport,
   ProviderAdapter,
   ProviderInspection,
@@ -155,6 +156,33 @@ function piCapabilities(model: unknown): ModelCapabilitiesInfo {
   };
 }
 
+const nonNeg = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : undefined;
+
+const posNum = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined;
+
+const priceTierOf = (input: number, output: number): "low" | "medium" | "high" =>
+  input >= 3 || output >= 15 ? "high" : input >= 0.5 || output >= 2.5 ? "medium" : "low";
+
+function piPricing(model: unknown): ModelPricingInfo | undefined {
+  const cost = rec(rec(model)?.["cost"]);
+  if (cost === undefined) return undefined;
+  const input = nonNeg(cost["input"]);
+  const output = nonNeg(cost["output"]);
+  if (input === undefined || output === undefined || (input === 0 && output === 0))
+    return undefined;
+  const cacheRead = posNum(cost["cacheRead"]);
+  const cacheWrite = posNum(cost["cacheWrite"]);
+  return {
+    tier: priceTierOf(input, output),
+    input,
+    ...(cacheRead === undefined ? {} : { cacheRead }),
+    ...(cacheWrite === undefined ? {} : { cacheWrite }),
+    output,
+  };
+}
+
 /** `get_available_models` 的响应转成模型列表;`get_state` 里的 model 是当前模型。 */
 export function piModelCatalog(available: unknown, state: unknown): ModelCatalog {
   const seen = new Set<string>();
@@ -166,10 +194,12 @@ export function piModelCatalog(available: unknown, state: unknown): ModelCatalog
     seen.add(id);
     const name = str(rec(entry)?.["name"])?.trim() || str(rec(entry)?.["id"]) || id;
     const capabilities = piCapabilities(entry);
+    const pricing = piPricing(entry);
     models.push({
       id,
       name,
       ...(Object.keys(capabilities).length === 0 ? {} : { capabilities }),
+      ...(pricing === undefined ? {} : { pricing }),
     });
     if (models.length === MAX_MODELS) break;
   }

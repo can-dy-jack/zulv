@@ -5,9 +5,11 @@ import {
   contextSizeLabel,
   effectiveThinkingLevel,
   effectiveUltracode,
+  formatMultiplier,
   formatTokens,
   formatUsd,
   imagesBlocked,
+  pricingRowTag,
   pricingTierSymbol,
   selectableThinkingLevels,
   selectedModel,
@@ -61,6 +63,23 @@ describe("pricing formatting", () => {
     expect(pricingTierSymbol("low")).toBe("$");
     expect(pricingTierSymbol("medium")).toBe("$$");
     expect(pricingTierSymbol("high")).toBe("$$$");
+    expect(formatMultiplier(1)).toBe("1x");
+    expect(formatMultiplier(0.25)).toBe("0.25x");
+    expect(formatMultiplier(1.3)).toBe("1.3x");
+    expect(
+      pricingRowTag({
+        id: "kiro",
+        name: "Kiro",
+        pricing: { tier: "high", multiplier: 1.3, multiplierUnit: "Credit" },
+      }),
+    ).toEqual({ label: "1.3x", tier: "high" });
+    expect(
+      pricingRowTag({
+        id: "opus",
+        name: "Opus",
+        pricing: { tier: "high", input: 4, output: 20 },
+      }),
+    ).toEqual({ label: "$$$", tier: "high" });
   });
 
   it("summarizes compact pricing rates or falls back to tier symbol", () => {

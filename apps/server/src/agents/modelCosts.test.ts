@@ -4,7 +4,10 @@ import {
   parseDevinCostSummary,
   parseDevinFreeModels,
   parseDevinModelCosts,
+  parseKiroModelCosts,
+  parseOmpModelCosts,
   parseOpencodeFreeModels,
+  parseOpencodeModelCosts,
 } from "./modelCosts.ts";
 
 const sample = JSON.stringify({
@@ -148,6 +151,20 @@ const opencodeSample = JSON.stringify({
       cost: [{ input: 1.25, output: 10, cache: { read: 0.125, write: 0 } }],
     },
     {
+      id: "gpt-6.3-astra",
+      modelID: "gpt-6.3-astra",
+      providerID: "opencode",
+      cost: [
+        { input: 8, output: 40, cache: { read: 0.4, write: 10 } },
+        {
+          tier: { type: "context", size: 272000 },
+          input: 16,
+          output: 60,
+          cache: { read: 0.8, write: 20 },
+        },
+      ],
+    },
+    {
       id: "tiered",
       modelID: "tiered",
       providerID: "opencode",
@@ -167,13 +184,29 @@ const opencodeSample = JSON.stringify({
   ],
 });
 
-describe("parseOpencodeFreeModels", () => {
-  it("collects zero-cost models of opencode's own hosted providers, as ACP ids", () => {
-    expect([...parseOpencodeFreeModels(opencodeSample)!]).toEqual([
+describe("parseOpencodeFreeModels & parseOpencodeModelCosts", () => {
+  it("collects zero-cost models of opencode's own hosted providers and extracts base paid rates", () => {
+    const info = parseOpencodeModelCosts(opencodeSample)!;
+    expect([...info.free]).toEqual([
       "opencode/big-pickle",
       "opencode/flint-v1.1-free",
       "opencode-go/beam-contributor",
     ]);
+    expect(info.pricing.get("opencode/gpt-5.5")).toEqual({
+      tier: "medium",
+      input: 1.25,
+      cacheRead: 0.125,
+      output: 10,
+    });
+    expect(info.pricing.get("opencode/gpt-6.3-astra")).toEqual({
+      tier: "high",
+      input: 8,
+      cacheRead: 0.4,
+      cacheWrite: 10,
+      output: 40,
+    });
+    expect(info.pricing.has("opencode/big-pickle")).toBe(false);
+    expect(info.pricing.has("ollama/llama3")).toBe(false);
   });
 
   it("returns null while the list is still empty or for anything it does not recognise", () => {
@@ -182,7 +215,7 @@ describe("parseOpencodeFreeModels", () => {
     expect(parseOpencodeFreeModels(JSON.stringify({ models: [] }))).toBeNull();
   });
 
-  it("returns an empty set when a non-empty list has nothing free", () => {
+  it("returns an empty free set when a non-empty list has nothing free", () => {
     const paid = JSON.stringify({
       data: [{ id: "m", providerID: "opencode", cost: [{ input: 1, output: 2 }] }],
     });
@@ -190,8 +223,85 @@ describe("parseOpencodeFreeModels", () => {
   });
 });
 
+describe("parseOmpModelCosts", () => {
+  it("parses get_available_models RPC responses into provider/id pricing", () => {
+    const raw = JSON.stringify({
+      id: "1",
+      type: "response",
+      command: "get_available_models",
+      success: true,
+      data: {
+        models: [
+          {
+            provider: "amazon-bedrock",
+            id: "anthropic.claude-3-5-sonnet",
+            cost: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+          },
+          {
+            provider: "deepseek",
+            id: "deepseek-chat",
+            cost: { input: 0.14, output: 0.28, cacheRead: 0.014, cacheWrite: 0 },
+          },
+          {
+            provider: "ollama",
+            id: "qwen",
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+          },
+        ],
+      },
+    });
+    const info = parseOmpModelCosts(raw)!;
+    expect(info.pricing.get("amazon-bedrock/anthropic.claude-3-5-sonnet")).toEqual({
+      tier: "high",
+      input: 3,
+      cacheRead: 0.3,
+      cacheWrite: 3.75,
+      output: 15,
+    });
+    expect(info.pricing.get("deepseek/deepseek-chat")).toEqual({
+      tier: "low",
+      input: 0.14,
+      cacheRead: 0.014,
+      output: 0.28,
+    });
+    expect(info.pricing.has("ollama/qwen")).toBe(false);
+    expect(parseOmpModelCosts("not json")).toBeNull();
+  });
+});
+
+describe("parseKiroModelCosts", () => {
+  it("parses Kiro credit multipliers and assigns tiers", () => {
+    const raw = JSON.stringify({
+      models: [
+        { model_id: "qwen3-coder-next", rate_multiplier: 0.05, rate_unit: "Credit" },
+        { model_id: "auto", rate_multiplier: 1.0, rate_unit: "Credit" },
+        { model_id: "claude-sonnet-4.5", rate_multiplier: 1.3, rate_unit: "Credit" },
+        { model_id: "bad", rate_multiplier: 0 },
+      ],
+    });
+    const info = parseKiroModelCosts(raw)!;
+    expect(info.pricing.get("qwen3-coder-next")).toEqual({
+      tier: "low",
+      multiplier: 0.05,
+      multiplierUnit: "Credit",
+    });
+    expect(info.pricing.get("auto")).toEqual({
+      tier: "medium",
+      multiplier: 1,
+      multiplierUnit: "Credit",
+    });
+    expect(info.pricing.get("claude-sonnet-4.5")).toEqual({
+      tier: "high",
+      multiplier: 1.3,
+      multiplierUnit: "Credit",
+    });
+    expect(info.pricing.has("bad")).toBe(false);
+    expect(parseKiroModelCosts("not json")).toBeNull();
+  });
+});
+
 describe("modelCostsProbeOf", () => {
-  it("applies to Devin and opencode only", () => {
+  it("applies to Devin, opencode, omp, and Kiro only", () => {
     expect(modelCostsProbeOf({ id: "opencode", command: ["opencode", "acp"] })).toBeTypeOf(
       "function",
     );
@@ -199,6 +309,11 @@ describe("modelCostsProbeOf", () => {
     expect(modelCostsProbeOf({ id: "mine", command: ["/bin/devin", "acp"] })).toBeTypeOf(
       "function",
     );
+    expect(modelCostsProbeOf({ id: "omp", command: ["omp", "acp"] })).toBeTypeOf("function");
+    expect(modelCostsProbeOf({ id: "kiro", command: ["kiro-cli", "acp"] })).toBeTypeOf("function");
+    expect(
+      modelCostsProbeOf({ id: "my-kiro", command: ["/usr/local/bin/kiro-cli", "acp"] }),
+    ).toBeTypeOf("function");
     expect(modelCostsProbeOf({ id: "codex", command: ["codex"] })).toBeUndefined();
   });
 });

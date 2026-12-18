@@ -49,7 +49,7 @@ import {
 import { EffortSlider } from "../agents/effort/EffortSlider.tsx";
 import { EFFORT_VARIANTS } from "../agents/effort/types.ts";
 import { ModelBadges, describePricing, modelTranslate } from "../agents/ModelBadges.tsx";
-import { pricingTierSymbol } from "../agents/modelInfo.ts";
+import { pricingRowTag } from "../agents/modelInfo.ts";
 import { FUSION_LABEL, isFusionModel } from "../agents/fusion.ts";
 import { clusterByGroup, modelHeadings, sameModelGroup } from "../agents/modelGroups.ts";
 import { useServerInfo } from "../state/hooks.ts";
@@ -226,15 +226,18 @@ function ModelRow({
             {t("model.free")}
           </span>
         )}
-        {model.free !== true && model.pricing?.tier !== undefined && (
-          <span
-            className={styles.modelTag}
-            data-cost-tier={model.pricing.tier}
-            title={describePricing(model, modelTranslate(t)).join("\n") || undefined}
-          >
-            {pricingTierSymbol(model.pricing.tier)}
-          </span>
-        )}
+        {(() => {
+          const priceTag = pricingRowTag(model);
+          return priceTag === null ? null : (
+            <span
+              className={styles.modelTag}
+              data-cost-tier={priceTag.tier}
+              title={describePricing(model, modelTranslate(t)).join("\n") || undefined}
+            >
+              {priceTag.label}
+            </span>
+          );
+        })()}
         {model.allowance !== undefined && (
           <span
             className={styles.modelTag}

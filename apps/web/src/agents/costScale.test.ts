@@ -38,6 +38,14 @@ describe("modelMetricPrice & availableCostMetrics", () => {
     expect(availableCostMetrics({ id: "tier-only", name: "T", pricing: { tier: "high" } })).toEqual(
       [],
     );
+
+    const kiro: AgentModel = {
+      id: "claude-sonnet-4.5",
+      name: "Claude Sonnet 4.5",
+      pricing: { tier: "high", multiplier: 1.3, multiplierUnit: "Credit" },
+    };
+    expect(availableCostMetrics(kiro)).toEqual(["multiplier"]);
+    expect(modelMetricPrice(kiro, "multiplier")).toBe(1.3);
   });
 });
 

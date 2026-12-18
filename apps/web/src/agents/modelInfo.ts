@@ -120,6 +120,12 @@ export function formatUsd(usd: number): string {
   return `$${fixed}`;
 }
 
+/** 消耗倍率格式化:`1` → `1x`,`1.3` → `1.3x`,`0.05` → `0.05x`(去掉多余尾零)。 */
+export function formatMultiplier(value: number): string {
+  const fixed = Number(value.toFixed(2));
+  return `${fixed}x`;
+}
+
 const TIER_SYMBOLS: Readonly<Record<ModelPricingTier, string>> = {
   low: "$",
   medium: "$$",
@@ -129,15 +135,33 @@ const TIER_SYMBOLS: Readonly<Record<ModelPricingTier, string>> = {
 /** 列表行内用的紧凑档位符号:`$` / `$$` / `$$$`。 */
 export const pricingTierSymbol = (tier: ModelPricingTier): string => TIER_SYMBOLS[tier];
 
+/** 列表行内用的价格微标:倍率型(如 Kiro)显示 `0.25x` / `1.3x`,美元型显示 `$` / `$$` / `$$$`。 */
+export function pricingRowTag(
+  model: AgentModel | undefined,
+): { readonly label: string; readonly tier: ModelPricingTier | undefined } | null {
+  if (model === undefined || model.free === true || model.pricing === undefined) return null;
+  if (model.pricing.multiplier !== undefined) {
+    return { label: formatMultiplier(model.pricing.multiplier), tier: model.pricing.tier };
+  }
+  if (model.pricing.tier !== undefined) {
+    return { label: pricingTierSymbol(model.pricing.tier), tier: model.pricing.tier };
+  }
+  return null;
+}
+
 /**
  * 紧凑单行单价摘要(给思考强度栏和 Fusion 弹窗底部用):
- * 例如 `$4 / $20 / 1M` 或 `$4 / $20 / 1M` + 档位符号;没有精确单价时退回档位符号,完全不知道是 null。
+ * 例如 `$4 / $20 / 1M` 或 `1.3x Credit`;没有精确单价时退回档位符号,完全不知道是 null。
  */
 export function compactPricingRates(model: AgentModel | undefined): string | null {
   const pricing = model?.pricing;
   if (pricing === undefined) return null;
   if (pricing.input !== undefined && pricing.output !== undefined) {
     return `${formatUsd(pricing.input)} / ${formatUsd(pricing.output)} / 1M`;
+  }
+  if (pricing.multiplier !== undefined) {
+    const label = formatMultiplier(pricing.multiplier);
+    return pricing.multiplierUnit === undefined ? label : `${label} ${pricing.multiplierUnit}`;
   }
   return pricing.tier === undefined ? null : pricingTierSymbol(pricing.tier);
 }
