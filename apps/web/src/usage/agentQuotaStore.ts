@@ -30,9 +30,12 @@ const patch = (agentId: string, next: Partial<AgentQuotaEntry>) =>
   );
 
 /** 哪些 agent 能查额度(不起进程,很快);隔一会儿才重新问,agent 开关变了也能跟上。 */
-export function loadQuotaTargets(): void {
+export function loadQuotaTargets(force = false): void {
   const current = targets.getState();
-  if (targetsInflight || (current !== null && Date.now() - current.fetchedAt < TARGETS_MAX_AGE_MS))
+  if (
+    targetsInflight ||
+    (!force && current !== null && Date.now() - current.fetchedAt < TARGETS_MAX_AGE_MS)
+  )
     return;
   targetsInflight = true;
   connection.request("getAgentQuotaTargets", {}).then(
@@ -74,11 +77,10 @@ export function ensureAgentQuota(agentId: string, maxAgeMs: number): void {
   fetchAgentQuota(agentId);
 }
 
-export const useAgentQuotaEntry = (agentId: string | null): AgentQuotaEntry =>
-  useSyncExternalStore(
-    (listener) => entries.subscribe(listener),
-    () => (agentId === null ? EMPTY : (entries.getState().get(agentId) ?? EMPTY)),
-  );
+export const useAgentQuotaEntry = (agentId: string | null): AgentQuotaEntry => {
+  const getSnapshot = () => (agentId === null ? EMPTY : (entries.getState().get(agentId) ?? EMPTY));
+  return useSyncExternalStore((listener) => entries.subscribe(listener), getSnapshot, getSnapshot);
+};
 
 /** auto:轻量探测,可以自动查;heavy:成本高,只能手动查(带取数方式);none:这个 agent 没有额度探测;unknown:还没问到。 */
 export type QuotaSupport =
@@ -86,9 +88,11 @@ export type QuotaSupport =
   | { readonly kind: "heavy"; readonly method: QuotaMethod };
 
 export function useQuotaSupport(agentId: string | null): QuotaSupport {
+  const getSnapshot = () => targets.getState();
   const state = useSyncExternalStore(
     (listener) => targets.subscribe(listener),
-    () => targets.getState(),
+    getSnapshot,
+    getSnapshot,
   );
   if (state === null) return { kind: "unknown" };
   if (agentId !== null && state.list.agentIds.includes(agentId)) return { kind: "auto" };

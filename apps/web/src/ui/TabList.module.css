@@ -3,6 +3,7 @@
   align-items: center;
   gap: 2px;
 }
+
 .tab {
   display: inline-flex;
   align-items: center;
@@ -15,22 +16,109 @@
   color: var(--text-3);
   font-weight: 500;
   white-space: nowrap;
+  cursor: pointer;
   transition:
     background-color var(--duration-fast) var(--ease),
     color var(--duration-fast) var(--ease);
 }
+
 .tab svg {
   flex: none;
 }
+
 .tab:hover {
   background: var(--bg-hover);
   color: var(--text-1);
 }
+
 .tab[data-state="active"] {
   background: var(--bg-active);
   color: var(--text-1);
 }
+
 .tab:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+/* underline 变体：紧贴底部分隔线的经典页面标签页，选中态用底部强调色指示条明确标示，悬停衬底与底线留白分离 */
+.list[data-variant="underline"] {
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.list[data-variant="underline"]::-webkit-scrollbar {
+  display: none;
+}
+
+.list[data-variant="underline"] .tab {
+  position: relative;
+  isolation: isolate;
+  height: calc(36px + var(--control-grow));
+  padding: 0 10px 2px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+
+.list[data-variant="underline"] .tab::before {
+  position: absolute;
+  inset: 4px 2px 7px;
+  z-index: -1;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  content: "";
+  transition: background-color var(--duration-fast) var(--ease);
+  pointer-events: none;
+}
+
+.list[data-variant="underline"] .tab::after {
+  position: absolute;
+  right: 8px;
+  bottom: 0;
+  left: 8px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+  content: "";
+  transform: scaleX(0.6);
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    transform var(--duration-fast) var(--ease);
+  pointer-events: none;
+}
+
+.list[data-variant="underline"] .tab:hover {
+  background: transparent;
+  color: var(--text-1);
+}
+
+.list[data-variant="underline"] .tab:hover::before {
+  background: var(--bg-hover);
+}
+
+.list[data-variant="underline"] .tab[data-state="active"] {
+  background: transparent;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.list[data-variant="underline"] .tab[data-state="active"] svg {
+  color: var(--accent);
+}
+
+.list[data-variant="underline"] .tab[data-state="active"]::after {
+  background: var(--accent);
+  transform: scaleX(1);
+}
+
+.list[data-variant="underline"] .tab:focus-visible {
+  box-shadow: none;
+}
+
+.list[data-variant="underline"] .tab:focus-visible::before {
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
