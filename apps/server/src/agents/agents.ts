@@ -61,7 +61,7 @@ import {
 } from "./agentModels.ts";
 import type { ModelCatalog } from "./modelCatalog.ts";
 import { goAllowanceProbeOf, type GoAllowances } from "./goAllowance.ts";
-import { freeModelsProbeOf } from "./modelCosts.ts";
+import { modelCostsProbeOf, type ModelCostInfo } from "./modelCosts.ts";
 import {
   modelFusionOf,
   modelGrouperOf,
@@ -214,7 +214,7 @@ export interface AgentRegistry extends AgentResolver {
   /** 某个 agent 的某个模型的上下文窗口(见 `contextWindowOf`);不知道是 null。 */
   contextWindow(agentId: string, modelId: string | null): number | null;
   /** 这个账号下 agent 自己说免费的模型 id;这个 agent 问不了、没装或问不出来是 null(读取模型时用)。 */
-  freeModels(agentId: string): Promise<ReadonlySet<string> | null>;
+  modelCosts(agentId: string): Promise<ModelCostInfo | null>;
   /** 订阅额度下各模型的消耗档位(清单 id → 档位);这个 agent 没有、`ZULV_MODELS_OFFLINE=1` 或问不出来是 null(读取模型时用)。 */
   modelAllowances(agentId: string): Promise<GoAllowances | null>;
   /** 还没装(找不到命令)的返回 null。demo 返回内置 fake agent 的命令。 */
@@ -1643,9 +1643,9 @@ export function createAgentRegistry({
         ? null
         : contextWindowOf(getAgentModelState(db, agentId, enrichmentOf(agent)), modelId);
     },
-    async freeModels(agentId) {
+    async modelCosts(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);
-      const probe = agent === undefined ? undefined : freeModelsProbeOf(agent);
+      const probe = agent === undefined ? undefined : modelCostsProbeOf(agent);
       if (agent === undefined || probe === undefined || !availableOf(agent)) return null;
       const [command] = launchCommand(agent);
       if (command === undefined) return null;

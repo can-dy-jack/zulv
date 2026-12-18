@@ -10,6 +10,8 @@ import {
   sidekickAfterMainChange,
   type FusionModel,
 } from "./fusion.ts";
+import { describePricing, modelTranslate } from "./ModelBadges.tsx";
+import { pricingTierSymbol } from "./modelInfo.ts";
 import styles from "./FusionDialog.module.css";
 
 interface FusionDialogProps {
@@ -69,6 +71,8 @@ function FusionChooser({
     setSidekick(sidekick === null ? null : sidekickAfterMainChange(axes, next, sidekick));
   };
 
+  const pickedPricing = describePricing(picked, modelTranslate(t));
+
   return (
     <div className={styles.root}>
       <div className={styles.columns}>
@@ -77,6 +81,12 @@ function FusionChooser({
           items={axes.mains}
           selected={main}
           current={current?.main}
+          tagOf={(item) => {
+            const sample = combos.find((combo) => combo.fusion.main === item);
+            if (sample?.free === true) return { label: t("model.free"), tier: "free" };
+            const tier = sample?.pricing?.tier;
+            return tier === undefined ? undefined : { label: pricingTierSymbol(tier), tier };
+          }}
           onPick={chooseMain}
         />
         <Column
@@ -86,6 +96,12 @@ function FusionChooser({
           current={current?.sidekick}
           disabledOf={(item) => main === null || !available.includes(item)}
           disabledTitle={t("model.fusion.unavailable")}
+          tagOf={(item) => {
+            const combo = main === null ? undefined : axes.modelOf(main, item);
+            return combo?.pricing?.sidekickFree === true
+              ? { label: t("model.free"), tier: "free" }
+              : undefined;
+          }}
           onPick={setSidekick}
           onActivate={(item) => {
             const model = main === null ? undefined : axes.modelOf(main, item);
@@ -94,9 +110,16 @@ function FusionChooser({
         />
       </div>
       <div className={styles.footer}>
-        <span className={styles.summary} title={picked?.name}>
-          {picked?.name ?? ""}
-        </span>
+        <div className={styles.summaryWrap}>
+          <span className={styles.summary} title={picked?.name}>
+            {picked?.name ?? ""}
+          </span>
+          {pickedPricing.length > 0 && (
+            <span className={styles.pricing} title={pickedPricing.join("\n")}>
+              {pickedPricing.join(" · ")}
+            </span>
+          )}
+        </div>
         <Button variant="ghost" size="sm" onClick={onCancel}>
           {t("common.cancel")}
         </Button>
@@ -121,6 +144,9 @@ interface ColumnProps {
   readonly current: string | undefined;
   readonly disabledOf?: (item: string) => boolean;
   readonly disabledTitle?: string;
+  readonly tagOf?: (
+    item: string,
+  ) => { readonly label: string; readonly tier?: "free" | "low" | "medium" | "high" } | undefined;
   readonly onPick: (item: string) => void;
   /** 双击:直接用这一项。 */
   readonly onActivate?: (item: string) => void;
@@ -134,6 +160,7 @@ function Column({
   current,
   disabledOf,
   disabledTitle,
+  tagOf,
   onPick,
   onActivate,
 }: ColumnProps) {
@@ -162,6 +189,7 @@ function Column({
         {items.map((item) => {
           const disabled = disabledOf?.(item) === true;
           const checked = item === selected;
+          const tag = disabled ? undefined : tagOf?.(item);
           return (
             <button
               key={item}
@@ -179,6 +207,11 @@ function Column({
               onDoubleClick={() => !disabled && onActivate?.(item)}
             >
               <span className={styles.itemName}>{item}</span>
+              {tag !== undefined && (
+                <span className={styles.itemTag} data-cost-tier={tag.tier}>
+                  {tag.label}
+                </span>
+              )}
               {item === current && (
                 <Check size={14} strokeWidth={2} className={styles.check} aria-hidden />
               )}

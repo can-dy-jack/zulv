@@ -1,4 +1,10 @@
-import type { AgentInfo, AgentList, AgentModel, ThinkingLevel } from "@zulv/contracts";
+import type {
+  AgentInfo,
+  AgentList,
+  AgentModel,
+  ModelPricingTier,
+  ThinkingLevel,
+} from "@zulv/contracts";
 
 /** 上下文、输出这类 token 数:`200K`、`1M`(和语言无关,各语言都这么写)。 */
 export function formatTokens(value: number): string {
@@ -106,6 +112,34 @@ export function selectedModel(
     ? agent.defaultModel
     : (agent.models.find((model) => model.id === selection.modelId) ??
         (agent.defaultModel?.id === selection.modelId ? agent.defaultModel : undefined));
+}
+
+/** 价格数字格式化:`0.5` → `$0.5`,`4` → `$4`,`0.05` → `$0.05`(去掉多余尾零)。 */
+export function formatUsd(usd: number): string {
+  const fixed = usd >= 10 ? Number(usd.toFixed(2)) : Number(usd.toFixed(4));
+  return `$${fixed}`;
+}
+
+const TIER_SYMBOLS: Readonly<Record<ModelPricingTier, string>> = {
+  low: "$",
+  medium: "$$",
+  high: "$$$",
+};
+
+/** 列表行内用的紧凑档位符号:`$` / `$$` / `$$$`。 */
+export const pricingTierSymbol = (tier: ModelPricingTier): string => TIER_SYMBOLS[tier];
+
+/**
+ * 紧凑单行单价摘要(给思考强度栏和 Fusion 弹窗底部用):
+ * 例如 `$4 / $20 / 1M` 或 `$4 / $20 / 1M` + 档位符号;没有精确单价时退回档位符号,完全不知道是 null。
+ */
+export function compactPricingRates(model: AgentModel | undefined): string | null {
+  const pricing = model?.pricing;
+  if (pricing === undefined) return null;
+  if (pricing.input !== undefined && pricing.output !== undefined) {
+    return `${formatUsd(pricing.input)} / ${formatUsd(pricing.output)} / 1M`;
+  }
+  return pricing.tier === undefined ? null : pricingTierSymbol(pricing.tier);
 }
 
 /** 这条线程选的强度在当前模型里还能用就留着,否则当作没选(别把一个模型不认的档发出去)。 */

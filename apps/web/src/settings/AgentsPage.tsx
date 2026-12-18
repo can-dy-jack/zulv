@@ -48,7 +48,8 @@ import {
 } from "../agents/effort/effortPreferences.ts";
 import { EffortSlider } from "../agents/effort/EffortSlider.tsx";
 import { EFFORT_VARIANTS } from "../agents/effort/types.ts";
-import { ModelBadges } from "../agents/ModelBadges.tsx";
+import { ModelBadges, describePricing, modelTranslate } from "../agents/ModelBadges.tsx";
+import { pricingTierSymbol } from "../agents/modelInfo.ts";
 import { FUSION_LABEL, isFusionModel } from "../agents/fusion.ts";
 import { clusterByGroup, modelHeadings, sameModelGroup } from "../agents/modelGroups.ts";
 import { useServerInfo } from "../state/hooks.ts";
@@ -216,7 +217,24 @@ function ModelRow({
         <span className={styles.modelName}>{model.name}</span>
         {model.name !== model.id && <code className={styles.modelId}>{model.id}</code>}
         {custom && <span className={styles.modelTag}>{t("agents.models.custom")}</span>}
-        {model.free === true && <span className={styles.modelTag}>{t("model.free")}</span>}
+        {model.free === true && (
+          <span
+            className={styles.modelTag}
+            data-cost-tier="free"
+            title={describePricing(model, modelTranslate(t)).join("\n") || undefined}
+          >
+            {t("model.free")}
+          </span>
+        )}
+        {model.free !== true && model.pricing?.tier !== undefined && (
+          <span
+            className={styles.modelTag}
+            data-cost-tier={model.pricing.tier}
+            title={describePricing(model, modelTranslate(t)).join("\n") || undefined}
+          >
+            {pricingTierSymbol(model.pricing.tier)}
+          </span>
+        )}
         {model.allowance !== undefined && (
           <span
             className={styles.modelTag}

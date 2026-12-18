@@ -536,6 +536,15 @@
   flex-shrink: 0;
   color: var(--text-3);
   font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.modelTag[data-cost-tier="free"] {
+  color: var(--success);
+}
+
+.modelTag[data-cost-tier="high"] {
+  color: var(--warning);
 }
 
 .starred {

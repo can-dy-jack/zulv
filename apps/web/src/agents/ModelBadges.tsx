@@ -1,10 +1,11 @@
-import type { AgentModel } from "@zulv/contracts";
+import type { AgentModel, ModelPricingTier } from "@zulv/contracts";
 import { Brain, ImageIcon, ImagePlus } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
 import type { zhCN } from "../i18n/locales/zh-CN.ts";
 import {
   contextSizeLabel,
   formatTokens,
+  formatUsd,
   selectableContextWindows,
   selectableThinkingLevels,
   supportsImageInput,
@@ -22,42 +23,100 @@ type Translate = ((key: ModelInfoKey, options?: Record<string, string>) => strin
 export const modelTranslate = (t: ReturnType<typeof useTranslation>["t"]): Translate =>
   t as unknown as Translate;
 
+const TIER_LABEL_KEY: Readonly<Record<ModelPricingTier, ModelInfoKey>> = {
+  low: "modelInfo.pricingTierLow",
+  medium: "modelInfo.pricingTierMedium",
+  high: "modelInfo.pricingTierHigh",
+};
+
+function formatRatesParts(
+  rates: {
+    readonly input?: number | undefined;
+    readonly cacheRead?: number | undefined;
+    readonly output?: number | undefined;
+  },
+  t: Translate,
+): string | null {
+  const parts = [
+    ...(rates.input === undefined
+      ? []
+      : [t("modelInfo.pricingInput", { price: formatUsd(rates.input) })]),
+    ...(rates.cacheRead === undefined
+      ? []
+      : [t("modelInfo.pricingCacheRead", { price: formatUsd(rates.cacheRead) })]),
+    ...(rates.output === undefined
+      ? []
+      : [t("modelInfo.pricingOutput", { price: formatUsd(rates.output) })]),
+  ];
+  return parts.length === 0 ? null : parts.join(" · ");
+}
+
+/** 一个模型已知的价格说明(逐行,给悬停提示和右侧详情栏用);不知道返回空数组。 */
+export function describePricing(model: AgentModel | undefined, t: Translate): string[] {
+  if (model === undefined) return [];
+  if (model.free === true) return [t("modelInfo.pricingFree")];
+  const pricing = model.pricing;
+  if (pricing === undefined) return [];
+  const lines: string[] = [];
+  const mainRates = formatRatesParts(pricing, t);
+  const tierLabel = pricing.tier === undefined ? null : t(TIER_LABEL_KEY[pricing.tier]);
+  if (mainRates !== null && tierLabel !== null) {
+    lines.push(t("modelInfo.pricingTieredRates", { tier: tierLabel, rates: mainRates }));
+  } else if (mainRates !== null) {
+    lines.push(t("modelInfo.pricingRates", { rates: mainRates }));
+  } else if (tierLabel !== null) {
+    lines.push(t("modelInfo.pricingTierOnly", { tier: tierLabel }));
+  }
+  if (pricing.sidekickFree === true) {
+    lines.push(t("modelInfo.pricingSidekickFree"));
+  } else if (pricing.sidekick !== undefined) {
+    const sidekickRates = formatRatesParts(pricing.sidekick, t);
+    if (sidekickRates !== null) {
+      lines.push(t("modelInfo.pricingSidekickRates", { rates: sidekickRates }));
+    }
+  }
+  return lines;
+}
+
 /** 一个模型已知的信息,逐行写出来(给悬停提示用);什么都不知道返回空数组。 */
 export function describeModel(model: AgentModel | undefined, t: Translate): string[] {
-  const caps = model?.capabilities;
-  if (model === undefined || caps === undefined) return [];
-  const levels = selectableThinkingLevels(model);
-  const contextOptions = selectableContextWindows(model);
-  const lines = [
-    ...(contextOptions.length > 0
-      ? [t("modelInfo.contextOptions", { value: contextOptions.map(formatTokens).join(" / ") })]
-      : caps.contextWindow === undefined
+  if (model === undefined) return [];
+  const caps = model.capabilities;
+  const capLines: string[] = [];
+  if (caps !== undefined) {
+    const levels = selectableThinkingLevels(model);
+    const contextOptions = selectableContextWindows(model);
+    capLines.push(
+      ...(contextOptions.length > 0
+        ? [t("modelInfo.contextOptions", { value: contextOptions.map(formatTokens).join(" / ") })]
+        : caps.contextWindow === undefined
+          ? []
+          : [t("modelInfo.context", { value: formatTokens(caps.contextWindow) })]),
+      ...(caps.maxOutput === undefined
         ? []
-        : [t("modelInfo.context", { value: formatTokens(caps.contextWindow) })]),
-    ...(caps.maxOutput === undefined
-      ? []
-      : [t("modelInfo.maxOutput", { value: formatTokens(caps.maxOutput) })]),
-    ...(supportsImageInput(model) === "unknown"
-      ? []
-      : [
-          supportsImageInput(model) === "yes"
-            ? t("modelInfo.imageInput")
-            : t("modelInfo.noImageInput"),
-        ]),
-    ...(supportsImageOutput(model) === "yes" ? [t("modelInfo.imageOutput")] : []),
-    ...(levels.length > 0
-      ? [
-          t("modelInfo.thinkingLevels", {
-            levels: levels.map((level) => thinkingLevelLabel(level, t)).join(" / "),
-          }),
-        ]
-      : caps.thinkingLevels !== undefined
-        ? [t("modelInfo.noThinking")]
-        : []),
-  ];
-  return lines.length > 0 && model.capabilitiesEstimated === true
-    ? [...lines, t("modelInfo.estimated")]
-    : lines;
+        : [t("modelInfo.maxOutput", { value: formatTokens(caps.maxOutput) })]),
+      ...(supportsImageInput(model) === "unknown"
+        ? []
+        : [
+            supportsImageInput(model) === "yes"
+              ? t("modelInfo.imageInput")
+              : t("modelInfo.noImageInput"),
+          ]),
+      ...(supportsImageOutput(model) === "yes" ? [t("modelInfo.imageOutput")] : []),
+      ...(levels.length > 0
+        ? [
+            t("modelInfo.thinkingLevels", {
+              levels: levels.map((level) => thinkingLevelLabel(level, t)).join(" / "),
+            }),
+          ]
+        : caps.thinkingLevels !== undefined
+          ? [t("modelInfo.noThinking")]
+          : []),
+    );
+  }
+  const pricingLines = describePricing(model, t);
+  const estimated = capLines.length > 0 && model.capabilitiesEstimated === true;
+  return [...capLines, ...pricingLines, ...(estimated ? [t("modelInfo.estimated")] : [])];
 }
 
 interface ModelBadgesProps {

@@ -1,11 +1,14 @@
 import type { AgentInfo, AgentList, AgentModel } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  compactPricingRates,
   contextSizeLabel,
   effectiveThinkingLevel,
   effectiveUltracode,
   formatTokens,
+  formatUsd,
   imagesBlocked,
+  pricingTierSymbol,
   selectableThinkingLevels,
   selectedModel,
   supportsImageInput,
@@ -46,6 +49,30 @@ describe("formatTokens", () => {
     expect(formatTokens(1_500_000)).toBe("1.5M");
     expect(formatTokens(262_144)).toBe("262K");
     expect(formatTokens(512)).toBe("512");
+  });
+});
+
+describe("pricing formatting", () => {
+  it("formats USD rates cleanly and maps cost tiers to symbols", () => {
+    expect(formatUsd(4)).toBe("$4");
+    expect(formatUsd(0.5)).toBe("$0.5");
+    expect(formatUsd(0.05)).toBe("$0.05");
+    expect(formatUsd(0.01)).toBe("$0.01");
+    expect(pricingTierSymbol("low")).toBe("$");
+    expect(pricingTierSymbol("medium")).toBe("$$");
+    expect(pricingTierSymbol("high")).toBe("$$$");
+  });
+
+  it("summarizes compact pricing rates or falls back to tier symbol", () => {
+    expect(
+      compactPricingRates({
+        id: "opus",
+        name: "Opus",
+        pricing: { tier: "high", input: 4, cacheRead: 0.2, output: 20 },
+      }),
+    ).toBe("$4 / $20 / 1M");
+    expect(compactPricingRates({ id: "tier-only", name: "T", pricing: { tier: "low" } })).toBe("$");
+    expect(compactPricingRates({ id: "none", name: "N" })).toBeNull();
   });
 });
 

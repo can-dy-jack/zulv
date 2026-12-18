@@ -62,6 +62,33 @@ export const ModelAllowance = Schema.Struct({
 });
 export type ModelAllowance = typeof ModelAllowance.Type;
 
+export const ModelPricingTier = Schema.Literals(["low", "medium", "high"]);
+export type ModelPricingTier = typeof ModelPricingTier.Type;
+
+export const ModelTokenRates = Schema.Struct({
+  /** 输入单价(美元 / 1M tokens)。 */
+  input: Schema.Number,
+  /** 缓存读取单价(美元 / 1M tokens)。 */
+  cacheRead: Schema.optionalKey(Schema.Number),
+  /** 输出单价(美元 / 1M tokens)。 */
+  output: Schema.Number,
+});
+export type ModelTokenRates = typeof ModelTokenRates.Type;
+
+export const ModelPricing = Schema.Struct({
+  /** Provider 给的按账号/套餐计费档位(低/中/高);免费直接用 `AgentModel.free`。 */
+  tier: Schema.optionalKey(ModelPricingTier),
+  /** 主模型单价(美元 / 1M tokens)。 */
+  input: Schema.optionalKey(Schema.Number),
+  cacheRead: Schema.optionalKey(Schema.Number),
+  output: Schema.optionalKey(Schema.Number),
+  /** 组合模型(如 Devin Fusion)的副模型是否免费。 */
+  sidekickFree: Schema.optionalKey(Schema.Boolean),
+  /** 组合模型(如 Devin Fusion)的副模型单价(美元 / 1M tokens)。 */
+  sidekick: Schema.optionalKey(ModelTokenRates),
+});
+export type ModelPricing = typeof ModelPricing.Type;
+
 export const AgentModel = Schema.Struct({
   /** 原样回传给 agent;界面只当不透明字符串用。 */
   id: Schema.String,
@@ -76,6 +103,8 @@ export const AgentModel = Schema.Struct({
   fusion: Schema.optionalKey(Schema.Struct({ main: Schema.String, sidekick: Schema.String })),
   /** 这个模型在当前账号下免费(不另计费):读取模型时由 Provider 自己的命令问出来,问不出来就没有这个字段。 */
   free: Schema.optionalKey(Schema.Boolean),
+  /** Provider 上报的价格档位和每百万 token 单价(读取模型时顺带问出来,按当前账号套餐算)。 */
+  pricing: Schema.optionalKey(ModelPricing),
   /**
    * 这个模型吃订阅额度的快慢(opencode Go:所有付费模型共用一份额度,这是相对参考,不是这个模型自己的额度)。
    * `requestsPer5h` 是按典型 agent 请求估的 5 小时窗口请求数(Go 档);读取模型时问出来,问不出来就没有这个字段。

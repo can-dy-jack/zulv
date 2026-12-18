@@ -76,3 +76,34 @@ describe("saveFetchedModels free flags", () => {
     expect(freeOf(new Set())).toEqual([undefined, undefined]);
   });
 });
+
+describe("saveFetchedModels pricing", () => {
+  const catalog = {
+    currentId: null,
+    models: [
+      { id: "swe-2-medium", name: "SWE-2 Medium" },
+      { id: "swe-2-medium-priority", name: "SWE-2 Medium Priority" },
+    ],
+  };
+
+  it("persists pricing metadata for matched models only", () => {
+    const db = openDatabase(":memory:");
+    const pricing = new Map([
+      [
+        "swe-2-medium-priority",
+        { tier: "medium" as const, input: 0.5, cacheRead: 0.05, output: 2.5 },
+      ],
+      ["unknown", { tier: "high" as const, input: 10, output: 50 }],
+    ]);
+    saveFetchedModels(db, "devin", catalog, new Set(["swe-2-medium"]), null, pricing);
+    const models = getAgentModelState(db, "devin").fetched?.models ?? [];
+    db.close();
+    expect(models.map((model) => ({ free: model.free, pricing: model.pricing }))).toEqual([
+      { free: true, pricing: undefined },
+      {
+        free: undefined,
+        pricing: { tier: "medium", input: 0.5, cacheRead: 0.05, output: 2.5 },
+      },
+    ]);
+  });
+});

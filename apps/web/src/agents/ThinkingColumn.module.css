@@ -2,7 +2,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 204px;
+  width: 232px;
   min-height: 0;
   border-left: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--bg-hover) 40%, transparent);
@@ -29,6 +29,29 @@
   font-size: var(--font-size-sm);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+
+.pricing {
+  align-self: flex-start;
+  margin-top: 2px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.pricing[data-cost-tier="free"] {
+  color: var(--success);
+}
+
+.pricing[data-cost-tier="high"] {
+  color: var(--warning);
+}
+
+.pricingTip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .list {

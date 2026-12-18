@@ -8,12 +8,13 @@ import { useCommands } from "../commands/registry.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { FusionDialog } from "./FusionDialog.tsx";
-import { ModelBadges, describeModel, modelTranslate } from "./ModelBadges.tsx";
+import { ModelBadges, describeModel, describePricing, modelTranslate } from "./ModelBadges.tsx";
 import {
   effectiveContextWindow,
   effectiveThinkingLevel,
   effectiveUltracode,
   formatTokens,
+  pricingTierSymbol,
   selectedModel,
   selectableThinkingLevels,
   thinkingLevelLabel,
@@ -630,7 +631,26 @@ export function ProviderModelPicker({
                         <span className={styles.srOnly}>, {row.agent.name}</span>
                       </span>
                       {row.model?.free === true && (
-                        <span className={styles.tag}>{t("model.free")}</span>
+                        <span
+                          className={styles.tag}
+                          data-cost-tier="free"
+                          title={
+                            describePricing(row.model, modelTranslate(t)).join("\n") || undefined
+                          }
+                        >
+                          {t("model.free")}
+                        </span>
+                      )}
+                      {row.model?.free !== true && row.model?.pricing?.tier !== undefined && (
+                        <span
+                          className={styles.tag}
+                          data-cost-tier={row.model.pricing.tier}
+                          title={
+                            describePricing(row.model, modelTranslate(t)).join("\n") || undefined
+                          }
+                        >
+                          {pricingTierSymbol(row.model.pricing.tier)}
+                        </span>
                       )}
                       {row.model?.allowance !== undefined && (
                         <span
@@ -745,6 +765,7 @@ export function ProviderModelPicker({
                 onLeave={() => inputRef.current?.focus()}
                 variant={columnVariant}
                 accentColor={columnAccent}
+                scaleModels={columnAgent?.models}
                 {...(context === undefined
                   ? {}
                   : {

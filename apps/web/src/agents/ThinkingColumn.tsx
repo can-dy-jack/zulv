@@ -7,8 +7,13 @@ import { Tooltip } from "../ui/Tooltip.tsx";
 import { DEFAULT_EFFORT_VARIANT } from "./effort/effortPreferences.ts";
 import { EffortSlider } from "./effort/EffortSlider.tsx";
 import type { EffortSliderVariant } from "./effort/types.ts";
+import { CostSpectrum } from "./CostSpectrum.tsx";
+import { availableCostMetrics } from "./costScale.ts";
+import { describePricing, modelTranslate } from "./ModelBadges.tsx";
 import {
+  compactPricingRates,
   formatTokens,
+  pricingTierSymbol,
   selectableContextWindows,
   selectableThinkingLevels,
   supportsUltracode,
@@ -42,6 +47,8 @@ interface ThinkingColumnProps {
     readonly value: boolean;
     readonly onChange: (on: boolean) => void;
   };
+  /** 当前 Provider 下的全部模型(用来算价格条的对数刻度范围)。 */
+  readonly scaleModels?: ReadonlyArray<AgentModel> | undefined;
 }
 
 /** ↑↓ 在上下文选项间移动,← 回到模型列表(未被滑块消费时)。 */
@@ -81,6 +88,7 @@ export function ThinkingColumn({
   accentColor,
   context,
   ultracode,
+  scaleModels,
 }: ThinkingColumnProps) {
   const { t } = useTranslation();
   const support = thinkingSupport(model);
@@ -100,6 +108,31 @@ export function ThinkingColumn({
       </div>
     ) : null;
 
+  const hasCostSpectrum = availableCostMetrics(model).length > 0;
+  const pricingLines = describePricing(model, modelTranslate(t));
+  // 有数值单价或免费时在底部显示完整的渐变价格条;只有档位没有数值时退回标题下的一行微标
+  const pricingSummary =
+    hasCostSpectrum || model === undefined
+      ? null
+      : (() => {
+          const rates = compactPricingRates(model);
+          if (rates === null) return null;
+          const tier = model.pricing?.tier;
+          return tier !== undefined && rates !== pricingTierSymbol(tier)
+            ? `${pricingTierSymbol(tier)} · ${rates}`
+            : rates;
+        })();
+  const pricingBadge =
+    pricingSummary === null ? null : (
+      <span
+        className={styles.pricing}
+        data-cost-tier={model?.free === true ? "free" : model?.pricing?.tier}
+        data-model-pricing
+      >
+        {pricingSummary}
+      </span>
+    );
+
   return (
     <div
       className={styles.root}
@@ -109,6 +142,18 @@ export function ThinkingColumn({
       <div className={styles.header} title={modelLabel}>
         <span className={styles.heading}>{t("thinking.pick")}</span>
         <span className={styles.model}>{modelLabel}</span>
+        {pricingBadge !== null &&
+          (pricingLines.length > 0 ? (
+            <Tooltip side="right" sideOffset={8} delayDuration={250} trigger={pricingBadge}>
+              <div className={styles.pricingTip}>
+                {pricingLines.map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
+              </div>
+            </Tooltip>
+          ) : (
+            pricingBadge
+          ))}
       </div>
       {support !== "levels" ? (
         <div className={styles.note} data-thinking-note={support}>
@@ -137,6 +182,13 @@ export function ThinkingColumn({
         <UltracodeGroup disabled={disabled} {...ultracode} />
       )}
       {context !== undefined && <ContextGroup model={model} disabled={disabled} {...context} />}
+      {hasCostSpectrum && (
+        <CostSpectrum
+          model={model}
+          scaleModels={scaleModels}
+          showEffortHint={support === "levels"}
+        />
+      )}
     </div>
   );
 }

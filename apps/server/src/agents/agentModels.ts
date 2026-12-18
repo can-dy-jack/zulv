@@ -4,6 +4,7 @@ import type {
   Modality,
   ModelAllowance,
   ModelCapabilities,
+  ModelPricing,
   ThinkingLevel,
 } from "@zulv/contracts";
 import type { ModelCatalog } from "@zulv/provider-core/server/adapter";
@@ -280,6 +281,7 @@ export function normalizeModels(models: ReadonlyArray<AgentModel>, strict = fals
       ...(description ? { description } : {}),
       ...(group ? { group } : {}),
       ...(model.free === true ? { free: true } : {}),
+      ...(model.pricing === undefined ? {} : { pricing: model.pricing }),
       ...(capabilities === undefined ? {} : { capabilities }),
     });
     if (result.length === MAX_MODELS) break;
@@ -404,7 +406,7 @@ const ensureRow = (db: Db, agentId: string): void => {
 
 /**
  * 存下手动读取到的清单;不动隐藏、手动添加和收藏的设置。`free` 是 Provider 自己说免费的模型 id,
- * 清单里命中的打上 `free`;问不出来(null / 不传)就都不打。`allowances` 同理,命中的打上 `allowance`。
+ * 清单里命中的打上 `free`;问不出来(null / 不传)就都不打。`allowances`、`pricing` 同理。
  */
 export function saveFetchedModels(
   db: Db,
@@ -412,13 +414,16 @@ export function saveFetchedModels(
   catalog: ModelCatalog,
   free?: ReadonlySet<string> | null,
   allowances?: ReadonlyMap<string, ModelAllowance> | null,
+  pricing?: ReadonlyMap<string, ModelPricing> | null,
 ): void {
   const models = normalizeModels(catalog.models).map((model) => {
     const allowance = allowances?.get(model.id);
+    const price = pricing?.get(model.id);
     return {
       ...model,
       ...(free?.has(model.id) === true ? { free: true } : {}),
       ...(allowance === undefined ? {} : { allowance }),
+      ...(price === undefined ? {} : { pricing: price }),
     };
   });
   ensureRow(db, agentId);

@@ -1,0 +1,189 @@
+.root {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-top: 1px solid var(--border-subtle);
+}
+
+.header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.title {
+  flex: none;
+  color: var(--text-1);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
+.effortHint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trackArea {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+/* 横向渐变圆柱:绿(免费/低价) → 黄绿 → 琥珀 → 珊瑚橙 → 紫(高价) */
+.track {
+  position: relative;
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    #18c37e 0%,
+    #78c850 25%,
+    #eab32e 50%,
+    #f07b3f 75%,
+    #a56eff 100%
+  );
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+
+:global(html[data-color-scheme="dark"]) .track {
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+/* 轨道内缩圆点半径,让 0% 和 100% 都完整落在圆角胶囊内部 */
+.dotRail {
+  position: absolute;
+  inset: 0 5px;
+}
+
+.dotSelected {
+  position: absolute;
+  top: 50%;
+  left: var(--pos);
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow:
+    0 0 0 1.5px rgba(0, 0, 0, 0.35),
+    0 1px 4px rgba(0, 0, 0, 0.45);
+  transform: translate(-50%, -50%);
+  transition: left var(--duration-base) var(--ease);
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.metricCard {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
+}
+
+.metricCard:hover {
+  background: var(--bg-hover);
+}
+
+.metricCard[aria-checked="true"] {
+  border-color: var(--border);
+  background: var(--bg-active);
+  color: var(--text-1);
+}
+
+.metricCard:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.metricLabel {
+  width: 100%;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-1);
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.metricCard[aria-checked="true"] .metricLabel {
+  color: var(--text-2);
+}
+
+.metricValue {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  max-width: 100%;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.metricAmount {
+  color: var(--text-1);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.metricCard[data-free="true"] .metricAmount {
+  color: var(--success);
+}
+
+.metricUnit {
+  color: var(--text-3);
+  font-size: var(--fs-1);
+}
+
+.sidekick {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-1);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidekick[data-free="true"] {
+  color: var(--success);
+}
+
+.tipLines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tipTitle {
+  font-weight: 500;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dotSelected {
+    transition: none;
+  }
+}

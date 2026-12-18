@@ -83,6 +83,45 @@ describe("ThinkingColumn", () => {
     expect(html.match(/<button[^>]*disabled/g)).toHaveLength(3);
   });
 
+  it("renders the interactive cost spectrum when the model has numeric pricing or is free", () => {
+    const paid: AgentModel = {
+      id: "claude-opus-5-5-medium",
+      name: "Claude Opus 5.5",
+      pricing: { tier: "high", input: 4, cacheRead: 0.2, output: 20, sidekickFree: true },
+    };
+    const free: AgentModel = { id: "swe-2-medium", name: "SWE-2", free: true };
+    const paidHtml = render({
+      model: paid,
+      modelLabel: paid.name,
+      scaleModels: [
+        free,
+        paid,
+        { id: "max", name: "Max", pricing: { input: 20, cacheRead: 2, output: 100 } },
+      ],
+    });
+    expect(paidHtml).toContain("data-cost-spectrum");
+    expect(paidHtml).toContain('data-cost-dot="selected"');
+    expect(paidHtml).toContain('data-cost-metric="input"');
+    expect(paidHtml).toContain('data-cost-metric="cacheRead"');
+    expect(paidHtml).toContain('data-cost-metric="output"');
+    expect(paidHtml).toContain("$4");
+    expect(paidHtml).toContain("$0.2");
+    expect(paidHtml).toContain("$20");
+
+    const freeHtml = render({ model: free, modelLabel: free.name });
+    expect(freeHtml).toContain("data-cost-spectrum");
+    expect(freeHtml).toContain('data-free="true"');
+
+    const tierOnly: AgentModel = { id: "tier-only", name: "TierOnly", pricing: { tier: "high" } };
+    const tierOnlyHtml = render({ model: tierOnly, modelLabel: tierOnly.name });
+    expect(tierOnlyHtml).not.toContain("data-cost-spectrum");
+    expect(tierOnlyHtml).toContain("data-model-pricing");
+
+    const plainHtml = render({ model: levels, level: "high" });
+    expect(plainHtml).not.toContain("data-cost-spectrum");
+    expect(plainHtml).not.toContain("data-model-pricing");
+  });
+
   it("shows the Ultracode switch only when the model is known to support it", () => {
     const capable: AgentModel = {
       id: "m",

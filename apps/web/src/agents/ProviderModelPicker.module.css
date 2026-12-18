@@ -65,7 +65,7 @@ button[data-state="open"] .triggerChevron {
 }
 
 .root[data-thinking] {
-  width: min(576px, calc(100vw - 16px));
+  width: min(604px, calc(100vw - 16px));
 }
 
 /* 右边那一列的外壳:列本身(ThinkingColumn)带分隔线和底色,这里只让它占满高度 */
@@ -458,7 +458,7 @@ button[data-state="open"] .triggerChevron {
   color: var(--accent);
 }
 
-/* 免费、需要某个套餐之类的小标签:不抢眼 */
+/* 免费、价格档位、需要某个套餐之类的小标签:不抢眼 */
 .tag {
   flex-shrink: 0;
   padding: 0 var(--space-1);
@@ -467,6 +467,27 @@ button[data-state="open"] .triggerChevron {
   color: var(--text-3);
   font-size: var(--font-size-xs);
   line-height: calc(var(--font-size-xs) + 6px);
+}
+
+.tag[data-cost-tier="free"] {
+  border-color: color-mix(in srgb, var(--success) 32%, var(--border));
+  color: var(--success);
+}
+
+.tag[data-cost-tier="low"] {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.tag[data-cost-tier="medium"] {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.tag[data-cost-tier="high"] {
+  border-color: color-mix(in srgb, var(--warning) 36%, var(--border));
+  color: var(--warning);
+  font-variant-numeric: tabular-nums;
 }
 
 .detail {

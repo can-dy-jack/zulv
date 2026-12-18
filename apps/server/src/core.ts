@@ -265,12 +265,19 @@ export function startCore(options: CoreOptions) {
     if (fetching === undefined) {
       fetching = Promise.all([
         resolved.adapter.listModels({ cwd: tmpdir() }),
-        // 顺带问 agent 这个账号下哪些模型免费(问不出来不影响读取模型)
-        agents.freeModels(agentId).catch(() => null),
+        // 顺带问 agent 这个账号下哪些模型免费以及参考单价(问不出来不影响读取模型)
+        agents.modelCosts(agentId).catch(() => null),
         agents.modelAllowances(agentId).catch(() => null),
       ])
-        .then(([catalog, free, allowances]) => {
-          saveFetchedModels(db, agentId, catalog, free, allowances);
+        .then(([catalog, costs, allowances]) => {
+          saveFetchedModels(
+            db,
+            agentId,
+            catalog,
+            costs?.free ?? null,
+            allowances,
+            costs?.pricing ?? null,
+          );
           return agents.modelState(agentId);
         })
         .finally(() => modelFetches.delete(agentId));
