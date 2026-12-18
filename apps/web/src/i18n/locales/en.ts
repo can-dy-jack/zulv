@@ -1562,10 +1562,27 @@ export const en = {
     lightThemeDescription: "Used when the appearance is light (or the system is light)",
     darkTheme: "Dark theme",
     darkThemeDescription: "Used when the appearance is dark (or the system is dark)",
+    themeChoice: "Color theme",
+    themeChoiceDescription:
+      "Choose themes for both light and dark modes; the matching one applies automatically.",
+    themeSlotTabs: "Light and dark theme slots",
+    activeNow: "Active",
+    customAccentIndicator: "Custom accent: {{color}}",
     accentSection: "Accent color",
     accent: "Accent color",
     accentDescription:
       "Color of buttons, selections, focused inputs and more. Each theme keeps its own; by default it uses the theme's color.",
+    accentForTheme: "For {{theme}}",
+    themeDefault: "Default",
+    themeDefaultAccent: "Use {{theme}}'s built-in accent",
+    customColorShort: "Custom",
+    accentPreview: {
+      title: "Preview",
+      primary: "Primary",
+      selected: "Selected",
+      link: "Link",
+      running: "Running",
+    },
     bubbleSection: "Message bubble",
     bubbleStyle: "Bubble style",
     bubbleStyleDescription:

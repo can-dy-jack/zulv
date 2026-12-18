@@ -5,90 +5,73 @@ import {
   DEFAULT_BUBBLE_STYLE,
   useBubbleStyle,
 } from "../thread/bubbleStyle.ts";
-import { Select } from "../ui/Select.tsx";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import {
-  ACCENT_PRESETS,
   FONT_SIZE_STEPS,
   fontController,
   themeController,
   useFonts,
   useTheme,
   type FontSizeStep,
-  type ThemeMode,
 } from "../theme/index.ts";
+import { AccentColorPicker } from "./AccentColorPicker.tsx";
 import { BubbleStylePicker } from "./BubbleStylePicker.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 import styles from "./SettingsDialog.module.css";
+import { ThemeGallery, ThemeModePicker } from "./ThemePicker.tsx";
 
-const MODES: ReadonlyArray<ThemeMode> = ["system", "light", "dark"];
-
-/** 外观:选择模式,以及浅色/深色各自使用哪个主题。 */
+/** 外观:选择模式、浅色/深色主题与强调色。 */
 export function AppearancePage() {
   const { t } = useTranslation();
-  const { preference, resolved, themes } = useTheme();
-  const slots = [
-    {
-      scheme: "light",
-      label: t("appearance.lightTheme"),
-      description: t("appearance.lightThemeDescription"),
-    },
-    {
-      scheme: "dark",
-      label: t("appearance.darkTheme"),
-      description: t("appearance.darkThemeDescription"),
-    },
-  ] as const;
+  const { preference, resolved } = useTheme();
+  const themeTitle =
+    preference.mode === "light"
+      ? t("appearance.lightTheme")
+      : preference.mode === "dark"
+        ? t("appearance.darkTheme")
+        : t("appearance.themeChoice");
+  const themeDescription =
+    preference.mode === "light"
+      ? t("appearance.lightThemeDescription")
+      : preference.mode === "dark"
+        ? t("appearance.darkThemeDescription")
+        : t("appearance.themeChoiceDescription");
+
   return (
     <>
       <SettingsSection title={t("appearance.themeSection")}>
-        <SettingsRow
-          title={t("appearance.mode")}
-          description={t("appearance.modeDescription")}
-          control={
-            <div className={styles.segmented}>
-              <SegmentedControl
-                label={t("appearance.mode")}
-                value={preference.mode}
-                options={MODES.map((value) => ({ value, label: t(`appearance.modes.${value}`) }))}
-                onChange={(mode) => themeController.setMode(mode)}
-              />
-            </div>
-          }
-        />
-        {slots.map(({ scheme, label, description }) => (
-          <SettingsRow
-            key={scheme}
-            title={label}
-            description={description}
-            control={
-              <Select
-                label={label}
-                value={preference[scheme]}
-                options={themes
-                  .filter((theme) => theme.colorScheme === scheme)
-                  .map((theme) => ({ value: theme.id, label: theme.name }))}
-                onChange={(id) => themeController.setTheme(scheme, id)}
-              />
-            }
-          />
-        ))}
+        <SettingsRow title={t("appearance.mode")} description={t("appearance.modeDescription")}>
+          <ThemeModePicker />
+        </SettingsRow>
+        <SettingsRow title={themeTitle} description={themeDescription}>
+          <ThemeGallery />
+        </SettingsRow>
       </SettingsSection>
       <SettingsSection title={t("appearance.accentSection")}>
         <SettingsRow
           title={t("appearance.accent")}
           description={t("appearance.accentDescription")}
           control={
-            preference.accents[resolved.id] !== undefined && (
-              <Button size="sm" onClick={() => themeController.setAccent(null)}>
-                {t("appearance.restoreDefault")}
-              </Button>
-            )
+            <>
+              <span className={styles.themeScopeBadge}>
+                <span
+                  className={styles.themeScopeDot}
+                  style={{ background: resolved.tokens["bg-panel"] }}
+                  aria-hidden
+                />
+                <span>{t("appearance.accentForTheme", { theme: resolved.name })}</span>
+              </span>
+              {preference.accents[resolved.id] !== undefined && (
+                <Button size="sm" onClick={() => themeController.setAccent(null)}>
+                  {t("appearance.restoreDefault")}
+                </Button>
+              )}
+            </>
           }
         >
-          <AccentPicker />
+          <AccentColorPicker />
         </SettingsRow>
       </SettingsSection>
       <BubbleSection />
@@ -226,35 +209,5 @@ function FontsSection() {
         </SettingsRow>
       ))}
     </SettingsSection>
-  );
-}
-
-function AccentPicker() {
-  const { t } = useTranslation();
-  const { preference, resolved } = useTheme();
-  const current = preference.accents[resolved.id] ?? null;
-  return (
-    <div className={styles.accent}>
-      {ACCENT_PRESETS.map(({ id, color }) => (
-        <button
-          key={color}
-          type="button"
-          className={styles.swatch}
-          style={{ background: color }}
-          aria-label={t(`appearance.colors.${id}`)}
-          title={t(`appearance.colors.${id}`)}
-          aria-pressed={current === color}
-          onClick={() => themeController.setAccent(color)}
-        />
-      ))}
-      <label className={styles.custom} title={t("appearance.customColor")}>
-        <input
-          type="color"
-          aria-label={t("appearance.customColorLabel")}
-          value={current ?? resolved.tokens.accent}
-          onChange={(event) => themeController.setAccent(event.target.value)}
-        />
-      </label>
-    </div>
   );
 }

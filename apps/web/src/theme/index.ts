@@ -14,14 +14,14 @@ const subscribe = (listener: () => void) => themeController.store.subscribe(list
 const getSnapshot = () => themeController.store.getState();
 
 export function useTheme(): ThemeState {
-  return useSyncExternalStore(subscribe, getSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 const subscribeFonts = (listener: () => void) => fontController.store.subscribe(listener);
 const getFonts = () => fontController.store.getState();
 
 export function useFonts(): FontPreference {
-  return useSyncExternalStore(subscribeFonts, getFonts);
+  return useSyncExternalStore(subscribeFonts, getFonts, getFonts);
 }
 
 export { ACCENT_PRESETS } from "./accent.ts";
