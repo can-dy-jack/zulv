@@ -11,6 +11,7 @@ import {
   type ToolDetail,
   type TurnItem,
 } from "./ade.ts";
+import { UsageSummaryParams, type UsageSummaryResult } from "./usage.ts";
 
 // /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
 //
@@ -71,11 +72,11 @@ export const AgentModel = Schema.Struct({
   free: Schema.optionalKey(Schema.Boolean),
   /** 用户设置的套餐用不了这个模型:至少要这个套餐(显示名,如 GOAT);没设套餐或能用就没有这个字段。读取时算,不存库。 */
   requiresPlan: Schema.optionalKey(Schema.String),
-  /** 合并后的能力:agent 上报 > 用过之后学到的 > models.dev。 */
+  /** 合并后的能力:agent 上报 > 用过之后学到的 > 模型库。 */
   capabilities: Schema.optionalKey(ModelCapabilities),
-  /** `capabilities` 里有字段来自 models.dev 的估算,不是 agent 自己说的。 */
+  /** `capabilities` 里有字段来自模型库的估算,不是 agent 自己说的。 */
   capabilitiesEstimated: Schema.optionalKey(Schema.Boolean),
-  /** 其中哪些字段是估算的(`capabilities` 的键);界面据此区分"agent 说没有"和"models.dev 说没有"。 */
+  /** 其中哪些字段是估算的(`capabilities` 的键);界面据此区分"agent 说没有"和"模型库说没有"。 */
   estimatedFields: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type AgentModel = typeof AgentModel.Type;
@@ -1055,6 +1056,8 @@ export const ClientFrame = Schema.Union([
   }),
   /** 每个 worktree 目录占的磁盘(字节,读不出来为 null);要遍历目录,所以和列表分开取。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getWorktreeUsage") }),
+  /** 用量与支出统计(token、估算金额);筛选不给就是全选。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("getUsageSummary"), params: UsageSummaryParams }),
   /**
    * 立刻清理能放心删的保留 worktree:没有线程在用、没有未提交改动、分支上没有别处没有的提交
    * (和"自动清理"同一条规则,不看闲置天数)。有改动或有未合并提交的一个都不动。
@@ -2131,6 +2134,7 @@ export interface RpcResults {
   readonly generatePullRequestText: { readonly title: string; readonly body: string };
   readonly listWorktrees: ReadonlyArray<ManagedWorktree>;
   readonly getWorktreeSetup: WorktreeSetupSnapshot | null;
+  readonly getUsageSummary: UsageSummaryResult;
   readonly getWorktreeUsage: ReadonlyArray<{
     readonly path: string;
     readonly bytes: number | null;

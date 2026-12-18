@@ -115,7 +115,7 @@ export function createMcp(deps: McpDeps) {
     {
       name: "list_agents",
       description:
-        "List the agents a thread can run on (id, name, kind, whether the command is installed, whether it is turned on in settings, capabilities, the models the user has enabled and favorited, each with what is known about it: context window, max output, input/output modalities, and the thinking levels it offers; estimated=true means some of that came from models.dev rather than the agent) and the server's default agent id. Agents that are turned off cannot be used.",
+        "List the agents a thread can run on (id, name, kind, whether the command is installed, whether it is turned on in settings, capabilities, the models the user has enabled and favorited, each with what is known about it: context window, max output, input/output modalities, and the thinking levels it offers; estimated=true means some of that came from the model database rather than the agent) and the server's default agent id. Agents that are turned off cannot be used.",
       scope: "read",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       run: () => agents.list(),

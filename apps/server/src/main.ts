@@ -11,7 +11,8 @@ import { createFileLog, logCrashes, teeConsole } from "@zulv/shared/node/fileLog
 import { onAncestorGone } from "@zulv/shared/node/orphan";
 import { resolvePort } from "./api/network.ts";
 import { createAgentRegistry, type AgentRegistry } from "./agents/agents.ts";
-import { createModelCatalog } from "./agents/modelCatalog.ts";
+import { createLiveModelCatalog } from "./agents/modelCatalog.ts";
+import { loadModelBook, refreshModelBook } from "./models/index.ts";
 import { createTitleGenerator } from "./threads/threadTitle.ts";
 import { startWsServer } from "./api/ws.ts";
 
@@ -63,8 +64,11 @@ const demoAgent =
   process.env.ZULV_DEMO_AGENT === undefined ? devMode : process.env.ZULV_DEMO_AGENT === "1";
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
 let clientCount = (): number => 0;
+const modelsCache = join(home, "cache", "models.json.gz");
+const models = loadModelBook({ cachePath: modelsCache });
 const core = startCore({
   dbPath: join(home, "zulv.sqlite"),
+  models,
   worktreeRoot: join(home, "worktrees"),
   scratchRoot: join(home, "scratch"),
   attachmentsRoot: join(home, "attachments"),
@@ -87,10 +91,8 @@ const core = startCore({
       piSessionDir: join(home, "pi-sessions"),
       toolsDir: join(home, "tools"),
       profilesDir: join(home, "profiles"),
-      // 用 models.dev 补全模型的上下文、输出、模态等 agent 没说的信息。ZULV_MODEL_CATALOG=0 关掉(不联网)
-      ...(process.env.ZULV_MODEL_CATALOG === "0"
-        ? {}
-        : { modelCatalog: createModelCatalog({ db }) }),
+      // 用模型库补全模型的上下文、输出、模态等 agent 没说的信息(模型库刷新后跟着换)
+      modelCatalog: createLiveModelCatalog(models),
     }),
   // 第一条消息之后用线程自己的 agent 起标题(会 spawn 进程)。ZULV_AUTO_TITLE=0 关掉
   ...(process.env.ZULV_AUTO_TITLE === "0"
@@ -108,6 +110,12 @@ console.log(
     .map((agent) => agent.id)
     .join(", ")} (default: ${agentList.defaultAgentId})`,
 );
+// 模型库后台刷新:启动时数据超过 7 天就拉一次,之后每天看一次。ZULV_MODELS_OFFLINE=1 不联网(只用本地的快照)
+if (process.env.ZULV_MODELS_OFFLINE !== "1") {
+  const refreshModels = () => void refreshModelBook(models, { cachePath: modelsCache });
+  refreshModels();
+  setInterval(refreshModels, 24 * 60 * 60 * 1000).unref();
+}
 const token = loadOrCreateToken(core.db);
 const server = await startWsServer({
   core,
@@ -136,12 +144,6 @@ const server = await startWsServer({
 });
 
 clientCount = server.clientCount;
-// models.dev 的能力表:有客户端连着才拉,缺失或超过 7 天才真的联网
-const refreshModelCatalog = () => {
-  if (clientCount() > 0) void core.agents.refreshModelCatalog();
-};
-setTimeout(refreshModelCatalog, 30_000).unref();
-setInterval(refreshModelCatalog, 60 * 60_000).unref();
 console.log(`zulv server: ws://${HOST}:${server.port}/ws`);
 if (network.remote)
   console.warn(

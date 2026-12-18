@@ -113,7 +113,6 @@ export const singleAgent =
       imageInput: (agentId, modelId) => imageInputOf(getAgentModelState(db, agentId), modelId),
       contextWindow: (agentId, modelId) =>
         contextWindowOf(getAgentModelState(db, agentId), modelId),
-      refreshModelCatalog: async () => false,
       freeModels: async () => null,
       refresh: async () => ({ info: info(), deferred: false }),
       setEnabled: () => {
@@ -162,7 +161,14 @@ export const singleAgent =
 export const FAKE_AGENT = fileURLToPath(new URL("./fake-agent.ts", import.meta.url));
 
 export const fakeAgentAdapter = (command = process.execPath, args: string[] = [FAKE_AGENT]) =>
-  createAcpAdapter({ connect: (cwd) => ({ command, args, cwd }) });
+  createAcpAdapter({
+    connect: (cwd) => ({ command, args, cwd }),
+    ...(args.includes("--turn-usage-models")
+      ? { turnUsage: "by-model" as const }
+      : args.includes("--turn-usage")
+        ? { turnUsage: "total" as const }
+        : {}),
+  });
 
 export const FAKE_PI = fileURLToPath(new URL("./fake-pi.ts", import.meta.url));
 

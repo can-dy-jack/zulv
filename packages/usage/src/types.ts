@@ -169,3 +169,78 @@ export interface TokenUsageSummary {
   readonly byModel: ReadonlyArray<ModelTokenUsage>;
   readonly byProject: ReadonlyArray<ProjectTokenUsage>;
 }
+
+/** 一个回合消耗的 token,各项互不重叠:`input` 不含缓存,`reasoning` 是 `output` 的子集(只用于展示)。 */
+export interface UsageTokens {
+  readonly input: number;
+  readonly cacheRead: number;
+  readonly cacheWrite: number;
+  readonly output: number;
+  readonly reasoning: number;
+}
+
+/** 库里的一条用量记录(每个 run 的每个模型一条:一个回合可能用了好几个模型)。 */
+export interface UsageRecord extends UsageTokens {
+  readonly runId: string;
+  readonly threadId: string;
+  readonly projectId: string | null;
+  readonly agentId: string;
+  readonly modelId: string | null;
+  readonly thinkingLevel: string | null;
+  readonly runKind: "message" | "compact";
+  readonly origin: "agent" | null;
+  /** agent 自己报的真实费用(美元);没有就是 null。 */
+  readonly costUsd: number | null;
+  /** Unix epoch milliseconds. */
+  readonly recordedAt: number;
+}
+
+export interface UsageTotals extends UsageTokens {
+  readonly turns: number;
+  /** input + cacheRead + cacheWrite + output。 */
+  readonly totalTokens: number;
+  /** 已知价的部分合计(美元):agent 报的加上估算的。 */
+  readonly costUsd: number;
+  /** `costUsd` 里按价目表估算的部分。 */
+  readonly estimatedCostUsd: number;
+  /** 查不到价(或没有模型)的那些回合的 token,不在 `costUsd` 里。 */
+  readonly unpricedTokens: number;
+}
+
+/** `key` 为 null 的是"未知"(没记到项目或模型)。 */
+export interface UsageGroup extends UsageTotals {
+  readonly key: string | null;
+}
+
+export interface UsageDay extends UsageTotals {
+  /** 客户端时区的日历日 YYYY-MM-DD。 */
+  readonly date: string;
+}
+
+export interface UsageSummary {
+  readonly totals: UsageTotals;
+  readonly byDay: ReadonlyArray<UsageDay>;
+  readonly byAgent: ReadonlyArray<UsageGroup>;
+  readonly byModel: ReadonlyArray<UsageGroup>;
+  readonly byProject: ReadonlyArray<UsageGroup>;
+}
+
+/** 最细的统计格子:一个时间桶里某 agent × 模型 × 项目的用量。`modelId` / `projectId` 为 "" 是"未知"。 */
+export interface UsageSeriesCell extends UsageTokens {
+  readonly bucket: string;
+  readonly agentId: string;
+  readonly modelId: string;
+  readonly projectId: string;
+  readonly totalTokens: number;
+  readonly costUsd: number;
+  readonly estimatedCostUsd: number;
+  readonly unpricedTokens: number;
+}
+
+export interface UsageSeries {
+  /** 横轴粒度,按范围自动选。 */
+  readonly granularity: "hour" | "day" | "month" | "year";
+  /** 范围内连续的时间桶(含没有用量的)。 */
+  readonly buckets: ReadonlyArray<string>;
+  readonly cells: ReadonlyArray<UsageSeriesCell>;
+}

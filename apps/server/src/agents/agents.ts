@@ -132,7 +132,7 @@ export interface AgentDef {
   readonly enabledByDefault: boolean;
   /** 起标题这类小任务偏好的便宜模型:按顺序用正则匹配 agent 自己模型清单里的 id,命中第一个就用;都没有就用 agent 的默认模型。 */
   readonly titleModels?: ReadonlyArray<RegExp>;
-  /** 用 models.dev 补全模型能力时限定在这些 provider 里找(模型 id 本身不带 provider 的 agent);没有就在所有 provider 里找。 */
+  /** 用模型库补全模型能力时限定在这些厂商(`vendor`)里找(模型 id 本身不带厂商的 agent);没有就在所有厂商里找。 */
   readonly catalogProviders?: ReadonlyArray<string>;
   /** zulv 能替用户装的(固定的 npm 包和版本,装到 zulv 自己的目录);没有就只能用户自己装。 */
   readonly install?: InstallSpec;
@@ -206,14 +206,12 @@ export interface AgentRegistry extends AgentResolver {
     registryId: string,
     options?: { readonly fresh?: boolean },
   ): Promise<string | null>;
-  /** 某个 agent 的模型状态,能力已合并(agent 上报 > 学到的 > models.dev)。 */
+  /** 某个 agent 的模型状态,能力已合并(agent 上报 > 学到的 > 模型库)。 */
   modelState(agentId: string): AgentModelState;
   /** 某个 agent 的某个模型收不收图片(见 `imageInputOf`)。 */
   imageInput(agentId: string, modelId: string | null): "yes" | "no" | "unknown";
   /** 某个 agent 的某个模型的上下文窗口(见 `contextWindowOf`);不知道是 null。 */
   contextWindow(agentId: string, modelId: string | null): number | null;
-  /** 需要时(缺失或过期)刷新 models.dev 的能力表;没配就什么都不做,失败不抛错。返回是否更新了。 */
-  refreshModelCatalog(options?: { readonly force?: boolean }): Promise<boolean>;
   /** 这个账号下 agent 自己说免费的模型 id;这个 agent 问不了、没装或问不出来是 null(读取模型时用)。 */
   freeModels(agentId: string): Promise<ReadonlySet<string> | null>;
   /** 还没装(找不到命令)的返回 null。demo 返回内置 fake agent 的命令。 */
@@ -862,7 +860,7 @@ export interface AgentRegistryOptions {
   readonly env?: NodeJS.ProcessEnv;
   /** ACP Registry 客户端;测试注入固定索引,默认读官方的。 */
   readonly acpRegistry?: AcpRegistry;
-  /** models.dev 的能力补全;不传就只用 agent 自己上报的和用过之后学到的。 */
+  /** 模型库的能力补全;不传就只用 agent 自己上报的和用过之后学到的。 */
   readonly modelCatalog?: ModelCatalog;
   /** 查 npm 包最新版本的函数(测试注入用;默认走 `resolveNpmLatest`)。 */
   readonly resolveNpmLatest?: (pkg: string) => Promise<string>;
@@ -1316,6 +1314,17 @@ export function createAgentRegistry({
     };
   };
 
+  /**
+   * 回合末用量(`turn.usage`)口径核对过的 agent(内置预设、它的额外实例、Registry 里的同名条目):
+   * Codex 只用回合合计;Claude 的 `_meta.quota.model_usage` 按模型拆分(含子 agent),优先用它。
+   */
+  const turnUsageMode = (agent: AgentDef): "total" | "by-model" | undefined => {
+    const id = agent.base ?? agent.id;
+    if (id === "codex" || id === "codex-acp") return "total";
+    if (id === "claude" || id === "claude-acp") return "by-model";
+    return undefined;
+  };
+
   function adapterFor(agent: AgentDef): ProviderAdapter {
     const command = launchCommand(agent);
     const key = `${agent.kind}\0${command.join("\0")}\0${envKey(launchEnv(agent))}`;
@@ -1354,6 +1363,7 @@ export function createAgentRegistry({
               return { command: file, args, cwd, ...extraEnv };
             },
             promptSuggestions: () => getPromptSuggestions(db),
+            ...(turnUsageMode(agent) === undefined ? {} : { turnUsage: turnUsageMode(agent)! }),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;
@@ -1624,7 +1634,6 @@ export function createAgentRegistry({
         ? null
         : contextWindowOf(getAgentModelState(db, agentId, enrichmentOf(agent)), modelId);
     },
-    refreshModelCatalog: (options) => modelCatalog?.refresh(options) ?? Promise.resolve(false),
     async freeModels(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);
       const probe = agent === undefined ? undefined : freeModelsProbeOf(agent);

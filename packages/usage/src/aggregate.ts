@@ -1,4 +1,4 @@
-import { estimateCostUsd, findModelPricing } from "./pricing.ts";
+import { estimateCostUsd, noPricing } from "./pricing.ts";
 import type {
   AgentTokenUsage,
   DatedTokenUsage,
@@ -89,7 +89,7 @@ export function aggregateTokenUsage(
   records: ReadonlyArray<TokenUsageRecord>,
   options?: AggregateTokenUsageOptions,
 ): TokenUsageSummary {
-  const resolvePricing = options?.resolvePricing ?? findModelPricing;
+  const resolvePricing = options?.resolvePricing ?? noPricing;
   const totals = createMutableTotals();
   const dateMap = new Map<string, MutableTotals>();
   const agentMap = new Map<

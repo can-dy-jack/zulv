@@ -1,18 +1,10 @@
 import type { Modality, ModelCapabilities } from "@zulv/contracts";
-import { nowIso, type Db } from "../persistence/db.ts";
+import type { ModelData } from "@zulv/models";
 
-// 模型能力的补全来源:models.dev(社区维护的模型表)。只补 agent 自己没说的字段,所以优先级最低;
-// 匹配不上就不补(不猜)。拉到的整份表瘦身后存在库里,离线时照用。
+// 模型能力的补全来源:模型库(models.dev 整理出的快照,见 `apps/server/src/models`)。
+// 只补 agent 自己没说的字段,所以优先级最低;匹配不上就不补(不猜)。
 
-const CATALOG_URL = "https://models.dev/api.json";
-const REQUEST_TIMEOUT_MS = 60_000;
-const MAX_BYTES = 32 * 1024 * 1024;
-const MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const STORE_KEY = "models.dev";
-
-const MODALITIES: ReadonlySet<string> = new Set(["text", "image", "audio", "video", "pdf"]);
-
-/** 瘦身后的一条:只留补全用得上的字段。 */
+/** 一条:只留补全用得上的字段。`provider` 是模型库里的厂商(vendor),agent 预设按它缩小查找范围。 */
 export interface CatalogEntry {
   readonly provider: string;
   readonly id: string;
@@ -31,7 +23,7 @@ export interface CatalogQuery {
   readonly id: string;
   readonly name?: string | undefined;
   readonly description?: string | undefined;
-  /** 预设给的 models.dev provider 提示;没有就在所有 provider 里找。 */
+  /** 预设给的厂商提示;没有就在所有厂商里找。 */
   readonly providers?: ReadonlyArray<string> | undefined;
 }
 
@@ -40,61 +32,7 @@ export interface CatalogIndex {
   readonly size: number;
 }
 
-export interface ModelCatalog extends CatalogIndex {
-  /** 缓存缺失或超过 7 天就重新拉取(`force` 总是拉);拉不到不抛错,返回是否更新了。 */
-  refresh(options?: { readonly force?: boolean }): Promise<boolean>;
-}
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-
-const positive = (value: unknown): number | undefined =>
-  typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.floor(value) : undefined;
-
-const modalities = (value: unknown): Modality[] | undefined => {
-  if (!Array.isArray(value)) return undefined;
-  const list = [...new Set(value.filter((item): item is Modality => MODALITIES.has(String(item))))];
-  return list.length === 0 ? undefined : list;
-};
-
-/** models.dev 的 api.json → 瘦身条目。格式不认识的条目丢掉。 */
-export function slimCatalog(raw: unknown): CatalogEntry[] {
-  if (!isRecord(raw)) return [];
-  const entries: CatalogEntry[] = [];
-  for (const [providerId, provider] of Object.entries(raw)) {
-    const models = isRecord(provider) ? provider["models"] : undefined;
-    if (!isRecord(models)) continue;
-    for (const [key, model] of Object.entries(models)) {
-      if (!isRecord(model)) continue;
-      const id = typeof model["id"] === "string" ? model["id"] : key;
-      const name = typeof model["name"] === "string" && model["name"] !== "" ? model["name"] : id;
-      const limit = isRecord(model["limit"]) ? model["limit"] : {};
-      const mods = isRecord(model["modalities"]) ? model["modalities"] : {};
-      const options = Array.isArray(model["reasoning_options"]) ? model["reasoning_options"] : [];
-      const efforts = options.flatMap((option) =>
-        isRecord(option) && option["type"] === "effort" && Array.isArray(option["values"])
-          ? option["values"].filter((value): value is string => typeof value === "string")
-          : [],
-      );
-      const context = positive(limit["context"]);
-      const maxOutput = positive(limit["output"]);
-      const input = modalities(mods["input"]);
-      const output = modalities(mods["output"]);
-      entries.push({
-        provider: providerId,
-        id,
-        name,
-        ...(typeof model["reasoning"] === "boolean" ? { reasoning: model["reasoning"] } : {}),
-        ...(efforts.length === 0 ? {} : { efforts: [...new Set(efforts)] }),
-        ...(input === undefined ? {} : { input }),
-        ...(output === undefined ? {} : { output }),
-        ...(context === undefined ? {} : { context }),
-        ...(maxOutput === undefined ? {} : { maxOutput }),
-      });
-    }
-  }
-  return entries;
-}
+export type ModelCatalog = CatalogIndex;
 
 /**
  * 把 id / 名字规整成比较用的键:小写、去 `[...]` 和 `:tag` 后缀、去日期和 latest 后缀,
@@ -134,6 +72,18 @@ const FIRST_PARTY = [
   "alibaba",
 ];
 
+/**
+ * Bedrock 这类平台把模型写成 `区域.厂商.模型-v1:0`(`us.anthropic.claude-opus-4-8-v1:0`):
+ * 去掉区域、厂商和版本尾巴剩下的就是模型名。只认已知的厂商,免得把 `gpt-5.6-luna` 这样带点的名字拆坏。
+ */
+const PLATFORM_MAKERS =
+  "anthropic|amazon|meta|mistral|openai|moonshotai|xai|zai|google|nvidia|deepseek|qwen|cohere|writer|ai21|minimax";
+const PLATFORM_ID = new RegExp(
+  `^(?:(?:us-gov|us|eu|apac|au|ca|global|in|jp)\\.)?(?:${PLATFORM_MAKERS})\\.(.+?)(?:-v\\d+(?::\\d+)?|-\\d+:\\d+)?$`,
+  "i",
+);
+const platformModel = (id: string): string | undefined => PLATFORM_ID.exec(id)?.[1];
+
 const descriptionName = (description: string | undefined): string | undefined => {
   const head = description
     ?.split(" · ")[0]
@@ -165,7 +115,7 @@ export function createCatalogIndex(entries: ReadonlyArray<CatalogEntry>): Catalo
   };
 
   const lookup = (query: CatalogQuery): CatalogEntry | null => {
-    // `provider/model`:前缀是 models.dev 认识的 provider 就限定在它里面
+    // `provider/model`:前缀是模型库里有的厂商就限定在它里面
     const slash = query.id.indexOf("/");
     const prefix = slash > 0 ? query.id.slice(0, slash).toLowerCase() : undefined;
     const prefixed = prefix !== undefined && byProvider.has(prefix);
@@ -174,6 +124,11 @@ export function createCatalogIndex(entries: ReadonlyArray<CatalogEntry>): Catalo
     const keys = [normalizeModelKey(rest)];
     const tail = rest.split("/").pop();
     if (tail !== undefined && tail !== rest) keys.push(normalizeModelKey(tail));
+    // 整个 id、最后一段都认不出来时,再按平台的写法(Bedrock)拆一次
+    for (const id of tail === undefined ? [rest] : [rest, tail]) {
+      const core = platformModel(id);
+      if (core !== undefined) keys.push(normalizeModelKey(core));
+    }
 
     for (const key of keys) {
       if (GENERIC_KEYS.has(key)) continue;
@@ -202,12 +157,13 @@ export function createCatalogIndex(entries: ReadonlyArray<CatalogEntry>): Catalo
         if (scope.length > 0 && /\d/.test(name))
           for (const [key, entry] of nameMap ?? []) if (key.endsWith(`-${name}`)) return entry;
       }
-    return null;
+    // 前缀常常是转售平台或客户端的名字(`opencode/deepseek-v4-pro`),模型不在这家厂商名下时,去掉前缀在整个库里再找
+    return prefixed ? lookup({ ...query, id: rest }) : null;
   };
   return { lookup, size: entries.length };
 }
 
-/** 补全用的能力(只含 models.dev 知道的字段)。 */
+/** 补全用的能力(只含模型库里有的字段)。 */
 export function catalogCapabilities(entry: CatalogEntry): ModelCapabilities {
   return {
     ...(entry.context === undefined ? {} : { contextWindow: entry.context }),
@@ -219,66 +175,46 @@ export function catalogCapabilities(entry: CatalogEntry): ModelCapabilities {
   };
 }
 
-export interface ModelCatalogOptions {
-  readonly db: Db;
-  /** 测试注入;默认全局 `fetch`。 */
-  readonly fetch?: (url: string, init: { signal: AbortSignal }) => Promise<Response>;
-  readonly now?: () => number;
+/** 模型库的行 → 查找用的条目;别名各自一条(id 是别名,内容同主名字)。 */
+export function catalogEntriesOf(data: ModelData): CatalogEntry[] {
+  const entries = data.models.map((row): CatalogEntry => ({
+    provider: row.vendor,
+    id: row.model,
+    name: row.name,
+    ...(row.reasoning === undefined ? {} : { reasoning: row.reasoning }),
+    ...(row.thinkingLevels === undefined ? {} : { efforts: row.thinkingLevels }),
+    ...(row.input === undefined ? {} : { input: row.input }),
+    ...(row.output === undefined ? {} : { output: row.output }),
+    ...(row.contextWindow === undefined ? {} : { context: row.contextWindow }),
+    ...(row.maxOutput === undefined ? {} : { maxOutput: row.maxOutput }),
+  }));
+  const byModel = new Map(entries.map((entry) => [entry.id, entry]));
+  return [
+    ...entries,
+    ...data.aliases.flatMap(({ alias, model }) => {
+      const entry = byModel.get(model);
+      return entry === undefined ? [] : [{ ...entry, id: alias }];
+    }),
+  ];
 }
 
-export function createModelCatalog({
-  db,
-  fetch: doFetch = (url, init) => fetch(url, init),
-  now = Date.now,
-}: ModelCatalogOptions): ModelCatalog {
-  let index: CatalogIndex = createCatalogIndex([]);
-  let fetchedAt: number | null = null;
-  let inflight: Promise<boolean> | null = null;
+export function createModelCatalog(data: ModelData): ModelCatalog {
+  return createCatalogIndex(catalogEntriesOf(data));
+}
 
-  const stored = db
-    .prepare("SELECT json, fetched_at FROM model_catalog WHERE key = ?")
-    .get(STORE_KEY) as { json: string; fetched_at: string } | undefined;
-  if (stored !== undefined)
-    try {
-      index = createCatalogIndex(JSON.parse(stored.json) as CatalogEntry[]);
-      fetchedAt = Date.parse(stored.fetched_at);
-    } catch {
-      // 存的东西坏了:当作没有,下次刷新会重拉
-    }
-
-  const download = async (): Promise<boolean> => {
-    const response = await doFetch(CATALOG_URL, {
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
-    if (!response.ok) throw new Error(`models.dev answered ${response.status}.`);
-    const body = await response.text();
-    if (body.length > MAX_BYTES) throw new Error("The models.dev response is too large.");
-    const entries = slimCatalog(JSON.parse(body));
-    if (entries.length === 0) throw new Error("models.dev returned no models.");
-    const at = nowIso();
-    db.prepare(
-      `INSERT INTO model_catalog (key, json, fetched_at) VALUES (?, ?, ?)
-       ON CONFLICT(key) DO UPDATE SET json = excluded.json, fetched_at = excluded.fetched_at`,
-    ).run(STORE_KEY, JSON.stringify(entries), at);
-    index = createCatalogIndex(entries);
-    fetchedAt = Date.parse(at);
-    return true;
-  };
-
+/** 跟着模型库走的补全:库在后台刷新、换了数据以后,下一次查就用新的。 */
+export function createLiveModelCatalog(book: {
+  readonly data: ModelData;
+  subscribe(listener: () => void): () => void;
+}): ModelCatalog {
+  let current = createModelCatalog(book.data);
+  book.subscribe(() => {
+    current = createModelCatalog(book.data);
+  });
   return {
-    lookup: (query) => index.lookup(query),
+    lookup: (query) => current.lookup(query),
     get size() {
-      return index.size;
-    },
-    refresh({ force = false } = {}) {
-      if (!force && fetchedAt !== null && now() - fetchedAt < MAX_AGE_MS)
-        return Promise.resolve(false);
-      inflight ??= download()
-        .catch(() => false)
-        .finally(() => {
-          inflight = null;
-        });
-      return inflight;
+      return current.size;
     },
   };
 }

@@ -1,0 +1,23 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-height: 0;
+}
+.usage,
+.composition {
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+.usage {
+  flex: 1 1 320px;
+  min-height: 280px;
+}
+.composition {
+  flex: none;
+  flex-direction: column;
+}

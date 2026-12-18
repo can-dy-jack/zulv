@@ -1,0 +1,86 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--gutter);
+}
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: calc(28px + var(--control-grow));
+}
+.header h2 {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.header h2 span {
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+}
+.plot {
+  flex: 1;
+  min-height: 220px;
+  margin-top: var(--space-3);
+}
+.accessible {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+/* tooltip 是 ECharts 挂出来的 DOM,类名是 CSS Module 的,照样生效 */
+.tip {
+  display: grid;
+  grid-template-columns: auto minmax(0, 150px) auto auto;
+  gap: 3px var(--space-2);
+  align-items: center;
+  min-width: 220px;
+  font-variant-numeric: tabular-nums;
+}
+.tipHead,
+.tipNote {
+  grid-column: 1 / -1;
+}
+.tipHead {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.tipRow {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+}
+.tipRow i {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-sm);
+  background: var(--text-3);
+}
+.tipRow span:nth-child(3),
+.tipShare {
+  text-align: right;
+}
+.tipName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tipShare,
+.tipNote {
+  color: var(--text-3);
+}

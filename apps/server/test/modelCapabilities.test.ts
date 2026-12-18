@@ -1,3 +1,4 @@
+import type { ModelData } from "@zulv/models";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { getAgentModelState } from "../src/agents/agentModels.ts";
 import { createAgentRegistry } from "../src/agents/agents.ts";
@@ -20,19 +21,22 @@ afterEach(async () => {
   await Promise.all(cores.splice(0).map((core) => core.close()));
 });
 
-const CATALOG = {
-  openai: {
-    models: {
-      "fake-smart": {
-        id: "fake-smart",
-        name: "Fake Smart",
-        reasoning: true,
-        reasoning_options: [{ type: "effort", values: ["low", "medium", "high"] }],
-        modalities: { input: ["text", "image"], output: ["text", "image"] },
-        limit: { context: 400_000, output: 128_000 },
-      },
+const CATALOG: ModelData = {
+  models: [
+    {
+      model: "fake-smart",
+      name: "Fake Smart",
+      vendor: "openai",
+      kind: "chat",
+      reasoning: true,
+      thinkingLevels: ["low", "medium", "high"],
+      input: ["text", "image"],
+      output: ["text", "image"],
+      contextWindow: 400_000,
+      maxOutput: 128_000,
     },
-  },
+  ],
+  aliases: [],
 };
 
 function start(options: { catalog?: boolean } = {}) {
@@ -46,10 +50,7 @@ function start(options: { catalog?: boolean } = {}) {
         env: { PATH: "" },
         ...(options.catalog === true
           ? {
-              modelCatalog: createModelCatalog({
-                db,
-                fetch: async () => new Response(JSON.stringify(CATALOG)),
-              }),
+              modelCatalog: createModelCatalog(CATALOG),
             }
           : {}),
       }),
@@ -153,7 +154,7 @@ describe("model capabilities from the agent", () => {
         .fetched?.models.find((model) => model.id === "fake-smart")
         ?.capabilities?.thinkingLevels?.map((level) => level.id),
     ).toEqual(["low", "medium", "high", "max"]);
-    // 学到的存在库里,不需要 models.dev,也不需要再开会话
+    // 学到的存在库里,不需要模型库,也不需要再开会话
     expect(
       getAgentModelState(core.db, agentId)
         .fetched?.models.find((model) => model.id === "fake-smart")
@@ -174,7 +175,7 @@ describe("context sizes the agent lets the user choose", () => {
       contextWindow: 200_000,
     });
 
-    // fake-smart 在 models.dev 里有 400K,但 agent 让人选 200K / 1M:用过之后学到的才是准的
+    // fake-smart 在模型库里有 400K,但 agent 让人选 200K / 1M:用过之后学到的才是准的
     const before = core.agents
       .modelState(agentId)
       .fetched?.models.find((m) => m.id === "fake-smart");
@@ -248,7 +249,7 @@ describe("thinking level per thread", () => {
   });
 });
 
-describe("filling in from models.dev", () => {
+describe("filling in from the model database", () => {
   it("fills what the agent does not say, marks it as estimated, and prefers the agent's own", async () => {
     const core = start({ catalog: true });
     const agentId = savedAgent(core, "acp", `${process.execPath} ${FAKE_AGENT} --effort`);
@@ -275,7 +276,7 @@ describe("filling in from models.dev", () => {
         thinkingLevels: [{ id: "low" }, { id: "medium" }, { id: "high" }],
       },
     });
-    // 当前模型的强度是 agent 自己说的,不被 models.dev 覆盖
+    // 当前模型的强度是 agent 自己说的,不被模型库覆盖
     const fast = core.agents.modelState(agentId).fetched?.models.find((m) => m.id === "fake-fast");
     expect(fast?.capabilities?.thinkingLevels?.map((level) => level.id)).toEqual(["low", "high"]);
     expect(core.agents.list().agents.find((a) => a.id === agentId)?.models[1]).toMatchObject({
@@ -288,7 +289,6 @@ describe("filling in from models.dev", () => {
     const core = start();
     const agentId = savedAgent(core, "acp", `${process.execPath} ${FAKE_AGENT} --effort`);
     await core.fetchAgentModels(agentId);
-    expect(await core.agents.refreshModelCatalog()).toBe(false);
     const smart = core.agents
       .modelState(agentId)
       .fetched?.models.find((model) => model.id === "fake-smart");

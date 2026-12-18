@@ -1,0 +1,271 @@
+import type { ThreadProjection } from "@zulv/contracts";
+import { afterEach, describe, expect, it } from "vite-plus/test";
+import { startCore, type Core } from "../src/core.ts";
+import { getThread } from "../src/orchestration/projection.ts";
+import { recordTurnUsage } from "../src/usage/recorder.ts";
+import { ensureUsageSchema } from "../src/usage/schema.ts";
+import {
+  FAKE_AGENT,
+  createThread,
+  fakeAgentAdapter,
+  id,
+  messageCommand,
+  singleAgent,
+  waitForProjection,
+} from "./helpers.ts";
+
+const cores: Core[] = [];
+afterEach(async () => {
+  await Promise.all(cores.splice(0).map((core) => core.close()));
+});
+
+function start(flags: string[]) {
+  const core = startCore({
+    dbPath: ":memory:",
+    agents: singleAgent(fakeAgentAdapter(process.execPath, [FAKE_AGENT, ...flags])),
+  });
+  cores.push(core);
+  return core;
+}
+
+const idle = (p: ThreadProjection) =>
+  p.runs.length > 0 &&
+  p.runs.every((r) => !["starting", "running", "waiting", "queued"].includes(r.status));
+
+const rows = (core: Core) =>
+  core.db.prepare("SELECT * FROM usage_records ORDER BY recorded_at").all() as Array<
+    Record<string, unknown>
+  >;
+
+const range = () => ({ from: 0, to: Date.now() + 1000, tzOffsetMinutes: 0 });
+
+describe("usage statistics (fake ACP agent)", () => {
+  it("records the token usage of a finished turn and summarizes it", async () => {
+    const core = start(["--turn-usage"]);
+    const { threadId, project } = createThread(core);
+    const command = messageCommand(threadId, "hello");
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, idle);
+
+    expect(rows(core)).toMatchObject([
+      {
+        run_id: command.runId,
+        thread_id: threadId,
+        project_id: project.id,
+        run_kind: "message",
+        model_id: "fake-fast",
+        input: 603,
+        cache_read: 72_448,
+        cache_write: 0,
+        output: 492,
+        reasoning: 324,
+        cost_usd: null,
+      },
+    ]);
+
+    const summary = core.usage.summary(range());
+    expect(summary.totals).toMatchObject({ turns: 1, totalTokens: 73_543, reasoning: 324 });
+    // fake-model 没有价目:不按 0 计
+    expect(summary.totals.costUsd).toBe(0);
+    expect(summary.totals.unpricedTokens).toBe(73_543);
+    expect(summary.byProject).toMatchObject([{ key: project.id, turns: 1 }]);
+    expect(summary.filters.projects).toEqual([
+      { id: project.id, name: project.name, removed: false },
+    ]);
+    expect(summary.coverage.first).not.toBeNull();
+    // 范围从第一条记录起算,from 是 0 也不会把横轴拉到 1970 年
+    expect(summary.series.buckets.length).toBeLessThanOrEqual(24);
+    expect(summary.series.cells).toMatchObject([
+      { agentId: "acp", projectId: project.id, totalTokens: 73_543, unpricedTokens: 73_543 },
+    ]);
+    expect(summary.series.buckets).toContain(summary.series.cells[0]!.bucket);
+    expect(core.usage.summary({ ...range(), agentIds: ["nobody"] }).totals.turns).toBe(0);
+  });
+
+  it("splits a turn by the models the agent reports, counts the run once and prices each model", async () => {
+    const core = start(["--turn-usage-models"]);
+    const { threadId } = createThread(core);
+    const command = messageCommand(threadId, "hello");
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, idle);
+
+    expect(
+      rows(core).map(({ run_id, model_id, input, cache_read, cache_write, output, reasoning }) => ({
+        run_id,
+        model_id,
+        input,
+        cache_read,
+        cache_write,
+        output,
+        reasoning,
+      })),
+    ).toEqual([
+      {
+        run_id: command.runId,
+        model_id: "claude-sonnet-5[1m]",
+        input: 1000,
+        cache_read: 4000,
+        cache_write: 200,
+        output: 300,
+        reasoning: 0,
+      },
+      {
+        run_id: command.runId,
+        model_id: "claude-haiku-4-5",
+        input: 700,
+        cache_read: 300,
+        cache_write: 0,
+        output: 210,
+        reasoning: 0,
+      },
+    ]);
+
+    const summary = core.usage.summary(range());
+    // 两个模型,一个回合;总数是两个模型之和,比主循环的 `usage` 多
+    expect(summary.totals).toMatchObject({ turns: 1, totalTokens: 6710, unpricedTokens: 0 });
+    expect(summary.byAgent).toMatchObject([{ turns: 1, totalTokens: 6710 }]);
+    expect(
+      summary.byModel.map(({ key, turns, totalTokens }) => ({ key, turns, totalTokens })),
+    ).toEqual([
+      { key: "claude-sonnet-5", turns: 1, totalTokens: 5500 },
+      { key: "claude-haiku-4-5", turns: 1, totalTokens: 1210 },
+    ]);
+    const usd =
+      (1000 * 2 + 4000 * 0.2 + 200 * 2.5 + 300 * 10) / 1e6 + (700 * 1 + 300 * 0.1 + 210 * 5) / 1e6;
+    expect(summary.totals.costUsd).toBeCloseTo(usd, 10);
+    expect([...summary.filters.models].sort()).toEqual(["claude-haiku-4-5", "claude-sonnet-5"]);
+
+    // 只看子 agent 用的那个模型:只算它的 token,这个回合仍算一个
+    const haiku = core.usage.summary({ ...range(), modelIds: ["claude-haiku-4-5"] });
+    expect(haiku.totals).toMatchObject({ turns: 1, totalTokens: 1210 });
+  });
+
+  it("records nothing when the agent does not report usage", async () => {
+    const core = start([]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    expect(rows(core)).toEqual([]);
+    expect(core.usage.summary(range()).coverage).toEqual({ first: null, last: null });
+  });
+
+  it("keeps the records after the thread is deleted", async () => {
+    const core = start(["--turn-usage"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: false,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(getThread(core.db, threadId)).toBeNull();
+    expect(rows(core)).toHaveLength(1);
+    expect(core.usage.summary(range()).totals.turns).toBe(1);
+  });
+});
+
+describe("recordTurnUsage", () => {
+  const tokens = { input: 1, cacheRead: 2, cacheWrite: 3, output: 4, reasoning: 1 };
+  const event = {
+    type: "turn.usage",
+    runId: "ghost",
+    byModel: false,
+    parts: [{ tokens }],
+  } as const;
+
+  it("is idempotent per run and falls back to the session's agent when the run is unknown", () => {
+    const core = start([]);
+    recordTurnUsage(core.db, "gone", "codex", event, () => 1);
+    recordTurnUsage(core.db, "gone", "codex", event, () => 2);
+    expect(rows(core)).toMatchObject([
+      { run_id: "ghost", agent_id: "codex", project_id: null, model_id: "", recorded_at: 1 },
+    ]);
+  });
+
+  it("keeps one row per model, is idempotent per (run, model) and merges a model reported twice", () => {
+    const core = start([]);
+    const split = {
+      type: "turn.usage",
+      runId: "ghost",
+      byModel: true,
+      parts: [
+        { model: "claude-sonnet-5", tokens },
+        { model: "claude-haiku-4-5", tokens },
+        { model: "claude-sonnet-5", tokens },
+      ],
+    } as const;
+    recordTurnUsage(core.db, "gone", "claude", split, () => 1);
+    recordTurnUsage(core.db, "gone", "claude", split, () => 2);
+    expect(
+      rows(core).map(({ model_id, input, recorded_at }) => ({ model_id, input, recorded_at })),
+    ).toEqual([
+      { model_id: "claude-sonnet-5", input: 2, recorded_at: 1 },
+      { model_id: "claude-haiku-4-5", input: 1, recorded_at: 1 },
+    ]);
+  });
+
+  it("takes the model from the agent's split, but from zulv's own record for a plain total", () => {
+    const core = start([]);
+    const total = {
+      type: "turn.usage",
+      runId: "r",
+      byModel: false,
+      parts: [{ tokens, model: "agent-says" }],
+    } as const;
+    recordTurnUsage(core.db, "gone", "codex", total, () => 1);
+    // 没有 run 记录:退回 agent 自己说的
+    expect(rows(core)).toMatchObject([{ model_id: "agent-says" }]);
+  });
+
+  it("never throws, so a broken statistics table cannot hurt a turn", () => {
+    const core = start([]);
+    core.db.exec("DROP TABLE usage_records");
+    expect(() => recordTurnUsage(core.db, "t", "a", event)).not.toThrow();
+  });
+});
+
+describe("ensureUsageSchema", () => {
+  it("moves the first-version table (one row per run) onto (run, model) rows", () => {
+    const core = start([]);
+    core.db.exec(`
+      DROP TABLE usage_records;
+      CREATE TABLE usage_records (
+        run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, project_id TEXT, agent_id TEXT NOT NULL,
+        model_id TEXT, thinking_level TEXT, run_kind TEXT NOT NULL DEFAULT 'message', origin TEXT,
+        input INTEGER NOT NULL, cache_read INTEGER NOT NULL, cache_write INTEGER NOT NULL,
+        output INTEGER NOT NULL, reasoning INTEGER NOT NULL, cost_usd REAL, recorded_at INTEGER NOT NULL
+      );
+      CREATE INDEX usage_records_time_idx ON usage_records(recorded_at);
+      INSERT INTO usage_records VALUES ('a', 't', 'p', 'codex', 'gpt-6-astra', NULL, 'message', NULL, 1, 2, 3, 4, 1, NULL, 10);
+      INSERT INTO usage_records VALUES ('b', 't', NULL, 'codex', NULL, NULL, 'message', NULL, 5, 6, 7, 8, 0, 0.5, 20);
+    `);
+    ensureUsageSchema(core.db);
+    ensureUsageSchema(core.db);
+    expect(
+      rows(core).map(({ run_id, model_id, input, cost_usd }) => ({
+        run_id,
+        model_id,
+        input,
+        cost_usd,
+      })),
+    ).toEqual([
+      { run_id: "a", model_id: "gpt-6-astra", input: 1, cost_usd: null },
+      { run_id: "b", model_id: "", input: 5, cost_usd: 0.5 },
+    ]);
+    core.db
+      .prepare(
+        "INSERT INTO usage_records (run_id, model_id, thread_id, agent_id, input, cache_read, cache_write, output, reasoning, recorded_at) VALUES ('a', 'other', 't', 'codex', 1, 1, 1, 1, 0, 30)",
+      )
+      .run();
+    expect(rows(core)).toHaveLength(3);
+    const indexes = core.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'usage_records'")
+      .all() as Array<{ name: string }>;
+    expect(indexes.map((index) => index.name)).toEqual(
+      expect.arrayContaining(["usage_records_time_idx", "usage_records_agent_time_idx"]),
+    );
+  });
+});

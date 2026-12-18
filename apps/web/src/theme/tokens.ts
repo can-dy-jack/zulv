@@ -68,6 +68,17 @@ export const COLOR_TOKENS = [
   "syntax-variable",
   "syntax-attr",
   "syntax-meta",
+  // 用量图表等分类数据的系列色板:每个主题给一组彼此分得开的颜色,按固定顺序取用
+  "chart-1",
+  "chart-2",
+  "chart-3",
+  "chart-4",
+  "chart-5",
+  "chart-6",
+  "chart-7",
+  "chart-8",
+  "chart-9",
+  "chart-10",
 ] as const;
 
 export const SHAPE_TOKENS = ["radius-sm", "radius-md", "radius-lg", "radius-xl"] as const;

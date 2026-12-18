@@ -122,7 +122,7 @@ const CAPABILITY_KEYS = [
   "ultracode",
 ] as const satisfies ReadonlyArray<keyof ModelCapabilities>;
 
-/** 逐字段合并:agent 上报 > 用过之后学到的 > models.dev(思考强度例外,见下);有字段取自 models.dev 就标成估算。 */
+/** 逐字段合并:agent 上报 > 用过之后学到的 > 模型库(思考强度例外,见下);有字段取自模型库就标成估算。 */
 export function mergeCapabilities(
   reported: ModelCapabilities | undefined,
   learned: ModelCapabilities | undefined,
@@ -141,7 +141,7 @@ export function mergeCapabilities(
         ? (learned?.[key] ?? reported?.[key])
         : (reported?.[key] ?? learned?.[key]);
     if (value !== undefined) merged[key] = value;
-    // agent 让用户选上下文大小时,models.dev 给的单个数不准(它不知道选了哪档),不用
+    // agent 让用户选上下文大小时,模型库给的单个数不准(它不知道选了哪档),不用
     else if (key === "contextWindow" && merged["contextWindows"] !== undefined) continue;
     else if (catalog?.[key] !== undefined) {
       merged[key] = catalog[key];
@@ -159,7 +159,7 @@ export function mergeCapabilities(
 }
 
 /**
- * 某个模型收不收图片:"no" 只在 agent 自己上报了输入模态且不含图片时才给(models.dev 的估算不算,
+ * 某个模型收不收图片:"no" 只在 agent 自己上报了输入模态且不含图片时才给(模型库的估算不算,
  * 免得它错了就把用户挡住);`modelId` 为 null 时看 agent 报告的默认模型。
  */
 export function imageInputOf(
@@ -187,7 +187,7 @@ export function contextWindowOf(state: AgentModelState, modelId: string | null):
   return model?.capabilities?.contextWindow ?? null;
 }
 
-/** 补全模型信息用的外部资料:models.dev 的索引、预设给的 provider 提示,和这个 Provider 的分组规则。 */
+/** 补全模型信息用的外部资料:模型库的索引、预设给的 provider 提示,和这个 Provider 的分组规则。 */
 export interface ModelEnrichment {
   readonly catalog?: CatalogIndex | undefined;
   readonly providers?: ReadonlyArray<string> | undefined;
@@ -202,7 +202,7 @@ export interface ModelEnrichment {
         reported: ReadonlyArray<AgentModel>,
       ) => string | undefined)
     | undefined;
-  /** 界面上显示的名字(只改显示,id 和 models.dev 匹配仍用 agent 报的原名);返回 undefined 就用原名。用户手动添加的不改。 */
+  /** 界面上显示的名字(只改显示,id 和模型库匹配仍用 agent 报的原名);返回 undefined 就用原名。用户手动添加的不改。 */
   readonly nameOf?:
     | ((model: AgentModel, reported: ReadonlyArray<AgentModel>) => string | undefined)
     | undefined;
@@ -313,7 +313,7 @@ const parseLearned = (json: string): Learned => {
   }
 };
 
-/** 读某个 agent 的模型状态;带 `enrichment` 时每个模型的能力是合并后的(agent > 学到的 > models.dev)。 */
+/** 读某个 agent 的模型状态;带 `enrichment` 时每个模型的能力是合并后的(agent > 学到的 > 模型库)。 */
 export function getAgentModelState(
   db: Db,
   agentId: string,

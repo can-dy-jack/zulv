@@ -1,56 +1,57 @@
+import type { ModelData, ModelRow } from "@zulv/models";
 import { describe, expect, it } from "vite-plus/test";
-import { openDatabase } from "../persistence/db.ts";
 import {
   catalogCapabilities,
+  catalogEntriesOf,
   createCatalogIndex,
   createModelCatalog,
   normalizeModelKey,
-  slimCatalog,
 } from "./modelCatalog.ts";
 
-const RAW = {
-  anthropic: {
-    models: {
-      "claude-sonnet-4-5": {
-        id: "claude-sonnet-4-5",
-        name: "Claude Sonnet 4.5",
-        reasoning: true,
-        reasoning_options: [{ type: "toggle" }, { type: "effort", values: ["low", "high"] }],
-        modalities: { input: ["text", "image", "pdf", "weird"], output: ["text"] },
-        limit: { context: 200_000, output: 64_000 },
-      },
-      "claude-opus-4-8": {
-        id: "claude-opus-4-8",
-        name: "Claude Opus 4.8",
-        limit: { context: 1_000_000, output: 128_000 },
-      },
-    },
-  },
-  openai: {
-    models: {
-      "gpt-5": { id: "gpt-5", name: "GPT-5", limit: { context: 400_000, output: 128_000 } },
-    },
-  },
-  openrouter: {
-    models: {
-      "gpt-5": { id: "gpt-5", name: "GPT-5 (OR)", limit: { context: 1, output: 1 } },
-      "anthropic/claude-sonnet-4.5": {
-        id: "anthropic/claude-sonnet-4.5",
-        name: "Claude Sonnet 4.5 (OR)",
-        limit: { context: 123, output: 45 },
-      },
-    },
-  },
-  "image-co": {
-    models: {
-      painter: {
-        id: "painter",
-        name: "Painter",
-        modalities: { input: ["text"], output: ["image"] },
-        limit: { context: 8192, output: 0 },
-      },
-    },
-  },
+const row = (
+  model: string,
+  vendor: string,
+  name: string,
+  over: Partial<ModelRow> = {},
+): ModelRow => ({
+  model,
+  vendor,
+  name,
+  kind: "chat",
+  ...over,
+});
+
+const DATA: ModelData = {
+  models: [
+    row("claude-sonnet-4-5", "anthropic", "Claude Sonnet 4.5", {
+      reasoning: true,
+      thinkingLevels: ["low", "high"],
+      input: ["text", "image", "pdf"],
+      output: ["text"],
+      contextWindow: 200_000,
+      maxOutput: 64_000,
+    }),
+    row("claude-opus-4-8", "anthropic", "Claude Opus 4.8", {
+      contextWindow: 1_000_000,
+      maxOutput: 128_000,
+    }),
+    row("gpt-5", "openai", "GPT-5", { contextWindow: 400_000, maxOutput: 128_000 }),
+    row("gpt-5", "openrouter", "GPT-5 (OR)", { contextWindow: 1, maxOutput: 1 }),
+    row("anthropic/claude-sonnet-4.5", "openrouter", "Claude Sonnet 4.5 (OR)", {
+      contextWindow: 123,
+      maxOutput: 45,
+    }),
+    row("painter", "image-co", "Painter", {
+      kind: "image-generation",
+      input: ["text"],
+      output: ["image"],
+      contextWindow: 8192,
+    }),
+  ],
+  aliases: [
+    { alias: "claude-sonnet-latest", model: "claude-sonnet-4-5" },
+    { alias: "ghost", model: "not-in-the-database" },
+  ],
 };
 
 describe("normalizeModelKey", () => {
@@ -63,9 +64,10 @@ describe("normalizeModelKey", () => {
   });
 });
 
-describe("slimCatalog", () => {
-  it("keeps what completion needs and drops what it cannot read", () => {
-    const entries = slimCatalog(RAW);
+describe("catalogEntriesOf", () => {
+  const entries = catalogEntriesOf(DATA);
+
+  it("keeps what completion needs, and leaves out what the database does not know", () => {
     expect(entries.find((entry) => entry.id === "claude-sonnet-4-5")).toEqual({
       provider: "anthropic",
       id: "claude-sonnet-4-5",
@@ -77,14 +79,23 @@ describe("slimCatalog", () => {
       context: 200_000,
       maxOutput: 64_000,
     });
-    expect(entries.find((entry) => entry.id === "painter")).not.toHaveProperty("maxOutput");
-    expect(slimCatalog(null)).toEqual([]);
-    expect(slimCatalog({ x: { models: 3 } })).toEqual([]);
+    const opus = entries.find((entry) => entry.id === "claude-opus-4-8");
+    expect(opus).not.toHaveProperty("reasoning");
+    expect(opus).not.toHaveProperty("input");
+  });
+
+  it("adds an alias as its own entry, and drops one that points nowhere", () => {
+    expect(entries.find((entry) => entry.id === "claude-sonnet-latest")).toMatchObject({
+      provider: "anthropic",
+      name: "Claude Sonnet 4.5",
+      context: 200_000,
+    });
+    expect(entries.some((entry) => entry.id === "ghost")).toBe(false);
   });
 });
 
 describe("catalog lookup", () => {
-  const index = createCatalogIndex(slimCatalog(RAW));
+  const index = createCatalogIndex(catalogEntriesOf(DATA));
   const find = (query: Parameters<typeof index.lookup>[0]) => index.lookup(query)?.context ?? null;
 
   it("matches by id, ignoring dates and punctuation", () => {
@@ -92,7 +103,7 @@ describe("catalog lookup", () => {
     expect(find({ id: "claude-sonnet-4.5", providers: ["anthropic"] })).toBe(200_000);
   });
 
-  it("scopes by a models.dev provider prefix", () => {
+  it("scopes by a vendor prefix", () => {
     expect(find({ id: "openai/gpt-5" })).toBe(400_000);
     expect(find({ id: "openrouter/gpt-5" })).toBe(1);
     expect(find({ id: "openrouter/anthropic/claude-sonnet-4.5" })).toBe(123);
@@ -100,6 +111,24 @@ describe("catalog lookup", () => {
 
   it("prefers the first-party provider when nothing narrows it down", () => {
     expect(find({ id: "gpt-5" })).toBe(400_000);
+  });
+
+  it("looks the whole database over when the prefix names a platform that does not list the model", () => {
+    // 前缀是库里有的厂商(openrouter),但 claude-opus-4-8 不在它名下:去掉前缀再找
+    expect(find({ id: "openrouter/claude-opus-4-8" })).toBe(1_000_000);
+    expect(find({ id: "openrouter/no-such-model" })).toBeNull();
+  });
+
+  it("reads Bedrock-style ids: region, maker and the version tail come off", () => {
+    expect(find({ id: "amazon-bedrock/us.anthropic.claude-opus-4-8" })).toBe(1_000_000);
+    expect(find({ id: "amazon-bedrock/global.anthropic.claude-opus-4-8-v1:0" })).toBe(1_000_000);
+    expect(find({ id: "amazon-bedrock/eu.anthropic.claude-sonnet-4-5-20250929-v1:0" })).toBe(
+      200_000,
+    );
+    expect(find({ id: "anthropic.claude-sonnet-4-5-20250929-v1:0" })).toBe(200_000);
+    // 不认识的厂商、带点的普通名字都不会被拆
+    expect(find({ id: "us.nobody.claude-opus-4-8" })).toBeNull();
+    expect(find({ id: "gpt-5.6-luna" })).toBeNull();
   });
 
   it("is limited to the hinted providers", () => {
@@ -139,47 +168,11 @@ describe("catalog lookup", () => {
 });
 
 describe("createModelCatalog", () => {
-  const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-
-  it("downloads once, stores it, and reuses the stored copy after a restart", async () => {
-    const db = openDatabase(":memory:");
-    let calls = 0;
-    let clock = 1_000;
-    const catalog = createModelCatalog({
-      db,
-      now: () => clock,
-      fetch: async () => (calls++, response(RAW)),
-    });
-    expect(catalog.size).toBe(0);
-    expect(await catalog.refresh()).toBe(true);
-    expect(await catalog.refresh()).toBe(false);
-    expect(calls).toBe(1);
+  it("looks things up in the model database, and is empty without one", () => {
+    const catalog = createModelCatalog(DATA);
     expect(catalog.lookup({ id: "openai/gpt-5" })?.context).toBe(400_000);
-
-    const again = createModelCatalog({ db, now: () => clock, fetch: async () => response(RAW) });
-    expect(again.lookup({ id: "openai/gpt-5" })?.context).toBe(400_000);
-
-    clock += 8 * 24 * 60 * 60 * 1000;
-    expect(await catalog.refresh()).toBe(false);
-  });
-
-  it("keeps the old copy and does not throw when the download fails", async () => {
-    const db = openDatabase(":memory:");
-    const good = createModelCatalog({ db, fetch: async () => response(RAW) });
-    await good.refresh();
-    const bad = createModelCatalog({
-      db,
-      fetch: async () => response({}, 500),
-    });
-    expect(await bad.refresh({ force: true })).toBe(false);
-    expect(bad.lookup({ id: "openai/gpt-5" })?.context).toBe(400_000);
-    const broken = createModelCatalog({
-      db: openDatabase(":memory:"),
-      fetch: async () => {
-        throw new Error("offline");
-      },
-    });
-    expect(await broken.refresh()).toBe(false);
-    expect(broken.size).toBe(0);
+    expect(catalog.lookup({ id: "claude-sonnet-latest" })?.context).toBe(200_000);
+    expect(catalog.size).toBe(catalogEntriesOf(DATA).length);
+    expect(createModelCatalog({ models: [], aliases: [] }).lookup({ id: "gpt-5" })).toBeNull();
   });
 });

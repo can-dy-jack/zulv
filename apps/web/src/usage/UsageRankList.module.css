@@ -1,0 +1,221 @@
+.root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  font-size: var(--font-size-sm);
+}
+.header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--gutter);
+}
+.count {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  margin-left: 3px;
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: min(220px, 100%);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  height: calc(28px + var(--control-grow));
+  background: var(--bg-inset);
+  color: var(--text-3);
+}
+.search:focus-within {
+  border-color: var(--accent);
+}
+.search input {
+  min-width: 0;
+  flex: 1;
+  font: inherit;
+  background: transparent;
+  color: var(--text-1);
+  outline: none;
+  border: none;
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.head,
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.6fr) 0.55fr 0.8fr 0.88fr 1fr;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px var(--gutter);
+  text-align: right;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-3);
+  overflow-wrap: anywhere;
+}
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg-inset);
+}
+.headButton {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color var(--duration-fast) var(--ease);
+}
+.head > :first-child,
+.headButton.share {
+  justify-content: flex-start;
+}
+.headButton:hover {
+  color: var(--text-1);
+}
+.headButton[data-active] {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.headButton:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+.row {
+  width: 100%;
+  border-right: none;
+  border-bottom: none;
+  border-left: none;
+  background: transparent;
+  color: var(--text-2);
+  min-height: calc(41px + var(--control-grow));
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.row:hover {
+  background: var(--bg-hover);
+}
+.row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.row small {
+  color: var(--warning);
+  margin-left: 2px;
+}
+.name,
+.row [data-active="true"] {
+  color: var(--text-1);
+  font-weight: 550;
+}
+.name,
+.share {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.name {
+  min-width: 0;
+  text-align: left;
+  font-size: var(--font-size-base);
+}
+.name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row .share {
+  white-space: nowrap;
+}
+.track {
+  flex: 1;
+  height: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+}
+.track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--link);
+}
+.footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--gutter);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-3);
+}
+.note {
+  font-size: var(--font-size-xs);
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 48px var(--space-4);
+  color: var(--text-3);
+  text-align: center;
+}
+@container (width < 840px) {
+  .head,
+  .row {
+    grid-template-columns: minmax(0, 1.6fr) 1fr 0.65fr 1fr 1fr;
+  }
+  .hit {
+    display: none;
+  }
+}
+@container (width < 660px) {
+  .head,
+  .row {
+    grid-template-columns: minmax(0, 1.5fr) 1fr 1fr;
+    gap: var(--space-1);
+  }
+  .row .share,
+  .head .share,
+  .turns {
+    display: none;
+  }
+  .name {
+    font-size: var(--font-size-sm);
+  }
+}
+@container (width < 530px) {
+  .search {
+    width: 100%;
+  }
+}
+@container (width < 405px) {
+  .count {
+    display: none;
+  }
+}

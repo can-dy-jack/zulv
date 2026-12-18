@@ -30,6 +30,8 @@ import { reconcileAfterRestart } from "./orchestration/outbox.ts";
 import type { AgentRegistry } from "./agents/agents.ts";
 import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
+import { loadModelBook, type ModelBook } from "./models/index.ts";
+import { createUsage } from "./usage/index.ts";
 import {
   getSlashCommands,
   isSlashCommandsFresh,
@@ -51,6 +53,8 @@ import { startWorker } from "./orchestration/worker.ts";
 
 export interface CoreOptions {
   readonly dbPath: string;
+  /** 模型库(价格、能力);不传就读随客户端带的快照(不联网)。 */
+  readonly models?: ModelBook;
   /** agent 注册表;用打开的数据库构造(自定义 agent 存在库里)。 */
   readonly agents: (db: Db) => AgentRegistry;
   readonly checkpoints?: CheckpointService;
@@ -90,6 +94,7 @@ export const RESTART_MESSAGE = messageText(RESTART_REF);
 /** 组装服务端主链路(不含 WebSocket)。启动时先对账,再起 worker。 */
 export function startCore(options: CoreOptions) {
   const db = openDatabase(options.dbPath);
+  const models = options.models ?? loadModelBook();
   const bus = createBus();
   const agents = options.agents(db);
   const worktreeRoot = options.worktreeRoot ?? join(tmpdir(), "zulv-worktrees");
@@ -149,11 +154,13 @@ export function startCore(options: CoreOptions) {
     checkpoints,
     browser: { hosts: browserHosts, ports, policy: () => getBrowserAgent(db) },
   });
+  const usage = createUsage(db, models.resolvePricing);
   const sessions = createSessions({
     db,
     agents,
     ingestor,
     mcp,
+    usage,
     ...(options.interruptWatchdogMs === undefined
       ? {}
       : { interruptWatchdogMs: options.interruptWatchdogMs }),
@@ -261,10 +268,8 @@ export function startCore(options: CoreOptions) {
         // 顺带问 agent 这个账号下哪些模型免费(问不出来不影响读取模型)
         agents.freeModels(agentId).catch(() => null),
       ])
-        .then(async ([catalog, free]) => {
+        .then(([catalog, free]) => {
           saveFetchedModels(db, agentId, catalog, free);
-          // 顺带补全 models.dev 的能力表(缺失或过期才拉,拉不到不影响读取模型)
-          await agents.refreshModelCatalog();
           return agents.modelState(agentId);
         })
         .finally(() => modelFetches.delete(agentId));
@@ -323,6 +328,7 @@ export function startCore(options: CoreOptions) {
     agents,
     agentAuth,
     quotas,
+    usage,
     agentVersions,
     probeAgent,
     fetchAgentModels,

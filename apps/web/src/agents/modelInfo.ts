@@ -48,7 +48,7 @@ export function supportsImageInput(model: AgentModel | undefined): Tri {
 }
 
 /**
- * 确定不收图片:只有 agent 自己上报了输入模态且不含图片才算(models.dev 的估算不算,免得它错了就把用户挡住);
+ * 确定不收图片:只有 agent 自己上报了输入模态且不含图片才算(模型库的估算不算,免得它错了就把用户挡住);
  * 和服务端 `imageInputOf` 的规则一致。
  */
 export const imagesBlocked = (model: AgentModel | undefined): boolean =>

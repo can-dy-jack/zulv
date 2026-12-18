@@ -62,6 +62,13 @@ export interface AcpAdapterOptions {
   readonly connect: (cwd: string) => AcpSpawnOptions | AcpConnectionStreams;
   /** 要不要向 agent 声明接收"下一步建议"(开会话时读一次);不传就是不要。一次性会话不会声明。 */
   readonly promptSuggestions?: () => boolean;
+  /**
+   * 回合末 `usage` 的口径核对过的 agent 才打开:打开后把它发成 `turn.usage` 供用量统计。
+   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(现在只有 Codex 和 Claude)。
+   * `total`:只认回合合计(`usage`,模型靠 zulv 记录的);`by-model`:优先用 `_meta.quota.model_usage`
+   * 的按模型拆分(Claude:一个回合可能还有子 agent 的别的模型),没有再退回合计。
+   */
+  readonly turnUsage?: "total" | "by-model";
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -216,6 +223,73 @@ const COMPACT_COMMAND = "compact";
 type CacheUsage = NonNullable<Extract<AdapterEvent, { type: "context.updated" }>["cache"]>;
 const isRecordValue = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+type TurnTokens = Extract<AdapterEvent, { type: "turn.usage" }>["parts"][number]["tokens"];
+
+/** 缺省或 null 是 0;写了但不是非负有限数是 null(整条作废)。 */
+const optionalCount = (value: unknown): number | null =>
+  value === undefined || value === null ? 0 : (count(value) ?? null);
+
+const tokensTotal = (tokens: TurnTokens): number =>
+  tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output;
+
+/**
+ * 回合末 `usage` 里的 token 消耗(ACP 的 End-Turn Token Usage,草案):缺 `inputTokens` 或 `outputTokens`、
+ * 或有一项不是非负有限数就是 undefined(没上报 ≠ 0)。`inputTokens` 按 Anthropic 口径不含缓存部分(codex-acp 已经减过);
+ * `thoughtTokens` 是 `outputTokens` 的子集。
+ */
+export function parseTurnUsage(usage: unknown): TurnTokens | undefined {
+  if (typeof usage !== "object" || usage === null) return undefined;
+  const record = usage as Record<string, unknown>;
+  const input = count(record["inputTokens"]);
+  const output = count(record["outputTokens"]);
+  if (input === undefined || output === undefined) return undefined;
+  const cacheRead = optionalCount(record["cachedReadTokens"]);
+  const cacheWrite = optionalCount(record["cachedWriteTokens"] ?? record["cacheCreationTokens"]);
+  const reasoning = optionalCount(record["thoughtTokens"]);
+  if (cacheRead === null || cacheWrite === null || reasoning === null) return undefined;
+  return { input, cacheRead, cacheWrite, output, reasoning };
+}
+
+/**
+ * 回合末 `_meta.quota.model_usage`:按模型拆分的用量(claude-agent-acp 来自 SDK 的 `result.modelUsage`,
+ * 算上子 agent、压缩等内部调用,所以可能比回合的 `usage` 大;每项的 `token_count` 口径同 `usage`:
+ * `inputTokens` 不含缓存,`cachedInputTokens` 是缓存读,`cachedWriteTokens` 是缓存写,Claude 的思考算在输出里)。
+ * 任何一项写坏了整份作废(undefined);全 0 的项丢掉。
+ */
+export function parseModelUsage(
+  meta: unknown,
+): Array<{ readonly model: string; readonly tokens: TurnTokens }> | undefined {
+  const quota = isRecordValue(meta) && isRecordValue(meta["quota"]) ? meta["quota"] : null;
+  const list = quota?.["model_usage"];
+  if (!Array.isArray(list)) return undefined;
+  const rows: Array<{ readonly model: string; readonly tokens: TurnTokens }> = [];
+  for (const item of list as unknown[]) {
+    if (!isRecordValue(item) || !isRecordValue(item["token_count"])) return undefined;
+    const model = item["model"];
+    if (typeof model !== "string" || model === "") return undefined;
+    const usage = item["token_count"];
+    const input = count(usage["inputTokens"]);
+    const output = count(usage["outputTokens"]);
+    const cacheRead = optionalCount(usage["cachedInputTokens"] ?? usage["cachedReadTokens"]);
+    const cacheWrite = optionalCount(usage["cachedWriteTokens"]);
+    const reasoning = optionalCount(usage["reasoningOutputTokens"]);
+    if (input === undefined || output === undefined) return undefined;
+    if (cacheRead === null || cacheWrite === null || reasoning === null) return undefined;
+    const tokens = { input, cacheRead, cacheWrite, output, reasoning };
+    if (tokensTotal(tokens) > 0) rows.push({ model, tokens });
+  }
+  return rows;
+}
+
+/** codex-acp 在 `_meta.quota.model_usage[0].model` 里带这个回合用的模型名。 */
+function turnUsageModel(meta: unknown): string | undefined {
+  const quota = isRecordValue(meta) && isRecordValue(meta["quota"]) ? meta["quota"] : null;
+  const list = quota?.["model_usage"];
+  const first = Array.isArray(list) ? (list[0] as unknown) : undefined;
+  const model = isRecordValue(first) ? first["model"] : undefined;
+  return typeof model === "string" && model !== "" ? model : undefined;
+}
+
 /** `inputTokens` 按 Anthropic 口径不含缓存部分(Claude Code 就是这样报的);缺 `inputTokens` 或 `cachedReadTokens` 返回 undefined。 */
 export function parseCacheUsage(usage: unknown): CacheUsage | undefined {
   if (typeof usage !== "object" || usage === null) return undefined;
@@ -668,6 +742,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         if (contextWindow !== undefined)
           await session.setContextWindow(contextWindow).catch(() => {});
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
+        session.turnUsage = options.turnUsage;
         session.cwd = cwd;
         // 权限模式:请求按它处理立刻生效;原生模式切不过去也不影响开会话(回合开始前调用方会再试一次并提示)
         if (runtimeMode !== undefined) await session.setRuntimeMode(runtimeMode).catch(() => {});
@@ -832,6 +907,8 @@ class AcpSession implements ProviderSession {
   private compactRun = false;
   /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
   acceptsImages = false;
+  /** 回合末 `usage` 要不要、怎么发成 `turn.usage`(见 `AcpAdapterOptions.turnUsage`)。 */
+  turnUsage: AcpAdapterOptions["turnUsage"];
   /** 线程的工作目录:自动批准文件改动时判断路径在不在里面。 */
   cwd = "";
   /** 线程的权限模式;null = 不干预(权限请求都问用户)。 */
@@ -952,6 +1029,8 @@ class AcpSession implements ProviderSession {
       .then(
         (result) => {
           this.recordTurnUsage(result);
+          // 先于下面的 runId 判断:迟到的响应消耗的也是这个 run 的 token
+          this.reportTurnUsage(runId, result);
           // prompt 的回合早已被 `idle` 交接给 agent 自己的新回合:迟到的响应不收尾别人的 run
           if (this.runId !== runId) return;
           switch (result.stopReason) {
@@ -1035,6 +1114,28 @@ class AcpSession implements ProviderSession {
       ...(this.lastCache === undefined ? {} : { cache: this.lastCache }),
     };
     this.emit(this.lastUsage);
+  }
+
+  private reportTurnUsage(
+    runId: string,
+    result: { readonly usage?: unknown; readonly _meta?: unknown },
+  ): void {
+    if (this.turnUsage === undefined) return;
+    const rows = this.turnUsage === "by-model" ? parseModelUsage(result._meta) : undefined;
+    if (rows !== undefined && rows.length > 0) {
+      this.emit({ type: "turn.usage", runId, byModel: true, parts: rows });
+      return;
+    }
+    const tokens = parseTurnUsage(result.usage);
+    // 一个 token 都没花的回合(还没发请求就被打断)不记:它不是一次用量
+    if (tokens === undefined || tokensTotal(tokens) === 0) return;
+    const model = turnUsageModel(result._meta);
+    this.emit({
+      type: "turn.usage",
+      runId,
+      byModel: false,
+      parts: [{ tokens, ...(model === undefined ? {} : { model }) }],
+    });
   }
 
   /**

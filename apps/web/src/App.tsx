@@ -23,37 +23,16 @@ import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import { Sidebar } from "./sidebar/Sidebar.tsx";
 import { projectLabel, resolveScope, useProjectScope } from "./sidebar/sidebarThreads.ts";
 import { localeController, useTranslation } from "./i18n/index.ts";
-import { themeController, useFonts } from "./theme/index.ts";
+import { themeController } from "./theme/index.ts";
 import { Titlebar } from "./layout/Titlebar.tsx";
 import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
-import {
-  SplitGroup,
-  SplitHandle,
-  SplitPanel,
-  usePanelRef,
-  withUserIntent,
-} from "./ui/Resizable.tsx";
+import { ShellLayout } from "./layout/ShellLayout.tsx";
+import { usePanelRef, withUserIntent } from "./ui/Resizable.tsx";
 
 const THEME_MODES = ["system", "light", "dark"] as const;
 const LANGUAGE_CHOICES = ["system", ...SUPPORTED_LOCALES] as const;
 
 /** 根路由的布局:连接横幅、侧栏、标题栏控件;当前页面(空状态或线程)由 `<Outlet/>` 渲染。 */
-/** 侧栏顶行最右边的全局搜索按钮占的宽度(按钮 + 右边距 + 和左边控件的间隔),最大字号档的按钮也放得下。 */
-const SIDEBAR_SEARCH_SLOT = 44;
-
-/**
- * 侧栏最窄也要容得下浮在它顶部的标题栏控件(红绿灯 + 收起按钮 + 前进后退)和它自己顶行最右边的搜索按钮,
- * 否则控件会溢出到主区上、两边会叠在一起。
- */
-function sidebarMinWidth() {
-  const style = getComputedStyle(document.documentElement);
-  const px = (name: string) => Number.parseFloat(style.getPropertyValue(name)) || 0;
-  return Math.max(
-    200,
-    px("--traffic-light-width") + px("--titlebar-controls-width") + SIDEBAR_SEARCH_SLOT,
-  );
-}
-
 export function App() {
   const { t } = useTranslation();
   const state = useStore(shell.store);
@@ -63,8 +42,6 @@ export function App() {
   const selectedThreadId = useParams({ strict: false }).threadId ?? null;
   const draftProjectId = useSearch({ strict: false }).project ?? null;
   const sidebarRef = usePanelRef();
-  // 界面字号的档位会改标题栏控件的宽度(base.css),换档时重新渲染,sidebarMinWidth 才读到新值
-  useFonts();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarAnimating, setSidebarAnimating] = useState(false);
   const animatingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -261,17 +238,11 @@ export function App() {
         {fullscreen ? (
           <Outlet />
         ) : (
-          <SplitGroup id="shell" orientation="horizontal">
-            <SplitPanel
-              id="sidebar"
-              panelRef={sidebarRef}
-              defaultSize="260px"
-              minSize={`${sidebarMinWidth()}px`}
-              maxSize="480px"
-              collapsible
-              fixedPixels
-              onSize={syncCollapsedFromSize}
-            >
+          <ShellLayout
+            collapsible
+            sidebarRef={sidebarRef}
+            onSidebarSize={syncCollapsedFromSize}
+            sidebar={
               <Sidebar
                 state={state}
                 selectedThreadId={selectedThreadId}
@@ -290,12 +261,10 @@ export function App() {
                 onOpenVersions={() => setVersionsOpen(true)}
                 onOpenPalette={() => setPaletteOpen(true)}
               />
-            </SplitPanel>
-            <SplitHandle orientation="horizontal" />
-            <SplitPanel id="main" minSize="360px">
-              <Outlet />
-            </SplitPanel>
-          </SplitGroup>
+            }
+          >
+            <Outlet />
+          </ShellLayout>
         )}
       </div>
       {/* 必须排在各个拖拽区之后:Electron 按文档顺序叠加拖拽/非拖拽区域,后出现的 no-drag 才能挖掉下面的拖拽区 */}

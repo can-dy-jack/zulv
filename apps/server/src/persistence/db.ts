@@ -1,4 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
+import { ensureUsageSchema } from "../usage/schema.ts";
 
 export type Db = DatabaseSync;
 
@@ -81,13 +82,6 @@ CREATE TABLE IF NOT EXISTS agent_models (
   custom_json TEXT NOT NULL DEFAULT '[]',
   favorites_json TEXT NOT NULL DEFAULT '[]',
   order_json TEXT NOT NULL DEFAULT '[]'
-);
-
--- 模型能力的补全来源(models.dev)瘦身后的整份表,一个来源一行;离线时照用。
-CREATE TABLE IF NOT EXISTS model_catalog (
-  key TEXT PRIMARY KEY,
-  json TEXT NOT NULL,
-  fetched_at TEXT NOT NULL
 );
 
 -- 随消息发出的图片附件的元数据(本体在磁盘上);thread_id 在第一次随消息发出时才记下。
@@ -198,6 +192,7 @@ export function openDatabase(path: string): Db {
   migrateAgentModels(db);
   migrateAgentInstances(db);
   migrateProviderSessions(db);
+  ensureUsageSchema(db);
   keepBuiltinAgentsInUse(db);
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
     SCHEMA_VERSION,

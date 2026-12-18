@@ -105,6 +105,12 @@ export const OPEN_SOURCE_DEPENDENCIES: ReadonlyArray<OpenSourceDependency> = [
     scopes: ["web"],
   },
   {
+    name: "@visactor/vtable",
+    license: "MIT",
+    url: "https://visactor.io/vtable",
+    scopes: ["web"],
+  },
+  {
     name: "@xterm/addon-fit",
     license: "MIT",
     url: "https://github.com/xtermjs/xterm.js",
@@ -133,6 +139,12 @@ export const OPEN_SOURCE_DEPENDENCIES: ReadonlyArray<OpenSourceDependency> = [
     license: "BSD-2-Clause",
     url: "https://github.com/motdotla/dotenv",
     scopes: ["shared"],
+  },
+  {
+    name: "echarts",
+    license: "Apache-2.0",
+    url: "https://echarts.apache.org/",
+    scopes: ["web"],
   },
   {
     name: "effect",
