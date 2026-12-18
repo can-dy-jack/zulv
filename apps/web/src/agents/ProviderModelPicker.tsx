@@ -632,6 +632,16 @@ export function ProviderModelPicker({
                       {row.model?.free === true && (
                         <span className={styles.tag}>{t("model.free")}</span>
                       )}
+                      {row.model?.allowance !== undefined && (
+                        <span
+                          className={styles.tag}
+                          title={t("model.allowanceHint", {
+                            requests: row.model.allowance.requestsPer5h.toLocaleString(),
+                          })}
+                        >
+                          {t(`model.allowance.${row.model.allowance.level}`)}
+                        </span>
+                      )}
                       {row.model?.requiresPlan !== undefined && (
                         <span className={styles.tag}>
                           {t("model.requiresPlanTag", { plan: row.model.requiresPlan })}

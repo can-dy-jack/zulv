@@ -267,9 +267,10 @@ export function startCore(options: CoreOptions) {
         resolved.adapter.listModels({ cwd: tmpdir() }),
         // 顺带问 agent 这个账号下哪些模型免费(问不出来不影响读取模型)
         agents.freeModels(agentId).catch(() => null),
+        agents.modelAllowances(agentId).catch(() => null),
       ])
-        .then(([catalog, free]) => {
-          saveFetchedModels(db, agentId, catalog, free);
+        .then(([catalog, free, allowances]) => {
+          saveFetchedModels(db, agentId, catalog, free, allowances);
           return agents.modelState(agentId);
         })
         .finally(() => modelFetches.delete(agentId));

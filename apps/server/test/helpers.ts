@@ -114,6 +114,7 @@ export const singleAgent =
       contextWindow: (agentId, modelId) =>
         contextWindowOf(getAgentModelState(db, agentId), modelId),
       freeModels: async () => null,
+      modelAllowances: async () => null,
       refresh: async () => ({ info: info(), deferred: false }),
       setEnabled: () => {
         throw new Error("Not supported in tests.");

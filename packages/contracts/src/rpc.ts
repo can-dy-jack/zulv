@@ -56,6 +56,12 @@ export const ModelCapabilities = Schema.Struct({
 });
 export type ModelCapabilities = typeof ModelCapabilities.Type;
 
+export const ModelAllowance = Schema.Struct({
+  level: Schema.Literals(["heavy", "moderate", "light"]),
+  requestsPer5h: Schema.Number,
+});
+export type ModelAllowance = typeof ModelAllowance.Type;
+
 export const AgentModel = Schema.Struct({
   /** 原样回传给 agent;界面只当不透明字符串用。 */
   id: Schema.String,
@@ -70,6 +76,11 @@ export const AgentModel = Schema.Struct({
   fusion: Schema.optionalKey(Schema.Struct({ main: Schema.String, sidekick: Schema.String })),
   /** 这个模型在当前账号下免费(不另计费):读取模型时由 Provider 自己的命令问出来,问不出来就没有这个字段。 */
   free: Schema.optionalKey(Schema.Boolean),
+  /**
+   * 这个模型吃订阅额度的快慢(opencode Go:所有付费模型共用一份额度,这是相对参考,不是这个模型自己的额度)。
+   * `requestsPer5h` 是按典型 agent 请求估的 5 小时窗口请求数(Go 档);读取模型时问出来,问不出来就没有这个字段。
+   */
+  allowance: Schema.optionalKey(ModelAllowance),
   /** 用户设置的套餐用不了这个模型:至少要这个套餐(显示名,如 GOAT);没设套餐或能用就没有这个字段。读取时算,不存库。 */
   requiresPlan: Schema.optionalKey(Schema.String),
   /** 合并后的能力:agent 上报 > 用过之后学到的 > 模型库。 */

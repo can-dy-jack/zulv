@@ -1,4 +1,4 @@
-import type { AgentModel } from "@zulv/contracts";
+import type { AgentModel, ModelAllowance } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import { openDatabase } from "../persistence/db.ts";
 import { clusterByGroup, getAgentModelState, saveFetchedModels } from "./agentModels.ts";
@@ -18,6 +18,35 @@ describe("clusterByGroup", () => {
   it("returns the list untouched when nothing is grouped", () => {
     const list = [m("x"), m("y"), m("z")];
     expect(clusterByGroup(list)).toEqual(list);
+  });
+});
+
+describe("saveFetchedModels allowances", () => {
+  const catalog = {
+    currentId: null,
+    models: [
+      { id: "opencode-go/kimi-k3", name: "Kimi K3" },
+      { id: "opencode/gpt-5.5", name: "GPT-5.5" },
+    ],
+  };
+  const allowanceOf = (allowances?: ReadonlyMap<string, ModelAllowance> | null) => {
+    const db = openDatabase(":memory:");
+    saveFetchedModels(db, "opencode", catalog, null, allowances);
+    const result = getAgentModelState(db, "opencode").fetched?.models.map(
+      (model) => model.allowance,
+    );
+    db.close();
+    return result;
+  };
+  const kimi: ModelAllowance = { level: "heavy", requestsPer5h: 118 };
+
+  it("attaches the allowance only to the models the provider listed", () => {
+    expect(allowanceOf(new Map([["opencode-go/kimi-k3", kimi]]))).toEqual([kimi, undefined]);
+  });
+
+  it("attaches nothing when the provider could not say", () => {
+    expect(allowanceOf(null)).toEqual([undefined, undefined]);
+    expect(allowanceOf()).toEqual([undefined, undefined]);
   });
 });
 

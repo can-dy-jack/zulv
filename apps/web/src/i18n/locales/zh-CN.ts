@@ -1740,6 +1740,13 @@ export const zhCN = {
     free: "免费",
     requiresPlan: "需要 {{plan}} 及以上套餐",
     requiresPlanTag: "{{plan}}+",
+    allowance: {
+      heavy: "耗额度快",
+      moderate: "额度适中",
+      light: "省额度",
+    },
+    allowanceHint:
+      "消耗的是套餐共用的额度,不是这个模型自己的额度。按 Go 套餐估算,5 小时内约 {{requests}} 次请求(估算值)。",
     fusion: {
       pick: "选择主模型和副模型",
       hint: "选一个主模型,再选和它搭配的副模型。",

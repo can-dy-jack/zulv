@@ -2,6 +2,7 @@ import type {
   AgentModel,
   AgentModelState,
   Modality,
+  ModelAllowance,
   ModelCapabilities,
   ThinkingLevel,
 } from "@zulv/contracts";
@@ -403,17 +404,23 @@ const ensureRow = (db: Db, agentId: string): void => {
 
 /**
  * 存下手动读取到的清单;不动隐藏、手动添加和收藏的设置。`free` 是 Provider 自己说免费的模型 id,
- * 清单里命中的打上 `free`;问不出来(null / 不传)就都不打。
+ * 清单里命中的打上 `free`;问不出来(null / 不传)就都不打。`allowances` 同理,命中的打上 `allowance`。
  */
 export function saveFetchedModels(
   db: Db,
   agentId: string,
   catalog: ModelCatalog,
   free?: ReadonlySet<string> | null,
+  allowances?: ReadonlyMap<string, ModelAllowance> | null,
 ): void {
-  const models = normalizeModels(catalog.models).map((model) =>
-    free?.has(model.id) === true ? { ...model, free: true } : model,
-  );
+  const models = normalizeModels(catalog.models).map((model) => {
+    const allowance = allowances?.get(model.id);
+    return {
+      ...model,
+      ...(free?.has(model.id) === true ? { free: true } : {}),
+      ...(allowance === undefined ? {} : { allowance }),
+    };
+  });
   ensureRow(db, agentId);
   db.prepare("UPDATE agent_models SET fetched_json = ?, fetched_at = ? WHERE agent_id = ?").run(
     JSON.stringify({ models, currentId: catalog.currentId }),

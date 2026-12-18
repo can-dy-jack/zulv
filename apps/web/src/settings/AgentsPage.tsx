@@ -217,6 +217,16 @@ function ModelRow({
         {model.name !== model.id && <code className={styles.modelId}>{model.id}</code>}
         {custom && <span className={styles.modelTag}>{t("agents.models.custom")}</span>}
         {model.free === true && <span className={styles.modelTag}>{t("model.free")}</span>}
+        {model.allowance !== undefined && (
+          <span
+            className={styles.modelTag}
+            title={t("model.allowanceHint", {
+              requests: model.allowance.requestsPer5h.toLocaleString(),
+            })}
+          >
+            {t(`model.allowance.${model.allowance.level}`)}
+          </span>
+        )}
         {model.requiresPlan !== undefined && (
           <span
             className={styles.modelTag}

@@ -1738,6 +1738,13 @@ export const zhTW = {
     free: "免費",
     requiresPlan: "需要 {{plan}} 以上方案",
     requiresPlanTag: "{{plan}}+",
+    allowance: {
+      heavy: "耗額度快",
+      moderate: "額度適中",
+      light: "省額度",
+    },
+    allowanceHint:
+      "消耗的是方案共用的額度,不是這個模型自己的額度。依 Go 方案估算,5 小時內約 {{requests}} 次請求(估算值)。",
     fusion: {
       pick: "選擇主模型和副模型",
       hint: "選一個主模型,再選和它搭配的副模型。",

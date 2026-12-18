@@ -1818,6 +1818,13 @@ export const en = {
     free: "Free",
     requiresPlan: "Needs the {{plan}} plan or above",
     requiresPlanTag: "{{plan}}+",
+    allowance: {
+      heavy: "Burns fast",
+      moderate: "Moderate use",
+      light: "Economical",
+    },
+    allowanceHint:
+      "Draws on the plan's shared usage allowance, not a separate one. About {{requests}} requests per 5 hours on the Go plan (estimate).",
     fusion: {
       pick: "Choose a main model and a sidekick",
       hint: "Pick the main model and the sidekick it works with.",
