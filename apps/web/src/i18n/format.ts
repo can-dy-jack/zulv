@@ -141,3 +141,27 @@ export function useDateTimeFormat(): DateTimeFormatters {
   const { locale } = useLocale();
   return useMemo(() => createDateTimeFormatters(locale, preferences), [locale, preferences]);
 }
+
+/** 服务端已按客户端时区分好日历日和小时,格式化时不再偏移。星期从周一算起。 */
+export function useCalendarFormat() {
+  const { locale } = useLocale();
+  const { hourCycle, dateStyle } = useDateTimePreferences();
+  return useMemo(() => {
+    const format = createDateTimeFormatters(locale, { timeZone: "UTC", hourCycle, dateStyle });
+    const weekday = dateFormat(locale, { timeZone: "UTC", weekday: "short" });
+    const month = dateFormat(locale, { timeZone: "UTC", month: "short" });
+    const hour = dateFormat(locale, {
+      timeZone: "UTC",
+      hour: "numeric",
+      ...(hourCycle === "auto" ? {} : { hourCycle }),
+    });
+    return {
+      date: (key: string) => format.formatDate(key),
+      month: (key: string) => month.format(Date.parse(key)),
+      weekday: (index: number) => weekday.format(Date.UTC(2024, 0, 1 + index)),
+      hour: (index: number) => hour.format(Date.UTC(2024, 0, 1, index)),
+      slot: (index: number) =>
+        `${format.formatTime(Date.UTC(2024, 0, 1, index))} – ${format.formatTime(Date.UTC(2024, 0, 1, index + 1))}`,
+    };
+  }, [locale, hourCycle, dateStyle]);
+}

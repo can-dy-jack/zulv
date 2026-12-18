@@ -1,5 +1,6 @@
 import type { UsageSummaryParams } from "@zulv/contracts";
 import {
+  CalendarRange,
   ChartNoAxesCombined,
   ChartColumnStacked,
   Grid3x3,
@@ -44,13 +45,18 @@ import type { Dimension } from "./usageSeries.ts";
 import { useUsageSummary } from "./useUsageSummary.ts";
 
 const UsageChartTab = lazy(() => import("./UsageChartTab.tsx"));
+const UsagePatterns = lazy(() => import("./UsagePatterns.tsx"));
 const UsagePivot = lazy(() => import("./UsagePivot.tsx"));
 const dimensions = ["agent", "model", "project"] as const;
 const all = { agent: null, model: null, project: null };
-const defaultRangeId = "30d";
-const TABS = ["chart", "table", "pivot"] as const;
+const TABS = ["chart", "patterns", "table", "pivot"] as const;
 type Tab = (typeof TABS)[number];
-const TAB_ICONS = { chart: ChartColumnStacked, table: Table2, pivot: Grid3x3 } as const;
+const TAB_ICONS = {
+  chart: ChartColumnStacked,
+  patterns: CalendarRange,
+  table: Table2,
+  pivot: Grid3x3,
+} as const;
 
 const narrowScreen = matchMedia("(width < 660px)");
 function subscribeWidth(notify: () => void) {
@@ -63,8 +69,12 @@ export function TokensPage() {
   const narrow = useSyncExternalStore(subscribeWidth, () => narrowScreen.matches);
   const agentList = useAgents();
   const [anchor, setAnchor] = useState(Date.now);
-  const [range, setRange] = useState<UsageRange>(() => usageRange(defaultRangeId, anchor));
   const [tab, setTab] = useState<Tab>("chart");
+  const patterns = tab === "patterns";
+  const defaultRangeId = patterns ? "365d" : "30d";
+  const normalRange = useState<UsageRange>(() => usageRange("30d", anchor));
+  const patternRange = useState<UsageRange>(() => usageRange("365d", anchor));
+  const [range, setRange] = patterns ? patternRange : normalRange;
   const [metric, setMetric] = useState<Metric>("tokens");
   const [chartDimension, setChartDimension] = useState<Dimension>("agent");
   const [rankDimension, setRankDimension] = useState<Dimension>("agent");
@@ -94,7 +104,7 @@ export function TokensPage() {
       ...(modelIds === undefined ? {} : { modelIds }),
     };
   }, [range, anchor, tzOffsetMinutes, filters]);
-  const { data, loading, error } = useUsageSummary(params);
+  const { data, loading, error } = useUsageSummary(params, patterns);
   const options = useMemo(() => {
     const agents = new Map(agentList?.agents.map((agent) => [agent.id, agent]));
     return {
@@ -128,8 +138,10 @@ export function TokensPage() {
     [optionOf],
   );
   const first = data?.coverage.first ?? null;
-  const hasData = data !== null && data.totals.turns > 0;
-  const groups = { agent: data?.byAgent, project: data?.byProject, model: data?.byModel };
+  const switching = data !== null && "days" in data !== patterns;
+  const hasData = data !== null && !switching && data.totals.turns > 0;
+  const summary = data && "series" in data ? data : null;
+  const groups = { agent: summary?.byAgent, project: summary?.byProject, model: summary?.byModel };
   const activeFilters = dimensions.flatMap((id) => {
     const selection = filters[id];
     if (selection === null) return [];
@@ -149,6 +161,7 @@ export function TokensPage() {
 
   const sidebar = (
     <UsageSidebar
+      patterns={patterns}
       narrow={narrow}
       range={range}
       onRange={changeRange}
@@ -173,15 +186,17 @@ export function TokensPage() {
   const main = (
     <main className={styles.page}>
       <header className={styles.head}>
-        <TabList
-          value={tab}
-          onChange={setTab}
-          label={t("tokensPage.tabs.label")}
-          tabs={TABS.map((id) => {
-            const Icon = TAB_ICONS[id];
-            return { value: id, label: t(`tokensPage.tabs.${id}`), icon: <Icon size={14} /> };
-          })}
-        />
+        <div className={styles.tabs}>
+          <TabList
+            value={tab}
+            onChange={setTab}
+            label={t("tokensPage.tabs.label")}
+            tabs={TABS.map((id) => {
+              const Icon = TAB_ICONS[id];
+              return { value: id, label: t(`tokensPage.tabs.${id}`), icon: <Icon size={14} /> };
+            })}
+          />
+        </div>
         {activeFilters.length > 0 && (
           <div className={styles.activeFilters}>
             {activeFilters.map(({ id, label }) => (
@@ -226,7 +241,11 @@ export function TokensPage() {
           />
         )}
         {hasData ? (
-          tab === "chart" ? (
+          "days" in data ? (
+            <Lazy>
+              <UsagePatterns data={data} params={params} metric={metric} labelOf={labelOf} />
+            </Lazy>
+          ) : tab === "chart" ? (
             <Lazy>
               <UsageChartTab
                 data={data}
@@ -277,7 +296,7 @@ export function TokensPage() {
           )
         ) : (
           <div className={styles.empty} role="status">
-            {loading ? (
+            {loading || (switching && !error) ? (
               <>
                 <RefreshCw size={26} strokeWidth={1.5} className={styles.spinning} aria-hidden />
                 <span>{t("tokensPage.loading")}</span>

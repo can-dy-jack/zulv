@@ -140,6 +140,12 @@ describe("usage statistics (fake ACP agent)", () => {
     // 只看子 agent 用的那个模型:只算它的 token,这个回合仍算一个
     const haiku = core.usage.summary({ ...range(), modelIds: ["claude-haiku-4-5"] });
     expect(haiku.totals).toMatchObject({ turns: 1, totalTokens: 1210 });
+    const patterns = core.usage.patterns({ ...range(), modelIds: ["claude-haiku-4-5"] });
+    expect(patterns.totals).toEqual(haiku.totals);
+    expect(patterns.days).toHaveLength(1);
+    expect(patterns.from).toBe(patterns.days[0]?.date);
+    expect(patterns.filters).toEqual(haiku.filters);
+    expect(patterns.hours.filter((hour) => hour.turns)).toMatchObject([haiku.totals]);
   });
 
   it("counts opencode's thoughts as output, apart from its non-cache input", async () => {

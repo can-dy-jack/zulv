@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   cacheHitRate,
+  summarizePatterns,
   summarizeUsage as summarizeWith,
   usageDateKey,
   type SummarizeUsageOptions,
@@ -31,6 +32,44 @@ const summarizeUsage = (
   records: Parameters<typeof summarizeWith>[0],
   options: SummarizeUsageOptions = {},
 ) => summarizeWith(records, { resolvePricing: testPricing, ...options });
+
+describe("usage patterns", () => {
+  it("keeps local hours, normalized models, pricing and distinct turns across a year boundary", () => {
+    const at = Date.UTC(2025, 11, 31, 18, 45);
+    const records = [
+      record({ recordedAt: at, costUsd: 1 }),
+      record({ recordedAt: at, modelId: null }),
+      record({ recordedAt: at - 86400000, runId: "earlier" }),
+      record({ recordedAt: at + 2 * 86400000, runId: "later" }),
+    ];
+    const options = {
+      from: at - 5 * 86400000,
+      to: at + 2 * 86400000,
+      tzOffsetMinutes: 330,
+      resolvePricing: testPricing,
+    };
+    const result = summarizePatterns(records, options);
+    expect(result.totals).toEqual(summarizeUsage(records).totals);
+    expect(result.days.map((day) => day.date)).toEqual(["2025-12-31", "2026-01-01", "2026-01-03"]);
+    expect(result.days[1]).toMatchObject({
+      turns: 1,
+      agents: [{ key: "codex", turns: 1, costUsd: 1, unpricedTokens: 1100000 }],
+    });
+    expect(result.hours[0]).toMatchObject({
+      turns: 3,
+      totalTokens: 4400000,
+      model: [
+        { key: "gpt-6.1-sol", turns: 3 },
+        { key: null, turns: 1 },
+      ],
+    });
+    expect(result.week.map((day) => day.count)).toEqual([1, 1, 1, 1, 1, 2, 1]);
+    expect(result.week[3]?.hours[0]).toMatchObject({ turns: 1, totalTokens: 2200000 });
+    expect(result.longest).toBe(2);
+    expect(result.streak).toBe(1);
+    expect(summarizePatterns(records, { ...options, to: options.to + 86400000 }).streak).toBe(0);
+  });
+});
 
 describe("summarizeUsage", () => {
   it("estimates cost from the table, counts cache reads once and keeps reasoning out of the total", () => {

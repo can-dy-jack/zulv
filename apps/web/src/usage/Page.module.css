@@ -30,6 +30,17 @@
   min-height: max(41px, var(--toolbar-height));
   padding: 0 clamp(12px, 2cqw, 32px);
 }
+.tabs {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex: none;
+}
+@container (width < 390px) {
+  .tabs svg {
+    display: none;
+  }
+}
 .activeFilters {
   display: flex;
   align-items: center;

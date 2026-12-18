@@ -75,12 +75,8 @@ export const UsageSummaryParams = Schema.Struct({
 });
 export type UsageSummaryParams = typeof UsageSummaryParams.Type;
 
-export const UsageSummaryResult = Schema.Struct({
+const UsageContext = Schema.Struct({
   totals: UsageTotals,
-  series: UsageSeries,
-  byAgent: Schema.Array(UsageGroup),
-  byModel: Schema.Array(UsageGroup),
-  byProject: Schema.Array(UsageGroup),
   /** 筛选项:库里出现过的全部取值(不受当前筛选和时间范围影响,筛选条才稳定)。 */
   filters: Schema.Struct({
     agents: Schema.Array(Schema.String),
@@ -100,4 +96,39 @@ export const UsageSummaryResult = Schema.Struct({
     last: Schema.NullOr(Schema.Number),
   }),
 });
+export const UsageSummaryResult = Schema.Struct({
+  ...UsageContext.fields,
+  series: UsageSeries,
+  byAgent: Schema.Array(UsageGroup),
+  byModel: Schema.Array(UsageGroup),
+  byProject: Schema.Array(UsageGroup),
+});
 export type UsageSummaryResult = typeof UsageSummaryResult.Type;
+
+export const UsagePatternsResult = Schema.Struct({
+  ...UsageContext.fields,
+  from: Schema.String,
+  to: Schema.String,
+  /** 只发有记录的日子,空白由日历补齐。 */
+  days: Schema.Array(
+    Schema.Struct({
+      ...UsageTotals.fields,
+      date: Schema.String,
+      agents: Schema.Array(UsageGroup),
+    }),
+  ),
+  longest: Count,
+  /** 截至范围末日的连续活跃天数。 */
+  streak: Count,
+  hours: Schema.Array(
+    Schema.Struct({
+      ...UsageTotals.fields,
+      agent: Schema.Array(UsageGroup),
+      model: Schema.Array(UsageGroup),
+      project: Schema.Array(UsageGroup),
+    }),
+  ),
+  /** 周一到周日。count 是范围内该星期几的总天数,小时值是合计。 */
+  week: Schema.Array(Schema.Struct({ count: Count, hours: Schema.Array(UsageTotals) })),
+});
+export type UsagePatternsResult = typeof UsagePatternsResult.Type;

@@ -1,6 +1,7 @@
-import type { UsageSummaryParams, UsageSummaryResult } from "@zulv/contracts";
+import type { UsageSummaryParams, UsageSummaryResult, UsagePatternsResult } from "@zulv/contracts";
 import {
   chooseGranularity,
+  summarizePatterns,
   summarizeUsage,
   summarizeUsageCells,
   usageBuckets,
@@ -54,11 +55,7 @@ const only = (list: ReadonlyArray<string> | undefined): Set<string> | null =>
  * 用量与支出汇总。v1 数据量小:按时间范围读出行,在内存里按筛选过滤、汇总。
  * 筛选里项目和模型的 "" 表示"未知"。
  */
-export function summarizeStoredUsage(
-  db: Db,
-  params: UsageSummaryParams,
-  resolvePricing?: (model: string) => ModelPricing | null,
-): UsageSummaryResult {
+function readUsage(db: Db, params: UsageSummaryParams) {
   const agents = only(params.agentIds);
   const projects = only(params.projectIds);
   const models = only(params.modelIds);
@@ -73,10 +70,6 @@ export function summarizeStoredUsage(
         (projects === null || projects.has(record.projectId ?? "")) &&
         (models === null || models.has(usageModelKey(record) ?? "")),
     );
-  const { byDay: _byDay, ...summary } = summarizeUsage(records, {
-    tzOffsetMinutes: params.tzOffsetMinutes,
-    resolvePricing,
-  });
 
   const column = (name: string) =>
     (
@@ -97,23 +90,8 @@ export function summarizeStoredUsage(
     .prepare("SELECT MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM usage_records")
     .get() as unknown as { first: number | null; last: number | null };
 
-  // "全部"从第一条记录算起,横轴不会被很早的起点撑长
-  const from =
-    span.first === null ? params.from : Math.min(Math.max(params.from, span.first), params.to);
-  const granularity = chooseGranularity(from, params.to, params.tzOffsetMinutes);
-  const series = {
-    granularity,
-    buckets: usageBuckets(from, params.to, params.tzOffsetMinutes, granularity),
-    cells: summarizeUsageCells(records, {
-      tzOffsetMinutes: params.tzOffsetMinutes,
-      granularity,
-      resolvePricing,
-    }),
-  };
-
   return {
-    ...summary,
-    series,
+    records,
     filters: {
       agents: agentIds.sort(),
       models: [...modelKeys].sort(),
@@ -127,5 +105,51 @@ export function summarizeStoredUsage(
       }),
     },
     coverage: { first: span.first, last: span.last },
+  };
+}
+
+export function summarizeStoredUsage(
+  db: Db,
+  params: UsageSummaryParams,
+  resolvePricing?: (model: string) => ModelPricing | null,
+): UsageSummaryResult {
+  const { records, filters, coverage } = readUsage(db, params);
+  const { tzOffsetMinutes, to } = params;
+  const { byDay: _byDay, ...summary } = summarizeUsage(records, {
+    tzOffsetMinutes,
+    resolvePricing,
+  });
+  const from =
+    coverage.first === null ? params.from : Math.min(Math.max(params.from, coverage.first), to);
+  const granularity = chooseGranularity(from, to, tzOffsetMinutes);
+  return {
+    ...summary,
+    filters,
+    coverage,
+    series: {
+      granularity,
+      buckets: usageBuckets(from, to, tzOffsetMinutes, granularity),
+      cells: summarizeUsageCells(records, { tzOffsetMinutes, granularity, resolvePricing }),
+    },
+  };
+}
+
+export function storedUsagePatterns(
+  db: Db,
+  params: UsageSummaryParams,
+  resolvePricing?: (model: string) => ModelPricing | null,
+): UsagePatternsResult {
+  const { records, filters, coverage } = readUsage(db, params);
+  // 仅“全部”从第一条记录算起。固定范围保留最早一条前面的空日子。
+  const from = params.from === 0 ? (coverage.first ?? params.to) : params.from;
+  return {
+    ...summarizePatterns(records, {
+      from,
+      to: params.to,
+      tzOffsetMinutes: params.tzOffsetMinutes,
+      resolvePricing,
+    }),
+    filters,
+    coverage,
   };
 }

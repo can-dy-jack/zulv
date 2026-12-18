@@ -23,6 +23,9 @@ describe("rangeBounds", () => {
     expect(bounds("today")).toEqual({ from: midnight, to: now });
     expect(bounds("7d").from).toBe(midnight - 6 * 86_400_000);
     expect(bounds("30d").from).toBe(midnight - 29 * 86_400_000);
+    expect(bounds("365d").from).toBe(midnight - 364 * 86_400_000);
+    expect(bounds("365d", -1).to).toBe(bounds("365d").from - 1);
+    expect(bounds("90d", -1).to).toBe(bounds("90d").from - 1);
   });
   it("starts the month and year on the local first day, and `all` from the epoch", () => {
     expect(bounds("month").from).toBe(Date.UTC(2026, 10, 30, 16, 0));

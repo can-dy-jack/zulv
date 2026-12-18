@@ -14,6 +14,7 @@ import {
 import styles from "./UsageTimeFilter.module.css";
 
 interface Props {
+  readonly patterns: boolean;
   readonly range: UsageRange;
   readonly onRange: (range: UsageRange) => void;
   /** 当前时刻和客户端时区(本地减 UTC 的分钟数):算范围覆盖的日期用。 */
@@ -24,7 +25,14 @@ interface Props {
 }
 
 /** 时间范围:预设(今天 / 近 7 天 / … / 今年 / 全部)、前后翻周期、自定义起止日期。 */
-export function UsageTimeFilter({ range, onRange, now, tzOffsetMinutes, earliest }: Props) {
+export function UsageTimeFilter({
+  patterns,
+  range,
+  onRange,
+  now,
+  tzOffsetMinutes,
+  earliest,
+}: Props) {
   const { t } = useTranslation();
   const dates = rangeDates(range, now, tzOffsetMinutes);
   const steppable = isSteppable(range);
@@ -64,7 +72,9 @@ export function UsageTimeFilter({ range, onRange, now, tzOffsetMinutes, earliest
         </Button>
       </div>
       <div className={styles.presets} role="group" aria-label={t("tokensPage.range.label")}>
-        {USAGE_RANGES.filter((id) => id !== "custom").map((id) => (
+        {USAGE_RANGES.filter(
+          (id) => id !== "custom" && (patterns || (id !== "90d" && id !== "365d")),
+        ).map((id) => (
           <button
             type="button"
             key={id}

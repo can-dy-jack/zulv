@@ -141,6 +141,77 @@ export function summarizeUsage(
   };
 }
 
+/** 仅使用规律视图需要这些分组。按小时分别汇总三个维度,不展开全年逐小时的笛卡尔积。 */
+export function summarizePatterns(
+  records: ReadonlyArray<UsageRecord>,
+  options: SummarizeUsageOptions & { readonly from: number; readonly to: number },
+) {
+  const tz = options.tzOffsetMinutes ?? 0;
+  const totals = empty();
+  const groups = () => new Map<string | null, Bucket>();
+  const days = new Map<string, { total: Bucket; agents: ReturnType<typeof groups> }>();
+  const hours = Array.from({ length: 24 }, () => ({
+    total: empty(),
+    agent: groups(),
+    model: groups(),
+    project: groups(),
+  }));
+  const week = Array.from({ length: 7 }, () => Array.from({ length: 24 }, empty));
+  for (const record of records) {
+    const local = new Date(record.recordedAt + tz * 60_000);
+    const date = local.toISOString().slice(0, 10);
+    const hour = local.getUTCHours();
+    const slot = hours[hour]!;
+    const cost = costOfUsage(record, record.modelId, record.costUsd, options.resolvePricing);
+    let day = days.get(date);
+    if (!day) days.set(date, (day = { total: empty(), agents: groups() }));
+    add(totals, record, cost);
+    add(day.total, record, cost);
+    groupBy(day.agents, record.agentId, record, cost);
+    add(week[(local.getUTCDay() + 6) % 7]![hour]!, record, cost);
+    add(slot.total, record, cost);
+    groupBy(slot.agent, record.agentId, record, cost);
+    groupBy(slot.model, usageModelKey(record), record, cost);
+    groupBy(slot.project, record.projectId, record, cost);
+  }
+  const from = usageDateKey(options.from, tz);
+  const to = usageDateKey(options.to, tz);
+  const first = Date.parse(from);
+  const length = Math.max(0, (Date.parse(to) - first) / DAY_MS + 1);
+  const mondayIndex = (new Date(first).getUTCDay() + 6) % 7;
+  let previous = -Infinity;
+  let longest = 0;
+  let streak = 0;
+  const calendar = [...days]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([date, day]) => {
+      const time = Date.parse(date);
+      streak = time - previous === DAY_MS ? streak + 1 : 1;
+      longest = Math.max(longest, streak);
+      previous = time;
+      return { date, ...finish(day.total), agents: toGroups(day.agents) };
+    });
+  return {
+    totals: finish(totals),
+    from,
+    to,
+    days: calendar,
+    longest,
+    streak: previous === Date.parse(to) ? streak : 0,
+    hours: hours.map(({ total, agent, model, project }) => ({
+      ...finish(total),
+      agent: toGroups(agent),
+      model: toGroups(model),
+      project: toGroups(project),
+    })),
+    // 周一开始。分母包含没有用量的日期,不能只按活跃天数平均。
+    week: week.map((row, index) => ({
+      count: Math.floor(length / 7) + ((index - mondayIndex + 7) % 7 < length % 7 ? 1 : 0),
+      hours: row.map(finish),
+    })),
+  };
+}
+
 /** 缓存命中率:缓存读 /(输入 + 缓存读 + 缓存写);没有输入是 null。 */
 export function cacheHitRate(totals: UsageTotals): number | null {
   const denominator = totals.input + totals.cacheRead + totals.cacheWrite;

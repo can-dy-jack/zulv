@@ -15,6 +15,7 @@ import type { Dimension } from "./usageSeries.ts";
 import styles from "./UsageSidebar.module.css";
 
 interface Props {
+  readonly patterns: boolean;
   readonly narrow: boolean;
   readonly range: UsageRange;
   readonly onRange: (range: UsageRange) => void;
@@ -38,6 +39,7 @@ interface Props {
  * 返回和标题合成一个按钮,刷新靠右;下面依次是时间范围、Agent 多选、模型和项目筛选、总量(带 Token / 金额切换)。
  */
 export function UsageSidebar({
+  patterns,
   narrow,
   range,
   onRange,
@@ -68,6 +70,7 @@ export function UsageSidebar({
   const choices = (
     <div className={styles.choices}>
       <UsageTimeFilter
+        patterns={patterns}
         range={range}
         onRange={onRange}
         now={now}

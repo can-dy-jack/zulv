@@ -1,7 +1,7 @@
-import type { UsageSummaryParams, UsageSummaryResult } from "@zulv/contracts";
+import type { UsageSummaryParams, UsageSummaryResult, UsagePatternsResult } from "@zulv/contracts";
 import type { Db } from "../persistence/db.ts";
 import type { ModelPricing } from "@zulv/usage";
-import { summarizeStoredUsage } from "./query.ts";
+import { summarizeStoredUsage, storedUsagePatterns } from "./query.ts";
 import { recordTurnUsage, type TurnUsageEvent } from "./recorder.ts";
 
 /**
@@ -14,6 +14,8 @@ export function createUsage(db: Db, resolvePricing: (model: string) => ModelPric
       recordTurnUsage(db, threadId, agentId, event),
     summary: (params: UsageSummaryParams): UsageSummaryResult =>
       summarizeStoredUsage(db, params, resolvePricing),
+    patterns: (params: UsageSummaryParams): UsagePatternsResult =>
+      storedUsagePatterns(db, params, resolvePricing),
   };
 }
 

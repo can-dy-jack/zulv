@@ -1,4 +1,4 @@
-import type { UsageSummaryParams, UsageSummaryResult } from "@zulv/contracts";
+import type { UsageSummaryParams, UsageSummaryResult, UsagePatternsResult } from "@zulv/contracts";
 import { useEffect, useState } from "react";
 import { errorText } from "../i18n/messages.ts";
 import { useConnectionStatus } from "../state/hooks.ts";
@@ -6,22 +6,25 @@ import { connection } from "../state/runtime.ts";
 
 export interface UsageSummaryState {
   /** 上一次成功的结果:换筛选重新加载期间继续显示它,界面不闪。 */
-  readonly data: UsageSummaryResult | null;
+  readonly data: UsageSummaryResult | UsagePatternsResult | null;
   readonly loading: boolean;
   readonly error: string | null;
 }
 
 /** 参数由页面 memoize；切换筛选只认最后一次请求的结果。 */
-export function useUsageSummary(params: UsageSummaryParams): UsageSummaryState {
+export function useUsageSummary(params: UsageSummaryParams, patterns = false): UsageSummaryState {
   const connected = useConnectionStatus() === "open";
-  const [data, setData] = useState<UsageSummaryResult | null>(null);
+  const [data, setData] = useState<UsageSummaryState["data"]>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!connected) return;
     let current = true;
     setLoading(true);
-    connection.request("getUsageSummary", params).then(
+    const request = patterns
+      ? connection.request("getUsagePatterns", params)
+      : connection.request("getUsageSummary", params);
+    request.then(
       (result) => {
         if (!current) return;
         setData(result);
@@ -37,6 +40,6 @@ export function useUsageSummary(params: UsageSummaryParams): UsageSummaryState {
     return () => {
       current = false;
     };
-  }, [params, connected]);
+  }, [params, connected, patterns]);
   return { data, loading, error };
 }

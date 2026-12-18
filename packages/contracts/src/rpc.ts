@@ -11,7 +11,7 @@ import {
   type ToolDetail,
   type TurnItem,
 } from "./ade.ts";
-import { UsageSummaryParams, type UsageSummaryResult } from "./usage.ts";
+import { UsageSummaryParams, type UsageSummaryResult, type UsagePatternsResult } from "./usage.ts";
 
 // /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
 //
@@ -1069,6 +1069,7 @@ export const ClientFrame = Schema.Union([
   Schema.Struct({ id: Id, method: Schema.Literal("getWorktreeUsage") }),
   /** 用量与支出统计(token、估算金额);筛选不给就是全选。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getUsageSummary"), params: UsageSummaryParams }),
+  Schema.Struct({ id: Id, method: Schema.Literal("getUsagePatterns"), params: UsageSummaryParams }),
   /**
    * 立刻清理能放心删的保留 worktree:没有线程在用、没有未提交改动、分支上没有别处没有的提交
    * (和"自动清理"同一条规则,不看闲置天数)。有改动或有未合并提交的一个都不动。
@@ -2146,6 +2147,7 @@ export interface RpcResults {
   readonly listWorktrees: ReadonlyArray<ManagedWorktree>;
   readonly getWorktreeSetup: WorktreeSetupSnapshot | null;
   readonly getUsageSummary: UsageSummaryResult;
+  readonly getUsagePatterns: UsagePatternsResult;
   readonly getWorktreeUsage: ReadonlyArray<{
     readonly path: string;
     readonly bytes: number | null;

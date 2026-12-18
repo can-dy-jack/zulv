@@ -1,5 +1,15 @@
 /** 预设的时间范围;`custom` 用 `UsageRange.custom` 里的起止日期。 */
-export const USAGE_RANGES = ["today", "7d", "30d", "month", "year", "all", "custom"] as const;
+export const USAGE_RANGES = [
+  "today",
+  "7d",
+  "30d",
+  "90d",
+  "365d",
+  "month",
+  "year",
+  "all",
+  "custom",
+] as const;
 export type UsageRangeId = (typeof USAGE_RANGES)[number];
 
 export interface UsageRange {
@@ -71,8 +81,10 @@ export function rangeBounds(
       return { from, to: upTo(from + DAY_MS) };
     }
     case "7d":
-    case "30d": {
-      const days = range.id === "7d" ? 7 : 30;
+    case "30d":
+    case "90d":
+    case "365d": {
+      const days = parseInt(range.id, 10);
       const last = today + offset * days * DAY_MS;
       return { from: last - (days - 1) * DAY_MS, to: upTo(last + DAY_MS) };
     }

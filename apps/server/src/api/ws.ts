@@ -203,6 +203,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 要遍历每个 worktree 目录算大小,较慢但不改任何东西
   getWorktreeUsage: "read",
   getUsageSummary: "read",
+  getUsagePatterns: "read",
   // 会删目录和分支,影响所有项目:和设置页里的清理开关一样只有 admin
   cleanupWorktrees: "admin",
   removeWorktree: "write",
@@ -684,6 +685,8 @@ export async function startWsServer(options: WsServerOptions) {
         }
         case "getUsageSummary":
           return reply<"getUsageSummary">(frame.id, core.usage.summary(frame.params));
+        case "getUsagePatterns":
+          return reply<"getUsagePatterns">(frame.id, core.usage.patterns(frame.params));
         case "getWorktreeUsage":
           return reply<"getWorktreeUsage">(
             frame.id,
