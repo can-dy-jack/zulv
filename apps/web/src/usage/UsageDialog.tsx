@@ -267,11 +267,14 @@ function CheckinRow({
 export function QuotaCard({
   quota,
   refreshing = false,
+  flat = false,
   onRefresh,
 }: {
   readonly quota: AgentQuotaSnapshot;
   /** 已经有上一次的结果,正在重新查。 */
   readonly refreshing?: boolean;
+  /** 放在别的浮层里时去掉自己的底色和边框,免得叠成两层。 */
+  readonly flat?: boolean;
   readonly onRefresh: () => void;
 }) {
   const { t } = useTranslation();
@@ -302,7 +305,7 @@ export function QuotaCard({
   );
 
   return (
-    <article className={styles.card}>
+    <article className={flat ? `${styles.card} ${styles.flat}` : styles.card}>
       <div className={styles.cardHead}>
         <div className={styles.agentIdentity}>
           <ProviderIcon agent={iconAgent} size="lg" />

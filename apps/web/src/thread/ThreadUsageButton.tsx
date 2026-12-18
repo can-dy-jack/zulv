@@ -115,6 +115,7 @@ export function ThreadUsageButton({ agentId, autoFetch, settledRuns }: ThreadUsa
         {entry.quota !== null ? (
           <QuotaCard
             quota={entry.quota}
+            flat
             refreshing={entry.loading}
             onRefresh={() => fetchAgentQuota(agentId, true)}
           />

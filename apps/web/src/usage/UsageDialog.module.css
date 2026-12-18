@@ -63,6 +63,12 @@
   background: var(--bg-panel);
 }
 
+.card.flat {
+  padding: 0;
+  border: none;
+  background: none;
+}
+
 .cardHead {
   display: flex;
   align-items: center;
