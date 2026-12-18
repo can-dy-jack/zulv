@@ -46,6 +46,24 @@ describe("modelMetricPrice & availableCostMetrics", () => {
     };
     expect(availableCostMetrics(kiro)).toEqual(["multiplier"]);
     expect(modelMetricPrice(kiro, "multiplier")).toBe(1.3);
+
+    const goLight: AgentModel = {
+      id: "opencode-go/flash",
+      name: "Flash",
+      allowance: { level: "light", requestsPer5h: 5000 },
+      pricing: { tier: "low", input: 0.15, output: 0.6 },
+    };
+    const goHeavy: AgentModel = {
+      id: "opencode-go/heavy",
+      name: "Heavy",
+      allowance: { level: "heavy", requestsPer5h: 150 },
+      pricing: { tier: "medium", input: 1, output: 5 },
+    };
+    expect(availableCostMetrics(goLight)).toEqual(["allowance"]);
+    const goBounds = metricScaleBounds([goLight, goHeavy], "allowance");
+    expect(costBarPosition(modelMetricPrice(goLight, "allowance")!, goBounds)).toBeLessThan(
+      costBarPosition(modelMetricPrice(goHeavy, "allowance")!, goBounds),
+    );
   });
 });
 

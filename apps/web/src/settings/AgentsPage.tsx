@@ -241,9 +241,19 @@ function ModelRow({
         {model.allowance !== undefined && (
           <span
             className={styles.modelTag}
-            title={t("model.allowanceHint", {
-              requests: model.allowance.requestsPer5h.toLocaleString(),
-            })}
+            data-cost-tier={
+              model.allowance.level === "heavy"
+                ? "high"
+                : model.allowance.level === "light"
+                  ? "low"
+                  : "medium"
+            }
+            title={[
+              t("model.allowanceHint", {
+                requests: model.allowance.requestsPer5h.toLocaleString(),
+              }),
+              ...describePricing(model, modelTranslate(t)),
+            ].join("\n")}
           >
             {t(`model.allowance.${model.allowance.level}`)}
           </span>

@@ -656,9 +656,19 @@ export function ProviderModelPicker({
                       {row.model?.allowance !== undefined && (
                         <span
                           className={styles.tag}
-                          title={t("model.allowanceHint", {
-                            requests: row.model.allowance.requestsPer5h.toLocaleString(),
-                          })}
+                          data-cost-tier={
+                            row.model.allowance.level === "heavy"
+                              ? "high"
+                              : row.model.allowance.level === "light"
+                                ? "low"
+                                : "medium"
+                          }
+                          title={[
+                            t("model.allowanceHint", {
+                              requests: row.model.allowance.requestsPer5h.toLocaleString(),
+                            }),
+                            ...describePricing(row.model, modelTranslate(t)),
+                          ].join("\n")}
                         >
                           {t(`model.allowance.${row.model.allowance.level}`)}
                         </span>

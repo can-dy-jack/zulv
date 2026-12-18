@@ -135,11 +135,17 @@ const TIER_SYMBOLS: Readonly<Record<ModelPricingTier, string>> = {
 /** 列表行内用的紧凑档位符号:`$` / `$$` / `$$$`。 */
 export const pricingTierSymbol = (tier: ModelPricingTier): string => TIER_SYMBOLS[tier];
 
-/** 列表行内用的价格微标:倍率型(如 Kiro)显示 `0.25x` / `1.3x`,美元型显示 `$` / `$$` / `$$$`。 */
+/** 列表行内用的价格微标:免费或已有套餐额度档位时不再重复画;倍率型(如 Kiro)显示 `0.25x` / `1.3x`,美元型显示 `$` / `$$` / `$$$`。 */
 export function pricingRowTag(
   model: AgentModel | undefined,
 ): { readonly label: string; readonly tier: ModelPricingTier | undefined } | null {
-  if (model === undefined || model.free === true || model.pricing === undefined) return null;
+  if (
+    model === undefined ||
+    model.free === true ||
+    model.allowance !== undefined ||
+    model.pricing === undefined
+  )
+    return null;
   if (model.pricing.multiplier !== undefined) {
     return { label: formatMultiplier(model.pricing.multiplier), tier: model.pricing.tier };
   }

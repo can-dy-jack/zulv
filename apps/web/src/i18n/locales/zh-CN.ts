@@ -1907,6 +1907,8 @@ export const zhCN = {
     cacheRead: "缓存",
     output: "输出",
     multiplier: "消耗倍率",
+    allowance: "共用额度",
+    per5h: "次/5h",
     sidekickSummary: "副模型：输入 {{input}} · 输出 {{output}} / 1M",
   },
   agents: {

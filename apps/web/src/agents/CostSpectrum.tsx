@@ -14,7 +14,7 @@ import { formatMultiplier, formatUsd } from "./modelInfo.ts";
 import styles from "./CostSpectrum.module.css";
 
 interface CostSpectrumProps {
-  /** 当前选中的模型;没有价格数据时不渲染。 */
+  /** 当前选中的模型;没有价格或额度数据时不渲染。 */
   readonly model: AgentModel | undefined;
   /** 同一个 Provider 下的模型列表,用来算价格条的对数范围。 */
   readonly scaleModels?: ReadonlyArray<AgentModel> | undefined;
@@ -27,12 +27,13 @@ const METRIC_LABEL_KEY = {
   cacheRead: "costSpectrum.cacheRead",
   output: "costSpectrum.output",
   multiplier: "costSpectrum.multiplier",
+  allowance: "costSpectrum.allowance",
 } as const;
 
 /**
- * 右侧思考强度栏底部的价格可视化面板:
+ * 右侧思考强度栏底部的价格/额度可视化面板:
  * - 绿→黄→橙→紫渐变圆柱条,按对数刻度标出选中模型在所选维度上的相对位置;
- * - 下方 1~3 个可点击卡片(输入 / 缓存 / 输出,或积分倍率),点击切换维度并查看对应单价与色条位置。
+ * - 下方 1~3 个可点击卡片(输入 / 缓存 / 输出,积分倍率,或 Go 共用额度),点击切换维度并查看对应值与色条位置。
  */
 export function CostSpectrum({ model, scaleModels, showEffortHint = false }: CostSpectrumProps) {
   const { t } = useTranslation();
@@ -50,12 +51,26 @@ export function CostSpectrum({ model, scaleModels, showEffortHint = false }: Cos
   const fullPricingLines = describePricing(model, modelTranslate(t));
   const metricLabel = t(METRIC_LABEL_KEY[activeMetric]);
   const multiplierUnit = model.pricing?.multiplierUnit;
-  const formatMetricValue = (metric: CostMetric, value: number) =>
-    metric === "multiplier"
-      ? multiplierUnit === undefined
+  const allowance = model.allowance;
+  const formatMetricValue = (metric: CostMetric, value: number) => {
+    if (metric === "allowance" && allowance !== undefined) {
+      return `~${allowance.requestsPer5h.toLocaleString()} ${t("costSpectrum.per5h")}`;
+    }
+    if (metric === "multiplier") {
+      return multiplierUnit === undefined
         ? formatMultiplier(value)
-        : `${formatMultiplier(value)} ${multiplierUnit}`
-      : `${formatUsd(value)} / 1M`;
+        : `${formatMultiplier(value)} ${multiplierUnit}`;
+    }
+    return `${formatUsd(value)} / 1M`;
+  };
+
+  const tooltipLines =
+    activeMetric === "allowance" && allowance !== undefined
+      ? [
+          t("model.allowanceHint", { requests: allowance.requestsPer5h.toLocaleString() }),
+          ...fullPricingLines,
+        ]
+      : fullPricingLines;
 
   const selectedDot = (
     <span
@@ -83,12 +98,16 @@ export function CostSpectrum({ model, scaleModels, showEffortHint = false }: Cos
             <Tooltip side="top" sideOffset={6} delayDuration={150} trigger={selectedDot}>
               <div className={styles.tipLines}>
                 <div className={styles.tipTitle}>
-                  {model.name} · {metricLabel}{" "}
-                  {model.free === true
-                    ? t("model.free")
-                    : formatMetricValue(activeMetric, activePrice)}
+                  {model.name} ·{" "}
+                  {activeMetric === "allowance" && allowance !== undefined
+                    ? `${t(`model.allowance.${allowance.level}`)} (${formatMetricValue(activeMetric, activePrice)})`
+                    : `${metricLabel} ${
+                        model.free === true
+                          ? t("model.free")
+                          : formatMetricValue(activeMetric, activePrice)
+                      }`}
                 </div>
-                {fullPricingLines.map((line) => (
+                {tooltipLines.map((line) => (
                   <div key={line}>{line}</div>
                 ))}
               </div>
@@ -102,8 +121,20 @@ export function CostSpectrum({ model, scaleModels, showEffortHint = false }: Cos
           const price = modelMetricPrice(model, metric);
           if (price === null) return null;
           const active = metric === activeMetric;
-          const amount = metric === "multiplier" ? formatMultiplier(price) : formatUsd(price);
-          const unit = metric === "multiplier" ? (multiplierUnit ?? "") : "/1M";
+          const isAllowance = metric === "allowance" && allowance !== undefined;
+          const cardLabel = isAllowance
+            ? `${t(METRIC_LABEL_KEY[metric])} · ${t(`model.allowance.${allowance.level}`)}`
+            : t(METRIC_LABEL_KEY[metric]);
+          const amount = isAllowance
+            ? `~${allowance.requestsPer5h.toLocaleString()}`
+            : metric === "multiplier"
+              ? formatMultiplier(price)
+              : formatUsd(price);
+          const unit = isAllowance
+            ? t("costSpectrum.per5h")
+            : metric === "multiplier"
+              ? (multiplierUnit ?? "")
+              : "/1M";
           return (
             <button
               key={metric}
@@ -113,10 +144,14 @@ export function CostSpectrum({ model, scaleModels, showEffortHint = false }: Cos
               className={styles.metricCard}
               data-cost-metric={metric}
               data-free={model.free === true || undefined}
-              title={`${t(METRIC_LABEL_KEY[metric])} ${formatMetricValue(metric, price)}`}
+              title={
+                isAllowance
+                  ? tooltipLines.join("\n")
+                  : `${t(METRIC_LABEL_KEY[metric])} ${formatMetricValue(metric, price)}`
+              }
               onClick={() => setSelectedMetric(metric)}
             >
-              <span className={styles.metricLabel}>{t(METRIC_LABEL_KEY[metric])}</span>
+              <span className={styles.metricLabel}>{cardLabel}</span>
               <span className={styles.metricValue}>
                 <span className={styles.metricAmount}>{amount}</span>
                 {unit !== "" && <span className={styles.metricUnit}>{unit}</span>}

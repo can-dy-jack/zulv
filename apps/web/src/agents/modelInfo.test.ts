@@ -80,6 +80,14 @@ describe("pricing formatting", () => {
         pricing: { tier: "high", input: 4, output: 20 },
       }),
     ).toEqual({ label: "$$$", tier: "high" });
+    expect(
+      pricingRowTag({
+        id: "opencode-go/deepseek-v4.1-flash",
+        name: "DeepSeek V4.1 Flash",
+        allowance: { level: "light", requestsPer5h: 3200 },
+        pricing: { tier: "low", input: 0.15, output: 0.6 },
+      }),
+    ).toBeNull();
   });
 
   it("summarizes compact pricing rates or falls back to tier symbol", () => {

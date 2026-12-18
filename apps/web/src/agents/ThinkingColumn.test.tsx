@@ -112,6 +112,17 @@ describe("ThinkingColumn", () => {
     expect(freeHtml).toContain("data-cost-spectrum");
     expect(freeHtml).toContain('data-free="true"');
 
+    const goModel: AgentModel = {
+      id: "opencode-go/flash",
+      name: "DeepSeek Flash",
+      allowance: { level: "light", requestsPer5h: 3200 },
+      pricing: { tier: "low", input: 0.15, output: 0.6 },
+    };
+    const goHtml = render({ model: goModel, modelLabel: goModel.name });
+    expect(goHtml).toContain("data-cost-spectrum");
+    expect(goHtml).toContain('data-cost-metric="allowance"');
+    expect(goHtml).toContain("~3,200");
+
     const tierOnly: AgentModel = { id: "tier-only", name: "TierOnly", pricing: { tier: "high" } };
     const tierOnlyHtml = render({ model: tierOnly, modelLabel: tierOnly.name });
     expect(tierOnlyHtml).not.toContain("data-cost-spectrum");

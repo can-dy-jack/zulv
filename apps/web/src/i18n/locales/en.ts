@@ -1994,6 +1994,8 @@ export const en = {
     cacheRead: "Cached",
     output: "Output",
     multiplier: "Rate",
+    allowance: "Shared quota",
+    per5h: "req/5h",
     sidekickSummary: "Sidekick: In {{input}} · Out {{output}} / 1M",
   },
   agents: {

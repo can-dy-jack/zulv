@@ -1905,6 +1905,8 @@ export const zhTW = {
     cacheRead: "快取",
     output: "輸出",
     multiplier: "消耗倍率",
+    allowance: "共用額度",
+    per5h: "次/5h",
     sidekickSummary: "副模型：輸入 {{input}} · 輸出 {{output}} / 1M",
   },
   agents: {
