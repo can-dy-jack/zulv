@@ -42,6 +42,39 @@ export function piCacheUsage(tokens: PiRecord | undefined) {
 const rec = (value: unknown): PiRecord | undefined =>
   typeof value === "object" && value !== null ? (value as PiRecord) : undefined;
 
+type TurnUsageTokens = Extract<AdapterEvent, { type: "turn.usage" }>["parts"][number]["tokens"];
+
+/**
+ * pi 助手消息(`message_end`)里这一次模型请求的用量:`input` 不含缓存,`reasoning` 是 `output` 的子集,
+ * 和 zulv 的口径一致。模型取消息自己带的 `provider/id`(一个回合里可以换模型、重试)。
+ * 缺 `input` / `output` 或有负数、非有限数就算没有(不当 0 记)。
+ */
+export function piMessageUsage(
+  message: PiRecord | undefined,
+): { readonly model: string | null; readonly tokens: TurnUsageTokens } | undefined {
+  const usage = rec(message?.["usage"]);
+  const ok = (value: unknown): value is number =>
+    typeof value === "number" && Number.isFinite(value) && value >= 0;
+  const input = usage?.["input"];
+  const output = usage?.["output"];
+  if (!ok(input) || !ok(output)) return undefined;
+  const cacheRead = usage?.["cacheRead"];
+  const cacheWrite = usage?.["cacheWrite"];
+  const reasoning = usage?.["reasoning"];
+  const provider = str(message?.["provider"]);
+  const id = str(message?.["model"]);
+  return {
+    model: provider === undefined || id === undefined ? null : piModelId(provider, id),
+    tokens: {
+      input,
+      cacheRead: ok(cacheRead) ? cacheRead : 0,
+      cacheWrite: ok(cacheWrite) ? cacheWrite : 0,
+      output,
+      reasoning: ok(reasoning) ? Math.min(reasoning, output) : 0,
+    },
+  };
+}
+
 const TOOL_KINDS: Record<string, string> = {
   read: "read",
   write: "edit",
@@ -380,6 +413,8 @@ class PiSession implements ProviderSession {
   private compactions = 0;
   private compacting: { key: string; trigger: "manual" | "auto" } | null = null;
   private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
+  /** 本回合每个模型(`provider/id`,不知道是 ""):各次模型请求的用量之和。 */
+  private turnUsage = new Map<string, { -readonly [K in keyof TurnUsageTokens]: number }>();
   private slashCommands: SlashCommandInfo[] | null = null;
 
   constructor(
@@ -469,7 +504,35 @@ class PiSession implements ProviderSession {
     this.tools.clear();
     this.compactions = 0;
     this.compacting = null;
+    this.turnUsage.clear();
     this.lastStop = { reason: undefined, error: undefined };
+  }
+
+  private addUsage(message: PiRecord): void {
+    const entry = piMessageUsage(message);
+    if (entry === undefined) return;
+    const key = entry.model ?? "";
+    const sum = this.turnUsage.get(key) ?? {
+      input: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+    };
+    for (const field of ["input", "cacheRead", "cacheWrite", "output", "reasoning"] as const)
+      sum[field] += entry.tokens[field];
+    this.turnUsage.set(key, sum);
+  }
+
+  /** 回合结束前把本回合的用量发出去(按模型拆分);一个 token 也没花就不发。 */
+  private emitTurnUsage(runId: string): void {
+    const parts = [...this.turnUsage].flatMap(([model, tokens]) =>
+      tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output === 0
+        ? []
+        : [{ tokens, ...(model === "" ? {} : { model }) }],
+    );
+    this.turnUsage.clear();
+    if (parts.length > 0) this.emit({ type: "turn.usage", runId, parts, byModel: true });
   }
 
   compaction(): CompactionSupport {
@@ -612,6 +675,7 @@ class PiSession implements ProviderSession {
     if (runId === null) return;
     this.runId = null;
     const interrupted = status === "failed" && this.stopRequested;
+    this.emitTurnUsage(runId);
     this.emit({
       type: "turn.terminal",
       runId,
@@ -629,11 +693,13 @@ class PiSession implements ProviderSession {
         return this.handleMessageUpdate(rec(record["assistantMessageEvent"]));
       case "message_end": {
         const message = rec(record["message"]);
-        if (message?.["role"] === "assistant")
+        if (message?.["role"] === "assistant") {
           this.lastStop = {
             reason: str(message["stopReason"]),
             error: str(message["errorMessage"]),
           };
+          if (this.runId !== null) this.addUsage(message);
+        }
         return;
       }
       case "tool_execution_start":

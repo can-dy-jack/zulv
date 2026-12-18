@@ -64,11 +64,13 @@ export interface AcpAdapterOptions {
   readonly promptSuggestions?: () => boolean;
   /**
    * 回合末 `usage` 的口径核对过的 agent 才打开:打开后把它发成 `turn.usage` 供用量统计。
-   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(现在只有 Codex 和 Claude)。
+   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(核对过的:Codex、Claude、omp、opencode、grok)。
    * `total`:只认回合合计(`usage`,模型靠 zulv 记录的);`by-model`:优先用 `_meta.quota.model_usage`
-   * 的按模型拆分(Claude:一个回合可能还有子 agent 的别的模型),没有再退回合计。
+   * 的按模型拆分(Claude:一个回合可能还有子 agent 的别的模型),没有再退回合计;
+   * `separate-reasoning`:同 `total`,但思考 token 在 `outputTokens` 之外(opencode);
+   * `grok`:读 `_meta.usage`(输入含缓存,见 `parseGrokUsage`)。
    */
-  readonly turnUsage?: "total" | "by-model";
+  readonly turnUsage?: "total" | "by-model" | "separate-reasoning" | "grok";
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -237,7 +239,11 @@ const tokensTotal = (tokens: TurnTokens): number =>
  * 或有一项不是非负有限数就是 undefined(没上报 ≠ 0)。`inputTokens` 按 Anthropic 口径不含缓存部分(codex-acp 已经减过);
  * `thoughtTokens` 是 `outputTokens` 的子集。
  */
-export function parseTurnUsage(usage: unknown): TurnTokens | undefined {
+export function parseTurnUsage(
+  usage: unknown,
+  /** opencode:思考 token 不在 `outputTokens` 里(`totalTokens` 是它们相加),所以输出要把思考补上。 */
+  reasoningSeparate = false,
+): TurnTokens | undefined {
   if (typeof usage !== "object" || usage === null) return undefined;
   const record = usage as Record<string, unknown>;
   const input = count(record["inputTokens"]);
@@ -247,7 +253,63 @@ export function parseTurnUsage(usage: unknown): TurnTokens | undefined {
   const cacheWrite = optionalCount(record["cachedWriteTokens"] ?? record["cacheCreationTokens"]);
   const reasoning = optionalCount(record["thoughtTokens"]);
   if (cacheRead === null || cacheWrite === null || reasoning === null) return undefined;
-  return { input, cacheRead, cacheWrite, output, reasoning };
+  return {
+    input,
+    cacheRead,
+    cacheWrite,
+    output: reasoningSeparate ? output + reasoning : output,
+    reasoning,
+  };
+}
+
+/** grok 的一组用量:`inputTokens` 含缓存(读和写),`reasoningTokens` 是 `outputTokens` 的子集;换成不含缓存的口径。 */
+function grokTokens(record: Record<string, unknown>): TurnTokens | undefined {
+  const input = count(record["inputTokens"]);
+  const output = count(record["outputTokens"]);
+  const cacheRead = optionalCount(record["cachedReadTokens"]);
+  const cacheWrite = optionalCount(record["cacheCreationTokens"]);
+  const reasoning = optionalCount(record["reasoningTokens"]);
+  if (input === undefined || output === undefined) return undefined;
+  if (cacheRead === null || cacheWrite === null || reasoning === null) return undefined;
+  return {
+    input: Math.max(0, input - cacheRead - cacheWrite),
+    cacheRead,
+    cacheWrite,
+    output,
+    reasoning: Math.min(reasoning, output),
+  };
+}
+
+/**
+ * grok 回合末 `_meta.usage`:这个回合所有模型请求之和(`_meta` 顶层的 `inputTokens` 等只是最后一次请求),
+ * `modelUsage` 按模型拆分。只有一个模型时当整个回合的合计(模型取 `_meta.modelId`,和会话里选的同名;
+ * `modelUsage` 的键带 `-build` 之类后缀,查不到价);有多个(子 agent 用了别的模型)才按模型拆。
+ */
+export function parseGrokUsage(meta: unknown):
+  | {
+      readonly byModel: boolean;
+      readonly parts: Array<{ readonly model?: string; readonly tokens: TurnTokens }>;
+    }
+  | undefined {
+  const usage = isRecordValue(meta) && isRecordValue(meta["usage"]) ? meta["usage"] : null;
+  if (usage === null) return undefined;
+  const models = isRecordValue(usage["modelUsage"]) ? Object.entries(usage["modelUsage"]) : [];
+  if (models.length > 1) {
+    const parts: Array<{ readonly model: string; readonly tokens: TurnTokens }> = [];
+    for (const [model, entry] of models) {
+      const tokens = isRecordValue(entry) ? grokTokens(entry) : undefined;
+      if (tokens === undefined) return undefined;
+      if (tokensTotal(tokens) > 0) parts.push({ model, tokens });
+    }
+    return { byModel: true, parts };
+  }
+  const tokens = grokTokens(usage);
+  if (tokens === undefined) return undefined;
+  const model = isRecordValue(meta) ? meta["modelId"] : undefined;
+  return {
+    byModel: false,
+    parts: [{ tokens, ...(typeof model === "string" && model !== "" ? { model } : {}) }],
+  };
 }
 
 /**
@@ -1121,12 +1183,18 @@ class AcpSession implements ProviderSession {
     result: { readonly usage?: unknown; readonly _meta?: unknown },
   ): void {
     if (this.turnUsage === undefined) return;
+    if (this.turnUsage === "grok") {
+      const grok = parseGrokUsage(result._meta);
+      const total = grok?.parts.reduce((sum, part) => sum + tokensTotal(part.tokens), 0) ?? 0;
+      if (grok !== undefined && total > 0) this.emit({ type: "turn.usage", runId, ...grok });
+      return;
+    }
     const rows = this.turnUsage === "by-model" ? parseModelUsage(result._meta) : undefined;
     if (rows !== undefined && rows.length > 0) {
       this.emit({ type: "turn.usage", runId, byModel: true, parts: rows });
       return;
     }
-    const tokens = parseTurnUsage(result.usage);
+    const tokens = parseTurnUsage(result.usage, this.turnUsage === "separate-reasoning");
     // 一个 token 都没花的回合(还没发请求就被打断)不记:它不是一次用量
     if (tokens === undefined || tokensTotal(tokens) === 0) return;
     const model = turnUsageModel(result._meta);

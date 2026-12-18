@@ -6,8 +6,10 @@ import { recordTurnUsage } from "../src/usage/recorder.ts";
 import { ensureUsageSchema } from "../src/usage/schema.ts";
 import {
   FAKE_AGENT,
+  FAKE_PI,
   createThread,
   fakeAgentAdapter,
+  fakePiAdapter,
   id,
   messageCommand,
   singleAgent,
@@ -140,6 +142,29 @@ describe("usage statistics (fake ACP agent)", () => {
     expect(haiku.totals).toMatchObject({ turns: 1, totalTokens: 1210 });
   });
 
+  it("counts opencode's thoughts as output, apart from its non-cache input", async () => {
+    const core = start(["--turn-usage-opencode"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    expect(rows(core)).toMatchObject([
+      { input: 282, cache_read: 7680, cache_write: 0, output: 153, reasoning: 139 },
+    ]);
+    expect(core.usage.summary(range()).totals).toMatchObject({ turns: 1, totalTokens: 8115 });
+  });
+
+  it("reads grok's whole-turn usage and takes the cache out of its input", async () => {
+    const core = start(["--turn-usage-grok"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    // 模型是 zulv 记的(不是 modelUsage 里带 -build 的键);输入 44635 含 44416 缓存读
+    expect(rows(core)).toMatchObject([
+      { model_id: "fake-fast", input: 219, cache_read: 44_416, output: 60, reasoning: 38 },
+    ]);
+    expect(core.usage.summary(range()).totals).toMatchObject({ turns: 1, totalTokens: 44_695 });
+  });
+
   it("records nothing when the agent does not report usage", async () => {
     const core = start([]);
     const { threadId } = createThread(core);
@@ -164,6 +189,90 @@ describe("usage statistics (fake ACP agent)", () => {
     expect(getThread(core.db, threadId)).toBeNull();
     expect(rows(core)).toHaveLength(1);
     expect(core.usage.summary(range()).totals.turns).toBe(1);
+  });
+});
+
+describe("usage statistics (fake pi)", () => {
+  const startPi = (flags: string[]) => {
+    const core = startCore({
+      dbPath: ":memory:",
+      agents: singleAgent(fakePiAdapter(process.execPath, [FAKE_PI, ...flags])),
+    });
+    cores.push(core);
+    return core;
+  };
+  const piRows = (core: Core) =>
+    rows(core).map(
+      ({
+        run_id,
+        agent_id,
+        model_id,
+        input,
+        cache_read,
+        cache_write,
+        output,
+        reasoning,
+        cost_usd,
+      }) => ({
+        run_id,
+        agent_id,
+        model_id,
+        input,
+        cache_read,
+        cache_write,
+        output,
+        reasoning,
+        cost_usd,
+      }),
+    );
+
+  it("records a turn from the usage on pi's assistant messages", async () => {
+    const core = startPi(["--usage"]);
+    const { threadId } = createThread(core);
+    const command = messageCommand(threadId, "hello");
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, idle);
+
+    // 不用 pi 自己估的 cost
+    expect(piRows(core)).toEqual([
+      {
+        run_id: command.runId,
+        agent_id: "pi",
+        model_id: "fake/fast",
+        input: 100,
+        cache_read: 50,
+        cache_write: 5,
+        output: 20,
+        reasoning: 8,
+        cost_usd: null,
+      },
+    ]);
+    expect(core.usage.summary(range()).totals).toMatchObject({
+      turns: 1,
+      totalTokens: 175,
+      reasoning: 8,
+    });
+  });
+
+  it("adds up every model request of the turn (tool calls) into one run", async () => {
+    const core = startPi(["--usage"]);
+    const { threadId } = createThread(core);
+    const command = messageCommand(threadId, "use a tool");
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, idle);
+
+    expect(piRows(core)).toMatchObject([
+      { run_id: command.runId, model_id: "fake/fast", input: 200, cache_read: 100, output: 40 },
+    ]);
+    expect(core.usage.summary(range()).totals).toMatchObject({ turns: 1, totalTokens: 350 });
+  });
+
+  it("records nothing when pi does not report usage", async () => {
+    const core = startPi([]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    expect(rows(core)).toEqual([]);
   });
 });
 

@@ -3,6 +3,7 @@ import {
   acpContextSize,
   acpModelCatalog,
   parseCacheUsage,
+  parseGrokUsage,
   parseTokenCount,
   parseModelUsage,
   parseTurnUsage,
@@ -198,6 +199,21 @@ describe("parseTurnUsage", () => {
       parseTurnUsage({ inputTokens: 1, outputTokens: 1, cacheCreationTokens: 7 })?.cacheWrite,
     ).toBe(7);
   });
+  it("adds opencode's thought tokens to the output, since its total is the sum of all of them", () => {
+    // 实测 opencode:8115 = 282 + 14 + 139 + 7680
+    expect(
+      parseTurnUsage(
+        {
+          inputTokens: 282,
+          outputTokens: 14,
+          totalTokens: 8115,
+          thoughtTokens: 139,
+          cachedReadTokens: 7680,
+        },
+        true,
+      ),
+    ).toEqual({ input: 282, cacheRead: 7680, cacheWrite: 0, output: 153, reasoning: 139 });
+  });
   it("is undefined unless the agent really reported input and output", () => {
     expect(parseTurnUsage(undefined)).toBeUndefined();
     expect(parseTurnUsage(null)).toBeUndefined();
@@ -206,6 +222,67 @@ describe("parseTurnUsage", () => {
     expect(parseTurnUsage({ inputTokens: -1, outputTokens: 1 })).toBeUndefined();
     expect(
       parseTurnUsage({ inputTokens: 1, outputTokens: 1, cachedReadTokens: "x" }),
+    ).toBeUndefined();
+  });
+});
+
+describe("parseGrokUsage", () => {
+  const entry = {
+    inputTokens: 22_144,
+    outputTokens: 36,
+    cachedReadTokens: 2176,
+    cacheCreationTokens: 0,
+    reasoningTokens: 35,
+  };
+
+  it("takes the whole turn from _meta.usage, minus the cache from the input, under the session's model", () => {
+    // 实测 grok:totalTokens 22180 = inputTokens + outputTokens,所以输入含缓存读
+    expect(
+      parseGrokUsage({
+        modelId: "grok-4.7",
+        inputTokens: 1,
+        usage: { ...entry, modelUsage: { "grok-4.7-build": entry } },
+      }),
+    ).toEqual({
+      byModel: false,
+      parts: [
+        {
+          model: "grok-4.7",
+          tokens: { input: 19_968, cacheRead: 2176, cacheWrite: 0, output: 36, reasoning: 35 },
+        },
+      ],
+    });
+  });
+
+  it("splits by model only when more than one model was used", () => {
+    const small = { inputTokens: 100, outputTokens: 10, cachedReadTokens: 40, reasoningTokens: 50 };
+    expect(
+      parseGrokUsage({
+        modelId: "grok-4.7",
+        usage: { ...entry, modelUsage: { "grok-4.7-build": entry, "grok-mini": small } },
+      }),
+    ).toEqual({
+      byModel: true,
+      parts: [
+        {
+          model: "grok-4.7-build",
+          tokens: { input: 19_968, cacheRead: 2176, cacheWrite: 0, output: 36, reasoning: 35 },
+        },
+        {
+          model: "grok-mini",
+          // 思考不会超过输出
+          tokens: { input: 60, cacheRead: 40, cacheWrite: 0, output: 10, reasoning: 10 },
+        },
+      ],
+    });
+  });
+
+  it("is undefined without a complete usage, and never reads the last-request fields at the top", () => {
+    expect(parseGrokUsage(undefined)).toBeUndefined();
+    expect(parseGrokUsage({ inputTokens: 5, outputTokens: 5 })).toBeUndefined();
+    expect(parseGrokUsage({ usage: { inputTokens: 5 } })).toBeUndefined();
+    expect(
+      parseGrokUsage({ usage: { inputTokens: 5, outputTokens: 1, reasoningTokens: "x" } }),
     ).toBeUndefined();
   });
 });

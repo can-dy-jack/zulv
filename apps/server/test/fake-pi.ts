@@ -14,7 +14,7 @@ import { StringDecoder } from "node:string_decoder";
 //   long     连续输出几千块
 // 模型:get_available_models 返回 fake/fast(默认)和 fake/smart,set_model 切换(不认识的报错);回复前缀带非默认的模型。
 // 图片:prompt 带 images 时,回复前缀里带图片数(`<img:2>`)。
-// `--no-models` 没有任何可用模型(没登录)。
+// `--no-models` 没有任何可用模型(没登录)。`--usage` 助手消息带用量(见下)。
 // `--rich`:模型带能力(fast 不思考、128K 上下文;smart 能思考、1M 上下文、能看图,强度 off/low/medium/high/xhigh),
 // 支持 get_available_thinking_levels / set_thinking_level;回复前缀带非 off 的强度(`<high>`)。
 // 会话:`--session-dir DIR --session-id ID` 对应 DIR/ID.count 文件,里面是已有的消息数(模拟 pi 的会话文件);
@@ -87,6 +87,24 @@ let hangs = false;
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const uiAnswers = new Map<string, (answer: Rec) => void>();
+
+// `--usage`:每条助手消息带 provider / model / usage(input 不含缓存,reasoning 是 output 的子集),
+// 形状取自真实 pi 的 message_end。每次请求固定 100 输入、50 缓存读、5 缓存写、20 输出(含 8 思考)。
+const withUsage = process.argv.includes("--usage");
+const assistantUsage = () => ({
+  api: "openai-completions",
+  provider: model.provider,
+  model: model.id,
+  usage: {
+    input: 100,
+    output: 20,
+    cacheRead: 50,
+    cacheWrite: 5,
+    reasoning: 8,
+    totalTokens: 175,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 9, totalFromProvider: false },
+  },
+});
 
 const update = (assistantMessageEvent: Rec) =>
   send({ type: "message_update", assistantMessageEvent });
@@ -191,6 +209,12 @@ async function runPrompt(message: string, images = 0) {
       toolCall: { id: toolCallId, name: "write", arguments: args },
     });
     send({ type: "tool_execution_start", toolCallId, toolName: "write", args });
+    // 真实 pi 里调用工具的那条助手消息先结束(各带一份用量),工具跑完再有下一条
+    if (withUsage)
+      send({
+        type: "message_end",
+        message: { role: "assistant", content: [], stopReason: "toolUse", ...assistantUsage() },
+      });
     const failed = lower.includes("toolfail");
     if (!failed) writeFileSync(args.path, args.content);
     send({
@@ -214,6 +238,7 @@ async function runPrompt(message: string, images = 0) {
     content: [],
     stopReason,
     ...(errorMessage === undefined ? {} : { errorMessage }),
+    ...(withUsage ? assistantUsage() : {}),
   };
   send({ type: "message_end", message: final });
   send({ type: "turn_end", message: final });

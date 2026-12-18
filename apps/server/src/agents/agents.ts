@@ -1319,12 +1319,18 @@ export function createAgentRegistry({
 
   /**
    * 回合末用量(`turn.usage`)口径核对过的 agent(内置预设、它的额外实例、Registry 里的同名条目):
-   * Codex 只用回合合计;Claude 的 `_meta.quota.model_usage` 按模型拆分(含子 agent),优先用它。
+   * Codex、omp 只用回合合计;Claude 的 `_meta.quota.model_usage` 按模型拆分(含子 agent),优先用它;
+   * opencode 的思考在输出之外;grok 的输入含缓存,完整用量在 `_meta.usage`。
+   * devin 的 `usage` 只是最后一次请求(回合里有工具调用时少算),kiro / deepseek-acp 不报 token,别的没法登录核对,都不开。
    */
-  const turnUsageMode = (agent: AgentDef): "total" | "by-model" | undefined => {
+  const turnUsageMode = (
+    agent: AgentDef,
+  ): "total" | "by-model" | "separate-reasoning" | "grok" | undefined => {
     const id = agent.base ?? agent.id;
-    if (id === "codex" || id === "codex-acp") return "total";
+    if (id === "codex" || id === "codex-acp" || id === "omp") return "total";
     if (id === "claude" || id === "claude-acp") return "by-model";
+    if (id === "opencode" || id === "opencode-v2") return "separate-reasoning";
+    if (id === "grok" || id === "grok-build") return "grok";
     return undefined;
   };
 

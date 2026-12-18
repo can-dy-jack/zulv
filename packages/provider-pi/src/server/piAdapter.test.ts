@@ -8,8 +8,40 @@ import {
   piToolTitle,
   splitPiModelId,
   piCacheUsage,
+  piMessageUsage,
   piSlashCommands,
 } from "./piAdapter.ts";
+
+describe("piMessageUsage", () => {
+  const message = {
+    role: "assistant",
+    provider: "deepseek",
+    model: "deepseek-flash",
+    usage: { input: 10325, output: 152, cacheRead: 7, cacheWrite: 3, reasoning: 104 },
+  };
+
+  it("reads one request's usage with the provider/id model name", () => {
+    expect(piMessageUsage(message)).toEqual({
+      model: "deepseek/deepseek-flash",
+      tokens: { input: 10325, cacheRead: 7, cacheWrite: 3, output: 152, reasoning: 104 },
+    });
+  });
+
+  it("treats missing cache and reasoning as 0, keeps reasoning within output, and the model as unknown", () => {
+    expect(piMessageUsage({ usage: { input: 1, output: 2, reasoning: 9 } })).toEqual({
+      model: null,
+      tokens: { input: 1, cacheRead: 0, cacheWrite: 0, output: 2, reasoning: 2 },
+    });
+  });
+
+  it("is undefined when input or output is missing or not a plain count", () => {
+    expect(piMessageUsage(undefined)).toBeUndefined();
+    expect(piMessageUsage({ usage: { output: 1 } })).toBeUndefined();
+    expect(piMessageUsage({ usage: { input: 1 } })).toBeUndefined();
+    expect(piMessageUsage({ usage: { input: -1, output: 1 } })).toBeUndefined();
+    expect(piMessageUsage({ usage: { input: "1", output: 1 } })).toBeUndefined();
+  });
+});
 
 describe("piToolTitle", () => {
   it("shows the first line of a bash command", () => {

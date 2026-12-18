@@ -166,9 +166,13 @@ export const fakeAgentAdapter = (command = process.execPath, args: string[] = [F
     connect: (cwd) => ({ command, args, cwd }),
     ...(args.includes("--turn-usage-models")
       ? { turnUsage: "by-model" as const }
-      : args.includes("--turn-usage")
-        ? { turnUsage: "total" as const }
-        : {}),
+      : args.includes("--turn-usage-opencode")
+        ? { turnUsage: "separate-reasoning" as const }
+        : args.includes("--turn-usage-grok")
+          ? { turnUsage: "grok" as const }
+          : args.includes("--turn-usage")
+            ? { turnUsage: "total" as const }
+            : {}),
   });
 
 export const FAKE_PI = fileURLToPath(new URL("./fake-pi.ts", import.meta.url));
