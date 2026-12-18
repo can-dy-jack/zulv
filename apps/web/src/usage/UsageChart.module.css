@@ -3,34 +3,73 @@
   flex: 1;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
   padding: var(--gutter);
+  background: var(--usage-wash);
+  border-radius: inherit;
 }
 .header {
   display: flex;
   flex: none;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-2);
-  min-height: calc(28px + var(--control-grow));
+  gap: var(--space-3);
 }
-.header h2 {
+.stats {
   display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
+  gap: clamp(14px, 3cqw, 42px);
   margin: 0;
-  font-size: var(--font-size-base);
-  font-weight: 600;
 }
-.header h2 span {
-  color: var(--text-3);
+.stats > div + div {
+  padding-left: clamp(14px, 3cqw, 42px);
+  border-left: 1px solid var(--border);
+}
+.stats dt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+.stats svg {
+  color: var(--chart-1);
+}
+.stats div + div svg {
+  color: var(--chart-2);
+}
+.stats dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-2);
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-xl);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+.stats dd span {
+  color: var(--text-2);
   font-size: var(--font-size-sm);
   font-weight: 400;
+  letter-spacing: normal;
+}
+.noPrice {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  color: var(--text-2);
+  padding: var(--gutter);
+  text-align: center;
 }
 .plot {
   flex: 1;
-  min-height: 220px;
-  margin-top: var(--space-3);
+  min-height: 200px;
+  margin-top: var(--space-5);
 }
 .accessible {
   position: absolute;
@@ -43,9 +82,10 @@
 .tip {
   display: grid;
   grid-template-columns: auto minmax(0, 150px) auto auto;
-  gap: 3px var(--space-2);
+  gap: 5px var(--space-2);
   align-items: center;
-  min-width: 220px;
+  min-width: min(220px, 65cqw);
+  max-width: 78cqw;
   font-variant-numeric: tabular-nums;
 }
 .tipHead,

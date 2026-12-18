@@ -1,4 +1,5 @@
 import type { UsageSummaryResult } from "@zulv/contracts";
+import { FadeIn } from "../ui/Motion.tsx";
 import { TokenComposition } from "./TokenComposition.tsx";
 import UsageChart from "./UsageChart.tsx";
 import type { Metric } from "./usageFormat.ts";
@@ -16,7 +17,7 @@ interface Props {
 /** 图表页:用量堆叠图占满剩余高度,Token 构成条在下面。 */
 export default function UsageChartTab({ data, metric, dimension, onDimension, labelOf }: Props) {
   return (
-    <div className={styles.root}>
+    <FadeIn className={styles.root}>
       <div className={styles.usage}>
         <UsageChart
           series={data.series}
@@ -29,6 +30,6 @@ export default function UsageChartTab({ data, metric, dimension, onDimension, la
       <div className={styles.composition}>
         <TokenComposition totals={data.totals} />
       </div>
-    </div>
+    </FadeIn>
   );
 }

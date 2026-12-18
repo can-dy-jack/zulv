@@ -19,7 +19,7 @@ interface Props {
   readonly onChange: (selection: Selection) => void;
 }
 
-export function UsageMultiFilter(props: Props) {
+export function UsageMultiFilter({ icon, ...props }: Props & { readonly icon: ReactNode }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const { title, options, selection } = props;
@@ -37,6 +37,7 @@ export function UsageMultiFilter(props: Props) {
       side="top"
       trigger={
         <Button disabled={!options.length} aria-label={`${title}: ${summary}`}>
+          {icon}
           <span className={styles.title}>{title}</span>
           <span
             className={styles.summary}

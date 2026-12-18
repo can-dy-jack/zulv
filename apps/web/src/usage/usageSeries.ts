@@ -88,6 +88,28 @@ export interface StackedSeries {
   readonly total: CellTotals;
 }
 
+/** 按时间加总整根柱子。空桶参与均值；只有未定价用量的桶不能显示成零美元。 */
+export function bucketStats(stacks: ReadonlyArray<StackedSeries>, metric: Metric) {
+  const amounts: Array<number | null> = [];
+  let sum = 0;
+  let peakIndex = -1;
+  let peak: number | null = null;
+  const count = stacks[0]?.totals.length ?? 0;
+  for (let index = 0; index < count; index++) {
+    const total = emptyCellTotals();
+    for (const stack of stacks) addCell(total, stack.totals[index]!);
+    const amount = metricValue(total, metric);
+    amounts.push(amount);
+    if (amount === null || !total.totalTokens) continue;
+    sum += amount;
+    if (peak === null || amount > peak) {
+      peakIndex = index;
+      peak = amount;
+    }
+  }
+  return { amounts, peakIndex, peak, average: peak === null ? null : sum / count };
+}
+
 /** 堆叠柱状图的数据:每个维度取值一个系列,每个时间桶一根柱子。系列按总量从多到少。 */
 export function stackSeries(
   series: Pick<UsageSeries, "buckets" | "cells">,

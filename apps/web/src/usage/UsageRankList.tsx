@@ -13,6 +13,7 @@ import {
   metricValue,
   type Metric,
 } from "./usageFormat.ts";
+import { seriesColorIndex, useSeriesColors } from "./useSeriesColors.ts";
 import styles from "./UsageRankList.module.css";
 
 const PAGE_SIZE = 10;
@@ -61,6 +62,8 @@ export function UsageRankList<T extends string>({
   const labels = new Map(options.map((item) => [item.value, item]));
   const search = query.trim().toLowerCase();
   const total = metricValue(totals, metric);
+  const colors = useSeriesColors();
+  const colorIndex = seriesColorIndex(groups);
   const ranked: RankedRow[] = groups.map((group) => {
     const key = group.key ?? "";
     const option = labels.get(key);
@@ -180,50 +183,54 @@ export function UsageRankList<T extends string>({
           {header("tokens", t("tokensPage.total"))}
           {header("cost", t("tokensPage.cost"))}
         </div>
-        {sorted.slice(start, start + PAGE_SIZE).map(({ key, label, icon, group, value }) => {
-          const hit = cacheHitRate(group);
-          const fraction = total && value !== null ? value / total : null;
-          return (
-            <button
-              type="button"
-              key={key}
-              className={styles.row}
-              title={`${t("tokensPage.onlyThis")}: ${label}`}
-              onClick={() => onPick(key)}
-            >
-              <span className={styles.name}>
-                {icon}
-                <span>{label}</span>
-              </span>
-              <span className={styles.share}>
-                <span className={styles.track}>
-                  <span style={{ width: `${(fraction ?? 0) * 100}%` }} />
-                </span>
-                {fraction === null ? "—" : formatPercent(fraction, locale)}
-              </span>
-              <span className={styles.turns}>{group.turns.toLocaleString(locale)}</span>
-              <span className={styles.hit}>{hit === null ? "—" : formatPercent(hit, locale)}</span>
-              <span
-                data-active={metric === "tokens"}
-                title={group.totalTokens.toLocaleString(locale)}
+        {sorted
+          .slice(start, start + PAGE_SIZE)
+          .map(({ key, label, icon, group, value, rate: hit }) => {
+            const fraction = total && value !== null ? value / total : null;
+            const color = colors[colorIndex.get(key)! % colors.length];
+            return (
+              <button
+                type="button"
+                key={key}
+                className={styles.row}
+                title={`${t("tokensPage.onlyThis")}: ${label}`}
+                onClick={() => onPick(key)}
               >
-                {formatTokens(group.totalTokens, locale)}
-              </span>
-              <span data-active={metric === "cost"}>
-                {costText(group, locale)}
-                {group.unpricedTokens > 0 && (
-                  <small
-                    title={t("tokensPage.unpricedHint", {
-                      tokens: formatTokens(group.unpricedTokens, locale),
-                    })}
-                  >
-                    *
-                  </small>
-                )}
-              </span>
-            </button>
-          );
-        })}
+                <span className={styles.name}>
+                  {icon}
+                  <span>{label}</span>
+                </span>
+                <span className={styles.share}>
+                  <span className={styles.track}>
+                    <span style={{ width: `${(fraction ?? 0) * 100}%`, color }} />
+                  </span>
+                  <span>{fraction === null ? "—" : formatPercent(fraction, locale)}</span>
+                </span>
+                <span className={styles.turns}>{group.turns.toLocaleString(locale)}</span>
+                <span className={styles.hit}>
+                  {hit === null ? "—" : formatPercent(hit, locale)}
+                </span>
+                <span
+                  data-active={metric === "tokens"}
+                  title={group.totalTokens.toLocaleString(locale)}
+                >
+                  {formatTokens(group.totalTokens, locale)}
+                </span>
+                <span data-active={metric === "cost"}>
+                  {costText(group, locale)}
+                  {group.unpricedTokens > 0 && (
+                    <small
+                      title={t("tokensPage.unpricedHint", {
+                        tokens: formatTokens(group.unpricedTokens, locale),
+                      })}
+                    >
+                      *
+                    </small>
+                  )}
+                </span>
+              </button>
+            );
+          })}
         {sorted.length === 0 && (
           <div className={styles.none}>
             <SearchX size={22} strokeWidth={1.5} aria-hidden />

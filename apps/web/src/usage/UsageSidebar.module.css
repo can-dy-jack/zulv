@@ -13,7 +13,7 @@
   flex: none;
   align-items: center;
   gap: var(--space-1);
-  height: var(--toolbar-height);
+  height: max(41px, var(--toolbar-height));
   padding: 0 var(--space-2) 0 calc(var(--traffic-light-width) + var(--space-2));
   overflow: hidden;
 }
@@ -34,10 +34,15 @@
 .back svg {
   flex: none;
 }
-.back span {
+.filterTrigger {
+  max-width: 54%;
+}
+.back span,
+.filterTrigger span {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 1.4;
 }
 .spinning {
   animation: side-spin 1s linear infinite;
@@ -57,8 +62,16 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+.choices {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+.body > .choices {
+  margin-bottom: var(--space-2);
 }
 .bottom {
   display: grid;
@@ -71,12 +84,21 @@
 .reset {
   justify-self: start;
 }
-@media (height < 640px) {
-  .bottom {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-block: var(--space-2);
+@media (height < 480px) {
+  .body {
+    overflow-y: auto;
   }
-  .bottom > :last-child {
-    grid-column: 1 / -1;
+  .choices {
+    flex: none;
+  }
+}
+@media (width < 660px) {
+  .sidebar {
+    flex: none;
+    max-height: 42vh;
+    background: var(--bg-panel);
+  }
+  .choices {
+    margin-inline: calc(-1 * var(--space-4));
   }
 }

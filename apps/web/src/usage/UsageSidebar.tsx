@@ -1,18 +1,21 @@
 import type { UsageTotals } from "@zulv/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, RefreshCw, RotateCcw } from "lucide-react";
+import { ArrowLeft, Boxes, Folder, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
+import { Dialog } from "../ui/Dialog.tsx";
 import { UsageChoices, UsageMultiFilter, type UsageOption } from "./UsageMultiFilter.tsx";
 import { UsageSummary } from "./UsageSummary.tsx";
 import { UsageTimeFilter } from "./UsageTimeFilter.tsx";
 import type { Metric } from "./usageFormat.ts";
-import type { UsageRange } from "./usageRange.ts";
+import { rangeDates, type UsageRange } from "./usageRange.ts";
 import type { Selection } from "./usageSelection.ts";
 import type { Dimension } from "./usageSeries.ts";
 import styles from "./UsageSidebar.module.css";
 
 interface Props {
+  readonly narrow: boolean;
   readonly range: UsageRange;
   readonly onRange: (range: UsageRange) => void;
   readonly now: number;
@@ -35,6 +38,7 @@ interface Props {
  * 返回和标题合成一个按钮,刷新靠右;下面依次是时间范围、Agent 多选、模型和项目筛选、总量(带 Token / 金额切换)。
  */
 export function UsageSidebar({
+  narrow,
   range,
   onRange,
   now,
@@ -53,6 +57,50 @@ export function UsageSidebar({
 }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const { from, to } = rangeDates(range, now, tzOffsetMinutes);
+  const rangeLabel =
+    range.offset === 0 && range.id !== "custom"
+      ? t(`tokensPage.range.${range.id}`)
+      : from === to
+        ? to
+        : `${from} – ${to}`;
+  const choices = (
+    <div className={styles.choices}>
+      <UsageTimeFilter
+        range={range}
+        onRange={onRange}
+        now={now}
+        tzOffsetMinutes={tzOffsetMinutes}
+        earliest={earliest}
+      />
+      <UsageChoices
+        inline
+        title={t("tokensPage.filter.agent")}
+        options={options.agent}
+        selection={filters.agent}
+        onChange={(next) => onSelect("agent", next)}
+      />
+      <div className={styles.bottom}>
+        {(["model", "project"] as const).map((id) => (
+          <UsageMultiFilter
+            key={id}
+            icon={id === "model" ? <Boxes size={14} /> : <Folder size={14} />}
+            title={t(`tokensPage.filter.${id}`)}
+            options={options[id]}
+            selection={filters[id]}
+            onChange={(next) => onSelect(id, next)}
+          />
+        ))}
+        {filtered && (
+          <Button size="sm" variant="ghost" className={styles.reset} onClick={onReset}>
+            <RotateCcw size={13} />
+            {t("tokensPage.reset")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
   return (
     <aside className={styles.sidebar} aria-label={t("tokensPage.filters")}>
       <header className={styles.header}>
@@ -65,6 +113,17 @@ export function UsageSidebar({
           <ArrowLeft size={14} />
           <span>{t("tokensPage.title")}</span>
         </Button>
+        {narrow && (
+          <Button
+            size="sm"
+            className={styles.filterTrigger}
+            aria-label={`${t("tokensPage.filters")}: ${rangeLabel}`}
+            onClick={() => setFiltersOpen(true)}
+          >
+            <SlidersHorizontal size={14} />
+            <span>{rangeLabel}</span>
+          </Button>
+        )}
         <Button
           variant="ghost"
           icon
@@ -77,41 +136,13 @@ export function UsageSidebar({
         </Button>
       </header>
       <div className={styles.body} data-density="compact">
-        <UsageTimeFilter
-          range={range}
-          onRange={onRange}
-          now={now}
-          tzOffsetMinutes={tzOffsetMinutes}
-          earliest={earliest}
-        />
-        <UsageChoices
-          inline
-          title={t("tokensPage.filter.agent")}
-          options={options.agent}
-          selection={filters.agent}
-          onChange={(next) => onSelect("agent", next)}
-        />
-        <div className={styles.bottom}>
-          {(["model", "project"] as const).map((id) => (
-            <UsageMultiFilter
-              key={id}
-              title={t(`tokensPage.filter.${id}`)}
-              options={options[id]}
-              selection={filters[id]}
-              onChange={(next) => onSelect(id, next)}
-            />
-          ))}
-          <Button
-            size="sm"
-            variant="ghost"
-            className={styles.reset}
-            disabled={!filtered}
-            onClick={onReset}
-          >
-            <RotateCcw size={13} />
-            {t("tokensPage.reset")}
-          </Button>
-        </div>
+        {narrow ? (
+          <Dialog open={filtersOpen} onOpenChange={setFiltersOpen} title={t("tokensPage.filters")}>
+            {choices}
+          </Dialog>
+        ) : (
+          choices
+        )}
         <UsageSummary totals={totals} metric={metric} onMetric={onMetric} />
       </div>
     </aside>

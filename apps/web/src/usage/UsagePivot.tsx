@@ -142,7 +142,7 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
       },
       widthMode: "standard",
       defaultHeaderColWidth: "auto",
-      defaultRowHeight: 32,
+      defaultRowHeight: 24 + fontSize,
       theme: {
         underlayBackgroundColor: tokens["bg-raised"],
         defaultStyle: {
@@ -202,8 +202,8 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
     label: t(`tokensPage.axis.${axis}`),
   }));
   const none = { value: NONE, label: t("tokensPage.pivot.none") };
-  const slot = (id: PivotSlot, label: string, optional: boolean, disabled = false) => (
-    <label key={id} data-disabled={disabled}>
+  const slot = (id: PivotSlot, label: string, optional: boolean) => (
+    <label key={id}>
       <span>{label}</span>
       <Select
         value={slotValue(id)}

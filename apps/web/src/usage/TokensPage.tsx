@@ -3,12 +3,20 @@ import {
   ChartNoAxesCombined,
   ChartColumnStacked,
   Grid3x3,
-  ListFilter,
   RefreshCw,
   RotateCcw,
   Table2,
+  X,
 } from "lucide-react";
-import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import { useAgents } from "../agents/agents.ts";
 import { PanelCrash } from "../errors/CrashScreen.tsx";
 import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
@@ -44,8 +52,15 @@ const TABS = ["chart", "table", "pivot"] as const;
 type Tab = (typeof TABS)[number];
 const TAB_ICONS = { chart: ChartColumnStacked, table: Table2, pivot: Grid3x3 } as const;
 
+const narrowScreen = matchMedia("(width < 660px)");
+function subscribeWidth(notify: () => void) {
+  narrowScreen.addEventListener("change", notify);
+  return () => narrowScreen.removeEventListener("change", notify);
+}
+
 export function TokensPage() {
   const { t } = useTranslation();
+  const narrow = useSyncExternalStore(subscribeWidth, () => narrowScreen.matches);
   const agentList = useAgents();
   const [anchor, setAnchor] = useState(Date.now);
   const [range, setRange] = useState<UsageRange>(() => usageRange(defaultRangeId, anchor));
@@ -121,7 +136,7 @@ export function TokensPage() {
     const picked = options[id].filter((item) => selection.has(item.value));
     const value =
       picked.length === 1 ? picked[0]!.label : `${selection.size}/${options[id].length}`;
-    return [`${t(`tokensPage.filter.${id}`)}: ${value}`];
+    return [{ id, label: `${t(`tokensPage.filter.${id}`)}: ${value}` }];
   });
   const clearFilters = () => {
     setFilters(all);
@@ -132,48 +147,57 @@ export function TokensPage() {
     changeRange(usageRange("all", Date.now(), tzOffsetMinutes));
   };
 
-  return (
-    <ShellLayout
-      sidebar={
-        <UsageSidebar
-          range={range}
-          onRange={changeRange}
-          now={anchor}
-          tzOffsetMinutes={tzOffsetMinutes}
-          earliest={first}
-          options={options}
-          filters={filters}
-          onSelect={select}
-          filtered={filtered}
-          onReset={() => {
-            setFilters(all);
-            changeRange(usageRange(defaultRangeId, Date.now(), tzOffsetMinutes));
-          }}
-          loading={loading}
-          onRefresh={refresh}
-          totals={hasData ? data.totals : null}
-          metric={metric}
-          onMetric={setMetric}
+  const sidebar = (
+    <UsageSidebar
+      narrow={narrow}
+      range={range}
+      onRange={changeRange}
+      now={anchor}
+      tzOffsetMinutes={tzOffsetMinutes}
+      earliest={first}
+      options={options}
+      filters={filters}
+      onSelect={select}
+      filtered={filtered}
+      onReset={() => {
+        setFilters(all);
+        changeRange(usageRange(defaultRangeId, Date.now(), tzOffsetMinutes));
+      }}
+      loading={loading}
+      onRefresh={refresh}
+      totals={hasData ? data.totals : null}
+      metric={metric}
+      onMetric={setMetric}
+    />
+  );
+  const main = (
+    <main className={styles.page}>
+      <header className={styles.head}>
+        <TabList
+          value={tab}
+          onChange={setTab}
+          label={t("tokensPage.tabs.label")}
+          tabs={TABS.map((id) => {
+            const Icon = TAB_ICONS[id];
+            return { value: id, label: t(`tokensPage.tabs.${id}`), icon: <Icon size={14} /> };
+          })}
         />
-      }
-    >
-      <main className={styles.page}>
-        <header className={styles.head}>
-          <TabList
-            value={tab}
-            onChange={setTab}
-            label={t("tokensPage.tabs.label")}
-            tabs={TABS.map((id) => {
-              const Icon = TAB_ICONS[id];
-              return { value: id, label: t(`tokensPage.tabs.${id}`), icon: <Icon size={14} /> };
-            })}
-          />
-          {activeFilters.length > 0 && (
-            <div className={styles.activeFilters}>
-              <ListFilter size={13} aria-hidden />
-              <span className={styles.activeFilterText} title={activeFilters.join(" · ")}>
-                {activeFilters.join(" · ")}
-              </span>
+        {activeFilters.length > 0 && (
+          <div className={styles.activeFilters}>
+            {activeFilters.map(({ id, label }) => (
+              <Button
+                key={id}
+                size="sm"
+                className={styles.chip}
+                aria-label={t("tokensPage.removeFilter", { filter: label })}
+                title={t("tokensPage.removeFilter", { filter: label })}
+                onClick={() => select(id, null)}
+              >
+                <span className={styles.activeFilterText}>{label}</span>
+                <X size={12} aria-hidden />
+              </Button>
+            ))}
+            {activeFilters.length > 1 && (
               <Button
                 variant="ghost"
                 size="xs"
@@ -184,104 +208,122 @@ export function TokensPage() {
               >
                 <RotateCcw size={12} />
               </Button>
-            </div>
-          )}
-        </header>
-        <div className={styles.body} aria-busy={loading}>
-          {error !== null && hasData && (
-            <Alert
-              tone="danger"
-              title={t("tokensPage.loadFailed")}
-              description={error}
-              action={
-                <Button size="sm" onClick={refresh}>
-                  {t("common.retry")}
-                </Button>
-              }
-            />
-          )}
-          {hasData ? (
-            tab === "chart" ? (
+            )}
+          </div>
+        )}
+      </header>
+      <div className={styles.body} aria-busy={loading}>
+        {error !== null && hasData && (
+          <Alert
+            tone="danger"
+            title={t("tokensPage.loadFailed")}
+            description={error}
+            action={
+              <Button size="sm" onClick={refresh}>
+                {t("common.retry")}
+              </Button>
+            }
+          />
+        )}
+        {hasData ? (
+          tab === "chart" ? (
+            <Lazy>
+              <UsageChartTab
+                data={data}
+                metric={metric}
+                dimension={chartDimension}
+                onDimension={setChartDimension}
+                labelOf={labelOf}
+              />
+            </Lazy>
+          ) : tab === "table" ? (
+            <section className={`${styles.panel} ${styles.panelFill}`}>
+              <UsageRankList
+                key={`${rankDimension}-${anchor}`}
+                dimension={rankDimension}
+                tabs={dimensions.map((id) => ({
+                  value: id,
+                  label: t(`tokensPage.filter.${id}`),
+                  count: groups[id]?.length ?? 0,
+                }))}
+                onDimension={setRankDimension}
+                options={options[rankDimension]}
+                groups={groups[rankDimension] ?? []}
+                totals={data.totals}
+                metric={metric}
+                onPick={(key) =>
+                  select(
+                    rankDimension,
+                    only(
+                      options[rankDimension].map((item) => item.value),
+                      key,
+                    ),
+                  )
+                }
+              />
+            </section>
+          ) : (
+            <section className={`${styles.panel} ${styles.panelFill}`}>
               <Lazy>
-                <UsageChartTab
-                  data={data}
+                <UsagePivot
+                  series={data.series}
                   metric={metric}
-                  dimension={chartDimension}
-                  onDimension={setChartDimension}
+                  config={pivot}
+                  onConfig={setPivot}
                   labelOf={labelOf}
                 />
               </Lazy>
-            ) : tab === "table" ? (
-              <section className={`${styles.panel} ${styles.panelFill}`}>
-                <UsageRankList
-                  key={`${rankDimension}-${anchor}`}
-                  dimension={rankDimension}
-                  tabs={dimensions.map((id) => ({
-                    value: id,
-                    label: t(`tokensPage.filter.${id}`),
-                    count: groups[id]?.length ?? 0,
-                  }))}
-                  onDimension={setRankDimension}
-                  options={options[rankDimension]}
-                  groups={groups[rankDimension] ?? []}
-                  totals={data.totals}
-                  metric={metric}
-                  onPick={(key) =>
-                    select(
-                      rankDimension,
-                      only(
-                        options[rankDimension].map((item) => item.value),
-                        key,
-                      ),
-                    )
-                  }
-                />
-              </section>
+            </section>
+          )
+        ) : (
+          <div className={styles.empty} role="status">
+            {loading ? (
+              <>
+                <RefreshCw size={26} strokeWidth={1.5} className={styles.spinning} aria-hidden />
+                <span>{t("tokensPage.loading")}</span>
+              </>
+            ) : error !== null ? (
+              <>
+                <ChartNoAxesCombined size={32} strokeWidth={1.4} aria-hidden />
+                <strong>{t("tokensPage.loadFailed")}</strong>
+                <p className={styles.emptyDetail}>{error}</p>
+                <Button onClick={refresh}>{t("common.retry")}</Button>
+              </>
+            ) : first === null ? (
+              <>
+                <EmptyIllustration />
+                <strong>{t("tokensPage.noData")}</strong>
+                <p className={styles.emptyDetail}>{t("tokensPage.empty")}</p>
+              </>
             ) : (
-              <section className={`${styles.panel} ${styles.panelFill}`}>
-                <Lazy>
-                  <UsagePivot
-                    series={data.series}
-                    metric={metric}
-                    config={pivot}
-                    onConfig={setPivot}
-                    labelOf={labelOf}
-                  />
-                </Lazy>
-              </section>
-            )
-          ) : (
-            <div className={styles.empty} role="status">
-              {loading ? (
-                <>
-                  <RefreshCw size={26} strokeWidth={1.5} className={styles.spinning} aria-hidden />
-                  <span>{t("tokensPage.loading")}</span>
-                </>
-              ) : error !== null ? (
-                <>
-                  <ChartNoAxesCombined size={32} strokeWidth={1.4} aria-hidden />
-                  <strong>{t("tokensPage.loadFailed")}</strong>
-                  <p className={styles.emptyDetail}>{error}</p>
-                  <Button onClick={refresh}>{t("common.retry")}</Button>
-                </>
-              ) : first === null ? (
-                <>
-                  <ChartNoAxesCombined size={32} strokeWidth={1.4} aria-hidden />
-                  <strong>{t("tokensPage.noData")}</strong>
-                  <p className={styles.emptyDetail}>{t("tokensPage.empty")}</p>
-                </>
-              ) : (
-                <>
-                  <ChartNoAxesCombined size={32} strokeWidth={1.4} aria-hidden />
-                  <strong>{t("tokensPage.noMatch")}</strong>
-                  <Button onClick={showAll}>{t("tokensPage.showAll")}</Button>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </main>
-    </ShellLayout>
+              <>
+                <EmptyIllustration />
+                <strong>{t("tokensPage.noMatch")}</strong>
+                <Button onClick={showAll}>{t("tokensPage.showAll")}</Button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </main>
+  );
+  return narrow ? (
+    <div className={styles.narrow}>
+      {sidebar}
+      {main}
+    </div>
+  ) : (
+    <ShellLayout sidebar={sidebar}>{main}</ShellLayout>
+  );
+}
+
+function EmptyIllustration() {
+  return (
+    <div className={styles.illustration} aria-hidden>
+      {[18, 36, 27, 52, 40, 64, 48].map((height) => (
+        <i key={height} style={{ height }} />
+      ))}
+    </div>
   );
 }
 

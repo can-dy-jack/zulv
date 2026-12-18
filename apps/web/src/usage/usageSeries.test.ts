@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   addCell,
   bucketLabel,
+  bucketStats,
   emptyCellTotals,
   pivotValue,
   rankKeys,
@@ -24,6 +25,25 @@ const cell = (over: Partial<UsageSeriesCell>): UsageSeriesCell => ({
   estimatedCostUsd: 0,
   unpricedTokens: 0,
   ...over,
+});
+
+describe("bucketStats", () => {
+  it("uses the whole stack for the peak and includes inactive days in the average", () => {
+    const stats = bucketStats(stackSeries(series, "agent", "tokens"), "tokens");
+    expect(stats.peak).toBe(140);
+    expect(stats.peakIndex).toBe(0);
+    expect(stats.average).toBeCloseTo(190 / 3);
+  });
+
+  it("distinguishes an unpriced day from a zero-cost day", () => {
+    const stats = bucketStats(stackSeries(series, "model", "cost"), "cost");
+    expect(stats.average).toBe(0.5);
+    const unpriced = { ...series, cells: [series.cells[1]!] };
+    const unknown = bucketStats(stackSeries(unpriced, "agent", "cost"), "cost");
+    expect(unknown.amounts).toEqual([null, 0, 0]);
+    expect(unknown.peak).toBeNull();
+    expect(unknown.average).toBeNull();
+  });
 });
 
 const series = {

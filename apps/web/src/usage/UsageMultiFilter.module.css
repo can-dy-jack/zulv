@@ -1,4 +1,5 @@
 .title,
+.title ~ svg,
 .actions,
 .none {
   color: var(--text-3);
@@ -30,17 +31,23 @@
 }
 /* 选项少时自己收住,不把下面的模型/项目筛选顶到侧栏底;多了在列表里滚 */
 .inline {
-  flex: none;
+  min-height: calc(85px + 2 * var(--control-grow));
   max-height: min(46vh, 420px);
   padding: var(--space-1) var(--space-2) var(--space-2);
 }
+.inline:has(.search) {
+  min-height: calc(121px + 3 * var(--control-grow));
+}
 .inline .actions {
   order: -1;
+  flex: none;
+  flex-wrap: wrap;
   gap: var(--space-1);
   padding-right: 0;
 }
 .actions strong {
   color: var(--text-1);
+  font-size: var(--font-size-base);
   font-weight: 600;
 }
 .inline .search {
@@ -60,8 +67,8 @@
   box-shadow: none;
 }
 .inline .list {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 auto;
+  min-height: calc(35px + var(--control-grow));
   overflow-y: auto;
 }
 @media (height < 420px) {
@@ -87,6 +94,9 @@
 .inline [aria-checked="true"] .check {
   background: var(--text-1);
   color: var(--bg-app);
+}
+.inline [aria-checked="false"] {
+  color: var(--text-3);
 }
 .actions,
 .item,

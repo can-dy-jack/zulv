@@ -1,7 +1,7 @@
 import type { UsageTotals } from "@zulv/contracts";
 import { useTranslation } from "../i18n/index.ts";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
-import { costText, formatTokens, type Metric } from "./usageFormat.ts";
+import { costText, formatTokens, metricValue, type Metric } from "./usageFormat.ts";
 import styles from "./UsageSummary.module.css";
 
 interface Props {
@@ -17,16 +17,17 @@ export function UsageSummary({ totals, metric, onMetric }: Props) {
   const isCost = metric === "cost";
   const value =
     totals && (isCost ? costText(totals, locale) : formatTokens(totals.totalTokens, locale));
-  const exact = totals
-    ? isCost
-      ? new Intl.NumberFormat(locale, {
-          style: "currency",
-          currency: "USD",
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 4,
-        }).format(totals.costUsd)
-      : totals.totalTokens.toLocaleString(locale)
-    : undefined;
+  const exact =
+    totals && metricValue(totals, metric) !== null
+      ? isCost
+        ? new Intl.NumberFormat(locale, {
+            style: "currency",
+            currency: "USD",
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 4,
+          }).format(totals.costUsd)
+        : totals.totalTokens.toLocaleString(locale)
+      : undefined;
   const unpriced = totals !== null && totals.unpricedTokens > 0;
   const turns =
     totals &&
@@ -46,8 +47,19 @@ export function UsageSummary({ totals, metric, onMetric }: Props) {
   return (
     <section
       className={styles.root}
+      data-metric={metric}
       aria-label={t(isCost ? "tokensPage.cost" : "tokensPage.total")}
     >
+      <svg className={styles.contours} viewBox="0 0 200 104" fill="none" aria-hidden>
+        {Array.from({ length: 16 }, (_, i) => (
+          <path
+            key={i}
+            d={`M0 ${60 + i * 3} C70 ${-20 + i * 5}, 105 ${138 - i * 2}, 210 ${i * 5}`}
+            stroke="currentColor"
+            strokeWidth="0.8"
+          />
+        ))}
+      </svg>
       <div className={styles.head}>
         <span>{t(isCost ? "tokensPage.cost" : "tokensPage.total")}</span>
         <SegmentedControl

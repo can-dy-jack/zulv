@@ -1,7 +1,6 @@
 import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
-import { Select } from "../ui/Select.tsx";
 import {
   USAGE_RANGES,
   isSteppable,
@@ -31,8 +30,8 @@ export function UsageTimeFilter({ range, onRange, now, tzOffsetMinutes, earliest
   const steppable = isSteppable(range);
   const today = rangeDates(usageRange("today"), now, tzOffsetMinutes).to;
   // 切到自定义时从当前看的日期起步,不用重新选
-  const pick = (id: string) => {
-    const next = usageRange(id as UsageRangeId, now, tzOffsetMinutes);
+  const pick = (id: UsageRangeId) => {
+    const next = usageRange(id, now, tzOffsetMinutes);
     onRange(
       id === "custom" && dates.from !== null
         ? { ...next, custom: { from: dates.from, to: dates.to } }
@@ -52,16 +51,30 @@ export function UsageTimeFilter({ range, onRange, now, tzOffsetMinutes, earliest
   };
   return (
     <div className={styles.root}>
-      <span className={styles.label}>
-        <CalendarDays size={14} />
+      <div className={styles.label}>
+        <CalendarDays size={14} aria-hidden />
         {t("tokensPage.range.label")}
-      </span>
-      <Select
-        value={range.id}
-        label={t("tokensPage.range.label")}
-        options={USAGE_RANGES.map((id) => ({ value: id, label: t(`tokensPage.range.${id}`) }))}
-        onChange={pick}
-      />
+        <Button
+          size="xs"
+          variant={range.id === "custom" ? "outline" : "ghost"}
+          aria-pressed={range.id === "custom"}
+          onClick={() => pick("custom")}
+        >
+          {t("tokensPage.range.custom")}
+        </Button>
+      </div>
+      <div className={styles.presets} role="group" aria-label={t("tokensPage.range.label")}>
+        {USAGE_RANGES.filter((id) => id !== "custom").map((id) => (
+          <button
+            type="button"
+            key={id}
+            aria-pressed={range.id === id && range.offset === 0}
+            onClick={() => pick(id)}
+          >
+            {t(`tokensPage.range.${id}`)}
+          </button>
+        ))}
+      </div>
       {range.id === "all" && earliest !== null && (
         <p className={styles.since}>
           {t("tokensPage.range.since", { date: localDateKey(earliest, tzOffsetMinutes) })}

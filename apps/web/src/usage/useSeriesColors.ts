@@ -18,3 +18,14 @@ export function useSeriesColors(): ReadonlyArray<string> {
   const { tokens } = useTheme().resolved;
   return PALETTE.map((name) => tokens[name]);
 }
+
+/** 图表和表格按总 Token 固定配色,不随当前口径、排序和搜索变化。 */
+export function seriesColorIndex(
+  groups: ReadonlyArray<{ key: string | null; totalTokens: number }>,
+) {
+  return new Map(
+    [...groups]
+      .sort((a, b) => b.totalTokens - a.totalTokens || (a.key ?? "").localeCompare(b.key ?? ""))
+      .map((item, index) => [item.key ?? "", index] as const),
+  );
+}

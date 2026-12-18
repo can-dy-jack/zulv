@@ -1,22 +1,49 @@
 .root {
+  --tint: var(--chart-1);
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex: none;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: var(--space-2);
   /* 侧栏有富余高度时总量贴底,上面的筛选不会被拉开 */
-  margin-top: auto;
-  padding: var(--space-4);
-  border-top: 1px solid var(--border-subtle);
-  background: linear-gradient(115deg, var(--bg-hover), transparent 70%);
+  margin: auto var(--space-3) var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(
+      ellipse at bottom right,
+      color-mix(in srgb, var(--tint) 19%, transparent),
+      transparent 80%
+    ),
+    var(--bg-raised);
   font-variant-numeric: tabular-nums;
+}
+.root[data-metric="cost"] {
+  --tint: var(--chart-2);
+}
+.contours {
+  position: absolute;
+  width: 190px;
+  right: -10px;
+  bottom: -10px;
+  z-index: -1;
+  pointer-events: none;
+  color: var(--tint);
+  opacity: 0.52;
+  mask: linear-gradient(100deg, transparent 30%, currentColor);
 }
 .head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
   color: var(--text-2);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-base);
+  font-weight: 500;
 }
 .root strong {
   overflow-wrap: anywhere;
@@ -29,9 +56,27 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--font-size-sm);
   line-height: 1.4;
+}
+@media (width < 660px) {
+  .root {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: var(--space-1) var(--space-4);
+    align-items: center;
+    margin: 0 var(--space-3) var(--space-2);
+  }
+  .head {
+    grid-column: 1 / -1;
+  }
+  .root strong {
+    font-size: var(--font-size-xl);
+  }
+  .contours {
+    opacity: 0.22;
+  }
 }
 .meta [data-tone="warning"] {
   color: var(--warning);
