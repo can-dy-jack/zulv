@@ -170,3 +170,10 @@ plan/
 
 # Electron dev bundle (apps/desktop/scripts/start.mjs)
 .electron-runtime/
+
+# AI Agent
+.devin
+.commandcode
+.claude
+.opencode
+
