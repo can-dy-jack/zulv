@@ -1565,7 +1565,7 @@ export const en = {
     accentSection: "Accent color",
     accent: "Accent color",
     accentDescription:
-      "Color of buttons, selections, focused inputs and more. Follows the selected theme by default.",
+      "Color of buttons, selections, focused inputs and more. Each theme keeps its own; by default it uses the theme's color.",
     fontSection: "Fonts",
     markdownSection: "Markdown",
     lineNumbers: "Code block line numbers",

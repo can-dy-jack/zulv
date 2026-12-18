@@ -22,7 +22,7 @@ const MODES: ReadonlyArray<ThemeMode> = ["system", "light", "dark"];
 /** 外观:选择模式,以及浅色/深色各自使用哪个主题。 */
 export function AppearancePage() {
   const { t } = useTranslation();
-  const { preference, themes } = useTheme();
+  const { preference, resolved, themes } = useTheme();
   const slots = [
     {
       scheme: "light",
@@ -75,7 +75,7 @@ export function AppearancePage() {
           title={t("appearance.accent")}
           description={t("appearance.accentDescription")}
           control={
-            preference.accent !== null && (
+            preference.accents[resolved.id] !== undefined && (
               <Button size="sm" onClick={() => themeController.setAccent(null)}>
                 {t("appearance.restoreDefault")}
               </Button>
@@ -202,7 +202,7 @@ function FontsSection() {
 function AccentPicker() {
   const { t } = useTranslation();
   const { preference, resolved } = useTheme();
-  const current = preference.accent;
+  const current = preference.accents[resolved.id] ?? null;
   return (
     <div className={styles.accent}>
       {ACCENT_PRESETS.map(({ id, color }) => (

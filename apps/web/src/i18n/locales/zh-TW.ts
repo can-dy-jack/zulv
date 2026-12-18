@@ -1499,7 +1499,8 @@ export const zhTW = {
     darkThemeDescription: "外觀為深色（或系統是深色）時使用",
     accentSection: "強調色",
     accent: "強調色",
-    accentDescription: "按鈕、選取狀態、輸入框聚焦等的顏色。預設跟隨所選主題。",
+    accentDescription:
+      "按鈕、選取狀態、輸入框聚焦等的顏色。每個主題各自記錄，預設使用該主題自帶的顏色。",
     fontSection: "字型",
     markdownSection: "Markdown",
     lineNumbers: "程式碼區塊行號",

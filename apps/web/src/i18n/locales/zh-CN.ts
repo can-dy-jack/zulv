@@ -1501,7 +1501,8 @@ export const zhCN = {
     darkThemeDescription: "外观为深色（或系统是深色）时使用",
     accentSection: "强调色",
     accent: "强调色",
-    accentDescription: "按钮、选中态、输入框聚焦等的颜色。默认跟随所选主题。",
+    accentDescription:
+      "按钮、选中态、输入框聚焦等的颜色。每个主题各自记录，默认使用该主题自带的颜色。",
     fontSection: "字体",
     markdownSection: "Markdown",
     lineNumbers: "代码块行号",

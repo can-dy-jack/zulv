@@ -169,7 +169,7 @@ describe("theme controller", () => {
       mode: "dark",
       light: "zulv-light",
       dark: "ocean",
-      accent: null,
+      accents: {},
     });
     expect(restored.store.getState().resolved.id).toBe("ocean");
   });
@@ -181,7 +181,7 @@ describe("theme controller", () => {
       mode: "dark",
       light: "zulv-light",
       dark: "zulv-dark",
-      accent: null,
+      accents: {},
     });
   });
 
@@ -242,7 +242,7 @@ describe("accent", () => {
     controller.setAccent("#8b6cf0");
     expect(style.props["--accent"]).toBe("#8b6cf0");
     expect(controller.store.getState().resolved.tokens.accent).toBe("#8b6cf0");
-    expect(JSON.parse(data.get(PREFERENCE_KEY)!).accent).toBe("#8b6cf0");
+    expect(JSON.parse(data.get(PREFERENCE_KEY)!).accents["zulv-dark"]).toBe("#8b6cf0");
     controller.setAccent("not a color");
     expect(style.props["--accent"]).toBe("#8b6cf0");
     controller.setAccent(null);
@@ -250,15 +250,44 @@ describe("accent", () => {
     expect(controller.store.getState().resolved.tokens.accent).toBe(zulvDark.tokens.accent);
   });
 
-  it("restores a stored accent and drops an invalid one", () => {
+  it("migrates the old global accent to the selected light and dark themes", () => {
     const stored = (accent: string) =>
       fakeEnv({ [PREFERENCE_KEY]: JSON.stringify({ mode: "dark", accent }) });
-    expect(createThemeController(stored("#2fc4a8").env).store.getState().preference.accent).toBe(
-      "#2fc4a8",
-    );
     expect(
-      createThemeController(stored("url(x)").env).store.getState().preference.accent,
-    ).toBeNull();
+      createThemeController(stored("#2fc4a8").env).store.getState().preference.accents,
+    ).toEqual({ "zulv-light": "#2fc4a8", "zulv-dark": "#2fc4a8" });
+    expect(createThemeController(stored("url(x)").env).store.getState().preference.accents).toEqual(
+      {},
+    );
+  });
+
+  it("keeps each theme's accent separate", () => {
+    const { env, root } = fakeEnv();
+    const controller = createThemeController(env);
+    const style = root.style as unknown as { props: Record<string, string> };
+    const tokyo = BUILTIN_THEMES.find((theme) => theme.id === "tokyo-night")!;
+    controller.setAccent("#8b6cf0");
+    controller.setTheme("dark", "tokyo-night");
+    expect(style.props["--accent"]).toBeUndefined();
+    expect(controller.store.getState().resolved.tokens.accent).toBe(tokyo.tokens.accent);
+    controller.setAccent("#ec5f9a");
+    expect(style.props["--accent"]).toBe("#ec5f9a");
+    controller.setTheme("dark", "zulv-dark");
+    expect(style.props["--accent"]).toBe("#8b6cf0");
+    expect(controller.store.getState().preference.accents).toEqual({
+      "zulv-dark": "#8b6cf0",
+      "tokyo-night": "#ec5f9a",
+    });
+  });
+
+  it("forgets the accent of a removed custom theme", () => {
+    const controller = createThemeController(fakeEnv().env);
+    controller.importTheme({ id: "ocean", name: "Ocean", colorScheme: "dark" });
+    controller.setTheme("dark", "ocean");
+    controller.setAccent("#00aaff");
+    expect(controller.store.getState().preference.accents).toEqual({ ocean: "#00aaff" });
+    controller.removeTheme("ocean");
+    expect(controller.store.getState().preference.accents).toEqual({});
   });
 });
 
