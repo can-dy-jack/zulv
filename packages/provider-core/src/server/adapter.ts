@@ -204,17 +204,25 @@ export type AdapterEvent =
        */
       readonly type: "turn.usage";
       readonly runId: string;
-      readonly tokens: {
-        readonly input: number;
-        readonly cacheRead: number;
-        readonly cacheWrite: number;
-        readonly output: number;
-        readonly reasoning: number;
-      };
-      /** agent 自己说的模型名(拿不到 zulv 记录的模型时的兜底)。 */
-      readonly model?: string;
-      /** agent 上报的真实费用(美元);大多数 agent 没有。 */
-      readonly costUsd?: number;
+      /** 至少一项。`byModel` 为 false 时只有一项(整个回合的合计)。 */
+      readonly parts: ReadonlyArray<{
+        readonly tokens: {
+          readonly input: number;
+          readonly cacheRead: number;
+          readonly cacheWrite: number;
+          readonly output: number;
+          readonly reasoning: number;
+        };
+        /** agent 自己说的模型名。 */
+        readonly model?: string;
+        /** agent 上报的真实费用(美元);大多数 agent 没有。 */
+        readonly costUsd?: number;
+      }>;
+      /**
+       * true:`parts` 是 agent 给的按模型拆分(一个回合可能用了好几个模型,例如主模型加子 agent 的小模型),
+       * 每项的 `model` 就是实际用的模型;false:整个回合的合计,`model` 只是拿不到 zulv 记录的模型时的兜底。
+       */
+      readonly byModel: boolean;
     }
   | {
       readonly type: "turn.terminal";

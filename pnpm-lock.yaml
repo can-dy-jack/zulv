@@ -84,6 +84,9 @@ importers:
       '@zulv/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@zulv/models':
+        specifier: workspace:*
+        version: link:../../packages/models
       '@zulv/provider-acp':
         specifier: workspace:*
         version: link:../../packages/provider-acp
@@ -274,6 +277,8 @@ importers:
       vite-plus:
         specifier: 'catalog:'
         version: 1.8.0(@types/node@24.12.4)(@vitest/ui@5.1.1(vitest@5.1.1))(jiti@2.7.0)(typescript@7.0.2)
+
+  packages/models: {}
 
   packages/notifications:
     dependencies:

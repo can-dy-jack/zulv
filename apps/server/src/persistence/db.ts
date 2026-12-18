@@ -84,13 +84,6 @@ CREATE TABLE IF NOT EXISTS agent_models (
   order_json TEXT NOT NULL DEFAULT '[]'
 );
 
--- 模型能力的补全来源(models.dev)瘦身后的整份表,一个来源一行;离线时照用。
-CREATE TABLE IF NOT EXISTS model_catalog (
-  key TEXT PRIMARY KEY,
-  json TEXT NOT NULL,
-  fetched_at TEXT NOT NULL
-);
-
 -- 随消息发出的图片附件的元数据(本体在磁盘上);thread_id 在第一次随消息发出时才记下。
 CREATE TABLE IF NOT EXISTS attachments (
   id TEXT PRIMARY KEY,

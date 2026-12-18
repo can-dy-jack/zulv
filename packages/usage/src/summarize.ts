@@ -9,6 +9,7 @@ import type {
 } from "./types.ts";
 
 interface MutableTotals {
+  /** 回合数:同一个 run 按模型拆成几行也只算一次,所以汇总时才由 `runs` 填。 */
   turns: number;
   input: number;
   cacheRead: number;
@@ -21,7 +22,12 @@ interface MutableTotals {
   unpricedTokens: number;
 }
 
-const empty = (): MutableTotals => ({
+/** 累加中的一桶:`runs` 记下算进来的 run,回合数按它去重。 */
+interface Bucket extends MutableTotals {
+  readonly runs: Set<string>;
+}
+
+const emptyTotals = (): MutableTotals => ({
   turns: 0,
   input: 0,
   cacheRead: 0,
@@ -34,7 +40,9 @@ const empty = (): MutableTotals => ({
   unpricedTokens: 0,
 });
 
-export const emptyUsageTotals = (): UsageTotals => empty();
+const empty = (): Bucket => ({ ...emptyTotals(), runs: new Set() });
+
+export const emptyUsageTotals = (): UsageTotals => emptyTotals();
 
 /** 统计里的模型维度的键:规整过的模型名;没记到模型是 null。 */
 export const usageModelKey = (record: Pick<UsageRecord, "modelId">): string | null =>
@@ -54,9 +62,9 @@ export interface SummarizeUsageOptions {
   readonly resolvePricing?: ((model: string) => ModelPricing | null) | undefined;
 }
 
-function add(target: MutableTotals, record: UsageRecord, cost: ReturnType<typeof costOfUsage>) {
+function add(target: Bucket, record: UsageRecord, cost: ReturnType<typeof costOfUsage>) {
   const total = record.input + record.cacheRead + record.cacheWrite + record.output;
-  target.turns += 1;
+  target.runs.add(record.runId);
   target.input += record.input;
   target.cacheRead += record.cacheRead;
   target.cacheWrite += record.cacheWrite;
@@ -71,7 +79,7 @@ function add(target: MutableTotals, record: UsageRecord, cost: ReturnType<typeof
 }
 
 function groupBy(
-  map: Map<string | null, MutableTotals>,
+  map: Map<string | null, Bucket>,
   key: string | null,
   record: UsageRecord,
   cost: ReturnType<typeof costOfUsage>,
@@ -81,21 +89,25 @@ function groupBy(
   add(bucket, record, cost);
 }
 
+const finish = ({ runs, ...totals }: Bucket): MutableTotals => ({ ...totals, turns: runs.size });
 const byTokensDesc = (a: UsageGroup, b: UsageGroup) => b.totalTokens - a.totalTokens;
-const toGroups = (map: Map<string | null, MutableTotals>): UsageGroup[] =>
-  Array.from(map, ([key, totals]) => ({ key, ...totals })).sort(byTokensDesc);
+const toGroups = (map: Map<string | null, Bucket>): UsageGroup[] =>
+  Array.from(map, ([key, bucket]) => ({ key, ...finish(bucket) })).sort(byTokensDesc);
 
-/** 把用量记录按天和 agent / 模型 / 项目汇总。纯函数。金额只在这里算,库里不存。 */
+/**
+ * 把用量记录按天和 agent / 模型 / 项目汇总。纯函数。金额只在这里算,库里不存。
+ * 一个 run 可以有好几条记录(每个模型一条):token 和金额逐条加,回合数按 `runId` 去重。
+ */
 export function summarizeUsage(
   records: ReadonlyArray<UsageRecord>,
   options: SummarizeUsageOptions = {},
 ): UsageSummary {
   const tz = options.tzOffsetMinutes ?? 0;
   const totals = empty();
-  const days = new Map<string, MutableTotals>();
-  const agents = new Map<string | null, MutableTotals>();
-  const models = new Map<string | null, MutableTotals>();
-  const projects = new Map<string | null, MutableTotals>();
+  const days = new Map<string, Bucket>();
+  const agents = new Map<string | null, Bucket>();
+  const models = new Map<string | null, Bucket>();
+  const projects = new Map<string | null, Bucket>();
   for (const record of records) {
     const cost = costOfUsage(record, record.modelId, record.costUsd, options.resolvePricing);
     add(totals, record, cost);
@@ -116,11 +128,12 @@ export function summarizeUsage(
       if (!days.has(date)) days.set(date, empty());
     }
   }
-  const byDay: UsageDay[] = Array.from(days, ([date, value]) => ({ date, ...value })).sort((a, b) =>
-    a.date.localeCompare(b.date),
-  );
+  const byDay: UsageDay[] = Array.from(days, ([date, bucket]) => ({
+    date,
+    ...finish(bucket),
+  })).sort((a, b) => a.date.localeCompare(b.date));
   return {
-    totals,
+    totals: finish(totals),
     byDay,
     byAgent: toGroups(agents),
     byModel: toGroups(models),

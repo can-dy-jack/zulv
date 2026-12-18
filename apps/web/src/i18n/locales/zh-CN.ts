@@ -1799,7 +1799,7 @@ export const zhCN = {
     imageOutput: "可生成图片",
     thinkingLevels: "思考强度：{{levels}}",
     noThinking: "不支持思考强度",
-    estimated: "部分信息来自 models.dev，仅供参考",
+    estimated: "部分信息来自模型库，仅供参考",
   },
   agents: {
     addSection: "添加提供商",

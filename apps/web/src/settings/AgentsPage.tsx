@@ -434,7 +434,7 @@ function ModelsSection({
           : [...new Set([...hidden, ...reported.map((model) => model.id)])],
       }),
     );
-  // 存回去的是手动填的部分:别把 models.dev 估算出来的字段当成用户填的固化下来
+  // 存回去的是手动填的部分:别把模型库估算出来的字段当成用户填的固化下来
   const saveCustom = (next: ReadonlyArray<AgentModel>) =>
     run(updateAgentModels(agent.id, { custom: next.map(ownModel) }));
   const addCustom = (model: AgentModel) => {

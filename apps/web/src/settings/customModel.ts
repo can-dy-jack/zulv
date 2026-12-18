@@ -52,7 +52,7 @@ const tokenText = (value: number): string =>
       ? `${value / 1000}K`
       : String(value);
 
-/** 只留下手动填的能力:去掉 models.dev 估算出来的字段,别把估算当成用户填的存下去。 */
+/** 只留下手动填的能力:去掉模型库估算出来的字段,别把估算当成用户填的存下去。 */
 function ownCapabilities(model: AgentModel): ModelCapabilities | undefined {
   const caps = model.capabilities;
   if (caps === undefined) return undefined;

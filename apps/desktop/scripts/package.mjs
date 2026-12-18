@@ -30,6 +30,8 @@ run("vp", ["pack"], desktopDir);
 
 cpSync(join(repoRoot, "apps/web/dist"), join(appDir, "web"), { recursive: true });
 cpSync(join(desktopDir, "public/icon.png"), join(appDir, "icon.png"));
+// 模型库(价格、模型能力):服务端运行时只读它,按"和编出来的 server/bin.mjs 同目录的 models.sqlite"找(见 apps/server/src/models)。
+cpSync(join(repoRoot, "packages/models/data/models.sqlite"), join(appDir, "server/models.sqlite"));
 
 // node-pty 是原生模块,没法编进 .mjs:连同当前平台的预编译包一起拷进应用目录的 node_modules。
 // pnpm 把它们放在同一个 .pnpm/<包名>/node_modules/@lydell/ 下,所以从 node-pty 的真实路径往上找兄弟包。

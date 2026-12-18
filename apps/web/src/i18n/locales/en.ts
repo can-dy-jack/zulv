@@ -1880,7 +1880,7 @@ export const en = {
     imageOutput: "Can generate images",
     thinkingLevels: "Thinking levels: {{levels}}",
     noThinking: "No thinking levels",
-    estimated: "Partly from models.dev; may be inexact",
+    estimated: "Partly from the model database; may be inexact",
   },
   agents: {
     addSection: "Add provider",

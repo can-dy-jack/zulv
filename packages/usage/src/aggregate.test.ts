@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { aggregateTokenUsage, emptyTokenUsageTotals } from "./aggregate.ts";
 import { createQuotaRegistry } from "./server/probe.ts";
 import { codexQuotaProbe } from "./server/providers/codex.ts";
+import { testPricing } from "./testPricing.ts";
 import type { TokenUsageRecord } from "./types.ts";
 
 describe("aggregateTokenUsage", () => {
@@ -55,7 +56,7 @@ describe("aggregateTokenUsage", () => {
       },
     ];
 
-    const summary = aggregateTokenUsage(records);
+    const summary = aggregateTokenUsage(records, { resolvePricing: testPricing });
 
     expect(summary.totals.turns).toBe(3);
     expect(summary.totals.inputTokens).toBe(1_510_000);

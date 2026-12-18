@@ -1,5 +1,5 @@
 import type { UsageSummaryParams, UsageSummaryResult } from "@zulv/contracts";
-import { summarizeUsage, usageModelKey, type UsageRecord } from "@zulv/usage";
+import { summarizeUsage, usageModelKey, type ModelPricing, type UsageRecord } from "@zulv/usage";
 import type { Db } from "../persistence/db.ts";
 import { getProjectRecord } from "../workspace/projects.ts";
 
@@ -8,7 +8,7 @@ interface Row {
   thread_id: string;
   project_id: string | null;
   agent_id: string;
-  model_id: string | null;
+  model_id: string;
   thinking_level: string | null;
   run_kind: string;
   origin: string | null;
@@ -26,7 +26,7 @@ const toRecord = (row: Row): UsageRecord => ({
   threadId: row.thread_id,
   projectId: row.project_id,
   agentId: row.agent_id,
-  modelId: row.model_id,
+  modelId: row.model_id === "" ? null : row.model_id,
   thinkingLevel: row.thinking_level,
   runKind: row.run_kind === "compact" ? "compact" : "message",
   origin: row.origin === "agent" ? "agent" : null,
@@ -46,7 +46,11 @@ const only = (list: ReadonlyArray<string> | undefined): Set<string> | null =>
  * 用量与支出汇总。v1 数据量小:按时间范围读出行,在内存里按筛选过滤、汇总。
  * 筛选里项目和模型的 "" 表示"未知"。
  */
-export function summarizeStoredUsage(db: Db, params: UsageSummaryParams): UsageSummaryResult {
+export function summarizeStoredUsage(
+  db: Db,
+  params: UsageSummaryParams,
+  resolvePricing?: (model: string) => ModelPricing | null,
+): UsageSummaryResult {
   const agents = only(params.agentIds);
   const projects = only(params.projectIds);
   const models = only(params.modelIds);
@@ -64,6 +68,7 @@ export function summarizeStoredUsage(db: Db, params: UsageSummaryParams): UsageS
   const summary = summarizeUsage(records, {
     tzOffsetMinutes: params.tzOffsetMinutes,
     fill: { from: params.from, to: params.to },
+    resolvePricing,
   });
 
   const column = (name: string) =>

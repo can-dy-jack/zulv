@@ -12,6 +12,7 @@ import { onAncestorGone } from "@zulv/shared/node/orphan";
 import { resolvePort } from "./api/network.ts";
 import { createAgentRegistry, type AgentRegistry } from "./agents/agents.ts";
 import { createModelCatalog } from "./agents/modelCatalog.ts";
+import { loadModelBook } from "./models/index.ts";
 import { createTitleGenerator } from "./threads/threadTitle.ts";
 import { startWsServer } from "./api/ws.ts";
 
@@ -63,8 +64,10 @@ const demoAgent =
   process.env.ZULV_DEMO_AGENT === undefined ? devMode : process.env.ZULV_DEMO_AGENT === "1";
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
 let clientCount = (): number => 0;
+const models = loadModelBook();
 const core = startCore({
   dbPath: join(home, "zulv.sqlite"),
+  models,
   worktreeRoot: join(home, "worktrees"),
   scratchRoot: join(home, "scratch"),
   attachmentsRoot: join(home, "attachments"),
@@ -87,10 +90,8 @@ const core = startCore({
       piSessionDir: join(home, "pi-sessions"),
       toolsDir: join(home, "tools"),
       profilesDir: join(home, "profiles"),
-      // 用 models.dev 补全模型的上下文、输出、模态等 agent 没说的信息。ZULV_MODEL_CATALOG=0 关掉(不联网)
-      ...(process.env.ZULV_MODEL_CATALOG === "0"
-        ? {}
-        : { modelCatalog: createModelCatalog({ db }) }),
+      // 用模型库补全模型的上下文、输出、模态等 agent 没说的信息
+      modelCatalog: createModelCatalog(models.data),
     }),
   // 第一条消息之后用线程自己的 agent 起标题(会 spawn 进程)。ZULV_AUTO_TITLE=0 关掉
   ...(process.env.ZULV_AUTO_TITLE === "0"
@@ -136,12 +137,6 @@ const server = await startWsServer({
 });
 
 clientCount = server.clientCount;
-// models.dev 的能力表:有客户端连着才拉,缺失或超过 7 天才真的联网
-const refreshModelCatalog = () => {
-  if (clientCount() > 0) void core.agents.refreshModelCatalog();
-};
-setTimeout(refreshModelCatalog, 30_000).unref();
-setInterval(refreshModelCatalog, 60 * 60_000).unref();
 console.log(`zulv server: ws://${HOST}:${server.port}/ws`);
 if (network.remote)
   console.warn(

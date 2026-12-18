@@ -4,6 +4,7 @@ import {
   acpModelCatalog,
   parseCacheUsage,
   parseTokenCount,
+  parseModelUsage,
   parseTurnUsage,
 } from "./acpAdapter.ts";
 
@@ -206,6 +207,93 @@ describe("parseTurnUsage", () => {
     expect(
       parseTurnUsage({ inputTokens: 1, outputTokens: 1, cachedReadTokens: "x" }),
     ).toBeUndefined();
+  });
+});
+
+describe("parseModelUsage", () => {
+  const claude = {
+    quota: {
+      token_count: { totalTokens: 5500 },
+      model_usage: [
+        {
+          model: "claude-sonnet-5[1m]",
+          token_count: {
+            totalTokens: 5500,
+            inputTokens: 1000,
+            cachedInputTokens: 4000,
+            cachedWriteTokens: 200,
+            outputTokens: 300,
+            reasoningOutputTokens: 0,
+          },
+        },
+        { model: "claude-haiku-4-5", token_count: { inputTokens: 7, outputTokens: 3 } },
+        { model: "claude-opus-5", token_count: { inputTokens: 0, outputTokens: 0 } },
+      ],
+    },
+  };
+
+  it("splits claude-agent-acp's per-model rows onto non-overlapping counts and drops empty ones", () => {
+    expect(parseModelUsage(claude)).toEqual([
+      {
+        model: "claude-sonnet-5[1m]",
+        tokens: { input: 1000, cacheRead: 4000, cacheWrite: 200, output: 300, reasoning: 0 },
+      },
+      {
+        model: "claude-haiku-4-5",
+        tokens: { input: 7, cacheRead: 0, cacheWrite: 0, output: 3, reasoning: 0 },
+      },
+    ]);
+  });
+  it("reads a real claude-agent-acp turn, where the model's row exceeds the main loop's usage", () => {
+    // 实测(第二个回合):`usage` 只有主循环(17398),`model_usage` 还含下一步建议等内部请求(18432)
+    expect(
+      parseModelUsage({
+        quota: {
+          token_count: { totalTokens: 17_398, inputTokens: 39 },
+          model_usage: [
+            {
+              model: "deepseek-v4.1-flash[1m]",
+              token_count: {
+                totalTokens: 18_432,
+                inputTokens: 200,
+                cachedInputTokens: 17_920,
+                cachedWriteTokens: 0,
+                outputTokens: 312,
+                reasoningOutputTokens: 0,
+              },
+            },
+          ],
+        },
+      }),
+    ).toEqual([
+      {
+        model: "deepseek-v4.1-flash[1m]",
+        tokens: { input: 200, cacheRead: 17_920, cacheWrite: 0, output: 312, reasoning: 0 },
+      },
+    ]);
+  });
+  it("is undefined when there is nothing usable, and one broken row voids the lot", () => {
+    expect(parseModelUsage(undefined)).toBeUndefined();
+    expect(parseModelUsage({ quota: {} })).toBeUndefined();
+    expect(
+      parseModelUsage({ quota: { model_usage: [{ model: "x", token_count: {} }] } }),
+    ).toBeUndefined();
+    expect(
+      parseModelUsage({
+        quota: { model_usage: [{ model: "", token_count: { inputTokens: 1, outputTokens: 1 } }] },
+      }),
+    ).toBeUndefined();
+    expect(
+      parseModelUsage({
+        quota: {
+          model_usage: [
+            { model: "a", token_count: { inputTokens: 1, outputTokens: 1 } },
+            { model: "b", token_count: { inputTokens: -1, outputTokens: 1 } },
+          ],
+        },
+      }),
+    ).toBeUndefined();
+    expect(parseModelUsage({ quota: { model_usage: [] } })).toEqual([]);
   });
 });
 

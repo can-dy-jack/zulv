@@ -8,7 +8,7 @@
   line-height: 1;
 }
 
-/* models.dev 补的数据不是 agent 自己说的:淡一点 */
+/* 模型库补的数据不是 agent 自己说的:淡一点 */
 .badges[data-estimated] {
   opacity: 0.75;
 }

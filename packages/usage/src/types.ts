@@ -179,7 +179,7 @@ export interface UsageTokens {
   readonly reasoning: number;
 }
 
-/** 库里的一条用量记录(每个 run 一条)。 */
+/** 库里的一条用量记录(每个 run 的每个模型一条:一个回合可能用了好几个模型)。 */
 export interface UsageRecord extends UsageTokens {
   readonly runId: string;
   readonly threadId: string;

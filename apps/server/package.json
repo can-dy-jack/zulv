@@ -10,11 +10,13 @@
     "dev": "node ../../scripts/dev-supervisor.ts -- node --disable-warning=ExperimentalWarning src/bin.ts --dev",
     "start": "node src/bin.ts",
     "typecheck": "tsc --noEmit",
-    "test": "vp test run --passWithNoTests"
+    "test": "vp test run --passWithNoTests",
+    "models:import": "node scripts/import-models-dev.ts"
   },
   "dependencies": {
     "@lydell/node-pty": "1.1.0",
     "@zulv/contracts": "workspace:*",
+    "@zulv/models": "workspace:*",
     "@zulv/provider-acp": "workspace:*",
     "@zulv/provider-core": "workspace:*",
     "@zulv/provider-pi": "workspace:*",

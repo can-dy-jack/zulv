@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
-import { findModelPricing, normalizeModelId } from "./pricing.ts";
-import { cacheHitRate, summarizeUsage, usageDateKey } from "./summarize.ts";
+import {
+  cacheHitRate,
+  summarizeUsage as summarizeWith,
+  usageDateKey,
+  type SummarizeUsageOptions,
+} from "./summarize.ts";
+import { testPricing } from "./testPricing.ts";
 import type { UsageRecord } from "./types.ts";
 
 const record = (over: Partial<UsageRecord> = {}): UsageRecord => ({
@@ -22,20 +27,10 @@ const record = (over: Partial<UsageRecord> = {}): UsageRecord => ({
   ...over,
 });
 
-describe("normalizeModelId / findModelPricing", () => {
-  it("drops the trailing thinking level and the bracket suffix", () => {
-    expect(normalizeModelId("GPT-6.1-sol/xhigh")).toBe("gpt-6.1-sol");
-    expect(normalizeModelId("gpt-6.1-sol/xhigh[1m]")).toBe("gpt-6.1-sol");
-    expect(normalizeModelId("deepseek/deepseek-v4.1-flash")).toBe("deepseek/deepseek-v4.1-flash");
-  });
-  it("prices codex models with an effort suffix, and does not guess for unknown ones", () => {
-    expect(findModelPricing("gpt-6.1-sol/ultra")?.inputPerMillionUsd).toBe(2);
-    expect(findModelPricing("codex-auto-review")).toBeNull();
-    // 不能借用 gpt-5.5 的价
-    expect(findModelPricing("gpt-5.5-pro")).toBeNull();
-    expect(findModelPricing("claude-sonnet-4-20250514")?.inputPerMillionUsd).toBe(3);
-  });
-});
+const summarizeUsage = (
+  records: Parameters<typeof summarizeWith>[0],
+  options: SummarizeUsageOptions = {},
+) => summarizeWith(records, { resolvePricing: testPricing, ...options });
 
 describe("summarizeUsage", () => {
   it("estimates cost from the table, counts cache reads once and keeps reasoning out of the total", () => {
@@ -58,6 +53,24 @@ describe("summarizeUsage", () => {
     expect(summary.totals.costUsd).toBe(0);
     expect(summary.totals.unpricedTokens).toBe(17);
     expect(summary.byModel.map((group) => group.key).sort()).toEqual(["mystery", null]);
+  });
+
+  it("counts a run once however many models it used, while tokens and money add up per model", () => {
+    const summary = summarizeUsage([
+      record({ runId: "r1", modelId: "claude-sonnet-5[1m]", input: 1_000_000, output: 0 }),
+      record({ runId: "r1", modelId: "claude-haiku-4-5", input: 1_000_000, output: 0 }),
+      record({ runId: "r2", modelId: "claude-haiku-4-5", input: 1_000_000, output: 0 }),
+    ]);
+    expect(summary.totals.turns).toBe(2);
+    expect(summary.byDay[0]?.turns).toBe(2);
+    expect(summary.byAgent[0]?.turns).toBe(2);
+    expect(summary.byProject[0]?.turns).toBe(2);
+    expect(summary.totals.totalTokens).toBe(3_000_000);
+    expect(summary.totals.costUsd).toBeCloseTo(2 + 1 + 1, 10);
+    expect(Object.fromEntries(summary.byModel.map((group) => [group.key, group.turns]))).toEqual({
+      "claude-haiku-4-5": 2,
+      "claude-sonnet-5": 1,
+    });
   });
 
   it("prefers the cost the agent reported", () => {

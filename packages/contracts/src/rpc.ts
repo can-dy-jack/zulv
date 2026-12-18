@@ -72,11 +72,11 @@ export const AgentModel = Schema.Struct({
   free: Schema.optionalKey(Schema.Boolean),
   /** 用户设置的套餐用不了这个模型:至少要这个套餐(显示名,如 GOAT);没设套餐或能用就没有这个字段。读取时算,不存库。 */
   requiresPlan: Schema.optionalKey(Schema.String),
-  /** 合并后的能力:agent 上报 > 用过之后学到的 > models.dev。 */
+  /** 合并后的能力:agent 上报 > 用过之后学到的 > 模型库。 */
   capabilities: Schema.optionalKey(ModelCapabilities),
-  /** `capabilities` 里有字段来自 models.dev 的估算,不是 agent 自己说的。 */
+  /** `capabilities` 里有字段来自模型库的估算,不是 agent 自己说的。 */
   capabilitiesEstimated: Schema.optionalKey(Schema.Boolean),
-  /** 其中哪些字段是估算的(`capabilities` 的键);界面据此区分"agent 说没有"和"models.dev 说没有"。 */
+  /** 其中哪些字段是估算的(`capabilities` 的键);界面据此区分"agent 说没有"和"模型库说没有"。 */
   estimatedFields: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type AgentModel = typeof AgentModel.Type;

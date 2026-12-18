@@ -1797,7 +1797,7 @@ export const zhTW = {
     imageOutput: "可產生圖片",
     thinkingLevels: "思考強度：{{levels}}",
     noThinking: "不支援思考強度",
-    estimated: "部分資訊來自 models.dev，僅供參考",
+    estimated: "部分資訊來自模型庫，僅供參考",
   },
   agents: {
     addSection: "新增供應商",
