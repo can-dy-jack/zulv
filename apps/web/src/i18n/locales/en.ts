@@ -1566,6 +1566,20 @@ export const en = {
     accent: "Accent color",
     accentDescription:
       "Color of buttons, selections, focused inputs and more. Each theme keeps its own; by default it uses the theme's color.",
+    bubbleSection: "Message bubble",
+    bubbleStyle: "Bubble style",
+    bubbleStyleDescription:
+      "Appearance of your sent messages in conversations; adapts to the active theme and accent color.",
+    bubblePreviewSample: "Polish this layout",
+    bubbleStyles: {
+      "classic-tail": "Classic Tail",
+      "soft-squircle": "Soft Squircle",
+      "accent-tint": "Accent Tint",
+      "accent-solid": "Accent Solid",
+      "aurora-rim": "Aurora Rim",
+      "paper-fold": "Dog-Ear Note",
+      "outline-wire": "Minimal Wire",
+    },
     fontSection: "Fonts",
     markdownSection: "Markdown",
     lineNumbers: "Code block line numbers",

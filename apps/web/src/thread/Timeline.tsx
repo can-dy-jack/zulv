@@ -54,6 +54,8 @@ import { useDateTimeFormat } from "../i18n/format.ts";
 import { itemText } from "../i18n/messages.ts";
 import { RichText } from "../markdown/RichText.tsx";
 import styles from "./Timeline.module.css";
+import bubbleStyles from "./userBubble.module.css";
+import { useBubbleStyle } from "./bubbleStyle.ts";
 import { CompactionRow } from "./CompactionRow.tsx";
 import { PlanChecklist } from "./PlanChecklist.tsx";
 import { PlanRow } from "./PlanRow.tsx";
@@ -308,6 +310,7 @@ const UserRow = memo(function UserRow({
   readonly rewindable: boolean;
 }) {
   const { t } = useTranslation();
+  const bubbleStyle = useBubbleStyle();
   const { onExpand } = useContext(ActionsContext);
   const rewind = useContext(RewindContext);
   const { ref, tallEnough } = useTallEnoughToFold<HTMLDivElement>();
@@ -338,8 +341,9 @@ const UserRow = memo(function UserRow({
   return (
     <div className={styles.user}>
       <div
-        className={`${styles.userBubble} selectable`}
+        className={`${bubbleStyles.bubble} ${styles.userBubble} selectable`}
         data-user-bubble
+        data-bubble-style={bubbleStyle}
         data-media={hasMedia || undefined}
         data-bare={bare || undefined}
       >

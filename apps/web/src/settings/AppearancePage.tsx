@@ -1,5 +1,10 @@
 import { useTranslation } from "../i18n/index.ts";
 import { markdownPrefsController, useMarkdownPrefs } from "../markdown/markdownPrefs.ts";
+import {
+  bubbleStyleController,
+  DEFAULT_BUBBLE_STYLE,
+  useBubbleStyle,
+} from "../thread/bubbleStyle.ts";
 import { Select } from "../ui/Select.tsx";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
@@ -14,6 +19,7 @@ import {
   type FontSizeStep,
   type ThemeMode,
 } from "../theme/index.ts";
+import { BubbleStylePicker } from "./BubbleStylePicker.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 import styles from "./SettingsDialog.module.css";
 
@@ -85,9 +91,33 @@ export function AppearancePage() {
           <AccentPicker />
         </SettingsRow>
       </SettingsSection>
+      <BubbleSection />
       <FontsSection />
       <MarkdownSection />
     </>
+  );
+}
+
+/** 对话里的用户消息气泡样式选择。 */
+function BubbleSection() {
+  const { t } = useTranslation();
+  const style = useBubbleStyle();
+  return (
+    <SettingsSection title={t("appearance.bubbleSection")}>
+      <SettingsRow
+        title={t("appearance.bubbleStyle")}
+        description={t("appearance.bubbleStyleDescription")}
+        control={
+          style !== DEFAULT_BUBBLE_STYLE && (
+            <Button size="sm" onClick={() => bubbleStyleController.setStyle(DEFAULT_BUBBLE_STYLE)}>
+              {t("appearance.restoreDefault")}
+            </Button>
+          )
+        }
+      >
+        <BubbleStylePicker />
+      </SettingsRow>
+    </SettingsSection>
   );
 }
 

@@ -1,0 +1,313 @@
+/* 用户消息气泡的 7 套样式(时间线和「设置 → 外观」的缩略预览共用同一套规则,所见即所得)。
+   所有色值都取自语义 token,随浅色/深色主题和自定义强调色自动联动。 */
+.bubble {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    border-color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease);
+}
+
+/* 1. 经典带尾(默认):气泡右边多出一条 --tail-w 的空槽(靠负的右外边距伸进内容列的留白),
+   底色画在 ::before 上,整个形状(圆角矩形 + 右下角的尾巴)用同一张遮罩,
+   所以半透明底色只画一次,不会在尾巴和气泡的接缝处叠深。右下角是直角,尾巴从它延伸出去。 */
+.bubble[data-bubble-style="classic-tail"] {
+  --tail-w: 8px;
+  --tail-h: 12px;
+  --r: var(--radius-lg);
+  --pad-x: 12px;
+  --bubble-mask:
+    radial-gradient(circle at 100% 100%, #000 calc(var(--r) - 0.5px), transparent var(--r)) left 0
+      top 0 / var(--r) var(--r) no-repeat,
+    radial-gradient(circle at 0 100%, #000 calc(var(--r) - 0.5px), transparent var(--r)) right
+      var(--tail-w) top 0 / var(--r) var(--r) no-repeat,
+    radial-gradient(circle at 100% 0, #000 calc(var(--r) - 0.5px), transparent var(--r)) left 0
+      bottom 0 / var(--r) var(--r) no-repeat,
+    linear-gradient(#000, #000) left var(--r) top 0 / calc(100% - var(--tail-w) - 2 * var(--r)) 100%
+      no-repeat,
+    linear-gradient(#000, #000) left 0 top var(--r) / var(--r) calc(100% - 2 * var(--r)) no-repeat,
+    linear-gradient(#000, #000) right var(--tail-w) bottom 0 / var(--r) calc(100% - var(--r))
+      no-repeat,
+    radial-gradient(ellipse var(--tail-w) var(--tail-h) at 100% 0, transparent 96%, #000 100%) right
+      0 bottom 0 / var(--tail-w) var(--tail-h) no-repeat;
+  margin-right: calc(-1 * var(--tail-w));
+  padding: 7px calc(var(--pad-x) + var(--tail-w)) 7px var(--pad-x);
+}
+
+.bubble[data-bubble-style="classic-tail"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--bg-message);
+  -webkit-mask: var(--bubble-mask);
+  mask: var(--bubble-mask);
+  pointer-events: none;
+}
+
+.bubble[data-bubble-style="classic-tail"][data-media] {
+  --thumb-radius: var(--radius-md);
+  --pad-x: 6px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+
+/* 2. 温润方圆:去尾巴、右下角微收口的非对称圆角 + 顶部 1px 微高光 */
+.bubble[data-bubble-style="soft-squircle"] {
+  padding: 7px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: calc(var(--radius-lg) + 3px) calc(var(--radius-lg) + 3px)
+    max(4px, calc(var(--radius-sm) - 1px)) calc(var(--radius-lg) + 3px);
+  background: var(--bg-message);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+:global(html[data-color-scheme="dark"]) .bubble[data-bubble-style="soft-squircle"] {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+/* 3. 强调浅染:主题强调色 13% 柔雾浅染 + 同色细腻描边 */
+.bubble[data-bubble-style="accent-tint"] {
+  padding: 7px 13px;
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: calc(var(--radius-lg) + 2px) calc(var(--radius-lg) + 2px)
+    max(4px, calc(var(--radius-sm) - 1px)) calc(var(--radius-lg) + 2px);
+  background: color-mix(in srgb, var(--accent) 13%, var(--bg-panel));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+/* 4. 聚焦实色:强调色实心填充 + 顶部微光纵深,内部文本/链接/按钮和选区自动按 --accent-fg 反白 */
+.bubble[data-bubble-style="accent-solid"] {
+  --text-1: var(--accent-fg);
+  --text-2: color-mix(in srgb, var(--accent-fg) 84%, transparent);
+  --text-3: color-mix(in srgb, var(--accent-fg) 72%, transparent);
+  --link: var(--accent-fg);
+  --bg-hover: color-mix(in srgb, var(--accent-fg) 16%, transparent);
+  --selection: color-mix(in srgb, var(--accent-fg) 28%, transparent);
+  padding: 7px 13px;
+  border: 1px solid color-mix(in srgb, #ffffff 14%, var(--accent));
+  border-radius: calc(var(--radius-lg) + 3px) calc(var(--radius-lg) + 3px)
+    max(4px, calc(var(--radius-sm) - 1px)) calc(var(--radius-lg) + 3px);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, #ffffff 10%, var(--accent)) 0%,
+    var(--accent) 100%
+  );
+  color: var(--accent-fg);
+  box-shadow:
+    0 3px 10px -3px color-mix(in srgb, var(--accent) 42%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* 5. 微光霓边:沉稳抬升表面 + 强调色到邻近色的 1px 渐变细边与悬停微晕 */
+.bubble[data-bubble-style="aurora-rim"] {
+  padding: 7px 13px;
+  border-radius: calc(var(--radius-lg) + 2px);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 6%, var(--bg-raised)) 0%,
+    var(--bg-raised) 55%,
+    color-mix(in srgb, var(--chart-4) 6%, var(--bg-raised)) 100%
+  );
+  box-shadow:
+    0 4px 16px -8px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 2px 10px -6px color-mix(in srgb, var(--chart-4) 22%, transparent);
+}
+
+.bubble[data-bubble-style="aurora-rim"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(
+    130deg,
+    color-mix(in srgb, var(--accent) 65%, transparent) 0%,
+    color-mix(in srgb, var(--chart-4) 55%, transparent) 52%,
+    var(--border) 100%
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.bubble[data-bubble-style="aurora-rim"]:hover {
+  box-shadow:
+    0 6px 20px -7px color-mix(in srgb, var(--accent) 42%, transparent),
+    0 2px 14px -5px color-mix(in srgb, var(--chart-4) 30%, transparent);
+}
+
+/* 6. 折角便签:右上折角 + 折痕三角与卡片细框 */
+.bubble[data-bubble-style="paper-fold"] {
+  --fold: 13px;
+  padding: 8px 20px 8px 13px;
+  border: 1px solid var(--border);
+  border-top-color: transparent;
+  border-right-color: transparent;
+  border-radius: max(3px, var(--radius-sm)) 0 max(3px, var(--radius-sm)) max(3px, var(--radius-sm));
+  background: linear-gradient(
+    225deg,
+    transparent calc(var(--fold) * 0.707),
+    var(--bg-raised) calc(var(--fold) * 0.707)
+  );
+  clip-path: polygon(0 0, calc(100% - var(--fold)) 0, 100% var(--fold), 100% 100%, 0 100%);
+}
+
+.bubble[data-bubble-style="paper-fold"]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(var(--border), var(--border)) top left / calc(100% - var(--fold)) 1px no-repeat,
+    linear-gradient(var(--border), var(--border)) bottom right / 1px calc(100% - var(--fold))
+      no-repeat;
+  pointer-events: none;
+}
+
+.bubble[data-bubble-style="paper-fold"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--fold);
+  height: var(--fold);
+  border-bottom-left-radius: 3px;
+  background: linear-gradient(
+    225deg,
+    transparent 48%,
+    color-mix(in srgb, var(--text-1) 14%, var(--bg-raised)) 50%,
+    color-mix(in srgb, var(--text-1) 8%, var(--bg-raised)) 100%
+  );
+  box-shadow: -2px 2px 4px -1px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+
+:global(html[data-color-scheme="dark"]) .bubble[data-bubble-style="paper-fold"]::after {
+  box-shadow: -2px 2px 5px -1px rgba(0, 0, 0, 0.5);
+}
+
+/* 7. 极简线框:完全通透无底色,仅靠 1px 轮廓线与右上强调色微刻度界定边界 */
+.bubble[data-bubble-style="outline-wire"] {
+  padding: 7px 13px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: transparent;
+}
+
+.bubble[data-bubble-style="outline-wire"]::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: 12px;
+  width: 14px;
+  height: 2px;
+  border-radius: 99px;
+  background: var(--accent);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.bubble[data-bubble-style="outline-wire"]:hover {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border-strong));
+  background: var(--bg-hover);
+}
+
+/* 带图片:四周留匀一点,图片圆角比气泡小一档(同心) */
+.bubble[data-media]:not([data-bubble-style="classic-tail"]) {
+  --thumb-radius: var(--radius-md);
+  padding: 6px;
+}
+
+.bubble[data-bubble-style="paper-fold"][data-media] {
+  padding: 6px 15px 6px 6px;
+}
+
+/* 只有图片:没有气泡和装饰,图片直接靠右,时间在图片下面 */
+.bubble[data-bare] {
+  --thumb-radius: var(--radius-lg);
+  margin-right: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+}
+
+.bubble[data-bare]::before,
+.bubble[data-bare]::after {
+  display: none;
+}
+
+/* 从对话目录跳过来:气泡高亮闪一下 */
+.bubble[data-bubble-style="classic-tail"][data-flash]::before {
+  animation: bubble-flash 1.4s var(--ease-out-strong);
+}
+
+.bubble:not([data-bubble-style="classic-tail"])[data-flash] {
+  animation: bubble-flash-surface 1.4s var(--ease-out-strong);
+}
+
+@keyframes bubble-flash {
+  0%,
+  35% {
+    background-color: color-mix(in srgb, var(--text-1) 14%, var(--bg-message));
+  }
+}
+
+@keyframes bubble-flash-surface {
+  0%,
+  35% {
+    filter: brightness(1.2);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bubble[data-bubble-style="classic-tail"][data-flash]::before,
+  .bubble:not([data-bubble-style="classic-tail"])[data-flash] {
+    animation: none;
+  }
+}
+
+/* 「设置 → 外观」缩略预览用的紧凑尺寸 */
+.bubble[data-preview] {
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+
+.bubble[data-preview][data-bubble-style="classic-tail"] {
+  --tail-w: 6px;
+  --tail-h: 9px;
+  --r: min(var(--radius-lg), 10px);
+  --pad-x: 9px;
+  padding: 5px calc(var(--pad-x) + var(--tail-w)) 5px var(--pad-x);
+}
+
+.bubble[data-preview]:not([data-bubble-style="classic-tail"]) {
+  padding: 5px 10px;
+}
+
+.bubble[data-preview][data-bubble-style="paper-fold"] {
+  --fold: 10px;
+  padding: 5px 15px 5px 10px;
+}
+
+.bubble[data-preview][data-bubble-style="outline-wire"]::before {
+  right: 9px;
+  width: 11px;
+}
