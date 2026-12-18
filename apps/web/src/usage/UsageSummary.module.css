@@ -1,0 +1,30 @@
+.root {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  background: linear-gradient(115deg, var(--bg-hover), transparent 70%);
+  font-variant-numeric: tabular-nums;
+}
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+.root strong {
+  overflow-wrap: anywhere;
+  font-size: var(--font-size-display);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+.root small {
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}

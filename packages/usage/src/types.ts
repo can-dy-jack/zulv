@@ -224,3 +224,23 @@ export interface UsageSummary {
   readonly byModel: ReadonlyArray<UsageGroup>;
   readonly byProject: ReadonlyArray<UsageGroup>;
 }
+
+/** 最细的统计格子:一个时间桶里某 agent × 模型 × 项目的用量。`modelId` / `projectId` 为 "" 是"未知"。 */
+export interface UsageSeriesCell extends UsageTokens {
+  readonly bucket: string;
+  readonly agentId: string;
+  readonly modelId: string;
+  readonly projectId: string;
+  readonly totalTokens: number;
+  readonly costUsd: number;
+  readonly estimatedCostUsd: number;
+  readonly unpricedTokens: number;
+}
+
+export interface UsageSeries {
+  /** 横轴粒度,按范围自动选。 */
+  readonly granularity: "hour" | "day" | "month" | "year";
+  /** 范围内连续的时间桶(含没有用量的)。 */
+  readonly buckets: ReadonlyArray<string>;
+  readonly cells: ReadonlyArray<UsageSeriesCell>;
+}

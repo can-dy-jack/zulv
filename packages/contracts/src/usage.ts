@@ -30,8 +30,36 @@ export const UsageGroup = Schema.Struct({
 });
 export type UsageGroup = typeof UsageGroup.Type;
 
-export const UsageDay = Schema.Struct({ ...UsageTotals.fields, date: Schema.String });
-export type UsageDay = typeof UsageDay.Type;
+/**
+ * 最细的统计格子:一个时间桶里某 agent × 模型 × 项目的用量(界面按任意维度叠加或做透视)。
+ * `modelId` / `projectId` 为 "" 表示"未知"。不含回合数:一个回合用了几个模型时回合数不能相加。
+ */
+export const UsageSeriesCell = Schema.Struct({
+  /** 客户端时区的时间桶:hour `YYYY-MM-DDTHH`、day `YYYY-MM-DD`、month `YYYY-MM`、year `YYYY`。 */
+  bucket: Schema.String,
+  agentId: Schema.String,
+  modelId: Schema.String,
+  projectId: Schema.String,
+  input: Count,
+  cacheRead: Count,
+  cacheWrite: Count,
+  output: Count,
+  reasoning: Count,
+  totalTokens: Count,
+  costUsd: Count,
+  estimatedCostUsd: Count,
+  unpricedTokens: Count,
+});
+export type UsageSeriesCell = typeof UsageSeriesCell.Type;
+
+export const UsageSeries = Schema.Struct({
+  /** 横轴粒度,服务端按范围选:一天 hour、三个月以内 day、两年以内 month、更长 year。 */
+  granularity: Schema.Literals(["hour", "day", "month", "year"]),
+  /** 范围内连续的时间桶(含没有用量的)。 */
+  buckets: Schema.Array(Schema.String),
+  cells: Schema.Array(UsageSeriesCell),
+});
+export type UsageSeries = typeof UsageSeries.Type;
 
 /**
  * `agentIds` / `projectIds` / `modelIds` 不给 = 全选;给了就只算这些。项目和模型里的 "" 表示"未知"。
@@ -49,7 +77,7 @@ export type UsageSummaryParams = typeof UsageSummaryParams.Type;
 
 export const UsageSummaryResult = Schema.Struct({
   totals: UsageTotals,
-  byDay: Schema.Array(UsageDay),
+  series: UsageSeries,
   byAgent: Schema.Array(UsageGroup),
   byModel: Schema.Array(UsageGroup),
   byProject: Schema.Array(UsageGroup),

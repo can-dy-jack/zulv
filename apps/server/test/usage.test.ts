@@ -73,6 +73,12 @@ describe("usage statistics (fake ACP agent)", () => {
       { id: project.id, name: project.name, removed: false },
     ]);
     expect(summary.coverage.first).not.toBeNull();
+    // 范围从第一条记录起算,from 是 0 也不会把横轴拉到 1970 年
+    expect(summary.series.buckets.length).toBeLessThanOrEqual(24);
+    expect(summary.series.cells).toMatchObject([
+      { agentId: "acp", projectId: project.id, totalTokens: 73_543, unpricedTokens: 73_543 },
+    ]);
+    expect(summary.series.buckets).toContain(summary.series.cells[0]!.bucket);
     expect(core.usage.summary({ ...range(), agentIds: ["nobody"] }).totals.turns).toBe(0);
   });
 

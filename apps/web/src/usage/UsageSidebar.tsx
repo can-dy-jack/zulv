@@ -1,19 +1,22 @@
+import type { UsageTotals } from "@zulv/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, CalendarDays, RefreshCw, RotateCcw, SlidersHorizontal, X } from "lucide-react";
-import { useId, useState } from "react";
+import { ArrowLeft, RefreshCw, RotateCcw } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
-import { Select } from "../ui/Select.tsx";
 import { UsageChoices, UsageMultiFilter, type UsageOption } from "./UsageMultiFilter.tsx";
-import { USAGE_RANGES, type UsageRange } from "./usageRange.ts";
+import { UsageSummary } from "./UsageSummary.tsx";
+import { UsageTimeFilter } from "./UsageTimeFilter.tsx";
+import type { Metric } from "./usageFormat.ts";
+import type { UsageRange } from "./usageRange.ts";
 import type { Selection } from "./usageSelection.ts";
+import type { Dimension } from "./usageSeries.ts";
 import styles from "./UsageSidebar.module.css";
-
-export type Dimension = "agent" | "model" | "project";
 
 interface Props {
   readonly range: UsageRange;
   readonly onRange: (range: UsageRange) => void;
+  readonly now: number;
+  readonly tzOffsetMinutes: number;
   readonly options: Record<Dimension, ReadonlyArray<UsageOption>>;
   readonly filters: Record<Dimension, Selection>;
   readonly onSelect: (id: Dimension, selection: Selection) => void;
@@ -21,11 +24,20 @@ interface Props {
   readonly onReset: () => void;
   readonly loading: boolean;
   readonly onRefresh: () => void;
+  readonly totals: UsageTotals | null;
+  readonly metric: Metric;
+  readonly onMetric: (metric: Metric) => void;
 }
 
+/**
+ * 用量页的侧栏(宽度和主界面的侧栏共用,见 `layout/ShellLayout`)。顶行在红绿灯右边:
+ * 返回和标题合成一个按钮,刷新靠右;下面依次是时间范围、Agent 多选、模型和项目筛选、总量(带 Token / 金额切换)。
+ */
 export function UsageSidebar({
   range,
   onRange,
+  now,
+  tzOffsetMinutes,
   options,
   filters,
   onSelect,
@@ -33,42 +45,24 @@ export function UsageSidebar({
   onReset,
   loading,
   onRefresh,
+  totals,
+  metric,
+  onMetric,
 }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const [expanded, setExpanded] = useState(false);
-  const controls = useId();
   return (
-    <aside
-      className={styles.sidebar}
-      data-density="compact"
-      data-expanded={expanded}
-      aria-label={t("tokensPage.filters")}
-    >
+    <aside className={styles.sidebar} aria-label={t("tokensPage.filters")}>
       <header className={styles.header}>
         <Button
           variant="ghost"
-          icon
-          aria-label={t("tokensPage.back")}
+          className={styles.back}
           title={t("tokensPage.back")}
           onClick={() => void navigate({ to: "/" })}
         >
-          <ArrowLeft size={17} />
+          <ArrowLeft size={14} />
+          <span>{t("tokensPage.title")}</span>
         </Button>
-        <h1>{t("tokensPage.title")}</h1>
-        <div className={styles.mobile}>
-          <Button
-            variant={filtered ? "outline" : "ghost"}
-            size="sm"
-            aria-expanded={expanded}
-            aria-controls={controls}
-            aria-label={t("tokensPage.filters")}
-            onClick={() => setExpanded(!expanded)}
-          >
-            {expanded ? <X size={14} /> : <SlidersHorizontal size={14} />}
-            {expanded ? t("common.close") : t("tokensPage.filters")}
-          </Button>
-        </div>
         <Button
           variant="ghost"
           icon
@@ -80,19 +74,13 @@ export function UsageSidebar({
           <RefreshCw size={14} />
         </Button>
       </header>
-      <div className={styles.controls} id={controls}>
-        <div className={styles.range}>
-          <span>
-            <CalendarDays size={14} />
-            {t("tokensPage.range.label")}
-          </span>
-          <Select
-            value={range}
-            label={t("tokensPage.range.label")}
-            options={USAGE_RANGES.map((id) => ({ value: id, label: t(`tokensPage.range.${id}`) }))}
-            onChange={(next) => onRange(next as UsageRange)}
-          />
-        </div>
+      <div className={styles.body} data-density="compact">
+        <UsageTimeFilter
+          range={range}
+          onRange={onRange}
+          now={now}
+          tzOffsetMinutes={tzOffsetMinutes}
+        />
         <UsageChoices
           inline
           title={t("tokensPage.filter.agent")}
@@ -115,6 +103,7 @@ export function UsageSidebar({
             {t("tokensPage.reset")}
           </Button>
         </div>
+        <UsageSummary totals={totals} metric={metric} onMetric={onMetric} />
       </div>
     </aside>
   );

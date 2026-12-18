@@ -1,45 +1,58 @@
-.layout {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  background: var(--bg-app);
-}
 .page {
+  display: flex;
   flex: 1 1 0;
+  flex-direction: column;
   min-width: 0;
   min-height: 0;
-  overflow: auto;
   background: var(--bg-panel);
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
   container-type: inline-size;
 }
-.content {
+/* 顶行和侧栏的工具行同高:左边放视图标签页 */
+.head {
   display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--toolbar-height);
+  padding: 0 clamp(12px, 2cqw, 32px);
+}
+.body {
+  --gutter: clamp(14px, 1.6cqw, 28px);
+  display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-4);
-  width: 100%;
-  margin: 0 auto;
-  padding: max(var(--titlebar-height), var(--space-4)) clamp(12px, 2cqw, 32px) var(--space-5);
+  min-height: 0;
+  padding: var(--space-1) clamp(12px, 2cqw, 32px) var(--space-5);
+  overflow: auto;
+}
+.fill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 .panel {
-  --gutter: clamp(14px, 1.6cqw, 28px);
   min-width: 0;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
 }
-.content footer {
-  color: var(--text-3);
-  font-size: var(--font-size-sm);
-  line-height: 1.6;
+.panelFill {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 320px;
+  overflow: hidden;
 }
 .error {
   color: var(--danger);
 }
 .empty {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: var(--space-2);
   align-items: center;
@@ -54,16 +67,13 @@
   color: var(--text-1);
   font-size: var(--font-size-lg);
 }
-@container (width < 640px) {
-  .content {
-    gap: var(--space-3);
-  }
+.label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
 }
-@media (width < 760px) {
-  .layout {
-    flex-direction: column;
-  }
-  .content {
-    padding-top: var(--space-3);
+@container (width < 640px) {
+  .body {
+    gap: var(--space-3);
   }
 }

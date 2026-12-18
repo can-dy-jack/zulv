@@ -1,0 +1,77 @@
+.root {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--gutter);
+}
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.header h2 {
+  margin: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.hit {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+.hit strong {
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.bar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+}
+.bar i {
+  flex-basis: 0;
+  min-width: 2px;
+  border-radius: 1px;
+}
+.legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+.legend div,
+.legend dt {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.legend dt {
+  margin-right: auto;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+.legend dt i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-sm);
+}
+.legend dd {
+  margin: 0;
+}
+.legend dd:last-child {
+  min-width: 4ch;
+  color: var(--text-3);
+  text-align: right;
+}

@@ -1,21 +1,30 @@
-import { BarChart, PieChart, type BarSeriesOption, type PieSeriesOption } from "echarts/charts";
+import { BarChart, type BarSeriesOption } from "echarts/charts";
 import {
   DataZoomSliderComponent,
   GridComponent,
+  LegendScrollComponent,
   TooltipComponent,
   type DataZoomComponentOption,
   type GridComponentOption,
+  type LegendComponentOption,
   type TooltipComponentOption,
 } from "echarts/components";
 import { init, use, type ComposeOption } from "echarts/core";
 import { SVGRenderer } from "echarts/renderers";
 
-use([BarChart, PieChart, GridComponent, TooltipComponent, DataZoomSliderComponent, SVGRenderer]);
+use([
+  BarChart,
+  GridComponent,
+  LegendScrollComponent,
+  TooltipComponent,
+  DataZoomSliderComponent,
+  SVGRenderer,
+]);
 
 export type ChartOption = ComposeOption<
   | BarSeriesOption
-  | PieSeriesOption
   | GridComponentOption
+  | LegendComponentOption
   | TooltipComponentOption
   | DataZoomComponentOption
 >;

@@ -1,5 +1,13 @@
 import type { UsageSummaryParams, UsageSummaryResult } from "@zulv/contracts";
-import { summarizeUsage, usageModelKey, type ModelPricing, type UsageRecord } from "@zulv/usage";
+import {
+  chooseGranularity,
+  summarizeUsage,
+  summarizeUsageCells,
+  usageBuckets,
+  usageModelKey,
+  type ModelPricing,
+  type UsageRecord,
+} from "@zulv/usage";
 import type { Db } from "../persistence/db.ts";
 import { getProjectRecord } from "../workspace/projects.ts";
 
@@ -65,9 +73,8 @@ export function summarizeStoredUsage(
         (projects === null || projects.has(record.projectId ?? "")) &&
         (models === null || models.has(usageModelKey(record) ?? "")),
     );
-  const summary = summarizeUsage(records, {
+  const { byDay: _byDay, ...summary } = summarizeUsage(records, {
     tzOffsetMinutes: params.tzOffsetMinutes,
-    fill: { from: params.from, to: params.to },
     resolvePricing,
   });
 
@@ -90,8 +97,23 @@ export function summarizeStoredUsage(
     .prepare("SELECT MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM usage_records")
     .get() as unknown as { first: number | null; last: number | null };
 
+  // "全部"从第一条记录算起,横轴不会被很早的起点撑长
+  const from =
+    span.first === null ? params.from : Math.min(Math.max(params.from, span.first), params.to);
+  const granularity = chooseGranularity(from, params.to, params.tzOffsetMinutes);
+  const series = {
+    granularity,
+    buckets: usageBuckets(from, params.to, params.tzOffsetMinutes, granularity),
+    cells: summarizeUsageCells(records, {
+      tzOffsetMinutes: params.tzOffsetMinutes,
+      granularity,
+      resolvePricing,
+    }),
+  };
+
   return {
     ...summary,
+    series,
     filters: {
       agents: agentIds.sort(),
       models: [...modelKeys].sort(),

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vite-plus/test";
 import { cacheHitRate, costText, formatPercent, formatTokens, formatUsd } from "./usageFormat.ts";
-import { rangeBounds } from "./usageRange.ts";
+import {
+  isSteppable,
+  rangeBounds,
+  rangeDates,
+  stepRange,
+  usageRange,
+  type UsageRangeId,
+} from "./usageRange.ts";
 import { isSelected, only, selectionParam, toggleSelection } from "./usageSelection.ts";
 
 describe("rangeBounds", () => {
@@ -8,21 +15,57 @@ describe("rangeBounds", () => {
   const now = Date.UTC(2026, 11, 17, 8, 30);
   const tz = 480;
   const midnight = Date.UTC(2026, 11, 16, 16, 0); // 东八区 12-17 00:00
+  const bounds = (id: UsageRangeId, offset = 0) =>
+    rangeBounds({ ...usageRange(id, now, tz), offset }, now, tz);
 
   it("starts on the client's local midnight", () => {
-    expect(rangeBounds("today", now, tz)).toEqual({ from: midnight, to: now });
-    expect(rangeBounds("7d", now, tz).from).toBe(midnight - 6 * 86_400_000);
-    expect(rangeBounds("30d", now, tz).from).toBe(midnight - 29 * 86_400_000);
+    expect(bounds("today")).toEqual({ from: midnight, to: now });
+    expect(bounds("7d").from).toBe(midnight - 6 * 86_400_000);
+    expect(bounds("30d").from).toBe(midnight - 29 * 86_400_000);
   });
-  it("starts the month on the local first day, and `all` from the epoch", () => {
-    expect(rangeBounds("month", now, tz).from).toBe(Date.UTC(2026, 10, 30, 16, 0));
-    expect(rangeBounds("all", now, tz).from).toBe(0);
+  it("starts the month and year on the local first day, and `all` from the epoch", () => {
+    expect(bounds("month").from).toBe(Date.UTC(2026, 10, 30, 16, 0));
+    expect(bounds("year").from).toBe(Date.UTC(2025, 11, 31, 16, 0));
+    expect(bounds("all").from).toBe(0);
+  });
+  it("steps back by whole periods and ends them at their last moment", () => {
+    expect(bounds("today", -1)).toEqual({ from: midnight - 86_400_000, to: midnight - 1 });
+    expect(bounds("7d", -1)).toEqual({
+      from: midnight - 13 * 86_400_000,
+      to: midnight - 6 * 86_400_000 - 1,
+    });
+    expect(bounds("month", -1)).toEqual({
+      from: Date.UTC(2026, 9, 31, 16, 0),
+      to: Date.UTC(2026, 10, 30, 16, 0) - 1,
+    });
+    expect(bounds("year", -1).to).toBe(Date.UTC(2025, 11, 31, 16, 0) - 1);
+  });
+  it("covers whole local days for a custom range", () => {
+    const custom = {
+      ...usageRange("custom", now, tz),
+      custom: { from: "2026-12-01", to: "2026-12-03" },
+    };
+    expect(rangeBounds(custom, now, tz)).toEqual({
+      from: Date.UTC(2026, 10, 30, 16, 0),
+      to: Date.UTC(2026, 11, 3, 16, 0) - 1,
+    });
+    expect(rangeDates(custom, now, tz)).toEqual({ from: "2026-12-01", to: "2026-12-03" });
+  });
+  it("only steps back from the current period forwards", () => {
+    const today = usageRange("today", now, tz);
+    expect(stepRange(today, 1).offset).toBe(0);
+    expect(stepRange(stepRange(today, -1), -1).offset).toBe(-2);
+    expect(isSteppable(usageRange("all", now, tz))).toBe(false);
   });
   it("respects zones west of UTC", () => {
     // 西八区 12-17 00:30 本地 = 08:30 UTC;本地午夜是 08:00 UTC
-    expect(rangeBounds("today", Date.UTC(2026, 11, 17, 8, 30), -480).from).toBe(
-      Date.UTC(2026, 11, 17, 8, 0),
-    );
+    expect(
+      rangeBounds(
+        usageRange("today", Date.UTC(2026, 11, 17, 8, 30), -480),
+        Date.UTC(2026, 11, 17, 8, 30),
+        -480,
+      ).from,
+    ).toBe(Date.UTC(2026, 11, 17, 8, 0));
   });
 });
 
