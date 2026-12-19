@@ -503,6 +503,9 @@ export const QuotaWindowId = Schema.Literals([
   "factoryFiveHour",
   "factoryWeekly",
   "factoryMonthly",
+  "factoryCoreFiveHour",
+  "factoryCoreWeekly",
+  "factoryCoreMonthly",
 ]);
 export type QuotaWindowId = typeof QuotaWindowId.Type;
 

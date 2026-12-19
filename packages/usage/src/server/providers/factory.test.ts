@@ -28,6 +28,31 @@ const PANEL = `\u001b[2K
   ↑↓ navigate   Enter select   Tab switch tab   Esc close
 `;
 
+const PANEL_CORE = `\u001b[2K
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Usage & Limits                                                               │
+│                                                                              │
+│ ○ Standard | ◉ Droid Core | ○ Extra Usage                                    │
+│ 5-hour   12%                                                      ↻ 1h 30min │
+│ ███░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│ Weekly   20%                                                       ↻ 5 days  │
+│ █████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+│                                                                              │
+│ Monthly  8%                                                       ↻ 20 days  │
+│ ██░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
+╰─ ───Configure Extra Usage on the billing page ($12.50 remaining)─────────────╯
+  ↑↓ navigate   Enter select   Tab switch tab   Esc close
+`;
+
+const PANEL_EXTRA = `
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Usage & Limits                                                               │
+│ ○ Standard | ○ Droid Core | ◉ Extra Usage                                    │
+│ Balance                                                                      │
+│ $12.50 remaining                                                             │
+╰─ ───Configure Extra Usage on the billing page ($12.50 remaining)─────────────╯
+`;
+
 const READY_SCREEN = 'Skills (50) ✓  MCPs (0) ✗\n╭──╮\n│ > Try "How" │\n╰──╯\n? for help\n';
 const TRUST_SCREEN =
   "│ Trust this folder? │\n> 1. Trust this folder\n  2. Exit without trusting\nEnter to confirm · Esc to exit\n";
@@ -41,9 +66,11 @@ interface FakeOptions {
   readonly afterEsc?: string;
   /** 输入 `/limits` + 回车后画什么。 */
   readonly onLimits?: string;
+  /** 在 `/limits` 面板里按 Tab 后画什么。 */
+  readonly onTab?: string;
 }
 
-function fakeTui({ boot, afterEsc, onLimits }: FakeOptions): {
+function fakeTui({ boot, afterEsc, onLimits, onTab }: FakeOptions): {
   spawnPty: SpawnQuotaPty;
   writes: string[];
   spawned: Array<{ file: string; args: ReadonlyArray<string>; cwd: string }>;
@@ -59,6 +86,7 @@ function fakeTui({ boot, afterEsc, onLimits }: FakeOptions): {
     };
     let typed = "";
     let triggered = false;
+    let tabbed = false;
     const pty: QuotaPty = {
       onData: (listener) => void dataListeners.push(listener),
       onExit: (listener) => void exitListeners.push(listener),
@@ -69,6 +97,10 @@ function fakeTui({ boot, afterEsc, onLimits }: FakeOptions): {
         if (!triggered && typed.includes("/limits\r") && onLimits !== undefined) {
           triggered = true;
           setTimeout(() => emit(onLimits), 10);
+        }
+        if (triggered && !tabbed && data === "\t" && onTab !== undefined) {
+          tabbed = true;
+          setTimeout(() => emit(onTab), 10);
         }
       },
       kill() {
@@ -117,7 +149,58 @@ describe("parseFactoryLimits", () => {
       fiveHour: { usedPercent: 35, resetMins: 2 * 60 + 5 },
       weekly: { usedPercent: 0, resetMins: null },
       monthly: { usedPercent: 10, resetMins: 22 * 24 * 60 },
+      droidCore: null,
       extraBalanceUsd: 12.5,
+    });
+  });
+
+  it("parses both Standard and Droid Core tabs and ignores the Extra Usage tab", () => {
+    expect(parseFactoryLimits(`${PANEL}\n${PANEL_CORE}\n${PANEL_EXTRA}`)).toEqual({
+      kind: "ok",
+      fiveHour: { usedPercent: 35, resetMins: 2 * 60 + 5 },
+      weekly: { usedPercent: 0, resetMins: null },
+      monthly: { usedPercent: 10, resetMins: 22 * 24 * 60 },
+      droidCore: {
+        fiveHour: { usedPercent: 12, resetMins: 90 },
+        weekly: { usedPercent: 20, resetMins: 5 * 24 * 60 },
+        monthly: { usedPercent: 8, resetMins: 20 * 24 * 60 },
+      },
+      extraBalanceUsd: 12.5,
+    });
+  });
+
+  it("parses droid 1.x Rate limits panels where percentages are remaining ('left')", () => {
+    const v1Standard = `
+╭────────────────────────────────────────────────────────╮
+│ Rate limits                                            │
+│ ◉ Standard | ○ Droid Core | ○ Extra Usage              │
+│ 5-hour   99% left                           ↻ 4h 56min │
+│ Weekly   53% left                             ↻ 2 days │
+│ Monthly  77% left                            ↻ 17 days │
+│ Configure Extra Usage on the billing page ($0.00 left) │
+╰────────────────────────────────────────────────────────╯
+`;
+    const v1Core = `
+╭────────────────────────────────────────────────────────╮
+│ Rate limits                                            │
+│ ○ Standard | ◉ Droid Core | ○ Extra Usage              │
+│ 5-hour   100% left                  Use Droid to start │
+│ Weekly   100% left                  Use Droid to start │
+│ Monthly  100% left                  Use Droid to start │
+│ Configure Extra Usage on the billing page ($0.00 left) │
+╰────────────────────────────────────────────────────────╯
+`;
+    expect(parseFactoryLimits(`${v1Standard}\n${v1Core}`)).toEqual({
+      kind: "ok",
+      fiveHour: { usedPercent: 1, resetMins: 4 * 60 + 56 },
+      weekly: { usedPercent: 47, resetMins: 2 * 24 * 60 },
+      monthly: { usedPercent: 23, resetMins: 17 * 24 * 60 },
+      droidCore: {
+        fiveHour: { usedPercent: 0, resetMins: null },
+        weekly: { usedPercent: 0, resetMins: null },
+        monthly: { usedPercent: 0, resetMins: null },
+      },
+      extraBalanceUsd: 0,
     });
   });
 
@@ -207,17 +290,49 @@ describe("factoryQuotaFromReport", () => {
     const error = factoryQuotaFromReport(
       "a",
       "p",
-      { kind: "error", fiveHour: null, weekly: null, monthly: null, extraBalanceUsd: null },
+      {
+        kind: "error",
+        fiveHour: null,
+        weekly: null,
+        monthly: null,
+        droidCore: null,
+        extraBalanceUsd: null,
+      },
       now,
     );
     expect(error.status).toBe("error");
     const noData = factoryQuotaFromReport(
       "a",
       "p",
-      { kind: "noData", fiveHour: null, weekly: null, monthly: null, extraBalanceUsd: null },
+      {
+        kind: "noData",
+        fiveHour: null,
+        weekly: null,
+        monthly: null,
+        droidCore: null,
+        extraBalanceUsd: null,
+      },
       now,
     );
     expect(noData.status).toBe("unsupported");
+  });
+
+  it("includes Droid Core windows after Standard windows in extra", () => {
+    const now = Date.UTC(2026, 11, 14, 8, 0, 0);
+    const snap = factoryQuotaFromReport(
+      "factory-droid",
+      "factory-droid",
+      parseFactoryLimits(`${PANEL}\n${PANEL_CORE}`)!,
+      now,
+    );
+    expect(snap.primary?.id).toBe("factoryFiveHour");
+    expect(snap.secondary?.id).toBe("factoryWeekly");
+    expect(snap.extra?.map((win) => [win.id, win.usedPercent])).toEqual([
+      ["factoryMonthly", 10],
+      ["factoryCoreFiveHour", 12],
+      ["factoryCoreWeekly", 20],
+      ["factoryCoreMonthly", 8],
+    ]);
   });
 });
 
@@ -256,7 +371,7 @@ describe("createFactoryQuotaProbe", () => {
   });
 
   it("skips the login check when an API key is configured", async () => {
-    const { spawnPty } = fakeTui({ boot: READY_SCREEN, onLimits: PANEL });
+    const { spawnPty } = fakeTui({ boot: READY_SCREEN, onLimits: PANEL, onTab: PANEL_CORE });
     let checked = false;
     const probe = createFactoryQuotaProbe({
       spawnPty,
@@ -271,17 +386,26 @@ describe("createFactoryQuotaProbe", () => {
     expect(snap.status).toBe("ok");
   });
 
-  it("drives the TUI: waits for the prompt, types /limits, then only sends Esc / Ctrl-C", async () => {
-    const { spawnPty, writes, spawned } = fakeTui({ boot: READY_SCREEN, onLimits: PANEL });
+  it("drives the TUI: waits for the prompt, types /limits, tabs to Droid Core, then sends Esc / Ctrl-C", async () => {
+    const { spawnPty, writes, spawned } = fakeTui({
+      boot: READY_SCREEN,
+      onLimits: PANEL,
+      onTab: PANEL_CORE,
+    });
     const probe = createFactoryQuotaProbe({ spawnPty, ...fast, checkAuth: loggedIn });
     const snap = await probe.probe(target);
     expect(snap.status).toBe("ok");
     expect(snap.primary?.usedPercent).toBe(35);
     expect(snap.secondary?.usedPercent).toBe(0);
-    expect(snap.extra?.[0]?.usedPercent).toBe(10);
+    expect(snap.extra?.map((win) => [win.id, win.usedPercent])).toEqual([
+      ["factoryMonthly", 10],
+      ["factoryCoreFiveHour", 12],
+      ["factoryCoreWeekly", 20],
+      ["factoryCoreMonthly", 8],
+    ]);
     expect(snap.credits?.balance).toBe("$12.50");
     expect(spawned[0]).toMatchObject({ file: "droid", args: [], cwd: fast.cwd });
-    expect(writes).toEqual(["/limits", "\r", "\u001b", "\u0003"]);
+    expect(writes).toEqual(["/limits", "\r", "\t", "\u001b", "\u0003"]);
   });
 
   it("dismisses the VSCode extension prompt with Esc instead of accepting it", async () => {
@@ -289,6 +413,7 @@ describe("createFactoryQuotaProbe", () => {
       boot: IDE_SCREEN,
       afterEsc: READY_SCREEN,
       onLimits: PANEL,
+      onTab: PANEL_CORE,
     });
     const probe = createFactoryQuotaProbe({ spawnPty, ...fast, checkAuth: loggedIn });
     const snap = await probe.probe(target);

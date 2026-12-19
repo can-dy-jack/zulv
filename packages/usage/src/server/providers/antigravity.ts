@@ -51,6 +51,9 @@ const WINDOW_ORDER: Readonly<Record<QuotaWindowId, number>> = {
   factoryFiveHour: 33,
   factoryWeekly: 34,
   factoryMonthly: 35,
+  factoryCoreFiveHour: 36,
+  factoryCoreWeekly: 37,
+  factoryCoreMonthly: 38,
 };
 
 function baseNameLower(filePath: string): string {

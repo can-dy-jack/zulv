@@ -26,6 +26,7 @@ const DOCTOR_TIMEOUT_MS = 3_000;
 const DOCTOR_KILL_MS = 15_000;
 const READY_QUIET_MS = 900;
 const SETTLE_MS = 400;
+const TAB_TIMEOUT_MS = 3_000;
 const MAX_OUTPUT_CHARS = 512 * 1024;
 const COLS = 120;
 const ROWS = 45;
@@ -80,11 +81,15 @@ interface BucketRow {
   readonly resetMins: number | null;
 }
 
-export interface FactoryLimitsReport {
-  readonly kind: "ok" | "noData" | "error";
+export interface FactoryLimitsBuckets {
   readonly fiveHour: BucketRow | null;
   readonly weekly: BucketRow | null;
   readonly monthly: BucketRow | null;
+}
+
+export interface FactoryLimitsReport extends FactoryLimitsBuckets {
+  readonly kind: "ok" | "noData" | "error";
+  readonly droidCore: FactoryLimitsBuckets | null;
   /** Extra Usage 预付余额(美元);面板没写是 null。 */
   readonly extraBalanceUsd: number | null;
 }
@@ -97,33 +102,80 @@ function resetMinsOf(rest: string): number | null {
   return Number(hm[1] ?? 0) * 60 + Number(hm[2]);
 }
 
-/** 面板里 `5-hour   0%      Use Droid to start` / `Monthly  10%     ↻ 22 days` 这样的一行(重绘会重复出现,取最后一次)。 */
+/**
+ * 面板里的一行(重绘会重复出现,取最后一次):
+ * - 旧版 droid(0.x): `5-hour   35%        ↻ 2h 5min`(已用百分比)
+ * - 新版 droid(1.x): `5-hour   99% left   ↻ 4h 56min`(剩余百分比,需要 100 - N 换算成已用)
+ */
 function bucketRow(text: string, label: string): BucketRow | null {
   const pattern = new RegExp(String.raw`^[ \t│]*${label}[ \t]+(\d+(?:\.\d+)?)%(.*)$`, "gm");
   const last = [...text.matchAll(pattern)].at(-1);
   if (last?.[1] === undefined) return null;
-  return { usedPercent: Number(last[1]), resetMins: resetMinsOf(last[2] ?? "") };
+  const percent = Number(last[1]);
+  const rest = last[2] ?? "";
+  const isRemaining = /^\s*(?:left|remaining)\b/i.test(rest);
+  return {
+    usedPercent: isRemaining ? clampPercent(100 - percent) : percent,
+    resetMins: resetMinsOf(rest),
+  };
 }
 
-/** 从 droid TUI `/limits` 渲染出的文字里提取用量;完全认不出来返回 null。 */
+function parseBuckets(text: string): FactoryLimitsBuckets {
+  return {
+    fiveHour: bucketRow(text, "5-hour"),
+    weekly: bucketRow(text, "Weekly"),
+    monthly: bucketRow(text, "Monthly"),
+  };
+}
+
+const hasAnyBucket = (buckets: FactoryLimitsBuckets | null): boolean =>
+  buckets !== null &&
+  (buckets.fiveHour !== null || buckets.weekly !== null || buckets.monthly !== null);
+
+const EMPTY_BUCKETS: FactoryLimitsBuckets = { fiveHour: null, weekly: null, monthly: null };
+
+const PANEL_HEADER = /Usage & Limits|Rate limits/;
+
+/** 从 droid TUI `/limits` 渲染出的文字里提取 Standard 和 Droid Core 用量;完全认不出来返回 null。 */
 export function parseFactoryLimits(raw: string): FactoryLimitsReport | null {
   const full = clean(raw);
-  // 取最后一次出现面板标题往后的部分,避开启动画面和重绘残留
-  const header = full.lastIndexOf("Usage & Limits");
-  const text = header >= 0 ? full.slice(header) : full;
-  const fiveHour = bucketRow(text, "5-hour");
-  const weekly = bucketRow(text, "Weekly");
-  const monthly = bucketRow(text, "Monthly");
-  const balance = [...text.matchAll(/\(\$\s*([\d,]+(?:\.\d+)?)\s*remaining\)/gi)].at(-1)?.[1];
-  const parsedBalance = balance === undefined ? null : Number(balance.replace(/,/g, ""));
-  const extraBalanceUsd =
-    parsedBalance !== null && Number.isFinite(parsedBalance) ? parsedBalance : null;
-  const empty = { fiveHour: null, weekly: null, monthly: null, extraBalanceUsd: null } as const;
-  if (fiveHour !== null || weekly !== null || monthly !== null) {
-    return { kind: "ok", fiveHour, weekly, monthly, extraBalanceUsd };
+  const parts = full.split(PANEL_HEADER);
+  const frames = parts.length > 1 ? parts.slice(1) : [full];
+  let standard: FactoryLimitsBuckets | null = null;
+  let droidCore: FactoryLimitsBuckets | null = null;
+  let extraBalanceUsd: number | null = null;
+
+  for (const frame of frames) {
+    const balance = [...frame.matchAll(/\(\$\s*([\d,]+(?:\.\d+)?)\s*(?:remaining|left)\)/gi)].at(
+      -1,
+    )?.[1];
+    if (balance !== undefined) {
+      const parsedBalance = Number(balance.replace(/,/g, ""));
+      if (Number.isFinite(parsedBalance)) extraBalanceUsd = parsedBalance;
+    }
+    if (/◉\s*Extra Usage/i.test(frame)) continue;
+    if (/◉\s*Droid Core/i.test(frame)) {
+      const parsed = parseBuckets(frame);
+      if (hasAnyBucket(parsed)) droidCore = parsed;
+      continue;
+    }
+    const parsed = parseBuckets(frame);
+    if (hasAnyBucket(parsed)) standard = parsed;
   }
+
+  if (hasAnyBucket(standard) || hasAnyBucket(droidCore)) {
+    const main = standard ?? EMPTY_BUCKETS;
+    return {
+      kind: "ok",
+      ...main,
+      droidCore: hasAnyBucket(droidCore) ? droidCore : null,
+      extraBalanceUsd,
+    };
+  }
+  const empty = { ...EMPTY_BUCKETS, droidCore: null, extraBalanceUsd: null } as const;
   if (/Unable to fetch credit limits/i.test(full)) return { kind: "error", ...empty };
-  if (/No usage data available/i.test(text)) return { kind: "noData", ...empty };
+  const lastFrame = frames.at(-1) ?? full;
+  if (/No usage data available/i.test(lastFrame)) return { kind: "noData", ...empty };
   return null;
 }
 
@@ -166,6 +218,14 @@ export function factoryQuotaFromReport(
     windows.push(windowOf(report.weekly, "factoryWeekly", 7 * DAY_MINS, now));
   if (report.monthly !== null)
     windows.push(windowOf(report.monthly, "factoryMonthly", 30 * DAY_MINS, now));
+  if (report.droidCore !== null) {
+    if (report.droidCore.fiveHour !== null)
+      windows.push(windowOf(report.droidCore.fiveHour, "factoryCoreFiveHour", 5 * 60, now));
+    if (report.droidCore.weekly !== null)
+      windows.push(windowOf(report.droidCore.weekly, "factoryCoreWeekly", 7 * DAY_MINS, now));
+    if (report.droidCore.monthly !== null)
+      windows.push(windowOf(report.droidCore.monthly, "factoryCoreMonthly", 30 * DAY_MINS, now));
+  }
   const [primary = null, secondary = null, ...extra] = windows;
   const credits: QuotaCredits | null =
     report.extraBalanceUsd === null
@@ -197,8 +257,13 @@ const READY_HINT = /\? for help/;
 
 /** 面板已经画完:有标题和至少一个窗口行,或者 droid 直接回了"取不到额度"这类消息。 */
 const panelReady = (text: string): boolean =>
-  (/Usage & Limits/.test(text) && /(?:5-hour|Weekly|Monthly)\s+\d+(?:\.\d+)?%/.test(text)) ||
+  (PANEL_HEADER.test(text) && /(?:5-hour|Weekly|Monthly)\s+\d+(?:\.\d+)?%/.test(text)) ||
   /Unable to fetch credit limits|No usage data available/i.test(text);
+
+const coreTabReady = (text: string): boolean =>
+  /◉\s*Droid Core/i.test(text) &&
+  (/(?:5-hour|Weekly|Monthly)\s+\d+(?:\.\d+)?%/.test(text) ||
+    /No usage data available/i.test(text));
 
 type Blocked = "trust" | "prompt" | "login";
 
@@ -233,8 +298,9 @@ function driveFactoryTui({
     if (signal?.aborted === true) return reject(new Error("Quota probe aborted."));
     const pty = spawnPty(bin, [], { cwd, env, cols: COLS, rows: ROWS });
     let out = "";
-    let phase: "starting" | "sent" | "done" = "starting";
+    let phase: "starting" | "sent" | "tabbing" | "done" = "starting";
     let sentAt = 0;
+    let tabAt = 0;
     // 拦路界面只在 mark 之后的新输出里找:按 Esc 跳过弹窗后,旧弹窗的残影不再算数
     let mark = 0;
     let ideDismissed = false;
@@ -259,7 +325,7 @@ function driveFactoryTui({
       fn();
     };
     const done = (blocked: Blocked | null, timedOut: boolean) => {
-      const sent = phase === "sent";
+      const sent = phase === "sent" || phase === "tabbing";
       finish(() => resolve({ output: out, timedOut, sent, blocked }));
     };
     const onAbort = () => finish(() => reject(new Error("Quota probe aborted.")));
@@ -294,6 +360,7 @@ function driveFactoryTui({
       if (out.length > MAX_OUTPUT_CHARS) {
         const cut = out.length - MAX_OUTPUT_CHARS;
         sentAt = Math.max(0, sentAt - cut);
+        tabAt = Math.max(0, tabAt - cut);
         mark = Math.max(0, mark - cut);
         out = out.slice(-MAX_OUTPUT_CHARS);
       }
@@ -301,6 +368,22 @@ function driveFactoryTui({
         if (quiet !== null) clearTimeout(quiet);
         quiet = setTimeout(evaluate, quietMs);
       } else if (phase === "sent" && !settling && panelReady(clean(out.slice(sentAt)))) {
+        const sentText = clean(out.slice(sentAt));
+        const hasCoreTab = /◉\s*Standard/i.test(sentText) && /Droid Core/i.test(sentText);
+        settling = true;
+        if (hasCoreTab) {
+          later(() => {
+            if (phase !== "sent") return;
+            phase = "tabbing";
+            settling = false;
+            tabAt = out.length;
+            pty.write("\t");
+            later(() => done(null, false), TAB_TIMEOUT_MS);
+          }, SETTLE_MS);
+        } else {
+          later(() => done(null, false), SETTLE_MS);
+        }
+      } else if (phase === "tabbing" && !settling && coreTabReady(clean(out.slice(tabAt)))) {
         settling = true;
         later(() => done(null, false), SETTLE_MS);
       }

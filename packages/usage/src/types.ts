@@ -35,7 +35,10 @@ export type QuotaWindowId =
   | "qoderAddon"
   | "factoryFiveHour"
   | "factoryWeekly"
-  | "factoryMonthly";
+  | "factoryMonthly"
+  | "factoryCoreFiveHour"
+  | "factoryCoreWeekly"
+  | "factoryCoreMonthly";
 
 /** opencode Console 月度预算的口径。 */
 export interface QuotaBudgetInfo {
