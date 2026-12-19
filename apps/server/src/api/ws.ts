@@ -3,6 +3,7 @@ import {
   isActiveRunStatus,
   type Diagnostics,
   type Scope,
+  type ServerChannel,
   type ServerMode,
   ServerFrameFromJson,
   type ClientFrame,
@@ -107,6 +108,8 @@ export interface WsServerOptions {
   readonly devWebUrl?: string;
   /** 默认 prod。 */
   readonly mode?: ServerMode;
+  /** 发行渠道,随 hello 告诉客户端。默认跟随 mode。 */
+  readonly channel?: ServerChannel;
   /** 开放诊断接口,并告知客户端显示诊断面板。默认 dev 才开放。 */
   readonly diagnostics?: boolean;
   readonly helloTimeoutMs?: number;
@@ -534,6 +537,7 @@ export async function startWsServer(options: WsServerOptions) {
         case "hello":
           return reply<"hello">(frame.id, {
             mode,
+            channel: options.channel ?? mode,
             diagnostics: diagnosticsEnabled,
             scopes: [...current.scopes],
             ...(current.sessionId === null ? {} : { sessionId: current.sessionId }),

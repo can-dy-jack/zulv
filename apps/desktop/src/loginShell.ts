@@ -20,7 +20,8 @@ export function loadLoginPath(shell: string, timeoutMs = 5000): Promise<string |
   return new Promise((resolve) => {
     execFile(
       shell,
-      ["-ilc", `printf '%s' "${MARK}$PATH${MARK}"`],
+      // 标记和 $PATH 分成三个参数:拼在一起写成 "$PATH__ZULV_PATH__" 的话,shell 会把它当成名叫 PATH__ZULV_PATH__ 的变量,得到空值
+      ["-ilc", `printf '%s%s%s' '${MARK}' "$PATH" '${MARK}'`],
       { timeout: timeoutMs, encoding: "utf8" },
       (error, stdout) => resolve(error === null ? extractPath(stdout) : extractPath(stdout ?? "")),
     );

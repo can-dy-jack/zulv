@@ -1632,6 +1632,10 @@ export type ProviderCapabilities = typeof ProviderCapabilities.Type;
 export const ServerMode = Schema.Literals(["dev", "prod"]);
 export type ServerMode = typeof ServerMode.Type;
 
+/** 发行渠道:日常用的 prod 和开发用的 dev。网页据此换标题、图标并显示 DEV 角标。 */
+export const ServerChannel = Schema.Literals(["dev", "prod"]);
+export type ServerChannel = typeof ServerChannel.Type;
+
 /**
  * Provider 的整体状态:ready 能用;warning 装着但有问题(例如没登录);error 没装或起不来;
  * disabled 在设置里关着。
@@ -1766,6 +1770,8 @@ export type AgentModelState = typeof AgentModelState.Type;
 
 export const ServerInfo = Schema.Struct({
   mode: ServerMode,
+  /** 发行渠道(`ZULV_CHANNEL`,没设时跟随 `mode`);老服务端没有这个字段,按 prod 处理。 */
+  channel: Schema.optionalKey(ServerChannel),
   /** 是否开放诊断接口(getDiagnostics / probeProvider);客户端据此显示诊断面板。 */
   diagnostics: Schema.Boolean,
   /** 当前连接拥有的权限。界面据此隐藏做不了的操作(服务端仍会校验)。 */

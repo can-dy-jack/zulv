@@ -2,6 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { cpSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
+import { CHANNEL_PROFILES, resolveChannel } from "../src/channel.ts";
 
 // 用 Electron 启动桌面壳。ELECTRON_RUN_AS_NODE 如果留在环境里(VS Code 一类的终端会设置它),
 // Electron 会当成普通 Node 运行,报 "bad option";所以启动前把它去掉。
@@ -11,9 +12,12 @@ const desktopDir = resolve(import.meta.dirname, "..");
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 
-const APP_NAME = "zulv";
+// 从源码启动默认是 dev 渠道(ZULV_CHANNEL=prod 可以改):.app 副本的名字和图标跟着渠道走,
+// 菜单栏、Dock、⌘Tab 里一眼能和装好的打包版区分开。
+const profile = CHANNEL_PROFILES[resolveChannel(env, false)];
+const APP_NAME = profile.name;
 // 改了下面打补丁的内容就加一,让已有的副本重建
-const BUNDLE_VERSION = 1;
+const BUNDLE_VERSION = 2;
 
 function run(command, args) {
   const result = spawnSync(command, args, { encoding: "utf8" });
@@ -31,8 +35,8 @@ function macAppBundle(electronBinary) {
   const runtimeDir = join(desktopDir, ".electron-runtime");
   const target = join(runtimeDir, `${APP_NAME}.app`);
   const binary = join(target, "Contents/MacOS", "Electron");
-  const icon = join(desktopDir, "public/icon.icns");
-  const metadataPath = join(runtimeDir, "metadata.json");
+  const icon = join(desktopDir, "public", profile.icon.replace(/\.png$/, ".icns"));
+  const metadataPath = join(runtimeDir, `metadata-${APP_NAME}.json`);
   const metadata = JSON.stringify({
     version: BUNDLE_VERSION,
     source,

@@ -53,16 +53,17 @@ The desktop app uses fixed port 27183, separate from the CLI default 27182, so b
 
 All settings are environment variables. They can also go in a `.env` file (dotenv format; only `ZULV_*` variables are read). The server and the desktop app read `.env` in the current directory, then `~/.zulv/.env`. Precedence: real environment variables > `./.env` > `~/.zulv/.env`. The `~/.zulv/.env` location is fixed, so it still works when `ZULV_HOME` points elsewhere or when the desktop app is launched from Finder.
 
-| Variable               | Default              | Description                                                                |
-| ---------------------- | -------------------- | -------------------------------------------------------------------------- |
-| `ZULV_HOME`            | `~/.zulv`            | Data directory (SQLite, worktrees, pi sessions)                            |
-| `ZULV_PORT`            | `27182`              | Server port; `0` picks a free port                                         |
-| `ZULV_HOST`            | `127.0.0.1`          | Listen address; any non-loopback address enables remote access             |
-| `ZULV_ALLOWED_ORIGINS` | -                    | Comma-separated allowed origins; required when `ZULV_HOST` is non-loopback |
-| `ZULV_PUBLIC_URL`      | first allowed origin | Public URL, used to build pairing links                                    |
-| `ZULV_WEB_DIST`        | `apps/web/dist`      | Directory of the built web UI                                              |
-| `ZULV_DESKTOP_PORT`    | `27183`              | Desktop app port                                                           |
-| `ZULV_LOG_DIR`         | `$ZULV_HOME/logs`    | Log file directory (`server.log`; the desktop app uses the OS logs folder) |
+| Variable               | Default                            | Description                                                                |
+| ---------------------- | ---------------------------------- | -------------------------------------------------------------------------- |
+| `ZULV_HOME`            | `~/.zulv`                          | Data directory (SQLite, worktrees, pi sessions)                            |
+| `ZULV_PORT`            | `27182`                            | Server port; `0` picks a free port                                         |
+| `ZULV_HOST`            | `127.0.0.1`                        | Listen address; any non-loopback address enables remote access             |
+| `ZULV_ALLOWED_ORIGINS` | -                                  | Comma-separated allowed origins; required when `ZULV_HOST` is non-loopback |
+| `ZULV_PUBLIC_URL`      | first allowed origin               | Public URL, used to build pairing links                                    |
+| `ZULV_WEB_DIST`        | `apps/web/dist`                    | Directory of the built web UI                                              |
+| `ZULV_DESKTOP_PORT`    | `27183`                            | Desktop app port (`27193` on the dev channel)                              |
+| `ZULV_CHANNEL`         | `prod` packaged, `dev` from source | Desktop channel: `prod` / `dev` keep data, port and icon apart             |
+| `ZULV_LOG_DIR`         | `$ZULV_HOME/logs`                  | Log file directory (`server.log`; the desktop app uses the OS logs folder) |
 
 ### Remote access
 

@@ -32,6 +32,9 @@ cpSync(join(repoRoot, "apps/web/dist"), join(appDir, "web"), { recursive: true }
 cpSync(join(desktopDir, "public/icon.png"), join(appDir, "icon.png"));
 cpSync(join(desktopDir, "public/trayTemplate.png"), join(appDir, "trayTemplate.png"));
 cpSync(join(desktopDir, "public/trayTemplate@2x.png"), join(appDir, "trayTemplate@2x.png"));
+// dev 渠道的托盘图标也带上,打包版用 ZULV_CHANNEL=dev 启动时才找得到(见 src/channel.ts)
+cpSync(join(desktopDir, "public/trayTemplate-dev.png"), join(appDir, "trayTemplate-dev.png"));
+cpSync(join(desktopDir, "public/trayTemplate-dev@2x.png"), join(appDir, "trayTemplate-dev@2x.png"));
 // 模型库的快照(价格、模型能力):服务端启动时读它,按"和编出来的 server/bin.mjs 同目录的 models-snapshot.json.gz"找(见 apps/server/src/models)。
 cpSync(
   join(repoRoot, "packages/models/data/snapshot.json.gz"),

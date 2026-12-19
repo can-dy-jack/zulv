@@ -24,6 +24,7 @@ import { Sidebar } from "./sidebar/Sidebar.tsx";
 import { projectLabel, resolveScope, useProjectScope } from "./sidebar/sidebarThreads.ts";
 import { localeController, useTranslation } from "./i18n/index.ts";
 import { themeController } from "./theme/index.ts";
+import { ChannelMarker } from "./layout/ChannelMarker.tsx";
 import { Titlebar } from "./layout/Titlebar.tsx";
 import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
 import { ShellLayout } from "./layout/ShellLayout.tsx";
@@ -240,6 +241,7 @@ export function App() {
     >
       {/* 整条工具行的拖拽区。必须是文档里最靠前的拖拽元素:后出现的 no-drag(按钮、分隔条、浮层)才能挖掉它 */}
       <div className="titlebar-drag" />
+      <ChannelMarker />
       {status !== "open" && (
         <div className="connection-banner">
           {authError !== null ? t("app.noAccess") : t("app.connecting")}

@@ -21,13 +21,32 @@ loadEnvFiles(
   defaultEnvFiles(undefined, undefined, fileURLToPath(new URL("../../..", import.meta.url))),
 );
 
-const home = process.env.ZULV_HOME ?? join(homedir(), ".zulv");
+// 这几个变量描述"这个服务端自己"(数据目录、端口、日志、渠道……),由桌面壳或 .env 传进来。
+// 读成快照后从 process.env 删掉,否则 agent 和终端会继承它们:在 zulv 的终端里再启动一个 zulv(比如开发版),
+// 就会拿到宿主的数据目录和端口,两个服务端写同一个数据库。
+const SELF_ENV = [
+  "ZULV_HOME",
+  "ZULV_PORT",
+  "ZULV_LOG_DIR",
+  "ZULV_WEB_DIST",
+  "ZULV_EXIT_WITH_PARENT",
+  "ZULV_DIAGNOSTICS",
+  "ZULV_CHANNEL",
+] as const;
+const self: Partial<Record<(typeof SELF_ENV)[number], string>> = {};
+for (const key of SELF_ENV) {
+  const value = process.env[key];
+  if (value !== undefined) self[key] = value;
+  delete process.env[key];
+}
+
+const home = self.ZULV_HOME ?? join(homedir(), ".zulv");
 mkdirSync(home, { recursive: true });
 
 // 控制台输出同时抄进文件日志,崩溃和未捕获的异常也记下来:打包后的桌面版没有终端,出问题只能看这个文件。
 // 桌面壳把 ZULV_LOG_DIR 指到系统日志目录,和它自己的日志放一起。
 const log = createFileLog({
-  dir: process.env.ZULV_LOG_DIR ?? join(home, "logs"),
+  dir: self.ZULV_LOG_DIR ?? join(home, "logs"),
   name: "server.log",
 });
 teeConsole(log);
@@ -43,20 +62,25 @@ try {
 }
 const HOST = network.host;
 // ZULV_PORT=0:挑一个空闲端口(桌面壳用,避免和别的实例冲突)。允许的来源要用实际端口算,所以得先定下来。
-const PORT = await resolvePort(Number(process.env.ZULV_PORT ?? 27182));
+const PORT = await resolvePort(Number(self.ZULV_PORT ?? 27182));
 // apps/web 的 Vite dev server 端口(见 apps/web/vite.config.ts)。只有 --dev 启动时才放行它的 Origin。
 const DEV_WEB_PORT = 5173;
 const DEV_WEB_URL = `http://127.0.0.1:${DEV_WEB_PORT}/`;
 const devMode = process.argv.includes("--dev");
 // 诊断面板:ZULV_DIAGNOSTICS=1/0 强制开关,不设时跟随 --dev。
 // 桌面壳开发运行时靠它打开(它托管构建好的网页,不能用 --dev)。
-const diagnostics =
-  process.env.ZULV_DIAGNOSTICS === undefined ? devMode : process.env.ZULV_DIAGNOSTICS === "1";
+const diagnostics = self.ZULV_DIAGNOSTICS === undefined ? devMode : self.ZULV_DIAGNOSTICS === "1";
+// 发行渠道:ZULV_CHANNEL=prod/dev 显式指定(桌面壳会传),不设时 --dev 是 dev、其余是 prod。
+const channel =
+  self.ZULV_CHANNEL === "dev" || self.ZULV_CHANNEL === "prod"
+    ? self.ZULV_CHANNEL
+    : devMode
+      ? "dev"
+      : "prod";
 const SHUTDOWN_DEADLINE_MS = 8000;
 
 // 非 dev 时由服务端托管构建好的网页(`vp run build` 之后)。ZULV_WEB_DIST 可以指向别处。
-const builtWeb =
-  process.env.ZULV_WEB_DIST ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
+const builtWeb = self.ZULV_WEB_DIST ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
 const webDist = existsSync(join(builtWeb, "index.html")) ? builtWeb : undefined;
 
 // demo 用的是测试夹具 test/fake-agent.ts,打包版里没有它:只在开发时开。ZULV_DEMO_AGENT=1/0 强制开关,不设时跟随 --dev。
@@ -123,6 +147,7 @@ const server = await startWsServer({
   host: HOST,
   port: PORT,
   mode: devMode ? "dev" : "prod",
+  channel,
   diagnostics,
   allowedOrigins: new Set([
     ...allowedOriginsFor(devMode ? [PORT, DEV_WEB_PORT] : [PORT]),
@@ -176,4 +201,4 @@ process.on("SIGTERM", () => void shutdown());
 // 开发时由 dev-supervisor 拉起:祖先进程没了(被强杀、终端被关)就自己退出,不留孤儿进程占端口。
 if (devMode) onAncestorGone(() => void shutdown());
 // 桌面壳拉起时:壳(直接父进程)没了就退出,不管更远的祖先。
-else if (process.env.ZULV_EXIT_WITH_PARENT === "1") onAncestorGone(() => void shutdown(), 1000, 1);
+else if (self.ZULV_EXIT_WITH_PARENT === "1") onAncestorGone(() => void shutdown(), 1000, 1);

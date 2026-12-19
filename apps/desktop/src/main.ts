@@ -36,6 +36,7 @@ import { getLocale, messages, setLocale } from "./i18n.ts";
 import { loadLoginPath } from "./loginShell.ts";
 import { buildMenuTemplate } from "./menu.ts";
 import { externalUrl, guestNavigationAllowed, isSameOrigin } from "./navigation.ts";
+import { CHANNEL_PROFILES, resolveChannel } from "./channel.ts";
 import { desktopPort, portInUseHint } from "./port.ts";
 import { startServer, type ServerHandle } from "./serverProcess.ts";
 import { createTrayController, type TrayController } from "./trayHost.ts";
@@ -50,11 +51,25 @@ import {
 // 桌面壳:主进程拉起服务端子进程,窗口加载服务端托管的同一个网页。
 // 服务端拥有文件系统、agent 进程和状态;壳只是个窗口,所以界面里不需要(也没有)任何 Node 权限。
 
-app.setName("zulv");
+// 开发时从仓库里直接跑源码;打包后 `scripts/package.mjs` 把编好的服务端和网页放在应用目录里(app.getAppPath())
+const root = resolve(import.meta.dirname, "../../..");
+
+// 打包版不在仓库里,当前目录也是随启动方式变的(Finder 里是 /):只认 ~/.zulv/.env
+loadEnvFiles(
+  process.env,
+  app.isPackaged ? [join(homedir(), ".zulv", ".env")] : defaultEnvFiles(undefined, undefined, root),
+);
+
+// 渠道(prod / dev,见 channel.ts)决定应用名、userData、端口、日志目录和图标。
+// 必须在读任何路径(userData、logs)和申请单实例锁之前定下来,所以排在最前面,env 文件读完之后。
+const channel = resolveChannel(process.env, app.isPackaged);
+const profile = CHANNEL_PROFILES[channel];
+app.setName(profile.name);
+app.setPath("userData", join(app.getPath("appData"), profile.userDataDir));
 // macOS 的"关于"窗口默认读 .app 的 Info.plist,开发时那是 Electron 自己的版本号:改成应用的版本(package.json),
 // 括号里(macOS 的 build 号位置)放 Electron 版本,排查问题时用得上
 app.setAboutPanelOptions({
-  applicationName: "zulv",
+  applicationName: profile.name,
   applicationVersion: app.getVersion(),
   version: `Electron ${process.versions.electron}`,
 });
@@ -66,7 +81,7 @@ teeConsole(log);
 logCrashes(log);
 log.write(
   "info",
-  `zulv ${app.getVersion()} starting (electron ${process.versions.electron}, ${process.platform} ${process.arch}, ${app.isPackaged ? "packaged" : "dev"})`,
+  `${profile.name} ${app.getVersion()} starting (electron ${process.versions.electron}, ${process.platform} ${process.arch}, ${app.isPackaged ? "packaged" : "from source"}, channel ${channel})`,
 );
 // 窗口的渲染进程、GPU 等子进程崩了:页面白屏或卡死,用户什么也看不到,至少留下原因
 app.on("render-process-gone", (_event, contents, details) =>
@@ -83,14 +98,6 @@ app.on("child-process-gone", (_event, details) =>
   ),
 );
 
-// 开发时从仓库里直接跑源码;打包后 `scripts/package.mjs` 把编好的服务端和网页放在应用目录里(app.getAppPath())
-const root = resolve(import.meta.dirname, "../../..");
-
-// 打包版不在仓库里,当前目录也是随启动方式变的(Finder 里是 /):只认 ~/.zulv/.env
-loadEnvFiles(
-  process.env,
-  app.isPackaged ? [join(homedir(), ".zulv", ".env")] : defaultEnvFiles(undefined, undefined, root),
-);
 const serverEntry =
   process.env.ZULV_SERVER_ENTRY ??
   (app.isPackaged
@@ -99,9 +106,8 @@ const serverEntry =
 const webDist =
   process.env.ZULV_WEB_DIST ??
   (app.isPackaged ? join(app.getAppPath(), "web") : join(root, "apps/web/dist"));
-const trayIconPath = app.isPackaged
-  ? join(app.getAppPath(), "trayTemplate.png")
-  : join(root, "apps/desktop/public/trayTemplate.png");
+const assetsDir = app.isPackaged ? app.getAppPath() : join(root, "apps/desktop/public");
+const trayIconPath = join(assetsDir, profile.trayIcon);
 
 let server: ServerHandle | null = null;
 let window: BrowserWindow | null = null;
@@ -130,7 +136,7 @@ async function launchServer(): Promise<ServerHandle> {
 
   // 从 Finder 启动时 PATH 很短,找不到 pi / opencode 之类的命令
   const loginPath = await loadLoginPath(process.env.SHELL ?? "/bin/zsh");
-  const port = desktopPort(process.env);
+  const port = desktopPort(process.env, channel);
   return startServer({
     // Electron 自带的 Node(24+)能直接跑服务端的 TypeScript,也带 node:sqlite
     command: process.execPath,
@@ -143,6 +149,8 @@ async function launchServer(): Promise<ServerHandle> {
       ZULV_HOME: process.env.ZULV_HOME ?? join(app.getPath("userData"), "data"),
       // 固定端口:网页的 localStorage 按来源隔离,端口变了设置就丢(见 port.ts)
       ZULV_PORT: String(port),
+      // 服务端据此告诉网页自己是哪个渠道(dev 渠道的网页会换标题、图标并显示 DEV 角标)
+      ZULV_CHANNEL: channel,
       ZULV_WEB_DIST: webDist,
       ZULV_EXIT_WITH_PARENT: "1",
       ZULV_LOG_DIR: process.env.ZULV_LOG_DIR ?? logDir,
@@ -386,7 +394,7 @@ function createWindow(handle: ServerHandle): void {
     minHeight: MIN_WINDOW_SIZE.height,
     // 上次是最大化:先不显示,下面 maximize() 会把它以最大化的样子显示出来,避免先闪一下普通大小
     show: !maximized,
-    title: "zulv",
+    title: profile.name,
     // 网页加载出来之前的底色:与 Zulv 主题的 bg-app 对齐,避免启动时闪白(值见 apps/web/src/theme/themes.ts)
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#080c16" : "#e6eaf2",
     // macOS:内容延伸到标题栏下面,只留红绿灯;网页自己画标题栏并划出拖拽区(见 apps/web 的 base.css)
@@ -469,7 +477,7 @@ else
     installMenu();
     // 打包后 Dock 图标来自 .app 自己的图标,只有开发时(跑的是 Electron.app)要手动设
     if (process.platform === "darwin" && !app.isPackaged)
-      app.dock?.setIcon(join(root, "apps/desktop/public/icon.png"));
+      app.dock?.setIcon(join(assetsDir, profile.icon));
 
     let handle: ServerHandle;
     try {

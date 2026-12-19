@@ -37,6 +37,7 @@ async function setup(
     maxBufferedBytes?: number;
     helloTimeoutMs?: number;
     mode?: "dev" | "prod";
+    channel?: "dev" | "prod";
     diagnostics?: boolean;
     agents?: ReturnType<typeof singleAgent>;
     titleGenerator?: CoreOptions["titleGenerator"];
@@ -94,10 +95,28 @@ describe("ws auth", () => {
     clients.push(client);
     expect(await client.request("hello", { token })).toEqual({
       mode: "prod",
+      channel: "prod",
       diagnostics: false,
       scopes: ["read", "write", "terminal", "admin"],
       // 测试客户端从回环地址、带本机 Origin 连上来
       localClient: true,
+    });
+  });
+
+  it("reports the release channel, following the mode by default", async () => {
+    await setup({ mode: "dev" });
+    const client = await TestClient.open(server.port);
+    clients.push(client);
+    expect(await client.request("hello", { token })).toMatchObject({ mode: "dev", channel: "dev" });
+  });
+
+  it("lets the channel be set independently of the mode", async () => {
+    await setup({ channel: "dev" });
+    const client = await TestClient.open(server.port);
+    clients.push(client);
+    expect(await client.request("hello", { token })).toMatchObject({
+      mode: "prod",
+      channel: "dev",
     });
   });
 

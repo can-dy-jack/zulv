@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { externalUrl, isSameOrigin } from "./navigation.ts";
 import { DEFAULT_DESKTOP_PORT, desktopPort, portInUseHint } from "./port.ts";
-import { extractPath } from "./loginShell.ts";
+import { extractPath, loadLoginPath } from "./loginShell.ts";
 import { parseReadyLine, startServer, type ServerHandle } from "./serverProcess.ts";
 
 const handles: ServerHandle[] = [];
@@ -245,6 +245,17 @@ describe("navigation policy", () => {
   });
 });
 
+describe("loadLoginPath", () => {
+  it.skipIf(process.platform === "win32")(
+    "asks a real login shell for PATH (the marker must not glue onto the variable name)",
+    async () => {
+      const path = await loadLoginPath("/bin/sh");
+      expect(path).not.toBeNull();
+      expect(path).toContain("/usr/bin");
+    },
+  );
+});
+
 describe("extractPath", () => {
   it("finds the PATH between the markers even when rc files print noise", () => {
     expect(extractPath("Welcome!\n__ZULV_PATH__/usr/bin:/opt/x/bin__ZULV_PATH__\nbye")).toBe(
@@ -263,6 +274,11 @@ describe("desktopPort", () => {
   it("defaults to a fixed port that differs from the CLI default", () => {
     expect(desktopPort({})).toBe(DEFAULT_DESKTOP_PORT);
     expect(DEFAULT_DESKTOP_PORT).not.toBe(27182);
+  });
+
+  it("uses a different default port for the dev channel", () => {
+    expect(desktopPort({}, "dev")).not.toBe(desktopPort({}, "prod"));
+    expect(desktopPort({ ZULV_DESKTOP_PORT: "4000" }, "dev")).toBe(4000);
   });
 
   it("can be overridden, and rejects invalid values", () => {
