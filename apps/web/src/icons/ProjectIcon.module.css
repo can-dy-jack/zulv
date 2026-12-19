@@ -4,3 +4,28 @@
   border-radius: var(--radius-sm);
   object-fit: contain;
 }
+
+/* 无图标项目的单字徽章:柔底深字,色相取主题分类色板 */
+.monogram {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  border-radius: clamp(3px, calc(var(--icon-size) * 0.27), 6px);
+  background: color-mix(in srgb, var(--badge-tone) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--badge-tone) 22%, transparent);
+  color: color-mix(in srgb, var(--badge-tone) 82%, var(--text-1));
+  font-family: var(--font-sans);
+  font-size: max(9px, calc(var(--icon-size) * 0.61));
+  font-weight: 600;
+  line-height: 1;
+  user-select: none;
+}
+
+:global(html[data-color-scheme="dark"]) .monogram {
+  background: color-mix(in srgb, var(--badge-tone) 18%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--badge-tone) 28%, transparent);
+  color: color-mix(in srgb, var(--badge-tone) 86%, var(--text-1));
+}

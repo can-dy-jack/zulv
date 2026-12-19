@@ -117,6 +117,40 @@ describe("resolveProjectIconPath", () => {
   it("returns null for a missing directory", async () => {
     expect(await resolveProjectIconPath(join(tempDir("icon-"), "nope"))).toBeNull();
   });
+
+  it("finds desktop/logo icons and falls back to first-level monorepo apps", async () => {
+    const desktopRoot = tempDir("icon-desktop-");
+    write(desktopRoot, "src-tauri/icons/icon.png");
+    expect(await resolveProjectIconPath(desktopRoot)).toBe(
+      join(desktopRoot, "src-tauri/icons/icon.png"),
+    );
+
+    const monoRoot = tempDir("icon-mono-");
+    write(monoRoot, "apps/web/public/favicon.svg");
+    expect(await resolveProjectIconPath(monoRoot)).toBe(
+      join(monoRoot, "apps/web/public/favicon.svg"),
+    );
+
+    const monoHtmlRoot = tempDir("icon-mono-html-");
+    write(monoHtmlRoot, "apps/web/index.html", `<link rel="icon" href="/brand.png">`);
+    write(monoHtmlRoot, "apps/web/public/brand.png");
+    expect(await resolveProjectIconPath(monoHtmlRoot)).toBe(
+      join(monoHtmlRoot, "apps/web/public/brand.png"),
+    );
+  });
+
+  it("ignores hidden or escaping paths inside monorepo apps", async () => {
+    const root = tempDir("icon-mono-escape-");
+    const outside = tempDir("outside-");
+    write(outside, "secret.png");
+    write(root, "apps/.hidden/favicon.svg");
+    write(
+      root,
+      "apps/web/index.html",
+      `<link rel="icon" href="../../../${outside.split("/").pop()}/secret.png">`,
+    );
+    expect(await resolveProjectIconPath(root)).toBeNull();
+  });
 });
 
 describe("createProjectIcons", () => {

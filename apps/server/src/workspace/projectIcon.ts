@@ -1,5 +1,5 @@
 import { isScratchProject, type Project } from "@zulv/contracts";
-import { open, readFile, realpath, stat } from "node:fs/promises";
+import { open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { extname, isAbsolute, join, relative, resolve } from "node:path";
 import { expandHome } from "./directories.ts";
 
@@ -43,7 +43,63 @@ const WELL_KNOWN = [
   "assets/logo.svg",
   "assets/logo.png",
   ".idea/icon.svg",
+  "icon.svg",
+  "icon.png",
+  "logo.svg",
+  "logo.png",
+  "public/icon.svg",
+  "public/icon.png",
+  "public/logo.svg",
+  "public/logo.png",
+  "public/apple-touch-icon.png",
+  "src/assets/icon.svg",
+  "src/assets/icon.png",
+  "src/assets/logo.svg",
+  "src/assets/logo.png",
+  "images/icon.svg",
+  "images/icon.png",
+  "images/logo.svg",
+  "images/logo.png",
+  "docs/public/favicon.svg",
+  "docs/public/favicon.png",
+  "docs/public/favicon.ico",
+  "src-tauri/icons/icon.png",
+  "src-tauri/icons/128x128.png",
+  "src-tauri/icons/icon.ico",
+  "build/icon.png",
+  "build/icon.ico",
+  "resources/icon.png",
+  "resources/icon.ico",
+  "electron/icon.png",
+  "electron/icon.ico",
 ];
+
+/** Monorepo `apps/*` 子应用里优先查找的精简路径与源码入口(只扫一级目录)。 */
+const MAX_MONOREPO_APPS = 8;
+const MONOREPO_APP_WELL_KNOWN = [
+  "favicon.svg",
+  "favicon.ico",
+  "favicon.png",
+  "public/favicon.svg",
+  "public/favicon.ico",
+  "public/favicon.png",
+  "public/icon.svg",
+  "public/icon.png",
+  "public/logo.svg",
+  "public/logo.png",
+  "public/apple-touch-icon.png",
+  "app/favicon.ico",
+  "app/favicon.png",
+  "app/icon.svg",
+  "app/icon.png",
+  "src/favicon.svg",
+  "src/favicon.ico",
+  "build/icon.png",
+  "build/icon.ico",
+  "resources/icon.png",
+  "resources/icon.ico",
+];
+const MONOREPO_APP_SOURCE_FILES = ["index.html", "public/index.html"];
 
 const SOURCE_FILES = [
   "index.html",
@@ -133,11 +189,16 @@ async function firstUsable(root: string, candidates: readonly string[]): Promise
   return null;
 }
 
-async function declaredIcon(root: string): Promise<string | null> {
-  for (const file of SOURCE_FILES) {
+async function declaredIcon(
+  root: string,
+  sourceFiles: readonly string[] = SOURCE_FILES,
+  baseDir = "",
+): Promise<string | null> {
+  for (const file of sourceFiles) {
+    const relativeFile = baseDir === "" ? file : join(baseDir, file);
     let source: string;
     try {
-      const handle = await open(join(root, file), "r");
+      const handle = await open(join(root, relativeFile), "r");
       try {
         const buffer = Buffer.alloc(SOURCE_SCAN_BYTES);
         const { bytesRead } = await handle.read(buffer, 0, SOURCE_SCAN_BYTES, 0);
@@ -148,7 +209,36 @@ async function declaredIcon(root: string): Promise<string | null> {
     } catch {
       continue;
     }
-    const found = await firstUsable(root, extractIconHrefs(source).flatMap(hrefCandidates));
+    const candidates = extractIconHrefs(source)
+      .flatMap(hrefCandidates)
+      .map((candidate) => (baseDir === "" ? candidate : join(baseDir, candidate)));
+    const found = await firstUsable(root, candidates);
+    if (found !== null) return found;
+  }
+  return null;
+}
+
+/** 根目录没找到时,轻量扫 `apps/*` 一级子目录(按名称排序、最多前 8 个),适配 monorepo 工程。 */
+async function monorepoAppIcon(root: string): Promise<string | null> {
+  let entries;
+  try {
+    entries = await readdir(join(root, "apps"), { withFileTypes: true });
+  } catch {
+    return null;
+  }
+  const appDirs = entries
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort()
+    .slice(0, MAX_MONOREPO_APPS);
+
+  for (const dir of appDirs) {
+    const appBase = join("apps", dir);
+    const found =
+      (await firstUsable(
+        root,
+        MONOREPO_APP_WELL_KNOWN.map((candidate) => join(appBase, candidate)),
+      )) ?? (await declaredIcon(root, MONOREPO_APP_SOURCE_FILES, appBase));
     if (found !== null) return found;
   }
   return null;
@@ -190,7 +280,7 @@ export async function isUsableIconPath(rootPath: string, iconPath: string): Prom
 
 /**
  * 项目的图标文件(绝对路径);找不到返回 null。优先级:用户手动指定 > 项目文件声明 >
- * 常见路径 > 源码里声明的 > 兜底。手动指定的文件不可用(被删了)就继续自动查找。
+ * 常见路径 > 源码里声明的 > monorepo `apps/*` 一级子应用 > 兜底。手动指定的文件不可用(被删了)就继续自动查找。
  */
 export async function resolveProjectIconPath(
   rootPath: string,
@@ -203,6 +293,7 @@ export async function resolveProjectIconPath(
     (await projectFileIcon(root)) ??
     (await firstUsable(root, WELL_KNOWN)) ??
     (await declaredIcon(root)) ??
+    (await monorepoAppIcon(root)) ??
     (await firstUsable(root, FALLBACK))
   );
 }
