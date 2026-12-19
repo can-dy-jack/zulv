@@ -5,7 +5,7 @@ import styles from "./MarkdownPreviewPage.module.css";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
 /**
- * Markdown 渲染预览:只在服务端开放诊断时出现(dev,或 ZULV_DIAGNOSTICS=1)。
+ * Markdown 渲染预览:只在 dev 渠道出现。
  * 用对话里同款的 RichText(懒加载的 Markdown)渲染示例文档,覆盖目前支持的所有语法。
  * 给 Markdown 渲染组件新增任何支持,记得同步更新 markdownPreviewSample.ts 里的用例。
  */

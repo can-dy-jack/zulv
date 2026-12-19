@@ -53,7 +53,7 @@ interface PageDef {
 
 interface GroupDef {
   readonly id: "general" | "agent" | "code" | "connection" | "about" | "lab" | "diagnostics";
-  /** 只在服务端开放诊断时出现(dev,或 ZULV_DIAGNOSTICS=1)。 */
+  /** 只在 dev 渠道出现。 */
   readonly devOnly?: true;
   /** 标题只给读屏用,屏幕上靠留白与上一组分开。 */
   readonly headingHidden?: true;
@@ -186,15 +186,15 @@ interface SettingsDialogProps {
 export function SettingsDialog({ open, onOpenChange, page: requestedPage }: SettingsDialogProps) {
   const { t } = useTranslation();
   const scopes = useScopes();
-  // 诊断相关的页面只在开发时出现:服务端 --dev,或 ZULV_DIAGNOSTICS=1
-  const diagnostics = useServerInfo()?.diagnostics === true;
+  // 开发专用的页面只在 dev 渠道出现
+  const dev = useServerInfo()?.channel === "dev";
   const [pageId, setPageId] = useState<PageId>("appearance");
   const [query, setQuery] = useState("");
   useEffect(() => {
     if (open && requestedPage != null) setPageId(requestedPage);
     if (!open) setQuery("");
   }, [open, requestedPage]);
-  const allowed = GROUPS.filter((group) => group.devOnly !== true || diagnostics)
+  const allowed = GROUPS.filter((group) => group.devOnly !== true || dev)
     .map((group) => ({
       ...group,
       pages: group.pages.filter((item) => item.adminOnly !== true || scopes.has("admin")),

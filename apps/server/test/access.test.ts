@@ -106,7 +106,6 @@ describe("scoped sessions", () => {
       ["openScratchProject", undefined],
       ["createPairing", { label: "x", scopes: ["read"] }],
       ["listAuthSessions", undefined],
-      ["getDiagnostics", undefined],
       ["getServerSettings", undefined],
       ["updateServerSettings", { autoSettleDays: 1 }],
       ["probeAgent", { agentId: "acp" }],

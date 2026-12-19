@@ -1233,7 +1233,6 @@ export const ClientFrame = Schema.Union([
       error: Schema.optionalKey(Schema.String),
     }),
   }),
-  Schema.Struct({ id: Id, method: Schema.Literal("getDiagnostics") }),
   /** 开一个临时会话再关掉,确认 agent 真的能起来;会 spawn 进程,所以是 admin。 */
   Schema.Struct({
     id: Id,
@@ -1772,8 +1771,6 @@ export const ServerInfo = Schema.Struct({
   mode: ServerMode,
   /** 发行渠道(`ZULV_CHANNEL`,没设时跟随 `mode`);老服务端没有这个字段,按 prod 处理。 */
   channel: Schema.optionalKey(ServerChannel),
-  /** 是否开放诊断接口(getDiagnostics / probeProvider);客户端据此显示诊断面板。 */
-  diagnostics: Schema.Boolean,
   /** 当前连接拥有的权限。界面据此隐藏做不了的操作(服务端仍会校验)。 */
   scopes: Schema.Array(Scope),
   /** 当前连接对应的会话 id;owner 没有。 */
@@ -1789,63 +1786,6 @@ export const ServerInfo = Schema.Struct({
   localClient: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerInfo = typeof ServerInfo.Type;
-
-export const DiagnosticsRuns = Schema.Struct({
-  starting: Schema.Number,
-  running: Schema.Number,
-  waiting: Schema.Number,
-  /** 最早一个活动 run 的开始时间(ISO);没有就是 null。 */
-  longestStartedAt: Schema.NullOr(Schema.String),
-});
-export type DiagnosticsRuns = typeof DiagnosticsRuns.Type;
-
-/** outbox 里对排障最有用的一条副作用:最老的 pending 或最近失败的。 */
-export const DiagnosticsOutboxEffect = Schema.Struct({
-  type: Schema.String,
-  threadId: Schema.String,
-  attemptCount: Schema.Number,
-  createdAt: Schema.String,
-  availableAt: Schema.String,
-  updatedAt: Schema.String,
-  lastError: Schema.NullOr(Schema.String),
-});
-export type DiagnosticsOutboxEffect = typeof DiagnosticsOutboxEffect.Type;
-
-/** 开着但不健康的 Provider;disabled/ready 的不算。 */
-export const DiagnosticsAgentProblem = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  status: AgentStatus,
-  auth: AgentAuthStatus,
-  message: Schema.NullOr(Schema.String),
-});
-export type DiagnosticsAgentProblem = typeof DiagnosticsAgentProblem.Type;
-
-export const Diagnostics = Schema.Struct({
-  pid: Schema.Number,
-  startedAt: Schema.String,
-  node: Schema.String,
-  /** 当前连着的 WebSocket 客户端数。 */
-  clients: Schema.Number,
-  /** 活着的 provider 会话(子进程)数。 */
-  sessions: Schema.Number,
-  /** 活动 run 按状态拆开;waiting 通常在等用户审批。 */
-  runs: DiagnosticsRuns,
-  /** 活着的终端(pty)数。 */
-  terminals: Schema.Number,
-  outbox: Schema.Struct({
-    pending: Schema.Number,
-    running: Schema.Number,
-    failed: Schema.Number,
-    /** 最老的一条 pending(不管有没有到重试时间);看它判断队列是不是卡住。 */
-    oldestPending: Schema.NullOr(DiagnosticsOutboxEffect),
-    /** 最近一条彻底失败的副作用。 */
-    latestFailure: Schema.NullOr(DiagnosticsOutboxEffect),
-  }),
-  /** 开着但 warning/error 的 Provider。 */
-  agentProblems: Schema.Array(DiagnosticsAgentProblem),
-});
-export type Diagnostics = typeof Diagnostics.Type;
 
 export const ProbeResult = Schema.Struct({
   ok: Schema.Boolean,
@@ -2234,7 +2174,6 @@ export interface RpcResults {
   readonly createPairing: PairingInfo;
   readonly listAuthSessions: ReadonlyArray<AuthSessionInfo>;
   readonly revokeAuthSession: Record<string, never>;
-  readonly getDiagnostics: Diagnostics;
   readonly probeAgent: ProbeResult;
   readonly listAgents: AgentList;
   readonly checkAgents: AgentList;

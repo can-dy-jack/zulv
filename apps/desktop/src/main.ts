@@ -154,8 +154,6 @@ async function launchServer(): Promise<ServerHandle> {
       ZULV_WEB_DIST: webDist,
       ZULV_EXIT_WITH_PARENT: "1",
       ZULV_LOG_DIR: process.env.ZULV_LOG_DIR ?? logDir,
-      // 未打包(`vp run desktop`)时打开诊断面板,和 `vp run dev` 一样能看到底部的开发信息
-      ...(app.isPackaged ? {} : { ZULV_DIAGNOSTICS: process.env.ZULV_DIAGNOSTICS ?? "1" }),
     },
     // 直接写 stdout:服务端自己已经写了 server.log,别再经 console 抄进 desktop.log 里重复一份
     onLog: (line) => process.stdout.write(`[server] ${line}\n`),

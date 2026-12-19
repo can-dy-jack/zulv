@@ -3,7 +3,6 @@ import { Outlet, useNavigate, useParams, useRouterState, useSearch } from "@tans
 import { useEffect, useRef, useState } from "react";
 import { listCommands, useCommands, useShortcutHost } from "./commands/registry.ts";
 import { formatShortcut, isMacPlatform, isShortcutId, useShortcuts } from "./commands/shortcuts.ts";
-import { DevPanel } from "./panels/DevPanel.tsx";
 import { BrowserLayer } from "./browser/BrowserLayer.tsx";
 import { GalleryHost } from "./gallery/GalleryHost.tsx";
 import { useHistoryNav } from "./layout/historyNav.ts";
@@ -304,7 +303,6 @@ export function App() {
         preferredProjectId={scope?.id ?? selectedProjectId}
         onCreate={(projectId, worktree) => void startNewThread(projectId, worktree)}
       />
-      <DevPanel />
     </div>
   );
 }

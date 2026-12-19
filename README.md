@@ -63,7 +63,6 @@ vp run desktop                         # 构建网页并启动桌面壳
 | `ZULV_WEB_DIST`        | `apps/web/dist`          | 网页构建产物目录                                   |
 | `ZULV_DESKTOP_PORT`    | `27183`                  | 桌面版端口(dev 渠道默认 `27193`)                   |
 | `ZULV_CHANNEL`         | 打包版 `prod`,源码 `dev` | 桌面版渠道:`prod`/`dev` 的数据、端口、图标互相独立 |
-| `ZULV_DIAGNOSTICS`     | dev 时开启               | `1`/`0` 开关底部开发信息栏(含未打包的桌面版)       |
 | `ZULV_LOG_DIR`         | `$ZULV_HOME/logs`        | 文件日志目录(`server.log`;桌面版是系统日志目录)    |
 
 ### 远程访问

@@ -1,7 +1,6 @@
 import {
   ClientFrameFromJson,
   isActiveRunStatus,
-  type Diagnostics,
   type Scope,
   type ServerChannel,
   type ServerMode,
@@ -30,7 +29,6 @@ import {
   getRun,
   getThread,
   getToolDetail,
-  listActiveRuns,
   listThreadItems,
   loadProjection,
   loadRunItems,
@@ -110,8 +108,6 @@ export interface WsServerOptions {
   readonly mode?: ServerMode;
   /** 发行渠道,随 hello 告诉客户端。默认跟随 mode。 */
   readonly channel?: ServerChannel;
-  /** 开放诊断接口,并告知客户端显示诊断面板。默认 dev 才开放。 */
-  readonly diagnostics?: boolean;
   readonly helloTimeoutMs?: number;
   readonly maxBufferedBytes?: number;
 }
@@ -242,7 +238,6 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   createPairing: "admin",
   listAuthSessions: "admin",
   revokeAuthSession: "admin",
-  getDiagnostics: "admin",
   probeAgent: "admin",
   // 会 spawn Provider 进程;终端方式的登录还会在服务端开 pty
   getAgentAuth: "admin",
@@ -353,93 +348,6 @@ export async function startWsServer(options: WsServerOptions) {
   const subscriptions = createSubscriptions(core.db, core.bus);
   const projectIcons = createProjectIcons();
   const mode: ServerMode = options.mode ?? "prod";
-  const diagnosticsEnabled = options.diagnostics ?? mode === "dev";
-  const startedAt = new Date().toISOString();
-
-  const diagnostics = (): Diagnostics => {
-    const counts = Object.fromEntries(
-      (
-        core.db
-          .prepare("SELECT status, COUNT(*) AS n FROM effect_outbox GROUP BY status")
-          .all() as { status: string; n: number }[]
-      ).map((row) => [row.status, row.n]),
-    );
-    const effectColumns = `
-      effect_type AS type, thread_id AS threadId, attempt_count AS attemptCount,
-      created_at AS createdAt, available_at AS availableAt, updated_at AS updatedAt,
-      last_error AS lastError
-    `;
-    type EffectRow = {
-      type: string;
-      threadId: string;
-      attemptCount: number;
-      createdAt: string;
-      availableAt: string;
-      updatedAt: string;
-      lastError: string | null;
-    };
-    const oldestPending =
-      (core.db
-        .prepare(
-          `SELECT ${effectColumns} FROM effect_outbox
-           WHERE status = 'pending' ORDER BY created_at, rowid LIMIT 1`,
-        )
-        .get() as EffectRow | undefined) ?? null;
-    const latestFailure =
-      (core.db
-        .prepare(
-          `SELECT ${effectColumns} FROM effect_outbox
-           WHERE status = 'failed' ORDER BY updated_at DESC, rowid DESC LIMIT 1`,
-        )
-        .get() as EffectRow | undefined) ?? null;
-
-    const active = listActiveRuns(core.db);
-    const runs = {
-      starting: 0,
-      running: 0,
-      waiting: 0,
-      longestStartedAt: null as string | null,
-    };
-    for (const run of active) {
-      if (run.status === "starting") runs.starting += 1;
-      else if (run.status === "running") runs.running += 1;
-      else if (run.status === "waiting") runs.waiting += 1;
-    }
-    runs.longestStartedAt =
-      active
-        .map((run) => run.startedAt)
-        .filter((value): value is string => value !== null)
-        .sort()[0] ?? null;
-
-    return {
-      pid: process.pid,
-      startedAt,
-      node: process.version,
-      clients: wss.clients.size,
-      sessions: core.sessions.count(),
-      runs,
-      terminals: core.terminals.count(),
-      outbox: {
-        pending: counts["pending"] ?? 0,
-        running: counts["running"] ?? 0,
-        failed: counts["failed"] ?? 0,
-        oldestPending,
-        latestFailure,
-      },
-      agentProblems: core.agents
-        .list()
-        .agents.filter(
-          (agent) => agent.enabled && (agent.status === "warning" || agent.status === "error"),
-        )
-        .map((agent) => ({
-          id: agent.id,
-          name: agent.name,
-          status: agent.status,
-          auth: agent.auth,
-          message: agent.message ?? null,
-        })),
-    };
-  };
 
   const http: Server = createServer((request, response) => {
     if ((request.url ?? "").split("?")[0] === "/mcp") {
@@ -538,7 +446,6 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"hello">(frame.id, {
             mode,
             channel: options.channel ?? mode,
-            diagnostics: diagnosticsEnabled,
             scopes: [...current.scopes],
             ...(current.sessionId === null ? {} : { sessionId: current.sessionId }),
             ...(issuedSessionToken === undefined ? {} : { sessionToken: issuedSessionToken }),
@@ -1160,10 +1067,6 @@ export async function startWsServer(options: WsServerOptions) {
             throw error;
           }
         }
-        case "getDiagnostics":
-          if (!diagnosticsEnabled)
-            throw new RpcError("not_found", "Diagnostics are not enabled on this server.");
-          return reply<"getDiagnostics">(frame.id, diagnostics());
         case "listAgents":
           return reply<"listAgents">(frame.id, core.agents.list());
         case "checkAgents": {

@@ -1,5 +1,5 @@
 /**
- * Markdown 预览页(settings/MarkdownPreviewPage.tsx)用的示例文档,只在 ZULV_DIAGNOSTICS=1 时可见。
+ * Markdown 预览页(settings/MarkdownPreviewPage.tsx)用的示例文档,只在 dev 渠道可见。
  * 用对话里同款的渲染组件渲染,覆盖目前支持的所有语法(含嵌套和各种边界情况)。
  * 给 Markdown 渲染组件新增任何支持,都要在这里补对应的用例。
  *

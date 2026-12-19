@@ -30,7 +30,6 @@ const SELF_ENV = [
   "ZULV_LOG_DIR",
   "ZULV_WEB_DIST",
   "ZULV_EXIT_WITH_PARENT",
-  "ZULV_DIAGNOSTICS",
   "ZULV_CHANNEL",
 ] as const;
 const self: Partial<Record<(typeof SELF_ENV)[number], string>> = {};
@@ -67,9 +66,6 @@ const PORT = await resolvePort(Number(self.ZULV_PORT ?? 27182));
 const DEV_WEB_PORT = 5173;
 const DEV_WEB_URL = `http://127.0.0.1:${DEV_WEB_PORT}/`;
 const devMode = process.argv.includes("--dev");
-// 诊断面板:ZULV_DIAGNOSTICS=1/0 强制开关,不设时跟随 --dev。
-// 桌面壳开发运行时靠它打开(它托管构建好的网页,不能用 --dev)。
-const diagnostics = self.ZULV_DIAGNOSTICS === undefined ? devMode : self.ZULV_DIAGNOSTICS === "1";
 // 发行渠道:ZULV_CHANNEL=prod/dev 显式指定(桌面壳会传),不设时 --dev 是 dev、其余是 prod。
 const channel =
   self.ZULV_CHANNEL === "dev" || self.ZULV_CHANNEL === "prod"
@@ -148,7 +144,6 @@ const server = await startWsServer({
   port: PORT,
   mode: devMode ? "dev" : "prod",
   channel,
-  diagnostics,
   allowedOrigins: new Set([
     ...allowedOriginsFor(devMode ? [PORT, DEV_WEB_PORT] : [PORT]),
     ...network.extraOrigins,

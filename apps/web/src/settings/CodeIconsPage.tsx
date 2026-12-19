@@ -4,7 +4,7 @@ import { LANGUAGE_ICONS } from "../icons/languageIcons.ts";
 import styles from "./CodeIconsPage.module.css";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 
-/** 代码语言图标预览:只在服务端开放诊断时出现(dev,或 ZULV_DIAGNOSTICS=1)。 */
+/** 代码语言图标预览:只在 dev 渠道出现。 */
 export function CodeIconsPage() {
   const { t } = useTranslation();
   return (
