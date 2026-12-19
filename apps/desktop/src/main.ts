@@ -24,6 +24,7 @@ import {
   type BrowserOpenDetail,
 } from "@zulv/shared/browser";
 import { MENU_COMMAND_EVENT } from "@zulv/shared/shortcuts";
+import { parseTrayAction, TRAY_STATE_EVENT } from "@zulv/shared/tray";
 import {
   browserUserAgent,
   buildGuestContextMenu,
@@ -37,6 +38,7 @@ import { buildMenuTemplate } from "./menu.ts";
 import { externalUrl, guestNavigationAllowed, isSameOrigin } from "./navigation.ts";
 import { desktopPort, portInUseHint } from "./port.ts";
 import { startServer, type ServerHandle } from "./serverProcess.ts";
+import { createTrayController, type TrayController } from "./trayHost.ts";
 import {
   MIN_WINDOW_SIZE,
   parseWindowState,
@@ -97,9 +99,14 @@ const serverEntry =
 const webDist =
   process.env.ZULV_WEB_DIST ??
   (app.isPackaged ? join(app.getAppPath(), "web") : join(root, "apps/web/dist"));
+const trayIconPath = app.isPackaged
+  ? join(app.getAppPath(), "trayTemplate.png")
+  : join(root, "apps/desktop/public/trayTemplate.png");
 
 let server: ServerHandle | null = null;
 let window: BrowserWindow | null = null;
+let trayController: TrayController | null = null;
+let pendingCommand: string | null = null;
 let quitting = false;
 /** 把窗口当前状态立刻写盘(关窗口、退出前调用);窗口没了就什么也不做。 */
 let flushWindowState: () => void = () => {};
@@ -161,6 +168,14 @@ function installMenu(): void {
         runCommand,
         openLogs: () => void shell.openPath(logDir),
         clearBrowserData: () => void clearBrowserData(),
+        ...(trayController === null
+          ? {}
+          : {
+              menuBarIcon: {
+                enabled: trayController.isEnabled(),
+                toggle: () => trayController?.toggleEnabled(),
+              },
+            }),
       }),
     ),
   );
@@ -262,11 +277,27 @@ function revealWindow(target: BrowserWindow): void {
   target.focus();
 }
 
+function syncTrayStateToPage(): void {
+  if (window === null || window.isDestroyed() || trayController === null) return;
+  dispatchToPage(window.webContents, TRAY_STATE_EVENT, { enabled: trayController.isEnabled() });
+}
+
+function openMainWindow(): void {
+  if (window === null) {
+    if (server !== null) createWindow(server);
+    return;
+  }
+  revealWindow(window);
+}
+
 /** 菜单点了某个命令:没有 preload,只能在页面里派发事件,由网页的 useShortcutHost 按 id 执行。 */
 function runCommand(id: string): void {
   if (window === null) {
-    // macOS 上关了窗口应用还在,菜单仍可点:先把窗口开回来
-    if (server !== null) createWindow(server);
+    // macOS 上关了窗口应用还在,菜单或托盘仍可点:先把窗口开回来,加载后再补发命令
+    if (server !== null) {
+      pendingCommand = id;
+      createWindow(server);
+    }
     return;
   }
   revealWindow(window);
@@ -281,6 +312,7 @@ async function syncLocaleFromPage(contents: WebContents): Promise<void> {
   if (!isLocale(lang) || lang === getLocale()) return;
   setLocale(lang);
   installMenu();
+  trayController?.refreshLocale();
 }
 
 const WINDOW_STATE_SAVE_DELAY_MS = 500;
@@ -371,8 +403,13 @@ function createWindow(handle: ServerHandle): void {
     },
   });
   attachBrowserGuests(window.webContents);
-  // 只许停在服务端的页面上;外部链接交给系统浏览器,窗口不会被带到别的网站
+  // 只许停在服务端的页面上;内部动作交给主进程,外部链接交给系统浏览器,窗口不会被带到别的网站
   window.webContents.setWindowOpenHandler(({ url }) => {
+    const trayAction = parseTrayAction(url);
+    if (trayAction === "show-icon" || trayAction === "hide-icon") {
+      trayController?.setEnabled(trayAction === "show-icon");
+      return { action: "deny" };
+    }
     const external = externalUrl(url);
     if (external !== null) void shell.openExternal(external);
     return { action: "deny" };
@@ -385,7 +422,18 @@ function createWindow(handle: ServerHandle): void {
   });
   // 页面加载完读一次;在设置里改了语言,之后切路由(pushState)时也会跟上
   const { webContents } = window;
-  webContents.on("did-finish-load", () => void syncLocaleFromPage(webContents));
+  webContents.on("did-finish-load", () => {
+    void syncLocaleFromPage(webContents);
+    syncTrayStateToPage();
+    if (pendingCommand !== null) {
+      const commandId = pendingCommand;
+      pendingCommand = null;
+      // 等 React 首帧挂好 useShortcutHost 再派发
+      setTimeout(() => {
+        if (!webContents.isDestroyed()) dispatchToPage(webContents, MENU_COMMAND_EVENT, commandId);
+      }, 150);
+    }
+  });
   webContents.on("did-navigate-in-page", () => void syncLocaleFromPage(webContents));
   webContents.on("unresponsive", () => log.write("warn", "window became unresponsive"));
   webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
@@ -430,6 +478,21 @@ else
       return fatal(error instanceof Error ? error.message : String(error));
     }
     server = handle;
+    if (process.platform === "darwin") {
+      trayController = createTrayController({
+        iconPath: trayIconPath,
+        stateFile: join(app.getPath("userData"), "tray-state.json"),
+        getServer: () => server,
+        openApp: openMainWindow,
+        openUsage: () => runCommand("usage"),
+        openSettings: () => runCommand("settings"),
+        onStateChange: () => {
+          installMenu();
+          syncTrayStateToPage();
+        },
+      });
+      installMenu();
+    }
     // 服务端意外退出:没有它界面什么也做不了,告诉用户再退出
     void handle.exited.then(({ code, signal }) => {
       log.write(quitting ? "info" : "error", `server exited (${signal ?? `code ${code}`})`);
@@ -455,6 +518,7 @@ app.on("window-all-closed", () => {
 app.on("before-quit", (event) => {
   // app.exit() 不会触发窗口的 close 事件,所以退出前先把窗口状态写下来
   flushWindowState();
+  trayController?.dispose();
   if (quitting || server === null) return;
   event.preventDefault();
   quitting = true;

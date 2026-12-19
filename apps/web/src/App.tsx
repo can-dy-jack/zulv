@@ -142,6 +142,13 @@ export function App() {
       group: view,
       run: () => setSettingsOpen(true),
     },
+    {
+      id: "usage",
+      title: t("usagePage.balances"),
+      group: view,
+      keywords: ["quota", "usage", "balance", "额度", "余额", "用量"],
+      run: () => setUsageOpen(true),
+    },
     { id: "toggle-sidebar", title: t("shortcuts.toggle-sidebar"), group: view, run: toggleSidebar },
     {
       id: "go-back",

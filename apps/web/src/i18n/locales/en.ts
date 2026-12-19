@@ -152,6 +152,23 @@ export const en = {
       price: "Input price at least {{price}} per million tokens",
     },
   },
+  trayQuota: {
+    openApp: "Open zulv",
+    viewAll: "All quotas…",
+    manage: "Visible providers",
+    resetDefault: "Reset",
+    done: "Done",
+    noneSelected: "No providers selected",
+    chooseAgents: "Choose providers",
+    openSettings: "Open Settings",
+    window: {
+      plan: "Plan",
+      addon: "Add-on",
+      budget: "Budget",
+      onDemand: "On-demand",
+      quota: "Quota",
+    },
+  },
   tokensPage: {
     back: "Back",
     title: "Usage & spend",
@@ -1644,6 +1661,10 @@ export const en = {
     lineNumbers: "Code block line numbers",
     lineNumbersDescription:
       "Show line numbers in the gutter of code blocks in conversations. On by default.",
+    desktopSection: "Desktop",
+    menuBarIcon: "Show menu bar icon",
+    menuBarIconDescription:
+      "Show the zulv icon in the macOS menu bar to quickly check balances and quotas for your providers.",
     sansFont: "Interface font",
     sansFontDescription:
       "Used for text across the app. Separate several fonts with commas; the default stack is the fallback.",

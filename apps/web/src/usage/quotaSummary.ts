@@ -17,20 +17,34 @@ export interface QuotaSummary {
 const used = (window: QuotaWindow): number =>
   Math.min(100, Math.max(0, Math.round(window.usedPercent)));
 
+/** 取出快照里的全部额度窗口（主、次、其余按顺序排列）。 */
+export function quotaWindows(quota: AgentQuotaSnapshot | null): QuotaWindow[] {
+  if (quota === null || quota.status !== "ok") return [];
+  return [quota.primary, quota.secondary, ...(quota.extra ?? [])].filter(
+    (window): window is QuotaWindow => window !== undefined && window !== null,
+  );
+}
+
+/** 找出最紧的那个窗口：主、次窗口里用得最多的那个（没有主次窗口时看其余窗口）。 */
+export function tightestQuotaWindow(quota: AgentQuotaSnapshot | null): QuotaWindow | null {
+  if (quota === null || quota.status !== "ok") return null;
+  const main = [quota.primary, quota.secondary].filter(
+    (window): window is QuotaWindow => window !== undefined && window !== null,
+  );
+  const windows = main.length > 0 ? main : (quota.extra ?? []);
+  return windows.reduce<QuotaWindow | null>(
+    (best, window) => (best === null || used(window) > used(best) ? window : best),
+    null,
+  );
+}
+
 /**
  * 对话右上角"用量"按钮上的概要:主、次窗口里用得最多的那个还剩多少(没有主次窗口时看其余窗口);
  * 一个窗口都没有就退回余额;什么都没有(没登录、查失败、API Key)就没有概要。
  */
 export function quotaSummary(quota: AgentQuotaSnapshot | null): QuotaSummary | null {
   if (quota === null || quota.status !== "ok") return null;
-  const main = [quota.primary, quota.secondary].filter(
-    (window): window is QuotaWindow => window !== undefined && window !== null,
-  );
-  const windows = main.length > 0 ? main : (quota.extra ?? []);
-  const tightest = windows.reduce<QuotaWindow | null>(
-    (best, window) => (best === null || used(window) > used(best) ? window : best),
-    null,
-  );
+  const tightest = tightestQuotaWindow(quota);
   if (tightest !== null) {
     const percent = 100 - used(tightest);
     return {

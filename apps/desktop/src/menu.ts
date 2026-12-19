@@ -12,6 +12,11 @@ export interface MenuOptions {
   readonly openLogs: () => void;
   /** 清除内置浏览器分区里的 Cookie、存储和缓存(先确认)。 */
   readonly clearBrowserData: () => void;
+  /** macOS 菜单栏图标开关(可选:非 macOS 不显示该项)。 */
+  readonly menuBarIcon?: {
+    readonly enabled: boolean;
+    readonly toggle: () => void;
+  };
 }
 
 /**
@@ -26,6 +31,7 @@ export function buildMenuTemplate({
   runCommand,
   openLogs,
   clearBrowserData,
+  menuBarIcon,
 }: MenuOptions): MenuItemConstructorOptions[] {
   const mac = platform === "darwin";
   const separator: MenuItemConstructorOptions = { type: "separator" };
@@ -110,6 +116,16 @@ export function buildMenuTemplate({
       command("toggle-sidebar", m.toggleSidebar),
       command("toggle-terminal", m.toggleTerminal),
       command("toggle-right-panel", m.toggleRightPanel),
+      ...(mac && menuBarIcon !== undefined
+        ? [
+            {
+              label: m.showMenuBarIcon,
+              type: "checkbox" as const,
+              checked: menuBarIcon.enabled,
+              click: menuBarIcon.toggle,
+            },
+          ]
+        : []),
       command("focus-composer", m.focusComposer),
       command("toggle-model-picker", m.toggleModelPicker),
       command("toggle-plan-mode", m.togglePlanMode),

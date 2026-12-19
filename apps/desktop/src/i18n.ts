@@ -20,6 +20,15 @@ export interface Messages {
   readonly exitedBeforeReady: (reason: string) => string;
   readonly menu: MenuMessages;
   readonly browser: BrowserMessages;
+  readonly tray: TrayMessages;
+}
+
+/** 菜单栏图标（Tray）的悬停提示和右键菜单（tray.ts）。 */
+export interface TrayMessages {
+  readonly tooltip: string;
+  readonly openApp: string;
+  readonly openUsage: string;
+  readonly hideIcon: string;
 }
 
 /** 内置浏览器(网页里的 `<webview>`)的右键菜单和"清除浏览数据"的确认框(browserGuest.ts、main.ts)。 */
@@ -96,6 +105,7 @@ export interface MenuMessages {
   readonly help: string;
   readonly openLogs: string;
   readonly clearBrowserData: string;
+  readonly showMenuBarIcon: string;
 }
 
 const zhCN: Messages = {
@@ -162,6 +172,13 @@ const zhCN: Messages = {
     help: "帮助",
     openLogs: "打开日志目录",
     clearBrowserData: "清除内置浏览器数据…",
+    showMenuBarIcon: "显示菜单栏图标",
+  },
+  tray: {
+    tooltip: "zulv — Agent 余额",
+    openApp: "打开 zulv",
+    openUsage: "查看全部余额…",
+    hideIcon: "隐藏菜单栏图标",
   },
   browser: {
     back: "后退",
@@ -250,6 +267,13 @@ const zhTW: Messages = {
     help: "輔助說明",
     openLogs: "開啟日誌資料夾",
     clearBrowserData: "清除內建瀏覽器資料…",
+    showMenuBarIcon: "顯示選單列圖示",
+  },
+  tray: {
+    tooltip: "zulv — Agent 餘額",
+    openApp: "開啟 zulv",
+    openUsage: "檢視全部餘額…",
+    hideIcon: "隱藏選單列圖示",
   },
   browser: {
     back: "上一頁",
@@ -339,6 +363,13 @@ const en: Messages = {
     help: "Help",
     openLogs: "Open Logs Folder",
     clearBrowserData: "Clear Built-in Browser Data…",
+    showMenuBarIcon: "Show Menu Bar Icon",
+  },
+  tray: {
+    tooltip: "zulv — Agent Quotas",
+    openApp: "Open zulv",
+    openUsage: "View All Quotas…",
+    hideIcon: "Hide Menu Bar Icon",
   },
   browser: {
     back: "Back",

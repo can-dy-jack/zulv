@@ -72,4 +72,37 @@ describe("buildMenuTemplate", () => {
     click(item!);
     expect(ran).toEqual(["clear-browser-data"]);
   });
+
+  it("shows the menu bar icon checkbox only on macOS when wired", () => {
+    setLocale("en");
+    let toggled = false;
+    const macItems = flatten(
+      buildMenuTemplate({
+        platform: "darwin",
+        appName: "zulv",
+        messages: messages().menu,
+        runCommand: () => {},
+        openLogs: () => {},
+        clearBrowserData: () => {},
+        menuBarIcon: { enabled: true, toggle: () => (toggled = true) },
+      }),
+    );
+    const toggleItem = macItems.find((entry) => entry.label === "Show Menu Bar Icon");
+    expect(toggleItem).toMatchObject({ type: "checkbox", checked: true });
+    click(toggleItem!);
+    expect(toggled).toBe(true);
+
+    const winItems = flatten(
+      buildMenuTemplate({
+        platform: "win32",
+        appName: "zulv",
+        messages: messages().menu,
+        runCommand: () => {},
+        openLogs: () => {},
+        clearBrowserData: () => {},
+        menuBarIcon: { enabled: true, toggle: () => {} },
+      }),
+    );
+    expect(winItems.find((entry) => entry.label === "Show Menu Bar Icon")).toBeUndefined();
+  });
 });

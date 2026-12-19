@@ -17,6 +17,11 @@ import {
 import { AccentColorPicker } from "./AccentColorPicker.tsx";
 import { BubbleStylePicker } from "./BubbleStylePicker.tsx";
 import { FontFamilyPicker, FontSizeSteps, TypographyPreview } from "./FontSettings.tsx";
+import {
+  isMacDesktop,
+  setMenuBarIconEnabled,
+  useMenuBarIconEnabled,
+} from "../usage/trayDesktopPref.ts";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
 import styles from "./SettingsDialog.module.css";
 import { ThemeGallery, ThemeModePicker } from "./ThemePicker.tsx";
@@ -76,7 +81,30 @@ export function AppearancePage() {
       <BubbleSection />
       <FontsSection />
       <MarkdownSection />
+      {isMacDesktop() && <DesktopSection />}
     </>
+  );
+}
+
+/** macOS 桌面壳专属外观项:顶部菜单栏余额图标显隐(与"视图"菜单和托盘右键菜单实时双向同步)。 */
+function DesktopSection() {
+  const { t } = useTranslation();
+  const enabled = useMenuBarIconEnabled();
+  return (
+    <SettingsSection title={t("appearance.desktopSection")}>
+      <SettingsRow
+        title={t("appearance.menuBarIcon")}
+        description={t("appearance.menuBarIconDescription")}
+        control={
+          <Switch
+            checked={enabled}
+            onCheckedChange={setMenuBarIconEnabled}
+            aria-label={t("appearance.menuBarIcon")}
+            title={t("appearance.menuBarIcon")}
+          />
+        }
+      />
+    </SettingsSection>
   );
 }
 
