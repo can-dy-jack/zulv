@@ -1,12 +1,16 @@
 import {
   isActiveRunStatus,
   isCompactRun,
+  type AgentInfo,
+  type AgentList,
   type Checkpoint,
   type Run,
   type RunDigest,
   type TurnItem,
 } from "@zulv/contracts";
-import { stripMarkdown } from "./timelineRows.ts";
+import { thinkingLevelLabel } from "../agents/modelInfo.ts";
+import { providerGroupKey } from "../agents/providerPicker.ts";
+import { responderOf, stripMarkdown, type RunResponder } from "./timelineRows.ts";
 
 /** 用户消息少于这么多条时不显示目录(照 Codex)。 */
 export const OUTLINE_MIN_ENTRIES = 4;
@@ -28,11 +32,85 @@ export interface OutlineEntry {
   /** 这一轮最后一条回复的纯文本;还没有时为 ""。 */
   readonly reply: string;
   readonly running: boolean;
+  /** 这一轮实际用的 Provider、模型和思考强度;还没开始或旧记录没有时为 null。 */
+  readonly responder: RunResponder | null;
   readonly changes: {
     readonly files: number;
     readonly additions: number;
     readonly deletions: number;
   } | null;
+}
+
+export interface ResolvedOutlineResponder {
+  readonly agent: Pick<AgentInfo, "id" | "name" | "command"> & {
+    readonly icon?: string;
+  };
+  /** Provider 显示名;同品牌多账号且重名时附账号邮箱或实例 ID 区分。 */
+  readonly agentLabel: string;
+  /** 同品牌存在多个实例且配有标识色时的颜色;单实例时不画色点。 */
+  readonly instanceColor: string | undefined;
+  /** 模型显示名;默认模型且会话未报告具体模型时退回 `t("model.default")`。 */
+  readonly modelLabel: string;
+  /** 思考强度的显示名;没有或不知道时为 null。 */
+  readonly levelLabel: string | null;
+}
+
+type ResponderTranslate = ((key: "model.default") => string) &
+  Parameters<typeof thinkingLevelLabel>[1];
+
+/** 把 run 记录的 `RunResponder` 解析成预览卡要展示的图标、Provider 名、模型名和思考强度。 */
+export function resolveOutlineResponder(
+  responder: RunResponder,
+  list: AgentList | null,
+  t: ResponderTranslate,
+): ResolvedOutlineResponder {
+  const found = list?.agents.find((candidate) => candidate.id === responder.agentId);
+  const agent: ResolvedOutlineResponder["agent"] = found ?? {
+    id: responder.agentId,
+    name: responder.agentId,
+    command: [],
+  };
+  const siblings =
+    found === undefined || list === null
+      ? []
+      : list.agents.filter(
+          (candidate) =>
+            (candidate.enabled || candidate.id === found.id) &&
+            providerGroupKey(candidate) === providerGroupKey(found),
+        );
+  const duplicateName =
+    found !== undefined && siblings.filter((candidate) => candidate.name === found.name).length > 1;
+  const accountSuffix = found?.account?.label ?? found?.id;
+  const agentLabel =
+    duplicateName && accountSuffix !== undefined && accountSuffix !== found.name
+      ? `${found.name} (${accountSuffix})`
+      : agent.name;
+  const instanceColor = siblings.length > 1 ? found?.color : undefined;
+
+  const modelId = responder.modelId ?? responder.defaultModelId;
+  const model =
+    modelId === null
+      ? undefined
+      : (found?.models.find((candidate) => candidate.id === modelId) ??
+        (found?.defaultModel?.id === modelId ? found.defaultModel : undefined));
+  const modelLabel = model?.name ?? modelId ?? t("model.default");
+  const level = responder.thinkingLevel;
+  const levelLabel =
+    level === null
+      ? null
+      : thinkingLevelLabel(
+          model?.capabilities?.thinkingLevels?.find((entry) => entry.id === level) ?? {
+            id: level,
+          },
+          t,
+        );
+  return {
+    agent,
+    agentLabel,
+    instanceColor,
+    modelLabel,
+    levelLabel,
+  };
 }
 
 /** 回复的纯文本预览:去掉代码围栏行、表格竖线和行内 Markdown 标记。 */
@@ -85,6 +163,7 @@ export function buildOutline(input: {
       at: item.updatedAt,
       reply: reply === undefined ? "" : plainPreview(reply, REPLY_MAX),
       running: run !== undefined && isActiveRunStatus(run.status),
+      responder: run === undefined ? null : responderOf(run),
       changes:
         checkpoint === undefined || checkpoint.files.length === 0
           ? null

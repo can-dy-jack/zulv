@@ -1,18 +1,22 @@
-import { FileDiff } from "lucide-react";
+import type { AgentList } from "@zulv/contracts";
+import { Brain, FileDiff } from "lucide-react";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
   type RefObject,
 } from "react";
+import { useAgents } from "../agents/agents.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
+import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import styles from "./OutlineRail.module.css";
-import type { OutlineEntry } from "./outline.ts";
+import { resolveOutlineResponder, type OutlineEntry } from "./outline.ts";
 
 // 指针第一次进入目录时等这么久再出预览,之后在行间移动立即切换(照 Codex 的 delayOpen + skipDelay)
 const PREVIEW_DELAY_MS = 200;
@@ -77,17 +81,21 @@ function useVisibleTurns(
   return visible;
 }
 
-function Preview({
+export function OutlinePreview({
   entry,
   position,
   total,
+  agents,
 }: {
   readonly entry: OutlineEntry;
   readonly position: number;
   readonly total: number;
+  readonly agents: AgentList | null;
 }) {
   const { t } = useTranslation();
   const { formatDateTime } = useDateTimeFormat();
+  const responder =
+    entry.responder === null ? null : resolveOutlineResponder(entry.responder, agents, t);
   const title =
     entry.label !== ""
       ? entry.label
@@ -96,6 +104,30 @@ function Preview({
         : t("timeline.outline.empty");
   return (
     <>
+      {responder !== null && (
+        <div className={styles.previewResponder} data-outline-responder>
+          <ProviderIcon agent={responder.agent} size="md" />
+          <div className={styles.responderText}>
+            <span className={styles.responderAgent}>
+              {responder.instanceColor !== undefined && (
+                <span
+                  className={styles.responderDot}
+                  style={{ "--chip-color": responder.instanceColor } as CSSProperties}
+                  aria-hidden
+                />
+              )}
+              {responder.agentLabel}
+            </span>
+            <span className={styles.responderModel}>{responder.modelLabel}</span>
+          </div>
+          {responder.levelLabel !== null && (
+            <span className={styles.responderLevel} data-outline-thinking>
+              <Brain size={11} strokeWidth={1.75} aria-hidden />
+              {responder.levelLabel}
+            </span>
+          )}
+        </div>
+      )}
       <div className={styles.previewTitle}>{title}</div>
       {entry.reply !== "" ? (
         <div className={styles.previewReply}>{entry.reply}</div>
@@ -106,7 +138,7 @@ function Preview({
       )}
       {entry.changes !== null && (
         <div className={styles.previewChanges}>
-          <FileDiff size={13} strokeWidth={1.75} aria-hidden />
+          <FileDiff size={12} strokeWidth={1.75} aria-hidden />
           {t("timeline.fileCount", { count: entry.changes.files })}
           <span className={styles.add}>+{entry.changes.additions}</span>
           <span className={styles.del}>−{entry.changes.deletions}</span>
@@ -153,6 +185,7 @@ export function OutlineRail({
   readonly revision?: string;
 }) {
   const { t } = useTranslation();
+  const agents = useAgents();
   const listRef = useRef<HTMLDivElement>(null);
   const scrub = useRef<Scrub | null>(null);
   const inside = useRef(false);
@@ -339,7 +372,12 @@ export function OutlineRail({
       </div>
       {previewOpen && pointed !== null && pointedEntry !== undefined && (
         <div className={styles.preview} style={{ top: pointed.top }} aria-hidden>
-          <Preview entry={pointedEntry} position={pointedIndex + 1} total={entries.length} />
+          <OutlinePreview
+            entry={pointedEntry}
+            position={pointedIndex + 1}
+            total={entries.length}
+            agents={agents}
+          />
         </div>
       )}
     </nav>

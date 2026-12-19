@@ -1,6 +1,6 @@
-import type { Checkpoint, Run, TurnItem } from "@zulv/contracts";
+import type { AgentInfo, AgentList, Checkpoint, Run, TurnItem } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { buildOutline, plainPreview } from "./outline.ts";
+import { buildOutline, plainPreview, resolveOutlineResponder } from "./outline.ts";
 
 const now = "2026-01-01T00:00:00.000Z";
 let ordinal = 0;
@@ -39,11 +39,31 @@ const checkpoint = (runId: string, files: Checkpoint["files"]): Checkpoint => ({
   capturedAt: now,
   files,
 });
+const agent = (id: string, overrides: Partial<AgentInfo> = {}): AgentInfo => ({
+  id,
+  name: id,
+  kind: "acp",
+  command: [id],
+  builtin: true,
+  source: "builtin",
+  listed: true,
+  envNames: [],
+  installed: true,
+  enabled: true,
+  status: "ready",
+  auth: "authenticated",
+  version: null,
+  checkedAt: null,
+  capabilities: { approvals: true },
+  models: [],
+  favoriteModels: [],
+  ...overrides,
+});
 
 describe("buildOutline", () => {
-  it("每条用户消息一项,带最后一条回复和改动统计", () => {
+  it("每条用户消息一项,带最后一条回复、改动统计和这一轮的 responder", () => {
     const entries = buildOutline({
-      runs: [run("r1"), run("r2")],
+      runs: [run("r1", { agentId: "claude", modelId: "opus", thinkingLevel: "high" }), run("r2")],
       items: [
         item("u1", "r1", "user_message", { text: "修一下\n  登录   流程" }),
         item("a1", "r1", "assistant_message", { text: "先看看" }),
@@ -69,6 +89,12 @@ describe("buildOutline", () => {
         at: now,
         reply: "完成 改了 两处",
         running: false,
+        responder: {
+          agentId: "claude",
+          modelId: "opus",
+          defaultModelId: null,
+          thinkingLevel: "high",
+        },
         changes: { files: 2, additions: 5, deletions: 1 },
       },
       {
@@ -79,13 +105,19 @@ describe("buildOutline", () => {
         at: now,
         reply: "",
         running: false,
+        responder: null,
         changes: null,
       },
     ]);
   });
 
-  it("还没加载的 run 用快照里的摘要,和已加载的按 run 顺序排在一起", () => {
-    const runs = [run("o1"), run("o2", { kind: "compact" }), run("o3"), run("n1")];
+  it("还没加载的 run 用快照里的摘要,和已加载的按 run 顺序排在一起并保留 responder", () => {
+    const runs = [
+      run("o1", { agentId: "codex", defaultModelId: "gpt-5.4", thinkingLevel: "xhigh" }),
+      run("o2", { kind: "compact" }),
+      run("o3"),
+      run("n1", { agentId: "claude", modelId: "sonnet" }),
+    ];
     const entries = buildOutline({
       runs,
       items: [item("un1", "n1", "user_message", { text: "新的" })],
@@ -97,17 +129,49 @@ describe("buildOutline", () => {
       ],
     });
     expect(
-      entries.map(({ id, runId, label, reply, changes }) => ({ id, runId, label, reply, changes })),
+      entries.map(({ id, runId, label, reply, responder, changes }) => ({
+        id,
+        runId,
+        label,
+        reply,
+        responder,
+        changes,
+      })),
     ).toEqual([
-      { id: "uo1", runId: "o1", label: "最早", reply: "好", changes: null },
+      {
+        id: "uo1",
+        runId: "o1",
+        label: "最早",
+        reply: "好",
+        responder: {
+          agentId: "codex",
+          modelId: null,
+          defaultModelId: "gpt-5.4",
+          thinkingLevel: "xhigh",
+        },
+        changes: null,
+      },
       {
         id: "uo3",
         runId: "o3",
         label: "第二",
         reply: "",
+        responder: null,
         changes: { files: 1, additions: 1, deletions: 2 },
       },
-      { id: "un1", runId: "n1", label: "新的", reply: "", changes: null },
+      {
+        id: "un1",
+        runId: "n1",
+        label: "新的",
+        reply: "",
+        responder: {
+          agentId: "claude",
+          modelId: "sonnet",
+          defaultModelId: null,
+          thinkingLevel: null,
+        },
+        changes: null,
+      },
     ]);
   });
 
@@ -156,5 +220,153 @@ describe("plainPreview", () => {
 
   it("超长截断加省略号", () => {
     expect(plainPreview("abcdef", 3)).toBe("abc…");
+  });
+});
+
+describe("resolveOutlineResponder", () => {
+  const t = (key: string) => `<${key}>`;
+  const list: AgentList = {
+    defaultAgentId: "claude",
+    agents: [
+      agent("claude", {
+        name: "Claude Code",
+        color: "#d97757",
+        models: [
+          {
+            id: "claude-opus-4-6",
+            name: "Claude Opus 4.6",
+            capabilities: {
+              thinkingLevels: [{ id: "low" }, { id: "high" }, { id: "deep", name: "Deep" }],
+            },
+          },
+        ],
+        defaultModel: { id: "claude-sonnet-4-6", name: "Claude Sonnet 4.6" },
+      }),
+      agent("codex", {
+        name: "Codex",
+        base: "codex",
+        color: "#3b82f6",
+        account: { label: "personal@example.com" },
+        models: [{ id: "gpt-5.4", name: "GPT-5.4" }],
+      }),
+      agent("codex-work", {
+        name: "Codex",
+        base: "codex",
+        builtin: false,
+        color: "#10b981",
+        account: { label: "work@example.com" },
+        models: [{ id: "gpt-5.4", name: "GPT-5.4" }],
+      }),
+    ],
+  };
+
+  it("解析显式模型名与标准/自定义思考强度,单实例不画多账号色点", () => {
+    expect(
+      resolveOutlineResponder(
+        {
+          agentId: "claude",
+          modelId: "claude-opus-4-6",
+          defaultModelId: null,
+          thinkingLevel: "high",
+        },
+        list,
+        t,
+      ),
+    ).toMatchObject({
+      agentLabel: "Claude Code",
+      instanceColor: undefined,
+      modelLabel: "Claude Opus 4.6",
+      levelLabel: "<thinking.level.high>",
+    });
+
+    expect(
+      resolveOutlineResponder(
+        {
+          agentId: "claude",
+          modelId: "claude-opus-4-6",
+          defaultModelId: null,
+          thinkingLevel: "deep",
+        },
+        list,
+        t,
+      ),
+    ).toMatchObject({
+      modelLabel: "Claude Opus 4.6",
+      levelLabel: "Deep",
+    });
+  });
+
+  it("使用默认模型时优先取会话上报的 defaultModelId,未知时回退到默认模型文案", () => {
+    expect(
+      resolveOutlineResponder(
+        {
+          agentId: "claude",
+          modelId: null,
+          defaultModelId: "claude-sonnet-4-6",
+          thinkingLevel: null,
+        },
+        list,
+        t,
+      ),
+    ).toMatchObject({
+      agentLabel: "Claude Code",
+      modelLabel: "Claude Sonnet 4.6",
+      levelLabel: null,
+    });
+
+    expect(
+      resolveOutlineResponder(
+        {
+          agentId: "claude",
+          modelId: null,
+          defaultModelId: null,
+          thinkingLevel: null,
+        },
+        list,
+        t,
+      ),
+    ).toMatchObject({
+      agentLabel: "Claude Code",
+      modelLabel: "<model.default>",
+      levelLabel: null,
+    });
+  });
+
+  it("同品牌多账号重名时附带账号标识并保留实例色,已移除的 Provider 回退到 agentId", () => {
+    expect(
+      resolveOutlineResponder(
+        {
+          agentId: "codex-work",
+          modelId: "gpt-5.4",
+          defaultModelId: null,
+          thinkingLevel: "xhigh",
+        },
+        list,
+        t,
+      ),
+    ).toMatchObject({
+      agentLabel: "Codex (work@example.com)",
+      instanceColor: "#10b981",
+      modelLabel: "GPT-5.4",
+      levelLabel: "<thinking.level.xhigh>",
+    });
+
+    expect(
+      resolveOutlineResponder(
+        {
+          agentId: "removed-agent",
+          modelId: "custom-model",
+          defaultModelId: null,
+          thinkingLevel: null,
+        },
+        list,
+        t,
+      ),
+    ).toMatchObject({
+      agentLabel: "removed-agent",
+      instanceColor: undefined,
+      modelLabel: "custom-model",
+      levelLabel: null,
+    });
   });
 });

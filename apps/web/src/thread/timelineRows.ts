@@ -240,7 +240,7 @@ const durationOf = (run: Run | undefined): number | null => {
 const endpointOf = (run: Run): RunEndpoint | null =>
   run.agentId === undefined ? null : { agentId: run.agentId, modelId: run.modelId ?? null };
 
-const responderOf = (run: Run): RunResponder | null =>
+export const responderOf = (run: Run): RunResponder | null =>
   run.agentId === undefined
     ? null
     : {

@@ -58,7 +58,7 @@ const subscribe = (listener: () => void) => localeController.store.subscribe(lis
 const getSnapshot = () => localeController.store.getState();
 
 export function useLocale(): LocaleState {
-  return useSyncExternalStore(subscribe, getSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 // 时区和 12/24 小时制:同样没有 DOM 时不读存储。
@@ -70,7 +70,7 @@ const subscribeDateTime = (listener: () => void) => dateTimeController.store.sub
 const getDateTimeSnapshot = () => dateTimeController.store.getState();
 
 export function useDateTimePreferences(): DateTimePreferences {
-  return useSyncExternalStore(subscribeDateTime, getDateTimeSnapshot);
+  return useSyncExternalStore(subscribeDateTime, getDateTimeSnapshot, getDateTimeSnapshot);
 }
 
 export { useTranslation };
