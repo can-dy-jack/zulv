@@ -780,6 +780,10 @@ export const en = {
   },
   composer: {
     add: "Add",
+    addMention: "@ Reference files",
+    addMentionDescription: "Reference files and folders in the working directory",
+    addSlash: "/ Commands",
+    addSlashDescription: "Switch the model, compact the context, or run a provider command",
     unconfirmed: "Unconfirmed action (connection dropped, outcome unknown)",
     queued: "Queued {{index}}",
     cancelQueued: "Cancel queued message",

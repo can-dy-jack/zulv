@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   activeMenuItemId,
   detectComposerTrigger,
+  insertComposerTrigger,
   isSameComposerTrigger,
   replaceComposerTrigger,
 } from "./composerTrigger.ts";
@@ -47,6 +48,32 @@ describe("detectComposerTrigger", () => {
     expect(isSameComposerTrigger(a, detectComposerTrigger("@abc", 4))).toBe(true);
     expect(isSameComposerTrigger(a, detectComposerTrigger("/ab", 2))).toBe(false);
     expect(isSameComposerTrigger(a, null)).toBe(false);
+  });
+});
+
+describe("insertComposerTrigger", () => {
+  it("光标处在词首时直接插入,紧接着就能弹出对应列表", () => {
+    expect(insertComposerTrigger("", 0, 0, "mention")).toEqual({ text: "@", cursor: 1 });
+    expect(insertComposerTrigger("看 ", 2, 2, "mention")).toEqual({ text: "看 @", cursor: 3 });
+    expect(insertComposerTrigger("", 0, 0, "slash")).toEqual({ text: "/", cursor: 1 });
+    const inserted = insertComposerTrigger("看 ", 2, 2, "slash");
+    expect(detectComposerTrigger(inserted.text, inserted.cursor)).toEqual({
+      kind: "slash",
+      query: "",
+      rangeStart: 2,
+      rangeEnd: 3,
+    });
+  });
+
+  it("前一个字符不是空白时先补一个空格;替换选中的内容", () => {
+    expect(insertComposerTrigger("abc", 3, 3, "slash")).toEqual({
+      text: "abc /",
+      cursor: 5,
+    });
+    expect(insertComposerTrigger("看 abc", 2, 5, "mention")).toEqual({
+      text: "看 @",
+      cursor: 3,
+    });
   });
 });
 

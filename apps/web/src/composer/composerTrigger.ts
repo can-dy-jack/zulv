@@ -34,6 +34,25 @@ export function detectComposerTrigger(text: string, cursor: number): ComposerTri
   };
 }
 
+/**
+ * 在 `start..end` 处插入 `/` 或 `@`,光标落在符号后面、正好是这个词的词首(前一个字符不是空白时先补一个空格),
+ * 所以紧接着 `detectComposerTrigger` 就会弹出对应列表。"+" 菜单里的两个快捷入口用这个。
+ */
+export function insertComposerTrigger(
+  text: string,
+  start: number,
+  end: number,
+  kind: ComposerTrigger["kind"],
+): { readonly text: string; readonly cursor: number } {
+  const sigil = kind === "slash" ? "/" : "@";
+  const before = text.slice(0, start);
+  const prefix = before !== "" && !/\s$/.test(before) ? " " : "";
+  return {
+    text: `${before}${prefix}${sigil}${text.slice(end)}`,
+    cursor: start + prefix.length + sigil.length,
+  };
+}
+
 /** 同一个触发词(种类和位置都相同):Esc 收起之后,继续在这个词里打字不再弹出。 */
 export const isSameComposerTrigger = (
   a: ComposerTrigger | null,

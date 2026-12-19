@@ -758,6 +758,10 @@ export const zhTW = {
   },
   composer: {
     add: "新增",
+    addMention: "@ 引用檔案",
+    addMentionDescription: "引用工作目錄裡的檔案和資料夾",
+    addSlash: "/ 命令",
+    addSlashDescription: "切換供應商和模型、壓縮上下文，或執行供應商的命令",
     unconfirmed: "未確認的操作（連線中斷，結果未知）",
     queued: "排隊 {{index}}",
     cancelQueued: "取消排隊",

@@ -36,6 +36,8 @@ interface MenuProps {
    * 触发器也收得到双击(标题双击改名要用)。
    */
   readonly modal?: boolean;
+  /** 菜单关闭时是否把焦点还给触发器(默认会);接管焦点时 `event.preventDefault()`。 */
+  readonly onCloseAutoFocus?: (event: Event) => void;
 }
 export function Menu({
   trigger,
@@ -46,6 +48,7 @@ export function Menu({
   open,
   onOpenChange,
   modal = true,
+  onCloseAutoFocus,
 }: MenuProps) {
   return (
     <DropdownMenu.Root
@@ -62,6 +65,7 @@ export function Menu({
           align={align}
           sideOffset={4}
           collisionPadding={8}
+          {...(onCloseAutoFocus === undefined ? {} : { onCloseAutoFocus })}
         >
           {items.map((item) => (
             <Fragment key={item.label}>

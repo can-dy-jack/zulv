@@ -21,6 +21,7 @@ import {
 } from "@zulv/contracts";
 import {
   ArrowUp,
+  AtSign,
   CircleAlert,
   ClipboardPaste,
   ImagePlus,
@@ -28,6 +29,7 @@ import {
   LoaderCircle,
   Pencil,
   Plus,
+  Slash,
   Square,
   TriangleAlert,
   X,
@@ -64,7 +66,11 @@ import {
   menuOptionId,
   type ComposerMenuItem,
 } from "./ComposerMenu.tsx";
-import { activeMenuItemId, replaceComposerTrigger } from "./composerTrigger.ts";
+import {
+  activeMenuItemId,
+  insertComposerTrigger,
+  replaceComposerTrigger,
+} from "./composerTrigger.ts";
 import { mentionItems, mentionText } from "./fileMentions.ts";
 import { buildSlashItems } from "./slashCommands.ts";
 import { useComposerTrigger } from "./useComposerTrigger.ts";
@@ -275,6 +281,8 @@ export function Composer({
     trigger?.kind === "mention",
   );
   const [menuHighlight, setMenuHighlight] = useState<{ id: string; query: string } | null>(null);
+  // "+" 菜单里点了 `@` / `/`:菜单关掉时别把焦点还给加号,放回输入框的光标位置
+  const pendingCaret = useRef<number | null>(null);
   const menuItems: ReadonlyArray<ComposerMenuItem> =
     trigger === null
       ? []
@@ -319,6 +327,22 @@ export function Composer({
                 ? { description: t("attach.reject.count", { count: MAX_ATTACHMENTS }) }
                 : {}),
             onSelect: () => fileInput.current?.click(),
+          },
+        ]),
+    ...(menus === undefined
+      ? []
+      : [
+          {
+            label: t("composer.addMention"),
+            icon: <AtSign size={14} strokeWidth={1.75} aria-hidden />,
+            description: t("composer.addMentionDescription"),
+            onSelect: () => insertTrigger("mention"),
+          },
+          {
+            label: t("composer.addSlash"),
+            icon: <Slash size={14} strokeWidth={1.75} aria-hidden />,
+            description: t("composer.addSlashDescription"),
+            onSelect: () => insertTrigger("slash"),
           },
         ]),
     ...(plan === undefined
@@ -511,6 +535,21 @@ export function Composer({
     listCommands()
       .find((command) => command.id === MODEL_PICKER_COMMAND)
       ?.run();
+  }
+
+  /**
+   * "+" 菜单里的 `@` / `/`:在光标处插入符号并聚焦输入框,让它正好是光标前那个词的开头,
+   * 这样 `composerTrigger.reset` 就会弹出对应抽屉(前一个字符不是空白时先补一个空格)。
+   */
+  function insertTrigger(kind: "slash" | "mention") {
+    const element = textarea.current;
+    const start = element?.selectionStart ?? draft.length;
+    const end = element?.selectionEnd ?? start;
+    const next = insertComposerTrigger(draft, start, end, kind);
+    pendingCaret.current = next.cursor;
+    setDraft(next.text);
+    setMenuHighlight(null);
+    composerTrigger.reset(next.text, next.cursor);
   }
 
   /** 抽屉开着时的按键:↑↓ 移动,回车 / Tab 选中,Esc 收起这个词;处理了返回 true。 */
@@ -903,6 +942,13 @@ export function Composer({
                   align="start"
                   disabled={disabled}
                   items={addItems}
+                  onCloseAutoFocus={(event) => {
+                    if (pendingCaret.current === null) return;
+                    event.preventDefault();
+                    const at = pendingCaret.current;
+                    pendingCaret.current = null;
+                    placeCaret(at);
+                  }}
                   trigger={
                     <Button
                       variant="ghost"

@@ -762,6 +762,10 @@ export const zhCN = {
   },
   composer: {
     add: "添加",
+    addMention: "@ 引用文件",
+    addMentionDescription: "引用工作目录里的文件和文件夹",
+    addSlash: "/ 命令",
+    addSlashDescription: "切换模型、压缩上下文或运行提供商的命令",
     unconfirmed: "未确认的操作（连接中断，结果未知）",
     queued: "排队 {{index}}",
     cancelQueued: "取消排队",
