@@ -14,6 +14,7 @@ export interface ModelRule {
   readonly groupOf?: ModelEnrichment["groupOf"];
   readonly nameOf?: ModelEnrichment["nameOf"];
   readonly fusionOf?: ModelEnrichment["fusionOf"];
+  readonly pricingOf?: ModelEnrichment["pricingOf"];
   readonly plans?: ModelEnrichment["plans"];
   readonly requiresPlanOf?: ModelEnrichment["requiresPlanOf"];
 }

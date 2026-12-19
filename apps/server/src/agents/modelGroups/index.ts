@@ -57,3 +57,8 @@ export function modelPlanRulesOf(agent: GroupSubject):
 export function modelFusionOf(agent: GroupSubject): ModelEnrichment["fusionOf"] {
   return RULES.find((rule) => rule.fusionOf !== undefined && rule.matches(agent))?.fusionOf;
 }
+
+/** 这个 Provider 从模型元数据补全倍率/价格的规则;没有规则就是 undefined。 */
+export function modelPricingOf(agent: GroupSubject): ModelEnrichment["pricingOf"] {
+  return RULES.find((rule) => rule.pricingOf !== undefined && rule.matches(agent))?.pricingOf;
+}

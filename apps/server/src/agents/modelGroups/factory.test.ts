@@ -6,8 +6,8 @@ import {
   updateAgentModels,
 } from "../agentModels.ts";
 import { openDatabase } from "../../persistence/db.ts";
-import { factoryModelGroup } from "./factory.ts";
-import { modelGrouperOf } from "./index.ts";
+import { factoryModelGroup, factoryModelPricing } from "./factory.ts";
+import { modelGrouperOf, modelPricingOf } from "./index.ts";
 
 describe("factoryModelGroup", () => {
   it("groups by vendor prefix and puts every other vendor in Droid Core", () => {
@@ -35,31 +35,61 @@ describe("factoryModelGroup", () => {
   });
 });
 
+describe("factoryModelPricing", () => {
+  it("parses Factory token rate descriptions into multiplier pricing", () => {
+    expect(factoryModelPricing({ description: "0.04x Factory token rate" })).toEqual({
+      tier: "low",
+      multiplier: 0.04,
+      multiplierUnit: "Factory token",
+    });
+    expect(factoryModelPricing({ description: "0.8x Factory token rate" })).toEqual({
+      tier: "medium",
+      multiplier: 0.8,
+      multiplierUnit: "Factory token",
+    });
+    expect(factoryModelPricing({ description: "1x Factory token rate" })).toEqual({
+      tier: "medium",
+      multiplier: 1,
+      multiplierUnit: "Factory token",
+    });
+    expect(factoryModelPricing({ description: "3.2x Factory token rate" })).toEqual({
+      tier: "high",
+      multiplier: 3.2,
+      multiplierUnit: "Factory token",
+    });
+    expect(factoryModelPricing({ description: "0x Factory token rate" })).toBeUndefined();
+    expect(factoryModelPricing({ description: "Custom description" })).toBeUndefined();
+    expect(factoryModelPricing({})).toBeUndefined();
+  });
+});
+
 describe("factory model groups end to end", () => {
   const setup = () => {
     const db = openDatabase(":memory:");
     saveFetchedModels(db, "factory-droid", {
       currentId: "claude-sonnet-5-5",
       models: [
-        { id: "auto", name: "Auto Model" },
-        { id: "claude-sonnet-5-5", name: "Sonnet 5.5" },
+        { id: "auto", name: "Auto Model", description: "1x Factory token rate" },
+        { id: "claude-sonnet-5-5", name: "Sonnet 5.5", description: "0.8x Factory token rate" },
         { id: "gpt-6-sol", name: "GPT-6 Sol" },
-        { id: "glm-5.2", name: "GLM-5.2" },
-        { id: "claude-opus-5-5", name: "Opus 5.5" },
+        { id: "glm-5.2", name: "GLM-5.2", description: "0.56x Factory token rate" },
+        { id: "claude-opus-5-5", name: "Opus 5.5", description: "1.6x Factory token rate" },
         { id: "grok-4.7", name: "Grok 4.7", group: "From the agent" },
       ],
     });
     return db;
   };
-  const groupOf = modelGrouperOf({
+  const agent = {
     id: "factory-droid",
     base: "factory-droid",
     command: ["droid"],
-  });
+  };
+  const groupOf = modelGrouperOf(agent);
+  const pricingOf = modelPricingOf(agent);
 
-  it("fills groups on read and clusters the picker list", () => {
+  it("fills groups and multiplier pricing on read and clusters the picker list", () => {
     const db = setup();
-    const state = getAgentModelState(db, "factory-droid", { groupOf });
+    const state = getAgentModelState(db, "factory-droid", { groupOf, pricingOf });
     const { models } = pickerModels(state);
     expect(models.map((model) => [model.id, model.group])).toEqual([
       ["auto", "Optimized Routing"],
@@ -69,17 +99,31 @@ describe("factory model groups end to end", () => {
       ["glm-5.2", "Droid Core"],
       ["grok-4.7", "From the agent"],
     ]);
+    expect(models.find((model) => model.id === "claude-sonnet-5-5")?.pricing).toEqual({
+      tier: "medium",
+      multiplier: 0.8,
+      multiplierUnit: "Factory token",
+    });
+    expect(models.find((model) => model.id === "claude-opus-5-5")?.pricing).toEqual({
+      tier: "high",
+      multiplier: 1.6,
+      multiplierUnit: "Factory token",
+    });
+    expect(models.find((model) => model.id === "gpt-6-sol")?.pricing).toBeUndefined();
     db.close();
   });
 
   it("keeps the agent's own group over the inferred one and groups manual models as custom", () => {
     const db = setup();
-    updateAgentModels(db, "factory-droid", { custom: [{ id: "my-model", name: "Mine" }] });
-    const state = getAgentModelState(db, "factory-droid", { groupOf });
+    updateAgentModels(db, "factory-droid", {
+      custom: [{ id: "my-model", name: "Mine", description: "2x Factory token rate" }],
+    });
+    const state = getAgentModelState(db, "factory-droid", { groupOf, pricingOf });
     expect(state.fetched?.models.find((model) => model.id === "grok-4.7")?.group).toBe(
       "From the agent",
     );
     expect(state.custom[0]?.group).toBe("Custom Models");
+    expect(state.custom[0]?.pricing).toBeUndefined();
     db.close();
   });
 

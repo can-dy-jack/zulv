@@ -1,4 +1,6 @@
+import type { AgentModel, ModelPricing } from "@zulv/contracts";
 import { isFactoryTarget } from "@zulv/usage/server";
+import { deriveMultiplierTier } from "../modelCosts.ts";
 import type { ModelRule } from "./rule.ts";
 
 // Factory(droid)的 ACP 模型清单是平铺的(只有 id、名称和"0.8x Factory token rate"),
@@ -13,10 +15,29 @@ const FACTORY_VENDORS: ReadonlyArray<readonly [RegExp, string]> = [
   [/^grok-/i, "xAI"],
 ];
 
+const FACTORY_TOKEN_RATE = /^(\d+(?:\.\d+)?)x\s+Factory token rate$/i;
+
 export function factoryModelGroup(modelId: string, custom: boolean): string {
   if (custom) return "Custom Models";
   if (modelId === "auto" || modelId.startsWith("auto-")) return "Optimized Routing";
   return FACTORY_VENDORS.find(([pattern]) => pattern.test(modelId))?.[1] ?? "Droid Core";
+}
+
+/** 从 Factory ACP 模型的 `description`(如 `"0.8x Factory token rate"`)解析消耗倍率。 */
+export function factoryModelPricing(
+  model: Pick<AgentModel, "description">,
+): ModelPricing | undefined {
+  const description = model.description?.trim();
+  if (description === undefined || description === "") return undefined;
+  const match = FACTORY_TOKEN_RATE.exec(description);
+  if (match === null) return undefined;
+  const multiplier = Number(match[1]);
+  if (!Number.isFinite(multiplier) || multiplier <= 0) return undefined;
+  return {
+    tier: deriveMultiplierTier(multiplier),
+    multiplier,
+    multiplierUnit: "Factory token",
+  };
 }
 
 export const factoryRule: ModelRule = {
@@ -27,4 +48,5 @@ export const factoryRule: ModelRule = {
       command: agent.command,
     }),
   groupOf: (model, custom) => factoryModelGroup(model.id, custom),
+  pricingOf: factoryModelPricing,
 };

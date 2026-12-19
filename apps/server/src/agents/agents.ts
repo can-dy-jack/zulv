@@ -67,6 +67,7 @@ import {
   modelGrouperOf,
   modelNamerOf,
   modelPlanRulesOf,
+  modelPricingOf,
 } from "./modelGroups/index.ts";
 import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
@@ -1412,12 +1413,14 @@ export function createAgentRegistry({
     const groupOf = modelGrouperOf(agent);
     const nameOf = modelNamerOf(agent);
     const fusionOf = modelFusionOf(agent);
+    const pricingOf = modelPricingOf(agent);
     const planRules = modelPlanRulesOf(agent);
     if (
       modelCatalog === undefined &&
       groupOf === undefined &&
       nameOf === undefined &&
       fusionOf === undefined &&
+      pricingOf === undefined &&
       planRules === undefined
     )
       return undefined;
@@ -1427,6 +1430,7 @@ export function createAgentRegistry({
       groupOf,
       nameOf,
       fusionOf,
+      pricingOf,
       plans: planRules?.plans,
       requiresPlanOf: planRules?.requiresPlanOf,
     };

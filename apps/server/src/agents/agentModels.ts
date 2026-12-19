@@ -216,6 +216,8 @@ export interface ModelEnrichment {
   readonly fusionOf?:
     | ((model: AgentModel) => { readonly main: string; readonly sidekick: string } | undefined)
     | undefined;
+  /** 从模型本身(例如 description)补全倍率/价格;已有 pricing 或用户手动添加的不覆盖。 */
+  readonly pricingOf?: ((model: AgentModel) => ModelPricing | undefined) | undefined;
 }
 
 function enrichModel(
@@ -236,6 +238,7 @@ function enrichModel(
   const name = custom ? undefined : enrichment?.nameOf?.(model, reported);
   // 用户手动添加的不算 Fusion 组合:界面里它们总是单独列出
   const fusion = custom ? undefined : (rest.fusion ?? enrichment?.fusionOf?.(model));
+  const pricing = custom ? rest.pricing : (rest.pricing ?? enrichment?.pricingOf?.(model));
   const requiresPlan =
     plan === null || custom ? undefined : enrichment?.requiresPlanOf?.(model, plan);
   const entry = enrichment?.catalog?.lookup({
@@ -254,6 +257,7 @@ function enrichModel(
     ...(name === undefined ? {} : { name }),
     ...(group === undefined ? {} : { group }),
     ...(fusion === undefined ? {} : { fusion }),
+    ...(pricing === undefined ? {} : { pricing }),
     ...(requiresPlan === undefined ? {} : { requiresPlan }),
     ...merged,
   };

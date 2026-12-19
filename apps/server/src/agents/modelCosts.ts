@@ -38,7 +38,7 @@ const posNum = (value: unknown): number | undefined =>
 export const deriveUsdPriceTier = (input: number, output: number): ModelPricingTier =>
   input >= 3 || output >= 15 ? "high" : input >= 0.5 || output >= 2.5 ? "medium" : "low";
 
-const deriveMultiplierTier = (multiplier: number): ModelPricingTier =>
+export const deriveMultiplierTier = (multiplier: number): ModelPricingTier =>
   multiplier > 1 ? "high" : multiplier > 0.3 ? "medium" : "low";
 
 const DEVIN_TIER_MAP: Readonly<Record<string, ModelPricingTier>> = {
