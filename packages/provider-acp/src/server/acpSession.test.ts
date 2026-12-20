@@ -8,7 +8,7 @@ type Message = { id?: number; method?: string; params?: any; result?: any };
 /** 内存里的脚本化 ACP agent:`on` 按方法名回应请求(返回 undefined 就不回),`notify` 发 session/update。 */
 function scriptedAgent(
   on: (message: Message, agent: { notify: (update: unknown) => void }) => unknown,
-  adapterOptions: { promptSuggestions?: () => boolean } = {},
+  adapterOptions: { promptSuggestions?: () => boolean; contextInspect?: "claude-markdown" } = {},
 ) {
   const toAgent = new PassThrough();
   const fromAgent = new PassThrough();
@@ -379,5 +379,70 @@ describe("AcpSession titles", () => {
     expect(events.filter((event) => event.type === "title.updated")).toEqual([
       { type: "title.updated", text: "Retry policy" },
     ]);
+  });
+});
+
+describe("AcpSession context inspection", () => {
+  const MARKDOWN =
+    "## Context Usage\n\n**Tokens:** 20k / 200k (10%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|---|---|---|\n| System prompt | 2k | 1% |\n| Messages | 18k | 9% |\n";
+
+  it("only exists when enabled, probes /context and holds back a turn until it is done", async () => {
+    const { adapter, sent } = scriptedAgent(
+      (message, a) => {
+        switch (message.method) {
+          case "initialize":
+            return { protocolVersion: 1 };
+          case "session/new":
+            return { sessionId: "s1" };
+          case "session/prompt": {
+            const text = message.params.prompt[0].text;
+            if (text !== "/context") return undefined;
+            a.notify({ sessionUpdate: "prompt_suggestions_update", suggestions: [] });
+            a.notify({
+              sessionUpdate: "agent_message_chunk",
+              content: { type: "text", text: MARKDOWN },
+            });
+            return { stopReason: "end_turn" };
+          }
+          default:
+            return null;
+        }
+      },
+      { contextInspect: "claude-markdown" },
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    const probing = session.inspectContext!();
+    session.startTurn({ runId: "r1", text: "hi" });
+    const result = await probing;
+    expect(result).toEqual({
+      categories: [
+        { key: "systemPrompt", label: "System prompt", tokens: 2000 },
+        { key: "messages", label: "Messages", tokens: 18_000 },
+      ],
+      used: 20_000,
+      size: 200_000,
+    });
+    await flush();
+    const prompts = sent
+      .filter((message) => message.method === "session/prompt")
+      .map((message) => message.params.prompt[0].text);
+    expect(prompts).toEqual(["/context", "hi"]);
+    // the probe's text and the suggestion withdrawal never reach the thread
+    expect(events.some((event) => event.type === "item.delta")).toBe(false);
+    expect(events.some((event) => event.type === "promptSuggestion.updated")).toBe(false);
+    // no probing while a turn runs
+    expect(await session.inspectContext!()).toBeNull();
+
+    const plain = scriptedAgent((message) =>
+      message.method === "initialize"
+        ? { protocolVersion: 1 }
+        : message.method === "session/new"
+          ? { sessionId: "s1" }
+          : null,
+    );
+    const other = await plain.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(other.inspectContext === undefined).toBe(true);
   });
 });

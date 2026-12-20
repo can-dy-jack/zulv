@@ -31,14 +31,14 @@ import type { AgentRegistry } from "./agents/agents.ts";
 import { createIngestor } from "./provider/ingestor.ts";
 import { createSessions } from "./provider/sessions.ts";
 import { loadModelBook, type ModelBook } from "./models/index.ts";
-import { createUsage } from "./usage/index.ts";
+import { createContextInspector, createUsage } from "./usage/index.ts";
 import {
   getSlashCommands,
   isSlashCommandsFresh,
   saveSlashCommands,
 } from "./provider/slashCommands.ts";
 import { getProject } from "./workspace/projects.ts";
-import { listActiveRuns } from "./orchestration/projection.ts";
+import { getThread, listActiveRuns } from "./orchestration/projection.ts";
 import { createMcp } from "./api/mcp.ts";
 import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
@@ -166,6 +166,12 @@ export function startCore(options: CoreOptions) {
       : { interruptWatchdogMs: options.interruptWatchdogMs }),
   });
 
+  const contextInspector = createContextInspector({
+    db,
+    session: (threadId) => sessions.get(threadId),
+    agentOf: (threadId) => getThread(db, threadId)?.agentId ?? agents.defaultId(),
+  });
+
   // 启动对账:依赖已死子进程的副作用作废,可重做的放回队列,没结束的 run 明确标成已中断。
   reconcileAfterRestart(db);
   for (const run of listActiveRuns(db))
@@ -196,6 +202,7 @@ export function startCore(options: CoreOptions) {
       ? {}
       : { titleAgentGraceMs: options.titleAgentGraceMs }),
     checkpoints: options.checkpoints ?? checkpoints,
+    runMetrics: usage.metrics,
   });
   const worker = startWorker(db, bus, executors, {
     onPermanentFailure: createFailureHandler(ingestor, sink),
@@ -337,6 +344,7 @@ export function startCore(options: CoreOptions) {
     agentAuth,
     quotas,
     usage,
+    contextInspector,
     agentVersions,
     probeAgent,
     fetchAgentModels,

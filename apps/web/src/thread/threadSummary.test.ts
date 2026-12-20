@@ -117,7 +117,15 @@ describe("subagentsOf", () => {
 });
 
 describe("summary", () => {
-  const empty = { branch: null, plan: null, subagents: 0, subagentsRunning: 0, background: 0 };
+  const empty = {
+    branch: null,
+    plan: null,
+    subagents: 0,
+    subagentsRunning: 0,
+    background: 0,
+    usage: false,
+    contextPercent: null,
+  };
 
   it("lists only the parts that have something", () => {
     expect(summarySegments(empty)).toEqual([]);
@@ -128,14 +136,18 @@ describe("summary", () => {
       subagents: 2,
       subagentsRunning: 1,
       background: 4,
+      usage: true,
+      contextPercent: 42,
     };
     expect(summarySegments(counts).map((segment) => segment.kind)).toEqual([
+      "usage",
       "branch",
       "plan",
       "subagents",
       "background",
     ]);
     expect(hasDetails({ ...empty, subagents: 1 })).toBe(true);
+    expect(hasDetails({ ...empty, usage: true })).toBe(true);
     expect(summarySegments({ ...empty, subagents: 2 })).toEqual([]);
   });
 });

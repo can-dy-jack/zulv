@@ -11,7 +11,13 @@ import {
   type ToolDetail,
   type TurnItem,
 } from "./ade.ts";
-import { UsageSummaryParams, type UsageSummaryResult, type UsagePatternsResult } from "./usage.ts";
+import {
+  UsageSummaryParams,
+  type ContextBreakdown,
+  type ThreadStats,
+  type UsageSummaryResult,
+  type UsagePatternsResult,
+} from "./usage.ts";
 
 // /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
 //
@@ -1108,6 +1114,21 @@ export const ClientFrame = Schema.Union([
   /** 用量与支出统计(token、估算金额);筛选不给就是全选。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getUsageSummary"), params: UsageSummaryParams }),
   Schema.Struct({ id: Id, method: Schema.Literal("getUsagePatterns"), params: UsageSummaryParams }),
+  /** 对话详情里的上下文与用量:整个线程的 token、费用、用时,和缓存的上下文构成。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getThreadStats"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
+  /**
+   * 让线程当前的 agent 报一次上下文构成(Claude 的 `/context`,不调模型);不支持、会话没开着或正在跑回合时
+   * 返回缓存(可能是 null)。服务端会节流。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("inspectThreadContext"),
+    params: Schema.Struct({ threadId: Schema.String }),
+  }),
   /**
    * 立刻清理能放心删的保留 worktree:没有线程在用、没有未提交改动、分支上没有别处没有的提交
    * (和"自动清理"同一条规则,不看闲置天数)。有改动或有未合并提交的一个都不动。
@@ -2132,6 +2153,8 @@ export interface RpcResults {
   readonly getWorktreeSetup: WorktreeSetupSnapshot | null;
   readonly getUsageSummary: UsageSummaryResult;
   readonly getUsagePatterns: UsagePatternsResult;
+  readonly getThreadStats: ThreadStats;
+  readonly inspectThreadContext: ContextBreakdown | null;
   readonly getWorktreeUsage: ReadonlyArray<{
     readonly path: string;
     readonly bytes: number | null;

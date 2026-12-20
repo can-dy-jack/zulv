@@ -1,22 +1,20 @@
-import type { ContextUsage, TurnItem } from "@zulv/contracts";
+import type { ContextUsage, ThreadStats, TurnItem } from "@zulv/contracts";
 import { useState } from "react";
 import { formatTokens } from "../agents/modelInfo.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { i18n, useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
+import { Dialog } from "../ui/Dialog.tsx";
 import { Popover } from "../ui/Popover.tsx";
-import {
-  cacheHitRate,
-  contextLevel,
-  contextPercent,
-  WARN_PERCENT,
-  type compactState,
-} from "./contextUsage.ts";
+import { formatPercent, formatUsd } from "../usage/usageFormat.ts";
+import { contextLevel, contextPercent, WARN_PERCENT, type compactState } from "./contextUsage.ts";
 import styles from "./ContextMeter.module.css";
 
 interface ContextMeterProps {
   /** 当前会话的用量;不知道就是 undefined。 */
   readonly context: ContextUsage | undefined;
+  /** 本对话的 token 和费用(对话详情同一份);还没拿到是 null。 */
+  readonly stats: ThreadStats | null;
   /** 用量还没报上来时显示的窗口大小(线程选的,或模型能力里的);不知道是 null。 */
   readonly windowSize: number | null;
   readonly state: ReturnType<typeof compactState>;
@@ -32,10 +30,11 @@ const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
 
 /**
  * 输入框底栏的上下文用量(照 Cursor / Zed):小圆环按已用比例填充,80% 起变黄、90% 起变红并写出剩余;
- * 点开是详情和"压缩上下文"。
+ * 点开是摘要(当前会话的上下文、本对话的 token / 费用 / 命中率)和"压缩上下文",明细在对话详情里。
  */
 export function ContextMeter({
   context,
+  stats,
   windowSize,
   state,
   canWrite,
@@ -46,6 +45,7 @@ export function ContextMeter({
   const { t } = useTranslation();
   const { formatRelativeTime } = useDateTimeFormat();
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [instructions, setInstructions] = useState("");
   const percent = contextPercent(context);
   const level = contextLevel(percent);
@@ -59,7 +59,17 @@ export function ContextMeter({
       : size === null
         ? t("context.usedOnly", { used })
         : t("context.usage", { used, size: formatTokens(size), percent: percent ?? 0 });
-  const hit = cacheHitRate(context);
+  const tokens = stats !== null && stats.tokens.turnsCounted > 0 ? stats.tokens : null;
+  const cost = stats?.cost.source == null ? null : stats.cost;
+  const thread = [
+    tokens === null ? null : t("context.threadTokens", { tokens: formatTokens(tokens.total) }),
+    cost === null
+      ? null
+      : `${cost.source === "reported" ? "" : "≈ "}${formatUsd(cost.totalUsd, i18n.language)}`,
+    tokens?.cacheHitRate == null
+      ? null
+      : t("context.threadHit", { percent: formatPercent(tokens.cacheHitRate, i18n.language) }),
+  ].filter((part) => part !== null);
   const auto =
     context?.autoCompacts === true
       ? t("context.autoNative")
@@ -71,8 +81,9 @@ export function ContextMeter({
   const compact = () => {
     onCompact(instructions.trim());
     setInstructions("");
-    setOpen(false);
+    setConfirming(false);
   };
+  const disabled = state === "empty" || state === "pending";
   const busyNote =
     state === "pending"
       ? t("context.compactPending")
@@ -83,121 +94,132 @@ export function ContextMeter({
           : null;
 
   return (
-    <Popover
-      open={open}
-      onOpenChange={setOpen}
-      side="top"
-      align="end"
-      className={styles.popover ?? ""}
-      trigger={
-        <Button
-          variant="ghost"
-          size="sm"
-          className={styles.trigger}
-          aria-label={t("context.label")}
-          title={`${t("context.label")}: ${summary}`}
-          data-context-meter
-          data-level={level}
-        >
-          <Ring percent={known ? (percent ?? 0) : null} level={level} />
-          {percent !== null && percent >= WARN_PERCENT && (
-            <span className={styles.left} data-level={level}>
-              {t("context.left", { percent: 100 - percent })}
-            </span>
-          )}
-        </Button>
-      }
-    >
-      <div className={styles.body} data-context-popover>
-        <div className={styles.header}>
-          <span className={styles.title}>{t("context.label")}</span>
+    <>
+      <Popover
+        open={open}
+        onOpenChange={setOpen}
+        side="top"
+        align="end"
+        className={styles.popover ?? ""}
+        trigger={
+          <Button
+            variant="ghost"
+            size="sm"
+            className={styles.trigger}
+            aria-label={t("context.label")}
+            title={`${t("context.label")}: ${summary}`}
+            data-context-meter
+            data-level={level}
+          >
+            <Ring percent={known ? (percent ?? 0) : null} level={level} />
+            {percent !== null && percent >= WARN_PERCENT && (
+              <span className={styles.left} data-level={level}>
+                {t("context.left", { percent: 100 - percent })}
+              </span>
+            )}
+          </Button>
+        }
+      >
+        <div className={styles.body} data-context-popover>
+          <div className={styles.header}>
+            <span className={styles.title}>{t("context.label")}</span>
+            {percent !== null && (
+              <span className={styles.percent} data-level={level}>
+                {estimated ? "≈" : ""}
+                {percent}%
+              </span>
+            )}
+          </div>
           {percent !== null && (
-            <span className={styles.percent} data-level={level}>
-              {estimated ? "≈" : ""}
-              {percent}%
-            </span>
+            <div className={styles.bar} aria-hidden>
+              <div className={styles.fill} data-level={level} style={{ width: `${percent}%` }} />
+            </div>
+          )}
+          <div className={styles.line}>{summary}</div>
+          {estimated && <div className={styles.note}>{t("context.estimated")}</div>}
+          {thread.length > 0 && (
+            <div className={styles.thread} data-thread-usage-summary>
+              {t("context.thread", { summary: thread.join(" · ") })}
+            </div>
+          )}
+          <div className={styles.note}>
+            {auto}
+            {lastCompaction !== undefined && lastCompaction.status === "completed" && (
+              <>
+                {" "}
+                {t("context.lastCompaction", {
+                  time: formatRelativeTime(lastCompaction.updatedAt),
+                })}
+              </>
+            )}
+          </div>
+          {canWrite && (
+            <div className={styles.compact}>
+              <div className={styles.footer}>
+                <span className={styles.note}>{busyNote}</span>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={disabled}
+                  data-compact-button
+                  onClick={() => {
+                    setOpen(false);
+                    setConfirming(true);
+                  }}
+                >
+                  {t("context.compact")}
+                </Button>
+              </div>
+            </div>
           )}
         </div>
-        {percent !== null && (
-          <div className={styles.bar} aria-hidden>
-            <div className={styles.fill} data-level={level} style={{ width: `${percent}%` }} />
-          </div>
-        )}
-        <div className={styles.line}>{summary}</div>
-        {estimated && <div className={styles.note}>{t("context.estimated")}</div>}
-        {context?.cost !== undefined && (
-          <div className={styles.note}>
-            {t("context.cost", {
-              cost: new Intl.NumberFormat(i18n.language, {
-                style: "currency",
-                currency: context.cost.currency,
-                maximumFractionDigits: 4,
-              }).format(context.cost.amount),
-            })}
-          </div>
-        )}
-        {hit !== null && (
-          <div className={styles.note} data-cache-hit>
-            {t("context.cacheHit", {
-              percent: hit.percent,
-              read: formatTokens(hit.read),
-              total: formatTokens(hit.total),
-            })}
-          </div>
-        )}
-        <div className={styles.note}>{auto}</div>
-        {lastCompaction !== undefined && lastCompaction.status === "completed" && (
-          <div className={styles.note}>
-            {t("context.lastCompaction", { time: formatRelativeTime(lastCompaction.updatedAt) })}
-          </div>
-        )}
-        {canWrite && (
-          <div className={styles.compact}>
-            {state !== "empty" && state !== "pending" && (
-              <textarea
-                className={styles.instructions}
-                rows={2}
-                value={instructions}
-                placeholder={t("context.instructionsPlaceholder")}
-                aria-label={t("context.instructions")}
-                data-compact-instructions
-                onChange={(event) => setInstructions(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-                    event.preventDefault();
-                    compact();
-                  }
-                }}
-              />
-            )}
-            <div className={styles.footer}>
-              <span className={styles.note}>
-                {busyNote ??
-                  (context?.nativeCompaction === false
-                    ? t("context.fallbackHint")
-                    : t("context.compactHint"))}
-              </span>
-              <Button
-                variant="primary"
-                size="sm"
-                disabled={state === "empty" || state === "pending"}
-                data-compact-button
-                onClick={compact}
-              >
-                {t("context.compact")}
-              </Button>
-            </div>
-          </div>
-        )}
-      </div>
-    </Popover>
+      </Popover>
+      <Dialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        title={t("context.compact")}
+        description={
+          context?.nativeCompaction === false ? t("context.fallbackHint") : t("context.compactHint")
+        }
+      >
+        <textarea
+          className={styles.instructions}
+          rows={3}
+          value={instructions}
+          placeholder={t("context.instructionsPlaceholder")}
+          aria-label={t("context.instructions")}
+          data-compact-instructions
+          onChange={(event) => setInstructions(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              compact();
+            }
+          }}
+        />
+        <div className={styles.dialogActions}>
+          <Button onClick={() => setConfirming(false)}>{t("common.cancel")}</Button>
+          <Button variant="primary" disabled={disabled} data-compact-confirm onClick={compact}>
+            {t("context.compact")}
+          </Button>
+        </div>
+      </Dialog>
+    </>
   );
 }
 
 /** 16px 的圆环;`percent` 为 null 是还不知道用量(虚线)。 */
-function Ring({ percent, level }: { readonly percent: number | null; readonly level: string }) {
+export function Ring({
+  percent,
+  level,
+  size = 16,
+}: {
+  readonly percent: number | null;
+  readonly level: string;
+  readonly size?: number;
+}) {
   return (
-    <svg width="16" height="16" viewBox="0 0 16 16" className={styles.ring} aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 16 16" className={styles.ring} aria-hidden>
       <circle
         cx="8"
         cy="8"

@@ -12,7 +12,7 @@ import {
 import type { Db } from "../persistence/db.ts";
 import { getProjectRecord } from "../workspace/projects.ts";
 
-interface Row {
+export interface UsageRow {
   run_id: string;
   thread_id: string;
   project_id: string | null;
@@ -30,7 +30,7 @@ interface Row {
   recorded_at: number;
 }
 
-const toRecord = (row: Row): UsageRecord => ({
+export const toRecord = (row: UsageRow): UsageRecord => ({
   runId: row.run_id,
   threadId: row.thread_id,
   projectId: row.project_id,
@@ -61,7 +61,7 @@ function readUsage(db: Db, params: UsageSummaryParams) {
   const models = only(params.modelIds);
   const rows = db
     .prepare("SELECT * FROM usage_records WHERE recorded_at >= ? AND recorded_at <= ?")
-    .all(params.from, params.to) as unknown as Row[];
+    .all(params.from, params.to) as unknown as UsageRow[];
   const records = rows
     .map(toRecord)
     .filter(

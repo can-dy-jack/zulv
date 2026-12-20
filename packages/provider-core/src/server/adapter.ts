@@ -300,6 +300,11 @@ export interface ProviderSession {
   commands?(): ReadonlyArray<SlashCommandInfo> | null;
   /** 新开的会话:等 agent 把能力(命令列表)说完,最多等 `ms` 毫秒。 */
   whenReady?(ms: number): Promise<void>;
+  /**
+   * 让 agent 报一次上下文构成(Claude 的 `/context` 本地命令,不调模型)。只有支持的会话才有这个方法;
+   * 有回合在跑、超时或读不懂就是 null。探测期间发来的 `startTurn` 会等它结束再发。
+   */
+  inspectContext?(): Promise<ContextBreakdownInfo | null>;
   /** 会话眼下的模型和思考强度(含当前模型可选的强度列表);不知道就是 null。服务端据此记住"这个模型有哪几档强度"。 */
   modelState(): SessionModelState;
   /** provider 自己的会话 id;存下来,服务端重启后用它接回原来的对话。 */
@@ -313,6 +318,29 @@ export interface ProviderSession {
   /** 底层进程退出(含主动 close)时调用一次。 */
   onClosed(listener: () => void): void;
   close(): Promise<void>;
+}
+
+/** 上下文里各部分占了多少(和 contracts 的 `ContextBreakdown` 同一形状,不含时间和 agent)。 */
+export interface ContextBreakdownInfo {
+  readonly categories: ReadonlyArray<{
+    readonly key:
+      | "systemPrompt"
+      | "systemTools"
+      | "deferredTools"
+      | "mcpTools"
+      | "customAgents"
+      | "memoryFiles"
+      | "skills"
+      | "messages"
+      | null;
+    readonly label: string;
+    readonly tokens: number;
+  }>;
+  readonly used: number;
+  readonly size: number | null;
+  readonly free?: number;
+  readonly reserved?: number;
+  readonly model?: string;
 }
 
 /** 让 agent 反向调用的 MCP 服务(HTTP)。provider 不支持就忽略。 */

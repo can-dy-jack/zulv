@@ -51,6 +51,7 @@ import { imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
 import type { PickerSelection } from "../agents/providerPicker.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ContextMeter } from "../composer/ContextMeter.tsx";
+import { useThreadStats } from "./useThreadStats.ts";
 import { parseCompactCommand } from "../composer/compactCommand.ts";
 import { parsePlanCommand } from "../composer/planCommand.ts";
 import { compactState, latestCompaction } from "../composer/contextUsage.ts";
@@ -553,6 +554,12 @@ export function ThreadView({
     refreshKey: finishedRunCount,
     onTick: rightPanel.actions.refreshTerminals,
   });
+  // 上下文与用量:输入框的圆环摘要和对话详情共用一份
+  const threadStats = useThreadStats({
+    threadId,
+    enabled: hasTimeline,
+    refreshKey: `${finishedRunCount}:${state.projection?.thread.context?.updatedAt ?? ""}`,
+  });
   const turnItems = state.projection?.turnItems;
   const projectionRuns = state.projection?.runs;
   const details = useMemo(
@@ -718,6 +725,8 @@ export function ThreadView({
   };
   const pickerValue =
     currentAgentId === null ? null : { agentId: currentAgentId, modelId: currentModelId };
+  const contextWindowSize =
+    currentContextWindow ?? selectedModel(agents, pickerValue)?.capabilities?.contextWindow ?? null;
   // 换 Provider 和换模型一样:有回合在跑也能换,从下一条消息起生效
   const pickerReason = ({ agentId, modelId }: PickerSelection): string | null =>
     agentId === currentAgentId && modelId === null && currentModelId !== null
@@ -1008,6 +1017,14 @@ export function ThreadView({
                         onFocusSurface={rightPanel.actions.focusSurface}
                         onOpenService={rightPanel.actions.openBrowser}
                         onStopProcess={canWrite ? agentProcesses.stop : undefined}
+                        usage={{
+                          stats: threadStats.stats,
+                          context: projection.thread.context,
+                          windowSize: contextWindowSize,
+                          running: activeRun !== undefined,
+                          onInspect: threadStats.inspect,
+                          inspecting: threadStats.inspecting,
+                        }}
                       />
                     </ErrorBoundary>
                   )}
@@ -1141,11 +1158,8 @@ export function ThreadView({
                         (compaction !== "empty" || projection.thread.context !== undefined) && (
                           <ContextMeter
                             context={projection.thread.context}
-                            windowSize={
-                              currentContextWindow ??
-                              selectedModel(agents, pickerValue)?.capabilities?.contextWindow ??
-                              null
-                            }
+                            stats={threadStats.stats}
+                            windowSize={contextWindowSize}
                             state={compaction}
                             canWrite={canWrite && !agentMissing && !agentOff}
                             lastCompaction={

@@ -9,6 +9,7 @@ import {
 } from "./providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
 import type { TurnUsageEvent } from "../usage/recorder.ts";
+import type { RunMetrics } from "../usage/runMetrics.ts";
 import { normalizeSlashCommands, saveSlashCommands } from "./slashCommands.ts";
 import type { SlashCommand } from "@zulv/contracts";
 import type {
@@ -49,7 +50,11 @@ export interface SessionsOptions {
   readonly agents: AgentResolver;
   readonly ingestor: Ingestor;
   /** 用量统计:agent 上报一个回合的 token 时交给它记;不传就不记(测试)。 */
-  readonly usage?: { record(threadId: string, agentId: string, event: TurnUsageEvent): void };
+  readonly usage?: {
+    record(threadId: string, agentId: string, event: TurnUsageEvent): void;
+    /** 回合用时和自报金额(`usage/runMetrics.ts`):事件旁路转给它。 */
+    readonly metrics?: Pick<RunMetrics, "sessionOpened" | "begin" | "event">;
+  };
   /** interrupt 之后等多久还没收到 turn.terminal,就杀进程并自己补发。 */
   readonly interruptWatchdogMs?: number;
 }
@@ -135,7 +140,10 @@ export function createSessions({
         // 只是缓存:关服务时数据库已经关了也不要紧
       }
     };
+    usage?.metrics?.sessionOpened(threadId, session.resumed);
     session.onEvent((event) => {
+      if (event.type === "turn.started") usage?.metrics?.begin(threadId, event.runId, agentId);
+      else usage?.metrics?.event(threadId, event);
       if (event.type === "commands.updated") {
         learnUltracode();
         return rememberCommands(event.commands);

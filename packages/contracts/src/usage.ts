@@ -132,3 +132,102 @@ export const UsagePatternsResult = Schema.Struct({
   week: Schema.Array(Schema.Struct({ count: Count, hours: Schema.Array(UsageTotals) })),
 });
 export type UsagePatternsResult = typeof UsagePatternsResult.Type;
+
+/**
+ * 上下文里各部分占了多少(只用 agent 给的精确数据,目前只有 Claude 的 `/context`)。
+ * `key` 是已知分类的 id,认不出来的分类是 null,界面直接显示 `label`(agent 原文)。
+ */
+export const ContextCategoryKey = Schema.Literals([
+  "systemPrompt",
+  "systemTools",
+  "deferredTools",
+  "mcpTools",
+  "customAgents",
+  "memoryFiles",
+  "skills",
+  "messages",
+]);
+export type ContextCategoryKey = typeof ContextCategoryKey.Type;
+
+export const ContextBreakdown = Schema.Struct({
+  categories: Schema.Array(
+    Schema.Struct({
+      key: Schema.NullOr(ContextCategoryKey),
+      label: Schema.String,
+      tokens: Count,
+    }),
+  ),
+  used: Count,
+  size: Schema.NullOr(Count),
+  /** 剩余空间;agent 没写就没有。 */
+  free: Schema.optionalKey(Count),
+  /** 为自动压缩预留的部分(算在剩余空间之外)。 */
+  reserved: Schema.optionalKey(Count),
+  model: Schema.optionalKey(Schema.String),
+  /** 探测时刻(毫秒)。 */
+  measuredAt: Count,
+  agentId: Schema.String,
+});
+export type ContextBreakdown = typeof ContextBreakdown.Type;
+
+/**
+ * 对话详情里的"上下文与用量":整个线程(所有 agent、所有会话)的 token、费用和用时。
+ * token 来自 `usage_records`(只有上报用量的 agent 才有),用时来自 `run_metrics`(上线后才记)。
+ */
+export const ThreadStats = Schema.Struct({
+  tokens: Schema.Struct({
+    input: Count,
+    cacheRead: Count,
+    cacheWrite: Count,
+    output: Count,
+    /** `output` 的子集。 */
+    reasoning: Count,
+    /** input + cacheRead + cacheWrite + output。 */
+    total: Count,
+    /** cacheRead / (input + cacheRead + cacheWrite);没有输入是 null。 */
+    cacheHitRate: Schema.NullOr(Count),
+    /** 有用量记录的回合数。 */
+    turnsCounted: Count,
+    byModel: Schema.Array(Schema.Struct({ model: Schema.NullOr(Schema.String), total: Count })),
+  }),
+  cost: Schema.Struct({
+    /** reportedUsd + estimatedUsd。 */
+    totalUsd: Count,
+    /** agent 自报的(会话累计按回合做差)。 */
+    reportedUsd: Count,
+    /** 没有自报的回合按价目表估的。 */
+    estimatedUsd: Count,
+    /** 没有自报、也查不到价的 token。 */
+    unpricedTokens: Count,
+    /** 金额从哪来;一个回合都没算出金额是 null。 */
+    source: Schema.NullOr(Schema.Literals(["reported", "estimated", "mixed"])),
+  }),
+  activity: Schema.Struct({
+    /** 用户发起的回合(不含压缩、agent 自发的)。 */
+    turns: Count,
+    agentTurns: Count,
+    compactions: Count,
+    toolCalls: Count,
+    /** 以下用时只算有计时的回合(`measuredTurns` 个)。 */
+    durationMs: Count,
+    modelMs: Count,
+    toolMs: Count,
+    waitMs: Count,
+    /** 发出到第一个输出的平均时间(不算压缩回合)。 */
+    avgFirstOutputMs: Schema.NullOr(Count),
+    /** ≈ 输出 token / 模型用时(同时有用量和计时的回合)。 */
+    outputTps: Schema.NullOr(Count),
+    measuredTurns: Count,
+    /** 线程里所有结束了的回合数(含上线前、没计时的)。 */
+    finishedTurns: Count,
+    measuredSince: Schema.NullOr(Count),
+  }),
+  breakdown: Schema.Struct({
+    /** 当前 agent 能报上下文构成。 */
+    supported: Schema.Boolean,
+    data: Schema.NullOr(ContextBreakdown),
+    /** 缓存的结果比最近一个回合旧。 */
+    stale: Schema.Boolean,
+  }),
+});
+export type ThreadStats = typeof ThreadStats.Type;

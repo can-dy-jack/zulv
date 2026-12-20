@@ -76,6 +76,13 @@
   font-weight: 600;
 }
 
+.thread {
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(var(--font-size-xs) + 6px);
+}
+
 .percent {
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
@@ -148,4 +155,11 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+}
+
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  margin-top: var(--space-3);
 }

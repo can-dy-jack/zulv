@@ -1,0 +1,217 @@
+/* 对话详情里的"上下文与用量"(ThreadUsage.tsx):几块紧凑的小标题 + 主数字,下面是横条、图例和说明 */
+.usage {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: 0 var(--space-2) var(--space-1);
+}
+
+.block {
+  display: flex;
+  flex-direction: column;
+}
+
+.blockHead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: calc(24px + var(--control-grow));
+}
+
+.blockToggle {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 6px);
+  text-align: left;
+}
+
+button.blockToggle {
+  cursor: pointer;
+}
+
+button.blockToggle:hover {
+  color: var(--text-1);
+}
+
+button.blockToggle:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.block[data-open] .chevron {
+  transform: rotate(90deg);
+}
+
+.blockTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.titleValue {
+  margin-left: var(--space-2);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.blockValue {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.badge {
+  padding: 0 5px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 4px);
+}
+
+.blockBody {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 0 var(--space-2);
+}
+
+.bar {
+  display: flex;
+  gap: 1px;
+  height: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+  overflow: hidden;
+}
+
+.segment {
+  flex-shrink: 0;
+  min-width: 2px;
+  height: 100%;
+}
+
+.spacer {
+  flex: 1;
+}
+
+/* 自动压缩预留:斜纹,和已用的颜色区分开 */
+.reserved {
+  flex-shrink: 0;
+  height: 100%;
+  background: repeating-linear-gradient(135deg, var(--border-strong) 0 2px, transparent 2px 4px);
+}
+
+.fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--text-2);
+  transition: width var(--duration-base) var(--ease);
+}
+
+.fill[data-level="warn"] {
+  background: var(--warning);
+}
+
+.fill[data-level="danger"] {
+  background: var(--danger);
+}
+
+.legend,
+.models {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 6px);
+}
+
+.legend li,
+.models li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.legend li::before {
+  content: "";
+  flex-shrink: 0;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  background: var(--swatch);
+}
+
+.models {
+  grid-template-columns: minmax(0, 1fr);
+  padding-top: 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.legendLabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.numeric {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.line {
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: calc(var(--font-size-xs) + 6px);
+}
+
+.note {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 5px);
+}
+
+.spin {
+  animation: usage-spin 0.9s linear infinite;
+}
+
+@keyframes usage-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin {
+    animation: none;
+  }
+}

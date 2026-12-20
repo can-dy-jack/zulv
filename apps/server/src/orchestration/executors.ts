@@ -41,6 +41,7 @@ import { removeWorktree } from "../workspace/worktree.ts";
 import { otherWorktreeUsers } from "../workspace/worktreeCleanup.ts";
 import { deleteThreadCheckpointRefs } from "../workspace/checkpoint.ts";
 import type { Executors } from "./worker.ts";
+import type { RunMetrics } from "../usage/runMetrics.ts";
 
 /** 检查点服务的接缝(M10 实现)。 */
 export interface CheckpointService {
@@ -83,6 +84,8 @@ export interface ExecutorDeps {
   /** 第一条消息的标题:先等 agent 自己推标题多久,没等到再用我们的生成器(默认 10 秒)。 */
   readonly titleAgentGraceMs?: number;
   readonly checkpoints?: CheckpointService | undefined;
+  /** 回合用时(`usage/runMetrics.ts`):发出回合前、回答审批后告诉它。 */
+  readonly runMetrics?: Pick<RunMetrics, "begin" | "answered">;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -131,6 +134,7 @@ export function createExecutors({
   titles,
   titleAgentGraceMs = 10_000,
   checkpoints,
+  runMetrics,
 }: ExecutorDeps): Executors {
   return {
     // 发出 prompt 就返回,不等回合结束;结束走适配器事件流 → ingestor。
@@ -419,6 +423,7 @@ export function createExecutors({
         images.push({ mimeType: attachment.mimeType, data: stored.bytes.toString("base64") });
       }
       try {
+        runMetrics?.begin(thread.id, runId, ensured.agentId);
         if (nativeCompact) {
           const instructions = run.compactInstructions;
           ensured.session.compact!({
@@ -469,6 +474,7 @@ export function createExecutors({
         ]);
         return;
       }
+      runMetrics?.answered(request.runId);
       session.respondToRequest({
         nativeKey: request.id.slice(request.runId.length + 1),
         optionId,

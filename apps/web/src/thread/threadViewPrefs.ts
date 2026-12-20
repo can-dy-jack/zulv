@@ -4,6 +4,10 @@ import { createStore, type Store } from "@zulv/client-runtime/store";
 export type OutlineSide = "left" | "right";
 export const OUTLINE_SIDES: ReadonlyArray<OutlineSide> = ["left", "right"];
 
+/** 对话详情"上下文与用量"里可以收起的几块。 */
+export type UsageBlock = "tokens" | "cost" | "activity";
+export const USAGE_BLOCKS: ReadonlyArray<UsageBlock> = ["tokens", "cost", "activity"];
+
 /** 对话界面上这几处浮层和入口的显示偏好,都存在本机(每台设备自己决定)。 */
 export interface ThreadViewPreference {
   /** 时间线左侧的对话目录,默认开启。 */
@@ -18,6 +22,8 @@ export interface ThreadViewPreference {
   readonly details: boolean;
   /** 宽度够时对话详情是展开的卡片(false 是收成小胶囊),默认展开。 */
   readonly detailsExpanded: boolean;
+  /** "上下文与用量"里收起来的块,默认都展开。 */
+  readonly usageCollapsed: ReadonlyArray<UsageBlock>;
 }
 
 export const THREAD_VIEW_PREFERENCE_KEY = "zulv.thread-view";
@@ -29,6 +35,7 @@ export const DEFAULT_THREAD_VIEW_PREFERENCE: ThreadViewPreference = {
   usage: true,
   details: true,
   detailsExpanded: true,
+  usageCollapsed: [],
 };
 
 const pick = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
@@ -43,6 +50,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
     usage?: unknown;
     details?: unknown;
     detailsExpanded?: unknown;
+    usageCollapsed?: unknown;
   };
   return {
     outline: pick(raw.outline, DEFAULT_THREAD_VIEW_PREFERENCE.outline),
@@ -51,6 +59,9 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
     usage: pick(raw.usage, DEFAULT_THREAD_VIEW_PREFERENCE.usage),
     details: pick(raw.details, DEFAULT_THREAD_VIEW_PREFERENCE.details),
     detailsExpanded: pick(raw.detailsExpanded, DEFAULT_THREAD_VIEW_PREFERENCE.detailsExpanded),
+    usageCollapsed: Array.isArray(raw.usageCollapsed)
+      ? USAGE_BLOCKS.filter((block) => (raw.usageCollapsed as unknown[]).includes(block))
+      : DEFAULT_THREAD_VIEW_PREFERENCE.usageCollapsed,
   };
 }
 
@@ -62,6 +73,7 @@ export interface ThreadViewPrefsController {
   setUsage(value: boolean): void;
   setDetails(value: boolean): void;
   setDetailsExpanded(value: boolean): void;
+  setUsageBlockOpen(block: UsageBlock, open: boolean): void;
 }
 
 export function createThreadViewPrefsController(env: {
@@ -85,7 +97,8 @@ export function createThreadViewPrefsController(env: {
       next.scrollToBottom === current.scrollToBottom &&
       next.usage === current.usage &&
       next.details === current.details &&
-      next.detailsExpanded === current.detailsExpanded
+      next.detailsExpanded === current.detailsExpanded &&
+      next.usageCollapsed.join() === current.usageCollapsed.join()
     )
       return;
     try {
@@ -103,6 +116,14 @@ export function createThreadViewPrefsController(env: {
     setUsage: (value) => update({ usage: value }),
     setDetails: (value) => update({ details: value }),
     setDetailsExpanded: (value) => update({ detailsExpanded: value }),
+    setUsageBlockOpen: (block, open) => {
+      const collapsed = store.getState().usageCollapsed;
+      update({
+        usageCollapsed: USAGE_BLOCKS.filter((entry) =>
+          entry === block ? !open : collapsed.includes(entry),
+        ),
+      });
+    },
   };
 }
 

@@ -44,6 +44,8 @@ import { createInterface } from "node:readline";
 //   --turn-usage-opencode / --turn-usage-grok 模拟 opencode / grok 实测的形状(口径见 acpAdapter 的 turnUsage)。
 //   --turn-usage-models 模拟 claude-agent-acp:`usage` 只有主循环(1000 输入、4000 缓存读、200 缓存写、300 输出),
 //   `_meta.quota.model_usage` 按模型拆成两项(claude-sonnet-5[1m] 主模型,claude-haiku-4-5 子 agent),总数比 `usage` 多。
+// 上下文构成:--context-markdown 时模拟 Claude Code 的本地命令:收到 "/context" 回一段 Markdown(Tokens 一行加分类表格),
+//   不算回合内容、不涨用量。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
 //   --auth-required 没登录:session/new 报 -32000(auth_required),initialize 里带 authMethods;
 //   --no-init 不回应 initialize(模拟起不来)。initialize 总是带 agentInfo(版本 9.9.9)。
@@ -401,6 +403,28 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
   if (ultracodeCommand) {
     ultracodeOn = ultracodeCommand[1]!.toLowerCase() === "on";
     message(sessionId, `Ultracode ${ultracodeOn ? "on" : "off"} (this session only).`);
+    return finish(id, "end_turn");
+  }
+  if (process.argv.includes("--context-markdown") && text.trim() === "/context") {
+    message(
+      sessionId,
+      [
+        "## Context Usage",
+        "",
+        `**Tokens:** ${(contextUsed / 1000).toFixed(1)}k / 200k (${Math.round((contextUsed / 200_000) * 100)}%)`,
+        "",
+        "### Estimated usage by category",
+        "",
+        "| Category | Tokens | Percentage |",
+        "|----------|--------|------------|",
+        "| System prompt | 2k | 1% |",
+        "| System tools | 5k | 2.5% |",
+        `| Messages | ${Math.max(0, contextUsed - 7000)} | 1% |`,
+        "| Free space | 150k | 75% |",
+        "| Autocompact buffer | 33k | 16.5% |",
+        "",
+      ].join("\n"),
+    );
     return finish(id, "end_turn");
   }
   if (autonomousFlag) threadStatus(sessionId, "active");

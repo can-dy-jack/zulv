@@ -203,6 +203,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getWorktreeUsage: "read",
   getUsageSummary: "read",
   getUsagePatterns: "read",
+  getThreadStats: "read",
+  inspectThreadContext: "read",
   // 会删目录和分支,影响所有项目:和设置页里的清理开关一样只有 admin
   cleanupWorktrees: "admin",
   removeWorktree: "write",
@@ -598,6 +600,24 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"getUsageSummary">(frame.id, core.usage.summary(frame.params));
         case "getUsagePatterns":
           return reply<"getUsagePatterns">(frame.id, core.usage.patterns(frame.params));
+        case "getThreadStats": {
+          const { threadId } = frame.params;
+          if (getThread(core.db, threadId) === null)
+            throw new RpcError("not_found", "Unknown thread.");
+          return reply<"getThreadStats">(frame.id, {
+            ...core.usage.thread(threadId),
+            breakdown: core.contextInspector.snapshot(threadId),
+          });
+        }
+        case "inspectThreadContext": {
+          const { threadId } = frame.params;
+          if (getThread(core.db, threadId) === null)
+            throw new RpcError("not_found", "Unknown thread.");
+          return reply<"inspectThreadContext">(
+            frame.id,
+            await core.contextInspector.inspect(threadId),
+          );
+        }
         case "getWorktreeUsage":
           return reply<"getWorktreeUsage">(
             frame.id,

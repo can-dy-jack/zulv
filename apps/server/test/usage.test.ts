@@ -384,3 +384,61 @@ describe("ensureUsageSchema", () => {
     );
   });
 });
+
+describe("thread stats (fake ACP agent)", () => {
+  it("measures turns, adds the reported cost and token usage, and inspects the context", async () => {
+    const core = start(["--turn-usage", "--usage", "--context-markdown"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch({
+      type: "thread.setRuntimeMode",
+      commandId: id("cmd"),
+      threadId,
+      runtimeMode: "full-access",
+    });
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    core.sink.dispatch(messageCommand(threadId, "write a file"));
+    await waitForProjection(core, threadId, (p) => idle(p) && p.runs.length === 2);
+
+    const stats = core.usage.thread(threadId);
+    expect(stats.activity).toMatchObject({
+      turns: 2,
+      agentTurns: 0,
+      compactions: 0,
+      finishedTurns: 2,
+      measuredTurns: 2,
+      toolCalls: 1,
+    });
+    expect(stats.activity.avgFirstOutputMs).not.toBeNull();
+    expect(stats.activity.durationMs).toBeGreaterThan(0);
+    expect(
+      stats.activity.modelMs + stats.activity.toolMs + stats.activity.waitMs,
+    ).toBeLessThanOrEqual(stats.activity.durationMs);
+    expect(stats.tokens).toMatchObject({ input: 1206, cacheRead: 144_896, turnsCounted: 2 });
+    // the fake agent reports a session cost (used / 1M): it wins over the (unpriced) estimate
+    expect(stats.cost.source).toBe("reported");
+    expect(stats.cost.reportedUsd).toBeGreaterThan(0);
+    expect(stats.cost.unpricedTokens).toBe(0);
+
+    expect(core.contextInspector.snapshot(threadId)).toMatchObject({
+      supported: true,
+      data: null,
+      stale: true,
+    });
+    const breakdown = await core.contextInspector.inspect(threadId);
+    expect(breakdown?.categories.map((category) => category.key)).toEqual([
+      "systemPrompt",
+      "systemTools",
+      "messages",
+    ]);
+    expect(breakdown).toMatchObject({ size: 200_000, reserved: 33_000, agentId: "acp" });
+    expect(core.contextInspector.snapshot(threadId)).toMatchObject({ stale: false });
+    // the probe is not a turn and left nothing in the timeline
+    const items = core.db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM projection_turn_items WHERE payload_json LIKE '%Context Usage%'",
+      )
+      .get() as { n: number };
+    expect(items.n).toBe(0);
+  });
+});

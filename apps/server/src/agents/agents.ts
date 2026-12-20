@@ -1335,6 +1335,12 @@ export function createAgentRegistry({
     return undefined;
   };
 
+  /** 能报上下文构成的 agent:Claude 的本地命令 `/context`(Markdown,格式核对过 2026-12)。 */
+  const contextInspectOf = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "claude" || id === "claude-acp";
+  };
+
   function adapterFor(agent: AgentDef): ProviderAdapter {
     const command = launchCommand(agent);
     const key = `${agent.kind}\0${command.join("\0")}\0${envKey(launchEnv(agent))}`;
@@ -1374,6 +1380,7 @@ export function createAgentRegistry({
             },
             promptSuggestions: () => getPromptSuggestions(db),
             ...(turnUsageMode(agent) === undefined ? {} : { turnUsage: turnUsageMode(agent)! }),
+            ...(contextInspectOf(agent) ? { contextInspect: "claude-markdown" as const } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

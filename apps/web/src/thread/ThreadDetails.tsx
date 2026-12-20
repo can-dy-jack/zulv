@@ -41,6 +41,10 @@ import {
 } from "./threadSummary.ts";
 import { threadViewPrefsController, useThreadViewPrefs } from "./threadViewPrefs.ts";
 import type { DetailBrowser, DetailTerminal } from "./useThreadRightPanel.tsx";
+import { ThreadUsage, type ThreadUsageProps } from "./ThreadUsage.tsx";
+import { hasUsage } from "./usageView.ts";
+import { contextLevel, contextPercent } from "../composer/contextUsage.ts";
+import { Ring } from "../composer/ContextMeter.tsx";
 import styles from "./ThreadDetails.module.css";
 
 export interface ThreadDetailsProps {
@@ -68,6 +72,8 @@ export interface ThreadDetailsProps {
   readonly onOpenService: (url: string) => void;
   /** 只有写权限才能停。 */
   readonly onStopProcess: ((pid: number) => Promise<void>) | undefined;
+  /** 上下文与用量(`ThreadUsage`)。 */
+  readonly usage: ThreadUsageProps;
 }
 
 /** 父元素(时间线所在的 `.thread-body`)的宽度。 */
@@ -113,6 +119,8 @@ export function ThreadDetails(props: ThreadDetailsProps) {
     subagents: props.subagents.length,
     subagentsRunning: props.subagents.filter((entry) => entry.status === "running").length,
     background,
+    usage: hasUsage(props.usage.stats, props.usage.context),
+    contextPercent: contextPercent(props.usage.context),
   };
   // 定位层一直在(量父元素的宽度要用它),里面没东西时不接指针、看不见
   const anchor = (children: ReactNode) => (
@@ -152,13 +160,17 @@ export function ThreadDetails(props: ThreadDetailsProps) {
   const segments = summarySegments(counts);
   const summary = segments
     .map((segment) =>
-      segment.kind === "branch"
-        ? segment.branch
-        : segment.kind === "plan"
-          ? t("thread.details.summaryPlan", { done: segment.done, total: segment.total })
-          : segment.kind === "subagents"
-            ? t("thread.details.summarySubagents", { count: segment.count })
-            : t("thread.details.summaryBackground", { count: segment.count }),
+      segment.kind === "usage"
+        ? segment.percent === null
+          ? t("thread.details.usage.title")
+          : t("thread.details.summaryContext", { percent: segment.percent })
+        : segment.kind === "branch"
+          ? segment.branch
+          : segment.kind === "plan"
+            ? t("thread.details.summaryPlan", { done: segment.done, total: segment.total })
+            : segment.kind === "subagents"
+              ? t("thread.details.summarySubagents", { count: segment.count })
+              : t("thread.details.summaryBackground", { count: segment.count }),
     )
     .join(" · ");
   const pill = (
@@ -171,7 +183,14 @@ export function ThreadDetails(props: ThreadDetailsProps) {
     >
       {segments.map((segment) => (
         <span key={segment.kind} className={styles.segment} data-kind={segment.kind}>
-          {segment.kind === "branch" ? (
+          {segment.kind === "usage" ? (
+            <>
+              <Ring percent={segment.percent} level={contextLevel(segment.percent)} size={12} />
+              {segment.percent !== null && (
+                <span className={styles.numeric}>{segment.percent}%</span>
+              )}
+            </>
+          ) : segment.kind === "branch" ? (
             <>
               <GitBranch size={12} strokeWidth={1.75} aria-hidden />
               <span className={styles.segmentBranch}>{segment.branch}</span>
@@ -326,6 +345,7 @@ function DetailsBody({
   onFocusSurface,
   onOpenService,
   onStopProcess,
+  usage,
   onDone,
 }: ThreadDetailsProps & { readonly branch: string | null; readonly onDone: () => void }) {
   const { t } = useTranslation();
@@ -369,6 +389,11 @@ function DetailsBody({
 
   return (
     <>
+      {hasUsage(usage.stats, usage.context) && (
+        <section className={styles.section} data-thread-details-usage>
+          <ThreadUsage {...usage} />
+        </section>
+      )}
       {git !== null && branch !== null && (
         <Section title={t("thread.details.branch")}>
           <Row

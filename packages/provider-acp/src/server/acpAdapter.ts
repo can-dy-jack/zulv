@@ -11,6 +11,7 @@ import type {
   ModelCatalog,
   ModelInfo,
   PlanModeSupport,
+  ContextBreakdownInfo,
   ProviderAdapter,
   ProviderInspection,
   ProviderSession,
@@ -56,6 +57,7 @@ import {
 import { subagentInfo } from "./acpSubagent.ts";
 import { acpToolDetail } from "./acpToolDetail.ts";
 import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
+import { parseContextMarkdown } from "./acpContext.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -71,6 +73,11 @@ export interface AcpAdapterOptions {
    * `grok`:读 `_meta.usage`(输入含缓存,见 `parseGrokUsage`)。
    */
   readonly turnUsage?: "total" | "by-model" | "separate-reasoning" | "grok";
+  /**
+   * 能报上下文构成的 agent 才打开(`ProviderSession.inspectContext`):`claude-markdown` = 空闲时发本地命令 `/context`
+   * (Claude Code 自己算、不调模型),解析它回的 Markdown(`parseContextMarkdown`)。
+   */
+  readonly contextInspect?: "claude-markdown";
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -805,6 +812,8 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           await session.setContextWindow(contextWindow).catch(() => {});
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
         session.turnUsage = options.turnUsage;
+        if (options.contextInspect === "claude-markdown")
+          session.inspectContext = () => session.probeContext();
         session.cwd = cwd;
         // 权限模式:请求按它处理立刻生效;原生模式切不过去也不影响开会话(回合开始前调用方会再试一次并提示)
         if (runtimeMode !== undefined) await session.setRuntimeMode(runtimeMode).catch(() => {});
@@ -971,6 +980,10 @@ class AcpSession implements ProviderSession {
   acceptsImages = false;
   /** 回合末 `usage` 要不要、怎么发成 `turn.usage`(见 `AcpAdapterOptions.turnUsage`)。 */
   turnUsage: AcpAdapterOptions["turnUsage"];
+  /** 只给开了 `contextInspect` 的 agent 设上(见 `probeContext`)。 */
+  inspectContext?: () => Promise<ContextBreakdownInfo | null>;
+  /** 正在探测上下文构成:不属于回合的回复文字收进 `text`;`done` 在探测结束时兑现。 */
+  private probe: { text: string; readonly done: Promise<void> } | null = null;
   /** 线程的工作目录:自动批准文件改动时判断路径在不在里面。 */
   cwd = "";
   /** 线程的权限模式;null = 不干预(权限请求都问用户)。 */
@@ -1066,6 +1079,11 @@ class AcpSession implements ProviderSession {
     text: string;
     images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
   }): void {
+    // 正在探测上下文构成:等它的输出收完再发,免得两边的文字串在一起
+    if (this.probe !== null) {
+      void this.probe.done.then(() => this.startTurn(input));
+      return;
+    }
     // 排队的消息轮到时 agent 的自发回合还没收尾:先把它结束,新回合接着用这个会话
     if (this.autonomous.auto) this.finishTurn("completed", null);
     this.resetTurn(input.runId);
@@ -1243,12 +1261,48 @@ class AcpSession implements ProviderSession {
 
   /** 发 `/compact`(agent 收参数时带上保留说明);进展走 compaction_update,结束和普通回合一样。 */
   compact(input: { runId: string; instructions?: string }): void {
+    if (this.probe !== null) {
+      void this.probe.done.then(() => this.compact(input));
+      return;
+    }
     const instructions = this.compactCommand?.input === true ? input.instructions?.trim() : "";
     this.startTurn({
       runId: input.runId,
       text: instructions ? `/${COMPACT_COMMAND} ${instructions}` : `/${COMPACT_COMMAND}`,
     });
     this.compactRun = true;
+  }
+
+  /**
+   * 发本地命令 `/context`(Claude Code 自己数、不调模型、不花 token),解析它回的 Markdown。有回合在跑、
+   * 已经在探测、超时或读不懂都是 null。探测期间来的 `startTurn` / `compact` 等它结束再发;
+   * Claude 收到任何 prompt 都会撤回"下一步建议",探测引起的撤回不转给上层。
+   */
+  async probeContext(): Promise<ContextBreakdownInfo | null> {
+    if (this.runId !== null || this.probe !== null || this.closedFired) return null;
+    let finish = () => {};
+    const probe = { text: "", done: new Promise<void>((resolve) => (finish = resolve)) };
+    this.probe = probe;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        this.connection.request("session/prompt", {
+          sessionId: this.sessionId,
+          prompt: [{ type: "text", text: "/context" }],
+        }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), INSPECT_TIMEOUT_MS);
+          timer.unref?.();
+        }),
+      ]);
+      return parseContextMarkdown(probe.text);
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+      this.probe = null;
+      finish();
+    }
   }
 
   interruptTurn(): void {
@@ -1561,6 +1615,7 @@ class AcpSession implements ProviderSession {
         return;
       }
       case "prompt_suggestions_update": {
+        if (this.probe !== null) return;
         this.emit({ type: "promptSuggestion.updated", text: promptSuggestionOf(update) });
         return;
       }
@@ -1588,7 +1643,16 @@ class AcpSession implements ProviderSession {
       }
     }
     const runId = this.runId;
-    if (runId === null) return;
+    if (runId === null) {
+      if (
+        this.probe !== null &&
+        update.sessionUpdate === "agent_message_chunk" &&
+        update.content?.type === "text" &&
+        typeof update.content.text === "string"
+      )
+        this.probe.text += update.content.text;
+      return;
+    }
     switch (update.sessionUpdate) {
       case "compaction_update":
       case "compaction_summary_chunk": {

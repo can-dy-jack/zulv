@@ -247,6 +247,15 @@ export function getThread(db: Db, threadId: string): Thread | null {
   return row === undefined ? null : decodeThread(JSON.parse(row.payload_json));
 }
 
+export function listThreadRuns(db: Db, threadId: string): Run[] {
+  return decodeRows(
+    db
+      .prepare("SELECT payload_json FROM projection_runs WHERE thread_id = ? ORDER BY ordinal")
+      .all(threadId),
+    decodeRun,
+  );
+}
+
 export function listActiveRuns(db: Db): Run[] {
   return decodeRows(
     db

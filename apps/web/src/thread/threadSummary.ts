@@ -90,17 +90,23 @@ export interface DetailsCounts {
   readonly subagentsRunning: number;
   /** 终端、浏览器标签页、检测到的服务、agent 启动的进程,加起来。 */
   readonly background: number;
+  /** 有"上下文与用量"可看(线程里有过回合,或者有上下文用量)。 */
+  readonly usage: boolean;
+  /** 当前会话上下文已用的百分比;不知道是 null。 */
+  readonly contextPercent: number | null;
 }
 
 export type SummarySegment =
+  | { readonly kind: "usage"; readonly percent: number | null }
   | { readonly kind: "branch"; readonly branch: string }
   | { readonly kind: "plan"; readonly done: number; readonly total: number }
   | { readonly kind: "subagents"; readonly count: number }
   | { readonly kind: "background"; readonly count: number };
 
-/** 胶囊上的几段:分支、待办 3/7、运行中的子 agent、后台任务数;没有的段不出。 */
+/** 胶囊上的几段:上下文占比、分支、待办 3/7、运行中的子 agent、后台任务数;没有的段不出。 */
 export function summarySegments(counts: DetailsCounts): SummarySegment[] {
   return [
+    ...(counts.usage ? [{ kind: "usage" as const, percent: counts.contextPercent }] : []),
     ...(counts.branch === null ? [] : [{ kind: "branch" as const, branch: counts.branch }]),
     ...(counts.plan === null ? [] : [{ kind: "plan" as const, ...counts.plan }]),
     ...(counts.subagentsRunning > 0
@@ -112,7 +118,11 @@ export function summarySegments(counts: DetailsCounts): SummarySegment[] {
 
 /** 各组都空:整张卡片不出。 */
 export const hasDetails = (counts: DetailsCounts): boolean =>
-  counts.branch !== null || counts.plan !== null || counts.subagents > 0 || counts.background > 0;
+  counts.usage ||
+  counts.branch !== null ||
+  counts.plan !== null ||
+  counts.subagents > 0 ||
+  counts.background > 0;
 
 /** 进程已经跑了多久:`8s`、`3m`、`1h 05m`、`2d 3h`。 */
 export function formatElapsed(seconds: number): string {

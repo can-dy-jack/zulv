@@ -25,8 +25,32 @@ CREATE TABLE IF NOT EXISTS usage_records (
 );
 `;
 
+// 回合用时(`runMetrics.ts`):每个 run 一行,回合结束时写;`reported_cost_usd` 是 agent 自报的会话累计金额在这个回合的差值。
+// 上线后才有,不回填。和 `usage_records` 一样不随线程删除。
+const METRICS = `
+CREATE TABLE IF NOT EXISTS run_metrics (
+  run_id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  run_kind TEXT NOT NULL DEFAULT 'message',
+  origin TEXT,
+  status TEXT NOT NULL,
+  started_at INTEGER NOT NULL,
+  first_output_ms INTEGER,
+  duration_ms INTEGER NOT NULL,
+  model_ms INTEGER NOT NULL,
+  tool_ms INTEGER NOT NULL,
+  wait_ms INTEGER NOT NULL,
+  tool_calls INTEGER NOT NULL,
+  reported_cost_usd REAL,
+  recorded_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS run_metrics_thread_idx ON run_metrics(thread_id);
+`;
+
 const INDEXES = `
 CREATE INDEX IF NOT EXISTS usage_records_time_idx ON usage_records(recorded_at);
+CREATE INDEX IF NOT EXISTS usage_records_thread_idx ON usage_records(thread_id);
 CREATE INDEX IF NOT EXISTS usage_records_agent_time_idx ON usage_records(agent_id, recorded_at);
 CREATE INDEX IF NOT EXISTS usage_records_project_time_idx ON usage_records(project_id, recorded_at);
 `;
@@ -70,4 +94,5 @@ export function ensureUsageSchema(db: Db): void {
   db.exec(TABLE);
   migrateSingleModelRows(db);
   db.exec(INDEXES);
+  db.exec(METRICS);
 }
