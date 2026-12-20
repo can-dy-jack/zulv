@@ -349,7 +349,6 @@ button.workLine:focus-visible {
   padding-left: var(--space-1);
   border-left: 1px solid var(--border-subtle);
   overflow-y: auto;
-  overscroll-behavior: contain;
 }
 
 /* 组里有展开的项(详情、思考全文)时不再限高:它们自己内部限高滚动,外面再裁一层就看不全了 */
@@ -367,7 +366,6 @@ button.workLine:focus-visible {
   font-size: var(--font-size-sm);
   line-height: calc(var(--font-size-sm) + 7px);
   overflow-y: auto;
-  overscroll-behavior: contain;
   cursor: auto;
   user-select: text;
 }

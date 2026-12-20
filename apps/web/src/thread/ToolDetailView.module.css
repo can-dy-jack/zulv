@@ -33,7 +33,6 @@
   line-height: calc(var(--font-size-code) + 7px);
   white-space: pre;
   overflow: auto;
-  overscroll-behavior: contain;
   cursor: auto;
   user-select: text;
 }
@@ -104,7 +103,6 @@
   max-height: 320px;
   padding: 4px 0;
   overflow: auto;
-  overscroll-behavior: contain;
   font-family: var(--font-mono);
   font-size: var(--font-size-code);
   line-height: calc(var(--font-size-code) + 7px);
