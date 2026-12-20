@@ -9,7 +9,7 @@ import { EffortSlider } from "./effort/EffortSlider.tsx";
 import type { EffortSliderVariant } from "./effort/types.ts";
 import { CostSpectrum } from "./CostSpectrum.tsx";
 import { availableCostMetrics } from "./costScale.ts";
-import { describePricing, modelTranslate } from "./ModelBadges.tsx";
+import { CapabilityIcons, describePricing, modelTranslate } from "./ModelBadges.tsx";
 import {
   compactPricingRates,
   formatTokens,
@@ -140,8 +140,10 @@ export function ThinkingColumn({
       onKeyDown={(event) => moveBetweenLevels(event, onLeave)}
     >
       <div className={styles.header} title={modelLabel}>
-        <span className={styles.heading}>{t("thinking.pick")}</span>
-        <span className={styles.model}>{modelLabel}</span>
+        <div className={styles.titleRow}>
+          <span className={styles.model}>{modelLabel}</span>
+          <CapabilityIcons model={model} />
+        </div>
         {pricingBadge !== null &&
           (pricingLines.length > 0 ? (
             <Tooltip side="right" sideOffset={8} delayDuration={250} trigger={pricingBadge}>

@@ -24,10 +24,19 @@
   font-size: var(--font-size-xs);
 }
 
-/* 模型名可能很长:换行显示全,不省略 */
-.model {
+/* 模型名加能力图标同一行;名字长了在自己那一栏里换行,图标留在第一行旁边 */
+.titleRow {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
   font-size: var(--font-size-sm);
   line-height: 1.4;
+}
+
+/* 模型名可能很长:换行显示全,不省略 */
+.model {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 

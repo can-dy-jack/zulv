@@ -184,4 +184,24 @@ describe("ThinkingColumn", () => {
       "data-context-windows",
     );
   });
+
+  it("shows image input / output icons under the model name only for known-yes capabilities", () => {
+    const withCaps = (input?: string[], output?: string[]) =>
+      ({
+        id: "m",
+        name: "M",
+        capabilities: {
+          ...(input === undefined ? {} : { input }),
+          ...(output === undefined ? {} : { output }),
+        },
+      }) as AgentModel;
+    const both = render({ model: withCaps(["text", "image"], ["text", "image"]) });
+    expect(both).toContain('data-badge="image-input"');
+    expect(both).toContain('data-badge="image-output"');
+    const inputOnly = render({ model: withCaps(["text", "image"], ["text"]) });
+    expect(inputOnly).toContain('data-badge="image-input"');
+    expect(inputOnly).not.toContain('data-badge="image-output"');
+    for (const candidate of [withCaps(["text"], ["text"]), withCaps(), undefined])
+      expect(render({ model: candidate })).not.toContain("data-model-capabilities");
+  });
 });

@@ -13,6 +13,30 @@
   opacity: 0.75;
 }
 
+/* 跟在模型名后面:高度和名字的一行等高,图标对着第一行居中 */
+.capabilities {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(var(--font-size-sm) * 1.4);
+  color: var(--text-3);
+}
+
+.capabilities[data-estimated] {
+  opacity: 0.75;
+}
+
+.capability {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+
+.capability:hover {
+  color: var(--text-1);
+}
+
 .size {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

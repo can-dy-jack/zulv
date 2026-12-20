@@ -1,6 +1,7 @@
 import type { AgentModel, ModelPricingTier } from "@zulv/contracts";
 import { Brain, ImageIcon, ImagePlus } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
+import { Tooltip } from "../ui/Tooltip.tsx";
 import type { zhCN } from "../i18n/locales/zh-CN.ts";
 import {
   contextSizeLabel,
@@ -131,6 +132,43 @@ export function describeModel(model: AgentModel | undefined, t: Translate): stri
   const pricingLines = describePricing(model, t);
   const estimated = capLines.length > 0 && model.capabilitiesEstimated === true;
   return [...capLines, ...pricingLines, ...(estimated ? [t("modelInfo.estimated")] : [])];
+}
+
+/** 模型确定有的能力图标(识图、生图),各带自己的悬停说明;不知道和确定没有的都不画。没有可画的返回 null。 */
+export function CapabilityIcons({ model }: { readonly model: AgentModel | undefined }) {
+  const t = modelTranslate(useTranslation().t);
+  const items = [
+    ...(supportsImageInput(model) === "yes"
+      ? [{ key: "image-input", Icon: ImageIcon, label: t("modelInfo.imageInput") }]
+      : []),
+    ...(supportsImageOutput(model) === "yes"
+      ? [{ key: "image-output", Icon: ImagePlus, label: t("modelInfo.imageOutput") }]
+      : []),
+  ];
+  if (items.length === 0) return null;
+  return (
+    <span
+      className={styles.capabilities}
+      data-estimated={model?.capabilitiesEstimated === true || undefined}
+      data-model-capabilities
+    >
+      {items.map(({ key, Icon, label }) => (
+        <Tooltip
+          key={key}
+          side="right"
+          sideOffset={8}
+          delayDuration={250}
+          trigger={
+            <span className={styles.capability} data-badge={key} aria-label={label} role="img">
+              <Icon size={14} strokeWidth={1.75} aria-hidden />
+            </span>
+          }
+        >
+          {label}
+        </Tooltip>
+      ))}
+    </span>
+  );
 }
 
 interface ModelBadgesProps {
