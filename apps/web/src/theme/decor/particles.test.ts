@@ -189,6 +189,16 @@ describe("decor presets", () => {
     ]);
   });
 
+  it("gives ink-wash and new-year sets their own corner/vertical compositions instead of Christmas slots", () => {
+    for (const preset of DECOR_PRESETS) {
+      if (preset.id === "christmas") continue;
+      const slots = (preset.decor.ornaments ?? []).map((item) => item.slot);
+      expect(slots, preset.id).not.toContain("window-top");
+      expect(slots, preset.id).not.toContain("sidebar-header");
+      expect(slots, preset.id).toContain("window-bottom-right");
+    }
+  });
+
   it("parses stored selections and falls back to none", () => {
     const [first] = DECOR_PRESETS;
     expect(parseDecor({ id: first!.id })).toBe(first!.id);

@@ -11,6 +11,7 @@ import { preloadMarkdown } from "./markdown/RichText.tsx";
 import { router } from "./router.tsx";
 import "./theme/index.ts";
 import "./theme/base.css";
+import "./theme/inkWash.css";
 import "./styles.css";
 import { MotionProvider } from "./ui/Motion.tsx";
 import { TooltipProvider } from "./ui/Tooltip.tsx";

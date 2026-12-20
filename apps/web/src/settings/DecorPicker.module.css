@@ -67,6 +67,38 @@
   pointer-events: none;
 }
 
+.topRight {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  pointer-events: none;
+}
+
+.sideRight {
+  position: absolute;
+  top: 2px;
+  right: 10px;
+  display: flex;
+  pointer-events: none;
+}
+
+.bottomRight {
+  position: absolute;
+  right: 10px;
+  bottom: 5px;
+  display: flex;
+  pointer-events: none;
+}
+
+.cornerLeft {
+  position: absolute;
+  bottom: 6px;
+  left: 12px;
+  display: flex;
+  pointer-events: none;
+}
+
 .badge {
   flex: none;
   padding: 1px 5px;

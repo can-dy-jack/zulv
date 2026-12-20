@@ -3,9 +3,10 @@ import type { DecorPreset } from "./types.ts";
 /**
  * 内置装饰预设,顺序即设置里的显示顺序。新增一套:在这里加一项(粒子 + 摆件)、
  * 在 `art.tsx` 登记要用的插画、在三份 i18n 的 `appearance.decor.presets` 加名字。
- * 圣诞摆件的红绿金蓝取自当前主题的 accent / success / warning / link,所以任何主题上都协调;
- * 春节(`new-year-*`、生肖限定)的大红和金是固定色,不跟强调色走。
- * 生肖限定款带 `limited.year`:每年新出一款,往年的保留。
+ * 各系装饰采用各自原生的空间构图:
+ * - 圣诞:顶边彩灯串 + 侧栏按钮圣诞帽 + 侧栏圣诞树(颜色跟主题 token 走);
+ * - 水墨:右上折枝墨竹寒梅 + 右下远山落款闲章 + 侧栏一簇疏篁 + 稀疏墨竹落叶;
+ * - 春节(`new-year-*`、生肖限定):右侧竖挂宫灯/中国结/春条 + 右下祥云年画角景 + 侧栏单枚吉物(固定大红鎏金色)。
  */
 const SNOW = {
   shape: "flake",
@@ -36,18 +37,17 @@ export const DECOR_PRESETS: readonly DecorPreset[] = [
       particles: {
         shape: "bamboo-leaf",
         color: { light: "#2c3534", dark: "#b6c2bc" },
-        count: 28,
-        size: [2.4, 5.2],
-        speed: [16, 42],
-        sway: 18,
-        wind: 18,
-        opacity: [0.22, 0.58],
+        count: 18,
+        size: [2.4, 5],
+        speed: [14, 36],
+        sway: 20,
+        wind: 14,
+        opacity: [0.18, 0.46],
       },
       ornaments: [
-        { art: "ink-mountains", slot: "window-top" },
-        { art: "ink-seal", slot: "sidebar-header", rotate: -6 },
+        { art: "ink-branch", slot: "window-top-right" },
+        { art: "ink-shanshui-corner", slot: "window-bottom-right" },
         { art: "ink-bamboo", slot: "sidebar-footer" },
-        { art: "ink-peak", slot: "sidebar-footer" },
       ],
     },
   },
@@ -56,18 +56,17 @@ export const DECOR_PRESETS: readonly DecorPreset[] = [
     decor: {
       particles: {
         shape: "confetti",
-        count: 70,
-        size: [3, 6.5],
-        speed: [35, 90],
+        count: 52,
+        size: [2.8, 5.8],
+        speed: [32, 82],
         sway: 10,
-        wind: 20,
-        opacity: [0.7, 1],
+        wind: 18,
+        opacity: [0.65, 0.95],
       },
       ornaments: [
-        { art: "lantern-string", slot: "window-top" },
-        { art: "fu", slot: "sidebar-header", rotate: 14 },
-        { art: "chinese-knot", slot: "sidebar-footer" },
-        { art: "firecrackers", slot: "sidebar-footer" },
+        { art: "hanging-lantern", slot: "window-side-right" },
+        { art: "ny-vignette-red", slot: "window-bottom-right" },
+        { art: "fu", slot: "sidebar-footer" },
       ],
     },
   },
@@ -76,18 +75,17 @@ export const DECOR_PRESETS: readonly DecorPreset[] = [
     decor: {
       particles: {
         shape: "coin",
-        count: 36,
-        size: [2.4, 5.2],
-        speed: [45, 120],
+        count: 30,
+        size: [2.4, 5],
+        speed: [42, 108],
         sway: 6,
         wind: 14,
-        opacity: [0.8, 1],
+        opacity: [0.75, 0.98],
       },
       ornaments: [
-        { art: "pendant-string", slot: "window-top" },
-        { art: "ingot", slot: "sidebar-header", rotate: 8 },
-        { art: "coins", slot: "sidebar-footer" },
-        { art: "money-bag", slot: "sidebar-footer" },
+        { art: "hanging-fortune", slot: "window-side-right" },
+        { art: "ny-vignette-fortune", slot: "window-bottom-right" },
+        { art: "ingot", slot: "sidebar-footer" },
       ],
     },
   },
@@ -96,10 +94,9 @@ export const DECOR_PRESETS: readonly DecorPreset[] = [
     decor: {
       particles: SNOW,
       ornaments: [
-        { art: "palace-lantern-string", slot: "window-top" },
-        { art: "fu", slot: "sidebar-header", rotate: 14 },
+        { art: "hanging-palace-lantern", slot: "window-side-right" },
+        { art: "ny-vignette-koi", slot: "window-bottom-right" },
         { art: "dumplings", slot: "sidebar-footer" },
-        { art: "koi", slot: "sidebar-footer" },
       ],
     },
   },
@@ -109,18 +106,17 @@ export const DECOR_PRESETS: readonly DecorPreset[] = [
     decor: {
       particles: {
         shape: "petal",
-        count: 55,
-        size: [2.4, 5],
-        speed: [22, 60],
+        count: 46,
+        size: [2.4, 4.8],
+        speed: [20, 54],
         sway: 16,
-        wind: 28,
-        opacity: [0.6, 0.95],
+        wind: 24,
+        opacity: [0.58, 0.92],
       },
       ornaments: [
-        { art: "lantern-string", slot: "window-top" },
-        { art: "fu", slot: "sidebar-header", rotate: 14 },
-        { art: "couplet", slot: "sidebar-footer" },
-        { art: "goat", slot: "sidebar-footer" },
+        { art: "hanging-couplet", slot: "window-side-right" },
+        { art: "ny-vignette-goat", slot: "window-bottom-right" },
+        { art: "chinese-knot", slot: "sidebar-footer" },
       ],
     },
   },

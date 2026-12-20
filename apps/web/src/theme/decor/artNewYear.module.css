@@ -1,13 +1,3 @@
-.row {
-  display: flex;
-  width: 100%;
-  overflow: hidden;
-}
-
-.cell {
-  flex: none;
-}
-
 /* 从顶端挂点摆动。transform-box: fill-box 让 origin 取元素自己的包围盒(顶边中点) */
 .swing {
   transform-box: fill-box;

@@ -1,0 +1,104 @@
+/* 水墨画主题专属质感层:仅在选中 ink-wash-light / ink-wash-dark 时生效，不影响其余主题。
+   通过宣纸肌理、留白远山烟岚画幅、宋体题跋排印、毛笔收锋分隔线，让主题本身具备真实水墨画意境。 */
+
+html[data-theme^="ink-wash-"] {
+  --font-ink-serif:
+    "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", Georgia, serif;
+}
+
+/* 浅色宣纸画幅:细微生宣纤维 + 柔和淡墨云岚 + 右下远山扁舟写意水墨背景(铺在文字底层，不遮挡阅读) */
+html[data-theme="ink-wash-light"] .thread {
+  background-color: var(--bg-panel);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 840 340' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='far' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23232a29' stop-opacity='0.095'/%3E%3Cstop offset='65%25' stop-color='%234a5451' stop-opacity='0.035'/%3E%3Cstop offset='100%25' stop-color='%23f6f3ea' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='mid' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%231c2322' stop-opacity='0.145'/%3E%3Cstop offset='58%25' stop-color='%233d4644' stop-opacity='0.055'/%3E%3Cstop offset='100%25' stop-color='%23f6f3ea' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='near' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23181e1d' stop-opacity='0.175'/%3E%3Cstop offset='54%25' stop-color='%23353e3c' stop-opacity='0.06'/%3E%3Cstop offset='100%25' stop-color='%23f6f3ea' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cfilter id='wash' x='-10%25' y='-10%25' width='120%25' height='120%25'%3E%3CfeGaussianBlur stdDeviation='3.2'/%3E%3C/filter%3E%3Cfilter id='mist' x='-15%25' y='-15%25' width='130%25' height='130%25'%3E%3CfeGaussianBlur stdDeviation='11'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='686' cy='72' r='34' fill='%23232a29' fill-opacity='0.032' filter='url(%23mist)'/%3E%3Cpath d='M84 340 C170 250 232 232 302 252 C368 270 434 156 520 132 C598 110 662 178 726 144 C770 120 806 146 840 166 L840 340 Z' fill='url(%23far)' filter='url(%23wash)'/%3E%3Cpath d='M256 340 C338 266 408 242 478 264 C554 288 616 148 696 116 C754 92 796 154 840 184 L840 340 Z' fill='url(%23mid)' filter='url(%23wash)'/%3E%3Cellipse cx='565' cy='258' rx='210' ry='36' fill='%23f6f3ea' fill-opacity='0.78' filter='url(%23mist)'/%3E%3Cpath d='M456 340 C524 274 584 250 644 266 C704 282 752 198 806 186 C824 182 834 196 840 206 L840 340 Z' fill='url(%23near)'/%3E%3Cg stroke='%231b1f1e' stroke-opacity='0.14' stroke-linecap='round'%3E%3Cpath d='M412 288 Q434 295 458 287 L452 292 Q434 297 418 292 Z' fill='%231b1f1e' fill-opacity='0.13' stroke='none'/%3E%3Cpath d='M433 277 L429 288 L439 288 Z' fill='%231b1f1e' fill-opacity='0.1' stroke='none'/%3E%3Cline x1='352' y1='301' x2='472' y2='301' stroke-width='1.1' stroke-opacity='0.09'/%3E%3Cline x1='386' y1='311' x2='520' y2='311' stroke-width='0.9' stroke-opacity='0.065'/%3E%3C/g%3E%3Cg stroke='%231b1f1e' stroke-opacity='0.14' stroke-width='1.15' stroke-linecap='round' fill='none'%3E%3Cpath d='M584 96 Q589 91 594 95 Q599 91 604 96'/%3E%3Cpath d='M611 108 Q615 104 619 107 Q623 104 627 108'/%3E%3Cpath d='M598 119 Q601 116 604 118 Q607 116 610 119'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(64% 48% at 14% 0%, rgba(255, 253, 245, 0.72), transparent 72%),
+    radial-gradient(52% 46% at 96% 100%, rgba(36, 46, 44, 0.055), transparent 70%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E");
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+  background-position:
+    right bottom,
+    left top,
+    right bottom,
+    0 0;
+  background-size:
+    min(780px, 84%) auto,
+    100% 100%,
+    100% 100%,
+    180px 180px;
+}
+
+/* 深色松烟夜墨画幅:端砚乌金质感 + 寒江夜月远山淡雾 */
+html[data-theme="ink-wash-dark"] .thread {
+  background-color: var(--bg-panel);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 840 340' fill='none'%3E%3Cdefs%3E%3ClinearGradient id='far' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23dedad0' stop-opacity='0.07'/%3E%3Cstop offset='65%25' stop-color='%23b5b8b2' stop-opacity='0.025'/%3E%3Cstop offset='100%25' stop-color='%23151819' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='mid' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23e3e0d5' stop-opacity='0.1'/%3E%3Cstop offset='58%25' stop-color='%23a6aba8' stop-opacity='0.035'/%3E%3Cstop offset='100%25' stop-color='%23151819' stop-opacity='0'/%3E%3C/linearGradient%3E%3ClinearGradient id='near' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23090b0c' stop-opacity='0.52'/%3E%3Cstop offset='72%25' stop-color='%230c0e0f' stop-opacity='0.22'/%3E%3Cstop offset='100%25' stop-color='%23151819' stop-opacity='0'/%3E%3C/linearGradient%3E%3Cfilter id='wash' x='-10%25' y='-10%25' width='120%25' height='120%25'%3E%3CfeGaussianBlur stdDeviation='3.4'/%3E%3C/filter%3E%3Cfilter id='mist' x='-15%25' y='-15%25' width='130%25' height='130%25'%3E%3CfeGaussianBlur stdDeviation='12'/%3E%3C/filter%3E%3C/defs%3E%3Ccircle cx='686' cy='74' r='36' fill='%23e3e0d5' fill-opacity='0.055' filter='url(%23mist)'/%3E%3Ccircle cx='686' cy='74' r='16' fill='%23ebe8dd' fill-opacity='0.085'/%3E%3Cpath d='M84 340 C170 250 232 232 302 252 C368 270 434 156 520 132 C598 110 662 178 726 144 C770 120 806 146 840 166 L840 340 Z' fill='url(%23far)' filter='url(%23wash)'/%3E%3Cpath d='M256 340 C338 266 408 242 478 264 C554 288 616 148 696 116 C754 92 796 154 840 184 L840 340 Z' fill='url(%23mid)' filter='url(%23wash)'/%3E%3Cellipse cx='565' cy='258' rx='210' ry='34' fill='%23d8d5ca' fill-opacity='0.045' filter='url(%23mist)'/%3E%3Cpath d='M456 340 C524 274 584 250 644 266 C704 282 752 198 806 186 C824 182 834 196 840 206 L840 340 Z' fill='url(%23near)'/%3E%3Cg stroke='%23e3e0d5' stroke-opacity='0.14' stroke-linecap='round'%3E%3Cpath d='M412 288 Q434 295 458 287 L452 292 Q434 297 418 292 Z' fill='%23e3e0d5' fill-opacity='0.13' stroke='none'/%3E%3Cpath d='M433 277 L429 288 L439 288 Z' fill='%23e3e0d5' fill-opacity='0.1' stroke='none'/%3E%3Cline x1='352' y1='301' x2='472' y2='301' stroke-width='1.1' stroke-opacity='0.09'/%3E%3Cline x1='386' y1='311' x2='520' y2='311' stroke-width='0.9' stroke-opacity='0.065'/%3E%3C/g%3E%3C/svg%3E"),
+    radial-gradient(60% 44% at 82% 8%, rgba(227, 224, 213, 0.04), transparent 70%),
+    radial-gradient(56% 48% at 10% 100%, rgba(0, 0, 0, 0.28), transparent 72%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='0.036'/%3E%3C/svg%3E");
+  background-repeat: no-repeat, no-repeat, no-repeat, repeat;
+  background-position:
+    right bottom,
+    right top,
+    left bottom,
+    0 0;
+  background-size:
+    min(780px, 84%) auto,
+    100% 100%,
+    100% 100%,
+    180px 180px;
+}
+
+/* 书卷宋体标题与疏朗字距 */
+html[data-theme^="ink-wash-"] .thread h1,
+html[data-theme^="ink-wash-"] .markdown h1,
+html[data-theme^="ink-wash-"] .markdown h2,
+html[data-theme^="ink-wash-"] .markdown h3 {
+  font-family: var(--font-ink-serif);
+  letter-spacing: 0.03em;
+}
+
+/* 一二级标题下沿收锋淡墨线 */
+html[data-theme^="ink-wash-"] .markdown h1,
+html[data-theme^="ink-wash-"] .markdown h2 {
+  padding-bottom: 0.24em;
+  border-bottom: 1px solid transparent;
+  border-image: linear-gradient(90deg, var(--border-strong), var(--border) 52%, transparent) 1;
+}
+
+/* 毛笔横扫收锋分隔线 */
+html[data-theme^="ink-wash-"] .markdown hr {
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    var(--border-strong) 18%,
+    var(--border-strong) 82%,
+    transparent
+  );
+}
+
+/* 古籍题跋式引用块:左侧两头收锋竖墨线 + 宋体文字 + 淡墨润底 */
+html[data-theme^="ink-wash-"] .markdown blockquote {
+  position: relative;
+  padding: 6px 14px;
+  border-left: none;
+  background: color-mix(in srgb, var(--text-1) 3.2%, transparent);
+  font-family: var(--font-ink-serif);
+}
+
+html[data-theme^="ink-wash-"] .markdown blockquote::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  width: 2px;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    var(--border-strong) 16%,
+    var(--text-2) 50%,
+    var(--border-strong) 84%,
+    transparent
+  );
+}

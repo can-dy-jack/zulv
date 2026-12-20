@@ -7,7 +7,14 @@ import type { ColorScheme } from "../tokens.ts";
  */
 
 /** 摆件的位置。新增位置 = 这里加一项 + 在对应界面放一个 `<DecorSlot slot="…" />` + `DecorSlot.module.css` 里写它的布局。 */
-export const DECOR_SLOTS = ["window-top", "sidebar-header", "sidebar-footer"] as const;
+export const DECOR_SLOTS = [
+  "window-top",
+  "window-top-right",
+  "window-side-right",
+  "window-bottom-right",
+  "sidebar-header",
+  "sidebar-footer",
+] as const;
 export type DecorSlotName = (typeof DECOR_SLOTS)[number];
 
 /** 飘落的粒子(雪花、花瓣、落叶都是同一套:下落 + 左右摆动)。 */

@@ -1,50 +1,64 @@
-.row {
-  display: flex;
-  width: 100%;
-  overflow: hidden;
+.branchSway {
+  transform-box: fill-box;
+  transform-origin: 100% 0%;
+  animation: branch-sway 7.4s ease-in-out infinite;
 }
 
-.cell {
-  flex: none;
+.branchSlow {
+  transform-box: fill-box;
+  transform-origin: 100% 0%;
+  animation: branch-sway 8.8s ease-in-out infinite -3.2s;
 }
 
 .sway {
   transform-box: fill-box;
   transform-origin: 50% 100%;
-  animation: bamboo-sway 5.6s ease-in-out infinite;
+  animation: bamboo-sway 5.8s ease-in-out infinite;
 }
 
 .swayAlt {
   transform-box: fill-box;
   transform-origin: 50% 100%;
-  animation: bamboo-sway 6.4s ease-in-out infinite -2.2s;
+  animation: bamboo-sway 6.8s ease-in-out infinite -2.4s;
 }
 
 .mist {
-  animation: mist-breathe 7.2s ease-in-out infinite;
+  animation: mist-breathe 8s ease-in-out infinite;
+}
+
+@keyframes branch-sway {
+  0%,
+  100% {
+    transform: rotate(-0.9deg);
+  }
+  50% {
+    transform: rotate(1.1deg);
+  }
 }
 
 @keyframes bamboo-sway {
   0%,
   100% {
-    transform: rotate(-1.6deg);
+    transform: rotate(-1.5deg);
   }
   50% {
-    transform: rotate(1.8deg);
+    transform: rotate(1.7deg);
   }
 }
 
 @keyframes mist-breathe {
   0%,
   100% {
-    opacity: 0.72;
+    opacity: 0.16;
   }
   50% {
-    opacity: 0.42;
+    opacity: 0.08;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .branchSway,
+  .branchSlow,
   .sway,
   .swayAlt,
   .mist {

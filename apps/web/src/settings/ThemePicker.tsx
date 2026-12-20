@@ -69,6 +69,25 @@ function MiniAppPreview({
       </span>
 
       <span className={styles.main}>
+        {theme.id.startsWith("ink-wash-") && (
+          <svg
+            className={styles.inkWashBg}
+            viewBox="0 0 120 64"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M12 64 Q42 36 68 42 Q90 18 120 30 L120 64 Z"
+              fill={tk["text-1"]}
+              opacity="0.08"
+            />
+            <path
+              d="M44 64 Q74 42 96 48 Q110 34 120 40 L120 64 Z"
+              fill={tk["text-1"]}
+              opacity="0.11"
+            />
+          </svg>
+        )}
         <span className={styles.userRow}>
           <span
             className={styles.userBubble}

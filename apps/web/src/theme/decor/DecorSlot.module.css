@@ -23,6 +23,52 @@
   flex: 1;
 }
 
+/* 窗口右上画框角:适合水墨折枝等轻透构图从窗角自然探出 */
+.slot[data-slot="window-top-right"] {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 48;
+  align-items: flex-start;
+}
+
+/* 窗口右侧顶栏下方垂挂位:避开右上角标题栏按钮,适合中式宫灯、长穗挂饰、竖幅春联 */
+.slot[data-slot="window-side-right"] {
+  position: fixed;
+  top: calc(var(--toolbar-height, 41px) + 4px);
+  right: 12px;
+  z-index: 48;
+  align-items: flex-start;
+}
+
+/* 窗口右下角留白压角位:适合山水落款印角景、年画祥云聚宝角景 */
+.slot[data-slot="window-bottom-right"] {
+  position: fixed;
+  right: 14px;
+  bottom: 10px;
+  z-index: 48;
+  align-items: flex-end;
+  gap: var(--space-1);
+}
+
+@media (max-width: 760px) {
+  .slot[data-slot="window-top-right"],
+  .slot[data-slot="window-side-right"],
+  .slot[data-slot="window-bottom-right"] {
+    opacity: 0.72;
+    transform: scale(0.8);
+    transform-origin: right center;
+  }
+
+  .slot[data-slot="window-top-right"] {
+    transform-origin: top right;
+  }
+
+  .slot[data-slot="window-bottom-right"] {
+    transform-origin: bottom right;
+  }
+}
+
 /* 侧栏搜索行的右上角,像戴在"新建线程"按钮上 */
 .slot[data-slot="sidebar-header"] {
   position: absolute;
