@@ -1566,6 +1566,14 @@ export const zhTW = {
       link: "連結",
       running: "執行中",
     },
+    decor: {
+      section: "裝飾",
+      title: "節日裝飾",
+      description:
+        "在任何主題之上疊加飄雪、彩燈等裝飾,不遮擋也不攔截介面操作;系統開啟「減少動態效果」時畫面靜止。",
+      turnOff: "關閉裝飾",
+      presets: { none: "無", christmas: "聖誕" },
+    },
     bubbleSection: "訊息氣泡",
     bubbleStyle: "氣泡樣式",
     bubbleStyleDescription: "對話裡你發出訊息的氣泡外觀，隨目前主題與強調色自動連動。",

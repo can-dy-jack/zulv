@@ -1,22 +1,42 @@
 import type { ParticleDecor } from "./types.ts";
 
+/** soft:远处的小雪点;crystal:中景清晰的六角雪花;bokeh:近景失焦的大光斑。 */
+export type ParticleKind = "soft" | "crystal" | "bokeh";
+
+/** `snowSprites.ts` 里预渲染的雪花形状数量。 */
+export const CRYSTAL_VARIANTS = 3;
+
 export interface Particle {
-  /** 摆动的中心线 x。 */
-  baseX: number;
+  x: number;
   y: number;
+  /** 景深半径,px(不是最终绘制大小,绘制大小见 `drawRadius`)。 */
   r: number;
   /** 下落速度,px/s。 */
   vy: number;
+  /** 摆动相位和角速度(rad/s):大的粒子摆得慢。 */
   phase: number;
-  /** 摆动角速度,rad/s。 */
   omega: number;
+  /** 受风影响的程度,越近越大。 */
+  drift: number;
+  rot: number;
+  /** 自转角速度,rad/s。 */
+  spin: number;
   alpha: number;
+  kind: ParticleKind;
+  variant: number;
 }
 
 export type Random = () => number;
 
 const REFERENCE_AREA = 1920 * 1080;
 const MIN_SCALE = 0.3;
+/** 越界多远才回绕,免得粒子在边缘一闪而过。 */
+const WRAP_MARGIN = 40;
+
+const DRAW_SCALE: Readonly<Record<ParticleKind, number>> = { soft: 1.6, crystal: 2.4, bokeh: 2.6 };
+
+/** 精灵该画多大(半径,px)。 */
+export const drawRadius = (p: Particle): number => p.r * DRAW_SCALE[p.kind];
 
 /** 当前视口该有多少粒子:配置里的数量按面积缩放,小窗口不至于太密。 */
 export function particleCount(decor: ParticleDecor, width: number, height: number): number {
@@ -26,6 +46,21 @@ export function particleCount(decor: ParticleDecor, width: number, height: numbe
 
 const lerp = (range: readonly [number, number], t: number) => range[0] + (range[1] - range[0]) * t;
 
+/**
+ * 全局的风,px/s:两个慢速正弦叠成时强时弱、偶尔反向的阵风。
+ * 纯函数,同一时刻所有粒子吹向一致,所以看起来是一阵风而不是各飘各的。
+ */
+export function windAt(decor: ParticleDecor, time: number): number {
+  const strength = decor.wind ?? 0;
+  return strength * (0.65 * Math.sin(time * 0.21) + 0.35 * Math.sin(time * 0.57 + 1.3));
+}
+
+function kindFor(decor: ParticleDecor, depth: number): ParticleKind {
+  if (decor.shape !== "flake") return "soft";
+  if (depth > 0.92) return "bokeh";
+  return depth > 0.35 ? "crystal" : "soft";
+}
+
 /** `initial` 时在整个视口里随机撒开,否则从顶部上方进场。 */
 export function spawnParticle(
   decor: ParticleDecor,
@@ -34,21 +69,31 @@ export function spawnParticle(
   random: Random,
   initial: boolean,
 ): Particle {
-  // 大小、速度、不透明度联动:越大越近,落得越快、越亮
-  const depth = random();
+  // 小而远的占多数、大而近的少:取平方让深度偏向 0。大小、速度、不透明度随深度联动。
+  const depth = random() ** 2;
+  const kind = kindFor(decor, depth);
   const r = lerp(decor.size, depth);
   return {
-    baseX: random() * width,
-    y: initial ? random() * height : -r * 2 - random() * 40,
+    x: random() * width,
+    y: initial ? random() * height : -r * 3 - random() * 40,
     r,
     vy: lerp(decor.speed, depth) * (0.85 + random() * 0.3),
     phase: random() * Math.PI * 2,
-    omega: 0.6 + random() * 1.2,
-    alpha: lerp(decor.opacity, depth),
+    omega: (0.7 + random() * 1.3) * (1.15 - depth * 0.5),
+    drift: 0.35 + depth * 0.65,
+    rot: random() * Math.PI * 2,
+    spin: kind === "crystal" ? (random() - 0.5) * 1.4 : 0,
+    // 失焦的光斑本来就虚,压低一点才不抢眼
+    alpha: lerp(decor.opacity, depth) * (kind === "bokeh" ? 0.4 : 1),
+    kind,
+    variant: Math.floor(random() * CRYSTAL_VARIANTS),
   };
 }
 
-/** 推进 `dt` 秒;落出底边的粒子从顶部重新进场。就地修改。 */
+/**
+ * 推进 `dt` 秒(`time` 是累计秒数,用来算风);落出底边的粒子从顶部重新进场。就地修改。
+ * 横向 = 风 + 摆动速度(位置的正弦摆动求导),下落速度随摆动轻微起伏,模拟飘落时的忽快忽慢。
+ */
 export function stepParticles(
   particles: Particle[],
   decor: ParticleDecor,
@@ -56,12 +101,19 @@ export function stepParticles(
   height: number,
   dt: number,
   random: Random,
+  time: number,
 ): void {
+  const wind = windAt(decor, time);
   for (let i = 0; i < particles.length; i++) {
     const p = particles[i]!;
-    p.y += p.vy * dt;
     p.phase += p.omega * dt;
-    if (p.y - p.r > height) particles[i] = spawnParticle(decor, width, height, random, false);
+    p.x += (wind * p.drift + Math.cos(p.phase) * decor.sway * p.omega) * dt;
+    p.y += p.vy * (1 + 0.14 * Math.sin(p.phase * 1.7 + p.rot)) * dt;
+    p.rot += p.spin * dt;
+    if (p.x < -WRAP_MARGIN) p.x += width + WRAP_MARGIN * 2;
+    else if (p.x > width + WRAP_MARGIN) p.x -= width + WRAP_MARGIN * 2;
+    if (p.y - drawRadius(p) > height)
+      particles[i] = spawnParticle(decor, width, height, random, false);
   }
 }
 
@@ -77,8 +129,5 @@ export function resizeParticles(
   if (particles.length > target) particles.length = target;
   while (particles.length < target)
     particles.push(spawnParticle(decor, width, height, random, true));
-  for (const p of particles) if (p.baseX > width) p.baseX = random() * width;
+  for (const p of particles) if (p.x > width) p.x = random() * width;
 }
-
-export const particleX = (p: Particle, decor: ParticleDecor): number =>
-  p.baseX + Math.sin(p.phase) * decor.sway;

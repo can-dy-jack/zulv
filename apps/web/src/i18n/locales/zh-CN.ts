@@ -1568,6 +1568,14 @@ export const zhCN = {
       link: "链接",
       running: "运行中",
     },
+    decor: {
+      section: "装饰",
+      title: "节日装饰",
+      description:
+        "在任何主题之上叠加飘雪、彩灯等装饰,不遮挡也不拦截界面操作;系统开启“减少动态效果”时画面静止。",
+      turnOff: "关闭装饰",
+      presets: { none: "无", christmas: "圣诞" },
+    },
     bubbleSection: "消息气泡",
     bubbleStyle: "气泡样式",
     bubbleStyleDescription: "对话里你发出消息的气泡外观，随当前主题与强调色自动联动。",

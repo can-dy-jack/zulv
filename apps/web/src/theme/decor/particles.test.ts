@@ -1,23 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
-import { deriveTheme } from "../derive.ts";
-import { BUILTIN_THEMES, zulvDark } from "../themes.ts";
 import { ART } from "./art.tsx";
 import {
   particleCount,
   resizeParticles,
   spawnParticle,
   stepParticles,
+  windAt,
   type Particle,
 } from "./particles.ts";
+import { decorOf, parseDecor } from "./controller.ts";
+import { DECOR_PRESETS, NO_DECOR } from "./presets.ts";
 import { DECOR_SLOTS, type ParticleDecor } from "./types.ts";
 
 const decor: ParticleDecor = {
   shape: "flake",
-  color: "#fff",
+  color: { light: "#456", dark: "#fff" },
   count: 100,
   size: [1, 3],
   speed: [20, 60],
   sway: 10,
+  wind: 30,
   opacity: [0.3, 0.9],
 };
 
@@ -43,23 +45,36 @@ describe("particles", () => {
       const p = spawnParticle(decor, 800, 600, random, false);
       expect(p.r).toBeGreaterThanOrEqual(1);
       expect(p.r).toBeLessThanOrEqual(3);
-      expect(p.alpha).toBeGreaterThanOrEqual(0.3);
+      expect(p.alpha).toBeGreaterThan(0);
       expect(p.alpha).toBeLessThanOrEqual(0.9);
       expect(p.y).toBeLessThan(0);
-      expect(p.baseX).toBeGreaterThanOrEqual(0);
-      expect(p.baseX).toBeLessThanOrEqual(800);
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.x).toBeLessThanOrEqual(800);
     }
     expect(spawnParticle(decor, 800, 600, random, true).y).toBeGreaterThanOrEqual(0);
   });
 
   it("falls, and recycles a particle that leaves the bottom", () => {
     const random = seeded();
-    const particle: Particle = { baseX: 5, y: 590, r: 2, vy: 100, phase: 0, omega: 1, alpha: 1 };
+    const particle: Particle = {
+      x: 5,
+      y: 590,
+      r: 2,
+      vy: 100,
+      phase: 0,
+      omega: 1,
+      drift: 1,
+      rot: 0,
+      spin: 0,
+      alpha: 1,
+      kind: "soft",
+      variant: 0,
+    };
     const particles = [particle];
-    stepParticles(particles, decor, 800, 600, 0.05, random);
+    stepParticles(particles, decor, 800, 600, 0.05, random, 0);
     expect(particles[0]).toBe(particle);
-    expect(particle.y).toBeCloseTo(595);
-    stepParticles(particles, decor, 800, 600, 0.5, random);
+    expect(particle.y).toBeGreaterThan(590);
+    stepParticles(particles, decor, 800, 600, 0.5, random, 0);
     expect(particles[0]).not.toBe(particle);
     expect(particles[0]!.y).toBeLessThan(0);
   });
@@ -71,24 +86,66 @@ describe("particles", () => {
     expect(particles).toHaveLength(100);
     resizeParticles(particles, decor, 960, 540, random);
     expect(particles).toHaveLength(30);
-    expect(particles.every((p) => p.baseX <= 960)).toBe(true);
+    expect(particles.every((p) => p.x <= 960)).toBe(true);
+  });
+
+  it("layers flakes by depth: far dots, mid crystals, near bokeh", () => {
+    const random = seeded();
+    const kinds = new Set<string>();
+    for (let i = 0; i < 500; i++) {
+      const p = spawnParticle(decor, 800, 600, random, true);
+      kinds.add(p.kind);
+      if (p.kind !== "crystal") expect(p.spin).toBe(0);
+    }
+    expect([...kinds].toSorted()).toEqual(["bokeh", "crystal", "soft"]);
+    const dots = Array.from({ length: 50 }, () =>
+      spawnParticle({ ...decor, shape: "dot" }, 800, 600, random, true),
+    );
+    expect(dots.every((p) => p.kind === "soft")).toBe(true);
+  });
+
+  it("blows with a gust that changes strength and direction, and wraps horizontally", () => {
+    const winds = Array.from({ length: 200 }, (_, i) => windAt(decor, i * 0.5));
+    expect(Math.max(...winds)).toBeGreaterThan(10);
+    expect(Math.min(...winds)).toBeLessThan(-10);
+    expect(windAt({ ...decor, wind: 0 }, 3)).toBe(0);
+
+    const particle = spawnParticle(decor, 800, 600, seeded(), true);
+    Object.assign(particle, { x: 839, y: 100, phase: Math.PI / 2, omega: 0, drift: 1, vy: 0 });
+    stepParticles([particle], { ...decor, wind: 600 }, 800, 600, 0.05, seeded(), 3);
+    expect(particle.x).toBeLessThan(800);
   });
 });
 
-describe("theme decor", () => {
+describe("decor presets", () => {
   it("only references registered art and known slots", () => {
-    for (const theme of BUILTIN_THEMES)
-      for (const item of theme.decor?.ornaments ?? []) {
-        expect(ART[item.art], `${theme.id}:${item.art}`).toBeDefined();
+    for (const preset of DECOR_PRESETS)
+      for (const item of preset.decor.ornaments ?? []) {
+        expect(ART[item.art], `${preset.id}:${item.art}`).toBeDefined();
         expect(DECOR_SLOTS).toContain(item.slot);
       }
   });
 
-  it("is inherited by derived themes unless overridden", () => {
-    const withDecor = BUILTIN_THEMES.find((theme) => theme.decor !== undefined)!;
-    const input = { id: "child", name: "Child", colorScheme: "dark", tokens: {} } as const;
-    expect(deriveTheme(withDecor, input).decor).toBe(withDecor.decor);
-    expect(deriveTheme(zulvDark, input).decor).toBeUndefined();
-    expect(deriveTheme(withDecor, { ...input, decor: {} }).decor).toEqual({});
+  it("has unique ids and never collides with the no-decor id", () => {
+    const ids = DECOR_PRESETS.map((preset) => preset.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids).not.toContain(NO_DECOR);
+  });
+
+  it("gives particles a color for both color schemes", () => {
+    for (const preset of DECOR_PRESETS) {
+      const color = preset.decor.particles?.color;
+      if (color !== undefined) expect([color.light, color.dark].every(Boolean)).toBe(true);
+    }
+  });
+
+  it("parses stored selections and falls back to none", () => {
+    const [first] = DECOR_PRESETS;
+    expect(parseDecor({ id: first!.id })).toBe(first!.id);
+    expect(parseDecor(first!.id)).toBe(first!.id);
+    for (const bad of [null, undefined, 3, "gone", { id: "gone" }, {}])
+      expect(parseDecor(bad)).toBe(NO_DECOR);
+    expect(decorOf(NO_DECOR)).toBeUndefined();
+    expect(decorOf(first!.id)).toBe(first!.decor);
   });
 });

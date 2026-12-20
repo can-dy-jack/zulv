@@ -1,81 +1,82 @@
 import { useEffect, useRef } from "react";
-import { particleX, resizeParticles, stepParticles, type Particle } from "./particles.ts";
+import { drawRadius, resizeParticles, stepParticles, type Particle } from "./particles.ts";
+import { createSnowSprites, type SnowSprites } from "./snowSprites.ts";
+import type { ColorScheme } from "../tokens.ts";
 import type { ParticleDecor } from "./types.ts";
 import styles from "./ParticleCanvas.module.css";
 
-function drawFlake(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
-  ctx.lineWidth = Math.max(0.6, r * 0.28);
-  ctx.beginPath();
-  for (let arm = 0; arm < 3; arm++) {
-    const angle = (arm * Math.PI) / 3;
-    const dx = Math.cos(angle) * r;
-    const dy = Math.sin(angle) * r;
-    ctx.moveTo(x - dx, y - dy);
-    ctx.lineTo(x + dx, y + dy);
-  }
-  ctx.stroke();
-}
-
 function paint(
   ctx: CanvasRenderingContext2D,
-  decor: ParticleDecor,
+  sprites: SnowSprites,
   particles: readonly Particle[],
+  ratio: number,
   width: number,
   height: number,
 ): void {
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = decor.color;
-  ctx.strokeStyle = decor.color;
-  // 半径超过范围中点的画成六瓣雪花,其余是圆点
-  const flakeFrom = (decor.size[0] + decor.size[1]) / 2;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, width * ratio, height * ratio);
   for (const p of particles) {
+    const sprite = p.kind === "crystal" ? sprites.crystals[p.variant]! : sprites[p.kind];
+    const radius = drawRadius(p);
+    const cos = Math.cos(p.rot) * ratio;
+    const sin = Math.sin(p.rot) * ratio;
     ctx.globalAlpha = p.alpha;
-    const x = particleX(p, decor);
-    if (decor.shape === "flake" && p.r >= flakeFrom) drawFlake(ctx, x, p.y, p.r * 1.5);
-    else {
-      ctx.beginPath();
-      ctx.arc(x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    ctx.setTransform(cos, sin, -sin, cos, p.x * ratio, p.y * ratio);
+    ctx.drawImage(sprite, -radius, -radius, radius * 2, radius * 2);
   }
   ctx.globalAlpha = 1;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
 }
 
 /**
  * 铺满窗口的飘落粒子层(不挡鼠标)。窗口隐藏时停掉循环;系统开了"减少动画"时只画静止的一帧。
  * 参数变了就整个重建。
  */
-export function ParticleCanvas({ decor }: { readonly decor: ParticleDecor }) {
+export function ParticleCanvas({
+  decor,
+  scheme,
+}: {
+  readonly decor: ParticleDecor;
+  readonly scheme: ColorScheme;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const color = decor.color[scheme];
 
   useEffect(() => {
     const element = canvas.current;
     const ctx = element?.getContext("2d");
     if (element === null || ctx === null || ctx === undefined) return;
+    ctx.imageSmoothingQuality = "high";
+    const sprites = createSnowSprites(color);
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const particles: Particle[] = [];
     let width = 0;
     let height = 0;
+    let ratio = 1;
     let frame = 0;
     let last = 0;
+    let time = 0;
+
+    const draw = () => paint(ctx, sprites, particles, ratio, width, height);
 
     const resize = () => {
-      const ratio = window.devicePixelRatio || 1;
+      ratio = window.devicePixelRatio || 1;
       width = window.innerWidth;
       height = window.innerHeight;
       element.width = Math.round(width * ratio);
       element.height = Math.round(height * ratio);
-      ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+      ctx.imageSmoothingQuality = "high";
       resizeParticles(particles, decor, width, height, Math.random);
-      if (motion.matches) paint(ctx, decor, particles, width, height);
+      if (motion.matches) draw();
     };
 
     const tick = (now: number) => {
       // 切回窗口后第一帧 dt 会很大,压住,免得粒子一下子跳很远
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      stepParticles(particles, decor, width, height, dt, Math.random);
-      paint(ctx, decor, particles, width, height);
+      time += dt;
+      stepParticles(particles, decor, width, height, dt, Math.random, time);
+      draw();
       frame = requestAnimationFrame(tick);
     };
 
@@ -86,7 +87,7 @@ export function ParticleCanvas({ decor }: { readonly decor: ParticleDecor }) {
     const sync = () => {
       stop();
       if (motion.matches) {
-        paint(ctx, decor, particles, width, height);
+        draw();
         return;
       }
       if (document.hidden) return;
@@ -105,7 +106,7 @@ export function ParticleCanvas({ decor }: { readonly decor: ParticleDecor }) {
       document.removeEventListener("visibilitychange", sync);
       motion.removeEventListener("change", sync);
     };
-  }, [decor]);
+  }, [decor, color]);
 
   return <canvas ref={canvas} className={styles.canvas} aria-hidden="true" />;
 }

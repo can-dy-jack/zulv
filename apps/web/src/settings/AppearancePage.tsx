@@ -5,6 +5,8 @@ import {
   DEFAULT_BUBBLE_STYLE,
   useBubbleStyle,
 } from "../thread/bubbleStyle.ts";
+import { decorController, useDecorSelection } from "../theme/decor/controller.ts";
+import { NO_DECOR } from "../theme/decor/presets.ts";
 import { Button } from "../ui/Button.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import {
@@ -16,6 +18,7 @@ import {
 } from "../theme/index.ts";
 import { AccentColorPicker } from "./AccentColorPicker.tsx";
 import { BubbleStylePicker } from "./BubbleStylePicker.tsx";
+import { DecorPicker } from "./DecorPicker.tsx";
 import { FontFamilyPicker, FontSizeSteps, TypographyPreview } from "./FontSettings.tsx";
 import {
   isMacDesktop,
@@ -78,6 +81,7 @@ export function AppearancePage() {
           <AccentColorPicker />
         </SettingsRow>
       </SettingsSection>
+      <DecorSection />
       <BubbleSection />
       <FontsSection />
       <MarkdownSection />
@@ -104,6 +108,29 @@ function DesktopSection() {
           />
         }
       />
+    </SettingsSection>
+  );
+}
+
+/** 节日等装饰(飘雪、摆件):和主题互相独立,叠加在任何主题上。 */
+function DecorSection() {
+  const { t } = useTranslation();
+  const selection = useDecorSelection();
+  return (
+    <SettingsSection title={t("appearance.decor.section")}>
+      <SettingsRow
+        title={t("appearance.decor.title")}
+        description={t("appearance.decor.description")}
+        control={
+          selection !== NO_DECOR && (
+            <Button size="sm" onClick={() => decorController.setDecor(NO_DECOR)}>
+              {t("appearance.decor.turnOff")}
+            </Button>
+          )
+        }
+      >
+        <DecorPicker />
+      </SettingsRow>
     </SettingsSection>
   );
 }

@@ -1636,6 +1636,14 @@ export const en = {
       link: "Link",
       running: "Running",
     },
+    decor: {
+      section: "Decorations",
+      title: "Festive decorations",
+      description:
+        "Falling snow, string lights and other ornaments layered on top of any theme. Never covers or blocks the interface, and stops moving when your system asks for reduced motion.",
+      turnOff: "Turn off",
+      presets: { none: "None", christmas: "Christmas" },
+    },
     bubbleSection: "Message bubble",
     bubbleStyle: "Bubble style",
     bubbleStyleDescription:

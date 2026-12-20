@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactElement } fr
 import styles from "./art.module.css";
 
 /**
- * 摆件插画库:主题里的 `OrnamentDecor.art` 用 id 引用这里的条目。
- * 颜色一律取主题 token(红 = accent、绿 = success、金 = warning、冰蓝 = link、白 = text-1),不写具体色值,
- * 所以换主题或换强调色,摆件跟着变。新增插画 = 写一个组件,登记进 `ART`。
+ * 摆件插画库:装饰预设里的 `OrnamentDecor.art` 用 id 引用这里的条目。
+ * 颜色取主题 token(红 = accent、绿 = success、金 = warning、冰蓝 = link),所以换主题或换强调色,摆件跟着变;
+ * 唯一固定的是雪白,带一圈淡边,浅色底上也看得清。新增插画 = 写一个组件,登记进 `ART`。
  */
 
 interface ArtProps {
@@ -20,7 +20,8 @@ interface ArtEntry {
 const GREEN = "var(--success)";
 const GREEN_DARK = "color-mix(in srgb, var(--success) 62%, black)";
 const TRUNK = "color-mix(in srgb, var(--warning) 35%, black)";
-const SNOW = "var(--text-1)";
+const SNOW = "#f4f6f8";
+const SNOW_EDGE = "color-mix(in srgb, var(--text-1) 22%, transparent)";
 
 function ChristmasTree({ size }: ArtProps) {
   return (
@@ -55,8 +56,17 @@ function SantaHat({ size }: ArtProps) {
         fill="color-mix(in srgb, var(--accent) 70%, black)"
         opacity="0.45"
       />
-      <rect x="2" y="19.5" width="26" height="6.5" rx="3.25" fill={SNOW} />
-      <circle cx="27.5" cy="10.5" r="3.4" fill={SNOW} />
+      <rect
+        x="2"
+        y="19.5"
+        width="26"
+        height="6.5"
+        rx="3.25"
+        fill={SNOW}
+        stroke={SNOW_EDGE}
+        strokeWidth="0.6"
+      />
+      <circle cx="27.5" cy="10.5" r="3.4" fill={SNOW} stroke={SNOW_EDGE} strokeWidth="0.6" />
     </svg>
   );
 }
