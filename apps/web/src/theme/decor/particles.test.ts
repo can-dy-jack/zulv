@@ -108,9 +108,9 @@ describe("particles", () => {
     expect(dots.every((p) => p.kind === "soft")).toBe(true);
   });
 
-  it("tumbles confetti, coins and petals with a flip, and gives each shape its own kind", () => {
+  it("tumbles confetti, coins, petals and bamboo leaves with a flip, and gives each shape its own kind", () => {
     const random = seeded();
-    for (const shape of ["confetti", "coin", "petal"] as const) {
+    for (const shape of ["confetti", "coin", "petal", "bamboo-leaf"] as const) {
       const particles = Array.from({ length: 30 }, () =>
         spawnParticle({ ...decor, shape }, 800, 600, random, true),
       );
@@ -124,8 +124,10 @@ describe("particles", () => {
     expect(spawnParticle(decor, 800, 600, random, true).flipSpeed).toBe(0);
   });
 
-  it("picks a swatch: configured color for snow, fixed colors for the rest", () => {
+  it("picks a swatch: configured color for scheme-aware shapes, fixed colors for the rest", () => {
     expect(particleSwatch(decor, "dark")).toBe("#fff");
+    expect(particleSwatch({ ...decor, shape: "bamboo-leaf" }, "light")).toBe("#456");
+    expect(particleSwatch({ ...decor, shape: "bamboo-leaf" }, "dark")).toBe("#fff");
     expect(particleSwatch({ ...decor, shape: "coin" }, "dark")).toMatch(/^#/);
     expect(particleSwatch({ ...decor, shape: "coin" }, "dark")).toBe(
       particleSwatch({ ...decor, shape: "coin" }, "light"),
@@ -160,10 +162,15 @@ describe("decor presets", () => {
     expect(ids).not.toContain(NO_DECOR);
   });
 
-  it("gives dot and flake particles a color for both color schemes", () => {
+  it("gives dot, flake and bamboo-leaf particles a color for both color schemes", () => {
     for (const preset of DECOR_PRESETS) {
       const particles = preset.decor.particles;
-      if (particles?.shape !== "dot" && particles?.shape !== "flake") continue;
+      if (
+        particles?.shape !== "dot" &&
+        particles?.shape !== "flake" &&
+        particles?.shape !== "bamboo-leaf"
+      )
+        continue;
       expect([particles.color?.light, particles.color?.dark].every(Boolean)).toBe(true);
     }
   });

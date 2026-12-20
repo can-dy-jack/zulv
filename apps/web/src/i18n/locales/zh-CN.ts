@@ -1578,6 +1578,7 @@ export const zhCN = {
       presets: {
         none: "无",
         christmas: "圣诞",
+        "ink-wash": "水墨·烟雨竹韵",
         "new-year-red": "新春·红红火火",
         "new-year-fortune": "新春·招财进宝",
         "new-year-koi": "新春·年年有余",

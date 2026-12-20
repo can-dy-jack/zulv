@@ -164,12 +164,40 @@ function drawPetal(ctx: CanvasRenderingContext2D, variant: number): void {
   ctx.fill();
 }
 
+/** 水墨竹叶:细长微弯的披针形,按变体呈现浓、中、淡三层墨韵,再交由 tinted 随明暗染色。 */
+function drawBambooLeaf(ctx: CanvasRenderingContext2D, variant: number): void {
+  const styles = [
+    { bend: 6, width: 8.5, baseAlpha: 0.92, tipAlpha: 0.42 },
+    { bend: -5, width: 7.2, baseAlpha: 0.72, tipAlpha: 0.28 },
+    { bend: 3, width: 6.2, baseAlpha: 0.56, tipAlpha: 0.22 },
+  ] as const;
+  const spec = styles[variant % styles.length]!;
+  const gradient = ctx.createLinearGradient(C, 6, C, 58);
+  gradient.addColorStop(0, `rgba(0,0,0,${spec.baseAlpha})`);
+  gradient.addColorStop(0.65, `rgba(0,0,0,${(spec.baseAlpha + spec.tipAlpha) * 0.55})`);
+  gradient.addColorStop(1, `rgba(0,0,0,${spec.tipAlpha})`);
+  ctx.fillStyle = gradient;
+  ctx.beginPath();
+  ctx.moveTo(C - 1.5, 58);
+  ctx.quadraticCurveTo(C - spec.width + spec.bend * 0.5, 34, C + spec.bend * 0.4, 6);
+  ctx.quadraticCurveTo(C + spec.width + spec.bend * 0.35, 32, C + 1.2, 58);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = `rgba(0,0,0,${spec.baseAlpha * 0.35})`;
+  ctx.lineWidth = 1.2;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(C, 56);
+  ctx.quadraticCurveTo(C + spec.bend * 0.35, 33, C + spec.bend * 0.4, 12);
+  ctx.stroke();
+}
+
 const times = <T>(count: number, make: (index: number) => T): T[] =>
   Array.from({ length: count }, (_, index) => make(index));
 
 /**
  * 预渲染某种形状要用的精灵,逐帧只做 `drawImage`;用不到的类型是空数组。
- * `color` 只有 dot / flake 用,颜色变了要重建。
+ * `color` 给 dot / flake / bamboo-leaf 用,颜色变了要重建。
  */
 export function createSprites(shape: ParticleDecor["shape"], color: string): Sprites {
   const none: HTMLCanvasElement[] = [];
@@ -180,6 +208,7 @@ export function createSprites(shape: ParticleDecor["shape"], color: string): Spr
     confetti: none,
     coin: none,
     petal: none,
+    "bamboo-leaf": none,
   };
   if (shape === "dot") return { ...sprites, soft: [tinted(drawSoft, color)] };
   if (shape === "flake")
@@ -188,6 +217,11 @@ export function createSprites(shape: ParticleDecor["shape"], color: string): Spr
       soft: [tinted(drawSoft, color)],
       bokeh: [tinted(drawBokeh, color)],
       crystal: times(3, (variant) => tinted((ctx) => drawCrystal(ctx, variant), color)),
+    };
+  if (shape === "bamboo-leaf")
+    return {
+      ...sprites,
+      "bamboo-leaf": times(3, (variant) => tinted((ctx) => drawBambooLeaf(ctx, variant), color)),
     };
   if (shape === "confetti")
     return {

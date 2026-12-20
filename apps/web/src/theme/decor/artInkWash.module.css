@@ -1,0 +1,53 @@
+.row {
+  display: flex;
+  width: 100%;
+  overflow: hidden;
+}
+
+.cell {
+  flex: none;
+}
+
+.sway {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: bamboo-sway 5.6s ease-in-out infinite;
+}
+
+.swayAlt {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: bamboo-sway 6.4s ease-in-out infinite -2.2s;
+}
+
+.mist {
+  animation: mist-breathe 7.2s ease-in-out infinite;
+}
+
+@keyframes bamboo-sway {
+  0%,
+  100% {
+    transform: rotate(-1.6deg);
+  }
+  50% {
+    transform: rotate(1.8deg);
+  }
+}
+
+@keyframes mist-breathe {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sway,
+  .swayAlt,
+  .mist {
+    animation: none;
+  }
+}

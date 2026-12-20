@@ -16,6 +16,8 @@ import { nord } from "./presets/nord.ts";
 import { everforest } from "./presets/everforest.ts";
 import { gruvbox } from "./presets/gruvbox.ts";
 import { rosePineDawn } from "./presets/rose-pine-dawn.ts";
+import { inkWashDark } from "./presets/ink-wash-dark.ts";
+import { inkWashLight } from "./presets/ink-wash-light.ts";
 
 export { zulvDark, zulvLight };
 
@@ -30,11 +32,13 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
   nord,
   everforest,
   gruvbox,
+  inkWashDark,
   retroTerminal,
   catppuccinLatte,
   githubLight,
   solarizedLight,
   rosePineDawn,
+  inkWashLight,
   swiss,
   editorial,
   clay,

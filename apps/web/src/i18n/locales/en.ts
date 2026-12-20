@@ -1646,6 +1646,7 @@ export const en = {
       presets: {
         none: "None",
         christmas: "Christmas",
+        "ink-wash": "Ink Wash · Bamboo",
         "new-year-red": "New Year · Lucky Red",
         "new-year-fortune": "New Year · Fortune",
         "new-year-koi": "New Year · Abundance",

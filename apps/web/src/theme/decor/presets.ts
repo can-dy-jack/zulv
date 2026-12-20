@@ -31,6 +31,27 @@ export const DECOR_PRESETS: readonly DecorPreset[] = [
     },
   },
   {
+    id: "ink-wash",
+    decor: {
+      particles: {
+        shape: "bamboo-leaf",
+        color: { light: "#2c3534", dark: "#b6c2bc" },
+        count: 28,
+        size: [2.4, 5.2],
+        speed: [16, 42],
+        sway: 18,
+        wind: 18,
+        opacity: [0.22, 0.58],
+      },
+      ornaments: [
+        { art: "ink-mountains", slot: "window-top" },
+        { art: "ink-seal", slot: "sidebar-header", rotate: -6 },
+        { art: "ink-bamboo", slot: "sidebar-footer" },
+        { art: "ink-peak", slot: "sidebar-footer" },
+      ],
+    },
+  },
+  {
     id: "new-year-red",
     decor: {
       particles: {

@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactElement } from "react";
+import { INK_WASH_ART } from "./artInkWash.tsx";
 import { NEW_YEAR_ART } from "./artNewYear.tsx";
 import styles from "./art.module.css";
 import { useCellCount } from "./useCellCount.ts";
@@ -119,5 +120,6 @@ export const ART: Readonly<Record<string, ArtEntry>> = {
   "christmas-tree": { Component: ChristmasTree, size: 38 },
   "santa-hat": { Component: SantaHat, size: 22 },
   "light-string": { Component: LightString, size: 18 },
+  ...INK_WASH_ART,
   ...NEW_YEAR_ART,
 };

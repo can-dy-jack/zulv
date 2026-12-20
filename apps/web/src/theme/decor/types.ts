@@ -14,10 +14,11 @@ export type DecorSlotName = (typeof DECOR_SLOTS)[number];
 export interface ParticleDecor {
   /**
    * dot 是柔边圆点;flake 按景深分三层:远处小雪点、中景六角雪花(自转)、近景失焦的大光斑;
+   * bamboo-leaf 是水墨竹叶(明暗自适应墨色,轻盈翻转);
    * confetti 红金纸屑、coin 金币、petal 红梅花瓣:这三种翻着跟头往下落,颜色是精灵自带的固定色。
    */
-  readonly shape: "dot" | "flake" | "confetti" | "coin" | "petal";
-  /** dot / flake 必填:canvas 读不了 CSS 变量,所以写具体颜色;明暗主题各一份(白色的雪在浅色底上看不见)。其余形状不看。 */
+  readonly shape: "dot" | "flake" | "confetti" | "coin" | "petal" | "bamboo-leaf";
+  /** dot / flake / bamboo-leaf 必填:canvas 读不了 CSS 变量,所以写具体颜色;明暗主题各一份。其余形状不看。 */
   readonly color?: Readonly<Record<ColorScheme, string>>;
   /** 1920×1080 视口下的粒子数,其他尺寸按面积缩放(最少 30%)。 */
   readonly count: number;
@@ -51,6 +52,7 @@ export interface DecorDefinition {
 /** 装饰预设的 id;新增一套要加在这里,i18n 的 `appearance.decor.presets.<id>` 缺了类型检查会报错。 */
 export type DecorPresetId =
   | "christmas"
+  | "ink-wash"
   | "new-year-red"
   | "new-year-fortune"
   | "new-year-koi"

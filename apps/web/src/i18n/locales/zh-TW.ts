@@ -1576,6 +1576,7 @@ export const zhTW = {
       presets: {
         none: "無",
         christmas: "聖誕",
+        "ink-wash": "水墨·煙雨竹韻",
         "new-year-red": "新春·紅紅火火",
         "new-year-fortune": "新春·招財進寶",
         "new-year-koi": "新春·年年有餘",

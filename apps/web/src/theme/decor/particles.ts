@@ -2,12 +2,24 @@ import type { ParticleDecor } from "./types.ts";
 
 /**
  * soft:远处的小雪点;crystal:中景清晰的六角雪花;bokeh:近景失焦的大光斑;
- * confetti / coin / petal:红金纸屑、金币、梅花瓣(会翻跟头)。
+ * confetti / coin / petal / bamboo-leaf:红金纸屑、金币、梅花瓣、水墨竹叶(会翻跟头)。
  */
-export type ParticleKind = "soft" | "crystal" | "bokeh" | "confetti" | "coin" | "petal";
+export type ParticleKind =
+  | "soft"
+  | "crystal"
+  | "bokeh"
+  | "confetti"
+  | "coin"
+  | "petal"
+  | "bamboo-leaf";
 
 /** 会翻转的类型:绕垂直轴翻面(横向缩放)+ 平面内乱转。 */
-export const TUMBLES: ReadonlySet<ParticleKind> = new Set(["confetti", "coin", "petal"]);
+export const TUMBLES: ReadonlySet<ParticleKind> = new Set([
+  "confetti",
+  "coin",
+  "petal",
+  "bamboo-leaf",
+]);
 
 /** `variant` 的取值上限;绘制时对该类型的精灵数量取模。 */
 const VARIANT_RANGE = 12;
@@ -49,6 +61,7 @@ const DRAW_SCALE: Readonly<Record<ParticleKind, number>> = {
   confetti: 1.6,
   coin: 2.4,
   petal: 2.2,
+  "bamboo-leaf": 2.8,
 };
 
 /** 精灵该画多大(半径,px)。 */
@@ -155,8 +168,9 @@ export function resizeParticles(
 
 const FIXED_SWATCH = { confetti: "#e11d2a", coin: "#f5c542", petal: "#e0303c" } as const;
 
-/** 粒子的代表色(设置里的预览用):dot / flake 取配置的颜色,其余形状取自带的固定色。 */
+/** 粒子的代表色(设置里的预览用):支持明暗配置的形状取配置色,其余形状取自带的固定色。 */
 export function particleSwatch(decor: ParticleDecor, scheme: "light" | "dark"): string {
-  if (decor.shape === "dot" || decor.shape === "flake") return decor.color?.[scheme] ?? "#ffffff";
+  if (decor.shape === "dot" || decor.shape === "flake" || decor.shape === "bamboo-leaf")
+    return decor.color?.[scheme] ?? "#ffffff";
   return FIXED_SWATCH[decor.shape];
 }
