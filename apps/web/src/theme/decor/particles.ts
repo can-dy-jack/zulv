@@ -1,10 +1,16 @@
 import type { ParticleDecor } from "./types.ts";
 
-/** soft:远处的小雪点;crystal:中景清晰的六角雪花;bokeh:近景失焦的大光斑。 */
-export type ParticleKind = "soft" | "crystal" | "bokeh";
+/**
+ * soft:远处的小雪点;crystal:中景清晰的六角雪花;bokeh:近景失焦的大光斑;
+ * confetti / coin / petal:红金纸屑、金币、梅花瓣(会翻跟头)。
+ */
+export type ParticleKind = "soft" | "crystal" | "bokeh" | "confetti" | "coin" | "petal";
 
-/** `snowSprites.ts` 里预渲染的雪花形状数量。 */
-export const CRYSTAL_VARIANTS = 3;
+/** 会翻转的类型:绕垂直轴翻面(横向缩放)+ 平面内乱转。 */
+export const TUMBLES: ReadonlySet<ParticleKind> = new Set(["confetti", "coin", "petal"]);
+
+/** `variant` 的取值上限;绘制时对该类型的精灵数量取模。 */
+const VARIANT_RANGE = 12;
 
 export interface Particle {
   x: number;
@@ -21,6 +27,9 @@ export interface Particle {
   rot: number;
   /** 自转角速度,rad/s。 */
   spin: number;
+  /** 翻面相位和角速度(只有会翻转的类型用)。 */
+  flip: number;
+  flipSpeed: number;
   alpha: number;
   kind: ParticleKind;
   variant: number;
@@ -33,7 +42,14 @@ const MIN_SCALE = 0.3;
 /** 越界多远才回绕,免得粒子在边缘一闪而过。 */
 const WRAP_MARGIN = 40;
 
-const DRAW_SCALE: Readonly<Record<ParticleKind, number>> = { soft: 1.6, crystal: 2.4, bokeh: 2.6 };
+const DRAW_SCALE: Readonly<Record<ParticleKind, number>> = {
+  soft: 1.6,
+  crystal: 2.4,
+  bokeh: 2.6,
+  confetti: 1.6,
+  coin: 2.4,
+  petal: 2.2,
+};
 
 /** 精灵该画多大(半径,px)。 */
 export const drawRadius = (p: Particle): number => p.r * DRAW_SCALE[p.kind];
@@ -56,7 +72,8 @@ export function windAt(decor: ParticleDecor, time: number): number {
 }
 
 function kindFor(decor: ParticleDecor, depth: number): ParticleKind {
-  if (decor.shape !== "flake") return "soft";
+  if (decor.shape === "dot") return "soft";
+  if (decor.shape !== "flake") return decor.shape;
   if (depth > 0.92) return "bokeh";
   return depth > 0.35 ? "crystal" : "soft";
 }
@@ -73,6 +90,7 @@ export function spawnParticle(
   const depth = random() ** 2;
   const kind = kindFor(decor, depth);
   const r = lerp(decor.size, depth);
+  const tumbles = TUMBLES.has(kind);
   return {
     x: random() * width,
     y: initial ? random() * height : -r * 3 - random() * 40,
@@ -82,11 +100,13 @@ export function spawnParticle(
     omega: (0.7 + random() * 1.3) * (1.15 - depth * 0.5),
     drift: 0.35 + depth * 0.65,
     rot: random() * Math.PI * 2,
-    spin: kind === "crystal" ? (random() - 0.5) * 1.4 : 0,
+    spin: kind === "crystal" ? (random() - 0.5) * 1.4 : tumbles ? (random() - 0.5) * 3 : 0,
+    flip: random() * Math.PI * 2,
+    flipSpeed: tumbles ? 2 + random() * 4 : 0,
     // 失焦的光斑本来就虚,压低一点才不抢眼
     alpha: lerp(decor.opacity, depth) * (kind === "bokeh" ? 0.4 : 1),
     kind,
-    variant: Math.floor(random() * CRYSTAL_VARIANTS),
+    variant: Math.floor(random() * VARIANT_RANGE),
   };
 }
 
@@ -110,6 +130,7 @@ export function stepParticles(
     p.x += (wind * p.drift + Math.cos(p.phase) * decor.sway * p.omega) * dt;
     p.y += p.vy * (1 + 0.14 * Math.sin(p.phase * 1.7 + p.rot)) * dt;
     p.rot += p.spin * dt;
+    p.flip += p.flipSpeed * dt;
     if (p.x < -WRAP_MARGIN) p.x += width + WRAP_MARGIN * 2;
     else if (p.x > width + WRAP_MARGIN) p.x -= width + WRAP_MARGIN * 2;
     if (p.y - drawRadius(p) > height)
@@ -130,4 +151,12 @@ export function resizeParticles(
   while (particles.length < target)
     particles.push(spawnParticle(decor, width, height, random, true));
   for (const p of particles) if (p.x > width) p.x = random() * width;
+}
+
+const FIXED_SWATCH = { confetti: "#e11d2a", coin: "#f5c542", petal: "#e0303c" } as const;
+
+/** 粒子的代表色(设置里的预览用):dot / flake 取配置的颜色,其余形状取自带的固定色。 */
+export function particleSwatch(decor: ParticleDecor, scheme: "light" | "dark"): string {
+  if (decor.shape === "dot" || decor.shape === "flake") return decor.color?.[scheme] ?? "#ffffff";
+  return FIXED_SWATCH[decor.shape];
 }

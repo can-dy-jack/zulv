@@ -5,6 +5,8 @@ import {
   resizeParticles,
   spawnParticle,
   stepParticles,
+  particleSwatch,
+  TUMBLES,
   windAt,
   type Particle,
 } from "./particles.ts";
@@ -66,6 +68,8 @@ describe("particles", () => {
       drift: 1,
       rot: 0,
       spin: 0,
+      flip: 0,
+      flipSpeed: 0,
       alpha: 1,
       kind: "soft",
       variant: 0,
@@ -104,6 +108,30 @@ describe("particles", () => {
     expect(dots.every((p) => p.kind === "soft")).toBe(true);
   });
 
+  it("tumbles confetti, coins and petals with a flip, and gives each shape its own kind", () => {
+    const random = seeded();
+    for (const shape of ["confetti", "coin", "petal"] as const) {
+      const particles = Array.from({ length: 30 }, () =>
+        spawnParticle({ ...decor, shape }, 800, 600, random, true),
+      );
+      expect(particles.every((p) => p.kind === shape && TUMBLES.has(p.kind))).toBe(true);
+      expect(particles.every((p) => p.flipSpeed > 0)).toBe(true);
+      const p = particles[0]!;
+      const before = p.flip;
+      stepParticles([p], decor, 800, 600, 0.1, random, 0);
+      expect(p.flip).toBeGreaterThan(before);
+    }
+    expect(spawnParticle(decor, 800, 600, random, true).flipSpeed).toBe(0);
+  });
+
+  it("picks a swatch: configured color for snow, fixed colors for the rest", () => {
+    expect(particleSwatch(decor, "dark")).toBe("#fff");
+    expect(particleSwatch({ ...decor, shape: "coin" }, "dark")).toMatch(/^#/);
+    expect(particleSwatch({ ...decor, shape: "coin" }, "dark")).toBe(
+      particleSwatch({ ...decor, shape: "coin" }, "light"),
+    );
+  });
+
   it("blows with a gust that changes strength and direction, and wraps horizontally", () => {
     const winds = Array.from({ length: 200 }, (_, i) => windAt(decor, i * 0.5));
     expect(Math.max(...winds)).toBeGreaterThan(10);
@@ -132,11 +160,26 @@ describe("decor presets", () => {
     expect(ids).not.toContain(NO_DECOR);
   });
 
-  it("gives particles a color for both color schemes", () => {
+  it("gives dot and flake particles a color for both color schemes", () => {
     for (const preset of DECOR_PRESETS) {
-      const color = preset.decor.particles?.color;
-      if (color !== undefined) expect([color.light, color.dark].every(Boolean)).toBe(true);
+      const particles = preset.decor.particles;
+      if (particles?.shape !== "dot" && particles?.shape !== "flake") continue;
+      expect([particles.color?.light, particles.color?.dark].every(Boolean)).toBe(true);
     }
+  });
+
+  it("keeps the new-year sets on fixed colors: no theme tokens in their art", async () => {
+    const source = await import("node:fs/promises").then((fs) =>
+      fs.readFile(new URL("./artNewYear.tsx", import.meta.url), "utf8"),
+    );
+    expect(source).not.toMatch(/var\(--/);
+  });
+
+  it("marks the zodiac set as limited to its year", () => {
+    const limited = DECOR_PRESETS.filter((preset) => preset.limited !== undefined);
+    expect(limited.map((preset) => [preset.id, preset.limited?.year])).toEqual([
+      ["zodiac-2027", 2027],
+    ]);
   });
 
   it("parses stored selections and falls back to none", () => {

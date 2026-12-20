@@ -33,6 +33,7 @@
 
 /* 侧栏底部一行的最右边 */
 .slot[data-slot="sidebar-footer"] {
+  gap: var(--space-1);
   margin-left: auto;
   padding-right: var(--space-1);
 }

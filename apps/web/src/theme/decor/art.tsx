@@ -1,17 +1,20 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import type { CSSProperties, ReactElement } from "react";
+import { NEW_YEAR_ART } from "./artNewYear.tsx";
 import styles from "./art.module.css";
+import { useCellCount } from "./useCellCount.ts";
 
 /**
  * 摆件插画库:装饰预设里的 `OrnamentDecor.art` 用 id 引用这里的条目。
  * 颜色取主题 token(红 = accent、绿 = success、金 = warning、冰蓝 = link),所以换主题或换强调色,摆件跟着变;
  * 唯一固定的是雪白,带一圈淡边,浅色底上也看得清。新增插画 = 写一个组件,登记进 `ART`。
+ * 春节的在 `artNewYear.tsx`:大红和金是固定色,不跟主题和强调色走。
  */
 
-interface ArtProps {
+export interface ArtProps {
   readonly size: number;
 }
 
-interface ArtEntry {
+export interface ArtEntry {
   readonly Component: (props: ArtProps) => ReactElement;
   /** 不指定 `size` 时的高度,px。 */
   readonly size: number;
@@ -102,17 +105,7 @@ function Bulb({ index, height }: { readonly index: number; readonly height: numb
 
 /** 横跨整个容器的彩灯串;格数跟着容器宽度走。 */
 function LightString({ size }: ArtProps) {
-  const root = useRef<HTMLDivElement>(null);
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    const element = root.current;
-    if (element === null) return;
-    const update = () => setCount(Math.ceil(element.clientWidth / BULB_SPACING));
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
+  const [root, count] = useCellCount(BULB_SPACING);
   return (
     <div ref={root} className={styles.lightString} style={{ height: size }}>
       {Array.from({ length: count }, (_, index) => (
@@ -126,4 +119,5 @@ export const ART: Readonly<Record<string, ArtEntry>> = {
   "christmas-tree": { Component: ChristmasTree, size: 38 },
   "santa-hat": { Component: SantaHat, size: 22 },
   "light-string": { Component: LightString, size: 18 },
+  ...NEW_YEAR_ART,
 };

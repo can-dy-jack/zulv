@@ -1,13 +1,13 @@
 import { useEffect, useRef } from "react";
-import { drawRadius, resizeParticles, stepParticles, type Particle } from "./particles.ts";
-import { createSnowSprites, type SnowSprites } from "./snowSprites.ts";
+import { drawRadius, resizeParticles, stepParticles, TUMBLES, type Particle } from "./particles.ts";
+import { createSprites, type Sprites } from "./sprites.ts";
 import type { ColorScheme } from "../tokens.ts";
 import type { ParticleDecor } from "./types.ts";
 import styles from "./ParticleCanvas.module.css";
 
 function paint(
   ctx: CanvasRenderingContext2D,
-  sprites: SnowSprites,
+  sprites: Sprites,
   particles: readonly Particle[],
   ratio: number,
   width: number,
@@ -16,12 +16,15 @@ function paint(
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, width * ratio, height * ratio);
   for (const p of particles) {
-    const sprite = p.kind === "crystal" ? sprites.crystals[p.variant]! : sprites[p.kind];
+    const list = sprites[p.kind];
+    const sprite = list[p.variant % list.length]!;
     const radius = drawRadius(p);
+    // 翻面:横向压扁(留一点厚度,免得侧过去时整个消失)
+    const flat = TUMBLES.has(p.kind) ? Math.max(0.12, Math.abs(Math.cos(p.flip))) : 1;
     const cos = Math.cos(p.rot) * ratio;
     const sin = Math.sin(p.rot) * ratio;
     ctx.globalAlpha = p.alpha;
-    ctx.setTransform(cos, sin, -sin, cos, p.x * ratio, p.y * ratio);
+    ctx.setTransform(cos * flat, sin * flat, -sin, cos, p.x * ratio, p.y * ratio);
     ctx.drawImage(sprite, -radius, -radius, radius * 2, radius * 2);
   }
   ctx.globalAlpha = 1;
@@ -40,14 +43,14 @@ export function ParticleCanvas({
   readonly scheme: ColorScheme;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const color = decor.color[scheme];
+  const color = decor.color?.[scheme] ?? "#ffffff";
 
   useEffect(() => {
     const element = canvas.current;
     const ctx = element?.getContext("2d");
     if (element === null || ctx === null || ctx === undefined) return;
     ctx.imageSmoothingQuality = "high";
-    const sprites = createSnowSprites(color);
+    const sprites = createSprites(decor.shape, color);
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const particles: Particle[] = [];
     let width = 0;
