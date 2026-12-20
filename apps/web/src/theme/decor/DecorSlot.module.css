@@ -1,0 +1,38 @@
+.slot {
+  display: flex;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.item {
+  display: flex;
+  flex: none;
+}
+
+/* 窗口顶边一整条:红绿灯右边开始、不盖住它们;低于对话框 */
+.slot[data-slot="window-top"] {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: var(--traffic-light-width);
+  z-index: 49;
+  align-items: flex-start;
+}
+
+.slot[data-slot="window-top"] .item {
+  flex: 1;
+}
+
+/* 侧栏搜索行的右上角,像戴在"新建线程"按钮上 */
+.slot[data-slot="sidebar-header"] {
+  position: absolute;
+  top: -9px;
+  right: 6px;
+  z-index: 1;
+}
+
+/* 侧栏底部一行的最右边 */
+.slot[data-slot="sidebar-footer"] {
+  margin-left: auto;
+  padding-right: var(--space-1);
+}

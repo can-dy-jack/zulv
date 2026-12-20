@@ -14,6 +14,7 @@ export function deriveTheme(base: ThemeDefinition, input: ThemeInput): ThemeDefi
     if (value !== undefined && Number.isInteger(slot) && slot >= 0 && slot < 16) ansi[slot] = value;
   }
   const { ansi: _ansi, ...terminal } = input.terminal ?? {};
+  const decor = input.decor ?? base.decor;
   return {
     id: input.id,
     name: input.name,
@@ -24,6 +25,7 @@ export function deriveTheme(base: ThemeDefinition, input: ThemeInput): ThemeDefi
       ...terminal,
       ansi: ansi as unknown as ThemeDefinition["terminal"]["ansi"],
     },
+    ...(decor === undefined ? {} : { decor }),
   };
 }
 

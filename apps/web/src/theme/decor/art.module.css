@@ -1,0 +1,79 @@
+.twinkle,
+.twinkleLate,
+.twinkleLater,
+.star {
+  animation: twinkle 2.6s ease-in-out infinite;
+}
+
+.twinkleLate {
+  animation-delay: -0.9s;
+}
+
+.twinkleLater {
+  animation-delay: -1.7s;
+}
+
+.star {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation-name: star-pulse;
+  animation-duration: 3.2s;
+}
+
+.lightString {
+  display: flex;
+  width: 100%;
+  overflow: hidden;
+}
+
+.bulbCell {
+  flex: none;
+}
+
+.bulb {
+  fill: var(--bulb);
+  filter: drop-shadow(0 0 2.5px var(--bulb));
+  animation: bulb-glow 2.4s ease-in-out infinite;
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes star-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes bulb-glow {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .twinkle,
+  .twinkleLate,
+  .twinkleLater,
+  .star,
+  .bulb {
+    animation: none;
+  }
+}

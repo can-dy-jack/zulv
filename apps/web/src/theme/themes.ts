@@ -16,6 +16,7 @@ import { nord } from "./presets/nord.ts";
 import { everforest } from "./presets/everforest.ts";
 import { gruvbox } from "./presets/gruvbox.ts";
 import { rosePineDawn } from "./presets/rose-pine-dawn.ts";
+import { christmasDark } from "./presets/christmas-dark.ts";
 
 export { zulvDark, zulvLight };
 
@@ -31,6 +32,7 @@ export const BUILTIN_THEMES: readonly ThemeDefinition[] = [
   everforest,
   gruvbox,
   retroTerminal,
+  christmasDark,
   catppuccinLatte,
   githubLight,
   solarizedLight,

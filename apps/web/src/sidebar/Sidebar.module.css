@@ -27,6 +27,7 @@
 
 /* 顶部一行:线程搜索框 + 项目筛选 + 新建线程 */
 .header {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   align-items: center;

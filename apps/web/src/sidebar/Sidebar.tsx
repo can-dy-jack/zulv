@@ -62,6 +62,7 @@ import { ProjectIcon } from "../icons/ProjectIcon.tsx";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
+import { DecorSlot } from "../theme/decor/DecorSlot.tsx";
 
 /** 三级图标:控件(搜索框、顶栏与底栏按钮)16px,行内操作按钮 14px,标题行和折叠箭头这类辅助图标 12px。 */
 const CONTROL_ICON = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
@@ -619,6 +620,7 @@ export function Sidebar({
             </Tooltip>
           )}
         </div>
+        <DecorSlot slot="sidebar-header" />
       </div>
       {shownError !== null && (
         <div className={styles.error} role="alert">
@@ -764,6 +766,7 @@ export function Sidebar({
             {t("sidebar.versions")}
           </Tooltip>
         )}
+        <DecorSlot slot="sidebar-footer" />
       </footer>
       {deletion.dialog}
       <AddProjectDialog

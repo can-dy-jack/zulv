@@ -1,3 +1,5 @@
+import type { ThemeDecor } from "./decor/types.ts";
+
 /**
  * 语义 token:组件样式只允许引用这一层(`var(--bg-panel)` 之类),不直接写颜色。
  * 主题 = 给每个 token 一个值。新增 token 必须在这里登记,所有内置主题随之被类型检查强制补全。
@@ -126,6 +128,8 @@ export interface ThemeDefinition {
   readonly colorScheme: ColorScheme;
   readonly tokens: ThemeTokens;
   readonly terminal: TerminalPalette;
+  /** 颜色之外的装饰(飘落粒子、摆件),见 `decor/types.ts`;没有就是纯配色主题。 */
+  readonly decor?: ThemeDecor;
 }
 
 /** 自定义主题的输入(例如导入的 JSON):缺的 token 从同 colorScheme 的默认主题补齐。 */
@@ -137,4 +141,6 @@ export interface ThemeInput {
   readonly terminal?: Partial<Omit<TerminalPalette, "ansi">> & {
     readonly ansi?: Partial<Record<number, string>>;
   };
+  /** 只有内置主题能带装饰:导入的 JSON 不读这个字段(`parseThemeInput` 丢弃)。 */
+  readonly decor?: ThemeDecor;
 }
