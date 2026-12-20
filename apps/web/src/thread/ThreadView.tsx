@@ -11,7 +11,15 @@ import {
   type RuntimeRequest,
   type Run,
 } from "@zulv/contracts";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   CircleCheck,
@@ -67,7 +75,7 @@ import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
 import { AttemptsDialog } from "./AttemptsDialog.tsx";
 import { attemptsOf } from "./attempts.ts";
 import { ThreadDetails } from "./ThreadDetails.tsx";
-import { currentPlan, subagentsOf } from "./threadSummary.ts";
+import { currentPlan, DETAILS_INSET, subagentsOf } from "./threadSummary.ts";
 import { useThreadViewPrefs } from "./threadViewPrefs.ts";
 import { useAgentProcesses } from "./useAgentProcesses.ts";
 import { ThreadHeader } from "./ThreadHeader.tsx";
@@ -548,6 +556,7 @@ export function ThreadView({
   // 对话详情卡片:agent 启动的进程定时刷新,同一节拍刷新终端在跑什么
   const viewPrefs = useThreadViewPrefs();
   const detailsOn = viewPrefs.details && hasTimeline;
+  const [detailsPushed, setDetailsPushed] = useState(false);
   const agentProcesses = useAgentProcesses({
     threadId,
     enabled: detailsOn,
@@ -947,7 +956,16 @@ export function ThreadView({
                   currentThreadId={threadId}
                   onOpenThread={onOpenThread}
                 />
-                <div className="thread-body" ref={threadBodyRef}>
+                <div
+                  className="thread-body"
+                  ref={threadBodyRef}
+                  data-details-push={detailsPushed || undefined}
+                  style={
+                    detailsPushed
+                      ? ({ "--details-inset": `${DETAILS_INSET}px` } as CSSProperties)
+                      : undefined
+                  }
+                >
                   {isEmpty ? (
                     <NewThreadHero
                       projectId={projection.thread.projectId}
@@ -1017,6 +1035,7 @@ export function ThreadView({
                         onFocusSurface={rightPanel.actions.focusSurface}
                         onOpenService={rightPanel.actions.openBrowser}
                         onStopProcess={canWrite ? agentProcesses.stop : undefined}
+                        onPushedChange={setDetailsPushed}
                         usage={{
                           stats: threadStats.stats,
                           context: projection.thread.context,

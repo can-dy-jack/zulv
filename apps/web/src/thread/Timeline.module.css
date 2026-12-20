@@ -12,9 +12,20 @@
 .scroll {
   flex: 1;
   min-height: 0;
+  /* 对话详情卡片挤占内容时让出右边的宽度,滚动条仍贴着窗口边缘 */
+  padding-right: var(--details-inset, 0px);
   overflow-y: auto;
   -webkit-mask-image: linear-gradient(to bottom, transparent, #000 14px);
   mask-image: linear-gradient(to bottom, transparent, #000 14px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .scroll,
+  .toBottomWrap {
+    transition-duration: var(--duration-slow);
+    transition-property: padding-right, right;
+    transition-timing-function: var(--ease-out-strong);
+  }
 }
 
 /* 内容列:定宽居中,长行不会随窗口拉得没法读。
@@ -499,7 +510,7 @@ button.workLine:focus-visible {
 /* 居中悬浮在输入框上方:独立包裹层做居中定位,不与按钮按下的 scale 动画冲突 */
 .toBottomWrap {
   position: absolute;
-  right: 0;
+  right: var(--details-inset, 0px);
   bottom: calc(var(--dock-height, 112px) + var(--space-2));
   left: 0;
   z-index: 3;

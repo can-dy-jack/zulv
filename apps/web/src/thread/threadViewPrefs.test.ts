@@ -26,6 +26,7 @@ describe("parseThreadViewPreference", () => {
       usage: true,
       details: true,
       detailsExpanded: true,
+      detailsLayout: "float",
       usageCollapsed: [],
     });
     expect(parseThreadViewPreference(null)).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
@@ -42,6 +43,7 @@ describe("parseThreadViewPreference", () => {
       usage: true,
       details: true,
       detailsExpanded: true,
+      detailsLayout: "float",
       usageCollapsed: [],
     });
     expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
@@ -51,6 +53,7 @@ describe("parseThreadViewPreference", () => {
       usage: true,
       details: true,
       detailsExpanded: true,
+      detailsLayout: "float",
       usageCollapsed: [],
     });
     expect(parseThreadViewPreference({ usage: false })).toEqual({
@@ -60,6 +63,7 @@ describe("parseThreadViewPreference", () => {
       usage: false,
       details: true,
       detailsExpanded: true,
+      detailsLayout: "float",
       usageCollapsed: [],
     });
     expect(parseThreadViewPreference({ usage: "no" }).usage).toBe(true);
@@ -68,6 +72,8 @@ describe("parseThreadViewPreference", () => {
       detailsExpanded: false,
     });
     expect(parseThreadViewPreference({ detailsExpanded: 1 }).detailsExpanded).toBe(true);
+    expect(parseThreadViewPreference({ detailsLayout: "push" }).detailsLayout).toBe("push");
+    expect(parseThreadViewPreference({ detailsLayout: "side" }).detailsLayout).toBe("float");
     expect(
       parseThreadViewPreference({ usageCollapsed: ["cost", "bogus", "tokens"] }).usageCollapsed,
     ).toEqual(["tokens", "cost"]);
@@ -89,6 +95,7 @@ describe("threadViewPrefsController", () => {
       usage: true,
       details: true,
       detailsExpanded: true,
+      detailsLayout: "float",
       usageCollapsed: [],
     });
     expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
@@ -98,6 +105,7 @@ describe("threadViewPrefsController", () => {
       usage: true,
       details: true,
       detailsExpanded: true,
+      detailsLayout: "float",
       usageCollapsed: [],
     });
 
@@ -108,6 +116,11 @@ describe("threadViewPrefsController", () => {
       false,
     );
     controller.setDetailsExpanded(true);
+    controller.setDetailsLayout("push");
+    expect(createThreadViewPrefsController({ storage }).store.getState().detailsLayout).toBe(
+      "push",
+    );
+    controller.setDetailsLayout("float");
     controller.setUsageBlockOpen("activity", false);
     controller.setUsageBlockOpen("tokens", false);
     controller.setUsageBlockOpen("activity", true);
@@ -121,6 +134,7 @@ describe("threadViewPrefsController", () => {
       usage: false,
       details: true,
       detailsExpanded: true,
+      detailsLayout: "float",
       usageCollapsed: [],
     });
   });

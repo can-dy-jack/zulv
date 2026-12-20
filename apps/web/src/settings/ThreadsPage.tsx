@@ -13,9 +13,11 @@ import {
   type SendKey,
 } from "../composer/sendKey.ts";
 import {
+  DETAILS_LAYOUTS,
   OUTLINE_SIDES,
   useThreadViewPrefs,
   threadViewPrefsController,
+  type DetailsLayout,
   type OutlineSide,
 } from "../thread/threadViewPrefs.ts";
 import { Button } from "../ui/Button.tsx";
@@ -113,6 +115,25 @@ function ThreadViewSection() {
           />
         }
       />
+      {prefs.details && (
+        <SettingsRow
+          title={t("threadView.detailsLayout")}
+          description={t("threadView.detailsLayoutDescription")}
+          control={
+            <Select
+              label={t("threadView.detailsLayout")}
+              value={prefs.detailsLayout}
+              options={DETAILS_LAYOUTS.map((value) => ({
+                value,
+                label: t(`threadView.detailsLayout_${value}`),
+              }))}
+              onChange={(value) =>
+                threadViewPrefsController.setDetailsLayout(value as DetailsLayout)
+              }
+            />
+          }
+        />
+      )}
     </SettingsSection>
   );
 }

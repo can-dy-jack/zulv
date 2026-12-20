@@ -8,13 +8,26 @@
 }
 
 .rail[data-side="right"] {
-  right: var(--space-3);
+  right: calc(var(--space-3) + var(--details-inset, 0px));
   left: auto;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rail[data-side="right"] {
+    transition: right var(--duration-slow) var(--ease-out-strong);
+  }
 }
 
 /* 内容列 760px 居中、带 16px 内边距:窄到正文左边放不下目录(12px + 36px + 余量)时藏起来 */
 @container (width < 840px) {
   .rail {
+    display: none;
+  }
+}
+
+/* 对话详情卡片挤占内容时,内容列只在扣掉 DETAILS_INSET(threadSummary.ts,286px)和滚动条后的宽度里居中 */
+@container (width < 1136px) {
+  :global(.thread-body[data-details-push]) .rail {
     display: none;
   }
 }

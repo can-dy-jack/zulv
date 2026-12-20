@@ -101,13 +101,21 @@
   overflow: hidden;
 }
 
-/* 输入区底座:审批卡片和输入框共用同一条内容列(与消息列同宽) */
+/* 输入区底座:审批卡片和输入框共用同一条内容列(与消息列同宽)。
+   对话详情卡片挤占内容时(--details-inset,见 ThreadDetails)右边多让出一块,和时间线的内容列一起往左 */
 .dock {
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   gap: var(--space-2);
-  padding: 0 var(--space-4) var(--space-4);
+  padding: 0 calc(var(--space-4) + var(--details-inset, 0px)) var(--space-4) var(--space-4);
+}
+
+/* 详情卡片挤占内容、收起或因窗口宽度切换时,内容列和输入框一起滑到新位置,不是瞬移 */
+@media (prefers-reduced-motion: no-preference) {
+  .dock {
+    transition: padding-right var(--duration-slow) var(--ease-out-strong);
+  }
 }
 
 /* 有对话内容时:输入区浮在时间线底部,上方和圆角边缘用渐隐遮罩平滑过渡,避免顶部实心留白提前裁切内容 */

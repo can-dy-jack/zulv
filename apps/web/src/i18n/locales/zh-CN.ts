@@ -496,6 +496,11 @@ export const zhCN = {
     details: "对话详情卡片",
     detailsDescription:
       "时间线右上方汇总当前对话的分支、待办、子 agent 和后台任务（终端、浏览器、本机服务、agent 启动的进程）；窗口不够宽时收成小胶囊，点开查看。",
+    detailsLayout: "详情卡片位置",
+    detailsLayoutDescription:
+      "浮动：卡片停在内容右侧的空白里，不挤占内容；空白放不下时自动改为挤占。挤占：卡片占据右侧位置，对话内容整体向左让一让。",
+    detailsLayout_float: "浮动",
+    detailsLayout_push: "挤占内容",
   },
   palette: {
     title: "命令面板",

@@ -493,6 +493,11 @@ export const zhTW = {
     details: "對話詳情卡片",
     detailsDescription:
       "時間軸右上方彙總目前對話的分支、待辦、子 agent 和背景任務（終端機、瀏覽器、本機服務、agent 啟動的處理程序）；視窗不夠寬時收成小膠囊，點開查看。",
+    detailsLayout: "詳情卡片位置",
+    detailsLayoutDescription:
+      "浮動：卡片停在內容右側的空白處，不擠壓內容；空白放不下時自動改為擠壓。擠壓：卡片佔據右側位置，對話內容整體向左讓一讓。",
+    detailsLayout_float: "浮動",
+    detailsLayout_push: "擠壓內容",
   },
   palette: {
     title: "命令面板",

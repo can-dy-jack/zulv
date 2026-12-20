@@ -1,5 +1,7 @@
 import { isCompactRun, type PlanEntry, type Run, type TurnItem } from "@zulv/contracts";
 
+import type { DetailsLayout } from "./threadViewPrefs.ts";
+
 /** 对话详情卡片(`ThreadDetails.tsx`)的纯逻辑:当前待办、子 agent 列表、胶囊上的摘要。 */
 
 export interface CurrentPlan {
@@ -144,3 +146,20 @@ export const DETAILS_CARD_WIDTH = 264;
 export const DETAILS_GUTTER = 28;
 export const fitsBeside = (width: number): boolean =>
   width >= TIMELINE_COLUMN_WIDTH + 2 * (DETAILS_CARD_WIDTH + DETAILS_GUTTER);
+
+/**
+ * 挤占模式给卡片让出的宽度:卡片本身 + 它离右边的距离(`--space-3` 12px)+ 时间线 10px 的细滚动条。
+ * 时间线的滚动容器和输入区在右边各加这么多内边距,滚动条仍留在窗口边缘,内容列和输入框在剩下的宽度里居中。
+ */
+export const DETAILS_INSET = DETAILS_CARD_WIDTH + 12 + 10;
+export const fitsPushed = (width: number): boolean =>
+  width >= TIMELINE_COLUMN_WIDTH + DETAILS_INSET + 10;
+
+/**
+ * 卡片这会儿怎么摆:`float` 停在留白里,`push` 占位让内容往左,`null` 放不下(收成胶囊)。
+ * 偏好是 float 时宽度够就浮着、不够但还放得下就自动改成 push;偏好是 push 时放得下就一直 push。
+ */
+export function detailsPlacement(width: number, layout: DetailsLayout): "float" | "push" | null {
+  if (layout === "float" && fitsBeside(width)) return "float";
+  return fitsPushed(width) ? "push" : null;
+}

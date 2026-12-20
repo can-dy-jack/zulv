@@ -2,6 +2,7 @@ import type { Run, TurnItem } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   currentPlan,
+  detailsPlacement,
   fitsBeside,
   formatElapsed,
   hasDetails,
@@ -158,6 +159,21 @@ describe("formatElapsed", () => {
     expect(formatElapsed(185)).toBe("3m");
     expect(formatElapsed(3900)).toBe("1h 05m");
     expect(formatElapsed(2 * 86400 + 3 * 3600)).toBe("2d 3h");
+  });
+});
+
+describe("detailsPlacement", () => {
+  it("floats while the gutters have room, then falls back to pushing the content", () => {
+    expect(detailsPlacement(1344, "float")).toBe("float");
+    expect(detailsPlacement(1343, "float")).toBe("push");
+    expect(detailsPlacement(1056, "float")).toBe("push");
+    expect(detailsPlacement(1055, "float")).toBeNull();
+  });
+
+  it("always pushes when asked to", () => {
+    expect(detailsPlacement(1600, "push")).toBe("push");
+    expect(detailsPlacement(1056, "push")).toBe("push");
+    expect(detailsPlacement(1055, "push")).toBeNull();
   });
 });
 

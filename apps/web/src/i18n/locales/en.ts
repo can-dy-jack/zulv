@@ -511,6 +511,11 @@ export const en = {
     details: "Conversation details card",
     detailsDescription:
       "A card at the top right of the timeline with the conversation's branch, to-dos, subagents and background tasks (terminals, browser tabs, local services, processes the agent started). In narrow windows it shrinks to a pill you can click.",
+    detailsLayout: "Details card position",
+    detailsLayoutDescription:
+      "Floating: the card sits in the empty space beside the conversation without moving it, and switches to pushing when there isn't enough room. Push content: the card takes up the right side and the conversation shifts left to make room.",
+    detailsLayout_float: "Floating",
+    detailsLayout_push: "Push content",
   },
   palette: {
     title: "Command palette",

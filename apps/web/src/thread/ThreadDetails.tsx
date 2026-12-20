@@ -31,7 +31,7 @@ import { Popover } from "../ui/Popover.tsx";
 import { useBranchMenuItems, type BranchActions } from "./branchMenu.tsx";
 import { aheadBehindText, branchLabel, changedFiles, OPERATION_KEYS } from "./gitBadge.ts";
 import {
-  fitsBeside,
+  detailsPlacement,
   formatElapsed,
   hasDetails,
   summarySegments,
@@ -74,6 +74,8 @@ export interface ThreadDetailsProps {
   readonly onStopProcess: ((pid: number) => Promise<void>) | undefined;
   /** 上下文与用量(`ThreadUsage`)。 */
   readonly usage: ThreadUsageProps;
+  /** 卡片以"挤占"方式展开(要给它让出右边的宽度)或不再展开时通知外层。 */
+  readonly onPushedChange: (pushed: boolean) => void;
 }
 
 /** 父元素(时间线所在的 `.thread-body`)的宽度。 */
@@ -92,8 +94,9 @@ function useParentWidth(ref: RefObject<HTMLElement | null>): number | null {
 }
 
 /**
- * 对话详情:时间线右上方汇总当前对话的分支、待办、子 agent 和后台任务。宽度够(`fitsBeside`)时是停在
- * 内容列右侧留白里的卡片(可收起),不够宽或收起时是右上角的小胶囊,窄的时候点开是浮层。
+ * 对话详情:时间线右上方汇总当前对话的分支、待办、子 agent 和后台任务。宽度够(`detailsPlacement`)时是
+ * 卡片(可收起):浮在内容列右侧留白里,或(偏好选了挤占、留白放不下)占位让内容往左;不够宽或收起时是
+ * 右上角的小胶囊,窄的时候点开是浮层。
  */
 export function ThreadDetails(props: ThreadDetailsProps) {
   const { t } = useTranslation();
@@ -101,7 +104,8 @@ export function ThreadDetails(props: ThreadDetailsProps) {
   const anchorRef = useRef<HTMLDivElement>(null);
   const width = useParentWidth(anchorRef);
   const [popoverOpen, setPopoverOpen] = useState(false);
-  const wide = width !== null && fitsBeside(width);
+  const placement = width === null ? null : detailsPlacement(width, prefs.detailsLayout);
+  const wide = placement !== null;
   useEffect(() => {
     if (wide) setPopoverOpen(false);
   }, [wide]);
@@ -122,6 +126,13 @@ export function ThreadDetails(props: ThreadDetailsProps) {
     usage: hasUsage(props.usage.stats, props.usage.context),
     contextPercent: contextPercent(props.usage.context),
   };
+  const pushed =
+    prefs.details && prefs.detailsExpanded && placement === "push" && hasDetails(counts);
+  const { onPushedChange } = props;
+  useLayoutEffect(() => {
+    onPushedChange(pushed);
+    return () => onPushedChange(false);
+  }, [pushed, onPushedChange]);
   // 定位层一直在(量父元素的宽度要用它),里面没东西时不接指针、看不见
   const anchor = (children: ReactNode) => (
     <div
