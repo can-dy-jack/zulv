@@ -2,7 +2,6 @@ import {
   DEFAULT_TERMINAL_ID,
   type Project,
   type Run,
-  type ThreadPort,
   type ThreadProjection,
   type TurnDiff,
   type GitStatus,
@@ -23,7 +22,6 @@ import { browserStore, newBrowserSurfaceId, useBrowserVersion } from "../browser
 import { browserPrefsController } from "../browser/browserPrefs.ts";
 import { browserMode } from "../browser/driver.ts";
 import { previewable } from "@zulv/shared/browser";
-import { PortNotice } from "../browser/PortNotice.tsx";
 import { portOpenIn } from "../browser/threadPorts.ts";
 import { useThreadPorts } from "../browser/useThreadPorts.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -300,9 +298,7 @@ export function useThreadRightPanel({
     setState((current) => addBrowser(current, newBrowserSurfaceId(), url));
   };
 
-  // 线程里检测到的本机服务:新标签页里列出来;新出现的在右上角提示(或按偏好直接打开)
-  const [portNotice, setPortNotice] = useState<ThreadPort | null>(null);
-  const dismissPortNotice = useCallback(() => setPortNotice(null), []);
+  // 线程里检测到的本机服务:新标签页和对话详情里列出来;按偏好,新出现的直接打开
   const ports = useThreadPorts({
     threadId,
     enabled: browserUnavailable === null,
@@ -311,9 +307,8 @@ export function useThreadRightPanel({
         surface.kind === "browser" ? [surface.url] : [],
       );
       const port = fresh.findLast((candidate) => !portOpenIn(candidate, open));
-      if (port === undefined) return;
-      if (browserPrefsController.store.getState().autoOpen) openBrowser(port.url);
-      else setPortNotice(port);
+      if (port !== undefined && browserPrefsController.store.getState().autoOpen)
+        openBrowser(port.url);
     },
   });
 
@@ -497,18 +492,6 @@ export function useThreadRightPanel({
     </Dialog>
   );
 
-  const portNoticeElement =
-    portNotice === null ? null : (
-      <PortNotice
-        port={portNotice}
-        onOpen={() => {
-          openBrowser(portNotice.url);
-          setPortNotice(null);
-        }}
-        onDismiss={dismissPortNotice}
-      />
-    );
-
   // ---- 对话详情卡片里的"后台任务" ----
   const terminals: DetailTerminal[] = state.surfaces.flatMap((surface) =>
     surface.kind === "terminal"
@@ -546,7 +529,6 @@ export function useThreadRightPanel({
     browsers,
     services,
     confirmDialog,
-    portNotice: portNoticeElement,
     actions,
     diffUnavailable,
     terminalUnavailable,

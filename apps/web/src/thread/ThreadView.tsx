@@ -1265,7 +1265,6 @@ export function ThreadView({
             )}
           </SplitGroup>
           {rightPanel.confirmDialog}
-          {rightPanel.portNotice}
         </div>
       </BrowserLinkContext.Provider>
     </FileLinkContext.Provider>

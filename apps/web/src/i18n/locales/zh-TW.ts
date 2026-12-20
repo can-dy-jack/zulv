@@ -1181,8 +1181,7 @@ export const zhTW = {
       external: "全部用系統瀏覽器",
     },
     autoOpen: "偵測到新服務時自動開啟",
-    autoOpenDescription:
-      "對話的終端機或 agent 啟動新的開發伺服器時，直接開一個瀏覽器分頁；關閉時只在右上角提示。",
+    autoOpenDescription: "對話的終端機或 agent 啟動新的開發伺服器時，直接開一個瀏覽器分頁。",
     clearData: "瀏覽資料",
     clearDataDescription:
       "所有對話的內建瀏覽器共用一份 Cookie 和登入狀態。要清除，請用選單「顯示方式 → 清除內建瀏覽器資料…」。",
@@ -1217,9 +1216,6 @@ export const zhTW = {
     detected: "本機服務",
     detectedEmpty: "在終端機裡或讓 agent 啟動開發伺服器後，會出現在這裡。",
     process: "{{name}}（程序 {{pid}}）",
-    portReady: "{{address}} 已就緒",
-    open: "開啟",
-    dismiss: "關閉提示",
     agent: {
       owned: "agent 的分頁",
       active: "agent 正在操作",

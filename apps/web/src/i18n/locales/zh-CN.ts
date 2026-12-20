@@ -1183,8 +1183,7 @@ export const zhCN = {
       external: "全部用系统浏览器",
     },
     autoOpen: "检测到新服务时自动打开",
-    autoOpenDescription:
-      "线程的终端或 agent 起了新的开发服务器时，直接开一个浏览器标签页；关掉时只在右上角提示一下。",
+    autoOpenDescription: "线程的终端或 agent 起了新的开发服务器时，直接开一个浏览器标签页。",
     clearData: "浏览数据",
     clearDataDescription:
       "所有线程的内置浏览器共用一份 Cookie 和登录状态。要清除，用菜单“视图 → 清除内置浏览器数据…”。",
@@ -1219,9 +1218,6 @@ export const zhCN = {
     detected: "本机服务",
     detectedEmpty: "在终端里或让 agent 启动开发服务器后，会出现在这里。",
     process: "{{name}}（进程 {{pid}}）",
-    portReady: "{{address}} 已就绪",
-    open: "打开",
-    dismiss: "关闭提示",
     agent: {
       owned: "agent 的标签页",
       active: "agent 正在操作",

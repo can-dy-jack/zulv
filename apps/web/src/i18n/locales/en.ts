@@ -1224,7 +1224,7 @@ export const en = {
     },
     autoOpen: "Open new services automatically",
     autoOpenDescription:
-      "When a thread’s terminal or agent starts a new dev server, open a browser tab right away. When off, a notice appears at the top right.",
+      "When a thread’s terminal or agent starts a new dev server, open a browser tab right away.",
     clearData: "Browsing data",
     clearDataDescription:
       "All threads share one set of cookies and sign-ins in the built-in browser. To clear them, use View → Clear Built-in Browser Data… in the menu.",
@@ -1259,9 +1259,6 @@ export const en = {
     detected: "Local Services",
     detectedEmpty: "Dev servers started in a terminal or by the agent show up here.",
     process: "{{name}} (PID {{pid}})",
-    portReady: "{{address}} is ready",
-    open: "Open",
-    dismiss: "Dismiss",
     agent: {
       owned: "Agent’s tab",
       active: "Agent is using this tab",
