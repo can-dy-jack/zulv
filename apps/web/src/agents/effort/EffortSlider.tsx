@@ -7,6 +7,7 @@ import {
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
+import { useTranslation } from "../../i18n/index.ts";
 import { indexToProgress } from "./dragMath.ts";
 import styles from "./EffortSliders.module.css";
 import {
@@ -15,6 +16,7 @@ import {
   type PrismCrystalState,
 } from "./prismCrystalCanvas.ts";
 import { paintPrismDither, parseHexColorRgb } from "./prismDitherCanvas.ts";
+import { StardustField } from "./StardustField.tsx";
 import type { EffortSliderProps, EffortSliderVariant } from "./types.ts";
 import { useEffortDrag, type UseEffortDragResult } from "./useEffortDrag.ts";
 
@@ -1916,6 +1918,97 @@ export function PlainListSlider({
   );
 }
 
+export function StardustOrbSlider({
+  options,
+  value,
+  onChange,
+  disabled = false,
+  accentColor,
+  compact = false,
+  ariaLabel,
+}: EffortSliderProps) {
+  const { t } = useTranslation();
+  const [hovered, setHovered] = useState(false);
+  const dark = useSurfaceDark();
+  const reduced = useReducedMotion();
+  const inset = compact ? 17 : 20;
+  const drag = useEffortDrag({
+    options,
+    value,
+    onChange,
+    disabled,
+    geometry: { kind: "horizontal", insetPx: inset },
+  });
+  const count = options.length;
+  if (count === 0) return null;
+  const { active, unset, stepLabel } = resolveSliderDisplay(drag, count, ariaLabel);
+  const label = unset ? t("thinking.default") : active.label;
+  const progress = drag.visualProgress;
+
+  return (
+    <div
+      className={`${styles.sliderRoot} ${styles.stardustRoot}`}
+      style={rootStyle(accentColor, progress, { "--orb-inset": `${inset}px` })}
+      data-effort-variant="stardustOrb"
+      data-unset={unset || undefined}
+      data-disabled={disabled || undefined}
+    >
+      <div className={styles.metaRow}>
+        <span className={styles.activeGroup}>
+          {!compact && <span className={styles.stardustCaption}>{t("thinking.pick")}</span>}
+          <span className={styles.activeLabel} title={unset ? undefined : active.description}>
+            {label}
+          </span>
+        </span>
+        {!unset && <span className={styles.stepPill}>{stepLabel}</span>}
+      </div>
+      <div
+        ref={drag.trackRef}
+        className={styles.stardustTrack}
+        role="slider"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={ariaLabel ?? t("thinking.pick")}
+        aria-valuemin={0}
+        aria-valuemax={count - 1}
+        aria-valuenow={drag.activeIndex}
+        aria-valuetext={label}
+        aria-disabled={disabled || undefined}
+        onPointerEnter={(event) => setHovered(event.pointerType === "mouse")}
+        onPointerLeave={() => setHovered(false)}
+        {...drag.handlers}
+      >
+        <div className={styles.stardustStops} aria-hidden>
+          {options.map((option, index) => (
+            <span
+              key={option.id}
+              title={option.label}
+              data-lit={(!unset && index <= drag.activeIndex) || undefined}
+              style={{ left: `${indexToProgress(index, count) * 100}%` }}
+            />
+          ))}
+        </div>
+        <StardustField
+          key={dark ? "dark" : "light"}
+          progress={progress}
+          inset={inset}
+          moving={hovered || drag.dragging}
+          reduced={reduced || disabled}
+        />
+      </div>
+      {count > 1 && (
+        <div className={styles.stardustEnds}>
+          <button type="button" disabled={disabled} onClick={() => drag.selectIndex(0)}>
+            {t("thinking.faster")}
+          </button>
+          <button type="button" disabled={disabled} onClick={() => drag.selectIndex(count - 1)}>
+            {t("thinking.deeper")}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** 统一分发入口:后续按 Provider 绑定 `variant` 时只需切换这一个 prop。 */
 export function EffortSlider({
   variant,
@@ -1946,5 +2039,7 @@ export function EffortSlider({
       return <VerticalFaderSlider {...props} />;
     case "plainList":
       return <PlainListSlider {...props} />;
+    case "stardustOrb":
+      return <StardustOrbSlider {...props} />;
   }
 }

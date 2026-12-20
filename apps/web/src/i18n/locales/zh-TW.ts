@@ -1448,7 +1448,7 @@ export const zhTW = {
     },
     syncTitle: "連動對比",
     syncDescription: "開啟後，拖曳任一款控制項時其餘方案同步切換，方便橫向對比手感與視覺回饋。",
-    galleryTitle: "12 款思考強度選擇方案",
+    galleryTitle: "{{total}} 款思考強度選擇方案",
     galleryHint:
       "每款皆支援滑鼠 / 觸控直接拖曳、點擊刻度跳選與鍵盤方向鍵微調；確定偏好後可依右側編號分別指派給不同供應商。",
     currentValue: "目前：{{label}} ({{id}})",
@@ -1503,6 +1503,10 @@ export const zhTW = {
       plainList: {
         name: "極簡文字清單",
         description: "回歸經典的純文字單選清單，點擊即生效，克制清爽無多餘動效。",
+      },
+      stardustOrb: {
+        name: "星塵織球",
+        description: "拖曳線網球，星塵尾跡隨強度加密。推到最高檔時，星塵散開再聚攏。",
       },
     },
     pickerSectionTitle: "模型選擇器實景預覽",
@@ -1935,6 +1939,8 @@ export const zhTW = {
   },
   thinking: {
     pick: "思考強度",
+    faster: "更快回應",
+    deeper: "深入思考",
     default: "預設",
     defaultDetail: "供應商自己的預設強度",
     none: "這個模型沒有可選的思考強度",
@@ -2094,7 +2100,7 @@ export const zhTW = {
       hint: "為目前供應商單獨指定模型選擇器裡的思考強度控制項；未指定時預設使用混音台垂直推子。",
       selectLabel: "思考強度控制項樣式",
       defaultOption: "預設（{{name}}）",
-      openLab: "在預覽頁對比全部 12 款",
+      openLab: "在預覽頁對比全部 {{total}} 款",
       colorSource: {
         instance: "目前配色優先級：多實例顏色",
         brand: "目前配色優先級：供應商主題色",

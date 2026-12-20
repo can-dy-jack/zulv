@@ -1954,6 +1954,124 @@
   color: var(--ef-accent);
 }
 
+.stardustRoot {
+  container-type: inline-size;
+  flex: none;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  overflow: clip;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(var(--bg-hover), transparent), var(--bg-raised);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+.stardustRoot .metaRow {
+  min-height: calc(var(--font-size-xs) + 8px);
+}
+
+.stardustCaption {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+@container (max-width: 225px) {
+  .stardustCaption {
+    display: none;
+  }
+}
+
+.stardustTrack {
+  position: relative;
+  height: calc(2 * var(--orb-inset) + 4px);
+  touch-action: none;
+  cursor: grab;
+}
+
+.stardustTrack:active {
+  cursor: grabbing;
+}
+
+.stardustTrack[aria-disabled] {
+  cursor: not-allowed;
+}
+
+.stardustTrack::before {
+  position: absolute;
+  inset: 7px 0;
+  border-radius: 999px;
+  background:
+    radial-gradient(
+      ellipse var(--orb-inset) 100% at
+        calc(var(--orb-inset) + (100% - 2 * var(--orb-inset)) * var(--effort-progress)) 50%,
+      var(--ef-soft),
+      transparent
+    ),
+    color-mix(in srgb, var(--bg-inset) 65%, var(--bg-raised));
+  box-shadow:
+    inset 0 0 0 1px var(--border-strong),
+    inset 0 2px 5px var(--bg-inset),
+    0 1px 0 var(--bg-hover);
+  content: "";
+}
+
+.stardustTrack:focus-visible {
+  outline: none;
+}
+
+.stardustTrack:focus-visible::before {
+  outline: 1px solid var(--ef-accent);
+  outline-offset: -1px;
+}
+
+.stardustStops {
+  position: absolute;
+  inset: 50% var(--orb-inset) auto;
+}
+
+.stardustStops span {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  transform: translate(-50%, -50%);
+}
+
+.stardustStops [data-lit] {
+  background: var(--text-1);
+  box-shadow: 0 0 4px var(--ef-glow);
+}
+
+.stardustField {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 100%;
+  color: var(--text-1);
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.stardustRoot[data-unset] .stardustField {
+  opacity: 0.38;
+}
+
+.stardustEnds {
+  display: flex;
+  justify-content: space-between;
+}
+
+.stardustEnds button {
+  padding: 2px 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.stardustEnds button:hover:not(:disabled) {
+  color: var(--text-1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .plasmaOrbit,
   .cosmicSheen,

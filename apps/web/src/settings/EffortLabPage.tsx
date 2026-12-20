@@ -47,7 +47,7 @@ const defaultLevelFor = (ids: ReadonlyArray<string>): string =>
 
 /**
  * 思考强度交互实验室(设置 → 测试 → 思考强度控件):
- * 集中预览 6 套可拖拽思考强度滑块设计,支持切换档位数、品牌强调色、联动对比与模型选择器窄栏实景预览。
+ * 支持切换档位数、品牌强调色、联动对比与模型选择器窄栏实景预览。
  */
 export function EffortLabPage() {
   const { t } = useTranslation();
@@ -68,6 +68,7 @@ export function EffortLabPage() {
     orbitalArc: "medium",
     verticalFader: "high",
     plainList: "high",
+    stardustOrb: "high",
   });
   const [pickerVariant, setPickerVariant] = useState<EffortSliderVariant>("cutCrystal");
   const [mockModelId, setMockModelId] = useState<string>(MOCK_MODELS[0].id);
@@ -184,7 +185,7 @@ export function EffortLabPage() {
         />
       </SettingsSection>
 
-      <SettingsSection title={t("effortLab.galleryTitle")}>
+      <SettingsSection title={t("effortLab.galleryTitle", { total: EFFORT_VARIANTS.length })}>
         <div className={styles.galleryWrap}>
           <p className={styles.galleryHint}>{t("effortLab.galleryHint")}</p>
           <div className={styles.grid}>

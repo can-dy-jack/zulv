@@ -1502,8 +1502,8 @@ export const en = {
     },
     syncTitle: "Sync all sliders",
     syncDescription:
-      "When enabled, dragging any slider updates all six designs together for side-by-side comparison.",
-    galleryTitle: "12 reasoning effort control designs",
+      "When enabled, dragging any slider updates the other designs for side-by-side comparison.",
+    galleryTitle: "{{total}} reasoning effort control designs",
     galleryHint:
       "Every design supports pointer dragging, click-to-jump, and keyboard arrows. Pick your favourites by ID to assign to different providers later.",
     currentValue: "Selected: {{label}} ({{id}})",
@@ -1569,6 +1569,11 @@ export const en = {
         name: "Minimal text list",
         description:
           "Classic click-to-select plain text list with a crisp checkmark and zero visual clutter.",
+      },
+      stardustOrb: {
+        name: "Stardust Orb",
+        description:
+          "Drag the wireframe orb to weave a denser trail. At the highest level, the stars scatter and regroup.",
       },
     },
     pickerSectionTitle: "Model picker live mockup",
@@ -2027,6 +2032,8 @@ export const en = {
   },
   thinking: {
     pick: "Thinking level",
+    faster: "Faster",
+    deeper: "Deeper",
     default: "Default",
     defaultDetail: "The provider's own default level",
     none: "This model has no thinking levels to choose from",
@@ -2194,7 +2201,7 @@ export const en = {
       hint: "Choose the draggable reasoning effort control shown in the model picker for this provider; defaults to the vertical fader.",
       selectLabel: "Reasoning effort style",
       defaultOption: "Default ({{name}})",
-      openLab: "Compare all 12 in preview",
+      openLab: "Compare all {{total}} in preview",
       colorSource: {
         instance: "Active accent priority: Instance color",
         brand: "Active accent priority: Provider brand color",

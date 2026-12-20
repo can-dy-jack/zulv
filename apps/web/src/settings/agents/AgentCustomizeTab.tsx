@@ -161,7 +161,7 @@ export function AgentCustomizeTab({ agent }: { readonly agent: AgentInfo }) {
                 {t(`agents.effortStyle.colorSource.${accentInfo.source}`)}
               </span>
               <Button variant="ghost" size="xs" onClick={() => openSettings("effortLab")}>
-                {t("agents.effortStyle.openLab")}
+                {t("agents.effortStyle.openLab", { total: EFFORT_VARIANTS.length })}
               </Button>
             </div>
           </div>
