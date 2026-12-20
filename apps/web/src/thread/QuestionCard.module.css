@@ -24,15 +24,58 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 var(--space-1);
+  width: 100%;
+  min-width: 0;
+  padding: 2px var(--space-1);
+  border-radius: var(--radius-md);
   color: var(--text-1);
   font-size: var(--font-size-base);
   font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.head:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
 .head svg {
   flex-shrink: 0;
   color: var(--text-2);
+}
+
+.title {
+  flex-shrink: 0;
+}
+
+.step {
+  flex-shrink: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+/* 收起时:一行摘要,放不下就省略 */
+.summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.head .chevron {
+  margin-left: auto;
+  color: var(--text-3);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.head[aria-expanded="false"] .chevron {
+  transform: rotate(-90deg);
 }
 
 .message {

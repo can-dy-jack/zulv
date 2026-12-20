@@ -916,6 +916,8 @@ export const en = {
     hintMove: "Select",
     hintConfirm: "Confirm",
     hintReject: "Reject",
+    expand: "Expand",
+    collapse: "Collapse",
   },
   question: {
     title: "The agent has a question",
@@ -925,6 +927,11 @@ export const en = {
     answer: "Type your answer",
     hintSkip: "Skip",
     hintSubmit: "Submit",
+    expand: "Expand",
+    collapse: "Collapse",
+    previous: "Previous",
+    next: "Next",
+    step: "{{current}} / {{total}}",
   },
   deleteThread: {
     label: "Delete conversation",

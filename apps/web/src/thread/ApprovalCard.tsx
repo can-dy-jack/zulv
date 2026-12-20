@@ -4,8 +4,8 @@ import {
   type RuntimeRequest,
   type RuntimeRequestOption,
 } from "@zulv/contracts";
-import { CornerDownLeft, ListChecks, ShieldQuestion } from "lucide-react";
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ChevronDown, CornerDownLeft, ListChecks, ShieldQuestion } from "lucide-react";
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { RichText } from "../markdown/RichText.tsx";
 import styles from "./ApprovalCard.module.css";
@@ -53,6 +53,7 @@ function focusIsFree(): boolean {
  * ↑↓ 移动、数字键直接选、回车确认、Esc 拒绝。选项和它们的顺序原样来自 agent;
  * 每个请求都必须能被拒绝,不做"自动批准"。agent 要退出计划模式(请求带 `plan`)时是计划卡片:
  * 上面是计划正文,默认选中和线程权限档对应的选项,Esc 是"继续规划"。
+ * 卡片头可以点开合:收起时只剩一行标题和摘要,把空间还给对话。
  */
 export const ApprovalCard = memo(function ApprovalCard({
   request,
@@ -68,6 +69,7 @@ export const ApprovalCard = memo(function ApprovalCard({
   const initial = () =>
     plan === undefined ? defaultIndex(options) : planDefaultIndex(options, runtimeMode);
   const [active, setActive] = useState(initial);
+  const [collapsed, setCollapsed] = useState(false);
   const rows = useRef<Array<HTMLButtonElement | null>>([]);
   const inert = busy || disabled;
   const reject = rejectIndex(options);
@@ -85,6 +87,15 @@ export const ApprovalCard = memo(function ApprovalCard({
     // 只在卡片出现时拿一次焦点
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const wasCollapsed = useRef(false);
+  useEffect(() => {
+    // 从收起展开后把焦点交给当前选项,键盘操作接着走
+    if (wasCollapsed.current && !collapsed) rows.current[active]?.focus({ preventScroll: true });
+    wasCollapsed.current = collapsed;
+    // 只在开合变化时
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collapsed]);
 
   async function respond(index: number) {
     const option = options[index];
@@ -132,65 +143,84 @@ export const ApprovalCard = memo(function ApprovalCard({
       data-busy={busy || undefined}
       data-plan-approval={plan === undefined ? undefined : ""}
     >
-      <div className={styles.head} data-plan={plan === undefined ? undefined : ""}>
+      <button
+        type="button"
+        className={styles.head}
+        data-plan={plan === undefined ? undefined : ""}
+        aria-expanded={!collapsed}
+        title={collapsed ? t("approval.expand") : t("approval.collapse")}
+        data-approval-toggle
+        onClick={() => setCollapsed((value) => !value)}
+      >
         {plan === undefined ? (
           <ShieldQuestion size={16} strokeWidth={1.75} aria-hidden />
         ) : (
           <ListChecks size={16} strokeWidth={1.75} aria-hidden />
         )}
-        <span>{title}</span>
-      </div>
-      {plan === undefined ? (
-        <div className={`${styles.subject} selectable`}>{request.title}</div>
-      ) : (
-        <div className={`${styles.plan} selectable`} data-plan-body>
-          <RichText text={plan} />
-        </div>
-      )}
-      <div className={styles.options} role="listbox" aria-label={title} onKeyDown={onKeyDown}>
-        {options.map((option, index) => (
-          <button
-            key={option.optionId}
-            ref={(element) => {
-              rows.current[index] = element;
-            }}
-            type="button"
-            role="option"
-            aria-selected={index === active}
-            tabIndex={index === active ? 0 : -1}
-            className={styles.option}
-            data-active={index === active || undefined}
-            data-reject={isReject(option) || undefined}
-            disabled={inert}
-            onMouseEnter={() => !inert && setActive(index)}
-            onFocus={() => setActive(index)}
-            onClick={() => void respond(index)}
-          >
-            <span className={styles.number} aria-hidden>
-              {index + 1}
-            </span>
-            <span className={styles.name}>{option.name}</span>
-            {index === active && !inert && (
-              <CornerDownLeft size={14} strokeWidth={1.75} className={styles.enter} aria-hidden />
-            )}
-          </button>
-        ))}
-      </div>
-      {!disabled && (
-        <div className={styles.hint} aria-hidden>
-          <span>
-            <kbd>↑</kbd>
-            <kbd>↓</kbd> {t("approval.hintMove")}
-          </span>
-          <span>
-            <kbd>↵</kbd> {t("approval.hintConfirm")}
-          </span>
-          {reject !== -1 && (
-            <span>
-              <kbd>Esc</kbd> {t("approval.hintReject")}
-            </span>
+        <span className={styles.title}>{title}</span>
+        {collapsed && plan === undefined && <span className={styles.summary}>{request.title}</span>}
+        <ChevronDown size={14} strokeWidth={1.75} className={styles.chevron} aria-hidden />
+      </button>
+      {!collapsed && (
+        <>
+          {plan === undefined ? (
+            <div className={`${styles.subject} selectable`}>{request.title}</div>
+          ) : (
+            <div className={`${styles.plan} selectable`} data-plan-body>
+              <RichText text={plan} />
+            </div>
           )}
-        </div>
+          <div className={styles.options} role="listbox" aria-label={title} onKeyDown={onKeyDown}>
+            {options.map((option, index) => (
+              <button
+                key={option.optionId}
+                ref={(element) => {
+                  rows.current[index] = element;
+                }}
+                type="button"
+                role="option"
+                aria-selected={index === active}
+                tabIndex={index === active ? 0 : -1}
+                className={styles.option}
+                data-active={index === active || undefined}
+                data-reject={isReject(option) || undefined}
+                disabled={inert}
+                onMouseEnter={() => !inert && setActive(index)}
+                onFocus={() => setActive(index)}
+                onClick={() => void respond(index)}
+              >
+                <span className={styles.number} aria-hidden>
+                  {index + 1}
+                </span>
+                <span className={styles.name}>{option.name}</span>
+                {index === active && !inert && (
+                  <CornerDownLeft
+                    size={14}
+                    strokeWidth={1.75}
+                    className={styles.enter}
+                    aria-hidden
+                  />
+                )}
+              </button>
+            ))}
+          </div>
+          {!disabled && (
+            <div className={styles.hint} aria-hidden>
+              <span>
+                <kbd>↑</kbd>
+                <kbd>↓</kbd> {t("approval.hintMove")}
+              </span>
+              <span>
+                <kbd>↵</kbd> {t("approval.hintConfirm")}
+              </span>
+              {reject !== -1 && (
+                <span>
+                  <kbd>Esc</kbd> {t("approval.hintReject")}
+                </span>
+              )}
+            </div>
+          )}
+        </>
       )}
     </div>
   );

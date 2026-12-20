@@ -5,14 +5,23 @@ import {
   type RuntimeQuestion,
   type RuntimeRequest,
 } from "@zulv/contracts";
-import { CircleHelp } from "lucide-react";
-import { memo, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ChevronDown, CircleHelp } from "lucide-react";
+import {
+  memo,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import styles from "./QuestionCard.module.css";
 import {
   canSubmit,
   draftOf,
+  firstUnanswered,
   toAnswers,
   toggleValue,
   type QuestionDraft,
@@ -47,7 +56,8 @@ function focusIsFree(): boolean {
 /**
  * agent 向用户提问的卡片(ACP 的表单请求,Claude 的 AskUserQuestion 走这条):每题是单选 / 多选 / 文本,
  * 选择题带一个"其他"文本框。提交把回答交回 agent;跳过(Esc)告诉 agent 用户没有回答。
- * 回答是可选的,除非 agent 把某题标成必答。
+ * 回答是可选的,除非 agent 把某题标成必答。多个问题一次只显示一题(上一题 / 下一题翻页),
+ * 卡片头可以点开合:收起时只剩一行标题和摘要,把空间还给对话。
  */
 export const QuestionCard = memo(function QuestionCard({
   request,
@@ -59,6 +69,8 @@ export const QuestionCard = memo(function QuestionCard({
   const questions = request.questions ?? [];
   const [drafts, setDrafts] = useState<QuestionDrafts>({});
   const [busy, setBusy] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const [step, setStep] = useState(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const baseId = useId();
   const inert = busy || disabled;
@@ -79,12 +91,34 @@ export const QuestionCard = memo(function QuestionCard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const multiple = questions.length > 1;
+  const current = Math.min(step, Math.max(questions.length - 1, 0));
+  const last = current >= questions.length - 1;
+  const shown = useRef({ current, collapsed });
+  useEffect(() => {
+    // 翻页或展开后把焦点带到新一题(下一题按钮在最后一页会消失,焦点不能掉到 body);首次出现不管
+    const before = shown.current;
+    shown.current = { current, collapsed };
+    if (!collapsed && (before.current !== current || before.collapsed))
+      rootRef.current
+        ?.querySelector<HTMLElement>("input:not([disabled]), textarea:not([disabled])")
+        ?.focus({ preventScroll: true });
+  }, [current, collapsed]);
+
   const patch = (key: string, next: QuestionDraft) =>
     setDrafts((current) => ({ ...current, [key]: next }));
 
   async function send(optionId: string) {
     if (inert) return;
-    if (optionId === QUESTION_SUBMIT_OPTION && !ready) return;
+    if (optionId === QUESTION_SUBMIT_OPTION && !ready) {
+      // 还有必答的没答:带用户去第一个没答的
+      const missing = firstUnanswered(questions, drafts);
+      if (missing !== -1) {
+        setCollapsed(false);
+        setStep(missing);
+      }
+      return;
+    }
     setBusy(true);
     try {
       await onRespond(
@@ -109,7 +143,7 @@ export const QuestionCard = memo(function QuestionCard({
     }
   };
 
-  const multiple = questions.length > 1;
+  const question = questions[current];
   return (
     <div
       ref={rootRef}
@@ -120,48 +154,89 @@ export const QuestionCard = memo(function QuestionCard({
       data-question-card
       onKeyDown={onKeyDown}
     >
-      <div className={styles.head}>
+      <button
+        type="button"
+        className={styles.head}
+        aria-expanded={!collapsed}
+        title={collapsed ? t("question.expand") : t("question.collapse")}
+        data-question-toggle
+        onClick={() => setCollapsed((value) => !value)}
+      >
         <CircleHelp size={16} strokeWidth={1.75} aria-hidden />
-        <span>{t("question.title")}</span>
-      </div>
-      <div className={`${styles.message} selectable`}>{request.title}</div>
-      {questions.map((question, index) => (
-        <QuestionBlock
-          key={question.key}
-          question={question}
-          draft={draftOf(drafts, question.key)}
-          inputId={`${baseId}-${index}`}
-          numbered={multiple}
-          disabled={inert}
-          onChange={(next) => patch(question.key, next)}
-        />
-      ))}
-      <div className={styles.footer}>
-        {!disabled && (
-          <span className={styles.hint} aria-hidden>
-            <kbd>Esc</kbd> {t("question.hintSkip")}
-            <kbd>⌘↵</kbd> {t("question.hintSubmit")}
+        <span className={styles.title}>{t("question.title")}</span>
+        {multiple && (
+          <span className={styles.step} data-question-step>
+            {t("question.step", { current: current + 1, total: questions.length })}
           </span>
         )}
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={inert}
-          data-question-skip
-          onClick={() => void send(QUESTION_SKIP_OPTION)}
-        >
-          {t("question.skip")}
-        </Button>
-        <Button
-          variant="primary"
-          size="sm"
-          disabled={inert || !ready}
-          data-question-submit
-          onClick={() => void send(QUESTION_SUBMIT_OPTION)}
-        >
-          {t("question.submit")}
-        </Button>
-      </div>
+        {collapsed && <span className={styles.summary}>{request.title}</span>}
+        <ChevronDown size={14} strokeWidth={1.75} className={styles.chevron} aria-hidden />
+      </button>
+      {!collapsed && (
+        <>
+          <div className={`${styles.message} selectable`}>{request.title}</div>
+          {question !== undefined && (
+            <QuestionBlock
+              key={question.key}
+              question={question}
+              draft={draftOf(drafts, question.key)}
+              inputId={`${baseId}-${current}`}
+              numbered={multiple}
+              disabled={inert}
+              onChange={(next) => patch(question.key, next)}
+            />
+          )}
+          <div className={styles.footer}>
+            {!disabled && (
+              <span className={styles.hint} aria-hidden>
+                <kbd>Esc</kbd> {t("question.hintSkip")}
+                <kbd>⌘↵</kbd> {t("question.hintSubmit")}
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={inert}
+              data-question-skip
+              onClick={() => void send(QUESTION_SKIP_OPTION)}
+            >
+              {t("question.skip")}
+            </Button>
+            {multiple && current > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={inert}
+                data-question-prev
+                onClick={() => setStep(current - 1)}
+              >
+                {t("question.previous")}
+              </Button>
+            )}
+            {multiple && !last ? (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={inert}
+                data-question-next
+                onClick={() => setStep(current + 1)}
+              >
+                {t("question.next")}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={inert || (!ready && !multiple)}
+                data-question-submit
+                onClick={() => void send(QUESTION_SUBMIT_OPTION)}
+              >
+                {t("question.submit")}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   );
 });

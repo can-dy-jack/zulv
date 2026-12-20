@@ -2,6 +2,7 @@ import type { AgentProcess, GitStatus, ThreadPort, ThreadWorktree } from "@zulv/
 import {
   Bot,
   ChevronDown,
+  ChevronRight,
   Circle,
   CircleCheck,
   CircleDot,
@@ -254,19 +255,37 @@ export function ThreadDetails(props: ThreadDetailsProps) {
 function Section({
   title,
   meta,
+  open,
+  onToggle,
   children,
 }: {
   readonly title: string;
   readonly meta?: ReactNode;
+  /** 给了 `onToggle` 标题就是开合按钮;`open` 为 false 时不渲染内容。 */
+  readonly open?: boolean;
+  readonly onToggle?: () => void;
   readonly children: ReactNode;
 }) {
+  const expanded = open !== false;
   return (
-    <section className={styles.section}>
+    <section className={styles.section} data-open={expanded || undefined}>
       <div className={styles.sectionHead}>
-        <span>{title}</span>
+        {onToggle === undefined ? (
+          <span>{title}</span>
+        ) : (
+          <button
+            type="button"
+            className={styles.sectionToggle}
+            aria-expanded={expanded}
+            onClick={onToggle}
+          >
+            <ChevronRight size={12} strokeWidth={1.75} className={styles.chevron} aria-hidden />
+            <span>{title}</span>
+          </button>
+        )}
         {meta}
       </div>
-      {children}
+      {expanded && children}
     </section>
   );
 }
@@ -361,6 +380,7 @@ function DetailsBody({
 }: ThreadDetailsProps & { readonly branch: string | null; readonly onDone: () => void }) {
   const { t } = useTranslation();
   const [confirmPid, setConfirmPid] = useState<number | null>(null);
+  const { planCollapsed } = useThreadViewPrefs();
   useEffect(() => {
     if (confirmPid === null) return;
     const timer = setTimeout(() => setConfirmPid(null), 3000);
@@ -420,6 +440,8 @@ function DetailsBody({
       {plan !== null && (
         <Section
           title={t("thread.details.plan")}
+          open={!planCollapsed}
+          onToggle={() => threadViewPrefsController.setPlanCollapsed(!planCollapsed)}
           meta={
             <span className={styles.sectionMeta}>
               {planMode && <span className={styles.chip}>{t("thread.details.planMode")}</span>}

@@ -28,6 +28,7 @@ describe("parseThreadViewPreference", () => {
       detailsExpanded: true,
       detailsLayout: "float",
       usageCollapsed: [],
+      planCollapsed: false,
     });
     expect(parseThreadViewPreference(null)).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
     expect(parseThreadViewPreference("yes")).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
@@ -45,6 +46,7 @@ describe("parseThreadViewPreference", () => {
       detailsExpanded: true,
       detailsLayout: "float",
       usageCollapsed: [],
+      planCollapsed: false,
     });
     expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
       outline: true,
@@ -55,6 +57,7 @@ describe("parseThreadViewPreference", () => {
       detailsExpanded: true,
       detailsLayout: "float",
       usageCollapsed: [],
+      planCollapsed: false,
     });
     expect(parseThreadViewPreference({ usage: false })).toEqual({
       outline: true,
@@ -65,6 +68,7 @@ describe("parseThreadViewPreference", () => {
       detailsExpanded: true,
       detailsLayout: "float",
       usageCollapsed: [],
+      planCollapsed: false,
     });
     expect(parseThreadViewPreference({ usage: "no" }).usage).toBe(true);
     expect(parseThreadViewPreference({ details: false, detailsExpanded: false })).toMatchObject({
@@ -78,6 +82,8 @@ describe("parseThreadViewPreference", () => {
       parseThreadViewPreference({ usageCollapsed: ["cost", "bogus", "tokens"] }).usageCollapsed,
     ).toEqual(["tokens", "cost"]);
     expect(parseThreadViewPreference({ usageCollapsed: "cost" }).usageCollapsed).toEqual([]);
+    expect(parseThreadViewPreference({ planCollapsed: true }).planCollapsed).toBe(true);
+    expect(parseThreadViewPreference({ planCollapsed: "yes" }).planCollapsed).toBe(false);
   });
 });
 
@@ -97,6 +103,7 @@ describe("threadViewPrefsController", () => {
       detailsExpanded: true,
       detailsLayout: "float",
       usageCollapsed: [],
+      planCollapsed: false,
     });
     expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
       outline: false,
@@ -107,6 +114,7 @@ describe("threadViewPrefsController", () => {
       detailsExpanded: true,
       detailsLayout: "float",
       usageCollapsed: [],
+      planCollapsed: false,
     });
 
     controller.setScrollToBottom(false);
@@ -126,6 +134,9 @@ describe("threadViewPrefsController", () => {
     controller.setUsageBlockOpen("activity", true);
     expect(controller.store.getState().usageCollapsed).toEqual(["tokens"]);
     controller.setUsageBlockOpen("tokens", true);
+    controller.setPlanCollapsed(true);
+    expect(createThreadViewPrefsController({ storage }).store.getState().planCollapsed).toBe(true);
+    controller.setPlanCollapsed(false);
     const again = createThreadViewPrefsController({ storage });
     expect(again.store.getState()).toEqual({
       outline: false,
@@ -136,6 +147,7 @@ describe("threadViewPrefsController", () => {
       detailsExpanded: true,
       detailsLayout: "float",
       usageCollapsed: [],
+      planCollapsed: false,
     });
   });
 

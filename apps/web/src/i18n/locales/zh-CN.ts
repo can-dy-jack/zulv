@@ -895,6 +895,8 @@ export const zhCN = {
     hintMove: "选择",
     hintConfirm: "确认",
     hintReject: "拒绝",
+    expand: "展开",
+    collapse: "收起",
   },
   question: {
     title: "需要你的回答",
@@ -904,6 +906,11 @@ export const zhCN = {
     answer: "输入你的回答",
     hintSkip: "跳过",
     hintSubmit: "提交",
+    expand: "展开",
+    collapse: "收起",
+    previous: "上一题",
+    next: "下一题",
+    step: "{{current}} / {{total}}",
   },
   deleteThread: {
     label: "删除对话",

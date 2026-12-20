@@ -40,6 +40,16 @@ export function canSubmit(
   );
 }
 
+/** 第一个没答的必答题的序号;都答了是 -1。 */
+export function firstUnanswered(
+  questions: ReadonlyArray<RuntimeQuestion>,
+  drafts: QuestionDrafts,
+): number {
+  return questions.findIndex(
+    (question) => question.required === true && !isAnswered(draftOf(drafts, question.key)),
+  );
+}
+
 /** 只带填了的题;选项值按问题里的顺序排。 */
 export function toAnswers(
   questions: ReadonlyArray<RuntimeQuestion>,

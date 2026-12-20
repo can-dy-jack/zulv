@@ -1,6 +1,6 @@
 import type { RuntimeQuestion } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
-import { canSubmit, toAnswers, toggleValue } from "./questionAnswers.ts";
+import { canSubmit, firstUnanswered, toAnswers, toggleValue } from "./questionAnswers.ts";
 
 const single: RuntimeQuestion = {
   key: "q0",
@@ -45,5 +45,20 @@ describe("question answers", () => {
     expect(canSubmit([required], { q0: { values: [], other: " " } })).toBe(false);
     expect(canSubmit([required], { q0: { values: [], other: "x" } })).toBe(true);
     expect(canSubmit([single], {})).toBe(true);
+  });
+
+  it("finds the first unanswered required question", () => {
+    const required = { ...single, key: "r0", required: true };
+    const second = { ...multi, key: "r1", required: true };
+    expect(firstUnanswered([single, required, second], {})).toBe(1);
+    expect(firstUnanswered([single, required, second], { r0: { values: ["a"], other: "" } })).toBe(
+      2,
+    );
+    expect(
+      firstUnanswered([required, second], {
+        r0: { values: ["a"], other: "" },
+        r1: { values: ["b"], other: "" },
+      }),
+    ).toBe(-1);
   });
 });

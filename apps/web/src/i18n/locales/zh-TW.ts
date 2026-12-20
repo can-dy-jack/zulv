@@ -891,6 +891,8 @@ export const zhTW = {
     hintMove: "選擇",
     hintConfirm: "確認",
     hintReject: "拒絕",
+    expand: "展開",
+    collapse: "收合",
   },
   question: {
     title: "需要你的回答",
@@ -900,6 +902,11 @@ export const zhTW = {
     answer: "輸入你的回答",
     hintSkip: "跳過",
     hintSubmit: "提交",
+    expand: "展開",
+    collapse: "收合",
+    previous: "上一題",
+    next: "下一題",
+    step: "{{current}} / {{total}}",
   },
   deleteThread: {
     label: "刪除對話",

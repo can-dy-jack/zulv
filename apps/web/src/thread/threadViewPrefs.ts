@@ -30,6 +30,8 @@ export interface ThreadViewPreference {
   readonly detailsLayout: DetailsLayout;
   /** "上下文与用量"里收起来的块,默认都展开。 */
   readonly usageCollapsed: ReadonlyArray<UsageBlock>;
+  /** "待办"计划列表收起了,默认展开。 */
+  readonly planCollapsed: boolean;
 }
 
 export const THREAD_VIEW_PREFERENCE_KEY = "zulv.thread-view";
@@ -43,6 +45,7 @@ export const DEFAULT_THREAD_VIEW_PREFERENCE: ThreadViewPreference = {
   detailsExpanded: true,
   detailsLayout: "float",
   usageCollapsed: [],
+  planCollapsed: false,
 };
 
 const pick = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
@@ -59,6 +62,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
     detailsExpanded?: unknown;
     detailsLayout?: unknown;
     usageCollapsed?: unknown;
+    planCollapsed?: unknown;
   };
   return {
     outline: pick(raw.outline, DEFAULT_THREAD_VIEW_PREFERENCE.outline),
@@ -71,6 +75,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
     usageCollapsed: Array.isArray(raw.usageCollapsed)
       ? USAGE_BLOCKS.filter((block) => (raw.usageCollapsed as unknown[]).includes(block))
       : DEFAULT_THREAD_VIEW_PREFERENCE.usageCollapsed,
+    planCollapsed: pick(raw.planCollapsed, DEFAULT_THREAD_VIEW_PREFERENCE.planCollapsed),
   };
 }
 
@@ -84,6 +89,7 @@ export interface ThreadViewPrefsController {
   setDetailsExpanded(value: boolean): void;
   setDetailsLayout(value: DetailsLayout): void;
   setUsageBlockOpen(block: UsageBlock, open: boolean): void;
+  setPlanCollapsed(value: boolean): void;
 }
 
 export function createThreadViewPrefsController(env: {
@@ -109,7 +115,8 @@ export function createThreadViewPrefsController(env: {
       next.details === current.details &&
       next.detailsExpanded === current.detailsExpanded &&
       next.detailsLayout === current.detailsLayout &&
-      next.usageCollapsed.join() === current.usageCollapsed.join()
+      next.usageCollapsed.join() === current.usageCollapsed.join() &&
+      next.planCollapsed === current.planCollapsed
     )
       return;
     try {
@@ -128,6 +135,7 @@ export function createThreadViewPrefsController(env: {
     setDetails: (value) => update({ details: value }),
     setDetailsExpanded: (value) => update({ detailsExpanded: value }),
     setDetailsLayout: (value) => update({ detailsLayout: value }),
+    setPlanCollapsed: (value) => update({ planCollapsed: value }),
     setUsageBlockOpen: (block, open) => {
       const collapsed = store.getState().usageCollapsed;
       update({
