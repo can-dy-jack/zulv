@@ -487,15 +487,19 @@ export const en = {
   sendKey: {
     section: "Composer",
     title: "Send shortcut",
-    description:
-      "Choose when Enter sends a message or inserts a new line. Shift+Enter always inserts a new line.",
+    legendEnter: "↵ to send · ⇧↵ for a new line",
+    legendModEnterMultiline:
+      "↵ sends a single line, {{modSend}} sends multiple lines · ⇧↵ for a new line",
+    legendModEnter: "{{modSend}} to send · ↵ for a new line",
     enter: "Enter",
     modEnterMultiline: "{{mod}}+Enter for multiline messages",
     modEnter: "{{mod}}+Enter always",
     restoreDefault: "Restore default",
     busySendTitle: "Sending while a turn is running",
-    busySendDescription:
-      "When the provider supports it, a message can go straight into the running turn (it reads it at its next step) or wait in the queue until the turn ends; use {{key}} for the other one. Providers without support always queue.",
+    busySendLegendQueue:
+      "{{send}} to queue · {{alt}} to send now; providers without support always queue",
+    busySendLegendSteer:
+      "{{send}} to send now · {{alt}} to queue; providers without support always queue",
     busySendSteer: "Send into the turn",
     busySendQueue: "Queue",
   },
@@ -852,6 +856,9 @@ export const en = {
     placeholder: "Type a message…",
     placeholderWithMenus: "Type a message. @ files, / commands",
     placeholderPlan: "Describe what to do; the provider will research and propose a plan first",
+    placeholderBusySteer: "{{send}} to send now · {{alt}} to queue",
+    placeholderBusyQueue: "{{send}} to queue · {{alt}} to send now",
+    placeholderBusyQueueOnly: "Sends after this turn",
     suggestionHint: "Tab",
     label: "Message",
     stopping: "Stopping",

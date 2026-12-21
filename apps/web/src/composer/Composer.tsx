@@ -391,6 +391,16 @@ export function Composer({
       : !steerable
         ? `${queueTitle} (${sendHint})`
         : `${steerByDefault ? steerTitle : queueTitle} (${sendHint}) · ${steerByDefault ? queueTitle : steerTitle} (${altSendLabel(mac)})`;
+  // 回合进行中:占位文字说清回车是插话还是排队,以及另一种方式的按键
+  const busyPlaceholder =
+    activeRun === undefined
+      ? undefined
+      : !steerable
+        ? t("composer.placeholderBusyQueueOnly")
+        : t(steerByDefault ? "composer.placeholderBusySteer" : "composer.placeholderBusyQueue", {
+            send: sendHint,
+            alt: altSendLabel(mac),
+          });
   const actionIconId = showStop ? (activeRun.stopRequested ? "stopping" : "stop") : "send";
 
   // 输入框随内容长高,到上限后内部滚动
@@ -954,10 +964,11 @@ export function Composer({
                     ? shownSuggestion
                     : plan?.on === true
                       ? t("composer.placeholderPlan")
-                      : // 有 `/` 和 `@` 时在占位文字里提一句,不然用户不知道有
-                        menus === undefined
-                        ? t("composer.placeholder")
-                        : t("composer.placeholderWithMenus")
+                      : (busyPlaceholder ??
+                        // 有 `/` 和 `@` 时在占位文字里提一句,不然用户不知道有
+                        (menus === undefined
+                          ? t("composer.placeholder")
+                          : t("composer.placeholderWithMenus")))
               }
               aria-label={t("composer.label")}
               data-composer

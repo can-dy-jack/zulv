@@ -3,13 +3,14 @@ import { useSyncExternalStore } from "react";
 
 /**
  * 回合进行中发送消息的默认方式(agent 支持插话时才有区别):
- * steer:插进正在进行的这一轮(agent 在下一步读到);queue:排队,等这一轮结束后开始。
+ * queue:排队,等这一轮结束后开始;steer:插进正在进行的这一轮(agent 在下一步读到)。
+ * 默认排队:排队的还能改成插话、编辑或取消,插进去的却撤不回来。
  * 另一种方式用 ⌘/Ctrl+Shift+Enter。agent 不支持插话时一律排队。
  */
 export type BusySend = "steer" | "queue";
 
-export const BUSY_SENDS: ReadonlyArray<BusySend> = ["steer", "queue"];
-export const DEFAULT_BUSY_SEND: BusySend = "steer";
+export const BUSY_SENDS: ReadonlyArray<BusySend> = ["queue", "steer"];
+export const DEFAULT_BUSY_SEND: BusySend = "queue";
 export const BUSY_SEND_STORAGE_KEY = "zulv.busy-send";
 
 const isBusySend = (value: unknown): value is BusySend => BUSY_SENDS.includes(value as BusySend);

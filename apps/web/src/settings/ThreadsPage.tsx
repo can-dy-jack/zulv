@@ -8,6 +8,7 @@ import { connection } from "../state/runtime.ts";
 import {
   DEFAULT_SEND_KEY,
   SEND_KEYS,
+  sendKeyLabel,
   setSendKey,
   useSendKey,
   type SendKey,
@@ -149,7 +150,8 @@ function ThreadViewSection() {
 function SendKeySection() {
   const { t } = useTranslation();
   const sendKey = useSendKey();
-  const mod = isMacPlatform() ? "⌘" : "Ctrl";
+  const mac = isMacPlatform();
+  const mod = mac ? "⌘" : "Ctrl";
   const labels: Record<SendKey, string> = {
     enter: t("sendKey.enter"),
     "mod-enter-multiline": t("sendKey.modEnterMultiline", { mod }),
@@ -160,11 +162,22 @@ function SendKeySection() {
     steer: t("sendKey.busySendSteer"),
     queue: t("sendKey.busySendQueue"),
   };
+  // 描述是当前设置下的按键速记,跟着两个选择变
+  const modSend = sendKeyLabel("mod-enter", mac, "");
+  const sendLegends: Record<SendKey, string> = {
+    enter: t("sendKey.legendEnter"),
+    "mod-enter-multiline": t("sendKey.legendModEnterMultiline", { modSend }),
+    "mod-enter": t("sendKey.legendModEnter", { modSend }),
+  };
+  const busyLegend = t(
+    busySend === "queue" ? "sendKey.busySendLegendQueue" : "sendKey.busySendLegendSteer",
+    { send: sendKey === "mod-enter" ? modSend : "↵", alt: altSendLabel(mac) },
+  );
   return (
     <SettingsSection title={t("sendKey.section")}>
       <SettingsRow
         title={t("sendKey.title")}
-        description={t("sendKey.description")}
+        description={sendLegends[sendKey]}
         control={
           <>
             {sendKey !== DEFAULT_SEND_KEY && (
@@ -183,7 +196,7 @@ function SendKeySection() {
       />
       <SettingsRow
         title={t("sendKey.busySendTitle")}
-        description={t("sendKey.busySendDescription", { key: altSendLabel(isMacPlatform()) })}
+        description={busyLegend}
         control={
           <>
             {busySend !== DEFAULT_BUSY_SEND && (
