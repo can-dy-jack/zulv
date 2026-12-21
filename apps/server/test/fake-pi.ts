@@ -5,7 +5,10 @@ import { StringDecoder } from "node:string_decoder";
 // 不花钱的 `pi --mode rpc`:LF 分隔的 JSONL,命令带 id,事件形状取自真实 pi 的录制。
 // 按提示词里的关键字触发场景:
 //   think    先流式输出思考再输出正文
-//   tool     运行一次写文件的工具(成功);toolfail 同上但工具报错
+//   tool     运行一次写文件的工具(成功);toolfail 同上但工具报错。参数用 toolcall_delta 分三段写出来,
+//            写完停 50ms 才执行(真实 pi 等助手消息结束才跑工具),结束带 durationMs
+//   edittool 一次 edit,结果 details 里带 pi 算好的 unified diff(`@@ -41,3 +41,3 @@`)
+//   nested   一次 codemode,脚本里调了一次 read(id `call_code/1`,带 parentToolCallId)
 //   toolimage 运行一次读图片的工具:结果里带一张图片
 //   error    模型报错(stopReason: error)
 //   length   最后一条助手消息写到输出上限(stopReason: length)
@@ -347,15 +350,84 @@ async function runPrompt(message: string, images = 0) {
       },
       isError: false,
     });
+  } else if (!aborted && lower.includes("edittool")) {
+    // edit:结果的 details 里有 pi 算好的整文件 unified diff(行号是真的)
+    const toolCallId = "call_edit";
+    const args = { path: join(process.cwd(), "big.txt"), edits: [{ oldText: "b", newText: "B" }] };
+    update({ type: "toolcall_start", contentIndex: index, id: toolCallId, toolName: "edit" });
+    update({
+      type: "toolcall_end",
+      contentIndex: index,
+      toolCall: { id: toolCallId, name: "edit", arguments: args },
+    });
+    send({ type: "tool_execution_start", toolCallId, toolName: "edit", args });
+    send({
+      type: "tool_execution_end",
+      toolCallId,
+      toolName: "edit",
+      result: {
+        content: [{ type: "text", text: "Successfully replaced 1 block(s)." }],
+        details: {
+          diff: "...",
+          patch: `--- ${args.path}\n+++ ${args.path}\n@@ -41,3 +41,3 @@\n a\n-b\n+B\n c\n`,
+          firstChangedLine: 42,
+        },
+      },
+      isError: false,
+      durationMs: 7,
+    });
+  } else if (!aborted && lower.includes("nested")) {
+    // codemode 脚本里调的工具:id 是 `<父 id>/<n>`,带 parentToolCallId
+    const parent = "call_code";
+    send({
+      type: "tool_execution_start",
+      toolCallId: parent,
+      toolName: "codemode",
+      args: { code: "x" },
+    });
+    send({
+      type: "tool_execution_start",
+      toolCallId: `${parent}/1`,
+      toolName: "read",
+      args: { path: "a.txt" },
+      parentToolCallId: parent,
+    });
+    send({
+      type: "tool_execution_end",
+      toolCallId: `${parent}/1`,
+      toolName: "read",
+      result: { content: [{ type: "text", text: "A" }] },
+      isError: false,
+      parentToolCallId: parent,
+      durationMs: 1,
+    });
+    send({
+      type: "tool_execution_end",
+      toolCallId: parent,
+      toolName: "codemode",
+      result: { content: [{ type: "text", text: "done" }] },
+      isError: false,
+      durationMs: 2,
+    });
   } else if (!aborted && !lower.includes("mcp-") && lower.includes("tool")) {
     const toolCallId = "call_1";
     const args = { path: join(process.cwd(), "pi-created.txt"), content: "hi\n" };
     update({ type: "toolcall_start", contentIndex: index, id: toolCallId, toolName: "write" });
+    // 参数一段段写出来:先只有半截路径
+    const json = JSON.stringify(args);
+    let sent = 0;
+    for (const cut of [10, json.indexOf("content"), json.length]) {
+      update({ type: "toolcall_delta", contentIndex: index, delta: json.slice(sent, cut) });
+      sent = cut;
+      await sleep(5);
+    }
     update({
       type: "toolcall_end",
       contentIndex: index,
       toolCall: { id: toolCallId, name: "write", arguments: args },
     });
+    // 真实 pi 等这条助手消息结束才执行工具:中间留点时间(zulv 趁这时读原来的文件)
+    await sleep(50);
     send({ type: "tool_execution_start", toolCallId, toolName: "write", args });
     // 真实 pi 里调用工具的那条助手消息先结束(各带一份用量),工具跑完再有下一条
     if (withUsage)
@@ -371,6 +443,7 @@ async function runPrompt(message: string, images = 0) {
       toolName: "write",
       result: { content: [{ type: "text", text: failed ? "boom" : "ok" }] },
       isError: failed,
+      durationMs: 3,
     });
   }
 

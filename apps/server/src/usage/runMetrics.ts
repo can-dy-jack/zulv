@@ -178,7 +178,11 @@ export function createRunMetrics(db: Db, now: () => number = Date.now) {
           state.firstOutputAt ??= at;
           if (event.item.type !== "tool_call") return;
           const interval = state.tools.get(event.nativeKey);
-          if (interval === undefined)
+          // agent 量过执行时间:就用它(卡片在生成参数时就出来了,出现时刻不是开始执行的时刻)
+          const ran = event.item.durationMs;
+          if (event.item.status !== "running" && ran !== undefined && ran >= 0)
+            state.tools.set(event.nativeKey, { start: at - ran, end: at });
+          else if (interval === undefined)
             state.tools.set(event.nativeKey, {
               start: at,
               end: event.item.status === "running" ? null : at,

@@ -98,6 +98,25 @@ describe("run metrics", () => {
     });
   });
 
+  it("uses the agent's measured run time for a tool whose card appeared while arguments were generated", () => {
+    const { metrics, at, row } = setup();
+    metrics.sessionOpened("t", false);
+    at(1000);
+    metrics.begin("t", "r1", "a");
+    // 卡片 2000 就出来了(模型在写参数),工具实际跑了 500ms,9000 结束
+    at(2000);
+    metrics.event("t", tool("r1", "t1", "running"));
+    at(9000);
+    const done = tool("r1", "t1", "completed");
+    metrics.event(
+      "t",
+      done.type === "item.updated" ? { ...done, item: { ...done.item, durationMs: 500 } } : done,
+    );
+    at(10_000);
+    metrics.event("t", terminal("r1"));
+    expect(row("r1")).toMatchObject({ tool_ms: 500, model_ms: 8500 });
+  });
+
   it("turns the session's cumulative cost into per-turn amounts, including late updates and resets", () => {
     const { metrics, at, row } = setup();
     metrics.sessionOpened("t", false);

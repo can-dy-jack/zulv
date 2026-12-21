@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   piModelCatalog,
@@ -11,6 +14,8 @@ import {
   piMessageUsage,
   piSlashCommands,
   piDialog,
+  piPartialArgs,
+  readBeforeWrite,
 } from "./piAdapter.ts";
 
 describe("piMessageUsage", () => {
@@ -238,6 +243,38 @@ describe("piToolDetail", () => {
     ]);
   });
 
+  it("edit 有 pi 算好的 patch 就用它;write 读到了原来的内容就是改动,和写进去的一样分不清就还当新文件", () => {
+    const patch = "--- a.ts\n+++ a.ts\n@@ -9,1 +9,1 @@\n-x\n+y\n";
+    expect(
+      piToolDetail(
+        "edit",
+        { path: "/a.ts", oldText: "x", newText: "y" },
+        { content: [{ type: "text", text: "ok" }], details: { patch, firstChangedLine: 9 } },
+      )?.outputs,
+    ).toEqual([
+      { type: "patch", path: "/a.ts", patch },
+      { type: "text", text: "ok" },
+    ]);
+    const write = (before: string | null | undefined) =>
+      piToolDetail("write", { path: "/b.ts", content: "new" }, undefined, before)?.outputs[0];
+    expect(write("old")).toEqual({ type: "diff", path: "/b.ts", oldText: "old", newText: "new" });
+    expect(write("new")).toMatchObject({ oldText: null });
+    expect(write(null)).toMatchObject({ oldText: null });
+    expect(write(undefined)).toMatchObject({ oldText: null });
+  });
+
+  it("读到的图片当前模型不收:输出里补一句", () => {
+    expect(
+      piToolDetail(
+        "read",
+        { path: "/a.png" },
+        { content: [], details: { imageUnsupportedByModel: "fast" } },
+      )?.outputs,
+    ).toEqual([
+      { type: "text", text: "The image was not sent to the model: fast does not accept images." },
+    ]);
+  });
+
   it("其他工具给参数 JSON;什么都没有时是 undefined", () => {
     expect(piToolDetail("read", { path: "/a.ts" }, undefined)).toEqual({
       input: '{\n  "path": "/a.ts"\n}',
@@ -378,5 +415,26 @@ describe("piDialog", () => {
   it("不用回答的扩展 UI 不是弹窗;没有标题时给个兜底", () => {
     expect(piDialog(ui({ method: "notify", message: "hi" }))).toBeUndefined();
     expect(piDialog(ui({ method: "input" }))!.title).toBe("Question");
+  });
+});
+
+describe("piPartialArgs", () => {
+  it("从半截参数里取已经写出来的路径和命令(没写完的也取)", () => {
+    expect(piPartialArgs('{"path":"/src/a')).toEqual({ path: "/src/a" });
+    expect(piPartialArgs('{"path":"/a b.ts","content":"x')).toEqual({ path: "/a b.ts" });
+    expect(piPartialArgs('{"command":"ls -la\\nwc')).toEqual({ command: "ls -la\nwc" });
+    expect(piPartialArgs('{"command":"echo \\')).toEqual({ command: "echo " });
+    expect(piPartialArgs('{"pa')).toEqual({});
+  });
+});
+
+describe("readBeforeWrite", () => {
+  it("读写之前的内容:相对路径按 cwd,原来没有是 null", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pi-before-"));
+    writeFileSync(join(dir, "a.txt"), "old");
+    expect(readBeforeWrite(dir, "a.txt")).toBe("old");
+    expect(readBeforeWrite(dir, join(dir, "a.txt"))).toBe("old");
+    expect(readBeforeWrite(dir, "missing.txt")).toBeNull();
+    expect(readBeforeWrite(dir, ".")).toBeUndefined();
   });
 });

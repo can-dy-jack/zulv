@@ -1,8 +1,9 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { RuntimeAnswer, ThreadProjection } from "@zulv/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
+import { getToolDetail } from "../src/orchestration/projection.ts";
 import { updateServerSettings } from "../src/persistence/settings.ts";
 import { getSlashCommands } from "../src/provider/slashCommands.ts";
 import {
@@ -90,6 +91,60 @@ describe("pi provider (fake pi --mode rpc)", () => {
     });
     expect(projection.runtimeRequests).toEqual([]);
     expect(existsSync(join(cwd, "pi-created.txt"))).toBe(true);
+  });
+
+  describe("tool calls", () => {
+    const toolItem = (p: ThreadProjection, nativeId: string) =>
+      p.turnItems.find((i) => i.tool?.nativeId === nativeId)!;
+
+    it("shows the card while the model is still writing the arguments, titled as soon as the path appears", async () => {
+      const core = start();
+      const { threadId, cwd } = createThread(core);
+      const titles: string[] = [];
+      core.bus.on(threadId, ({ event }) => {
+        if (event.type === "turn-item.updated" && event.payload.type === "tool_call")
+          titles.push(event.payload.text);
+      });
+      send(core, threadId, "use a tool");
+      await waitForProjection(core, threadId, ended);
+      const unique = titles.filter((title, index) => title !== titles[index - 1]);
+      // 先只有工具名,写出半截路径后换标题,参数写完是完整路径
+      expect(unique[0]).toBe("write");
+      expect(unique.at(-1)).toBe(`write ${join(cwd, "pi-created.txt")}`);
+      expect(unique.length).toBeGreaterThanOrEqual(3);
+    });
+
+    it("draws a write over an existing file as a change, not a new file", async () => {
+      const core = start();
+      const { threadId, cwd } = createThread(core);
+      writeFileSync(join(cwd, "pi-created.txt"), "old\n");
+      send(core, threadId, "use a tool");
+      const projection = await waitForProjection(core, threadId, ended);
+      expect(toolItem(projection, "call_1").tool?.detail).toEqual({ additions: 1, deletions: 1 });
+    });
+
+    it("uses pi's own patch for an edit, with the real line numbers", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      send(core, threadId, "edittool");
+      const projection = await waitForProjection(core, threadId, ended);
+      const item = toolItem(projection, "call_edit");
+      expect(item.tool?.detail).toEqual({ additions: 1, deletions: 1 });
+      const detail = getToolDetail(core.db, threadId, item.id);
+      expect(detail?.blocks[0]).toMatchObject({
+        type: "diff",
+        patch: "@@ -41,3 +41,3 @@\n a\n-b\n+B\n c",
+      });
+    });
+
+    it("links a tool called from a codemode script to the call that made it", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      send(core, threadId, "nested");
+      const projection = await waitForProjection(core, threadId, ended);
+      expect(toolItem(projection, "call_code/1").tool).toMatchObject({ parentId: "call_code" });
+      expect(toolItem(projection, "call_code").tool?.parentId).toBeUndefined();
+    });
   });
 
   it("shows an image a tool returned as its own assistant message with the picture attached", async () => {

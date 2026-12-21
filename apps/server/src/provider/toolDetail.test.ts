@@ -94,4 +94,25 @@ describe("normalizeToolDetail", () => {
     expect(toolDetailSummary(detail)).toEqual({ additions: 3, deletions: 1 });
     expect(toolDetailSummary({ blocks: [{ type: "text", text: "x" }] })).toEqual({});
   });
+
+  it("agent 给的 patch 去掉文件头、保留真实行号", () => {
+    const detail = normalizeToolDetail({
+      outputs: [
+        {
+          type: "patch",
+          path: "a.ts",
+          patch: "--- a.ts\n+++ a.ts\n@@ -40,3 +40,3 @@\n keep\n-old\n+new\n keep\n",
+        },
+      ],
+    })!;
+    expect(detail.blocks).toEqual([
+      {
+        type: "diff",
+        path: "a.ts",
+        patch: "@@ -40,3 +40,3 @@\n keep\n-old\n+new\n keep",
+        additions: 1,
+        deletions: 1,
+      },
+    ]);
+  });
 });

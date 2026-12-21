@@ -134,6 +134,31 @@ export function unifiedDiff(
   return { patch, additions, deletions, truncated };
 }
 
+/**
+ * agent 给的 unified diff → 存下来的样子(和 `unifiedDiff` 一样只留 hunk):去掉 `---` / `+++` 等文件头,
+ * 数增删行,太长就截断。
+ */
+export function agentPatch(patch: string): {
+  patch: string;
+  additions: number;
+  deletions: number;
+  truncated: boolean;
+} {
+  const all = patch.replace(/\r\n/g, "\n").split("\n");
+  const start = all.findIndex((line) => line.startsWith("@@"));
+  const hunks = start < 0 ? [] : all.slice(start);
+  while (hunks.length > 0 && hunks.at(-1) === "") hunks.pop();
+  const additions = hunks.filter((line) => line.startsWith("+")).length;
+  const deletions = hunks.filter((line) => line.startsWith("-")).length;
+  let text = hunks.join("\n");
+  let truncated = false;
+  if (text.length > MAX_PATCH_CHARS) {
+    text = text.slice(0, text.lastIndexOf("\n", MAX_PATCH_CHARS));
+    truncated = true;
+  }
+  return { patch: text, additions, deletions, truncated };
+}
+
 /** 去掉把整段输出包起来的一层代码围栏(有的 agent 把命令输出写成 ```console … ```)。 */
 function unfence(text: string): string {
   const match = /^\s*(`{3,}|~{3,})[^\n`]*\n([\s\S]*?)\n?\1\s*$/.exec(text);
@@ -158,7 +183,10 @@ export function normalizeToolDetail(input: ToolDetailInput | undefined): ToolDet
       const text = unfence(output.text).replace(/\s+$/, "");
       if (text !== "") blocks.push({ type: "text", ...clipText(text) });
     } else {
-      const diff = unifiedDiff(output.oldText, output.newText);
+      const diff =
+        output.type === "patch"
+          ? agentPatch(output.patch)
+          : unifiedDiff(output.oldText, output.newText);
       blocks.push({
         type: "diff",
         path: output.path,

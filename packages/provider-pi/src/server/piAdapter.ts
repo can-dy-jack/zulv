@@ -1,4 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import { QUESTION_SUBMIT_OPTION } from "@zulv/contracts";
 import {
   QUESTION_OPTIONS,
@@ -112,6 +115,8 @@ const INSPECT_TIMEOUT_MS = 15_000;
 const COMPACT_TIMEOUT_MS = 10 * 60_000;
 /** 读命令列表只是锦上添花,别让开会话等太久。 */
 const COMMANDS_TIMEOUT_MS = 5_000;
+/** write 之前的文件超过这么大就不读(服务端对这么大的内容也不算 diff)。 */
+const MAX_BEFORE_BYTES = 400_000;
 
 /** pi 的模型要 provider 加 id 才唯一;对外统一成 `provider/id`(id 里可以再有斜杠,只按第一个斜杠拆)。 */
 export const piModelId = (provider: string, id: string): string => `${provider}/${id}`;
@@ -263,6 +268,43 @@ export function piToolTitle(toolName: string, args: unknown): string {
   return path === undefined ? toolName : clip(`${toolName} ${path}`);
 }
 
+/**
+ * 还在生成的工具参数(`toolcall_delta` 拼起来的半截 JSON)里已经写出来的 `path` / `command`,用来先把卡片标题
+ * 定下来;字符串还没写完也取(取到的部分)。参数很长(写大文件)时只看开头,这两个字段都在前面。
+ */
+export function piPartialArgs(json: string): Record<string, string> {
+  const head = json.slice(0, 4096);
+  const out: Record<string, string> = {};
+  for (const key of ["path", "file_path", "command"]) {
+    const match = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)`).exec(head);
+    if (match === null) continue;
+    try {
+      // 半截的转义(结尾单独一个反斜杠)先去掉再解
+      out[key] = JSON.parse(`"${match[1]!.replace(/\\$/, "")}"`) as string;
+    } catch {
+      // \u 转义只写了一半:这次先不要
+    }
+  }
+  return out;
+}
+
+/** 写之前文件的内容:原来没有是 null;读不了或太大(不画 diff)是 undefined。 */
+export function readBeforeWrite(cwd: string, path: string): string | null | undefined {
+  const absolute = path.startsWith("~/")
+    ? join(homedir(), path.slice(2))
+    : isAbsolute(path)
+      ? path
+      : join(cwd, path);
+  try {
+    const stat = statSync(absolute);
+    return stat.isFile() && stat.size <= MAX_BEFORE_BYTES
+      ? readFileSync(absolute, "utf8")
+      : undefined;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined;
+  }
+}
+
 /** pi 工具结果(`result` / `partialResult`)里的文字块。 */
 function piResultTexts(result: unknown): string[] {
   const content = rec(result)?.["content"];
@@ -287,18 +329,24 @@ export function piResultImages(
 }
 
 /**
- * pi 工具调用的详情:bash 的命令;edit / write 按参数算出 diff(edit 的 oldText/newText 只是片段,
- * 新版的 `edits` 是多段);其余工具给参数的 JSON。输出是结果里的文字。
+ * pi 工具调用的详情:bash 的命令;edit 用 pi 在结果 `details.patch` 里给的整文件 unified diff(行号是真的),
+ * 还没有结果(或老版本没给)时按参数算(oldText/newText 只是片段,新版的 `edits` 是多段);
+ * write 按参数算,`before` 是写之前文件的内容(读到了才有;null = 原来没有这个文件);其余工具给参数的 JSON。
+ * 输出是结果里的文字;读到的图片当前模型不收时补一句说明。
  */
 export function piToolDetail(
   toolName: string,
   args: unknown,
   result: unknown,
+  before?: string | null,
 ): ToolDetailInput | undefined {
   const input = rec(args);
   const path = str(input?.["path"]) ?? str(input?.["file_path"]) ?? "";
+  const details = rec(rec(result)?.["details"]);
   const diffs: Array<ToolDetailInput["outputs"][number]> = [];
-  if (toolName === "edit") {
+  const patch = str(details?.["patch"]);
+  if (toolName === "edit" && patch?.includes("@@")) diffs.push({ type: "patch", path, patch });
+  else if (toolName === "edit") {
     const edits = Array.isArray(input?.["edits"]) ? input["edits"] : [input];
     for (const edit of edits) {
       const oldText = str(rec(edit)?.["oldText"]);
@@ -308,8 +356,11 @@ export function piToolDetail(
     }
   } else if (toolName === "write") {
     const content = str(input?.["content"]);
-    if (content !== undefined) diffs.push({ type: "diff", path, oldText: null, newText: content });
+    // 原来的内容和写进去的一样:多半是写完才读到的,分不清,还按新文件画
+    const oldText = typeof before === "string" && before !== content ? before : null;
+    if (content !== undefined) diffs.push({ type: "diff", path, oldText, newText: content });
   }
+  const unsupported = str(details?.["imageUnsupportedByModel"]);
   const command =
     toolName === "bash"
       ? str(input?.["command"])
@@ -319,6 +370,14 @@ export function piToolDetail(
   const outputs = [
     ...diffs,
     ...piResultTexts(result).map((text) => ({ type: "text" as const, text })),
+    ...(unsupported === undefined
+      ? []
+      : [
+          {
+            type: "text" as const,
+            text: `The image was not sent to the model: ${unsupported} does not accept images.`,
+          },
+        ]),
   ];
   if (command === undefined && outputs.length === 0) return undefined;
   return { ...(command === undefined ? {} : { input: command }), outputs };
@@ -527,6 +586,7 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
           str(rec(state)?.["thinkingLevel"]) ?? null,
           rec(state)?.["autoCompactionEnabled"] !== false,
           ephemeral !== true,
+          cwd,
         );
         await session.refreshThinking(model !== undefined);
         if (ephemeral !== true) await session.refreshCommands();
@@ -611,6 +671,20 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
 
 type Terminal = "completed" | "interrupted" | "failed";
 
+/** 一个工具调用到目前为止知道的:参数生成中只有 `json`(半截),写完是 `args`。 */
+interface ToolState {
+  title: string;
+  readonly kind: string;
+  readonly name: string;
+  args: unknown;
+  result: unknown;
+  json: string;
+  /** write 读过原来的内容了;`before` 是读到的(null = 原来没有,undefined = 读不了)。 */
+  beforeRead: boolean;
+  before: string | null | undefined;
+  parentId: string | undefined;
+}
+
 class PiSession implements ProviderSession {
   private eventListener: (event: AdapterEvent) => void = () => {};
   private closedListeners: Array<() => void> = [];
@@ -629,10 +703,10 @@ class PiSession implements ProviderSession {
   private pendingSteers: string[] = [];
   /** 当前 assistant 消息里 contentIndex → 本回合内唯一的 nativeKey。 */
   private blocks = new Map<number, string>();
-  private readonly tools = new Map<
-    string,
-    { title: string; kind: string; name: string; args: unknown; result: unknown }
-  >();
+  /** 当前 assistant 消息里 contentIndex → 正在生成参数的工具调用 id。 */
+  private toolBlocks = new Map<number, string>();
+  private readonly tools = new Map<string, ToolState>();
+  private readonly cwd: string;
   private lastStop: { reason: string | undefined; error: string | undefined } = {
     reason: undefined,
     error: undefined,
@@ -672,10 +746,12 @@ class PiSession implements ProviderSession {
     thinkingLevel: string | null,
     autoCompaction = true,
     anchors = false,
+    cwd = process.cwd(),
   ) {
     this.connection = connection;
     this.autoCompaction = autoCompaction;
     this.anchors = anchors;
+    this.cwd = cwd;
     this.currentModel = currentModel;
     this.thinkingCurrent = thinkingLevel;
     this.nativeSessionId = sessionId;
@@ -773,6 +849,7 @@ class PiSession implements ProviderSession {
     this.segment = 0;
     this.stopRequested = false;
     this.blocks.clear();
+    this.toolBlocks.clear();
     this.tools.clear();
     this.compactions = 0;
     this.compacting = null;
@@ -1110,6 +1187,7 @@ class PiSession implements ProviderSession {
         const role = rec(record["message"])?.["role"];
         if (role === "assistant") {
           this.blocks.clear();
+          this.toolBlocks.clear();
           if (this.runId !== null) this.captureAnchor(this.runId);
         } else if (role === "user" && this.runId !== null) {
           // 回合里第一条用户消息是 prompt 自己,之后的是按先后送进来的插话
@@ -1246,31 +1324,58 @@ class PiSession implements ProviderSession {
         });
         return;
       }
+      case "toolcall_start":
+      case "toolcall_delta":
+      case "toolcall_end":
+        return this.handleToolCallStream(type, index, update);
       default:
         return;
     }
   }
 
-  private handleTool(record: PiRecord, status: "running" | "completed" | "failed"): void {
-    const runId = this.runId;
-    const id = str(record["toolCallId"]);
-    if (runId === null || id === undefined) return;
+  private toolOf(id: string, name: string): ToolState {
     let tool = this.tools.get(id);
     if (tool === undefined) {
-      const name = str(record["toolName"]) ?? "tool";
       tool = {
-        title: piToolTitle(name, record["args"]),
+        title: name,
         kind: piToolKind(name),
         name,
-        args: record["args"],
+        args: undefined,
         result: undefined,
+        json: "",
+        beforeRead: false,
+        before: undefined,
+        parentId: undefined,
       };
       this.tools.set(id, tool);
     }
-    // 进行中的是 partialResult(到目前为止的输出),结束时是 result
-    const result = record["result"] ?? record["partialResult"];
-    if (result !== undefined) tool.result = result;
-    const detail = piToolDetail(tool.name, tool.args, tool.result);
+    return tool;
+  }
+
+  /** 拿到完整参数:定标题;write 趁还没执行读一下原来的内容(只读一次)。 */
+  private setToolArgs(tool: ToolState, args: unknown): void {
+    if (args === undefined) return;
+    tool.args = args;
+    tool.title = piToolTitle(tool.name, args);
+    const path = str(rec(args)?.["path"]) ?? str(rec(args)?.["file_path"]);
+    if (tool.name === "write" && !tool.beforeRead && path !== undefined) {
+      tool.beforeRead = true;
+      tool.before = readBeforeWrite(this.cwd, path);
+    }
+  }
+
+  private emitTool(
+    id: string,
+    tool: ToolState,
+    status: "running" | "completed" | "failed",
+    durationMs?: number,
+  ): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    const detail =
+      tool.args === undefined
+        ? undefined
+        : piToolDetail(tool.name, tool.args, tool.result, tool.before);
     this.emit({
       type: "item.updated",
       runId,
@@ -1279,10 +1384,67 @@ class PiSession implements ProviderSession {
         type: "tool_call",
         status,
         text: tool.title,
-        tool: { kind: tool.kind, nativeId: id },
+        tool: {
+          kind: tool.kind,
+          nativeId: id,
+          ...(tool.parentId === undefined ? {} : { parentId: tool.parentId }),
+        },
         ...(detail === undefined ? {} : { detail }),
+        ...(durationMs === undefined ? {} : { durationMs }),
       },
     });
+  }
+
+  /**
+   * 模型还在生成工具参数时(`toolcall_start` / `_delta` / `_end`)卡片就先出来:开头只有工具名,
+   * 写出 path / command 后换成正式标题,参数写完就有详情(write 的内容、edit 的改动),之后执行事件接着更新同一张卡片。
+   */
+  private handleToolCallStream(type: string, index: number, update: PiRecord): void {
+    if (type === "toolcall_start") {
+      const id = str(update["id"]);
+      if (id === undefined) return;
+      this.toolBlocks.set(index, id);
+      return this.emitTool(id, this.toolOf(id, str(update["toolName"]) ?? "tool"), "running");
+    }
+    if (type === "toolcall_delta") {
+      const id = this.toolBlocks.get(index);
+      const tool = id === undefined ? undefined : this.tools.get(id);
+      const delta = str(update["delta"]);
+      if (id === undefined || tool === undefined || delta === undefined || tool.args !== undefined)
+        return;
+      // 标题要的字段都在参数开头:写到后面(大文件的内容)就不再看了
+      if (tool.json.length > 4096) return;
+      tool.json += delta;
+      const title = piToolTitle(tool.name, piPartialArgs(tool.json));
+      if (title === tool.title) return;
+      tool.title = title;
+      return this.emitTool(id, tool, "running");
+    }
+    const call = rec(update["toolCall"]);
+    const id = str(call?.["id"]) ?? this.toolBlocks.get(index);
+    if (id === undefined) return;
+    const tool = this.toolOf(id, str(call?.["name"]) ?? "tool");
+    this.setToolArgs(tool, call?.["arguments"]);
+    this.emitTool(id, tool, "running");
+  }
+
+  private handleTool(record: PiRecord, status: "running" | "completed" | "failed"): void {
+    const runId = this.runId;
+    const id = str(record["toolCallId"]);
+    if (runId === null || id === undefined) return;
+    const tool = this.toolOf(id, str(record["toolName"]) ?? "tool");
+    if (tool.args === undefined) this.setToolArgs(tool, record["args"]);
+    // codemode 之类的工具在脚本里调的其它工具:挂在发起它的那个调用下面
+    tool.parentId ??= str(record["parentToolCallId"]);
+    // 进行中的是 partialResult(到目前为止的输出),结束时是 result
+    const result = record["result"] ?? record["partialResult"];
+    if (result !== undefined) tool.result = result;
+    this.emitTool(
+      id,
+      tool,
+      status,
+      status === "running" ? undefined : nonNeg(record["durationMs"]),
+    );
     // 工具返回的图片:结束时才有完整结果,每张单独一条,前后的文字各自成段
     if (status !== "running")
       piResultImages(result).forEach((image, index) => {

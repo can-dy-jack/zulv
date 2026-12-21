@@ -74,6 +74,12 @@ export interface ToolDetailInput {
         readonly oldText: string | null;
         readonly newText: string;
       }
+    | {
+        /** agent 自己算好的 unified diff(可以带 `---` / `+++` 文件头),行号是文件里真实的行号。 */
+        readonly type: "patch";
+        readonly path: string;
+        readonly patch: string;
+      }
   >;
 }
 
@@ -105,6 +111,11 @@ export type AdapterEvent =
         } | null;
         /** 只有工具调用有;没有任何输入输出时不给。 */
         readonly detail?: ToolDetailInput;
+        /**
+         * 工具真正执行用了多久(agent 自己量的,结束时给)。有它就按它算工具时间,而不是从卡片第一次出现算起
+         * (模型还在生成参数时卡片就出来了)。
+         */
+        readonly durationMs?: number;
         /** 退出计划模式的工具调用带的计划正文(Markdown)。 */
         readonly proposedPlan?: string;
       };
