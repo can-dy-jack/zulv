@@ -54,8 +54,9 @@ import {
 import { subagentInfo } from "./acpSubagent.ts";
 import { acpToolDetail } from "./acpToolDetail.ts";
 import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
-import { parseContextMarkdown } from "./acpContext.ts";
+import { parseContextMarkdown, parseContextReport } from "./acpContext.ts";
 import { parseExtProgress, type ExtProgress } from "./acpExtNotifications.ts";
+import { compactCommandText, parseCompactReply } from "./acpCompact.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -72,10 +73,11 @@ export interface AcpAdapterOptions {
    */
   readonly turnUsage?: "total" | "by-model" | "separate-reasoning" | "grok";
   /**
-   * 能报上下文构成的 agent 才打开(`ProviderSession.inspectContext`):`claude-markdown` = 空闲时发本地命令 `/context`
-   * (Claude Code 自己算、不调模型),解析它回的 Markdown(`parseContextMarkdown`)。
+   * 能报上下文构成的 agent 才打开(`ProviderSession.inspectContext`):空闲时发本地命令 `/context`(agent 自己算、
+   * 不调模型),`claude-markdown` 解析 Claude Code 回的 Markdown(`parseContextMarkdown`),
+   * `omp-text` 解析 omp 回的纯文字(`parseContextReport`)。
    */
-  readonly contextInspect?: "claude-markdown";
+  readonly contextInspect?: "claude-markdown" | "omp-text";
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -131,6 +133,8 @@ interface SessionUpdate {
   readonly entries?: unknown;
   /** session_info_update:codex-acp 在 `_meta.codex.threadStatus` 里报线程忙不忙 */
   readonly _meta?: unknown;
+  /** agent_message_chunk:同一条消息的块 id 相同(omp 带) */
+  readonly messageId?: unknown;
 }
 
 interface PendingRequest {
@@ -727,6 +731,8 @@ async function withModel(
   model: string | undefined,
   discard?: () => Promise<void>,
   early: SessionUpdate[] = [],
+  /** `early` 里前这么多条是建会话(含 `session/load` 回放历史)期间到的。 */
+  earlySetup = 0,
 ): Promise<AcpSession> {
   const configId = modelOptionOf(setup)?.id;
   let current = hasModelInfo(setup) ? acpModelCatalog(setup).currentId : null;
@@ -738,7 +744,17 @@ async function withModel(
       latest = { ...setup, ...after, models: after.models ?? setup?.models ?? null };
     current = model;
   }
-  return new AcpSession(connection, sessionId, resumed, configId, current, latest, discard, early);
+  return new AcpSession(
+    connection,
+    sessionId,
+    resumed,
+    configId,
+    current,
+    latest,
+    discard,
+    early,
+    earlySetup,
+  );
 }
 
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
@@ -794,6 +810,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
             model,
             undefined,
             early,
+            early.length,
           );
         else {
           const created = await connection.request<SessionSetup & { sessionId: string }>(
@@ -810,6 +827,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
               ? () => discardSession(connection, init, created.sessionId)
               : undefined,
             early,
+            early.length,
           );
         }
         // 强度只是尽力而为:agent 不接受就保持它的默认,回合开始前调用方会再试一次并提示
@@ -820,8 +838,12 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
         session.steeringSupported = ephemeral !== true && init?._meta?.steering?.supported === true;
         session.turnUsage = options.turnUsage;
-        if (options.contextInspect === "claude-markdown")
-          session.inspectContext = () => session.probeContext();
+        const contextInspect = options.contextInspect;
+        if (contextInspect !== undefined)
+          session.inspectContext = () =>
+            session.probeContext(
+              contextInspect === "omp-text" ? parseContextReport : parseContextMarkdown,
+            );
         session.cwd = cwd;
         // 权限模式:请求按它处理立刻生效;原生模式切不过去也不影响开会话(回合开始前调用方会再试一次并提示)
         if (runtimeMode !== undefined) await session.setRuntimeMode(runtimeMode).catch(() => {});
@@ -975,8 +997,18 @@ class AcpSession implements ProviderSession {
   /** 已经有人在听事件了(`onEvent`);之前 agent 自己换的模型先攒在 `pendingModelChange`。 */
   private listening = false;
   private pendingModelChange: Extract<AdapterEvent, { type: "model.changed" }> | null = null;
+  /**
+   * 第一个回合开始前 agent 自己说的话(omp 连不上 MCP 时的提示等),第一个回合开始时作为回合里的提示交出去;
+   * 同一个 `messageId` 的块拼成一条。null = 已经开始过回合,之后回合外的文字照旧丢掉。
+   */
+  private preamble: string[] | null = [];
+  private preambleMessage: string | undefined;
+  /** 正在回放建会话期间到的更新(见构造函数)。 */
+  private replaying = false;
+  /** 我们自己发的、回复不给用户看的本地命令(`setUltracode`)还没回来的个数。 */
+  private quietPrompts = 0;
   /** agent 公布的命令里有没有 /compact、它收不收参数;null = 还没公布过。 */
-  private compactCommand: { readonly input: boolean } | null = null;
+  private compactCommand: { readonly input: boolean; readonly hint?: string } | null = null;
   /** agent 公布的全部命令;null = 还没公布过。 */
   private slashCommands: SlashCommandInfo[] | null = null;
   private commandsKnown = false;
@@ -1033,6 +1065,7 @@ class AcpSession implements ProviderSession {
     setup: SessionSetup | null,
     discard?: () => Promise<void>,
     early: ReadonlyArray<SessionUpdate> = [],
+    earlySetup = 0,
   ) {
     this.connection = connection;
     this.discard = discard;
@@ -1070,7 +1103,12 @@ class AcpSession implements ProviderSession {
     // 会话建好前到的配置变化是开会话(包括切到线程选的模型)引起的,`setup` 已经是那之后的状态:不算 agent 自己换的
     this.ownedSettings.model += 1;
     this.ownedSettings.thinking += 1;
-    for (const update of early) this.handleUpdate(update);
+    early.forEach((update, index) => {
+      // 建会话期间到的文字(`session/load` 回放的历史)不是开场白
+      this.replaying = index < earlySetup;
+      this.handleUpdate(update);
+    });
+    this.replaying = false;
     this.ownedSettings.model -= 1;
     this.ownedSettings.thinking -= 1;
     connection.onNotification((message) => {
@@ -1111,19 +1149,25 @@ class AcpSession implements ProviderSession {
     else this.closedListeners.push(listener);
   }
 
-  startTurn(input: {
-    runId: string;
-    text: string;
-    images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
-  }): void {
+  startTurn(
+    input: {
+      runId: string;
+      text: string;
+      images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
+    },
+    /** 内部用:这是 `compact()` 发的压缩回合(要在发出 prompt 前就记上,回复可能马上就到)。 */
+    compacting = false,
+  ): void {
     // 正在探测上下文构成:等它的输出收完再发,免得两边的文字串在一起
     if (this.probe !== null) {
-      void this.probe.done.then(() => this.startTurn(input));
+      void this.probe.done.then(() => this.startTurn(input, compacting));
       return;
     }
     // 排队的消息轮到时 agent 的自发回合还没收尾:先把它结束,新回合接着用这个会话
     if (this.autonomous.auto) this.finishTurn("completed", null);
     this.resetTurn(input.runId);
+    this.compactRun = compacting;
+    this.flushPreamble(input.runId);
     if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
       return this.finishTurn("failed", "The provider does not accept images.");
     this.autonomous = autonomousOnPromptStart(this.autonomous);
@@ -1197,6 +1241,18 @@ class AcpSession implements ProviderSession {
     const runId = randomUUID();
     this.resetTurn(runId);
     this.emit({ type: "turn.started", runId, origin: "agent" });
+    this.flushPreamble(runId);
+  }
+
+  /** 第一个回合开始了:把此前 agent 自己说的话作为这个回合里的提示交出去,之后不再收集。 */
+  private flushPreamble(runId: string): void {
+    const preamble = this.preamble;
+    if (preamble === null) return;
+    this.preamble = null;
+    for (const text of preamble) {
+      const trimmed = text.trim();
+      if (trimmed !== "") this.emit({ type: "notice.added", runId, text: trimmed });
+    }
   }
 
   private onAgentBusy(busy: boolean): void {
@@ -1304,26 +1360,37 @@ class AcpSession implements ProviderSession {
     });
   }
 
-  /** 发 `/compact`(agent 收参数时带上保留说明);进展走 compaction_update,结束和普通回合一样。 */
+  /**
+   * 发 `/compact`(agent 收参数时带上保留说明);进展走 compaction_update(omp 没有,认它回的那句话,
+   * 见 `acpCompact.ts`),结束和普通回合一样。
+   */
   compact(input: { runId: string; instructions?: string }): void {
     if (this.probe !== null) {
       void this.probe.done.then(() => this.compact(input));
       return;
     }
-    const instructions = this.compactCommand?.input === true ? input.instructions?.trim() : "";
-    this.startTurn({
-      runId: input.runId,
-      text: instructions ? `/${COMPACT_COMMAND} ${instructions}` : `/${COMPACT_COMMAND}`,
-    });
-    this.compactRun = true;
+    const command = this.compactCommand;
+    this.startTurn(
+      {
+        runId: input.runId,
+        text: compactCommandText(
+          COMPACT_COMMAND,
+          command?.input === true ? input.instructions : undefined,
+          command?.hint,
+        ),
+      },
+      true,
+    );
   }
 
   /**
-   * 发本地命令 `/context`(Claude Code 自己数、不调模型、不花 token),解析它回的 Markdown。有回合在跑、
+   * 发本地命令 `/context`(Claude Code、omp 自己数、不调模型、不花 token),用 `parse` 解析它回的文字。有回合在跑、
    * 已经在探测、超时或读不懂都是 null。探测期间来的 `startTurn` / `compact` 等它结束再发;
    * Claude 收到任何 prompt 都会撤回"下一步建议",探测引起的撤回不转给上层。
    */
-  async probeContext(): Promise<ContextBreakdownInfo | null> {
+  async probeContext(
+    parse: (text: string) => ContextBreakdownInfo | null = parseContextMarkdown,
+  ): Promise<ContextBreakdownInfo | null> {
     if (this.runId !== null || this.probe !== null || this.closedFired) return null;
     let finish = () => {};
     const probe = { text: "", done: new Promise<void>((resolve) => (finish = resolve)) };
@@ -1340,7 +1407,7 @@ class AcpSession implements ProviderSession {
           timer.unref?.();
         }),
       ]);
-      return parseContextMarkdown(probe.text);
+      return parse(probe.text);
     } catch {
       return null;
     } finally {
@@ -1493,12 +1560,17 @@ class AcpSession implements ProviderSession {
   async setUltracode(on: boolean): Promise<void> {
     if (!ultracodeSupported(this.slashCommands, this.thoughtLevels)) return;
     if (this.ultracodeKnown === on) return;
-    await this.owning(["thinking"], () =>
-      this.connection.request("session/prompt", {
-        sessionId: this.sessionId,
-        prompt: [{ type: "text", text: ultracodeCommand(on) }],
-      }),
-    );
+    this.quietPrompts += 1;
+    try {
+      await this.owning(["thinking"], () =>
+        this.connection.request("session/prompt", {
+          sessionId: this.sessionId,
+          prompt: [{ type: "text", text: ultracodeCommand(on) }],
+        }),
+      );
+    } finally {
+      this.quietPrompts -= 1;
+    }
     this.ultracodeKnown = on;
   }
 
@@ -1850,7 +1922,13 @@ class AcpSession implements ProviderSession {
       case "available_commands_update": {
         const commands = acpSlashCommands(update.availableCommands);
         const command = commands.find((entry) => entry.name === COMPACT_COMMAND);
-        this.compactCommand = command === undefined ? null : { input: command.input !== undefined };
+        this.compactCommand =
+          command === undefined
+            ? null
+            : {
+                input: command.input !== undefined,
+                ...(command.input?.hint === undefined ? {} : { hint: command.input.hint }),
+              };
         this.slashCommands = commands;
         this.commandsKnown = true;
         this.emit({ type: "commands.updated", commands });
@@ -1874,12 +1952,20 @@ class AcpSession implements ProviderSession {
     const runId = this.runId;
     if (runId === null) {
       if (
-        this.probe !== null &&
-        update.sessionUpdate === "agent_message_chunk" &&
-        update.content?.type === "text" &&
-        typeof update.content.text === "string"
+        update.sessionUpdate !== "agent_message_chunk" ||
+        update.content?.type !== "text" ||
+        typeof update.content.text !== "string"
       )
-        this.probe.text += update.content.text;
+        return;
+      if (this.probe !== null) this.probe.text += update.content.text;
+      else if (this.preamble !== null && !this.replaying && this.quietPrompts === 0) {
+        const messageId = typeof update.messageId === "string" ? update.messageId : undefined;
+        const last = this.preamble.length - 1;
+        if (messageId !== undefined && messageId === this.preambleMessage && last >= 0)
+          this.preamble[last] += update.content.text;
+        else this.preamble.push(update.content.text);
+        this.preambleMessage = messageId;
+      }
       return;
     }
     switch (update.sessionUpdate) {
@@ -1942,6 +2028,28 @@ class AcpSession implements ProviderSession {
         }
         if (update.content?.type !== "text" || typeof update.content.text !== "string") return;
         const kind = update.sessionUpdate === "agent_message_chunk" ? "a" : "r";
+        // 手动压缩没有结构化进展的(omp):认它回的那句话。成功的那句只是重复卡片上的数,不另写一条回复
+        if (
+          kind === "a" &&
+          this.compactRun &&
+          this.compactions.size === 0 &&
+          this.extCompactions === 0
+        ) {
+          const reply = parseCompactReply(update.content.text);
+          if (reply !== null) {
+            this.emit({
+              type: "compaction.updated",
+              runId,
+              nativeKey: "c:reply",
+              status: reply.status,
+              trigger: "manual",
+              ...(reply.tokensBefore === undefined ? {} : { tokensBefore: reply.tokensBefore }),
+              ...(reply.tokensAfter === undefined ? {} : { tokensAfter: reply.tokensAfter }),
+              ...(reply.error === undefined ? {} : { error: reply.error }),
+            });
+            if (reply.status === "completed") return;
+          }
+        }
         if (this.lastChunk !== kind) this.segment += 1;
         this.lastChunk = kind;
         this.emit({

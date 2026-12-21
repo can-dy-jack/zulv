@@ -35,6 +35,60 @@ const cellsOf = (line: string): string[] | null => {
     .map((cell) => cell.trim());
 };
 
+/** omp `/context` 的分类名(`System context` 等没有对应 id 的照原样显示)。 */
+function ompCategoryOf(label: string): CategoryKey | "free" | "reserved" {
+  switch (label.trim().toLowerCase()) {
+    case "free":
+      return "free";
+    case "auto-compact buf":
+      return "reserved";
+    case "system prompt":
+      return "systemPrompt";
+    case "system tools":
+      return "systemTools";
+    case "instruction files":
+      return "memoryFiles";
+    case "skills":
+      return "skills";
+    case "messages":
+      return "messages";
+    default:
+      return null;
+  }
+}
+
+/**
+ * 解析 omp `/context` 的纯文字输出(`slash-commands/helpers/context-report.ts`,2026-12 核对 omp 19.8):
+ * 头一行 `Context window: 100000 tokens (19% used)`,下面每类一行 `  System prompt    [███░░] 5%  4610 tokens`
+ * (0 的不列),最后是 `Auto-compact buf` 和 `Free`。它不报已用总数和模型名,已用 = 各类之和。
+ * 没有头一行就是 null。
+ */
+export function parseContextReport(text: string): ContextBreakdownInfo | null {
+  const header = /^\s*Context window:\s*(\d+)\s*tokens\b/im.exec(text);
+  if (header === null) return null;
+  const size = Number(header[1]);
+  const categories: Array<{ key: CategoryKey; label: string; tokens: number }> = [];
+  let free: number | undefined;
+  let reserved: number | undefined;
+  for (const line of text.split("\n")) {
+    const row = /^\s+(.+?)\s+\[[^\]]*\]\s+\d+%\s+(\d+)\s+tokens\s*$/.exec(line);
+    if (row === null) continue;
+    const label = row[1]!.trim();
+    const tokens = Number(row[2]);
+    const key = ompCategoryOf(label);
+    if (key === "free") free = tokens;
+    else if (key === "reserved") reserved = tokens;
+    else categories.push({ key, label, tokens });
+  }
+  return {
+    categories,
+    used: categories.reduce((sum, entry) => sum + entry.tokens, 0),
+    size: size > 0 ? size : null,
+    ...(free === undefined ? {} : { free }),
+    ...(reserved === undefined ? {} : { reserved }),
+  };
+}
+
 /**
  * 解析 Claude Code `/context`(SDK 模式下是 Markdown)的输出:`**Tokens:** 13.2k / 1m (1%)` 和
  * "Estimated usage by category" 表格。同一个 id 的几行合成一行(例如 System tools (deferred) 和 MCP tools (deferred));

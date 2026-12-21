@@ -11,7 +11,10 @@ type Message = { id?: number; method?: string; params?: any; result?: any };
  */
 function scriptedAgent(
   on: (message: Message, agent: { notify: (update: unknown) => void }) => unknown,
-  adapterOptions: { promptSuggestions?: () => boolean; contextInspect?: "claude-markdown" } = {},
+  adapterOptions: {
+    promptSuggestions?: () => boolean;
+    contextInspect?: "claude-markdown" | "omp-text";
+  } = {},
 ) {
   const toAgent = new PassThrough();
   const fromAgent = new PassThrough();
@@ -732,5 +735,163 @@ describe("AcpSession extension progress", () => {
         tokensBefore: 9000,
       },
     ]);
+  });
+});
+
+describe("AcpSession omp manual compaction", () => {
+  const compactingAgent = (reply: string) =>
+    scriptedAgent((message, a) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          a.notify({
+            sessionUpdate: "available_commands_update",
+            availableCommands: [
+              {
+                name: "compact",
+                input: { hint: "[remote|snapcompact|handoff|shake|smolscan|soft] [focus]" },
+              },
+            ],
+          });
+          return { sessionId: "s1" };
+        case "session/prompt":
+          a.notify({
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: reply },
+          });
+          return { stopReason: "end_turn" };
+        default:
+          return null;
+      }
+    });
+
+  it("turns omp's reply into the compaction's outcome", async () => {
+    const { adapter, sent } = compactingAgent("Compacted. Tokens: 30000 -> 5000 (saved 25000).");
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.compact!({ runId: "r1", instructions: "soft tone" });
+    await flush();
+    expect(sent.find((m) => m.method === "session/prompt")?.params.prompt[0].text).toBe(
+      "/compact Focus: soft tone",
+    );
+    expect(events.filter((event) => event.type === "compaction.updated")).toEqual([
+      {
+        type: "compaction.updated",
+        runId: "r1",
+        nativeKey: "c:reply",
+        status: "completed",
+        trigger: "manual",
+        tokensBefore: 30_000,
+        tokensAfter: 5000,
+      },
+    ]);
+    // 成功的那句只是重复卡片上的数
+    expect(events.some((event) => event.type === "item.delta")).toBe(false);
+  });
+
+  it("marks a compaction that did not happen and keeps omp's reason", async () => {
+    const { adapter } = compactingAgent("Nothing to compact (session too small)");
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.compact!({ runId: "r1" });
+    await flush();
+    expect(events.find((event) => event.type === "compaction.updated")).toMatchObject({
+      status: "cancelled",
+      error: "Nothing to compact (session too small)",
+    });
+    expect(events.find((event) => event.type === "item.delta")).toMatchObject({
+      text: "Nothing to compact (session too small)",
+    });
+  });
+
+  it("leaves ordinary turns alone", async () => {
+    const { adapter } = compactingAgent("Compacted.");
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    expect(events.some((event) => event.type === "compaction.updated")).toBe(false);
+  });
+});
+
+describe("AcpSession preamble", () => {
+  it("shows what the agent said before the first turn as notices in that turn, once", async () => {
+    const { adapter, agent } = scriptedAgent((message, a) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+        case "session/load":
+          // 回放的历史不是开场白
+          a.notify({
+            sessionUpdate: "agent_message_chunk",
+            content: { type: "text", text: "old reply" },
+          });
+          return {};
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp", resume: "s1" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    // omp 在会话建好后约 50ms 才说 MCP 连不上
+    agent.notify({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: 'MCP server "zulv" failed to connect: ' },
+      messageId: "m1",
+    });
+    agent.notify({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "refused." },
+      messageId: "m1",
+    });
+    await flush();
+    expect(events.some((event) => event.type === "notice.added")).toBe(false);
+    session.startTurn({ runId: "r1", text: "hi" });
+    session.interruptTurn();
+    await flush();
+    expect(events.filter((event) => event.type === "notice.added")).toEqual([
+      { type: "notice.added", runId: "r1", text: 'MCP server "zulv" failed to connect: refused.' },
+    ]);
+  });
+});
+
+describe("AcpSession omp context report", () => {
+  it("probes /context and parses omp's plain text", async () => {
+    const { adapter } = scriptedAgent(
+      (message, a) => {
+        switch (message.method) {
+          case "initialize":
+            return { protocolVersion: 1 };
+          case "session/new":
+            return { sessionId: "s1" };
+          case "session/prompt":
+            a.notify({
+              sessionUpdate: "agent_message_chunk",
+              content: {
+                type: "text",
+                text: "Context window: 1000 tokens (30% used)\n  Messages         [██░░] 30%  300 tokens\n  Free             [░░░░] 70%  700 tokens",
+              },
+            });
+            return { stopReason: "end_turn" };
+          default:
+            return null;
+        }
+      },
+      { contextInspect: "omp-text" },
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(await session.inspectContext!()).toEqual({
+      categories: [{ key: "messages", label: "Messages", tokens: 300 }],
+      used: 300,
+      size: 1000,
+      free: 700,
+    });
   });
 });

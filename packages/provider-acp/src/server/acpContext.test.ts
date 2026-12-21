@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseContextMarkdown, parseContextTokens } from "./acpContext.ts";
+import { parseContextMarkdown, parseContextReport, parseContextTokens } from "./acpContext.ts";
 
 // Claude Code 2.1 的 `/context`(SDK 模式)原样输出,技能表截短了
 const SAMPLE = `## Context Usage
@@ -70,5 +70,43 @@ describe("parseContextMarkdown", () => {
   it("gives up on anything else", () => {
     expect(parseContextMarkdown("Hello there")).toBeNull();
     expect(parseContextMarkdown("## Context Usage\n\nno numbers here")).toBeNull();
+  });
+});
+
+describe("parseContextReport", () => {
+  // omp 19.8 `/context` 的原样输出(ACP 模式,0 的分类不列)
+  const OMP = `Context window: 100000 tokens (19% used)
+  System prompt    [█░░░░░░░░░░░░░░░░░░░░░░░] 5%  4610 tokens
+  System tools     [██░░░░░░░░░░░░░░░░░░░░░░] 9%  9029 tokens
+  System context   [░░░░░░░░░░░░░░░░░░░░░░░░] 1%  821 tokens
+  Instruction files [░░░░░░░░░░░░░░░░░░░░░░░] 1%  700 tokens
+  Skills           [█░░░░░░░░░░░░░░░░░░░░░░░] 4%  4290 tokens
+  Messages         [░░░░░░░░░░░░░░░░░░░░░░░░] 0%  26 tokens
+  Auto-compact buf [████░░░░░░░░░░░░░░░░░░░░] 16%  16384 tokens
+  Free             [████████████████░░░░░░░░] 65%  64140 tokens
+Snapcompact: inactive (model has no image input)`;
+
+  it("reads omp's plain-text report; used is the sum of the categories", () => {
+    expect(parseContextReport(OMP)).toEqual({
+      categories: [
+        { key: "systemPrompt", label: "System prompt", tokens: 4610 },
+        { key: "systemTools", label: "System tools", tokens: 9029 },
+        { key: null, label: "System context", tokens: 821 },
+        { key: "memoryFiles", label: "Instruction files", tokens: 700 },
+        { key: "skills", label: "Skills", tokens: 4290 },
+        { key: "messages", label: "Messages", tokens: 26 },
+      ],
+      used: 19_476,
+      size: 100_000,
+      free: 64_140,
+      reserved: 16_384,
+    });
+  });
+
+  it("is null for anything else", () => {
+    expect(
+      parseContextReport("Context usage is unavailable: no model is selected for this session."),
+    ).toBeNull();
+    expect(parseContextReport(SAMPLE)).toBeNull();
   });
 });
