@@ -202,6 +202,8 @@ export type AdapterEvent =
       readonly type: "request.closed";
       readonly runId: string;
       readonly nativeKey: string;
+      /** 撤回的是不挡回合的提问(回合可能已经结束;也不算等待)。 */
+      readonly background?: true;
     }
   | {
       /**

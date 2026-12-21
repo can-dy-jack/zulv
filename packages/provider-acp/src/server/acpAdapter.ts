@@ -219,10 +219,12 @@ interface PendingRequest {
   respond(optionId: string, answers: ReadonlyArray<AnswerInfo> | undefined): void;
   /** 回合结束或被打断时,agent 还在等的请求用取消回掉。 */
   cancel(): void;
+  /** 请求所在的回合(agent 撤回请求时据此收掉卡片)。 */
+  readonly runId: string;
   /** 不挡回合的提问:回合结束、被打断都不撤回(会话关掉时随连接一起没了)。 */
   readonly background?: true;
-  /** URL 模式表单:`elicitationId` 和它所在的回合(agent 发 `elicitation/complete` 时据此收掉卡片)。 */
-  readonly elicitation?: { readonly id: string; readonly runId: string };
+  /** URL 模式表单的 `elicitationId`(agent 发 `elicitation/complete` 时据此收掉卡片)。 */
+  readonly elicitation?: string;
 }
 
 /** ACP 的 URL 模式表单(`elicitation/create` 的 `mode: "url"`)。 */
@@ -1416,6 +1418,11 @@ class AcpSession implements ProviderSession {
       if (message.method === "elicitation/complete") {
         const id = (message.params as { elicitationId?: unknown } | undefined)?.elicitationId;
         if (typeof id === "string") this.completeUrlRequest(id);
+        return;
+      }
+      if (message.method === "$/cancel_request") {
+        const id = (message.params as { requestId?: unknown } | undefined)?.requestId;
+        if (typeof id === "string" || typeof id === "number") this.withdrawRequest(String(id));
         return;
       }
       if (message.method !== "session/update") {
@@ -2804,17 +2811,18 @@ class AcpSession implements ProviderSession {
     if (child === "" || child === this.sessionId) return;
     const known = this.subagents.get(child);
     const state = isRecordValue(update.state) ? update.state : null;
-    const stop = isRecordValue(state?.["stopReason"]) ? state["stopReason"] : null;
+    // `stopReason` 是字符串;失败是 `idle` + `stopReason: "error"`(原因在 `state.error`),取消是 `"cancelled"`
+    const stop = state?.["stopReason"];
     const status: ToolStatus =
       state === null
         ? (known?.status ?? "running")
-        : stop?.["error"] != null
-          ? "failed"
-          : state["state"] === "idle"
-            ? "completed"
-            : state["state"] === "unknown"
-              ? (known?.status ?? "running")
-              : "running";
+        : state["state"] === "idle"
+          ? stop === "error" || stop === "cancelled" || state["error"] != null
+            ? "failed"
+            : "completed"
+          : state["state"] === "unknown"
+            ? (known?.status ?? "running")
+            : "running";
     const title =
       typeof update.title === "string" && update.title.trim() !== ""
         ? update.title.trim()
@@ -2915,9 +2923,8 @@ class AcpSession implements ProviderSession {
       respond: (optionId) =>
         reply({ action: optionId === URL_OPTIONS[0].optionId ? "accept" : "decline" }),
       cancel: () => reply({ action: "cancel" }),
-      ...(typeof params.elicitationId === "string"
-        ? { elicitation: { id: params.elicitationId, runId } }
-        : {}),
+      runId,
+      ...(typeof params.elicitationId === "string" ? { elicitation: params.elicitationId } : {}),
     });
     this.emit({
       type: "request.opened",
@@ -2932,10 +2939,34 @@ class AcpSession implements ProviderSession {
   /** agent 说这个 URL 模式表单已经完成(用户在浏览器里登录好了):还开着的卡片收掉,请求按接受回掉。 */
   private completeUrlRequest(elicitationId: string): void {
     for (const [nativeKey, pending] of this.permissions) {
-      if (pending.elicitation?.id !== elicitationId) continue;
+      if (pending.elicitation !== elicitationId) continue;
       this.permissions.delete(nativeKey);
       pending.respond(URL_OPTIONS[0].optionId, undefined);
-      this.emit({ type: "request.closed", runId: pending.elicitation.runId, nativeKey });
+      this.emit({ type: "request.closed", runId: pending.runId, nativeKey });
+    }
+  }
+
+  /**
+   * agent 不再等某个请求的回答(`$/cancel_request`;codex-acp 在它停止等待的审批、提问上发):按取消回掉
+   * (协议要求被取消的请求仍要有回复),卡片收掉。不挡回合的提问回合结束后也可能被撤回。
+   */
+  private withdrawRequest(rpcId: string): void {
+    for (const prefix of ["p", "q", "u"]) {
+      const nativeKey = `${prefix}:${rpcId}`;
+      const pending = this.permissions.get(nativeKey);
+      if (pending === undefined) continue;
+      this.permissions.delete(nativeKey);
+      try {
+        pending.cancel();
+      } catch {
+        // 连接已断开
+      }
+      this.emit({
+        type: "request.closed",
+        runId: pending.runId,
+        nativeKey,
+        ...(pending.background === true ? { background: true as const } : {}),
+      });
     }
   }
 
@@ -2953,6 +2984,7 @@ class AcpSession implements ProviderSession {
     this.permissions.set(nativeKey, {
       respond: (optionId, answers) => reply(form.result(optionId, answers)),
       cancel: () => reply({ action: "cancel" }),
+      runId,
       ...(background ? { background: true as const } : {}),
     });
     this.emit({
@@ -3007,6 +3039,7 @@ class AcpSession implements ProviderSession {
     this.permissions.set(nativeKey, {
       respond: (optionId) => reply({ outcome: { outcome: "selected", optionId } }),
       cancel: () => reply({ outcome: { outcome: "cancelled" } }),
+      runId,
     });
     this.emit({
       type: "request.opened",

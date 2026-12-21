@@ -204,6 +204,49 @@ describe("ingestor steering", () => {
   });
 });
 
+describe("ingestor withdrawn requests", () => {
+  it("closes a withdrawn background question even after its run ended, and it never keeps the run waiting", () => {
+    const core = createCore();
+    const { threadId } = createThread(core);
+    const command = messageCommand(threadId, "ask");
+    core.sink.dispatch(command);
+    const runId = command.runId;
+    const ingestor = createIngestor({ db: core.db, sink: core.sink });
+    ingestor.beginRun(threadId, runId);
+    const open = (nativeKey: string, background?: true) =>
+      ingestor.handle(threadId, {
+        type: "request.opened",
+        runId,
+        nativeKey,
+        title: "Question",
+        options: [{ optionId: "submit", name: "Submit", kind: "allow_once" }],
+        ...(background === undefined ? {} : { background }),
+      });
+    const projection = () => loadProjection(core.db, threadId)!;
+    const statusOf = (nativeKey: string) =>
+      projection().runtimeRequests.find((request) => request.id === `${runId}:${nativeKey}`)
+        ?.status;
+    open("q:1", true);
+    open("p:2");
+    expect(projection().runs[0]!.status).toBe("waiting");
+    // 撤回挡回合的审批:还开着的只有不挡回合的提问,回合不再等待
+    ingestor.handle(threadId, { type: "request.closed", runId, nativeKey: "p:2" });
+    expect(statusOf("p:2")).toBe("cancelled");
+    expect(projection().runs[0]!.status).toBe("running");
+    ingestor.handle(threadId, { type: "turn.terminal", runId, status: "completed", error: null });
+    expect(statusOf("q:1")).toBe("pending");
+    ingestor.handle(threadId, {
+      type: "request.closed",
+      runId,
+      nativeKey: "q:1",
+      background: true,
+    });
+    expect(statusOf("q:1")).toBe("cancelled");
+    expect(projection().runs[0]!.status).toBe("completed");
+    ingestor.dispose();
+  });
+});
+
 describe("ingestor model changes", () => {
   it("follows the agent's own model / thinking change only for settings the thread chose", () => {
     const core = createCore();

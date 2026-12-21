@@ -525,6 +525,24 @@ export function createIngestor({
     );
   }
 
+  /** 不挡回合的提问回合结束后还开着,agent 撤回它时也要收掉(不动已结束的 run)。 */
+  function closeBackgroundRequest(threadId: string, runId: string, requestId: string): void {
+    sink.writeIfThread(threadId, () => {
+      const request = listRunRequests(db, runId).find((r) => r.id === requestId);
+      if (request?.status !== "pending" || request.background !== true) return null;
+      return {
+        events: [
+          {
+            type: "runtime-request.updated",
+            threadId,
+            occurredAt: nowIso(),
+            payload: { ...request, status: "cancelled" },
+          },
+        ],
+      };
+    });
+  }
+
   return {
     /**
      * 回合开始前登记,之后该 run 的 provider 事件才会被接收;过期事件一律丢弃。
@@ -818,7 +836,12 @@ export function createIngestor({
       )
         return;
       const state = runs.get(event.runId);
-      if (state === undefined || state.threadId !== threadId) return;
+      if (state === undefined || state.threadId !== threadId) {
+        // 回合早已结束(run 不在了)时撤回的不挡回合的提问
+        if (event.type === "request.closed" && event.background === true)
+          closeBackgroundRequest(threadId, event.runId, `${event.runId}:${event.nativeKey}`);
+        return;
+      }
       switch (event.type) {
         case "item.delta": {
           // 兜底压缩:agent 写的就是摘要,放进压缩条目,不当作一条回复
@@ -979,12 +1002,15 @@ export function createIngestor({
           return;
         case "request.closed": {
           const requestId = `${event.runId}:${event.nativeKey}`;
-          sink.writeIfRunActive(threadId, event.runId, (run) => {
+          const written = sink.writeIfRunActive(threadId, event.runId, (run) => {
             const requests = listRunRequests(db, event.runId);
             const request = requests.find((r) => r.id === requestId);
             if (request?.status !== "pending") return null;
             const at = nowIso();
-            const stillWaiting = requests.some((r) => r.id !== requestId && r.status === "pending");
+            // 不挡回合的提问不让回合等待
+            const stillWaiting = requests.some(
+              (r) => r.id !== requestId && r.status === "pending" && r.background !== true,
+            );
             return {
               events: [
                 {
@@ -1006,6 +1032,8 @@ export function createIngestor({
               ],
             };
           });
+          if (!written && event.background === true)
+            closeBackgroundRequest(threadId, event.runId, requestId);
           return;
         }
         case "turn.steered": {

@@ -196,6 +196,7 @@ export function createRunMetrics(db: Db, now: () => number = Date.now) {
           state.waits.push({ start: at, end: null });
           return;
         case "request.closed": {
+          if (event.background === true) return;
           const open = state.waits.find((wait) => wait.end === null);
           if (open !== undefined) open.end = at;
           return;

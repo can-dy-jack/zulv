@@ -1262,6 +1262,81 @@ describe("AcpSession URL forms and background questions", () => {
     await session.close();
   });
 
+  it("answers a request the agent withdraws with $/cancel_request as cancelled and closes its card", async () => {
+    let promptId: number | undefined;
+    const { adapter, agent, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          promptId = message.id;
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    agent.reply({
+      id: 920,
+      method: "session/request_permission",
+      params: {
+        sessionId: "s1",
+        toolCall: { toolCallId: "c1", title: "rm -rf build", kind: "execute" },
+        options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }],
+      },
+    });
+    const form = (id: number, meta?: unknown) =>
+      agent.reply({
+        id,
+        method: "elicitation/create",
+        params: {
+          sessionId: "s1",
+          mode: "form",
+          message: "Which store?",
+          requestedSchema: { type: "object", properties: { question_0: { type: "string" } } },
+          ...(meta === undefined ? {} : { _meta: meta }),
+        },
+      });
+    form(921);
+    form(922, { codex: { delivery: "async" } });
+    await flush();
+    const cancelRequest = (requestId: number) =>
+      agent.reply({ method: "$/cancel_request", params: { requestId } });
+    cancelRequest(920);
+    cancelRequest(921);
+    // 不认识的 id 不管
+    cancelRequest(999);
+    await flush();
+    const answerOf = (id: number) => sent.find((m) => m.id === id && m.method === undefined);
+    expect(answerOf(920)?.result).toEqual({ outcome: { outcome: "cancelled" } });
+    expect(answerOf(921)?.result).toEqual({ action: "cancel" });
+    expect(answerOf(999)).toBeUndefined();
+    expect(events.filter((event) => event.type === "request.closed")).toEqual([
+      { type: "request.closed", runId: "r1", nativeKey: "p:920" },
+      { type: "request.closed", runId: "r1", nativeKey: "q:921" },
+    ]);
+    expect(() => session.respondToRequest({ nativeKey: "p:920", optionId: "allow" })).toThrow();
+    // 不挡回合的提问回合结束后才撤回:也收掉,并标明是不挡回合的
+    agent.reply({ id: promptId, result: { stopReason: "end_turn" } });
+    await flush();
+    cancelRequest(922);
+    await flush();
+    expect(answerOf(922)?.result).toEqual({ action: "cancel" });
+    expect(events.at(-1)).toEqual({
+      type: "request.closed",
+      runId: "r1",
+      nativeKey: "q:922",
+      background: true,
+    });
+    await session.close();
+  });
+
   it("keeps a background question open after the turn ends, and still sends its answer", async () => {
     let promptId: number | undefined;
     const { adapter, agent, sent } = scriptedAgent((message) => {
@@ -1479,6 +1554,57 @@ describe("AcpSession speed", () => {
 });
 
 describe("AcpSession subagent sessions", () => {
+  it("marks a subagent card failed when its work ends with an error or is cancelled", async () => {
+    const { adapter, agent } = scriptedAgent(
+      (message) => {
+        switch (message.method) {
+          case "initialize":
+            return { protocolVersion: 1 };
+          case "session/new":
+            return { sessionId: "s1" };
+          case "session/prompt":
+            return undefined;
+          default:
+            return null;
+        }
+      },
+      { subagents: true },
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    // codex-acp 2.16.1 的写法:`stopReason` 是字符串,失败原因在 `state.error`
+    const idle = (child: string, state: Record<string, unknown>) =>
+      agent.notify({
+        sessionUpdate: "subagent_update",
+        sessionId: child,
+        title: child,
+        state: { state: "idle", ...state },
+      });
+    idle("ok", { stopReason: "end_turn" });
+    idle("broken", {
+      stopReason: "error",
+      error: { code: -32603, message: "Subagent work failed" },
+    });
+    idle("stopped", { stopReason: "cancelled" });
+    idle("silent", {});
+    await flush();
+    const last = new Map(
+      events.flatMap((event) =>
+        event.type === "item.updated" ? [[event.item.text, event.item.status] as const] : [],
+      ),
+    );
+    expect(Object.fromEntries(last)).toEqual({
+      ok: "completed",
+      broken: "failed",
+      stopped: "failed",
+      silent: "completed",
+    });
+    await session.close();
+  });
+
   it("shows a child session as a subagent card with its own tool calls nested under it", async () => {
     const { adapter, agent, sent } = scriptedAgent(
       (message) => {
