@@ -1,12 +1,18 @@
-import { isCompactRun, type PlanEntry, type Run, type TurnItem } from "@zulv/contracts";
+import {
+  isCompactRun,
+  isInlineImage,
+  type PlanEntry,
+  type Run,
+  type TurnItem,
+} from "@zulv/contracts";
 
 export interface ThreadMarkdownLabels {
   readonly user: string;
   readonly assistant: string;
   readonly interrupted: string;
   readonly failed: string;
-  /** 附件占位,`{name}` 换成文件名。 */
-  readonly attachment: (name: string) => string;
+  /** 附件占位,`{name}` 换成文件名;`image` 区分图片和文件。 */
+  readonly attachment: (name: string, image: boolean) => string;
 }
 
 export interface ThreadMarkdownInput {
@@ -44,7 +50,9 @@ const checklistMarkdown = (entries: ReadonlyArray<PlanEntry>): string =>
 const body = (item: TurnItem, labels: ThreadMarkdownLabels): string =>
   [
     closeFences(item.text.trim()),
-    ...(item.attachments ?? []).map((attachment) => labels.attachment(attachment.name)),
+    ...(item.attachments ?? []).map((attachment) =>
+      labels.attachment(attachment.name, isInlineImage(attachment)),
+    ),
   ]
     .filter((part) => part !== "")
     .join("\n\n");

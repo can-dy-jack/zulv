@@ -26,7 +26,8 @@ export interface OutlineEntry {
   readonly runId: string;
   /** 消息正文压成一行。 */
   readonly label: string;
-  readonly images: number;
+  /** 附件个数(图片和文件)。 */
+  readonly attachments: number;
   /** 用户消息的时间(ISO)。 */
   readonly at: string;
   /** 这一轮最后一条回复的纯文本;还没有时为 ""。 */
@@ -159,7 +160,7 @@ export function buildOutline(input: {
       id: item.id,
       runId: item.runId,
       label: label.length > LABEL_MAX ? `${label.slice(0, LABEL_MAX).trimEnd()}…` : label,
-      images: item.attachments?.length ?? 0,
+      attachments: item.attachments?.length ?? 0,
       at: item.updatedAt,
       reply: reply === undefined ? "" : plainPreview(reply, REPLY_MAX),
       running: run !== undefined && isActiveRunStatus(run.status),

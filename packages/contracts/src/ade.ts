@@ -241,7 +241,10 @@ export const Thread = Schema.Struct({
 });
 export type Thread = typeof Thread.Type;
 
-/** 随消息发给 agent 的图片(本体存在服务端,经 uploadAttachment 上传、getAttachment 取回)。 */
+/**
+ * 随消息发给 agent 的附件(本体存在服务端,经 uploadAttachment 上传)。两种:`IMAGE_MIME_TYPES` 里的图片
+ * 整张随 prompt 发(getAttachment 能取回);其它文件存在服务端目录里,prompt 里只写绝对路径,agent 自己读。
+ */
 export const Attachment = Schema.Struct({
   id: Id,
   name: Schema.String,
@@ -250,15 +253,23 @@ export const Attachment = Schema.Struct({
 });
 export type Attachment = typeof Attachment.Type;
 
-/** 一条消息最多带几个附件、单个最大字节数、允许的类型。 */
-export const MAX_ATTACHMENTS = 4;
-export const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
-export const ATTACHMENT_MIME_TYPES: ReadonlyArray<string> = [
+/** 一条消息最多带几个附件(图片和文件合计)、其中最多几张图片。 */
+export const MAX_ATTACHMENTS = 10;
+export const MAX_IMAGES = 4;
+/** 图片单张最大字节数(整张放进 prompt);文件单个最大字节数(只给路径)。 */
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+/** 当图片发的类型;其它类型(包括 SVG、HEIC 这类图片)都当文件。 */
+export const IMAGE_MIME_TYPES: ReadonlyArray<string> = [
   "image/png",
   "image/jpeg",
   "image/gif",
   "image/webp",
 ];
+
+/** 这个附件是不是整张随 prompt 发的图片(否则是只给路径的文件)。 */
+export const isInlineImage = (attachment: Pick<Attachment, "mimeType">): boolean =>
+  IMAGE_MIME_TYPES.includes(attachment.mimeType);
 
 export const RunStatus = Schema.Literals([
   "queued",

@@ -618,6 +618,7 @@ export const en = {
       interrupted: "Stopped",
       failed: "Run failed",
       attachment: "[Image: {{name}}]",
+      file: "[File: {{name}}]",
       meta: "{{project}} · Exported {{time}}",
       fallbackName: "conversation",
     },
@@ -819,8 +820,8 @@ export const en = {
     outline: {
       label: "Conversation outline",
       jump: "Jump to message {{index}}",
-      images_one: "{{count}} image",
-      images_other: "{{count}} images",
+      attachments_one: "{{count}} attachment",
+      attachments_other: "{{count}} attachments",
       empty: "(No content)",
       working: "Working…",
     },
@@ -1165,7 +1166,7 @@ export const en = {
     parallelOne: "Try 1 approach",
     parallelMany: "Try {{count}} approaches in parallel",
     parallelNoAttachments:
-      "Images are not supported with parallel attempts yet: use 1 attempt or remove the images",
+      "Attachments are not supported with parallel attempts yet: use 1 attempt or remove the attachments",
     base: "Based on",
     branch: "New branch",
     branchPlaceholder: "Leave empty to name it automatically (zulv/…)",
@@ -1871,7 +1872,7 @@ export const en = {
       agentMissing: 'The provider "{{agent}}" for this conversation has been removed.',
       agentDisabled:
         'The provider "{{agent}}" for this conversation is turned off in settings. Turn it on, or switch this conversation to another provider.',
-      attachmentMissing: "The attached image is gone: {{name}}",
+      attachmentMissing: "The attachment is gone: {{name}}",
       restoreFailed: "Could not restore the files to that turn: {{detail}}",
       contextWindowFailed:
         "The provider did not accept the context size {{size}}; continuing with its own setting: {{detail}}",
@@ -2078,16 +2079,17 @@ export const en = {
     },
   },
   attach: {
-    add: "Add images",
-    remove: "Remove image",
+    add: "Add files",
+    remove: "Remove attachment",
     uploading: "Uploading…",
     failed: "Upload failed; remove it and try again",
     blocked: "The current model does not accept images",
-    waiting: "The images are still uploading",
+    waiting: "The attachments are still uploading",
     reject: {
-      type: "Only PNG, JPEG, GIF and WebP images can be attached",
-      size: "An image cannot be empty or larger than 5 MB",
-      count: "At most {{count}} images per message",
+      imageSize: "An image cannot be empty or larger than 5 MB",
+      fileSize: "A file cannot be empty or larger than 50 MB",
+      count: "At most {{count}} attachments per message",
+      imageCount: "At most {{count}} images per message",
     },
   },
   thinking: {

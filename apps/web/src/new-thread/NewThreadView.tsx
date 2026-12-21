@@ -322,15 +322,14 @@ export function NewThreadView({
                 />
               </>
             }
-            images={{
+            attachments={{
               blocked:
-                (mode === "worktree" && parallel > 1) ||
-                imagesBlocked(selectedModel(agents, selection)),
-              reason: t(
                 mode === "worktree" && parallel > 1
-                  ? "worktreeOptions.parallelNoAttachments"
-                  : "attach.blocked",
-              ),
+                  ? t("worktreeOptions.parallelNoAttachments")
+                  : undefined,
+              imagesBlocked: imagesBlocked(selectedModel(agents, selection))
+                ? t("attach.blocked")
+                : undefined,
             }}
             menus={{ agentId, projectId, plan: !planUnsupported }}
             plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}

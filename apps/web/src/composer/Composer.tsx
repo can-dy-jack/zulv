@@ -14,7 +14,9 @@ import {
 import { appendToDraft, useComposerInsert } from "./composerInsert.ts";
 import {
   isCompactRun,
+  isInlineImage,
   MAX_ATTACHMENTS,
+  MAX_IMAGES,
   type Attachment,
   type Command,
   type Run,
@@ -25,7 +27,7 @@ import {
   CircleAlert,
   ClipboardPaste,
   CornerDownRight,
-  ImagePlus,
+  Paperclip,
   ListChecks,
   LoaderCircle,
   Pencil,
@@ -52,13 +54,15 @@ import { listCommands } from "../commands/registry.ts";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { AttachmentThumbs } from "./AttachmentThumbs.tsx";
+import { FileTypeIcon } from "./FileTypeIcon.tsx";
 import { QueuedMessageEditor, type QueuedDraft } from "./QueuedMessageEditor.tsx";
 import {
-  ACCEPT_ATTR,
   attachmentDataUrl,
-  pickImages,
+  formatFileSize,
+  isImageFile,
+  pickFiles,
   readPreview,
-  uploadImage,
+  uploadFile,
 } from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
 import { altSendLabel, isAltSendEvent, shouldSteer, useBusySend } from "./busySend.ts";
@@ -121,8 +125,14 @@ interface ComposerProps {
     attachments: ReadonlyArray<Attachment>,
     options?: { readonly steer: boolean },
   ) => void;
-  /** 能不能附图片:不传就没有附件功能;`blocked` 是当前模型确定不收图片(`reason` 给用户看)。 */
-  readonly images?: { readonly blocked: boolean; readonly reason: string };
+  /**
+   * 能不能带附件:不传就没有附件功能。`blocked` 是整个附件功能暂不可用的原因(例如并行方案);
+   * `imagesBlocked` 是当前模型确定不收图片的原因(只拦图片,文件只给路径、照收)。都给用户看。
+   */
+  readonly attachments?: {
+    readonly blocked?: string | undefined;
+    readonly imagesBlocked?: string | undefined;
+  };
   readonly onStop: (run: Run) => void;
   readonly onRetry: (commandId: string) => void;
   /** 底栏左边的控件(agent 选择 / 标签),排在快捷键提示前面。 */
@@ -162,9 +172,12 @@ const MAX_HEIGHT = 220;
 /** `/model` 打开的就是这条命令(模型选择器自己注册的)。 */
 const MODEL_PICKER_COMMAND = "toggle-model-picker";
 
+/** 输入框里的一个附件:图片有缩略图,文件显示图标、名字和大小。 */
 interface ComposerImage {
   readonly key: string;
   readonly name: string;
+  readonly image: boolean;
+  readonly size: number;
   readonly preview: string | null;
   readonly status: "uploading" | "ready" | "failed";
   readonly attachment?: Attachment;
@@ -187,7 +200,7 @@ export function Composer({
   onRetry,
   leading,
   trailing,
-  images: imageGate,
+  attachments: attachGate,
   menus,
   plan,
   rewinding = null,
@@ -246,15 +259,18 @@ export function Composer({
     const restored = rewinding.attachments.map<ComposerImage>((attachment) => ({
       key: crypto.randomUUID(),
       name: attachment.name,
+      image: isInlineImage(attachment),
+      size: attachment.size,
       preview: null,
       status: "ready",
       attachment,
     }));
     setImages(restored);
     for (const image of restored)
-      void attachmentDataUrl(image.attachment!.id).then((preview) => {
-        if (preview !== null) patchImage(image.key, { preview });
-      });
+      if (image.image)
+        void attachmentDataUrl(image.attachment!.id).then((preview) => {
+          if (preview !== null) patchImage(image.key, { preview });
+        });
     composerTrigger.reset(rewinding.text, rewinding.text.length);
     placeCaret();
     // 只在开始 / 结束回退时跑
@@ -319,22 +335,26 @@ export function Composer({
       ? null
       : activeMenuItemId({ items: menuItems, highlighted: menuHighlight, query: menuQuery });
   const empty = draft.trim() === "";
-  const imagesBlocked = imageGate?.blocked === true;
+  const attachBlocked = attachGate?.blocked;
+  const imagesBlocked = attachGate?.imagesBlocked;
   const imagesPending = images.some((image) => image.status !== "ready");
   const sendBlocked =
-    sendBlockedReason !== undefined || (imagesBlocked && images.length > 0) || imagesPending;
-  const imagesFull = images.length >= MAX_ATTACHMENTS;
+    sendBlockedReason !== undefined ||
+    (images.length > 0 && attachBlocked !== undefined) ||
+    (imagesBlocked !== undefined && images.some((image) => image.image)) ||
+    imagesPending;
+  const attachmentsFull = images.length >= MAX_ATTACHMENTS;
   const addItems: ReadonlyArray<MenuItem> = [
-    ...(imageGate === undefined
+    ...(attachGate === undefined
       ? []
       : [
           {
             label: t("attach.add"),
-            icon: <ImagePlus size={14} strokeWidth={1.75} aria-hidden />,
-            disabled: imagesBlocked || imagesFull,
-            ...(imagesBlocked
-              ? { description: imageGate.reason }
-              : imagesFull
+            icon: <Paperclip size={14} strokeWidth={1.75} aria-hidden />,
+            disabled: attachBlocked !== undefined || attachmentsFull,
+            ...(attachBlocked !== undefined
+              ? { description: attachBlocked }
+              : attachmentsFull
                 ? { description: t("attach.reject.count", { count: MAX_ATTACHMENTS }) }
                 : {}),
             onSelect: () => fileInput.current?.click(),
@@ -474,27 +494,44 @@ export function Composer({
   }
 
   function addFiles(files: ReadonlyArray<File>) {
-    if (imageGate === undefined || disabled) return;
-    if (imageGate.blocked) return setImageError(imageGate.reason);
-    const { accepted, rejected } = pickImages(files, MAX_ATTACHMENTS - images.length);
+    if (attachGate === undefined || disabled) return;
+    if (attachGate.blocked !== undefined) return setImageError(attachGate.blocked);
+    const { accepted, rejected } = pickFiles(files, {
+      room: MAX_ATTACHMENTS - images.length,
+      imageRoom: MAX_IMAGES - images.filter((image) => image.image).length,
+      imagesBlocked: attachGate.imagesBlocked !== undefined,
+    });
     setImageError(
       rejected === null
         ? null
-        : rejected === "count"
-          ? t("attach.reject.count", { count: MAX_ATTACHMENTS })
-          : t(`attach.reject.${rejected}`),
+        : rejected === "blocked"
+          ? (attachGate.imagesBlocked ?? null)
+          : rejected === "count"
+            ? t("attach.reject.count", { count: MAX_ATTACHMENTS })
+            : rejected === "imageCount"
+              ? t("attach.reject.imageCount", { count: MAX_IMAGES })
+              : t(`attach.reject.${rejected}`),
     );
     for (const file of accepted) {
       const key = crypto.randomUUID();
+      const image = isImageFile(file);
       setImages((current) => [
         ...current,
-        { key, name: file.name || "image", preview: null, status: "uploading" },
+        {
+          key,
+          name: file.name || (image ? "image" : "file"),
+          image,
+          size: file.size,
+          preview: null,
+          status: "uploading",
+        },
       ]);
-      void readPreview(file).then(
-        (preview) => patchImage(key, { preview }),
-        () => {},
-      );
-      uploadImage(file).then(
+      if (image)
+        void readPreview(file).then(
+          (preview) => patchImage(key, { preview }),
+          () => {},
+        );
+      uploadFile(file).then(
         (attachment) => patchImage(key, { status: "ready", attachment }),
         () => patchImage(key, { status: "failed" }),
       );
@@ -531,12 +568,12 @@ export function Composer({
   }
 
   function onDragOver(event: DragEvent<HTMLDivElement>) {
-    if (imageGate !== undefined && !disabled && event.dataTransfer.types.includes("Files"))
+    if (attachGate !== undefined && !disabled && event.dataTransfer.types.includes("Files"))
       event.preventDefault();
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
-    if (imageGate === undefined || disabled) return;
+    if (attachGate === undefined || disabled) return;
     event.preventDefault();
     addFiles(Array.from(event.dataTransfer.files));
   }
@@ -888,9 +925,24 @@ export function Composer({
           {images.length > 0 && (
             <ul className={styles.images} data-composer-images>
               {images.map((image) => (
-                <li key={image.key} className={styles.image} data-status={image.status}>
+                <li
+                  key={image.key}
+                  className={styles.image}
+                  data-status={image.status}
+                  data-kind={image.image ? "image" : "file"}
+                  title={image.name}
+                >
                   {image.preview !== null && (
                     <img src={image.preview} alt={image.name} className={styles.imageThumb} />
+                  )}
+                  {!image.image && (
+                    <>
+                      <FileTypeIcon name={image.name} className={styles.fileIcon} />
+                      <span className={styles.fileText}>
+                        <span className={styles.fileName}>{image.name}</span>
+                        <span className={styles.fileSize}>{formatFileSize(image.size)}</span>
+                      </span>
+                    </>
                   )}
                   {image.status === "uploading" && (
                     <LoaderCircle
@@ -1003,11 +1055,10 @@ export function Composer({
           </div>
           <div className={styles.bar}>
             <span className={styles.lead}>
-              {imageGate !== undefined && (
+              {attachGate !== undefined && (
                 <input
                   ref={fileInput}
                   type="file"
-                  accept={ACCEPT_ATTR}
                   multiple
                   hidden
                   data-attach-input

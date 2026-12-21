@@ -201,8 +201,25 @@ describe("ws attachments", () => {
       dataUrl: null,
     });
     await expect(
-      client.request("uploadAttachment", part({ uploadId: "up2", mimeType: "image/svg+xml" })),
+      client.request("uploadAttachment", part({ uploadId: "up2", mimeType: "image/jpeg" })),
     ).rejects.toMatchObject({ code: "invalid" });
+  });
+
+  it("does not send a file's body back, and clones attachments on the server", async () => {
+    await setup();
+    const client = await connect();
+    const file = (await client.request(
+      "uploadAttachment",
+      part({ name: "a.pdf", mimeType: "application/pdf" }),
+    )) as { id: string; name: string };
+    expect(file.name).toBe("a.pdf");
+    expect(await client.request("getAttachment", { attachmentId: file.id })).toEqual({
+      dataUrl: null,
+    });
+    const copy = await client.request("cloneAttachment", { attachmentId: file.id });
+    expect(copy).toMatchObject({ name: "a.pdf", mimeType: "application/pdf", size: PNG.length });
+    expect(copy?.id).not.toBe(file.id);
+    expect(await client.request("cloneAttachment", { attachmentId: "nope" })).toBeNull();
   });
 });
 

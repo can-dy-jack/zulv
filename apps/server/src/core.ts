@@ -69,7 +69,7 @@ export interface CoreOptions {
   readonly worktreeRoot?: string;
   /** "无项目"线程的工作目录根(scratch 项目的根目录)。 */
   readonly scratchRoot?: string;
-  /** 附件(图片)本体的存放目录。 */
+  /** 附件(图片和文件)本体的存放目录;文件类附件的绝对路径会写进 prompt 给 agent 读。 */
   readonly attachmentsRoot?: string;
   readonly terminals?: TerminalsOptions;
   /** "在编辑器中打开":测试里替换掉真正的探测和启动。 */

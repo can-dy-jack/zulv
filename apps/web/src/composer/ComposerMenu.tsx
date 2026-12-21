@@ -1,10 +1,9 @@
-import { File, Folder } from "lucide-react";
+import { Folder } from "lucide-react";
 import { Fragment, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "../i18n/index.ts";
-import { LanguageIcon } from "../icons/LanguageIcon.tsx";
-import { languageIcon } from "../icons/languageIcons.ts";
 import type { ComposerTrigger } from "./composerTrigger.ts";
-import { fileExtension, type MentionItem } from "./fileMentions.ts";
+import { FileTypeIcon } from "./FileTypeIcon.tsx";
+import type { MentionItem } from "./fileMentions.ts";
 import type { SlashItem } from "./slashCommands.ts";
 import styles from "./ComposerMenu.module.css";
 
@@ -31,15 +30,10 @@ export const menuOptionId = (menuId: string, itemId: string) =>
   `${menuId}-${encodeURIComponent(itemId)}`;
 
 function EntryIcon({ item }: { readonly item: MentionItem }) {
-  if (item.kind === "directory")
-    return <Folder size={14} strokeWidth={1.75} className={styles.icon} aria-hidden />;
-  const extension = fileExtension(item.name);
-  return extension !== null && languageIcon(extension) !== null ? (
-    <span className={styles.icon}>
-      <LanguageIcon language={extension} />
-    </span>
+  return item.kind === "directory" ? (
+    <Folder size={14} strokeWidth={1.75} className={styles.icon} aria-hidden />
   ) : (
-    <File size={14} strokeWidth={1.75} className={styles.icon} aria-hidden />
+    <FileTypeIcon name={item.name} className={styles.icon} />
   );
 }
 

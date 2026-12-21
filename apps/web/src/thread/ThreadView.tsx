@@ -298,7 +298,7 @@ export function ThreadView({
           title: projection.thread.title,
         });
         if (message !== undefined) {
-          // 附件只能属于一个线程:编辑后的消息带着原来的图片时,给新线程各传一份
+          // 附件只能属于一个线程:编辑后的消息带着原来的附件时,给新线程各复制一份
           const attachments = await Promise.all(message.attachments.map(copyAttachment));
           const send: Command = {
             type: "message.dispatch",
@@ -345,7 +345,8 @@ export function ThreadView({
         assistant: t("thread.export.assistant"),
         interrupted: t("thread.export.interrupted"),
         failed: t("thread.export.failed"),
-        attachment: (name) => t("thread.export.attachment", { name }),
+        attachment: (name, image) =>
+          t(image ? "thread.export.attachment" : "thread.export.file", { name }),
       },
     });
     return text === null
@@ -1212,9 +1213,10 @@ export function ThreadView({
                           />
                         )
                       }
-                      images={{
-                        blocked: imagesBlocked(selectedModel(agents, pickerValue)),
-                        reason: t("attach.blocked"),
+                      attachments={{
+                        imagesBlocked: imagesBlocked(selectedModel(agents, pickerValue))
+                          ? t("attach.blocked")
+                          : undefined,
                       }}
                       menus={{
                         agentId: currentAgentId,

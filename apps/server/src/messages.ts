@@ -23,7 +23,7 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The provider did not switch ${p.on === "true" ? "into" : "out of"} plan mode: ${p.detail ?? ""}`,
   "run.planModeUnsupported": () =>
     "This provider has no plan mode, so plan mode was turned off for this conversation.",
-  "run.attachmentMissing": (p) => `The attached image is gone: ${p.name ?? ""}`,
+  "run.attachmentMissing": (p) => `The attachment is gone: ${p.name ?? ""}`,
   "run.restoreFailed": (p) => `Could not restore the files to that turn: ${p.detail ?? ""}`,
   "run.speedFailed": (p) =>
     `The provider did not accept the speed "${p.speed ?? ""}"; continuing with its own setting: ${p.detail ?? ""}`,

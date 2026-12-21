@@ -1,5 +1,6 @@
 import {
   isActiveRunStatus,
+  isInlineImage,
   type Command,
   type DomainEvent,
   type EffectRequest,
@@ -110,8 +111,10 @@ export function createSink(
     );
     if ("error" in resolved) return { attachmentError: resolved.error };
     const agentId = state?.thread.agentId ?? agents?.defaultId();
+    // 只有图片会被模型拒收;文件只给路径,谁都能收
     const blocked =
       agentId !== undefined &&
+      resolved.attachments.some(isInlineImage) &&
       options.imageInput?.(agentId, state?.thread.modelId ?? null) === "no";
     return { attachments: resolved.attachments, ...(blocked ? { imagesBlocked: true } : {}) };
   };

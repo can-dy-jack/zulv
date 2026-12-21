@@ -1,4 +1,4 @@
-import type { TurnItem } from "@zulv/contracts";
+import { isInlineImage, type Attachment, type TurnItem } from "@zulv/contracts";
 
 /** 交给新会话的对话记录上限(字符);超出时保留最近的,较早的只注明省略了几条。 */
 export const HANDOFF_BUDGET = 60_000;
@@ -29,6 +29,7 @@ export function latestCompactionIndex(items: ReadonlyArray<TurnItem>, runId?: st
  * 不带工具调用和系统提示;`runId` 是当前回合,它自己的条目不算。没有可交接的就返回 null。
  * `kind`:`full` 是整段重放(会话接不回);`delta` 是接回了原会话,`items` 只含它错过的回合。
  * 压缩过的对话:最近一次压缩的摘要代替它之前的部分,之后的照常。
+ * `filePath`:文件类附件的绝对路径(写进交接文字让 agent 自己读);取不到就只写名字。
  */
 export function renderHandoff(
   items: ReadonlyArray<TurnItem>,
@@ -36,15 +37,20 @@ export function renderHandoff(
   budget = HANDOFF_BUDGET,
   kind: "full" | "delta" = "full",
   imagesAttached = 0,
+  filePath: (attachment: Attachment) => string | null = () => null,
 ): string | null {
   const boundary = latestCompactionIndex(items, runId);
   const summary = boundary < 0 ? null : items[boundary]!.text.trim();
   const messages = items.slice(boundary + 1).flatMap((item) => {
     const role = ROLE[item.type];
-    // 带图片的消息在文字后面注明图片的名字(图片本身随这条消息附上,或这个 agent 收不了)
+    // 带附件的消息在文字后面注明:图片写名字(图片本身随这条消息附上,或这个 agent 收不了),文件写路径
     const text = [
       item.text.trim(),
-      ...(item.attachments ?? []).map((attachment) => `[image: ${attachment.name}]`),
+      ...(item.attachments ?? []).map((attachment) =>
+        isInlineImage(attachment)
+          ? `[image: ${attachment.name}]`
+          : `[file: ${filePath(attachment) ?? attachment.name}]`,
+      ),
     ]
       .filter(Boolean)
       .join(" ");

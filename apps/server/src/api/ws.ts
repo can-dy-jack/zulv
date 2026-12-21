@@ -1,6 +1,7 @@
 import {
   ClientFrameFromJson,
   isActiveRunStatus,
+  isInlineImage,
   type Scope,
   type ServerChannel,
   type ServerMode,
@@ -211,6 +212,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   dispatchCommand: "write",
   uploadAttachment: "write",
   getAttachment: "read",
+  cloneAttachment: "write",
   // 目录由服务端决定,不能借它指定任意路径,所以 write 就够(addProject 需要 admin)
   openScratchProject: "write",
   openTerminal: "terminal",
@@ -555,7 +557,12 @@ export async function startWsServer(options: WsServerOptions) {
             );
           }
         case "getAttachment": {
-          const stored = core.attachments.read(frame.params.attachmentId);
+          // 文件类附件可能有几十 MB,不经 WebSocket 传本体
+          const attachment = core.attachments.get(frame.params.attachmentId);
+          const stored =
+            attachment !== null && isInlineImage(attachment)
+              ? core.attachments.read(attachment.id)
+              : null;
           return reply<"getAttachment">(frame.id, {
             dataUrl:
               stored === null
@@ -563,6 +570,11 @@ export async function startWsServer(options: WsServerOptions) {
                 : `data:${stored.attachment.mimeType};base64,${stored.bytes.toString("base64")}`,
           });
         }
+        case "cloneAttachment":
+          return reply<"cloneAttachment">(
+            frame.id,
+            core.attachments.clone(frame.params.attachmentId),
+          );
         case "subscribeShell": {
           if (subs.has(frame.id)) throw new RpcError("invalid", "Duplicate subscription id.");
           subs.set(

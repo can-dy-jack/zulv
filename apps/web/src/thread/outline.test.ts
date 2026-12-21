@@ -85,7 +85,7 @@ describe("buildOutline", () => {
         id: "u1",
         runId: "r1",
         label: "修一下 登录 流程",
-        images: 0,
+        attachments: 0,
         at: now,
         reply: "完成 改了 两处",
         running: false,
@@ -101,7 +101,7 @@ describe("buildOutline", () => {
         id: "u2",
         runId: "r2",
         label: "再跑一次测试",
-        images: 0,
+        attachments: 0,
         at: now,
         reply: "",
         running: false,
@@ -186,7 +186,7 @@ describe("buildOutline", () => {
       ],
       checkpoints: [],
     });
-    expect(entry).toMatchObject({ label: "", images: 1, reply: "", running: true });
+    expect(entry).toMatchObject({ label: "", attachments: 1, reply: "", running: true });
   });
 
   it("压缩的 run 不算", () => {

@@ -868,10 +868,16 @@ export const ClientFrame = Schema.Union([
       last: Schema.Boolean,
     }),
   }),
-  /** 取回附件本体(data URL);文件没了是 null。 */
+  /** 取回图片附件的本体(data URL);文件没了、或不是图片(文件类附件不传本体)是 null。 */
   Schema.Struct({
     id: Id,
     method: Schema.Literal("getAttachment"),
+    params: Schema.Struct({ attachmentId: Schema.String }),
+  }),
+  /** 在服务端把附件复制一份(新 id、还不属于任何线程),换到别的线程发;原来的没了是 null。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("cloneAttachment"),
     params: Schema.Struct({ attachmentId: Schema.String }),
   }),
   Schema.Struct({
@@ -2100,6 +2106,7 @@ export interface RpcResults {
   readonly dispatchCommand: { readonly sequence: number };
   readonly uploadAttachment: Attachment | null;
   readonly getAttachment: { readonly dataUrl: string | null };
+  readonly cloneAttachment: Attachment | null;
   readonly subscribeShell: Record<string, never>;
   readonly subscribeThread: Record<string, never>;
   readonly unsubscribe: Record<string, never>;

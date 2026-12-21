@@ -39,7 +39,7 @@ const labels: ThreadMarkdownLabels = {
   assistant: "Assistant",
   interrupted: "Stopped",
   failed: "Failed",
-  attachment: (name) => `[Image: ${name}]`,
+  attachment: (name, image) => `[${image ? "Image" : "File"}: ${name}]`,
 };
 const render = (runs: Run[], items: TurnItem[]) =>
   threadToMarkdown({ title: "Fix  bug", subtitle: "zulv", runs, items, labels });
@@ -94,12 +94,15 @@ describe("threadToMarkdown", () => {
       [
         item("c", "compaction", "summary text"),
         item("r1", "user_message", "look", {
-          attachments: [{ id: "a", name: "shot.png", mimeType: "image/png", size: 1 }],
+          attachments: [
+            { id: "a", name: "shot.png", mimeType: "image/png", size: 1 },
+            { id: "b", name: "spec.pdf", mimeType: "application/pdf", size: 2 },
+          ],
         }),
       ],
     )!;
     expect(out).not.toContain("summary text");
-    expect(out).toContain("look\n\n[Image: shot.png]");
+    expect(out).toContain("look\n\n[Image: shot.png]\n\n[File: spec.pdf]");
   });
 
   it("closes an unterminated code fence", () => {

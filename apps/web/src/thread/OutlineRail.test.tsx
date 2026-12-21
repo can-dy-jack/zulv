@@ -34,7 +34,7 @@ const baseEntry: OutlineEntry = {
   id: "u1",
   runId: "r1",
   label: "修一下登录流程",
-  images: 0,
+  attachments: 0,
   at: "2026-12-19T01:59:00.000Z",
   reply: "已经修好并补上测试。",
   running: false,

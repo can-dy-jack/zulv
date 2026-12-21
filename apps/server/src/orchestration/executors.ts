@@ -1,7 +1,9 @@
 import {
   isCompactRun,
-  MAX_ATTACHMENTS,
-  MAX_ATTACHMENT_BYTES,
+  isInlineImage,
+  MAX_IMAGES,
+  MAX_IMAGE_BYTES,
+  type Attachment,
   type DomainEvent,
   type MessageRef,
   type Run,
@@ -10,7 +12,7 @@ import {
   type ThreadWorktree,
 } from "@zulv/contracts";
 import type { AgentResolver } from "../agents/agents.ts";
-import type { AttachmentStore } from "../threads/attachments.ts";
+import { withAttachedFiles, type AttachmentStore } from "../threads/attachments.ts";
 import { learnModelCapabilities, learnPlanModeSupport } from "../agents/agentModels.ts";
 import type { Db } from "../persistence/db.ts";
 import { nowIso } from "../persistence/db.ts";
@@ -145,6 +147,30 @@ export function createExecutors({
   runMetrics,
   steerTimeoutMs = 15_000,
 }: ExecutorDeps): Executors {
+  /** 消息的附件:图片读出本体随 prompt 发,文件只取路径;有一个取不到就返回它。 */
+  const loadAttachments = (
+    list: ReadonlyArray<Attachment>,
+  ):
+    | {
+        images: { mimeType: string; data: string }[];
+        files: { path: string; attachment: Attachment }[];
+      }
+    | { missing: Attachment } => {
+    const images: { mimeType: string; data: string }[] = [];
+    const files: { path: string; attachment: Attachment }[] = [];
+    for (const attachment of list) {
+      if (isInlineImage(attachment)) {
+        const stored = attachments.read(attachment.id);
+        if (stored === null) return { missing: attachment };
+        images.push({ mimeType: attachment.mimeType, data: stored.bytes.toString("base64") });
+      } else {
+        const path = attachments.pathOf(attachment);
+        if (path === null) return { missing: attachment };
+        files.push({ path, attachment });
+      }
+    }
+    return { images, files };
+  };
   return {
     // 发出 prompt 就返回,不等回合结束;结束走适配器事件流 → ingestor。
     "provider-turn.start": async ({ runId }: { runId: string }) => {
@@ -393,10 +419,11 @@ export function createExecutors({
         const recent = handoffItems
           .filter((item) => item.runId !== runId)
           .flatMap((item) => item.attachments ?? [])
-          .slice(-MAX_ATTACHMENTS);
+          .filter(isInlineImage)
+          .slice(-MAX_IMAGES);
         for (const attachment of recent) {
           const stored = attachments.read(attachment.id);
-          if (stored !== null && stored.bytes.length <= MAX_ATTACHMENT_BYTES)
+          if (stored !== null && stored.bytes.length <= MAX_IMAGE_BYTES)
             historyImages.push({
               mimeType: attachment.mimeType,
               data: stored.bytes.toString("base64"),
@@ -412,6 +439,7 @@ export function createExecutors({
               undefined,
               delta ? "delta" : "full",
               historyImages.length,
+              (attachment) => attachments.pathOf(attachment),
             );
       // 用户自己让对话从某处重新开始(回退、分支后的第一轮):新会话是预料之中的,不提示;
       // 只有同时换了 Provider 才照常写交接提示(时间线画成"上下文交接"那一行)
@@ -438,20 +466,17 @@ export function createExecutors({
                   : "session.handoff",
           ),
         );
-      const images: { mimeType: string; data: string }[] = handoff === null ? [] : historyImages;
-      for (const attachment of userItem.attachments ?? []) {
-        const stored = attachments.read(attachment.id);
-        if (stored === null) {
-          ingestor.finishRun(
-            thread.id,
-            runId,
-            "failed",
-            ref("run.attachmentMissing", { name: attachment.name }),
-          );
-          return;
-        }
-        images.push({ mimeType: attachment.mimeType, data: stored.bytes.toString("base64") });
+      const loaded = loadAttachments(userItem.attachments ?? []);
+      if ("missing" in loaded) {
+        ingestor.finishRun(
+          thread.id,
+          runId,
+          "failed",
+          ref("run.attachmentMissing", { name: loaded.missing.name }),
+        );
+        return;
       }
+      const images = [...(handoff === null ? [] : historyImages), ...loaded.images];
       // 能原生分支的 agent:记下这个回合开始前会话看过到哪,锚点等它报上来(回退 / 分支时用)
       if (!compacting && agents.get(ensured.agentId)?.adapter.capabilities.branching === true)
         beginRunAnchor(db, {
@@ -470,7 +495,9 @@ export function createExecutors({
             ...(instructions === undefined ? {} : { instructions }),
           });
         } else {
-          const text = compacting ? compactPrompt(run.compactInstructions) : userItem.text;
+          const text = compacting
+            ? compactPrompt(run.compactInstructions)
+            : withAttachedFiles(userItem.text, loaded.files);
           ensured.session.startTurn({
             runId,
             text: handoff === null ? text : withHandoff(handoff, text),
@@ -492,19 +519,14 @@ export function createExecutors({
       const session = sessions.get(queued.threadId);
       let accepted = false;
       if (target !== undefined && session !== undefined && canSteer(session)) {
-        const images: { mimeType: string; data: string }[] = [];
-        for (const attachment of queued.queuedAttachments ?? []) {
-          const stored = attachments.read(attachment.id);
-          if (stored !== null)
-            images.push({ mimeType: attachment.mimeType, data: stored.bytes.toString("base64") });
-        }
-        if (images.length === (queued.queuedAttachments?.length ?? 0))
+        const loaded = loadAttachments(queued.queuedAttachments ?? []);
+        if (!("missing" in loaded))
           accepted = await withTimeout(
             session.steerTurn!({
               runId: target.id,
               steerId: queued.id,
-              text: queued.queuedText ?? "",
-              ...(images.length === 0 ? {} : { images }),
+              text: withAttachedFiles(queued.queuedText ?? "", loaded.files),
+              ...(loaded.images.length === 0 ? {} : { images: loaded.images }),
             }),
             steerTimeoutMs,
           ).catch(() => false);

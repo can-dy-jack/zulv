@@ -64,3 +64,49 @@
   height: 22px;
   border-radius: var(--radius-sm);
 }
+
+/* 文件类附件:和缩略图一样的边框和底色,图标 + 名字 / 大小 */
+.file {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 260px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--thumb-radius, var(--radius-lg));
+  background: var(--bg-hover);
+}
+
+.file[data-size="mini"] {
+  flex-shrink: 0;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+}
+
+.fileIcon {
+  display: flex;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.fileText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fileName {
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileSize {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}

@@ -2,12 +2,14 @@ import { join, relative } from "node:path";
 import {
   DEFAULT_RUNTIME_MODE,
   MAX_ATTACHMENTS,
+  MAX_IMAGES,
   MAX_COMPACT_INSTRUCTIONS_CHARS,
   MAX_QUEUED_RUNS,
   MAX_THREAD_TITLE_CHARS,
   QUESTION_SUBMIT_OPTION,
   defaultWorktreeBranch,
   isActiveRunStatus,
+  isInlineImage,
   isScratchProject,
   isValidBranchName,
   isShellVisibleRun,
@@ -554,6 +556,8 @@ export function decide(
         if (command.attachments.length > MAX_ATTACHMENTS) return reject("Too many attachments.");
         if (ctx.attachmentError !== undefined) return reject(ctx.attachmentError);
         if (ctx.attachments === undefined) return reject("Attachments are not supported.");
+        if (ctx.attachments.filter(isInlineImage).length > MAX_IMAGES)
+          return reject("Too many images.");
         if (ctx.imagesBlocked === true) return reject("This model does not accept images.");
       }
       if (
@@ -628,9 +632,13 @@ export function decide(
         if (command.attachments.length > 0) {
           if (ctx.attachmentError !== undefined) return reject(ctx.attachmentError);
           if (ctx.attachments === undefined) return reject("Attachments are not supported.");
+          if (ctx.attachments.filter(isInlineImage).length > MAX_IMAGES)
+            return reject("Too many images.");
           // 原消息里本来就有的图片不再拦:当时能发,现在原样重发
           const added = ctx.attachments.some(
-            (attachment) => !(original.attachments ?? []).some((a) => a.id === attachment.id),
+            (attachment) =>
+              isInlineImage(attachment) &&
+              !(original.attachments ?? []).some((a) => a.id === attachment.id),
           );
           if (added && ctx.imagesBlocked === true)
             return reject("This model does not accept images.");
@@ -1264,11 +1272,11 @@ export function decide(
       if (isCompactRun(run)) return reject("A queued compaction cannot be edited.");
       if (run.steering === true) return reject(BEING_DELIVERED);
       if (command.text.trim() === "") return reject("Empty message.");
-      // 只能去掉原有的图片:按 id 对回服务端自己记的元数据,不信客户端给的
+      // 只能去掉原有的附件:按 id 对回服务端自己记的元数据,不信客户端给的
       const original = run.queuedAttachments ?? [];
       const keep = new Set((command.attachments ?? original).map((a) => a.id));
       if ([...keep].some((id) => !original.some((o) => o.id === id)))
-        return reject("Only existing images can be kept.");
+        return reject("Only existing attachments can be kept.");
       const attachments = original.filter((a) => keep.has(a.id));
       if (run.queuedText === command.text && sameAttachments(original, attachments))
         return { ok: true, events: [], effects: [] };

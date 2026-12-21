@@ -16,7 +16,7 @@ export interface QueuedDraft {
 }
 
 /**
- * 在排队区里原地改一条排队中的消息,保存后位置不变。原来的图片可以去掉,不能加新的(和编辑已发出的消息一致)。
+ * 在排队区里原地改一条排队中的消息,保存后位置不变。原来的附件可以去掉,不能加新的(和编辑已发出的消息一致)。
  * 草稿由 Composer 持有:编辑到一半这条消息开始了,Composer 还能把改过的文字放回输入框。
  */
 export function QueuedMessageEditor({

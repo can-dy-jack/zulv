@@ -99,8 +99,8 @@ export function OutlinePreview({
   const title =
     entry.label !== ""
       ? entry.label
-      : entry.images > 0
-        ? t("timeline.outline.images", { count: entry.images })
+      : entry.attachments > 0
+        ? t("timeline.outline.attachments", { count: entry.attachments })
         : t("timeline.outline.empty");
   return (
     <>
