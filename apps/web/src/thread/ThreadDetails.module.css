@@ -243,24 +243,34 @@ button.row:focus-visible {
   object-fit: contain;
 }
 
-/* 停止:悬停这一行才出现,确认态一直显示 */
+/* 停止:悬停这一行才出现,确认态一直显示。藏起来时脱离排版(仍可用键盘聚焦);出现时回到行尾、
+   顶替右侧的运行时长,标题跟着让出宽度,不和时长或标题叠在一起 */
 .stop {
   position: absolute;
-  top: 50%;
   right: var(--space-1);
+  flex-shrink: 0;
+  align-self: center;
   opacity: 0;
-  transform: translateY(-50%);
+  pointer-events: none;
   transition: opacity var(--duration-fast) var(--ease);
 }
 
 .row:hover > .stop,
 .row:focus-within > .stop,
 .stop[data-confirm] {
+  position: static;
   opacity: 1;
+  pointer-events: auto;
 }
 
 .row:has(> .stop) {
   position: relative;
+}
+
+.row:has(> .stop):hover .rowMeta,
+.row:has(> .stop):focus-within .rowMeta,
+.row:has(> .stop[data-confirm]) .rowMeta {
+  display: none;
 }
 
 .subagentIcon[data-status="running"] {
