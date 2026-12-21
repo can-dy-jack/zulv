@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
+  feedbackArtifactOf,
   firstNonPlan,
   modeAxesOf,
   parsePlanEntries,
   proposedPlanOf,
+  stepsPlanOf,
   withAxisCurrent,
   withCurrentMode,
   type ModeSetup,
@@ -176,5 +178,60 @@ describe("proposedPlanOf", () => {
       }),
     ).toBe("1. step");
     expect(proposedPlanOf({})).toBeUndefined();
+  });
+});
+
+describe("stepsPlanOf", () => {
+  it("maps Antigravity's update_steps onto to-do entries", () => {
+    expect(
+      stepsPlanOf("update_steps", {
+        steps: [
+          { status: "done", title: " Read " },
+          { status: "in_progress", title: "Write" },
+          { status: "weird", title: "Run" },
+          { status: "pending", title: " " },
+          { title: 3 },
+        ],
+      }),
+    ).toEqual([
+      { content: "Read", priority: "medium", status: "completed" },
+      { content: "Write", priority: "medium", status: "in_progress" },
+      { content: "Run", priority: "medium", status: "pending" },
+    ]);
+    expect(stepsPlanOf("update_steps", { steps: [] })).toEqual([]);
+  });
+  it("ignores other tools and malformed input", () => {
+    expect(stepsPlanOf("write_file", { steps: [] })).toBeUndefined();
+    expect(stepsPlanOf(undefined, { steps: [] })).toBeUndefined();
+    expect(stepsPlanOf("update_steps", { steps: "x" })).toBeUndefined();
+    expect(stepsPlanOf("update_steps", null)).toBeUndefined();
+  });
+});
+
+describe("feedbackArtifactOf", () => {
+  const meta = { RequestFeedback: true, UserFacing: true, Summary: "s" };
+  const path = "/home/u/.gemini/antigravity-cli/brain/s/implementation_plan.md";
+  const read = (p: string) => (p === path ? "# Edited plan\n" : null);
+  it("takes the content of a whole-file write", () => {
+    expect(
+      feedbackArtifactOf({
+        rawInput: { ArtifactMetadata: meta, Content: " # Plan \n", Path: path },
+      }),
+    ).toBe("# Plan");
+  });
+  it("reads the file after a partial edit completes", () => {
+    const rawInput = { ArtifactMetadata: meta, Path: path, Target: "a", Replacement: "b" };
+    expect(feedbackArtifactOf({ rawInput, status: "in_progress" }, read)).toBeUndefined();
+    expect(feedbackArtifactOf({ rawInput, status: "completed" }, read)).toBe("# Edited plan");
+  });
+  it("only counts artifacts that ask for review", () => {
+    const write = { Content: "# Task", Path: path };
+    expect(feedbackArtifactOf({ rawInput: write })).toBeUndefined();
+    expect(
+      feedbackArtifactOf({
+        rawInput: { ...write, ArtifactMetadata: { RequestFeedback: false, UserFacing: true } },
+      }),
+    ).toBeUndefined();
+    expect(feedbackArtifactOf({})).toBeUndefined();
   });
 });

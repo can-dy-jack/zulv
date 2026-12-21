@@ -187,6 +187,19 @@ describe("parseTurnUsage", () => {
       }),
     ).toEqual({ input: 603, cacheRead: 72_448, cacheWrite: 0, output: 492, reasoning: 324 });
   });
+  it("maps Antigravity's accumulated turn usage the same way (thought is part of the output)", () => {
+    // 实测 Antigravity 1.6.1(5 次请求的回合):110967 = 30936 + 1208 + 78823
+    expect(
+      parseTurnUsage({
+        inputTokens: 30_936,
+        outputTokens: 1_208,
+        cachedReadTokens: 78_823,
+        cachedWriteTokens: 0,
+        thoughtTokens: 663,
+        totalTokens: 110_967,
+      }),
+    ).toEqual({ input: 30_936, cacheRead: 78_823, cacheWrite: 0, output: 1_208, reasoning: 663 });
+  });
   it("treats missing optional counts as zero and reads grok's cache write name", () => {
     expect(parseTurnUsage({ inputTokens: 10, outputTokens: 2 })).toEqual({
       input: 10,

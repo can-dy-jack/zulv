@@ -43,10 +43,12 @@ import {
   type PermissionOption,
 } from "./acpPermission.ts";
 import {
+  feedbackArtifactOf,
   firstNonPlan,
   modeAxesOf,
   parsePlanEntries,
   proposedPlanOf,
+  stepsPlanOf,
   withAxisCurrent,
   withCurrentMode,
   type ModeAxes,
@@ -73,7 +75,7 @@ export interface AcpAdapterOptions {
   readonly promptSuggestions?: () => boolean;
   /**
    * 回合末 `usage` 的口径核对过的 agent 才打开:打开后把它发成 `turn.usage` 供用量统计。
-   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(核对过的:Codex、Claude、omp、opencode、grok)。
+   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(核对过的:Codex、Claude、omp、opencode、grok、Antigravity)。
    * `total`:只认回合合计(`usage`,模型靠 zulv 记录的);`by-model`:优先用 `_meta.quota.model_usage`
    * 的按模型拆分(Claude:一个回合可能还有子 agent 的别的模型),没有再退回合计;
    * `separate-reasoning`:同 `total`,但思考 token 在 `outputTokens` 之外(opencode);
@@ -2688,8 +2690,15 @@ class AcpSession implements ProviderSession {
     if (parent !== undefined && prefix !== undefined && next.title.startsWith(`${prefix}: `))
       next.title = next.title.slice(prefix.length + 2);
     this.tools.set(id, next);
+    // Antigravity 的待办清单是工具 `update_steps`:画成待办清单,不出工具卡片(子 agent 的不算)
+    const steps = parent === undefined ? stepsPlanOf(next.name, next.rawInput) : undefined;
+    if (steps !== undefined) {
+      this.emit({ type: "plan.updated", runId, nativeKey: "plan", entries: steps });
+      return;
+    }
     const detail = acpToolDetail(next);
-    const proposedPlan = next.kind === "switch_mode" ? proposedPlanOf(next) : undefined;
+    const proposedPlan =
+      next.kind === "switch_mode" ? proposedPlanOf(next) : feedbackArtifactOf(next);
     this.emit({
       type: "item.updated",
       runId,

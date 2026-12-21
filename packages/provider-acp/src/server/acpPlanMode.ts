@@ -167,6 +167,36 @@ export function parsePlanEntries(raw: unknown): PlanEntryInfo[] {
   });
 }
 
+const STEP_STATUSES: ReadonlyMap<unknown, PlanEntryInfo["status"]> = new Map<
+  unknown,
+  PlanEntryInfo["status"]
+>([
+  ["pending", "pending"],
+  ["in_progress", "in_progress"],
+  ["done", "completed"],
+  ["completed", "completed"],
+]);
+
+/**
+ * Antigravity 的待办清单不是 ACP 的 `plan`,而是工具 `update_steps`(参数 `steps[] = { title, status }`,
+ * 状态 pending / in_progress / done,每次是整份清单)→ 待办清单;不是这个工具或参数不对返回 undefined。
+ */
+export function stepsPlanOf(
+  name: string | undefined,
+  rawInput: unknown,
+): PlanEntryInfo[] | undefined {
+  if (name !== "update_steps" || !isRecord(rawInput) || !Array.isArray(rawInput["steps"]))
+    return undefined;
+  return rawInput["steps"].flatMap((step): PlanEntryInfo[] => {
+    if (!isRecord(step) || typeof step["title"] !== "string") return [];
+    const content = step["title"].trim();
+    if (content === "") return [];
+    return [
+      { content, priority: "medium", status: STEP_STATUSES.get(step["status"]) ?? "pending" },
+    ];
+  });
+}
+
 /** 计划文件最大多少字节(再大就不读)。 */
 const MAX_PLAN_FILE_BYTES = 1024 * 1024;
 
@@ -211,4 +241,25 @@ export function proposedPlanOf(
     .join("\n\n")
     .trim();
   return text === "" ? undefined : text;
+}
+
+/**
+ * Antigravity 计划模式交上来的计划:它不调退出计划模式的工具,而是把计划写成要用户审阅的 Artifact
+ * (`write_file` / `edit_file` 的参数带 `ArtifactMetadata.RequestFeedback: true`,文件在
+ * `~/.gemini/antigravity-cli/brain/<会话>/implementation_plan.md`)后结束回合。整份写的取参数里的 `Content`;
+ * 局部改的(`Target` / `Replacement`)等工具完成后读 `Path` 指的文件。
+ */
+export function feedbackArtifactOf(
+  call: { readonly rawInput?: unknown; readonly status?: string },
+  read: (path: string) => string | null = readPlanFile,
+): string | undefined {
+  const input = isRecord(call.rawInput) ? call.rawInput : null;
+  const meta =
+    input !== null && isRecord(input["ArtifactMetadata"]) ? input["ArtifactMetadata"] : null;
+  if (input === null || meta?.["RequestFeedback"] !== true) return undefined;
+  const content = input["Content"];
+  if (typeof content === "string") return content.trim() || undefined;
+  const path = input["Path"];
+  if (call.status !== "completed" || typeof path !== "string") return undefined;
+  return read(path)?.trim() || undefined;
 }

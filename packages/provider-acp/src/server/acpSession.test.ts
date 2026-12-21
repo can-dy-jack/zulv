@@ -1664,6 +1664,66 @@ describe("AcpSession plan updates", () => {
     ]);
     await session.close();
   });
+
+  it("turns Antigravity's update_steps into the to-do list and its review artifact into a proposed plan", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "plan it" });
+    await flush();
+    // 形状取自 Antigravity 1.6.1 的实测
+    const steps = {
+      steps: [
+        { status: "done", title: "Read hello.txt" },
+        { status: "in_progress", title: "Create upper.txt" },
+        { status: "pending", title: "Run ls -la" },
+      ],
+    };
+    const step = { toolCallId: "c1", name: "update_steps", kind: "other", rawInput: steps };
+    agent.notify({ sessionUpdate: "tool_call", ...step, status: "in_progress" });
+    agent.notify({ sessionUpdate: "tool_call_update", ...step, status: "completed" });
+    const plan = {
+      ArtifactMetadata: { RequestFeedback: true, Summary: "Plan", UserFacing: true },
+      Content: "# Add README.md\n",
+      Overwrite: true,
+      Path: "/home/u/.gemini/antigravity-cli/brain/s1/implementation_plan.md",
+    };
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "c2",
+      name: "write_file",
+      kind: "edit",
+      title: "File implementation_plan.md",
+      status: "in_progress",
+      rawInput: plan,
+    });
+    await flush();
+    const entries = [
+      { content: "Read hello.txt", priority: "medium", status: "completed" },
+      { content: "Create upper.txt", priority: "medium", status: "in_progress" },
+      { content: "Run ls -la", priority: "medium", status: "pending" },
+    ];
+    expect(events.filter((event) => event.type === "plan.updated")).toEqual([
+      { type: "plan.updated", runId: "r1", nativeKey: "plan", entries },
+      { type: "plan.updated", runId: "r1", nativeKey: "plan", entries },
+    ]);
+    const items = events.flatMap((event) => (event.type === "item.updated" ? [event] : []));
+    expect(items.map((event) => event.nativeKey)).toEqual(["t:c2"]);
+    expect(items[0]?.item).toMatchObject({ type: "tool_call", proposedPlan: "# Add README.md" });
+    await session.close();
+  });
 });
 
 describe("AcpSession omp manual compaction", () => {

@@ -1326,6 +1326,7 @@ export function createAgentRegistry({
    * 回合末用量(`turn.usage`)口径核对过的 agent(内置预设、它的额外实例、Registry 里的同名条目):
    * Codex、omp 只用回合合计;Claude 的 `_meta.quota.model_usage` 按模型拆分(含子 agent),优先用它;
    * opencode 的思考在输出之外;grok 的输入含缓存,完整用量在 `_meta.usage`。
+   * Antigravity(1.6.1 实测)的 `usage` 是回合内各次请求的累计,`inputTokens` 不含缓存,思考是输出的子集,同 `total`。
    * devin 的 `usage` 只是最后一次请求(回合里有工具调用时少算),kiro / deepseek-acp 不报 token,别的没法登录核对,都不开。
    */
   const turnUsageMode = (
@@ -1333,6 +1334,7 @@ export function createAgentRegistry({
   ): "total" | "by-model" | "separate-reasoning" | "grok" | undefined => {
     const id = agent.base ?? agent.id;
     if (id === "codex" || id === "codex-acp" || id === "omp") return "total";
+    if (id === "antigravity" || id === "antigravity-acp") return "total";
     if (id === "claude" || id === "claude-acp") return "by-model";
     if (id === "opencode" || id === "opencode-v2") return "separate-reasoning";
     if (id === "grok" || id === "grok-build") return "grok";
@@ -1350,11 +1352,13 @@ export function createAgentRegistry({
   /**
    * 能在自己的会话上回退 / 分支的 ACP agent(Session Cursors 草案,核对过 claude-agent-acp 0.113、0.118 和
    * codex-acp 2.16.1 的游标、rewind 和 fork)。`fork`:只能整个会话复制(opencode 2.5.1 实测 `session/fork`
-   * 复制出的会话带着历史、之后互不影响;没有游标和 rewind,1.x 不声明 fork 时退回文字交接)。
+   * 复制出的会话带着历史、之后互不影响;没有游标和 rewind,1.x 不声明 fork 时退回文字交接;Antigravity 1.6.1 同样
+   * 只有整段的 `session/fork`,实测复制出的会话记得之前的对话)。
    */
   const branchingOf = (agent: AgentDef): true | "fork" | undefined => {
     const id = agent.base ?? agent.id;
     if (id === "claude" || id === "claude-acp" || codexBased(agent)) return true;
+    if (id === "antigravity" || id === "antigravity-acp") return "fork";
     return opencodeBased(agent) ? "fork" : undefined;
   };
 
