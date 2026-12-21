@@ -123,7 +123,20 @@ CREATE TABLE IF NOT EXISTS provider_sessions (
   native_session_id TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   synced_run_ordinal INTEGER NOT NULL DEFAULT 0,
+  branch_json TEXT,
   PRIMARY KEY (thread_id, provider)
+);
+
+-- 原生分支的锚点(providerSessions.ts):会话里每个回合的提示词在哪(anchor 还没报上来是 NULL),
+-- 和这个回合开始前会话看过到第几个 run。只记当前会话这一脉的。
+CREATE TABLE IF NOT EXISTS provider_run_anchors (
+  thread_id TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL,
+  synced_before INTEGER NOT NULL,
+  anchor TEXT,
+  PRIMARY KEY (thread_id, provider, run_id)
 );
 
 CREATE TABLE IF NOT EXISTS auth_sessions (
@@ -231,6 +244,9 @@ function migrateAgentInstances(db: Db): void {
  */
 function migrateProviderSessions(db: Db): void {
   const columns = db.prepare("PRAGMA table_info(provider_sessions)").all() as { name: string }[];
+  // 待做的原生分支(回退 / 分支到新对话之后,下次开会话时在原会话上截断或复制)
+  if (!columns.some((column) => column.name === "branch_json"))
+    db.exec("ALTER TABLE provider_sessions ADD COLUMN branch_json TEXT");
   if (columns.some((column) => column.name === "synced_run_ordinal")) return;
   tx(db, () => {
     db.exec(

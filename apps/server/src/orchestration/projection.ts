@@ -17,6 +17,7 @@ import {
 } from "@zulv/contracts";
 import * as Schema from "effect/Schema";
 import type { Db } from "../persistence/db.ts";
+import { rewindProviderSessions } from "../provider/providerSessions.ts";
 import { listProjects } from "../workspace/projects.ts";
 
 const decodeThread = Schema.decodeUnknownSync(Thread);
@@ -429,16 +430,22 @@ export function applyEvent(db: Db, event: DomainEvent): void {
         "projection_runs",
         "projection_threads",
         "provider_sessions",
+        "provider_run_anchors",
         "tool_details",
       ])
         db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(event.payload.id);
       return;
     case "thread.rewound": {
-      // 回退:被丢弃的 run 连同它们的条目、请求、检查点、工具详情一起删掉。agent 的原生会话都记着被丢弃的回合,
-      // 全部作废(下一回合开新会话,截断后的对话通过 context handoff 交给它)
+      // 回退:被丢弃的 run 连同它们的条目、请求、检查点、工具详情一起删掉。看过被丢弃回合的原生会话:
+      // 能原生分支的记下截到哪(下次开会话时截),其余作废(下一回合开新会话,截断后的对话走 context handoff)。
+      // 要在 run 删掉之前算:要看各 agent 跑过哪些回合
       const runIds = event.payload.runIds;
       if (runIds.length > 0) {
         const marks = runIds.map(() => "?").join(", ");
+        const from = db
+          .prepare(`SELECT MIN(ordinal) AS ordinal FROM projection_runs WHERE run_id IN (${marks})`)
+          .get(...runIds) as { ordinal: number | null } | undefined;
+        if (from?.ordinal != null) rewindProviderSessions(db, event.threadId, from.ordinal);
         db.prepare(
           `DELETE FROM tool_details WHERE turn_item_id IN
              (SELECT turn_item_id FROM projection_turn_items WHERE run_id IN (${marks}))`,
@@ -451,7 +458,6 @@ export function applyEvent(db: Db, event: DomainEvent): void {
         ])
           db.prepare(`DELETE FROM ${table} WHERE run_id IN (${marks})`).run(...runIds);
       }
-      db.prepare("DELETE FROM provider_sessions WHERE thread_id = ?").run(event.threadId);
       upsertThread(db, event.payload.thread, JSON.stringify(event.payload.thread));
       return;
     }

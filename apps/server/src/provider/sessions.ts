@@ -1,11 +1,16 @@
 import type { Db } from "../persistence/db.ts";
 import { getThread } from "../orchestration/projection.ts";
 import {
+  clearPendingBranch,
+  clearRunAnchors,
   deleteProviderSession,
+  getPendingBranch,
   getProviderSession,
   getSyncedRunOrdinal,
   markSessionSynced,
+  putBranchedSession,
   putProviderSession,
+  setRunAnchor,
 } from "./providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
 import type { TurnUsageEvent } from "../usage/recorder.ts";
@@ -97,6 +102,12 @@ export function createSessions({
     const own = getProviderSession(db, threadId, agentId);
     const legacy = own === null && thread?.agentId === undefined;
     const stored = own ?? (legacy ? getProviderSession(db, threadId, adapter.id) : null);
+    // 回退 / 分支到新对话之后待做的原生分支;适配器不认(不该出现)就当没有,会话作废
+    let branch = own === null ? null : getPendingBranch(db, threadId, agentId);
+    if (branch !== null && adapter.capabilities.branching !== true) {
+      deleteProviderSession(db, threadId, agentId);
+      branch = null;
+    }
     const projectId = thread?.projectId;
     let session;
     try {
@@ -108,7 +119,9 @@ export function createSessions({
         ...(thread?.contextWindow === undefined ? {} : { contextWindow: thread.contextWindow }),
         ...(thread?.runtimeMode === undefined ? {} : { runtimeMode: thread.runtimeMode }),
         ...(thread?.planMode === true ? { planMode: true } : {}),
-        ...(stored === null ? {} : { resume: stored }),
+        // 分支到新对话:记的是源线程的会话,要复制而不是接回
+        ...(stored === null || branch?.from !== undefined ? {} : { resume: stored }),
+        ...(branch === null ? {} : { branch }),
         ...(projectId === undefined || mcp === undefined
           ? {}
           : { mcpServers: () => mcp.serversFor(threadId, projectId) }),
@@ -117,7 +130,16 @@ export function createSessions({
       mcp?.revokeThread(threadId);
       throw error;
     }
-    putProviderSession(db, threadId, agentId, session.nativeSessionId);
+    if (branch !== null && session.resumed)
+      // 分支做成了:游标在回退 / 分支时已经退好,锚点还是这一脉的
+      putBranchedSession(db, threadId, agentId, session.nativeSessionId);
+    else {
+      // 开了个和原来无关的新会话(或分支没做成):锚点作废,游标随 put 清零
+      if (branch !== null) clearPendingBranch(db, threadId, agentId);
+      if (branch !== null || session.nativeSessionId !== stored || !session.resumed)
+        clearRunAnchors(db, threadId, agentId);
+      putProviderSession(db, threadId, agentId, session.nativeSessionId);
+    }
     // 旧命名空间接回来的会话,游标跟着带过来
     if (legacy && stored !== null && session.nativeSessionId === stored)
       markSessionSynced(db, threadId, agentId, getSyncedRunOrdinal(db, threadId, adapter.id));
@@ -151,6 +173,14 @@ export function createSessions({
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
       if (event.type === "turn.usage") return usage?.record(threadId, agentId, event);
+      if (event.type === "turn.anchor") {
+        try {
+          setRunAnchor(db, threadId, agentId, event.runId, event.anchor);
+        } catch {
+          // 关服务时数据库已经关了:少一个锚点只是回退时退回到文字交接
+        }
+        return;
+      }
       if (event.type === "title.updated") return ingestor.agentTitle(threadId, agentId, event.text);
       if (event.type === "promptSuggestion.updated")
         return ingestor.promptSuggestion(threadId, agentId, event.text);
@@ -215,10 +245,11 @@ export function createSessions({
         throw new AgentDisabledError(agentId);
       const existing = sessions.get(threadId);
       if (existing !== undefined) {
-        // 会话记录没了(回退时整线程作废、兜底压缩后重置)说明这个会话记着的历史已经不对:关掉重开
+        // 会话记录没了(回退时作废、兜底压缩后重置)或记着待做的分支,说明这个会话记着的历史已经不对:关掉重开
         if (
           agentOfSession.get(existing) === agentId &&
-          getProviderSession(db, threadId, agentId) !== null
+          getProviderSession(db, threadId, agentId) !== null &&
+          getPendingBranch(db, threadId, agentId) === null
         )
           return { session: existing, created: false, resumed: true, agentId };
         await closeThread(threadId);

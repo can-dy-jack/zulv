@@ -26,9 +26,14 @@ import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
 export interface PiAdapterOptions {
   /**
    * 返回要 spawn 的命令;cwd 是线程的工作目录,sessionId 要原样传给 `pi --session-id`。
-   * `ephemeral`:一次性会话,不存会话文件、不开工具。
+   * `ephemeral`:一次性会话,不存会话文件、不开工具。`forkFrom`:给了就加 `--fork <它>`(把那个会话复制成 sessionId)。
    */
-  readonly spawn: (cwd: string, sessionId: string, ephemeral: boolean) => PiSpawnOptions;
+  readonly spawn: (
+    cwd: string,
+    sessionId: string,
+    ephemeral: boolean,
+    forkFrom?: string,
+  ) => PiSpawnOptions;
   /** 读 pi 的版本(`pi --version`);读不出来就 null。pi 的 RPC 不报版本,所以由调用方提供。 */
   readonly readVersion?: (cwd: string) => Promise<string | null>;
   /**
@@ -220,6 +225,31 @@ async function switchPiModel(connection: PiRpcConnection, model: string): Promis
   const target = splitPiModelId(model);
   if (target === null) throw new Error(`Unknown model: ${model}`);
   await connection.request({ type: "set_model", ...target });
+}
+
+/** 当前分支上可以从它分叉的用户消息(`get_fork_messages`)的 entry id,按先后;读不到(老版本、超时)是 null。 */
+async function piForkMessages(connection: PiRpcConnection): Promise<string[] | null> {
+  try {
+    const list = rec(
+      await connection.request({ type: "get_fork_messages" }, COMMANDS_TIMEOUT_MS),
+    )?.["messages"];
+    if (!Array.isArray(list)) return null;
+    return list.flatMap((entry) => {
+      const id = str(rec(entry)?.["entryId"]);
+      return id === undefined ? [] : [id];
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** pi 的 `fork`:从这条用户消息之前另起一个新会话;不认这个 entry、被扩展拦下都算没做到。 */
+async function piFork(connection: PiRpcConnection, entryId: string): Promise<boolean> {
+  try {
+    return rec(await connection.request({ type: "fork", entryId }))?.["cancelled"] !== true;
+  } catch {
+    return false;
+  }
 }
 
 export const piToolKind = (toolName: string): string => TOOL_KINDS[toolName] ?? "other";
@@ -418,28 +448,72 @@ export function piDialog(record: PiRecord): PiDialog | undefined {
 export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
   return {
     id: "pi",
-    capabilities: { approvals: false, planMode: "none" },
-    async openSession({ threadId, cwd, resume, model, thinkingLevel, ephemeral, mcpServers }) {
-      // `pi --session-id` 存在就接回,不存在就用这个 id 新建:所以 id 一直用同一个
-      const sessionId = resume ?? `zulv-${threadId}`;
-      const base = options.spawn(cwd, sessionId, ephemeral === true);
+    capabilities: { approvals: false, planMode: "none", branching: true },
+    async openSession({
+      threadId,
+      cwd,
+      resume,
+      model,
+      thinkingLevel,
+      ephemeral,
+      mcpServers,
+      branch,
+    }) {
+      const from = ephemeral === true ? undefined : branch?.from;
+      const before = ephemeral === true ? undefined : branch?.before;
       // 一次性会话不接 MCP;接回的会话每次重起进程都重新注册(注册不落盘)
       const mcp =
         ephemeral !== true && options.mcpExtension !== undefined && mcpServers !== undefined
           ? mcpServers()
           : [];
-      const connection = new PiRpcConnection(
-        mcp.length === 0
-          ? base
-          : {
-              ...base,
-              args: [...(base.args ?? []), "-e", options.mcpExtension!()],
-              env: { ...base.env, [PI_MCP_ENV]: piMcpEnv(mcp) },
-            },
+      const launch = (sessionId: string, forkFrom?: string) => {
+        const base = options.spawn(cwd, sessionId, ephemeral === true, forkFrom);
+        return new PiRpcConnection(
+          mcp.length === 0
+            ? base
+            : {
+                ...base,
+                args: [...(base.args ?? []), "-e", options.mcpExtension!()],
+                env: { ...base.env, [PI_MCP_ENV]: piMcpEnv(mcp) },
+              },
+        );
+      };
+      // `pi --session-id` 存在就接回,不存在就用这个 id 新建:所以 id 一直用同一个。
+      // 分支到新对话:`--fork` 把源会话复制成新线程自己的 id
+      let connection = launch(
+        from === undefined ? (resume ?? `zulv-${threadId}`) : `zulv-${threadId}`,
+        from,
       );
+      // 分支做不到(源会话不在了、锚点不认):换一个从没用过的 id 开新会话,不能落回原来那个(它记着要丢的回合)
+      let fellBack = false;
+      const fresh = async () => {
+        fellBack = true;
+        connection.close();
+        connection = launch(`zulv-${threadId}-${randomUUID().slice(0, 8)}`);
+        return connection.request({ type: "get_state" });
+      };
       try {
-        const state = await connection.request({ type: "get_state" });
+        let state = await connection.request({ type: "get_state" }).catch((error: unknown) => {
+          if (from === undefined) throw error;
+          return fresh();
+        });
+        // 没让接回,这个 id 却已经有对话:是此前作废的会话(回退、兜底压缩后重置),不能接着用它
+        const stale = rec(state)?.["messageCount"];
+        if (resume === undefined && from === undefined && typeof stale === "number" && stale > 0)
+          state = await fresh();
+        // 截到锚点之前:pi 的 `fork` 从这条用户消息之前另起一个新会话,当前进程随之切过去
+        if (before !== undefined && !fellBack && (resume !== undefined || from !== undefined))
+          state = (await piFork(connection, before))
+            ? await connection.request({ type: "get_state" })
+            : await fresh();
         const messages = (state as { messageCount?: unknown } | null)?.messageCount;
+        const sessionId = str(rec(state)?.["sessionId"]) ?? resume ?? `zulv-${threadId}`;
+        // 分支出来的会话:messageCount 还算着开头的 system 消息,截到第一条之前也不是 0,要看还有没有用户消息
+        const branched =
+          !fellBack && (from !== undefined || (before !== undefined && resume !== undefined));
+        const resumed = branched
+          ? ((await piForkMessages(connection))?.length ?? 0) > 0
+          : typeof messages === "number" && messages > 0;
         let current = piModelRef(rec(state)?.["model"]);
         if (model !== undefined && current !== model) {
           await switchPiModel(connection, model);
@@ -448,10 +522,11 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
         const session = new PiSession(
           connection,
           sessionId,
-          typeof messages === "number" && messages > 0,
+          resumed,
           current,
           str(rec(state)?.["thinkingLevel"]) ?? null,
           rec(state)?.["autoCompactionEnabled"] !== false,
+          ephemeral !== true,
         );
         await session.refreshThinking(model !== undefined);
         if (ephemeral !== true) await session.refreshCommands();
@@ -584,6 +659,10 @@ class PiSession implements ProviderSession {
     string,
     { id: string; dialog: PiDialog; timer: NodeJS.Timeout | undefined }
   >();
+  /** 发 `turn.anchor`(一次性会话不发)。 */
+  private readonly anchors: boolean;
+  /** 本回合发 prompt 之前分支上有几条用户消息(读不到是 null);prompt 那条就是下一条。null = 本回合不用再找了。 */
+  private promptsBefore: Promise<number | null> | null = null;
 
   constructor(
     connection: PiRpcConnection,
@@ -592,9 +671,11 @@ class PiSession implements ProviderSession {
     currentModel: string | null,
     thinkingLevel: string | null,
     autoCompaction = true,
+    anchors = false,
   ) {
     this.connection = connection;
     this.autoCompaction = autoCompaction;
+    this.anchors = anchors;
     this.currentModel = currentModel;
     this.thinkingCurrent = thinkingLevel;
     this.nativeSessionId = sessionId;
@@ -634,6 +715,9 @@ class PiSession implements ProviderSession {
       data: image.data,
       mimeType: image.mimeType,
     }));
+    // 紧挨着 prompt 发出去:pi 按顺序处理命令,读到的是 prompt 那条用户消息进会话之前的样子
+    if (this.anchors)
+      this.promptsBefore = piForkMessages(this.connection).then((list) => list?.length ?? null);
     this.connection
       .request({ type: "prompt", message: input.text, ...(images.length === 0 ? {} : { images }) })
       .then(
@@ -664,8 +748,25 @@ class PiSession implements ProviderSession {
     }
   }
 
+  /**
+   * 找这个回合 prompt 那条用户消息的 entry id,发 `turn.anchor`。模型开始回答(这时它肯定已经进了会话)
+   * 或回合结束时调一次;读不到(老版本没有 `get_fork_messages`、扩展当场处理掉了没进会话)就不发。
+   */
+  private captureAnchor(runId: string): void {
+    const before = this.promptsBefore;
+    if (before === null) return;
+    this.promptsBefore = null;
+    void (async () => {
+      const count = await before;
+      if (count === null) return;
+      const anchor = (await piForkMessages(this.connection))?.[count];
+      if (anchor !== undefined) this.emit({ type: "turn.anchor", runId, anchor });
+    })();
+  }
+
   private beginTurn(runId: string): void {
     this.runId = runId;
+    this.promptsBefore = null;
     this.compactTurn = false;
     this.promptSeen = false;
     this.pendingSteers = [];
@@ -944,6 +1045,7 @@ class PiSession implements ProviderSession {
   private finishTurn(status: Terminal, error: string | null, limit?: "output"): void {
     const runId = this.runId;
     if (runId === null) return;
+    this.captureAnchor(runId);
     this.runId = null;
     this.dropPendingSteers();
     this.cancelDialogs();
@@ -1006,8 +1108,10 @@ class PiSession implements ProviderSession {
     switch (record["type"]) {
       case "message_start": {
         const role = rec(record["message"])?.["role"];
-        if (role === "assistant") this.blocks.clear();
-        else if (role === "user" && this.runId !== null) {
+        if (role === "assistant") {
+          this.blocks.clear();
+          if (this.runId !== null) this.captureAnchor(this.runId);
+        } else if (role === "user" && this.runId !== null) {
           // 回合里第一条用户消息是 prompt 自己,之后的是按先后送进来的插话
           if (!this.promptSeen) this.promptSeen = true;
           else {

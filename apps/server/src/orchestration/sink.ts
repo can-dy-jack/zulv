@@ -5,6 +5,7 @@ import {
   type EffectRequest,
   type Run,
   type Thread,
+  type ThreadProjection,
   type ThreadWorktree,
 } from "@zulv/contracts";
 import { randomUUID } from "node:crypto";
@@ -26,6 +27,7 @@ import {
 import { cancelUnsettled, enqueue } from "./outbox.ts";
 import { applyEvent, getRun, getThread, loadProjection } from "./projection.ts";
 import { getProject, gitPrefix } from "../workspace/projects.ts";
+import { forkProviderSessions } from "../provider/providerSessions.ts";
 
 /** 分支线程:有详情的工具条目把详情复制到新 id 下。 */
 function copyToolDetails(db: Db, ids: ReadonlyMap<string, string>, threadId: string): void {
@@ -34,6 +36,31 @@ function copyToolDetails(db: Db, ids: ReadonlyMap<string, string>, threadId: str
      SELECT ?, ?, payload_json FROM tool_details WHERE turn_item_id = ?`,
   );
   for (const [from, to] of ids) insert.run(to, threadId, from);
+}
+
+/**
+ * 分支线程:源线程能原生分支的 agent 会话记成"复制过来"(`forkProviderSessions`)。复制过来的 run 的
+ * 旧序号 → 新序号和 decide 的复制规则一致:跳过被取消的,重新编号。
+ */
+function forkNativeSessions(
+  db: Db,
+  source: ThreadProjection,
+  threadId: string,
+  throughRunId: string,
+  ids: ReadonlyMap<string, string>,
+): void {
+  const through = source.runs.find((run) => run.id === throughRunId);
+  if (through === undefined) return;
+  const copied = source.runs
+    .filter((run) => run.ordinal <= through.ordinal && run.status !== "cancelled")
+    .sort((a, b) => a.ordinal - b.ordinal);
+  forkProviderSessions(db, {
+    sourceThreadId: source.thread.id,
+    threadId,
+    throughOrdinal: through.ordinal,
+    runIds: ids,
+    ordinals: new Map(copied.map((run, index) => [run.ordinal, index + 1])),
+  });
 }
 
 /** 没指定就用默认 agent;不认识的 id 为 null,关掉的带上 agentDisabled(decide 会拒绝)。 */
@@ -183,6 +210,9 @@ export function createSink(
         options.attachments?.cloneTo([...forkIds], command.threadId);
         copyToolDetails(db, forkIds, command.threadId);
       }
+      // 分支:能原生分支的 agent 会话记一条"从源会话复制(必要时截断)",新线程第一回合时做
+      if (command.type === "thread.fork" && forkSource !== null && command.throughRunId !== null)
+        forkNativeSessions(db, forkSource, command.threadId, command.throughRunId, forkIds);
       for (const type of decision.cancelEffectTypes ?? [])
         cancelUnsettled(db, command.threadId, type);
       const stored = persist(

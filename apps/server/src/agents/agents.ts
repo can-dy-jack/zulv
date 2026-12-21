@@ -1360,7 +1360,7 @@ export function createAgentRegistry({
               ensureProfile(agent);
               return readVersion(file, args, cwd, { ...env, ...spawnEnv });
             },
-            spawn: (cwd, sessionId, ephemeral) => {
+            spawn: (cwd, sessionId, ephemeral, forkFrom) => {
               ensureProfile(agent);
               return {
                 command: file,
@@ -1371,6 +1371,7 @@ export function createAgentRegistry({
                   ...(ephemeral
                     ? ["--no-session", "--no-tools", "--no-context-files"]
                     : ["--session-dir", piSessionDir, "--session-id", sessionId]),
+                  ...(ephemeral || forkFrom === undefined ? [] : ["--fork", forkFrom]),
                 ],
                 cwd,
                 ...extraEnv,
@@ -1477,12 +1478,11 @@ export function createAgentRegistry({
     return out;
   };
 
-  /** 适配器声明的能力;计划模式适配器不知道时用学到的(开过会话之后才有)。 */
+  /** 适配器声明的能力(只给界面要的;原生分支是服务端内部的事);计划模式适配器不知道时用学到的(开过会话之后才有)。 */
   const capabilitiesOf = (agent: AgentDef): AgentInfo["capabilities"] => {
-    const declared = adapterFor(agent).capabilities;
-    if (declared.planMode !== undefined) return declared;
-    const learned = learnedPlanModeSupport(db, agent.id);
-    return learned === undefined ? declared : { ...declared, planMode: learned };
+    const { approvals, planMode } = adapterFor(agent).capabilities;
+    const known = planMode ?? learnedPlanModeSupport(db, agent.id);
+    return known === undefined ? { approvals } : { approvals, planMode: known };
   };
 
   const infoOf = (agent: AgentDef, colors?: ReadonlyMap<string, string>): AgentInfo => {

@@ -51,6 +51,11 @@ export interface ProviderCapabilities {
   readonly approvals: boolean;
   /** 计划模式:适配器事先就知道(pi 没有)时写;ACP 要开了会话才知道,不写。 */
   readonly planMode?: PlanModeSupport;
+  /**
+   * 原生分支:会发 `turn.anchor`,`openSession` 认 `branch`(回退、分支到新对话时在原会话上截断 / 复制,
+   * 不用把对话写成文字交接)。
+   */
+  readonly branching?: boolean;
 }
 
 /**
@@ -251,6 +256,15 @@ export type AdapterEvent =
       readonly type: "turn.steered";
       readonly runId: string;
       readonly steerId: string;
+    }
+  | {
+      /**
+       * 回合 `runId` 的提示词在 agent 原生会话里的位置(pi:这条用户消息的 entry id)。回退到这个回合、
+       * 或分支时要丢掉它,就把它作为 `OpenSessionInput.branch.before` 传回来。可能在回合结束后才到。
+       */
+      readonly type: "turn.anchor";
+      readonly runId: string;
+      readonly anchor: string;
     }
   | {
       /**
@@ -523,6 +537,12 @@ export interface OpenSessionInput {
   readonly pickModel?: (catalog: ModelCatalog) => string | undefined;
   /** 上次存下的 `nativeSessionId`。provider 能接回就接回;接不回就开新会话(`resumed` 为 false),不报错。 */
   readonly resume?: string;
+  /**
+   * 原生分支(只给 `capabilities.branching` 的适配器):`from` 复制这个会话成一个新会话(分支到新对话,
+   * 不和 `resume` 一起给);`before` 把会话截到这个锚点(`turn.anchor`)之前,截出来的是新会话。
+   * 做到了就是新的 `nativeSessionId`,截完还有对话时 `resumed` 为 true;做不到就开新会话、`resumed` 为 false,不报错。
+   */
+  readonly branch?: { readonly from?: string; readonly before?: string };
 }
 
 export interface ProviderAdapter {

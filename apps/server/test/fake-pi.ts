@@ -22,8 +22,12 @@ import { StringDecoder } from "node:string_decoder";
 // `--no-models` 没有任何可用模型(没登录)。`--usage` 助手消息带用量(见下)。
 // `--rich`:模型带能力(fast 不思考、128K 上下文;smart 能思考、1M 上下文、能看图,强度 off/low/medium/high/xhigh),
 // 支持 get_available_thinking_levels / set_thinking_level;回复前缀带非 off 的强度(`<high>`)。
-// 会话:`--session-dir DIR --session-id ID` 对应 DIR/ID.count 文件,里面是已有的消息数(模拟 pi 的会话文件);
-// 数量大于 0 就是接回了旧会话,回复前缀变成 "echo[resumed]:"。
+// 会话:`--session-dir DIR --session-id ID` 对应 DIR/ID.json(用户消息的 entry id 和原文,模拟 pi 的会话文件);
+// 里面有消息就是接回了旧会话,回复前缀变成 "echo[resumed]:"。分支:`get_fork_messages` 列出用户消息,
+// `fork {entryId}` 从它之前另起一个新 id 的会话,`--fork <ID>` 启动时把那个会话复制成 --session-id
+// (不存在就退出,和真实 pi 一样);`--no-fork` 时 get_fork_messages 报错(模拟老版本)。
+//   history  回复会话里这条之前的用户消息(`history: a | b`,交接进来的只取 "User message:" 之后那段;
+//            这条本身带交接时写 `history[handoff]:`)
 // 上下文:get_session_stats 的 contextUsage.tokens 随对话字数涨,窗口取当前模型的 contextWindow(没有就 200k);
 // compact 发 compaction_start/end(reason manual,带摘要和前后 token 数),之后 tokens 为 null(刚压缩完)。
 // 命令:get_commands 返回一个提示词模板、一个技能和一个扩展命令 `ext`;`/ext` 开头的 prompt 由扩展当场处理
@@ -70,10 +74,29 @@ async function callMcp(method: string, params: unknown) {
   return `${server.name} ${server.config["exposure"]} env:${mcpEnvLeft ? "left" : "gone"} ${response.status} ${await response.text()}`;
 }
 
-const sessionId = argValue("--session-id") ?? "none";
-const sessionFile = join(argValue("--session-dir") ?? process.cwd(), `${sessionId}.count`);
-let messageCount = existsSync(sessionFile) ? Number(readFileSync(sessionFile, "utf8")) : 0;
-const resumedSession = messageCount > 0;
+// 会话 = DIR/ID.json 里的用户消息列表(entry id + 原文);`--fork <ID>` 先把那个会话复制成 --session-id
+const sessionDir = argValue("--session-dir") ?? process.cwd();
+const sessionPath = (id: string) => join(sessionDir, `${id}.json`);
+type Entry = { id: string; text: string };
+const loadSession = (id: string): Entry[] | null =>
+  existsSync(sessionPath(id))
+    ? (JSON.parse(readFileSync(sessionPath(id), "utf8")) as { users: Entry[] }).users
+    : null;
+let sessionId = argValue("--session-id") ?? "none";
+let users: Entry[];
+const forkFrom = argValue("--fork");
+if (forkFrom !== undefined) {
+  const source = loadSession(forkFrom);
+  if (source === null) {
+    console.error(`No session found matching '${forkFrom}'`);
+    process.exit(1);
+  }
+  users = [...source];
+} else users = loadSession(sessionId) ?? [];
+const saveSession = () => writeFileSync(sessionPath(sessionId), JSON.stringify({ users }));
+if (forkFrom !== undefined) saveSession();
+const newEntryId = () => Math.random().toString(16).slice(2, 10);
+const resumedSession = users.length > 0;
 
 const rich = process.argv.includes("--rich");
 const MODELS = rich
@@ -156,6 +179,8 @@ async function runPrompt(message: string, images = 0) {
     type: "message_end",
     message: { role: "user", content: [{ type: "text", text: message }] },
   });
+  // 用户消息马上进会话(get_fork_messages 看得到),回合结束才落盘:中途崩了就当没存下
+  users.push({ id: newEntryId(), text: message });
   send({ type: "message_start", message: { role: "assistant", content: [] } });
 
   let stopReason = "stop";
@@ -207,6 +232,15 @@ async function runPrompt(message: string, images = 0) {
 
   if (retryFailed || (aborted && retried > 0)) {
     // 重试用完(或等重试时被停):不再输出正文
+  } else if (lower.includes("history")) {
+    // 会话里在这条之前的用户消息(交接进来的只取 "User message:" 之后那段);这条本身带交接就标 [handoff]
+    const own = (text: string) => text.split("User message:\n").at(-1)!.trim();
+    const prior = users.slice(0, -1).map((entry) => own(entry.text));
+    const text = `history${message.includes("User message:\n") ? "[handoff]" : ""}: ${prior.join(" | ")}`;
+    update({ type: "text_start", contentIndex: index });
+    update({ type: "text_delta", contentIndex: index, delta: text });
+    update({ type: "text_end", contentIndex: index, content: text });
+    index += 1;
   } else if (lower.includes("mcp-")) {
     const text = `MCP>${await callMcp(
       lower.includes("mcp-tools") ? "tools/list" : "tools/call",
@@ -288,6 +322,7 @@ async function runPrompt(message: string, images = 0) {
     const user = { role: "user", content: [{ type: "text", text: steer }] };
     send({ type: "message_start", message: user });
     send({ type: "message_end", message: user });
+    users.push({ id: newEntryId(), text: steer });
     send({ type: "message_start", message: { role: "assistant", content: [] } });
     index = 0;
     update({ type: "text_start", contentIndex: index });
@@ -369,8 +404,7 @@ async function runPrompt(message: string, images = 0) {
   send({ type: "turn_end", message: final });
   send({ type: "agent_end", messages: [final] });
   send({ type: "agent_settled", aborted });
-  messageCount += 2;
-  writeFileSync(sessionFile, String(messageCount));
+  saveSession();
   busy = false;
 }
 
@@ -393,11 +427,34 @@ function handle(command: Rec) {
         data: {
           model,
           sessionId,
-          messageCount,
+          messageCount: users.length * 2,
           thinkingLevel: thinking,
           autoCompactionEnabled: true,
         },
       });
+    case "get_fork_messages":
+      if (process.argv.includes("--no-fork"))
+        return send({ id, type: "response", command: "get_fork_messages", success: false });
+      return respond(id, "get_fork_messages", {
+        data: { messages: users.map((entry) => ({ entryId: entry.id, text: entry.text })) },
+      });
+    case "fork": {
+      // 从这条用户消息之前另起一个新会话(新 id),当前进程切过去;原会话不动
+      const at = users.findIndex((entry) => entry.id === command["entryId"]);
+      if (at === -1)
+        return send({
+          id,
+          type: "response",
+          command: "fork",
+          success: false,
+          error: "Invalid entry ID for forking",
+        });
+      const text = users[at]!.text;
+      users = users.slice(0, at);
+      sessionId = `forked-${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
+      saveSession();
+      return respond(id, "fork", { data: { text, cancelled: false } });
+    }
     case "get_available_models":
       return respond(id, "get_available_models", {
         data: { models: process.argv.includes("--no-models") ? [] : MODELS },

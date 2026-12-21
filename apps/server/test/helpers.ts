@@ -96,7 +96,13 @@ export const singleAgent =
         auth: "unknown" as const,
         version: null,
         checkedAt: null,
-        capabilities: adapter.capabilities,
+        // 和真的注册表一样只给界面要的能力
+        capabilities: {
+          approvals: adapter.capabilities.approvals,
+          ...(adapter.capabilities.planMode === undefined
+            ? {}
+            : { planMode: adapter.capabilities.planMode }),
+        },
         models,
         favoriteModels: favorites,
       };
@@ -186,9 +192,16 @@ export const fakePiAdapter = (
   options: { mcp?: boolean } = {},
 ) =>
   createPiAdapter({
-    spawn: (cwd, sessionId) => ({
+    spawn: (cwd, sessionId, _ephemeral, forkFrom) => ({
       command,
-      args: [...args, "--session-dir", sessionDir, "--session-id", sessionId],
+      args: [
+        ...args,
+        "--session-dir",
+        sessionDir,
+        "--session-id",
+        sessionId,
+        ...(forkFrom === undefined ? [] : ["--fork", forkFrom]),
+      ],
       cwd,
     }),
     ...(options.mcp === true

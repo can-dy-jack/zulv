@@ -32,7 +32,11 @@ import {
   listThreadItems,
   loadProjection,
 } from "./projection.ts";
-import { getSyncedRunOrdinal, markSessionSynced } from "../provider/providerSessions.ts";
+import {
+  beginRunAnchor,
+  getSyncedRunOrdinal,
+  markSessionSynced,
+} from "../provider/providerSessions.ts";
 import { ensureThreadCwd, getProjectRecord } from "../workspace/projects.ts";
 import type { Sink } from "./sink.ts";
 import type { Terminals } from "../workspace/terminals.ts";
@@ -430,6 +434,15 @@ export function createExecutors({
         }
         images.push({ mimeType: attachment.mimeType, data: stored.bytes.toString("base64") });
       }
+      // 能原生分支的 agent:记下这个回合开始前会话看过到哪,锚点等它报上来(回退 / 分支时用)
+      if (!compacting && agents.get(ensured.agentId)?.adapter.capabilities.branching === true)
+        beginRunAnchor(db, {
+          threadId: thread.id,
+          provider: ensured.agentId,
+          runId,
+          ordinal: run.ordinal,
+          syncedBefore: getSyncedRunOrdinal(db, thread.id, ensured.agentId),
+        });
       try {
         runMetrics?.begin(thread.id, runId, ensured.agentId);
         if (nativeCompact) {
