@@ -34,6 +34,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "The turn stopped because it reached the provider's limit on model requests per turn.",
   "run.retrying": (p) =>
     `The model request failed (${p.error ?? ""}); retrying in ${p.seconds ?? ""}s (attempt ${p.attempt ?? ""} of ${p.max ?? ""}).`,
+  "run.retryingNow": (p) =>
+    `The model request failed (${p.error ?? ""}); retrying (attempt ${p.attempt ?? ""} of ${p.max ?? ""}).`,
   "run.retrySucceeded": (p) =>
     `The model request failed (${p.error ?? ""}); it went through on retry ${p.attempt ?? ""}.`,
   "run.retryFailed": (p) =>

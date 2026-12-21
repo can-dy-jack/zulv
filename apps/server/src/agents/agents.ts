@@ -1347,10 +1347,13 @@ export function createAgentRegistry({
     return undefined;
   };
 
-  /** 能在自己的会话上回退 / 分支的 ACP agent(Session Cursors 草案,核对过 claude-agent-acp 0.113、0.118 的游标和 fork)。 */
+  /**
+   * 能在自己的会话上回退 / 分支的 ACP agent(Session Cursors 草案,核对过 claude-agent-acp 0.113、0.118 和
+   * codex-acp 2.16.1 的游标、rewind 和 fork)。
+   */
   const branchingOf = (agent: AgentDef): boolean => {
     const id = agent.base ?? agent.id;
-    return id === "claude" || id === "claude-acp";
+    return id === "claude" || id === "claude-acp" || id === "codex" || id === "codex-acp";
   };
 
   function adapterFor(agent: AgentDef): ProviderAdapter {

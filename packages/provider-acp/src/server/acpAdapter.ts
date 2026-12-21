@@ -52,11 +52,12 @@ import {
   type ModeSetup,
 } from "./acpPlanMode.ts";
 import { subagentInfo } from "./acpSubagent.ts";
-import { acpToolDetail } from "./acpToolDetail.ts";
+import { acpToolDetail, acpToolImages, mergeToolStream, type ToolStream } from "./acpToolDetail.ts";
 import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
 import { parseContextMarkdown, parseContextReport } from "./acpContext.ts";
 import { parseExtProgress, type ExtProgress } from "./acpExtNotifications.ts";
 import { compactCommandText, parseCompactReply } from "./acpCompact.ts";
+import { parseCodexError, type CodexError } from "./acpCodexError.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -79,7 +80,7 @@ export interface AcpAdapterOptions {
    */
   readonly contextInspect?: "claude-markdown" | "omp-text";
   /**
-   * 原生分支(ACP 的 Session Cursors 草案)只给核对过的 agent 开(Claude):声明 `session.cursors` / `session.rewind`,
+   * 原生分支(ACP 的 Session Cursors 草案)只给核对过的 agent 开(Claude、Codex):声明 `session.cursors` / `session.rewind`,
    * 回合开始时 agent 报的游标发成 `turn.anchor`,回退和分支到新对话在 agent 自己的会话上截断或复制(`openBranch`)。
    */
   readonly branching?: boolean;
@@ -96,6 +97,12 @@ interface ToolState {
   rawInput?: unknown;
   content?: unknown;
   rawOutput?: unknown;
+  /** `_meta` 里分块发来的命令输出、退出码、MCP 进度(见 `mergeToolStream`)。 */
+  stream?: ToolStream;
+  /** `content` 里已经作为 `item.image` 发出去的图片张数。 */
+  images?: number;
+  /** codex-acp 标的 MCP 工具调用(`_meta.is_mcp_tool_call`)。 */
+  mcp?: true;
   /** 从 `_meta` 认出来的子 agent 信息(后来的更新不带 `_meta` 时沿用)。 */
   subagent?: true;
   parentId?: string;
@@ -1125,9 +1132,20 @@ class AcpSession implements ProviderSession {
   /** 当前回合里每次压缩(compactionId)已经拼出来的摘要。 */
   private readonly compactions = new Map<string, { summary: string; status: string }>();
   private compactRun = false;
-  /** 扩展通知报的自动重试(见 `acpExtNotifications.ts`):正在进行的一轮;`retries` 是本回合第几轮(nativeKey 用)。 */
-  private retry: { key: string; maxAttempts: number; error: string } | null = null;
+  /**
+   * 正在进行的一轮自动重试;`retries` 是本回合第几轮(nativeKey 用)。omp 的扩展通知(`acpExtNotifications.ts`)
+   * 有明确的结束;Codex 的(`acpCodexError.ts`)没有,`implicit`:回合又有了模型输出就算重试成功。
+   */
+  private retry: {
+    key: string;
+    attempt?: number;
+    maxAttempts: number;
+    error: string;
+    implicit?: true;
+  } | null = null;
   private retries = 0;
+  /** 本回合已经作为提示发过的 Codex 错误(同一句只提示一次)。 */
+  private readonly codexNotices = new Set<string>();
   /** 扩展通知报的、正在进行的那次压缩的 nativeKey;`extCompactions` 是本回合第几次。 */
   private extCompaction: string | null = null;
   private extCompactions = 0;
@@ -1337,6 +1355,7 @@ class AcpSession implements ProviderSession {
     this.compactRun = false;
     this.retry = null;
     this.retries = 0;
+    this.codexNotices.clear();
     this.extCompaction = null;
     this.extCompactions = 0;
     this.anchorCandidates = [];
@@ -1808,7 +1827,7 @@ class AcpSession implements ProviderSession {
     const current = this.axes.mode?.current;
     const runtimeMode =
       !active && this.planShared() && this.runtimeMode !== null && typeof current === "string"
-        ? runtimeModeOfNative(current)
+        ? runtimeModeOfNative(current, this.axes.mode?.ids)
         : undefined;
     if (runtimeMode !== undefined) this.runtimeMode = runtimeMode;
     this.emit({
@@ -1908,6 +1927,15 @@ class AcpSession implements ProviderSession {
     if (runId === null) return;
     // 没有输出的回合:报过两个游标才知道第一个是 prompt 之前的(另一个是对话末尾的)
     if (this.anchorCandidates.length >= 2) this.settleAnchor(runId);
+    // 重试没等到结束通知回合就结束了:按回合的结局收尾
+    this.endRetry(
+      runId,
+      this.stopRequested || status === "interrupted"
+        ? "cancelled"
+        : status === "failed"
+          ? "failed"
+          : "succeeded",
+    );
     this.runId = null;
     if (this.autonomous.auto) this.autonomous = autonomousOnAutoEnd(this.autonomous);
     this.cancelPermissions();
@@ -1917,6 +1945,62 @@ class AcpSession implements ProviderSession {
       status: status === "failed" && this.stopRequested ? "interrupted" : status,
       error: status === "failed" && this.stopRequested ? null : error,
       ...(limit === undefined ? {} : { limit }),
+    });
+  }
+
+  /** 收尾正在进行的那轮重试;没有就什么都不做。`attempt` / `error` 不给就用这轮记下的。 */
+  private endRetry(
+    runId: string,
+    status: "succeeded" | "failed" | "cancelled",
+    attempt?: number,
+    error?: string,
+  ): void {
+    const retry = this.retry;
+    if (retry === null) return;
+    this.retry = null;
+    this.emit({
+      type: "retry.updated",
+      runId,
+      nativeKey: retry.key,
+      status,
+      attempt: attempt ?? retry.attempt ?? retry.maxAttempts,
+      maxAttempts: retry.maxAttempts,
+      error: error ?? retry.error,
+    });
+  }
+
+  /**
+   * Codex 报的错误(`acpCodexError.ts`),只记回合里的:带次数的重连记成一轮重试(没有等待时长,也没有结束通知),
+   * 别的(没有次数的重连、别的回合的错误)作为回合内的一行提示,同一句只提示一次。
+   */
+  private onCodexError(error: CodexError): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    this.lastChunk = "t";
+    if (!error.willRetry || error.attempt === undefined || error.maxAttempts === undefined) {
+      if (this.codexNotices.has(error.text)) return;
+      this.codexNotices.add(error.text);
+      this.emit({ type: "notice.added", runId, text: error.text });
+      return;
+    }
+    if (this.retry === null)
+      this.retry = {
+        key: `retry:${++this.retries}`,
+        maxAttempts: error.maxAttempts,
+        error: error.text,
+        implicit: true,
+      };
+    this.retry.attempt = error.attempt;
+    this.retry.maxAttempts = error.maxAttempts;
+    this.retry.error = error.text;
+    this.emit({
+      type: "retry.updated",
+      runId,
+      nativeKey: this.retry.key,
+      status: "waiting",
+      attempt: error.attempt,
+      maxAttempts: error.maxAttempts,
+      error: error.text,
     });
   }
 
@@ -1960,24 +2044,14 @@ class AcpSession implements ProviderSession {
         });
         return;
       }
-      case "retry.end": {
-        const retry = this.retry;
-        if (retry === null) return;
-        this.retry = null;
-        this.emit({
-          type: "retry.updated",
+      case "retry.end":
+        this.endRetry(
           runId,
-          nativeKey: retry.key,
-          status: progress.success ? "succeeded" : this.stopRequested ? "cancelled" : "failed",
-          attempt: progress.attempt ?? retry.maxAttempts,
-          maxAttempts: retry.maxAttempts,
-          error:
-            progress.success || this.stopRequested
-              ? retry.error
-              : (progress.finalError ?? retry.error),
-        });
+          progress.success ? "succeeded" : this.stopRequested ? "cancelled" : "failed",
+          progress.attempt,
+          progress.success || this.stopRequested ? undefined : progress.finalError,
+        );
         return;
-      }
       case "compaction.start": {
         this.extCompaction = `c:ext:${++this.extCompactions}`;
         this.emit({
@@ -2030,6 +2104,8 @@ class AcpSession implements ProviderSession {
       case "session_info_update": {
         const busy = agentBusyOf(update);
         if (busy !== null) this.onAgentBusy(busy);
+        const codexError = parseCodexError(update._meta);
+        if (codexError !== null) this.onCodexError(codexError);
         if (typeof update.title === "string" && update.title.trim() !== "")
           this.emit({ type: "title.updated", text: update.title.trim() });
         return;
@@ -2131,6 +2207,12 @@ class AcpSession implements ProviderSession {
       return;
     }
     this.settleAnchor(runId);
+    // Codex 的重试没有结束通知:又有了模型的输出就是成功了(codex-acp 自己写的错误正文没有 messageId,不算)
+    if (
+      this.retry?.implicit === true &&
+      !(update.sessionUpdate === "agent_message_chunk" && typeof update.messageId !== "string")
+    )
+      this.endRetry(runId, "succeeded");
     switch (update.sessionUpdate) {
       case "compaction_update":
       case "compaction_summary_chunk": {
@@ -2240,6 +2322,14 @@ class AcpSession implements ProviderSession {
           content: Array.isArray(content) ? content : known?.content,
           rawOutput: update.rawOutput ?? known?.rawOutput,
         };
+        const stream = mergeToolStream(known?.stream, update._meta);
+        if (stream !== undefined) next.stream = stream;
+        if (known?.images !== undefined) next.images = known.images;
+        if (
+          known?.mcp === true ||
+          (isRecordValue(update._meta) && update._meta["is_mcp_tool_call"] === true)
+        )
+          next.mcp = true;
         const sub = subagentInfo(update._meta);
         const subagent = sub === null ? known?.subagent : sub.subagent;
         const parentId = sub?.parentId ?? known?.parentId;
@@ -2266,6 +2356,7 @@ class AcpSession implements ProviderSession {
             ...(proposedPlan === undefined ? {} : { proposedPlan }),
           },
         });
+        this.emitToolImages(runId, id, next);
         return;
       }
       case "plan": {
@@ -2282,6 +2373,27 @@ class AcpSession implements ProviderSession {
       default:
         console.debug(`ignored session update: ${update.sessionUpdate ?? "(none)"}`);
     }
+  }
+
+  /**
+   * 工具调用带回的图片(Codex 的图片生成)作为单独一条 `item.image` 发出去,每张只发一次。读文件(kind `read`)
+   * 和 MCP 工具(codex-acp 标了 `is_mcp_tool_call`、Claude 的 `mcp__` 开头)回的图片是给模型看的,不往时间线里放。
+   */
+  private emitToolImages(runId: string, id: string, tool: ToolState): void {
+    if (tool.kind === "read" || tool.mcp === true || tool.title.startsWith("mcp__")) return;
+    const images = acpToolImages(tool.content);
+    const sent = tool.images ?? 0;
+    if (images.length <= sent) return;
+    tool.images = images.length;
+    images.slice(sent).forEach((image, index) => {
+      this.emit({
+        type: "item.image",
+        runId,
+        nativeKey: `i:t:${id}:${sent + index}`,
+        mimeType: image.mimeType,
+        data: image.data,
+      });
+    });
   }
 
   /** agent 向用户提问(表单请求)。永远交给用户,不按权限模式自动回答。 */

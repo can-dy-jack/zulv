@@ -52,6 +52,17 @@ describe("nativeModeId", () => {
       nativeModeId("auto-accept-edits", ["read-only", "workspace-write", "danger-full-access"]),
     ).toBeUndefined();
   });
+
+  it("codex-acp 的档位(带 agent-full-access):三档各有对应,Auto review 不算", () => {
+    const codex = ["read-only", "workspace-write", "agent", "agent-full-access"];
+    expect(nativeModeId("approval-required", codex)).toBe("read-only");
+    expect(nativeModeId("auto-accept-edits", codex)).toBe("workspace-write");
+    expect(nativeModeId("full-access", codex)).toBe("agent-full-access");
+    expect(runtimeModeOfNative("read-only", codex)).toBe("approval-required");
+    expect(runtimeModeOfNative("workspace-write", codex)).toBe("auto-accept-edits");
+    expect(runtimeModeOfNative("agent-full-access", codex)).toBe("full-access");
+    expect(runtimeModeOfNative("agent", codex)).toBeUndefined();
+  });
 });
 
 describe("runtimeModeOfNative", () => {

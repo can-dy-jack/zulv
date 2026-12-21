@@ -1887,6 +1887,8 @@ export const en = {
         "The turn stopped because it reached the provider's limit on model requests per turn.",
       retrying:
         "The model request failed ({{error}}); retrying in {{seconds}}s (attempt {{attempt}} of {{max}}).",
+      retryingNow:
+        "The model request failed ({{error}}); retrying (attempt {{attempt}} of {{max}}).",
       retrySucceeded: "The model request failed ({{error}}); it went through on retry {{attempt}}.",
       retryFailed:
         "The model request failed ({{error}}); automatic retries ran out ({{attempt}} of {{max}}).",

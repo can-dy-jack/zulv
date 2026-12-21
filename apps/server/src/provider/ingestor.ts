@@ -1067,12 +1067,15 @@ export function createIngestor({
             attempt: String(event.attempt),
             max: String(event.maxAttempts),
           };
+          // 没报等多久的(Codex 的重连)不写秒数
           const message =
             event.status === "waiting"
-              ? ref("run.retrying", {
-                  ...params,
-                  seconds: String(Math.max(1, Math.round((event.delayMs ?? 0) / 1000))),
-                })
+              ? event.delayMs === undefined
+                ? ref("run.retryingNow", params)
+                : ref("run.retrying", {
+                    ...params,
+                    seconds: String(Math.max(1, Math.round(event.delayMs / 1000))),
+                  })
               : ref(
                   event.status === "succeeded"
                     ? "run.retrySucceeded"

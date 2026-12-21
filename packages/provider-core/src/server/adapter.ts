@@ -311,7 +311,7 @@ export type AdapterEvent =
       readonly status: "waiting" | "succeeded" | "failed" | "cancelled";
       readonly attempt: number;
       readonly maxAttempts: number;
-      /** 只有 `waiting` 有。 */
+      /** 只有 `waiting` 有;agent 没说要等多久(Codex 的重连)就没有。 */
       readonly delayMs?: number;
       readonly error: string;
     }

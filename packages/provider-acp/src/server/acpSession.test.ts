@@ -29,6 +29,9 @@ function scriptedAgent(
       fromAgent.write(
         `${JSON.stringify({ jsonrpc: "2.0", method, params: { sessionId: "s1", ...params } })}\n`,
       ),
+    /** 事后回应一个当时没回的请求(`{ id, result }` 或 `{ id, error }`)。 */
+    reply: (message: Record<string, unknown>) =>
+      fromAgent.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`),
   };
   let buffer = "";
   toAgent.on("data", (chunk: Buffer) => {
@@ -787,6 +790,253 @@ describe("AcpSession extension progress", () => {
         tokensBefore: 9000,
       },
     ]);
+  });
+});
+
+describe("AcpSession Codex tool output, images and retries", () => {
+  const codexAgent = (reply: (message: Message) => unknown = () => undefined) =>
+    scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return reply(message);
+        default:
+          return null;
+      }
+    });
+
+  const toolDetails = (events: AdapterEvent[], id: string) =>
+    events.flatMap((event) =>
+      event.type === "item.updated" && event.nativeKey === `t:${id}` ? [event.item.detail] : [],
+    );
+
+  it("shows command output that codex-acp streams in _meta, with a non-zero exit code", async () => {
+    const { adapter, agent } = codexAgent();
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    // 2026-12 用 codex-acp 2.16.1 录下来的:终端命令
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "exec-1",
+      kind: "execute",
+      title: "for i in 1 2 3",
+      status: "in_progress",
+      content: [{ type: "terminal", terminalId: "exec-1" }],
+      rawInput: { command: '/bin/zsh -lc "echo line"' },
+      _meta: {
+        terminal_info: { cwd: "/tmp", terminal_id: "exec-1" },
+        terminal_output_delta: { data: "line-1\n", terminal_id: "exec-1" },
+      },
+    });
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "exec-1",
+      _meta: { terminal_output_delta: { data: "line-2\n", terminal_id: "exec-1" } },
+    });
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "exec-1",
+      status: "failed",
+      _meta: { terminal_exit: { exit_code: 3, signal: null, terminal_id: "exec-1" } },
+    });
+    // 读 / 列目录的命令:没有 terminal 块,rawOutput 只有退出码
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "exec-2",
+      kind: "read",
+      title: "List files",
+      status: "in_progress",
+    });
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "exec-2",
+      status: "completed",
+      rawOutput: { exit_code: 0 },
+      _meta: { terminal_output_delta: { data: "a.ts\n", terminal_id: "exec-2" } },
+    });
+    await flush();
+    expect(toolDetails(events, "exec-1").at(-1)).toEqual({
+      input: '/bin/zsh -lc "echo line"',
+      outputs: [
+        { type: "text", text: "line-1\nline-2\n" },
+        { type: "text", text: "Exit code: 3" },
+      ],
+    });
+    expect(toolDetails(events, "exec-2").at(-1)).toEqual({
+      outputs: [{ type: "text", text: "a.ts\n" }],
+    });
+    await session.close();
+  });
+
+  it("shows generated images once, but not images that a read or an MCP tool returned", async () => {
+    const { adapter, agent } = codexAgent();
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "draw" });
+    await flush();
+    const image = {
+      type: "content",
+      content: { type: "image", data: "iVBOR", mimeType: "image/png" },
+    };
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "ig-1",
+      kind: "other",
+      title: "Image generation",
+      status: "in_progress",
+    });
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "ig-1",
+      status: "completed",
+      content: [
+        { type: "content", content: { type: "text", text: "Revised prompt: a cat" } },
+        image,
+      ],
+      rawOutput: { status: "completed", revisedPrompt: "a cat", result: "iVBOR" },
+    });
+    // 同一份 content 再来一次不重复发
+    agent.notify({ sessionUpdate: "tool_call_update", toolCallId: "ig-1", status: "completed" });
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "mcp-1",
+      kind: "execute",
+      title: "browser_screenshot",
+      status: "completed",
+      content: [image],
+      _meta: { is_mcp_tool_call: true },
+    });
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "read-1",
+      kind: "read",
+      title: "Read shot.png",
+      status: "completed",
+      content: [image],
+    });
+    await flush();
+    expect(events.filter((event) => event.type === "item.image")).toEqual([
+      {
+        type: "item.image",
+        runId: "r1",
+        nativeKey: "i:t:ig-1:0",
+        mimeType: "image/png",
+        data: "iVBOR",
+      },
+    ]);
+    // 不退回 rawOutput(里面的 result 是图片的 base64)
+    expect(toolDetails(events, "ig-1").at(-1)).toEqual({
+      outputs: [{ type: "text", text: "Revised prompt: a cat" }],
+    });
+    await session.close();
+  });
+
+  it("turns Codex reconnects into a retry that succeeds on the next output, and other errors into notices", async () => {
+    const { adapter, agent } = codexAgent();
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    const codexError = (error: Record<string, unknown>) =>
+      agent.notify({ sessionUpdate: "session_info_update", _meta: { codex: { error } } });
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    codexError({
+      message: "Reconnecting... 1/5",
+      additionalDetails: "stream disconnected",
+      willRetry: true,
+    });
+    codexError({
+      message: "Reconnecting... 2/5",
+      additionalDetails: "stream disconnected",
+      willRetry: true,
+    });
+    // codex-acp 自己写的一段(没有 messageId)不算模型的输出
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "note" } });
+    agent.notify({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "msg_1",
+      content: { type: "text", text: "back" },
+    });
+    codexError({ message: "Reconnecting... waiting for network", willRetry: true });
+    codexError({ message: "Reconnecting... waiting for network", willRetry: true });
+    codexError({ message: "background turn failed", willRetry: false, turnId: "other" });
+    await flush();
+    expect(
+      events.filter((event) => event.type === "retry.updated" || event.type === "notice.added"),
+    ).toEqual([
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 1,
+        maxAttempts: 5,
+        error: "stream disconnected",
+      },
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 2,
+        maxAttempts: 5,
+        error: "stream disconnected",
+      },
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "succeeded",
+        attempt: 2,
+        maxAttempts: 5,
+        error: "stream disconnected",
+      },
+      { type: "notice.added", runId: "r1", text: "Reconnecting... waiting for network" },
+      { type: "notice.added", runId: "r1", text: "background turn failed" },
+    ]);
+    await session.close();
+  });
+
+  it("ends a Codex retry with the turn when the retries run out", async () => {
+    let promptId: number | undefined;
+    const { adapter, agent } = codexAgent((message) => {
+      promptId = message.id;
+      return undefined;
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    const reconnect = (message: string) =>
+      agent.notify({
+        sessionUpdate: "session_info_update",
+        _meta: { codex: { error: { message, additionalDetails: "503", willRetry: true } } },
+      });
+    // 回合之外的不记
+    reconnect("Reconnecting... 1/5");
+    await flush();
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    reconnect("Reconnecting... 5/5");
+    // 最终的原因是 codex-acp 自己写的一段正文,不算重试成功
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "503" } });
+    await flush();
+    agent.reply({ id: promptId, error: { code: -32603, message: "Codex turn failed." } });
+    await flush();
+    expect(
+      events.filter((event) => event.type === "retry.updated" || event.type === "turn.terminal"),
+    ).toMatchObject([
+      { type: "retry.updated", status: "waiting", attempt: 5, maxAttempts: 5 },
+      { type: "retry.updated", status: "failed", attempt: 5, maxAttempts: 5, error: "503" },
+      { type: "turn.terminal", status: "failed" },
+    ]);
+    await session.close();
   });
 });
 

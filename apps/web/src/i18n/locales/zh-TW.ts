@@ -1800,6 +1800,7 @@ export const zhTW = {
       requestLimit: "這一輪呼叫模型的次數到了供應商的上限，已停止。",
       retrying:
         "模型請求出錯（{{error}}），{{seconds}} 秒後自動重試（第 {{attempt}}/{{max}} 次）。",
+      retryingNow: "模型請求出錯（{{error}}），正在自動重試（第 {{attempt}}/{{max}} 次）。",
       retrySucceeded: "模型請求出錯（{{error}}），自動重試第 {{attempt}} 次後成功。",
       retryFailed: "模型請求出錯（{{error}}），自動重試 {{attempt}}/{{max}} 次後仍然失敗。",
       agentNotice: "{{text}}",

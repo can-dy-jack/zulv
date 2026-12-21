@@ -1802,6 +1802,7 @@ export const zhCN = {
       requestLimit: "这一轮调用模型的次数到了提供商的上限，已停止。",
       retrying:
         "模型请求出错（{{error}}），{{seconds}} 秒后自动重试（第 {{attempt}}/{{max}} 次）。",
+      retryingNow: "模型请求出错（{{error}}），正在自动重试（第 {{attempt}}/{{max}} 次）。",
       retrySucceeded: "模型请求出错（{{error}}），自动重试第 {{attempt}} 次后成功。",
       retryFailed: "模型请求出错（{{error}}），自动重试 {{attempt}}/{{max}} 次后仍然失败。",
       agentNotice: "{{text}}",

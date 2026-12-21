@@ -277,6 +277,7 @@ const IN_TURN_NOTICE_KEYS: ReadonlySet<string> = new Set([
   "session.planExited",
   "session.planExitedMode",
   "run.retrying",
+  "run.retryingNow",
   "run.retrySucceeded",
   "run.retryFailed",
   "run.retryCancelled",

@@ -35,8 +35,9 @@ export function acpToolInput(rawInput: unknown): string | undefined {
 }
 
 const OUTPUT_KEYS = ["formatted_output", "aggregated_output", "output", "stdout", "result", "text"];
+const EXIT_KEYS = ["exit_code", "exitCode"];
 
-/** `rawOutput` 里的文字:常见的输出字段,外加 stderr;都没有就是整个 JSON。 */
+/** `rawOutput` 里的文字:常见的输出字段,外加 stderr;只有退出码时没有;都没有就是整个 JSON。 */
 function rawOutputText(rawOutput: unknown): string | undefined {
   if (typeof rawOutput === "string") return rawOutput;
   if (Array.isArray(rawOutput)) {
@@ -52,31 +53,120 @@ function rawOutputText(rawOutput: unknown): string | undefined {
   const stderr = typeof rawOutput["stderr"] === "string" ? rawOutput["stderr"] : "";
   if (main !== undefined || stderr !== "")
     return [main ?? "", stderr].filter((part) => part !== "").join("\n");
+  if (Object.keys(rawOutput).every((key) => EXIT_KEYS.includes(key))) return undefined;
   return JSON.stringify(rawOutput, null, 2);
 }
 
+/** `rawOutput` 里的退出码(codex-acp 给非终端命令的是 `{ exit_code }`)。 */
+function rawExitCode(rawOutput: unknown): number | undefined {
+  if (!isRecord(rawOutput)) return undefined;
+  const code = EXIT_KEYS.map((key) => rawOutput[key]).find((value) => typeof value === "number");
+  return typeof code === "number" ? code : undefined;
+}
+
 /**
- * ACP 工具调用的 `content`(文字块、diff)→ 详情里的输出。`content` 里没有文字也没有 diff 时,
- * 退回 `rawOutput`(很多 agent 把命令输出只放在这里)。`terminal` 内容块不处理:我们没有声明终端能力。
+ * agent 在工具调用的 `_meta` 里分块发的东西(codex-acp 对没声明终端的客户端就这么发):命令输出
+ * `terminal_output_delta`(Zed 的写法是 `terminal_output`)每块接在后面,退出码 `terminal_exit.exit_code`,
+ * MCP 工具的进度 `mcp_output_delta` 每条一行。
  */
-export function acpToolOutputs(content: unknown, rawOutput: unknown): Outputs {
+export interface ToolStream {
+  readonly output?: string;
+  readonly exitCode?: number | null;
+  readonly progress?: string;
+}
+
+/** 攒的命令输出最多留这么多(开头一段 + 结尾),免得长时间跑的命令把内存吃满;详情存储时还会再截。 */
+const MAX_STREAM_CHARS = 256_000;
+const STREAM_HEAD_CHARS = 16_000;
+
+function appendCapped(previous: string | undefined, chunk: string): string {
+  const text = (previous ?? "") + chunk;
+  if (text.length <= MAX_STREAM_CHARS) return text;
+  return `${text.slice(0, STREAM_HEAD_CHARS)}\n…\n${text.slice(text.length - (MAX_STREAM_CHARS - STREAM_HEAD_CHARS))}`;
+}
+
+const chunkOf = (value: unknown): string | undefined =>
+  isRecord(value) && typeof value["data"] === "string" && value["data"] !== ""
+    ? value["data"]
+    : undefined;
+
+/** 把一次更新的 `_meta` 并进之前攒的;什么都没有就原样返回。 */
+export function mergeToolStream(
+  previous: ToolStream | undefined,
+  meta: unknown,
+): ToolStream | undefined {
+  if (!isRecord(meta)) return previous;
+  let next = previous;
+  const output = chunkOf(meta["terminal_output_delta"]) ?? chunkOf(meta["terminal_output"]);
+  if (output !== undefined) next = { ...next, output: appendCapped(next?.output, output) };
+  const exit = meta["terminal_exit"];
+  if (isRecord(exit) && (typeof exit["exit_code"] === "number" || exit["exit_code"] === null))
+    next = { ...next, exitCode: exit["exit_code"] };
+  const progress = chunkOf(meta["mcp_output_delta"])?.trim();
+  if (progress !== undefined && progress !== "")
+    next = {
+      ...next,
+      progress: appendCapped(
+        next?.progress === undefined ? undefined : `${next.progress}\n`,
+        progress,
+      ),
+    };
+  return next;
+}
+
+/** 工具调用 `content` 里的图片(Codex 生成的图片就放在这里)。 */
+export function acpToolImages(
+  content: unknown,
+): ReadonlyArray<{ readonly mimeType: string; readonly data: string }> {
+  const images: Array<{ readonly mimeType: string; readonly data: string }> = [];
+  for (const entry of Array.isArray(content) ? content : []) {
+    if (!isRecord(entry) || entry["type"] !== "content" || !isRecord(entry["content"])) continue;
+    const block = entry["content"];
+    if (
+      block["type"] === "image" &&
+      typeof block["data"] === "string" &&
+      block["data"] !== "" &&
+      typeof block["mimeType"] === "string"
+    )
+      images.push({ mimeType: block["mimeType"], data: block["data"] });
+  }
+  return images;
+}
+
+/**
+ * ACP 工具调用的 `content`(文字块、diff)→ 详情里的输出。`_meta` 里攒的命令输出放在 `terminal` 内容块的位置,
+ * 没有这个块就接在最后;非 0 的退出码另起一行。`content` 里什么都没有(图片也没有)时退回 `rawOutput`
+ * (很多 agent 把命令输出只放在这里),再没有才用 MCP 的进度。
+ */
+export function acpToolOutputs(content: unknown, rawOutput: unknown, stream?: ToolStream): Outputs {
   const outputs: Array<Outputs[number]> = [];
+  const streamed = stream?.output;
+  let placed = streamed === undefined;
+  let images = false;
   for (const entry of Array.isArray(content) ? content : []) {
     if (!isRecord(entry)) continue;
     if (entry["type"] === "diff" && typeof entry["path"] === "string") {
       const newText = typeof entry["newText"] === "string" ? entry["newText"] : "";
       const oldText = typeof entry["oldText"] === "string" ? entry["oldText"] : null;
       outputs.push({ type: "diff", path: entry["path"], oldText, newText });
+    } else if (entry["type"] === "terminal" && !placed) {
+      outputs.push({ type: "text", text: streamed! });
+      placed = true;
     } else if (entry["type"] === "content" && isRecord(entry["content"])) {
       const block = entry["content"];
       if (block["type"] === "text" && typeof block["text"] === "string")
         outputs.push({ type: "text", text: block["text"] });
+      else if (block["type"] === "image") images = true;
     }
   }
-  if (outputs.length === 0) {
-    const text = rawOutputText(rawOutput);
+  if (!placed) outputs.push({ type: "text", text: streamed! });
+  if (outputs.length === 0 && !images) {
+    const text = rawOutputText(rawOutput) ?? stream?.progress;
     if (text !== undefined) outputs.push({ type: "text", text });
   }
+  const exitCode = stream?.exitCode ?? rawExitCode(rawOutput);
+  if (typeof exitCode === "number" && exitCode !== 0)
+    outputs.push({ type: "text", text: `Exit code: ${exitCode}` });
   return outputs;
 }
 
@@ -85,8 +175,9 @@ export function acpToolDetail(parts: {
   readonly rawInput?: unknown;
   readonly content?: unknown;
   readonly rawOutput?: unknown;
+  readonly stream?: ToolStream;
 }): ToolDetailInput | undefined {
-  const outputs = acpToolOutputs(parts.content, parts.rawOutput);
+  const outputs = acpToolOutputs(parts.content, parts.rawOutput, parts.stream);
   // 有 diff 时参数 JSON 只是重复(改文件的参数里就是新旧内容),只留命令
   const input = outputs.some((output) => output.type === "diff")
     ? commandOf(parts.rawInput)

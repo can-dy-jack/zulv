@@ -19,19 +19,42 @@ const NATIVE_MODES: Record<RuntimeMode, ReadonlyArray<string>> = {
   "full-access": ["bypassPermissions", "full-access", "danger-full-access", "yolo", "auto-approve"],
 };
 
+/**
+ * codex-acp 的档位(有 `agent-full-access` 的就是它,和 DeepSeek Harness 的同名档位区分开):`read-only` 改文件、
+ * 联网都要用户批准,`workspace-write` 工作区里随便改、越界和联网才问,`agent-full-access` 什么都不问。
+ * 它默认的 `agent`(Auto review,由 guardian 模型代替用户审批)不对应任何一档。
+ */
+const CODEX_SIGNATURE = "agent-full-access";
+const CODEX_MODES: Record<RuntimeMode, string> = {
+  "approval-required": "read-only",
+  "auto-accept-edits": "workspace-write",
+  "full-access": "agent-full-access",
+};
+
 /** agent 提供的模式里对应这个权限模式的那个;没有就是 undefined。 */
 export function nativeModeId(
   mode: RuntimeMode,
   available: ReadonlyArray<string>,
 ): string | undefined {
+  if (available.includes(CODEX_SIGNATURE) && available.includes(CODEX_MODES[mode]))
+    return CODEX_MODES[mode];
   return NATIVE_MODES[mode].find((id) => available.includes(id));
 }
 
-/** 原生模式 → 对应的权限模式(agent 自己切过去时同步线程的设置);对应不上(如 Claude 的 `auto`)就是 undefined。 */
-export function runtimeModeOfNative(modeId: string): RuntimeMode | undefined {
-  return (Object.keys(NATIVE_MODES) as RuntimeMode[]).find((mode) =>
-    NATIVE_MODES[mode].includes(modeId),
-  );
+/**
+ * 原生模式 → 对应的权限模式(agent 自己切过去时同步线程的设置);对应不上(如 Claude 的 `auto`)就是 undefined。
+ * 传了 agent 提供的全部模式时,codex-acp 的档位也认。
+ */
+export function runtimeModeOfNative(
+  modeId: string,
+  available: ReadonlyArray<string> = [],
+): RuntimeMode | undefined {
+  const modes = Object.keys(NATIVE_MODES) as RuntimeMode[];
+  if (available.includes(CODEX_SIGNATURE)) {
+    const codex = modes.find((mode) => CODEX_MODES[mode] === modeId);
+    if (codex !== undefined) return codex;
+  }
+  return modes.find((mode) => NATIVE_MODES[mode].includes(modeId));
 }
 
 export interface PermissionOption {
