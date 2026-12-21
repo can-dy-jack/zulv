@@ -29,6 +29,17 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The provider did not switch Ultracode; continuing with its own setting: ${p.detail ?? ""}`,
   "run.agentInitiated": () =>
     "The provider kept working on its own (for example a goal or a background task).",
+  "run.outputLimit": () => "The reply hit the model's output length limit and was cut off.",
+  "run.requestLimit": () =>
+    "The turn stopped because it reached the provider's limit on model requests per turn.",
+  "run.retrying": (p) =>
+    `The model request failed (${p.error ?? ""}); retrying in ${p.seconds ?? ""}s (attempt ${p.attempt ?? ""} of ${p.max ?? ""}).`,
+  "run.retrySucceeded": (p) =>
+    `The model request failed (${p.error ?? ""}); it went through on retry ${p.attempt ?? ""}.`,
+  "run.retryFailed": (p) =>
+    `The model request failed (${p.error ?? ""}); automatic retries ran out (${p.attempt ?? ""} of ${p.max ?? ""}).`,
+  "run.retryCancelled": (p) =>
+    `The model request failed (${p.error ?? ""}); automatic retry was cancelled.`,
   "session.resumed": () => "Resumed the previous provider session.",
   "session.fresh": () =>
     "Started a new provider session; it does not remember the earlier conversation.",

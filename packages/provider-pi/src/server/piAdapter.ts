@@ -556,6 +556,9 @@ class PiSession implements ProviderSession {
   /** 本回合每个模型(`provider/id`,不知道是 ""):各次模型请求的用量之和。 */
   private turnUsage = new Map<string, { -readonly [K in keyof TurnUsageTokens]: number }>();
   private slashCommands: SlashCommandInfo[] | null = null;
+  /** 正在进行的一轮自动重试;`retries` 是本回合第几轮(nativeKey 用)。 */
+  private retry: { key: string; maxAttempts: number; error: string } | null = null;
+  private retries = 0;
   /** 本回合等用户回答的扩展弹窗,按 nativeKey(`ui:<pi 的请求 id>`)。 */
   private readonly dialogs = new Map<
     string,
@@ -652,6 +655,8 @@ class PiSession implements ProviderSession {
     this.tools.clear();
     this.compactions = 0;
     this.compacting = null;
+    this.retry = null;
+    this.retries = 0;
     this.turnUsage.clear();
     this.lastStop = { reason: undefined, error: undefined };
   }
@@ -916,7 +921,7 @@ class PiSession implements ProviderSession {
     for (const listener of this.closedListeners.splice(0)) listener();
   }
 
-  private finishTurn(status: Terminal, error: string | null): void {
+  private finishTurn(status: Terminal, error: string | null, limit?: "output"): void {
     const runId = this.runId;
     if (runId === null) return;
     this.runId = null;
@@ -929,6 +934,51 @@ class PiSession implements ProviderSession {
       runId,
       status: interrupted ? "interrupted" : status,
       error: interrupted ? null : error,
+      ...(limit === undefined ? {} : { limit }),
+    });
+  }
+
+  /**
+   * pi 的自动重试(`auto_retry_start` 每次重试前一条,`auto_retry_end` 收尾)。没有 end 就又来 start
+   * 是同一轮里的下一次;成功的请求之后才会有新的一轮。
+   */
+  private handleRetry(record: PiRecord): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    const attempt = positiveInt(record["attempt"]) ?? 1;
+    if (record["type"] === "auto_retry_start") {
+      const error = str(record["errorMessage"])?.trim() || "Unknown error";
+      this.retry ??= { key: `r:${++this.retries}`, maxAttempts: attempt, error };
+      this.retry.error = error;
+      this.retry.maxAttempts = positiveInt(record["maxAttempts"]) ?? this.retry.maxAttempts;
+      const delayMs = nonNeg(record["delayMs"]);
+      this.emit({
+        type: "retry.updated",
+        runId,
+        nativeKey: this.retry.key,
+        status: "waiting",
+        attempt,
+        maxAttempts: this.retry.maxAttempts,
+        ...(delayMs === undefined ? {} : { delayMs }),
+        error,
+      });
+      return;
+    }
+    const retry = this.retry;
+    if (retry === null) return;
+    this.retry = null;
+    const success = record["success"] === true;
+    this.emit({
+      type: "retry.updated",
+      runId,
+      nativeKey: retry.key,
+      status: success ? "succeeded" : this.stopRequested ? "cancelled" : "failed",
+      attempt,
+      maxAttempts: retry.maxAttempts,
+      error:
+        success || this.stopRequested
+          ? retry.error
+          : str(record["finalError"])?.trim() || retry.error,
     });
   }
 
@@ -992,6 +1042,9 @@ class PiSession implements ProviderSession {
       }
       case "extension_ui_request":
         return this.openDialog(record);
+      case "auto_retry_start":
+      case "auto_retry_end":
+        return this.handleRetry(record);
       default:
         return;
     }
@@ -1026,7 +1079,8 @@ class PiSession implements ProviderSession {
     if (aborted || this.lastStop.reason === "aborted") return this.finishTurn("interrupted", null);
     if (this.lastStop.reason === "error")
       return this.finishTurn("failed", this.lastStop.error ?? "pi reported a model error.");
-    this.finishTurn("completed", null);
+    // 最后一次请求写到输出上限被截断:pi 不会接着写,回合照常结束
+    this.finishTurn("completed", null, this.lastStop.reason === "length" ? "output" : undefined);
   }
 
   private reply(id: string, response: PiRecord): void {

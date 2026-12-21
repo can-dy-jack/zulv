@@ -1876,6 +1876,15 @@ export const en = {
         "The provider kept working on its own (for example a goal or a background task).",
       ultracodeFailed:
         "The provider did not switch Ultracode; continuing with its own setting: {{detail}}",
+      outputLimit: "The reply hit the model's output length limit and was cut off.",
+      requestLimit:
+        "The turn stopped because it reached the provider's limit on model requests per turn.",
+      retrying:
+        "The model request failed ({{error}}); retrying in {{seconds}}s (attempt {{attempt}} of {{max}}).",
+      retrySucceeded: "The model request failed ({{error}}); it went through on retry {{attempt}}.",
+      retryFailed:
+        "The model request failed ({{error}}); automatic retries ran out ({{attempt}} of {{max}}).",
+      retryCancelled: "The model request failed ({{error}}); automatic retry was cancelled.",
     },
     session: {
       resumed: "Resumed the previous provider session.",

@@ -8,6 +8,8 @@ import { StringDecoder } from "node:string_decoder";
 //   tool     运行一次写文件的工具(成功);toolfail 同上但工具报错
 //   toolimage 运行一次读图片的工具:结果里带一张图片
 //   error    模型报错(stopReason: error)
+//   length   最后一条助手消息写到输出上限(stopReason: length)
+//   retry    第一次请求 529,自动重试一次后成功;retryfail 重试 2 次仍失败;retrywait 重试前等 5 秒(用来测停止)
 //   ui       先发一个扩展 UI 的 confirm 请求,等到回答再继续(回复 `ui:<回答的 JSON>`);uiselect / uiinput /
 //            uieditor 换成对应的弹窗,uitimeout 的 confirm 带 300ms 超时(到点按默认值处理,回答 `{"timedOut":true}`)
 //   hang     回合不结束,也不响应 abort
@@ -146,7 +148,42 @@ async function runPrompt(message: string, images = 0) {
     index += 1;
   }
 
-  if (lower.includes("ui")) {
+  // 自动重试:和真实 pi 一样,失败的那条助手消息先结束(stopReason error),再 auto_retry_start、等 delayMs、
+  // 开一条新的助手消息;成功时在最后一条助手消息之后发 auto_retry_end
+  let retried = 0;
+  let retryFailed = false;
+  if (lower.includes("retry")) {
+    const attempts = lower.includes("retryfail") ? 2 : 1;
+    const failed = {
+      role: "assistant",
+      content: [],
+      stopReason: "error",
+      errorMessage: "529 overloaded",
+    };
+    const delayMs = lower.includes("retrywait") ? 5000 : 30;
+    for (let attempt = 1; attempt <= attempts && !aborted; attempt += 1) {
+      send({ type: "message_end", message: failed });
+      send({
+        type: "auto_retry_start",
+        attempt,
+        maxAttempts: attempts,
+        delayMs,
+        errorMessage: "529 overloaded",
+      });
+      retried = attempt;
+      for (let waited = 0; waited < delayMs && !aborted; waited += 10) await sleep(10);
+      if (aborted) {
+        send({ type: "auto_retry_end", success: false, attempt, finalError: "Retry cancelled" });
+        break;
+      }
+      send({ type: "message_start", message: { role: "assistant", content: [] } });
+    }
+    retryFailed = lower.includes("retryfail") && !aborted;
+  }
+
+  if (retryFailed || (aborted && retried > 0)) {
+    // 重试用完(或等重试时被停):不再输出正文
+  } else if (lower.includes("ui")) {
     const request = lower.includes("uiselect")
       ? { method: "select", title: "Pick one", options: ["Allow", "Block"] }
       : lower.includes("uieditor")
@@ -272,9 +309,14 @@ async function runPrompt(message: string, images = 0) {
   if (aborted) {
     stopReason = "aborted";
     errorMessage = "This operation was aborted";
+  } else if (retryFailed) {
+    stopReason = "error";
+    errorMessage = "529 still overloaded";
   } else if (lower.includes("error")) {
     stopReason = "error";
     errorMessage = "model exploded";
+  } else if (lower.includes("length")) {
+    stopReason = "length";
   }
   const final = {
     role: "assistant",
@@ -284,6 +326,13 @@ async function runPrompt(message: string, images = 0) {
     ...(withUsage ? assistantUsage() : {}),
   };
   send({ type: "message_end", message: final });
+  if (retried > 0 && !aborted)
+    send({
+      type: "auto_retry_end",
+      success: !retryFailed,
+      attempt: retried,
+      ...(retryFailed ? { finalError: errorMessage } : {}),
+    });
   send({ type: "turn_end", message: final });
   send({ type: "agent_end", messages: [final] });
   send({ type: "agent_settled", aborted });

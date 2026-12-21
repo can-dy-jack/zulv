@@ -253,10 +253,31 @@ export type AdapterEvent =
       readonly steerId: string;
     }
   | {
+      /**
+       * 模型请求出错后 agent 自己在重试(限流、过载、5xx)。同一个 `nativeKey` 是同一轮重试:
+       * `waiting` 每次重试前发一次(`delayMs` 后开始第 `attempt` 次),最后以 `succeeded` / `failed` /
+       * `cancelled`(用户停了回合)结束。`error` 是让它重试的那个错误。
+       */
+      readonly type: "retry.updated";
+      readonly runId: string;
+      readonly nativeKey: string;
+      readonly status: "waiting" | "succeeded" | "failed" | "cancelled";
+      readonly attempt: number;
+      readonly maxAttempts: number;
+      /** 只有 `waiting` 有。 */
+      readonly delayMs?: number;
+      readonly error: string;
+    }
+  | {
       readonly type: "turn.terminal";
       readonly runId: string;
       readonly status: "completed" | "interrupted" | "failed";
       readonly error: string | null;
+      /**
+       * 正常结束但是被上限截住的:`output` 回答写到输出长度上限被截断,`requests` 回合里调模型的次数到了上限。
+       * 只在 `completed` 时有意义。
+       */
+      readonly limit?: "output" | "requests";
     };
 
 /** 会话的压缩能力。 */

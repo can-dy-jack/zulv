@@ -271,11 +271,17 @@ const isHandoffNotice = (item: TurnItem): boolean =>
   item.type === "notice" &&
   (item.message?.key === "session.handoff" || item.message?.key === "session.handoffDelta");
 
-/** agent 在回合中途自己进出计划模式的提示:发生在回合里,留在原位,不提到用户消息上面。 */
+/** 发生在回合里的提示(进出计划模式、自动重试、被上限截住):留在原位,不提到用户消息上面。 */
 const IN_TURN_NOTICE_KEYS: ReadonlySet<string> = new Set([
   "session.planEntered",
   "session.planExited",
   "session.planExitedMode",
+  "run.retrying",
+  "run.retrySucceeded",
+  "run.retryFailed",
+  "run.retryCancelled",
+  "run.outputLimit",
+  "run.requestLimit",
 ]);
 const isInTurnNotice = (item: TurnItem): boolean =>
   IN_TURN_NOTICE_KEYS.has(item.message?.key ?? "");
@@ -307,7 +313,13 @@ function foldedItems(run: Run | undefined, items: ReadonlyArray<TurnItem>): Set<
   items.forEach((item, index) => {
     if (index < terminalIndex) {
       if (kept.has(item.id)) return;
-      if (isWork(item) || item.type === "assistant_message") hidden.add(item.id);
+      // 重试成功的提示是过程,和中间的工作一起收起
+      if (
+        isWork(item) ||
+        item.type === "assistant_message" ||
+        item.message?.key === "run.retrySucceeded"
+      )
+        hidden.add(item.id);
     } else if (index > terminalIndex && isWork(item) && item.status !== "failed") {
       // 回复之后收尾的工具调用也收起;失败的留着
       hidden.add(item.id);

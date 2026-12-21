@@ -156,6 +156,13 @@ const isText = (item: TurnItem) => item.type === "assistant_message" || item.typ
 const clipPlan = (text: string): string =>
   text.length > MAX_PROPOSED_PLAN_CHARS ? `${text.slice(0, MAX_PROPOSED_PLAN_CHARS)}\n\n…` : text;
 
+const MAX_RETRY_ERROR_CHARS = 200;
+/** 重试提示里的错误:只取第一行,太长截断(provider 的错误可能是整段 JSON)。 */
+const clipRetryError = (error: string): string => {
+  const line = error.trim().split("\n")[0]!.trim();
+  return line.length > MAX_RETRY_ERROR_CHARS ? `${line.slice(0, MAX_RETRY_ERROR_CHARS)}…` : line;
+};
+
 type ModeChanged = Extract<AdapterEvent, { type: "mode.changed" }>;
 
 /**
@@ -975,7 +982,49 @@ export function createIngestor({
           });
           return;
         }
+        case "retry.updated": {
+          settleText(state, "");
+          const params = {
+            error: clipRetryError(event.error),
+            attempt: String(event.attempt),
+            max: String(event.maxAttempts),
+          };
+          const message =
+            event.status === "waiting"
+              ? ref("run.retrying", {
+                  ...params,
+                  seconds: String(Math.max(1, Math.round((event.delayMs ?? 0) / 1000))),
+                })
+              : ref(
+                  event.status === "succeeded"
+                    ? "run.retrySucceeded"
+                    : event.status === "failed"
+                      ? "run.retryFailed"
+                      : "run.retryCancelled",
+                  params,
+                );
+          upsert(state, `retry:${event.nativeKey}`, {
+            type: "notice",
+            status: event.status === "waiting" ? "running" : "completed",
+            text: messageText(message),
+            message,
+            tool: null,
+          });
+          flush(state, true);
+          return;
+        }
         case "turn.terminal":
+          if (event.status === "completed" && event.limit !== undefined) {
+            settleText(state, "");
+            const message = ref(event.limit === "output" ? "run.outputLimit" : "run.requestLimit");
+            upsert(state, `limit:${state.nextOrdinal}`, {
+              type: "notice",
+              status: "completed",
+              text: messageText(message),
+              message,
+              tool: null,
+            });
+          }
           finish(threadId, event.runId, event.status, {
             error: event.error,
             ...(event.status === "failed" && event.error !== null

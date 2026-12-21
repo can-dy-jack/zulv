@@ -1792,6 +1792,13 @@ export const zhCN = {
       planModeUnsupported: "这个提供商没有计划模式，已为这个对话关闭计划模式。",
       agentInitiated: "提供商自行继续工作（例如目标或后台任务）。",
       ultracodeFailed: "提供商没能切换 Ultracode，继续使用它自己的设置：{{detail}}",
+      outputLimit: "回答写到了模型的输出长度上限，后面被截断了。",
+      requestLimit: "这一轮调用模型的次数到了提供商的上限，已停止。",
+      retrying:
+        "模型请求出错（{{error}}），{{seconds}} 秒后自动重试（第 {{attempt}}/{{max}} 次）。",
+      retrySucceeded: "模型请求出错（{{error}}），自动重试第 {{attempt}} 次后成功。",
+      retryFailed: "模型请求出错（{{error}}），自动重试 {{attempt}}/{{max}} 次后仍然失败。",
+      retryCancelled: "模型请求出错（{{error}}），已取消自动重试。",
     },
     session: {
       resumed: "已恢复此前的提供商会话。",

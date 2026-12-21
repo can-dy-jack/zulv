@@ -1120,8 +1120,12 @@ class AcpSession implements ProviderSession {
               return this.finishTurn("interrupted", null);
             case "refusal":
               return this.finishTurn("failed", "The agent refused the request.");
+            case "max_tokens":
+              return this.finishTurn("completed", null, "output");
+            case "max_turn_requests":
+              return this.finishTurn("completed", null, "requests");
             default:
-              // end_turn、max_tokens、max_turn_requests
+              // end_turn
               return this.finishTurn("completed", null);
           }
         },
@@ -1604,7 +1608,11 @@ class AcpSession implements ProviderSession {
   }
 
   /** 每条到达终态的路径都走这里:先把未回答的权限请求用 cancelled 回掉,再发 turn.terminal。 */
-  private finishTurn(status: "completed" | "interrupted" | "failed", error: string | null): void {
+  private finishTurn(
+    status: "completed" | "interrupted" | "failed",
+    error: string | null,
+    limit?: "output" | "requests",
+  ): void {
     if (this.autoIdleTimer !== null) {
       clearTimeout(this.autoIdleTimer);
       this.autoIdleTimer = null;
@@ -1619,6 +1627,7 @@ class AcpSession implements ProviderSession {
       runId,
       status: status === "failed" && this.stopRequested ? "interrupted" : status,
       error: status === "failed" && this.stopRequested ? null : error,
+      ...(limit === undefined ? {} : { limit }),
     });
   }
 

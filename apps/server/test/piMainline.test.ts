@@ -137,6 +137,84 @@ describe("pi provider (fake pi --mode rpc)", () => {
     expect(projection.turnItems.some((i) => i.status === "running")).toBe(false);
   });
 
+  describe("truncation and automatic retry", () => {
+    const notices = (p: ThreadProjection) =>
+      p.turnItems
+        .filter((i) => i.type === "notice")
+        .map((i) => [i.message?.key, i.message?.params, i.status]);
+
+    it("completes a reply cut off at the output limit with a notice after it", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      const command = send(core, threadId, "long length");
+
+      const projection = await waitForProjection(core, threadId, ended);
+      expect(runStatus(projection, command.runId)).toBe("completed");
+      expect(projection.turnItems.at(-1)).toMatchObject({
+        type: "notice",
+        message: { key: "run.outputLimit" },
+      });
+    });
+
+    it("shows pi waiting to retry, then that the retry went through", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      const command = send(core, threadId, "retry please");
+
+      const waiting = await waitForProjection(core, threadId, (p) =>
+        p.turnItems.some((i) => i.message?.key === "run.retrying"),
+      );
+      expect(notices(waiting)).toEqual([
+        [
+          "run.retrying",
+          { error: "529 overloaded", attempt: "1", max: "1", seconds: "1" },
+          "running",
+        ],
+      ]);
+
+      const projection = await waitForProjection(core, threadId, ended);
+      expect(runStatus(projection, command.runId)).toBe("completed");
+      expect(notices(projection)).toEqual([
+        ["run.retrySucceeded", { error: "529 overloaded", attempt: "1", max: "1" }, "completed"],
+      ]);
+      expect(projection.turnItems.at(-1)!.text).toBe("echo: retry please ");
+    });
+
+    it("says the retries ran out and fails the run with pi's last error", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      const command = send(core, threadId, "retryfail");
+
+      const projection = await waitForProjection(core, threadId, ended);
+      expect(runStatus(projection, command.runId)).toBe("failed");
+      expect(notices(projection)).toEqual([
+        ["run.retryFailed", { error: "529 still overloaded", attempt: "2", max: "2" }, "completed"],
+      ]);
+      expect(projection.runs[0]!.error).toBe("529 still overloaded");
+    });
+
+    it("stopping while pi waits to retry cancels the retry", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      const command = send(core, threadId, "retrywait");
+      await waitForProjection(core, threadId, (p) =>
+        p.turnItems.some((i) => i.message?.key === "run.retrying"),
+      );
+      core.sink.dispatch({
+        type: "run.interrupt",
+        commandId: id("cmd"),
+        threadId,
+        runId: command.runId,
+      });
+
+      const projection = await waitForProjection(core, threadId, ended);
+      expect(runStatus(projection, command.runId)).toBe("interrupted");
+      expect(notices(projection)).toEqual([
+        ["run.retryCancelled", { error: "529 overloaded", attempt: "1", max: "1" }, "completed"],
+      ]);
+    });
+  });
+
   describe("extension dialogs", () => {
     const waiting = (p: ThreadProjection) => p.runs.some((run) => run.status === "waiting");
     const respond = (

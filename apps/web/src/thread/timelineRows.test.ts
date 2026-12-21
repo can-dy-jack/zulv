@@ -388,6 +388,20 @@ describe("换模型、换 Provider 的分隔线", () => {
     );
     expect(shape(list).indexOf("item(exited)")).toBeGreaterThan(shape(list).indexOf("user(u2)"));
   });
+
+  it("重试成功的提示随中间过程收起;截断提示留在回复后面", () => {
+    const list = rows(
+      [
+        item("u1", "user_message"),
+        item("retried", "notice", { message: { key: "run.retrySucceeded" } }),
+        tool("read", "read"),
+        item("final", "assistant_message"),
+        item("cut", "notice", { message: { key: "run.outputLimit" } }),
+      ],
+      [run()],
+    );
+    expect(shape(list)).toEqual(["user(u1)", "fold", "assistant(final,meta)", "item(cut)"]);
+  });
 });
 
 describe("回复顶部的 Provider/模型/强度标识", () => {

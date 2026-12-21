@@ -1790,6 +1790,13 @@ export const zhTW = {
       planModeUnsupported: "這個供應商沒有計畫模式，已為這個對話關閉計畫模式。",
       agentInitiated: "供應商自行繼續工作（例如目標或背景任務）。",
       ultracodeFailed: "供應商沒能切換 Ultracode，繼續使用它自己的設定：{{detail}}",
+      outputLimit: "回答寫到了模型的輸出長度上限，後面被截斷了。",
+      requestLimit: "這一輪呼叫模型的次數到了供應商的上限，已停止。",
+      retrying:
+        "模型請求出錯（{{error}}），{{seconds}} 秒後自動重試（第 {{attempt}}/{{max}} 次）。",
+      retrySucceeded: "模型請求出錯（{{error}}），自動重試第 {{attempt}} 次後成功。",
+      retryFailed: "模型請求出錯（{{error}}），自動重試 {{attempt}}/{{max}} 次後仍然失敗。",
+      retryCancelled: "模型請求出錯（{{error}}），已取消自動重試。",
     },
     session: {
       resumed: "已恢復先前的供應商工作階段。",
