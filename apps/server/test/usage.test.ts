@@ -273,6 +273,27 @@ describe("usage statistics (fake pi)", () => {
     expect(core.usage.summary(range()).totals).toMatchObject({ turns: 1, totalTokens: 350 });
   });
 
+  it("records what pi spent writing the summary of a manual compaction", async () => {
+    const core = startPi(["--usage"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    const runId = id("run");
+    core.sink.dispatch({
+      type: "thread.compact",
+      commandId: id("cmd"),
+      threadId,
+      runId,
+      itemId: id("item"),
+    });
+    await waitForProjection(core, threadId, (p) => p.runs.length === 2 && idle(p));
+    expect(piRows(core).find((row) => row.run_id === runId)).toMatchObject({
+      model_id: "fake/fast",
+      input: 1000,
+      output: 60,
+    });
+  });
+
   it("records nothing when pi does not report usage", async () => {
     const core = startPi([]);
     const { threadId } = createThread(core);

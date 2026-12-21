@@ -271,7 +271,7 @@ const isHandoffNotice = (item: TurnItem): boolean =>
   item.type === "notice" &&
   (item.message?.key === "session.handoff" || item.message?.key === "session.handoffDelta");
 
-/** 发生在回合里的提示(进出计划模式、自动重试、被上限截住):留在原位,不提到用户消息上面。 */
+/** 发生在回合里的提示(进出计划模式、自动重试、被上限截住、agent 自己的通知):留在原位,不提到用户消息上面。 */
 const IN_TURN_NOTICE_KEYS: ReadonlySet<string> = new Set([
   "session.planEntered",
   "session.planExited",
@@ -282,6 +282,7 @@ const IN_TURN_NOTICE_KEYS: ReadonlySet<string> = new Set([
   "run.retryCancelled",
   "run.outputLimit",
   "run.requestLimit",
+  "run.agentNotice",
 ]);
 const isInTurnNotice = (item: TurnItem): boolean =>
   IN_TURN_NOTICE_KEYS.has(item.message?.key ?? "");

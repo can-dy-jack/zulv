@@ -1884,6 +1884,7 @@ export const en = {
       retrySucceeded: "The model request failed ({{error}}); it went through on retry {{attempt}}.",
       retryFailed:
         "The model request failed ({{error}}); automatic retries ran out ({{attempt}} of {{max}}).",
+      agentNotice: "{{text}}",
       retryCancelled: "The model request failed ({{error}}); automatic retry was cancelled.",
     },
     session: {

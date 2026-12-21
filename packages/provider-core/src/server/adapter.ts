@@ -270,6 +270,15 @@ export type AdapterEvent =
     }
   | {
       /**
+       * agent 在回合里给用户看的一句说明(pi 扩展的 `notify`、扩展出错、扩展发的可见消息)。原文,不翻译;
+       * 时间线里是一条回合内的提示。
+       */
+      readonly type: "notice.added";
+      readonly runId: string;
+      readonly text: string;
+    }
+  | {
+      /**
        * 回合 `runId` 的提示词在 agent 原生会话里的位置(pi:这条用户消息的 entry id)。回退到这个回合、
        * 或分支时要丢掉它,就把它作为 `OpenSessionInput.branch.before` 传回来。可能在回合结束后才到。
        */

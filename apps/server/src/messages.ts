@@ -38,6 +38,7 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The model request failed (${p.error ?? ""}); it went through on retry ${p.attempt ?? ""}.`,
   "run.retryFailed": (p) =>
     `The model request failed (${p.error ?? ""}); automatic retries ran out (${p.attempt ?? ""} of ${p.max ?? ""}).`,
+  "run.agentNotice": (p) => p.text ?? "",
   "run.retryCancelled": (p) =>
     `The model request failed (${p.error ?? ""}); automatic retry was cancelled.`,
   "session.resumed": () => "Resumed the previous provider session.",

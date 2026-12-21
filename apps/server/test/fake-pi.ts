@@ -10,6 +10,9 @@ import { StringDecoder } from "node:string_decoder";
 //   edittool 一次 edit,结果 details 里带 pi 算好的 unified diff(`@@ -41,3 +41,3 @@`)
 //   nested   一次 codemode,脚本里调了一次 read(id `call_code/1`,带 parentToolCallId)
 //   toolimage 运行一次读图片的工具:结果里带一张图片
+//   extnotice 扩展发一条 notify、报一次 extension_error、发两条 custom 消息(display true / false)
+//   rename   发 session_info_changed(会话名 "Named by extension")
+//   thinkup  把思考强度改成 high 并发 thinking_level_changed(像扩展改的)
 //   error    模型报错(stopReason: error)
 //   length   最后一条助手消息写到输出上限(stopReason: length)
 //   retry    第一次请求 529,自动重试一次后成功;retryfail 重试 2 次仍失败;retrywait 重试前等 5 秒(用来测停止)
@@ -189,6 +192,39 @@ async function runPrompt(message: string, images = 0) {
   let stopReason = "stop";
   let errorMessage: string | undefined;
   let index = 0;
+
+  if (lower.includes("extnotice")) {
+    // 扩展的通知、出错和发给用户看的消息(display:false 的不显示)
+    send({
+      type: "extension_ui_request",
+      id: "n1",
+      method: "notify",
+      message: "heads up",
+      notifyType: "info",
+    });
+    send({
+      type: "extension_error",
+      extensionPath: "/x/guard.ts",
+      event: "tool_call",
+      error: "boom",
+    });
+    for (const display of [true, false]) {
+      const custom = {
+        role: "custom",
+        customType: "note",
+        content: [{ type: "text", text: `shown=${display}` }],
+        display,
+      };
+      send({ type: "message_start", message: custom });
+      send({ type: "message_end", message: custom });
+    }
+  }
+  if (lower.includes("rename")) send({ type: "session_info_changed", name: "Named by extension" });
+  if (lower.includes("thinkup")) {
+    // 扩展自己把强度调高了
+    thinking = "high";
+    send({ type: "thinking_level_changed", level: "high" });
+  }
 
   if (lower.includes("think")) {
     update({ type: "thinking_start", contentIndex: index });
@@ -617,6 +653,10 @@ function handle(command: Rec) {
         firstKeptEntryId: "e1",
         tokensBefore: contextTokens,
         estimatedTokensAfter: 300,
+        // 写摘要花的(--usage 时)
+        ...(withUsage
+          ? { usage: { input: 1000, output: 60, cacheRead: 0, cacheWrite: 0, totalTokens: 1060 } }
+          : {}),
       };
       send({ type: "compaction_start", reason: "manual" });
       setTimeout(() => {

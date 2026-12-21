@@ -1798,6 +1798,7 @@ export const zhCN = {
         "模型请求出错（{{error}}），{{seconds}} 秒后自动重试（第 {{attempt}}/{{max}} 次）。",
       retrySucceeded: "模型请求出错（{{error}}），自动重试第 {{attempt}} 次后成功。",
       retryFailed: "模型请求出错（{{error}}），自动重试 {{attempt}}/{{max}} 次后仍然失败。",
+      agentNotice: "{{text}}",
       retryCancelled: "模型请求出错（{{error}}），已取消自动重试。",
     },
     session: {

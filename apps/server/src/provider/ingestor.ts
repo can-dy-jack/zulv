@@ -157,6 +157,8 @@ const clipPlan = (text: string): string =>
   text.length > MAX_PROPOSED_PLAN_CHARS ? `${text.slice(0, MAX_PROPOSED_PLAN_CHARS)}\n\n…` : text;
 
 const MAX_RETRY_ERROR_CHARS = 200;
+/** agent 发来的提示(扩展通知等)最多这么长。 */
+const MAX_NOTICE_CHARS = 2000;
 /** 重试提示里的错误:只取第一行,太长截断(provider 的错误可能是整段 JSON)。 */
 const clipRetryError = (error: string): string => {
   const line = error.trim().split("\n")[0]!.trim();
@@ -981,6 +983,24 @@ export function createIngestor({
               ],
             };
           });
+          return;
+        }
+        case "notice.added": {
+          settleText(state, "");
+          const text = event.text.trim();
+          if (text === "") return;
+          // 原文;用 key 只是为了让界面把它留在回合里原位(不提到用户消息上面)
+          const message = ref("run.agentNotice", {
+            text: text.length > MAX_NOTICE_CHARS ? `${text.slice(0, MAX_NOTICE_CHARS)}…` : text,
+          });
+          upsert(state, `agent-notice:${state.nextOrdinal}`, {
+            type: "notice",
+            status: "completed",
+            text: messageText(message),
+            message,
+            tool: null,
+          });
+          flush(state, true);
           return;
         }
         case "retry.updated": {

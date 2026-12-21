@@ -96,6 +96,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.retrySucceeded",
   "run.retryFailed",
   "run.retryCancelled",
+  "run.agentNotice",
   "session.resumed",
   "session.fresh",
   "session.handoff",

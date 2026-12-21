@@ -1796,6 +1796,7 @@ export const zhTW = {
         "模型請求出錯（{{error}}），{{seconds}} 秒後自動重試（第 {{attempt}}/{{max}} 次）。",
       retrySucceeded: "模型請求出錯（{{error}}），自動重試第 {{attempt}} 次後成功。",
       retryFailed: "模型請求出錯（{{error}}），自動重試 {{attempt}}/{{max}} 次後仍然失敗。",
+      agentNotice: "{{text}}",
       retryCancelled: "模型請求出錯（{{error}}），已取消自動重試。",
     },
     session: {

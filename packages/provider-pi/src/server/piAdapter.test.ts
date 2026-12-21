@@ -40,6 +40,24 @@ describe("piMessageUsage", () => {
     });
   });
 
+  it("bills the model the provider actually used, and takes only provider-reported cost", () => {
+    expect(
+      piMessageUsage({
+        provider: "openrouter",
+        model: "openrouter/free",
+        responseModel: "nvidia/nemotron:free",
+        usage: { input: 1, output: 2, cost: { total: 0, totalFromProvider: true } },
+      }),
+    ).toMatchObject({ model: "openrouter/nvidia/nemotron:free", costUsd: 0 });
+    // pi 按价目表估的金额不要
+    expect(
+      piMessageUsage({
+        ...message,
+        usage: { ...message.usage, cost: { total: 9, totalFromProvider: false } },
+      }),
+    ).not.toHaveProperty("costUsd");
+  });
+
   it("is undefined when input or output is missing or not a plain count", () => {
     expect(piMessageUsage(undefined)).toBeUndefined();
     expect(piMessageUsage({ usage: { output: 1 } })).toBeUndefined();

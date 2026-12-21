@@ -64,14 +64,14 @@ const rec = (value: unknown): PiRecord | undefined =>
 type TurnUsageTokens = Extract<AdapterEvent, { type: "turn.usage" }>["parts"][number]["tokens"];
 
 /**
- * pi 助手消息(`message_end`)里这一次模型请求的用量:`input` 不含缓存,`reasoning` 是 `output` 的子集,
- * 和 zulv 的口径一致。模型取消息自己带的 `provider/id`(一个回合里可以换模型、重试)。
- * 缺 `input` / `output` 或有负数、非有限数就算没有(不当 0 记)。
+ * pi 的一份用量(`Usage`:助手消息、工具结果、压缩结果里都有):`input` 不含缓存,`reasoning` 是 `output` 的子集,
+ * 和 zulv 的口径一致。缺 `input` / `output` 或有负数、非有限数就算没有(不当 0 记)。
+ * `costUsd` 只取 provider 自己报的金额(`cost.totalFromProvider`),pi 按价目表估的不要。
  */
-export function piMessageUsage(
-  message: PiRecord | undefined,
-): { readonly model: string | null; readonly tokens: TurnUsageTokens } | undefined {
-  const usage = rec(message?.["usage"]);
+export function piUsage(
+  value: unknown,
+): { readonly tokens: TurnUsageTokens; readonly costUsd?: number } | undefined {
+  const usage = rec(value);
   const ok = (value: unknown): value is number =>
     typeof value === "number" && Number.isFinite(value) && value >= 0;
   const input = usage?.["input"];
@@ -80,10 +80,9 @@ export function piMessageUsage(
   const cacheRead = usage?.["cacheRead"];
   const cacheWrite = usage?.["cacheWrite"];
   const reasoning = usage?.["reasoning"];
-  const provider = str(message?.["provider"]);
-  const id = str(message?.["model"]);
+  const cost = rec(usage?.["cost"]);
+  const total = cost?.["total"];
   return {
-    model: provider === undefined || id === undefined ? null : piModelId(provider, id),
     tokens: {
       input,
       cacheRead: ok(cacheRead) ? cacheRead : 0,
@@ -91,6 +90,27 @@ export function piMessageUsage(
       output,
       reasoning: ok(reasoning) ? Math.min(reasoning, output) : 0,
     },
+    ...(cost?.["totalFromProvider"] === true && ok(total) ? { costUsd: total } : {}),
+  };
+}
+
+/**
+ * pi 助手消息(`message_end`)里这一次模型请求的用量(`piUsage`)。模型取消息自己带的 provider 加
+ * provider 报的实际模型(`responseModel`,自动路由的 provider 会换成具体模型),没有再用请求的模型;
+ * 一个回合里可以换模型、重试,所以按消息算。
+ */
+export function piMessageUsage(
+  message: PiRecord | undefined,
+):
+  | { readonly model: string | null; readonly tokens: TurnUsageTokens; readonly costUsd?: number }
+  | undefined {
+  const usage = piUsage(message?.["usage"]);
+  if (usage === undefined) return undefined;
+  const provider = str(message?.["provider"]);
+  const id = str(message?.["responseModel"])?.trim() || str(message?.["model"]);
+  return {
+    model: provider === undefined || id === undefined ? null : piModelId(provider, id),
+    ...usage,
   };
 }
 
@@ -303,6 +323,17 @@ export function readBeforeWrite(cwd: string, path: string): string | null | unde
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined;
   }
+}
+
+/** 消息内容(字符串,或内容块里的文字)拼成一段。 */
+export function piContentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  return (Array.isArray(content) ? content : [])
+    .flatMap((block) => {
+      const text = str(rec(block)?.["text"]);
+      return rec(block)?.["type"] === "text" && text !== undefined ? [text] : [];
+    })
+    .join("\n");
 }
 
 /** pi 工具结果(`result` / `partialResult`)里的文字块。 */
@@ -723,7 +754,10 @@ class PiSession implements ProviderSession {
   private compacting: { key: string; trigger: "manual" | "auto" } | null = null;
   private lastUsage: Extract<AdapterEvent, { type: "context.updated" }> | null = null;
   /** 本回合每个模型(`provider/id`,不知道是 ""):各次模型请求的用量之和。 */
-  private turnUsage = new Map<string, { -readonly [K in keyof TurnUsageTokens]: number }>();
+  private turnUsage = new Map<
+    string,
+    { tokens: { -readonly [K in keyof TurnUsageTokens]: number }; costUsd: number | null }
+  >();
   private slashCommands: SlashCommandInfo[] | null = null;
   /** 正在进行的一轮自动重试;`retries` 是本回合第几轮(nativeKey 用)。 */
   private retry: { key: string; maxAttempts: number; error: string } | null = null;
@@ -859,31 +893,48 @@ class PiSession implements ProviderSession {
     this.lastStop = { reason: undefined, error: undefined };
   }
 
-  private addUsage(message: PiRecord): void {
-    const entry = piMessageUsage(message);
+  /**
+   * 记一份用量:模型请求(助手消息)、工具内部调模型(工具结果的 `usage`,不知道是哪个模型)、压缩(用当前模型)。
+   * 同一个模型的金额只有每一份都是 provider 报的才算数,缺一份就不报(交给价目表估)。
+   */
+  private addUsage(
+    entry: { model: string | null; tokens: TurnUsageTokens; costUsd?: number } | undefined,
+  ): void {
     if (entry === undefined) return;
     const key = entry.model ?? "";
     const sum = this.turnUsage.get(key) ?? {
-      input: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      output: 0,
-      reasoning: 0,
+      tokens: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0 },
+      costUsd: 0 as number | null,
     };
     for (const field of ["input", "cacheRead", "cacheWrite", "output", "reasoning"] as const)
-      sum[field] += entry.tokens[field];
+      sum.tokens[field] += entry.tokens[field];
+    sum.costUsd =
+      sum.costUsd === null || entry.costUsd === undefined ? null : sum.costUsd + entry.costUsd;
     this.turnUsage.set(key, sum);
   }
 
   /** 回合结束前把本回合的用量发出去(按模型拆分);一个 token 也没花就不发。 */
   private emitTurnUsage(runId: string): void {
-    const parts = [...this.turnUsage].flatMap(([model, tokens]) =>
+    const parts = [...this.turnUsage].flatMap(([model, { tokens, costUsd }]) =>
       tokens.input + tokens.cacheRead + tokens.cacheWrite + tokens.output === 0
         ? []
-        : [{ tokens, ...(model === "" ? {} : { model }) }],
+        : [
+            {
+              tokens,
+              ...(model === "" ? {} : { model }),
+              ...(costUsd === null ? {} : { costUsd }),
+            },
+          ],
     );
     this.turnUsage.clear();
     if (parts.length > 0) this.emit({ type: "turn.usage", runId, parts, byModel: true });
+  }
+
+  /** 压缩时写摘要花的(结果里的 `usage`):按当前模型记。 */
+  private addCompactionUsage(result: PiRecord | undefined): void {
+    if (this.runId === null) return;
+    const usage = piUsage(result?.["usage"]);
+    if (usage !== undefined) this.addUsage({ model: this.currentModel, ...usage });
   }
 
   compaction(): CompactionSupport {
@@ -906,6 +957,7 @@ class PiSession implements ProviderSession {
           if (this.runId === input.runId && this.compactions === 0) {
             this.compactions = 1;
             this.emitCompaction("c:1", "manual", "completed", rec(result));
+            this.addCompactionUsage(rec(result));
           }
           this.finishTurn("completed", null);
           void this.refreshStats(num(rec(result)?.["estimatedTokensAfter"]));
@@ -1204,12 +1256,24 @@ class PiSession implements ProviderSession {
         return this.handleMessageUpdate(rec(record["assistantMessageEvent"]));
       case "message_end": {
         const message = rec(record["message"]);
-        if (message?.["role"] === "assistant") {
+        const role = message?.["role"];
+        if (role === "assistant") {
           this.lastStop = {
-            reason: str(message["stopReason"]),
-            error: str(message["errorMessage"]),
+            reason: str(message!["stopReason"]),
+            error: str(message!["errorMessage"]),
           };
-          if (this.runId !== null) this.addUsage(message);
+          if (this.runId !== null) this.addUsage(piMessageUsage(message));
+        } else if (role === "toolResult" && this.runId !== null) {
+          // 工具内部调模型花的(子 agent 类扩展):不知道是哪个模型
+          const usage = piUsage(message!["usage"]);
+          if (usage !== undefined) this.addUsage({ model: null, ...usage });
+        } else if (role === "custom" && message!["display"] === true && this.runId !== null) {
+          // 扩展发给用户看的消息
+          this.emit({
+            type: "notice.added",
+            runId: this.runId,
+            text: piContentText(message!["content"]),
+          });
         }
         return;
       }
@@ -1240,10 +1304,40 @@ class PiSession implements ProviderSession {
         const status =
           result !== undefined ? "completed" : record["aborted"] === true ? "cancelled" : "failed";
         this.emitCompaction(key, trigger, status, result, str(record["errorMessage"]));
+        this.addCompactionUsage(result);
         return;
       }
       case "extension_ui_request":
+        if (record["method"] === "notify") {
+          const text = str(record["message"]);
+          if (this.runId !== null && text !== undefined)
+            this.emit({ type: "notice.added", runId: this.runId, text });
+          return;
+        }
         return this.openDialog(record);
+      case "extension_error": {
+        if (this.runId === null) return;
+        const path = str(record["extensionPath"]) ?? "extension";
+        const name = path.split(/[\\/]/).at(-1) ?? path;
+        const on = str(record["event"]);
+        this.emit({
+          type: "notice.added",
+          runId: this.runId,
+          text: `Extension ${name} failed${on === undefined ? "" : ` (${on})`}: ${str(record["error"]) ?? "unknown error"}`,
+        });
+        return;
+      }
+      case "thinking_level_changed": {
+        // 扩展或 pi 自己改了强度(换模型时被夹到新模型支持的范围):之后的回合按新的记
+        const level = str(record["level"]);
+        if (level !== undefined) this.thinkingCurrent = level;
+        return;
+      }
+      case "session_info_changed": {
+        const name = str(record["name"])?.trim();
+        if (name) this.emit({ type: "title.updated", text: name });
+        return;
+      }
       case "auto_retry_start":
       case "auto_retry_end":
         return this.handleRetry(record);

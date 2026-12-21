@@ -93,6 +93,56 @@ describe("pi provider (fake pi --mode rpc)", () => {
     expect(existsSync(join(cwd, "pi-created.txt"))).toBe(true);
   });
 
+  it("shows extension notifications, errors and visible messages in place in the turn", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    send(core, threadId, "extnotice");
+    const projection = await waitForProjection(core, threadId, ended);
+    expect(
+      projection.turnItems
+        .filter((i) => i.message?.key === "run.agentNotice")
+        .map((i) => i.message?.params?.["text"]),
+    ).toEqual(["heads up", "Extension guard.ts failed (tool_call): boom", "shown=true"]);
+  });
+
+  it("takes the session name an extension gives as the conversation title", async () => {
+    // 标题生成器一直没结果:等 agent 自己起标题的那段时间里,扩展给的会话名顶上
+    const core = start({
+      titleGenerator: () => ({ generate: () => new Promise<string | null>(() => {}) }),
+      titleAgentGraceMs: 60_000,
+    });
+    const { threadId } = createThread(core);
+    send(core, threadId, "please rename");
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => p.thread.title === "Named by extension",
+    );
+    expect(projection.thread.title).toBe("Named by extension");
+  });
+
+  it("follows a thinking level pi changed on its own for the next turns", async () => {
+    const core = start({
+      agents: singleAgent(fakePiAdapter(process.execPath, [FAKE_PI, "--rich"])),
+    });
+    const { threadId } = createThread(core);
+    core.sink.dispatch({
+      type: "thread.setModel",
+      commandId: id("cmd"),
+      threadId,
+      modelId: "fake/smart",
+    });
+    send(core, threadId, "thinkup");
+    await waitForProjection(core, threadId, ended);
+    const next = send(core, threadId, "again");
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => runStatus(p, next.runId) === "completed",
+    );
+    expect(projection.runs.find((r) => r.id === next.runId)?.thinkingLevel).toBe("high");
+  });
+
   describe("tool calls", () => {
     const toolItem = (p: ThreadProjection, nativeId: string) =>
       p.turnItems.find((i) => i.tool?.nativeId === nativeId)!;
