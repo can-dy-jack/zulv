@@ -857,6 +857,8 @@ export const zhTW = {
       compact: "壓縮上下文，可以寫上要保留什麼",
       plan: "計畫模式：先調查、提出計畫，確認後再動手",
       agentCommand: "執行供應商的命令",
+      group: { extension: "擴充指令", prompt: "提示詞範本", skill: "技能" },
+      scopeProject: "專案",
       empty: "沒有符合的命令",
       loading: "正在讀取命令…",
     },

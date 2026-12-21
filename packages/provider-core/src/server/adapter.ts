@@ -90,6 +90,10 @@ export interface SlashCommandInfo {
   readonly description?: string;
   /** 收参数时有(`hint` 是参数提示);确定不收参数就没有这个字段。 */
   readonly input?: { readonly hint?: string };
+  /** 命令从哪来(菜单按它分组):扩展命令、提示词模板、技能;agent 不分就没有。 */
+  readonly source?: "extension" | "prompt" | "skill";
+  /** 来自用户级还是项目级的配置。 */
+  readonly scope?: "user" | "project";
 }
 
 export type AdapterEvent =

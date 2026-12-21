@@ -424,7 +424,18 @@ export function piSlashCommands(data: unknown): SlashCommandInfo[] {
     const name = str(rec(entry)?.["name"])?.trim().replace(/^\/+/, "");
     if (!name) return [];
     const description = str(rec(entry)?.["description"])?.trim();
-    return [{ name, ...(description ? { description } : {}), input: {} }];
+    const source = str(rec(entry)?.["source"]);
+    const scope = str(rec(rec(entry)?.["sourceInfo"])?.["scope"]);
+    return [
+      {
+        name,
+        ...(description ? { description } : {}),
+        input: {},
+        ...(source === "extension" || source === "prompt" || source === "skill" ? { source } : {}),
+        // `temporary`(命令行临时加的)不算用户级也不算项目级
+        ...(scope === "user" || scope === "project" ? { scope } : {}),
+      },
+    ];
   });
 }
 

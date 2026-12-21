@@ -611,7 +611,12 @@ function handle(command: Rec) {
       return respond(id, "get_commands", {
         data: {
           commands: [
-            { name: "fix-tests", description: "Fix failing tests", source: "prompt" },
+            {
+              name: "fix-tests",
+              description: "Fix failing tests",
+              source: "prompt",
+              sourceInfo: { scope: "project" },
+            },
             { name: "skill:review", description: "Review code", source: "skill" },
             { name: "ext", source: "extension" },
           ],

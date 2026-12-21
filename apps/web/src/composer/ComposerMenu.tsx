@@ -1,5 +1,5 @@
 import { File, Folder } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { Fragment, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { LanguageIcon } from "../icons/LanguageIcon.tsx";
 import { languageIcon } from "../icons/languageIcons.ts";
@@ -21,6 +21,8 @@ interface ComposerMenuProps {
   readonly activeId: string | null;
   /** 还在取(第一次取 agent 的命令,或这次的文件搜索还没回来)。 */
   readonly loading: boolean;
+  /** 列表是按来源排好的(没有搜索词):命令按来源分组,各组前有标题。 */
+  readonly grouped?: boolean;
   readonly onHighlight: (id: string) => void;
   readonly onSelect: (item: ComposerMenuItem) => void;
 }
@@ -51,6 +53,7 @@ export function ComposerMenu({
   items,
   activeId,
   loading,
+  grouped = false,
   onHighlight,
   onSelect,
 }: ComposerMenuProps) {
@@ -80,34 +83,53 @@ export function ComposerMenu({
           aria-label={kind === "slash" ? t("composer.slash.label") : t("composer.mention.label")}
           className={styles.list}
         >
-          {items.map((item) => {
+          {items.map((item, index) => {
             const mention = isMentionItem(item);
             const description = mention ? item.parent : item.description;
             const hint = !mention && "hint" in item ? item.hint : undefined;
+            const source = !mention && item.kind === "agent" ? item.source : undefined;
+            const scope = !mention && item.kind === "agent" ? item.scope : undefined;
+            const previous = items[index - 1];
+            const previousSource =
+              previous !== undefined && !isMentionItem(previous) && previous.kind === "agent"
+                ? previous.source
+                : undefined;
+            // 来源一变就起一个新组的标题(zulv 自己的命令和没有来源的命令不带标题)
+            const heading =
+              grouped && source !== undefined && source !== previousSource ? source : null;
             return (
-              <div
-                key={item.id}
-                id={menuOptionId(id, item.id)}
-                role="option"
-                aria-selected={item.id === activeId}
-                className={styles.item}
-                data-menu-item-id={item.id}
-                // 别让输入框失焦(失焦会收起列表)
-                onMouseDown={(event) => event.preventDefault()}
-                onMouseMove={() => item.id !== activeId && onHighlight(item.id)}
-                onClick={() => onSelect(item)}
-              >
-                {mention && <EntryIcon item={item} />}
-                <span className={styles.label}>{mention ? item.name : `/${item.name}`}</span>
-                {hint !== undefined && (
-                  <span className={styles.hint} title={hint}>
-                    {hint}
-                  </span>
+              <Fragment key={item.id}>
+                {heading !== null && (
+                  <div className={styles.group} role="presentation" data-menu-group={heading}>
+                    {t(`composer.slash.group.${heading}`)}
+                  </div>
                 )}
-                <span className={styles.description} title={mention ? item.path : description}>
-                  {description}
-                </span>
-              </div>
+                <div
+                  id={menuOptionId(id, item.id)}
+                  role="option"
+                  aria-selected={item.id === activeId}
+                  className={styles.item}
+                  data-menu-item-id={item.id}
+                  // 别让输入框失焦(失焦会收起列表)
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseMove={() => item.id !== activeId && onHighlight(item.id)}
+                  onClick={() => onSelect(item)}
+                >
+                  {mention && <EntryIcon item={item} />}
+                  <span className={styles.label}>{mention ? item.name : `/${item.name}`}</span>
+                  {hint !== undefined && (
+                    <span className={styles.hint} title={hint}>
+                      {hint}
+                    </span>
+                  )}
+                  {scope === "project" && (
+                    <span className={styles.scope}>{t("composer.slash.scopeProject")}</span>
+                  )}
+                  <span className={styles.description} title={mention ? item.path : description}>
+                    {description}
+                  </span>
+                </div>
+              </Fragment>
             );
           })}
         </div>

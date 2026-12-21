@@ -26,6 +26,12 @@ describe("normalizeSlashCommands", () => {
     ]);
   });
 
+  it("带上命令的来源和级别", () => {
+    expect(
+      normalizeSlashCommands([{ name: "a", source: "skill", scope: "project" }, { name: "b" }]),
+    ).toEqual([{ name: "a", source: "skill", scope: "project" }, { name: "b" }]);
+  });
+
   it("截短太长的说明,丢掉太长的名字,最多留 MAX_SLASH_COMMANDS 条", () => {
     const [long] = normalizeSlashCommands([{ name: "x", description: "d".repeat(1000) }]);
     expect(long!.description!.length).toBeLessThan(310);

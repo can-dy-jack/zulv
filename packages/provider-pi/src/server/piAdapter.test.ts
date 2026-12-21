@@ -326,17 +326,30 @@ describe("piSlashCommands", () => {
     expect(
       piSlashCommands({
         commands: [
-          { name: "fix-tests", description: " Fix failing tests ", source: "prompt" },
-          { name: "skill:review", description: "", source: "skill" },
-          { name: "/ext", source: "extension" },
+          {
+            name: "fix-tests",
+            description: " Fix failing tests ",
+            source: "prompt",
+            sourceInfo: { scope: "project" },
+          },
+          { name: "skill:review", description: "", source: "skill", sourceInfo: { scope: "user" } },
+          { name: "/ext", source: "extension", sourceInfo: { scope: "temporary" } },
+          { name: "odd", source: "mystery" },
           { name: "", source: "prompt" },
           { description: "no name" },
         ],
       }),
     ).toEqual([
-      { name: "fix-tests", description: "Fix failing tests", input: {} },
-      { name: "skill:review", input: {} },
-      { name: "ext", input: {} },
+      {
+        name: "fix-tests",
+        description: "Fix failing tests",
+        input: {},
+        source: "prompt",
+        scope: "project",
+      },
+      { name: "skill:review", input: {}, source: "skill", scope: "user" },
+      { name: "ext", input: {}, source: "extension" },
+      { name: "odd", input: {} },
     ]);
   });
 

@@ -861,6 +861,8 @@ export const zhCN = {
       compact: "压缩上下文，可以写上要保留什么",
       plan: "计划模式：先调研、给出计划，确认后再动手",
       agentCommand: "运行提供商的命令",
+      group: { extension: "扩展命令", prompt: "提示词模板", skill: "技能" },
+      scopeProject: "项目",
       empty: "没有匹配的命令",
       loading: "正在读取命令…",
     },

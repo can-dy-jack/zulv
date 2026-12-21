@@ -2026,6 +2026,10 @@ export const SlashCommand = Schema.Struct({
   description: Schema.optionalKey(Schema.String),
   /** 收参数时有(`hint` 是参数提示);确定不收参数就没有。 */
   input: Schema.optionalKey(Schema.Struct({ hint: Schema.optionalKey(Schema.String) })),
+  /** 命令从哪来(菜单按它分组);agent 不分就没有。 */
+  source: Schema.optionalKey(Schema.Literals(["extension", "prompt", "skill"])),
+  /** 来自用户级还是项目级的配置。 */
+  scope: Schema.optionalKey(Schema.Literals(["user", "project"])),
 });
 export type SlashCommand = typeof SlashCommand.Type;
 

@@ -440,9 +440,15 @@ describe("pi provider (fake pi --mode rpc)", () => {
     await waitForProjection(core, threadId, ended);
 
     const commands = [
-      { name: "fix-tests", description: "Fix failing tests", input: {} },
-      { name: "skill:review", description: "Review code", input: {} },
-      { name: "ext", input: {} },
+      {
+        name: "fix-tests",
+        description: "Fix failing tests",
+        input: {},
+        source: "prompt",
+        scope: "project",
+      },
+      { name: "skill:review", description: "Review code", input: {}, source: "skill" },
+      { name: "ext", input: {}, source: "extension" },
     ];
     expect(core.sessions.liveCommands(threadId, "pi")).toEqual(commands);
     expect(getSlashCommands(core.db, "pi", project.id)?.commands).toEqual(commands);
@@ -453,9 +459,15 @@ describe("pi provider (fake pi --mode rpc)", () => {
     const { project } = createThread(core);
 
     expect(await core.listSlashCommands({ agentId: "pi", projectId: project.id })).toEqual([
-      { name: "fix-tests", description: "Fix failing tests", input: {} },
-      { name: "skill:review", description: "Review code", input: {} },
-      { name: "ext", input: {} },
+      {
+        name: "fix-tests",
+        description: "Fix failing tests",
+        input: {},
+        source: "prompt",
+        scope: "project",
+      },
+      { name: "skill:review", description: "Review code", input: {}, source: "skill" },
+      { name: "ext", input: {}, source: "extension" },
     ]);
   });
 

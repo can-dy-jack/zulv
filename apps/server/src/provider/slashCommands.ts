@@ -30,6 +30,8 @@ export function normalizeSlashCommands(raw: ReadonlyArray<SlashCommandInfo>): Sl
       ...(command.input === undefined
         ? {}
         : { input: hint ? { hint: clip(hint, MAX_HINT_CHARS) } : {} }),
+      ...(command.source === undefined ? {} : { source: command.source }),
+      ...(command.scope === undefined ? {} : { scope: command.scope }),
     });
     if (commands.length === MAX_SLASH_COMMANDS) break;
   }

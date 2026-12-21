@@ -32,6 +32,36 @@ describe("buildSlashItems", () => {
     ]);
   });
 
+  it("agent 命令按来源分组:扩展、提示词模板、技能,没有来源的在最后,组内保持原来的顺序", () => {
+    const items = buildSlashItems({
+      trigger: detectComposerTrigger("/", 1)!,
+      draft: "/",
+      model: false,
+      compact: false,
+      agent: [
+        { name: "skill:a", source: "skill" },
+        { name: "plain" },
+        { name: "p1", source: "prompt", scope: "project" },
+        { name: "e1", source: "extension" },
+        { name: "skill:b", source: "skill", scope: "user" },
+        { name: "e2", source: "extension" },
+      ],
+      labels,
+    });
+    expect(items.map((item) => item.name)).toEqual([
+      "e1",
+      "e2",
+      "p1",
+      "skill:a",
+      "skill:b",
+      "plain",
+    ]);
+    expect(items.find((item) => item.name === "p1")).toMatchObject({
+      source: "prompt",
+      scope: "project",
+    });
+  });
+
   it("agent 命令带上参数提示,空提示不带", () => {
     const hints = build("/").flatMap((item) =>
       item.kind === "agent" ? [[item.name, "hint" in item ? item.hint : undefined]] : [],

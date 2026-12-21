@@ -33,7 +33,15 @@ export type SlashItem =
       readonly description: string;
       /** 参数提示(agent 报的 `input.hint`),显示在命令名后面,也参与搜索。 */
       readonly hint?: string;
+      /** 命令从哪来(菜单按它分组)和是用户级还是项目级;agent 没说就没有。 */
+      readonly source?: SlashCommand["source"];
+      readonly scope?: SlashCommand["scope"];
     };
+
+/** 菜单里的分组顺序;不分来源的(没有 `source`)排在最后。 */
+export const SLASH_SOURCES = ["extension", "prompt", "skill"] as const;
+const sourceRank = (source: SlashCommand["source"]): number =>
+  source === undefined ? SLASH_SOURCES.length : SLASH_SOURCES.indexOf(source);
 
 export function buildSlashItems(input: {
   readonly trigger: ComposerTrigger;
@@ -81,7 +89,9 @@ export function buildSlashItems(input: {
       : []),
     // `/compact`、`/plan` 由 zulv 自己接管,agent 报的那条不再列出
     ...(atPromptStart
-      ? input.agent
+      ? [...input.agent]
+          // 按来源分组(同一来源里保持 agent 给的顺序);只有一种来源时顺序不变
+          .sort((a, b) => sourceRank(a.source) - sourceRank(b.source))
           .filter(
             (command) =>
               command.name !== "compact" &&
@@ -94,6 +104,8 @@ export function buildSlashItems(input: {
             name: command.name,
             description: command.description ?? labels.agentCommand,
             ...(command.input?.hint ? { hint: command.input.hint } : {}),
+            ...(command.source === undefined ? {} : { source: command.source }),
+            ...(command.scope === undefined ? {} : { scope: command.scope }),
           }))
       : []),
   ];

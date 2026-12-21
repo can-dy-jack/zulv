@@ -883,6 +883,8 @@ export const en = {
       compact: "Compact the context; optionally say what to keep",
       plan: "Plan mode: research and propose a plan, act only after you approve",
       agentCommand: "Run a provider command",
+      group: { extension: "Extension commands", prompt: "Prompt templates", skill: "Skills" },
+      scopeProject: "Project",
       empty: "No matching command.",
       loading: "Reading commands…",
     },

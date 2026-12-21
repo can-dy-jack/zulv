@@ -737,6 +737,7 @@ export function Composer({
             items={menuItems}
             activeId={menuActiveId}
             loading={trigger.kind === "mention" ? files.loading : agentSlash.loading}
+            grouped={trigger.kind === "slash" && trigger.query.trim().replace(/^\/+/, "") === ""}
             onHighlight={(id) => setMenuHighlight({ id, query: menuQuery })}
             onSelect={selectMenuItem}
           />
