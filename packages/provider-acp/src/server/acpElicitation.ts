@@ -13,6 +13,8 @@ export interface ElicitationFormParams {
     readonly properties?: Readonly<Record<string, unknown>>;
     readonly required?: ReadonlyArray<string>;
   };
+  /** codex-acp 的异步提问带 `codex.delivery: "async"`(不挡回合,回合结束后还能回答)。 */
+  readonly _meta?: unknown;
 }
 
 interface ChoiceOption {

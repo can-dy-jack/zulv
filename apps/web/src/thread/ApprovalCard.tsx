@@ -1,10 +1,18 @@
 import {
   DEFAULT_RUNTIME_MODE,
+  URL_CANCEL_OPTION,
+  URL_OPEN_OPTION,
   type RuntimeMode,
   type RuntimeRequest,
   type RuntimeRequestOption,
 } from "@zulv/contracts";
-import { ChevronDown, CornerDownLeft, ListChecks, ShieldQuestion } from "lucide-react";
+import {
+  ChevronDown,
+  CornerDownLeft,
+  ExternalLink,
+  ListChecks,
+  ShieldQuestion,
+} from "lucide-react";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { RichText } from "../markdown/RichText.tsx";
@@ -54,6 +62,7 @@ function focusIsFree(): boolean {
  * 每个请求都必须能被拒绝,不做"自动批准"。agent 要退出计划模式(请求带 `plan`)时是计划卡片:
  * 上面是计划正文,默认选中和线程权限档对应的选项,Esc 是"继续规划"。
  * 卡片头可以点开合:收起时只剩一行标题和摘要,把空间还给对话。
+ * agent 要用户去浏览器里打开链接(请求带 `url`,比如 MCP 服务的登录)时显示链接,选"打开"先在浏览器里打开它。
  */
 export const ApprovalCard = memo(function ApprovalCard({
   request,
@@ -66,6 +75,15 @@ export const ApprovalCard = memo(function ApprovalCard({
   const [busy, setBusy] = useState(false);
   const options = request.options;
   const plan = request.plan;
+  const url = request.url;
+  const optionName = (option: RuntimeRequestOption) =>
+    url === undefined
+      ? option.name
+      : option.optionId === URL_OPEN_OPTION
+        ? t("approval.openLink")
+        : option.optionId === URL_CANCEL_OPTION
+          ? t("approval.cancel")
+          : option.name;
   const initial = () =>
     plan === undefined ? defaultIndex(options) : planDefaultIndex(options, runtimeMode);
   const [active, setActive] = useState(initial);
@@ -100,6 +118,9 @@ export const ApprovalCard = memo(function ApprovalCard({
   async function respond(index: number) {
     const option = options[index];
     if (option === undefined || inert) return;
+    // 在用户的这次点击 / 按键里打开,免得被当成弹窗拦掉
+    if (url !== undefined && option.optionId === URL_OPEN_OPTION)
+      window.open(url, "_blank", "noopener,noreferrer");
     setActive(index);
     setBusy(true);
     try {
@@ -133,7 +154,12 @@ export const ApprovalCard = memo(function ApprovalCard({
     }
   };
 
-  const title = plan === undefined ? t("approval.title") : t("plan.approvalTitle");
+  const title =
+    plan !== undefined
+      ? t("plan.approvalTitle")
+      : url !== undefined
+        ? t("approval.urlTitle")
+        : t("approval.title");
   return (
     <div
       ref={rootRef}
@@ -153,10 +179,12 @@ export const ApprovalCard = memo(function ApprovalCard({
         data-approval-toggle
         onClick={() => setCollapsed((value) => !value)}
       >
-        {plan === undefined ? (
-          <ShieldQuestion size={16} strokeWidth={1.75} aria-hidden />
-        ) : (
+        {plan !== undefined ? (
           <ListChecks size={16} strokeWidth={1.75} aria-hidden />
+        ) : url !== undefined ? (
+          <ExternalLink size={16} strokeWidth={1.75} aria-hidden />
+        ) : (
+          <ShieldQuestion size={16} strokeWidth={1.75} aria-hidden />
         )}
         <span className={styles.title}>{title}</span>
         {collapsed && plan === undefined && <span className={styles.summary}>{request.title}</span>}
@@ -165,7 +193,20 @@ export const ApprovalCard = memo(function ApprovalCard({
       {!collapsed && (
         <>
           {plan === undefined ? (
-            <div className={`${styles.subject} selectable`}>{request.title}</div>
+            <div className={`${styles.subject} selectable`}>
+              {request.title}
+              {url !== undefined && url !== request.title && (
+                <a
+                  className={styles.link}
+                  href={url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-approval-url
+                >
+                  {url}
+                </a>
+              )}
+            </div>
           ) : (
             <div className={`${styles.plan} selectable`} data-plan-body>
               <RichText text={plan} />
@@ -193,7 +234,7 @@ export const ApprovalCard = memo(function ApprovalCard({
                 <span className={styles.number} aria-hidden>
                   {index + 1}
                 </span>
-                <span className={styles.name}>{option.name}</span>
+                <span className={styles.name}>{optionName(option)}</span>
                 {index === active && !inert && (
                   <CornerDownLeft
                     size={14}

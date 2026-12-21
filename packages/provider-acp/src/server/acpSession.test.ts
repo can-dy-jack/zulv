@@ -15,6 +15,7 @@ function scriptedAgent(
     promptSuggestions?: () => boolean;
     contextInspect?: "claude-markdown" | "omp-text";
     branching?: boolean;
+    planUpdates?: boolean;
   } = {},
 ) {
   const toAgent = new PassThrough();
@@ -1035,6 +1036,248 @@ describe("AcpSession Codex tool output, images and retries", () => {
       { type: "retry.updated", status: "waiting", attempt: 5, maxAttempts: 5 },
       { type: "retry.updated", status: "failed", attempt: 5, maxAttempts: 5, error: "503" },
       { type: "turn.terminal", status: "failed" },
+    ]);
+    await session.close();
+  });
+});
+
+describe("AcpSession URL forms and background questions", () => {
+  const plainAgent = () =>
+    scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+
+  it("asks to open a URL, answers accept on open and closes the card when the agent says it is done", async () => {
+    const { adapter, agent, sent } = plainAgent();
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(
+      sent.find((m) => m.method === "initialize")?.params.clientCapabilities.elicitation,
+    ).toEqual({
+      form: {},
+      url: {},
+    });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    const urlForm = (id: number, url: string, elicitationId: string) =>
+      agent.reply({
+        id,
+        method: "elicitation/create",
+        params: {
+          sessionId: "s1",
+          mode: "url",
+          message: "Authenticate with MCP server linear",
+          url,
+          elicitationId,
+        },
+      });
+    urlForm(900, "https://auth.example.com/login", "e1");
+    urlForm(901, "https://auth.example.com/other", "e2");
+    // 不是 http(s) 的直接取消
+    urlForm(902, "file:///etc/passwd", "e3");
+    await flush();
+    expect(events.filter((event) => event.type === "request.opened")).toEqual([
+      {
+        type: "request.opened",
+        runId: "r1",
+        nativeKey: "u:900",
+        title: "Authenticate with MCP server linear",
+        options: [
+          { optionId: "open", name: "Open", kind: "allow_once" },
+          { optionId: "cancel", name: "Cancel", kind: "reject_once" },
+        ],
+        url: "https://auth.example.com/login",
+      },
+      expect.objectContaining({ nativeKey: "u:901" }),
+    ]);
+    session.respondToRequest({ nativeKey: "u:900", optionId: "open" });
+    agent.reply({ method: "elicitation/complete", params: { elicitationId: "e2" } });
+    await flush();
+    const answers = Object.fromEntries(
+      sent.filter((m) => m.method === undefined && m.id! >= 900).map((m) => [m.id, m.result]),
+    );
+    expect(answers).toEqual({
+      900: { action: "accept" },
+      901: { action: "accept" },
+      902: { action: "cancel" },
+    });
+    expect(events).toContainEqual({ type: "request.closed", runId: "r1", nativeKey: "u:901" });
+    await session.close();
+  });
+
+  it("keeps a background question open after the turn ends, and still sends its answer", async () => {
+    let promptId: number | undefined;
+    const { adapter, agent, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          promptId = message.id;
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    const form = (id: number, meta?: unknown) =>
+      agent.reply({
+        id,
+        method: "elicitation/create",
+        params: {
+          sessionId: "s1",
+          mode: "form",
+          message: "Which store?",
+          requestedSchema: { type: "object", properties: { question_0: { type: "string" } } },
+          ...(meta === undefined ? {} : { _meta: meta }),
+        },
+      });
+    form(910, { codex: { delivery: "async" } });
+    form(911);
+    await flush();
+    expect(events.filter((event) => event.type === "request.opened")).toMatchObject([
+      { nativeKey: "q:910", background: true },
+      { nativeKey: "q:911" },
+    ]);
+    expect(
+      events.find((e) => e.type === "request.opened" && e.nativeKey === "q:911"),
+    ).not.toHaveProperty("background");
+    agent.reply({ id: promptId, result: { stopReason: "end_turn" } });
+    await flush();
+    // 挡回合的那个随回合结束取消,不挡的还开着
+    expect(sent.find((m) => m.id === 911 && m.method === undefined)?.result).toEqual({
+      action: "cancel",
+    });
+    expect(sent.some((m) => m.id === 910 && m.method === undefined)).toBe(false);
+    session.respondToRequest({
+      nativeKey: "q:910",
+      optionId: "submit",
+      answers: [{ key: "question_0", values: [], other: "Postgres" }],
+    });
+    await flush();
+    expect(sent.find((m) => m.id === 910 && m.method === undefined)?.result).toEqual({
+      action: "accept",
+      content: { question_0: "Postgres" },
+    });
+    await session.close();
+  });
+});
+
+describe("AcpSession titles", () => {
+  it("writes the title into the agent's session once, only when the agent supports it", async () => {
+    const make = (title: boolean) =>
+      scriptedAgent((message) => {
+        switch (message.method) {
+          case "initialize":
+            return {
+              protocolVersion: 1,
+              agentCapabilities: { sessionCapabilities: title ? { title: {} } : {} },
+            };
+          case "session/new":
+            return { sessionId: "s1" };
+          default:
+            return null;
+        }
+      });
+    const on = make(true);
+    const session = await on.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    await session.setTitle?.("Fix the login bug");
+    await session.setTitle?.("Fix the login bug");
+    await session.setTitle?.("Login bug");
+    expect(on.sent.filter((m) => m.method === "session/set_title").map((m) => m.params)).toEqual([
+      { sessionId: "s1", title: "Fix the login bug" },
+      { sessionId: "s1", title: "Login bug" },
+    ]);
+    const off = make(false);
+    const plain = await off.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    await plain.setTitle?.("Anything");
+    expect(off.sent.some((m) => m.method === "session/set_title")).toBe(false);
+  });
+});
+
+describe("AcpSession plan updates", () => {
+  it("declares plan only when asked, streams a Markdown plan as a reply and maps item plans", async () => {
+    const make = (planUpdates: boolean) =>
+      scriptedAgent(
+        (message) => {
+          switch (message.method) {
+            case "initialize":
+              return { protocolVersion: 1 };
+            case "session/new":
+              return { sessionId: "s1" };
+            case "session/prompt":
+              return undefined;
+            default:
+              return null;
+          }
+        },
+        { planUpdates },
+      );
+    const off = make(false);
+    await off.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(
+      off.sent.find((m) => m.method === "initialize")?.params.clientCapabilities,
+    ).not.toHaveProperty("plan");
+    const { adapter, sent, agent } = make(true);
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(sent.find((m) => m.method === "initialize")?.params.clientCapabilities.plan).toEqual({});
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "plan it" });
+    await flush();
+    const entries = [{ content: "Read code", priority: "medium", status: "in_progress" }];
+    agent.notify({
+      sessionUpdate: "plan_update",
+      plan: { type: "items", planId: "codex-structured-plan", entries },
+    });
+    agent.notify({
+      sessionUpdate: "plan_update",
+      plan: { type: "markdown", planId: "item-1", content: "# Plan\n" },
+    });
+    agent.notify({
+      sessionUpdate: "plan_update",
+      plan: { type: "markdown", planId: "item-1", content: "# Plan\n\n1. Do it" },
+    });
+    agent.notify({ sessionUpdate: "plan_removed", planId: "item-1" });
+    agent.notify({ sessionUpdate: "plan_removed", planId: "codex-structured-plan" });
+    await flush();
+    expect(
+      events.filter((event) => event.type === "plan.updated" || event.type === "item.updated"),
+    ).toEqual([
+      { type: "plan.updated", runId: "r1", nativeKey: "plan", entries },
+      {
+        type: "item.updated",
+        runId: "r1",
+        nativeKey: "pm:item-1",
+        item: { type: "assistant_message", status: "running", text: "# Plan\n", tool: null },
+      },
+      {
+        type: "item.updated",
+        runId: "r1",
+        nativeKey: "pm:item-1",
+        item: {
+          type: "assistant_message",
+          status: "running",
+          text: "# Plan\n\n1. Do it",
+          tool: null,
+        },
+      },
+      { type: "plan.updated", runId: "r1", nativeKey: "plan", entries: [] },
     ]);
     await session.close();
   });

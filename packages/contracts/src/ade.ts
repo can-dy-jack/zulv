@@ -463,6 +463,9 @@ export type RuntimeAnswer = typeof RuntimeAnswer.Type;
 /** 提问请求的两个固定选项:提交回答、跳过(告诉 agent 用户没有回答)。 */
 export const QUESTION_SUBMIT_OPTION = "submit";
 export const QUESTION_SKIP_OPTION = "skip";
+/** 打开链接请求的两个固定选项:打开(用户同意,界面在浏览器里打开 `url`)、取消。 */
+export const URL_OPEN_OPTION = "open";
+export const URL_CANCEL_OPTION = "cancel";
 
 export const RuntimeRequest = Schema.Struct({
   id: Id,
@@ -474,6 +477,16 @@ export const RuntimeRequest = Schema.Struct({
   questions: Schema.optionalKey(Schema.Array(RuntimeQuestion)),
   /** 退出计划模式的请求:agent 提出的计划正文(Markdown)。界面据此画成计划卡片。 */
   plan: Schema.optionalKey(Schema.String),
+  /**
+   * 不挡回合的提问(Codex 的异步提问):agent 问完接着干活,回合不进入等待,回合结束后也还能回答;
+   * 回答会作为一条插话(回合在跑)或新的一轮(空闲时)送回 agent。
+   */
+  background: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * agent 要用户在浏览器里打开的链接(ACP 的 URL 模式表单,比如 MCP 服务的 OAuth 登录;只收 http(s))。
+   * 选项固定是 打开 / 取消,选打开时界面先打开它。
+   */
+  url: Schema.optionalKey(Schema.String),
   status: Schema.Literals(["pending", "resolved", "cancelled"]),
   selectedOptionId: Schema.NullOr(Schema.String),
 });
@@ -855,6 +868,8 @@ export const EffectRequest = Schema.Union([
   Schema.Struct({ type: Schema.Literal("provider-session.runtime-mode"), threadId: Id }),
   /** 把线程的计划模式开关应用到活着的会话。没有会话就什么都不做:下一回合开始时会再应用一次。 */
   Schema.Struct({ type: Schema.Literal("provider-session.plan-mode"), threadId: Id }),
+  /** 用户改了线程标题:写进活着的会话(agent 自己的会话记录)。没有会话就算了:下一回合开始时会再写。 */
+  Schema.Struct({ type: Schema.Literal("provider-session.title"), threadId: Id }),
   /** 兜底压缩完成后丢掉 agent 的旧会话(关进程、删会话记录),下一回合开新会话并交接摘要。幂等。 */
   Schema.Struct({ type: Schema.Literal("provider-session.reset"), agentId: Id }),
   /**

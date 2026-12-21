@@ -33,7 +33,8 @@ import { createInterface } from "node:readline";
 // 待办清单:--plan-entries 时每次回复发三次 plan 更新(第一项进行中 → 第二项进行中 → 全部完成)。
 // 提问:--ask 时,客户端声明了 elicitation.form,提示词里带 askme(两题:单选带"其他"、多选)或 askone(一题)就在回复后
 //   发 elicitation/create(表单,字段形状和 Claude 的 AskUserQuestion 一样:question_<n>、question_<n>_custom),
-//   再把收到的结果以 `ANSWER:<json>` 回成一段话;cancel 结束回合。
+//   再把收到的结果以 `ANSWER:<json>` 回成一段话;cancel 结束回合。带 askasync 时模拟 Codex 的异步提问:发一个
+//   `_meta.codex.delivery: "async"` 的 elicitation/create 不等回答就结束回合,之后的提示词带 asyncanswer 时回 `ASYNC:<json>`。
 // 自发回合:--autonomous 时模拟 Codex:每个回合前后发 session_info_update(_meta.codex.threadStatus 为 active / idle,
 //   idle 在 prompt 的响应之前);提示词里带 goal 时,响应之后 agent 自己再续两个回合(`auto turn 1`、`auto turn 2`,回合之间
 //   idle 和 active 紧挨着),带 slow 时每回合更长;收到 session/cancel 就停止续轮并发 idle。
@@ -130,6 +131,7 @@ const planEntriesFlag = process.argv.includes("--plan-entries");
 const subagentsFlag = process.argv.includes("--subagents");
 const askFlag = process.argv.includes("--ask");
 let clientForms = false;
+let asyncAnswer: unknown = null;
 const modesFlag = process.argv.includes("--modes") || planFlag;
 const MODE_IDS = ["default", "acceptEdits", "bypassPermissions", ...(planFlag ? ["plan"] : [])];
 const FAKE_PLAN = "# Fake plan\n\n1. Read the code\n2. Change it";
@@ -887,6 +889,29 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
     if (response?.action === "cancel") return finish(id, "cancelled");
     message(sessionId, `ANSWER:${JSON.stringify(response)}`);
   }
+
+  if (askFlag && clientForms && lower.includes("askasync")) {
+    const requestId = nextId++;
+    pending.set(requestId, (result) => {
+      asyncAnswer = result;
+    });
+    send({
+      jsonrpc: "2.0",
+      id: requestId,
+      method: "elicitation/create",
+      params: {
+        mode: "form",
+        sessionId,
+        message: "Which store?",
+        requestedSchema: {
+          type: "object",
+          properties: { question_0: { type: "string", title: "Which store?" } },
+        },
+        _meta: { codex: { delivery: "async" } },
+      },
+    });
+  }
+  if (lower.includes("asyncanswer")) message(sessionId, `ASYNC:${JSON.stringify(asyncAnswer)}`);
 
   if (lower.includes("edit")) {
     appendFileSync(join(cwd, "existing.txt"), "changed\n");

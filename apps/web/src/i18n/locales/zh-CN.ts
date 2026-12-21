@@ -914,6 +914,9 @@ export const zhCN = {
   },
   approval: {
     title: "允许执行这个操作吗？",
+    urlTitle: "要打开链接吗？",
+    openLink: "在浏览器中打开",
+    cancel: "取消",
     hintMove: "选择",
     hintConfirm: "确认",
     hintReject: "拒绝",

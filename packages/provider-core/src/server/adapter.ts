@@ -1,6 +1,11 @@
 // 适配器边界:上层(编排、摄取、界面)只认这个接口,不认具体协议,更不按 provider 名字分支。
 
-import { QUESTION_SKIP_OPTION, QUESTION_SUBMIT_OPTION } from "@zulv/contracts";
+import {
+  QUESTION_SKIP_OPTION,
+  QUESTION_SUBMIT_OPTION,
+  URL_CANCEL_OPTION,
+  URL_OPEN_OPTION,
+} from "@zulv/contracts";
 
 /** provider 真正支持的能力。只声明真的支持的,上层按能力降级。 */
 /** 线程的权限模式(和 contracts 的 `RuntimeMode` 同一组取值)。 */
@@ -30,6 +35,12 @@ export interface QuestionInfo {
 export const QUESTION_OPTIONS = [
   { optionId: QUESTION_SUBMIT_OPTION, name: "Submit", kind: "allow_once" },
   { optionId: QUESTION_SKIP_OPTION, name: "Skip", kind: "reject_once" },
+] as const;
+
+/** 打开链接请求的两个固定选项(界面按 id 显示译文)。 */
+export const URL_OPTIONS = [
+  { optionId: URL_OPEN_OPTION, name: "Open", kind: "allow_once" },
+  { optionId: URL_CANCEL_OPTION, name: "Cancel", kind: "reject_once" },
 ] as const;
 
 /** 用户对一个问题的回答(和 contracts 的 `RuntimeAnswer` 同一形状)。 */
@@ -178,6 +189,10 @@ export type AdapterEvent =
       readonly plan?: string;
       /** 提问请求:agent 要用户回答的问题;选项固定是 submit / skip。 */
       readonly questions?: ReadonlyArray<QuestionInfo>;
+      /** 不挡回合的提问(见 `RuntimeRequest.background`):回合不进入等待,回合结束后适配器也不撤回它。 */
+      readonly background?: true;
+      /** 要用户在浏览器里打开的链接(见 `RuntimeRequest.url`);选项是 `URL_OPTIONS`。 */
+      readonly url?: string;
     }
   | {
       /**
@@ -346,6 +361,11 @@ export interface ProviderSession {
     images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
   }): void;
   interruptTurn(): void;
+  /**
+   * 把用户起的线程标题写进 agent 自己的会话记录(这样在 agent 自己的历史里也认得出);agent 不支持就什么都不做,
+   * 和上次写的一样也不重复写。
+   */
+  setTitle?(title: string): Promise<void>;
   /** 会话支不支持回合中途插话(`steerTurn` 可用);没实现就是不支持。 */
   steering?(): boolean;
   /**

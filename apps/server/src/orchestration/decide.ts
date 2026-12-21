@@ -903,7 +903,8 @@ export function decide(
         return { ok: true, events: [], effects: [] };
       return {
         ok: true,
-        effects: [],
+        // 用户起的标题也写进 agent 自己的会话记录
+        effects: [{ type: "provider-session.title", threadId: thread.id }],
         // 正在进行的自动生成:还没开始的作废;已经在跑的,回来时 requestId 对不上,也不会生效
         cancelEffectTypes: ["thread.title.generate"],
         events: [
@@ -1302,7 +1303,10 @@ export function decide(
             occurredAt: ctx.now,
             payload: { ...request, status: "resolved", selectedOptionId: command.optionId },
           },
-          runUpdated({ ...run, status: "running" }, ctx.now),
+          // 不挡回合的提问:回合没在等它(可能早就结束了)
+          ...(request.background === true
+            ? []
+            : [runUpdated({ ...run, status: "running" }, ctx.now)]),
         ],
         effects: [
           {

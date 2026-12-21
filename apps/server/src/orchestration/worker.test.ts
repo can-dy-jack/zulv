@@ -21,6 +21,7 @@ const executors = (overrides: Partial<Executors> = {}): Executors => ({
   "thread.title.generate": noop,
   "provider-session.reset": noop,
   "provider-session.runtime-mode": noop,
+  "provider-session.title": noop,
   "provider-session.plan-mode": noop,
   "thread.rewind": noop,
   "thread.fork.prepare": noop,

@@ -235,6 +235,9 @@ export function createExecutors({
           );
         }
       }
+      // 用户起的标题写进 agent 自己的会话记录(改名时会话没开着的,在这里补上);写不进去不影响回合
+      if (thread.titleRenamed === true)
+        await ensured.session.setTitle?.(thread.title).catch(() => {});
       // 权限模式:请求的处理已经按它生效,这里把原生模式也切过去;agent 不接受只提示,回合照常
       if (thread.runtimeMode !== undefined) {
         try {
@@ -528,7 +531,7 @@ export function createExecutors({
         ]);
         return;
       }
-      runMetrics?.answered(request.runId);
+      if (request.background !== true) runMetrics?.answered(request.runId);
       session.respondToRequest({
         nativeKey: request.id.slice(request.runId.length + 1),
         optionId,
@@ -584,6 +587,16 @@ export function createExecutors({
       await sessions
         .get(thread.id)
         ?.setPlanMode?.(thread.planMode)
+        .catch(() => {});
+    },
+
+    // 用户改了标题:写进活着的会话(没有会话就算了,下一回合开始时会写)
+    "provider-session.title": async (_payload: Record<string, never>, row) => {
+      const thread = getThread(db, row.thread_id);
+      if (thread?.titleRenamed !== true) return;
+      await sessions
+        .get(thread.id)
+        ?.setTitle?.(thread.title)
         .catch(() => {});
     },
 

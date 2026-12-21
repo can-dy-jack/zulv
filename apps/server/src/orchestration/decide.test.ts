@@ -853,6 +853,8 @@ describe("decide", () => {
         events: [
           { type: "thread.titleChanged", payload: { title: "my title", titleRenamed: true } },
         ],
+        // 写进 agent 自己的会话记录
+        effects: [{ type: "provider-session.title", threadId: "t" }],
       });
       const long = rename("x".repeat(500));
       const longPayload = long.ok ? long.events[0]?.payload : undefined;

@@ -191,6 +191,8 @@ export function createRunMetrics(db: Db, now: () => number = Date.now) {
           return;
         }
         case "request.opened":
+          // 不挡回合的提问:agent 没在等,不算等待时间
+          if (event.background === true) return;
           state.waits.push({ start: at, end: null });
           return;
         case "request.closed": {

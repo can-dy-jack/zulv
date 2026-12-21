@@ -90,6 +90,17 @@
   overflow-wrap: anywhere;
 }
 
+/* 打开链接请求:说明下面另起一行的链接 */
+.link {
+  display: block;
+  color: var(--link);
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
 /* 计划卡片的计划正文:Markdown,太长在卡片里滚动 */
 .plan {
   max-height: min(40vh, 360px);

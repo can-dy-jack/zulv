@@ -937,6 +937,9 @@ export const en = {
   },
   approval: {
     title: "Allow this action?",
+    urlTitle: "Open this link?",
+    openLink: "Open in browser",
+    cancel: "Cancel",
     hintMove: "Select",
     hintConfirm: "Confirm",
     hintReject: "Reject",

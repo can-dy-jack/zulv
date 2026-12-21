@@ -6,6 +6,7 @@ import {
 } from "@zulv/provider-acp/server/connection";
 import {
   QUESTION_OPTIONS,
+  URL_OPTIONS,
   type AdapterEvent,
   type AnswerInfo,
   type CompactionSupport,
@@ -84,6 +85,11 @@ export interface AcpAdapterOptions {
    * 回合开始时 agent 报的游标发成 `turn.anchor`,回退和分支到新对话在 agent 自己的会话上截断或复制(`openBranch`)。
    */
   readonly branching?: boolean;
+  /**
+   * 声明 `plan`(核对过 codex-acp):待办清单改发 `plan_update`(`type: "items"`),计划模式写的 Markdown 计划
+   * 随写随发 `plan_update`(`type: "markdown"`,每次是完整的当前内容),清单清空发 `plan_removed`。
+   */
+  readonly planUpdates?: boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -152,12 +158,26 @@ interface SessionUpdate {
   /** cursor_update(Session Cursors 草案):`cursorId` 不透明,不能解析;`capabilities` 说这个位置能不能 fork / rewind */
   readonly cursorId?: unknown;
   readonly capabilities?: unknown;
+  /** plan_update:`{ type: "items", planId, entries }` 或 `{ type: "markdown", planId, content }`;plan_removed 只有 `planId` */
+  readonly plan?: unknown;
+  readonly planId?: unknown;
 }
 
 interface PendingRequest {
   respond(optionId: string, answers: ReadonlyArray<AnswerInfo> | undefined): void;
   /** 回合结束或被打断时,agent 还在等的请求用取消回掉。 */
   cancel(): void;
+  /** 不挡回合的提问:回合结束、被打断都不撤回(会话关掉时随连接一起没了)。 */
+  readonly background?: true;
+  /** URL 模式表单:`elicitationId` 和它所在的回合(agent 发 `elicitation/complete` 时据此收掉卡片)。 */
+  readonly elicitation?: { readonly id: string; readonly runId: string };
+}
+
+/** ACP 的 URL 模式表单(`elicitation/create` 的 `mode: "url"`)。 */
+interface UrlElicitationParams {
+  readonly message?: unknown;
+  readonly url?: unknown;
+  readonly elicitationId?: unknown;
 }
 
 interface PermissionParams {
@@ -195,6 +215,8 @@ interface InitializeResult {
       readonly delete?: unknown;
       readonly close?: unknown;
       readonly fork?: unknown;
+      /** `session/set_title`:改 agent 自己记的会话标题(codex-acp 有)。 */
+      readonly title?: unknown;
     };
   };
   /** 预标准的插话扩展(`_session/steering`)写在顶层 `_meta.steering.supported`。 */
@@ -682,6 +704,12 @@ export function promptSuggestionOf(update: SessionUpdate): string | null {
     : text;
 }
 
+/** codex-acp 的异步提问(`_meta.codex.delivery: "async"`):它问完接着干活,答案之后作为插话或新的一轮送回去。 */
+function isBackgroundQuestion(meta: unknown): boolean {
+  const codex = isRecordValue(meta) ? meta["codex"] : undefined;
+  return isRecordValue(codex) && codex["delivery"] === "async";
+}
+
 /** `notice` 的一行文字:标题,有补充就接在后面(标题自己没有句末标点时加冒号);没有标题是 null。 */
 export function noticeTextOf(update: SessionUpdate): string | null {
   const title = typeof update.title === "string" ? update.title.trim() : "";
@@ -695,6 +723,7 @@ async function initialize(
   connection: AcpConnection,
   promptSuggestions = false,
   branching = false,
+  planUpdates = false,
 ): Promise<InitializeResult | null> {
   return connection.request<InitializeResult | null>("initialize", {
     protocolVersion: 1,
@@ -711,8 +740,11 @@ async function initialize(
         ...(promptSuggestions ? { promptSuggestions: {} } : {}),
         ...(branching ? { cursors: {}, rewind: {} } : {}),
       },
-      // 声明了表单,agent 才会把向用户提问(Claude 的 AskUserQuestion)发过来;否则它直接禁用这个工具
-      elicitation: { form: {} },
+      // 声明了表单,agent 才会把向用户提问(Claude 的 AskUserQuestion)发过来;否则它直接禁用这个工具。
+      // 声明了 url,agent 才会让用户去浏览器里打开链接(MCP 服务的 OAuth 登录;没声明时 codex-acp 直接放弃登录)
+      elicitation: { form: {}, url: {} },
+      // 声明了 plan,codex-acp 计划模式写的计划随写随发 `plan_update`(否则写完才作为一整段回复出来)
+      ...(planUpdates ? { plan: {} } : {}),
     },
   });
 }
@@ -888,6 +920,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           connection,
           ephemeral !== true && options.promptSuggestions?.() === true,
           branching,
+          options.planUpdates === true,
         );
         // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)。一次性会话不接 MCP
         const mcp =
@@ -946,6 +979,8 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           await session.setContextWindow(contextWindow).catch(() => {});
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
         session.steeringSupported = ephemeral !== true && init?._meta?.steering?.supported === true;
+        session.titleSupported =
+          ephemeral !== true && init?.agentCapabilities?.sessionCapabilities?.title != null;
         session.turnUsage = options.turnUsage;
         const contextInspect = options.contextInspect;
         if (contextInspect !== undefined)
@@ -1146,6 +1181,8 @@ class AcpSession implements ProviderSession {
   private retries = 0;
   /** 本回合已经作为提示发过的 Codex 错误(同一句只提示一次)。 */
   private readonly codexNotices = new Set<string>();
+  /** 本回合 `plan_update` 报过的待办清单 planId(`plan_removed` 只清它们,不管 Markdown 计划)。 */
+  private readonly plans = new Set<string>();
   /** 扩展通知报的、正在进行的那次压缩的 nativeKey;`extCompactions` 是本回合第几次。 */
   private extCompaction: string | null = null;
   private extCompactions = 0;
@@ -1159,6 +1196,10 @@ class AcpSession implements ProviderSession {
   acceptsImages = false;
   /** agent 在 `initialize` 里声明了 `_session/steering`(回合中途插话)。 */
   steeringSupported = false;
+  /** agent 在 `initialize` 里声明了 `session/set_title`。 */
+  titleSupported = false;
+  /** 最近一次写给 agent 的标题(同一个不重复写)。 */
+  private sentTitle: string | null = null;
   /** 回合末 `usage` 要不要、怎么发成 `turn.usage`(见 `AcpAdapterOptions.turnUsage`)。 */
   turnUsage: AcpAdapterOptions["turnUsage"];
   /** 只给开了 `contextInspect` 的 agent 设上(见 `probeContext`)。 */
@@ -1238,6 +1279,11 @@ class AcpSession implements ProviderSession {
     this.ownedSettings.model -= 1;
     this.ownedSettings.thinking -= 1;
     connection.onNotification((message) => {
+      if (message.method === "elicitation/complete") {
+        const id = (message.params as { elicitationId?: unknown } | undefined)?.elicitationId;
+        if (typeof id === "string") this.completeUrlRequest(id);
+        return;
+      }
       if (message.method !== "session/update") {
         const progress = parseExtProgress(message.method, message.params, this.sessionId);
         if (progress !== null) this.handleExtProgress(progress);
@@ -1252,6 +1298,12 @@ class AcpSession implements ProviderSession {
       const form = message.params as ElicitationFormParams | undefined;
       if (message.method === "elicitation/create" && (form?.mode ?? "form") === "form")
         return this.openQuestions(String(message.id), form ?? {}, reply);
+      if (message.method === "elicitation/create" && form?.mode === "url")
+        return this.openUrlRequest(
+          String(message.id),
+          message.params as UrlElicitationParams,
+          reply,
+        );
       throw new Error(`Unsupported client method: ${message.method}`);
     });
   }
@@ -1356,6 +1408,7 @@ class AcpSession implements ProviderSession {
     this.retry = null;
     this.retries = 0;
     this.codexNotices.clear();
+    this.plans.clear();
     this.extCompaction = null;
     this.extCompactions = 0;
     this.anchorCandidates = [];
@@ -1552,6 +1605,12 @@ class AcpSession implements ProviderSession {
       this.probe = null;
       finish();
     }
+  }
+
+  async setTitle(title: string): Promise<void> {
+    if (!this.titleSupported || title === this.sentTitle) return;
+    await this.connection.request("session/set_title", { sessionId: this.sessionId, title });
+    this.sentTitle = title;
   }
 
   steering(): boolean {
@@ -2005,14 +2064,15 @@ class AcpSession implements ProviderSession {
   }
 
   private cancelPermissions(): void {
-    for (const pending of this.permissions.values()) {
+    for (const [key, pending] of this.permissions) {
+      if (pending.background === true) continue;
+      this.permissions.delete(key);
       try {
         pending.cancel();
       } catch {
         // 连接已断开
       }
     }
-    this.permissions.clear();
   }
 
   /**
@@ -2370,6 +2430,44 @@ class AcpSession implements ProviderSession {
         });
         return;
       }
+      case "plan_update": {
+        const plan = isRecordValue(update.plan) ? update.plan : null;
+        if (plan === null) return;
+        this.lastChunk = "t";
+        if (plan["type"] === "items") {
+          this.plans.add(String(plan["planId"]));
+          this.emit({
+            type: "plan.updated",
+            runId,
+            nativeKey: "plan",
+            entries: parsePlanEntries(plan["entries"]),
+          });
+        } else if (
+          plan["type"] === "markdown" &&
+          typeof plan["planId"] === "string" &&
+          typeof plan["content"] === "string" &&
+          plan["content"] !== ""
+        )
+          // 计划模式写的计划:作为一段回复显示,每次是完整的当前内容
+          this.emit({
+            type: "item.updated",
+            runId,
+            nativeKey: `pm:${plan["planId"]}`,
+            item: {
+              type: "assistant_message",
+              status: "running",
+              text: plan["content"],
+              tool: null,
+            },
+          });
+        return;
+      }
+      case "plan_removed": {
+        if (!this.plans.has(String(update.planId))) return;
+        this.lastChunk = "t";
+        this.emit({ type: "plan.updated", runId, nativeKey: "plan", entries: [] });
+        return;
+      }
       default:
         console.debug(`ignored session update: ${update.sessionUpdate ?? "(none)"}`);
     }
@@ -2396,6 +2494,48 @@ class AcpSession implements ProviderSession {
     });
   }
 
+  /**
+   * agent 要用户在浏览器里打开一个链接(URL 模式表单,比如 MCP 服务的 OAuth 登录)。只收回合里的、http(s) 的;
+   * 用户选打开(界面打开链接)回 accept,取消回 decline。agent 发 `elicitation/complete` 说完成了就收掉卡片。
+   */
+  private openUrlRequest(
+    rpcId: string,
+    params: UrlElicitationParams,
+    reply: (result: unknown) => void,
+  ): void {
+    const runId = this.runId;
+    const url = typeof params.url === "string" ? params.url : "";
+    if (runId === null || !/^https?:\/\//i.test(url)) return reply({ action: "cancel" });
+    const nativeKey = `u:${rpcId}`;
+    const message = typeof params.message === "string" ? params.message.trim() : "";
+    this.permissions.set(nativeKey, {
+      respond: (optionId) =>
+        reply({ action: optionId === URL_OPTIONS[0].optionId ? "accept" : "decline" }),
+      cancel: () => reply({ action: "cancel" }),
+      ...(typeof params.elicitationId === "string"
+        ? { elicitation: { id: params.elicitationId, runId } }
+        : {}),
+    });
+    this.emit({
+      type: "request.opened",
+      runId,
+      nativeKey,
+      title: message === "" ? url : message,
+      options: URL_OPTIONS,
+      url,
+    });
+  }
+
+  /** agent 说这个 URL 模式表单已经完成(用户在浏览器里登录好了):还开着的卡片收掉,请求按接受回掉。 */
+  private completeUrlRequest(elicitationId: string): void {
+    for (const [nativeKey, pending] of this.permissions) {
+      if (pending.elicitation?.id !== elicitationId) continue;
+      this.permissions.delete(nativeKey);
+      pending.respond(URL_OPTIONS[0].optionId, undefined);
+      this.emit({ type: "request.closed", runId: pending.elicitation.runId, nativeKey });
+    }
+  }
+
   /** agent 向用户提问(表单请求)。永远交给用户,不按权限模式自动回答。 */
   private openQuestions(
     rpcId: string,
@@ -2406,9 +2546,11 @@ class AcpSession implements ProviderSession {
     if (runId === null) return reply({ action: "cancel" });
     const form = parseFormElicitation(params);
     const nativeKey = `q:${rpcId}`;
+    const background = isBackgroundQuestion(params._meta);
     this.permissions.set(nativeKey, {
       respond: (optionId, answers) => reply(form.result(optionId, answers)),
       cancel: () => reply({ action: "cancel" }),
+      ...(background ? { background: true as const } : {}),
     });
     this.emit({
       type: "request.opened",
@@ -2417,6 +2559,7 @@ class AcpSession implements ProviderSession {
       title: form.title === "" ? "Question" : form.title,
       options: QUESTION_OPTIONS,
       questions: form.questions,
+      ...(background ? { background: true as const } : {}),
     });
   }
 

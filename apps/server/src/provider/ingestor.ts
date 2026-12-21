@@ -391,7 +391,8 @@ export function createIngestor({
         });
       const events: DomainEvent[] = takeDirtyEvents(state);
       for (const request of listRunRequests(db, runId)) {
-        if (request.status === "pending")
+        // 不挡回合的提问回合结束后还能回答
+        if (request.status === "pending" && request.background !== true)
           events.push({
             type: "runtime-request.updated",
             threadId,
@@ -955,16 +956,23 @@ export function createIngestor({
                     ...(event.plan === undefined || event.plan.trim() === ""
                       ? {}
                       : { plan: clipPlan(event.plan) }),
+                    ...(event.background === true ? { background: true as const } : {}),
+                    ...(event.url === undefined ? {} : { url: event.url }),
                     status: "pending",
                     selectedOptionId: null,
                   },
                 },
-                {
-                  type: "run.updated",
-                  threadId,
-                  occurredAt: at,
-                  payload: { ...run, status: "waiting" },
-                },
+                // 不挡回合的提问:agent 接着干活,回合不进入等待
+                ...(event.background === true
+                  ? []
+                  : [
+                      {
+                        type: "run.updated" as const,
+                        threadId,
+                        occurredAt: at,
+                        payload: { ...run, status: "waiting" as const },
+                      },
+                    ]),
               ],
             };
           });

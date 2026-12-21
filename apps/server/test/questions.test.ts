@@ -139,6 +139,36 @@ describe("question cards (fake ACP agent, elicitation/create form)", () => {
     expect(answerOf(projection)).toEqual({ action: "decline" });
   });
 
+  it("keeps a background question (Codex's async questions) answerable after the run ends", async () => {
+    const core = start();
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "askasync"));
+    let projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => finished(p) && p.runtimeRequests.length === 1,
+    );
+    // 回合没进入等待,结束后问题还开着
+    expect(projection.runs[0]!.status).toBe("completed");
+    expect(projection.runtimeRequests[0]).toMatchObject({ status: "pending", background: true });
+    respond(core, projection, "submit", [{ key: "question_0", values: [], other: "Postgres" }]);
+    projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => p.runtimeRequests[0]!.status === "resolved",
+    );
+    expect(projection.runs[0]!.status).toBe("completed");
+    core.sink.dispatch(messageCommand(threadId, "asyncanswer"));
+    projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => p.runs.length === 2 && p.runs.every((run) => run.status === "completed"),
+    );
+    expect(lastReply(projection)).toContain(
+      'ASYNC:{"action":"accept","content":{"question_0":"Postgres"}}',
+    );
+  });
+
   it("does not ask when the client did not declare form support", async () => {
     const core = start([]);
     const { threadId } = createThread(core);

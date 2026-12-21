@@ -330,7 +330,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     enabledByDefault: true,
     titleModels: [/^gpt-6-luna$/, /luna/i, /mini/i],
     catalogProviders: ["openai"],
-    install: { package: "@agentclientprotocol/codex-acp", version: "2.13.0", bin: "codex-acp" },
+    install: { package: "@agentclientprotocol/codex-acp", version: "2.16.1", bin: "codex-acp" },
     // 适配器依赖 @openai/codex;没设 CODEX_PATH 时用它自带的,不是用户 PATH 里的 codex
     underlying: {
       dependency: "@openai/codex",
@@ -1353,7 +1353,13 @@ export function createAgentRegistry({
    */
   const branchingOf = (agent: AgentDef): boolean => {
     const id = agent.base ?? agent.id;
-    return id === "claude" || id === "claude-acp" || id === "codex" || id === "codex-acp";
+    return id === "claude" || id === "claude-acp" || codexBased(agent);
+  };
+
+  /** codex-acp(内置的 Codex 和 Registry 里的 codex-acp):只对它打开、核对过的 ACP 声明。 */
+  const codexBased = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "codex" || id === "codex-acp";
   };
 
   function adapterFor(agent: AgentDef): ProviderAdapter {
@@ -1401,6 +1407,7 @@ export function createAgentRegistry({
               ? {}
               : { contextInspect: contextInspectOf(agent)! }),
             ...(branchingOf(agent) ? { branching: true } : {}),
+            ...(codexBased(agent) ? { planUpdates: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

@@ -910,6 +910,9 @@ export const zhTW = {
   },
   approval: {
     title: "允許執行這個操作嗎？",
+    urlTitle: "要開啟連結嗎？",
+    openLink: "在瀏覽器中開啟",
+    cancel: "取消",
     hintMove: "選擇",
     hintConfirm: "確認",
     hintReject: "拒絕",
