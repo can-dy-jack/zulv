@@ -1792,6 +1792,7 @@ export const zhTW = {
       attachmentMissing: "附帶的圖片已經不存在：{{name}}",
       restoreFailed: "無法把檔案還原到那一輪：{{detail}}",
       contextWindowFailed: "供應商不接受上下文大小 {{size}}，繼續使用它自己的設定：{{detail}}",
+      speedFailed: "供應商不接受速度檔「{{speed}}」，繼續使用它自己的設定：{{detail}}",
       thinkingLevelFailed: "供應商不接受思考強度「{{level}}」，繼續使用它自己的設定：{{detail}}",
       runtimeModeFailed:
         "供應商不接受權限模式「{{mode}}」，它自己的設定保持不變，但權限請求仍按這個模式處理：{{detail}}",
@@ -2049,6 +2050,11 @@ export const zhTW = {
     pick: "上下文大小",
     default: "預設",
     defaultDetail: "供應商自己的預設大小",
+  },
+  speed: {
+    pick: "速度",
+    default: "預設",
+    defaultDetail: "沿用供應商自己的設定",
   },
   ultracode: {
     title: "Ultracode",

@@ -501,6 +501,8 @@ export function decide(
         return reject("Invalid thinking level.");
       if (command.contextWindow !== undefined && !validContextWindow(command.contextWindow))
         return reject("Invalid context size.");
+      const speed = command.speed?.trim();
+      if (speed !== undefined && !validThinkingLevel(speed)) return reject("Invalid speed.");
       const worktree =
         command.reuseWorktree !== undefined
           ? (ctx.reusedWorktree ?? null)
@@ -530,6 +532,7 @@ export function decide(
         ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
         ...(command.ultracode === undefined ? {} : { ultracode: command.ultracode }),
         ...(command.contextWindow === undefined ? {} : { contextWindow: command.contextWindow }),
+        ...(speed === undefined ? {} : { speed }),
         // 新线程总是带着明确的权限模式(旧线程没有,不去动 agent 自己的模式)
         runtimeMode: command.runtimeMode ?? DEFAULT_RUNTIME_MODE,
         ...(command.planMode === true ? { planMode: true } : {}),
@@ -759,6 +762,7 @@ export function decide(
         ...(origin.thinkingLevel === undefined ? {} : { thinkingLevel: origin.thinkingLevel }),
         ...(origin.ultracode === undefined ? {} : { ultracode: origin.ultracode }),
         ...(origin.contextWindow === undefined ? {} : { contextWindow: origin.contextWindow }),
+        ...(origin.speed === undefined ? {} : { speed: origin.speed }),
         runtimeMode: origin.runtimeMode ?? DEFAULT_RUNTIME_MODE,
         ...(origin.planMode === undefined ? {} : { planMode: origin.planMode }),
         forkedFrom: { threadId: origin.id, title: origin.title, throughOrdinal: copied.length },
@@ -951,12 +955,13 @@ export function decide(
       // 有回合在跑也行:在跑的回合继续用旧 agent,下一个回合开始前才换(ensure 发现会话的 agent 不对就重开)
       if (state.thread.agentId === agentId && modelId === undefined)
         return { ok: true, events: [], effects: [] };
-      // 强度、Ultracode、上下文大小属于具体的 agent;用量属于旧会话
+      // 强度、Ultracode、上下文大小、速度属于具体的 agent;用量属于旧会话
       const {
         modelId: _previous,
         thinkingLevel: _level,
         ultracode: _ultracode,
         contextWindow: _window,
+        speed: _speed,
         context: _context,
         promptSuggestion: _suggestion,
         ...thread
@@ -1091,6 +1096,26 @@ export function decide(
             threadId: state.thread.id,
             occurredAt: ctx.now,
             payload: { ...thread, ...(size === null ? {} : { contextWindow: size }) },
+          },
+        ],
+      };
+    }
+
+    case "thread.setSpeed": {
+      if (state === null) return reject("Unknown thread.");
+      const speed = command.speed?.trim() ?? null;
+      if (speed !== null && !validThinkingLevel(speed)) return reject("Invalid speed.");
+      if ((state.thread.speed ?? null) === speed) return { ok: true, events: [], effects: [] };
+      const { speed: _previous, ...thread } = state.thread;
+      return {
+        ok: true,
+        effects: [],
+        events: [
+          {
+            type: "thread.speedChanged",
+            threadId: state.thread.id,
+            occurredAt: ctx.now,
+            payload: { ...thread, ...(speed === null ? {} : { speed }) },
           },
         ],
       };

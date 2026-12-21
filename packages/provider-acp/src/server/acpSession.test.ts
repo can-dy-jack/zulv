@@ -1,7 +1,7 @@
 import { PassThrough } from "node:stream";
 import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
 import { describe, expect, it } from "vite-plus/test";
-import { createAcpAdapter, promptSuggestionOf } from "./acpAdapter.ts";
+import { acpModelCatalog, createAcpAdapter, promptSuggestionOf } from "./acpAdapter.ts";
 
 type Message = { id?: number; method?: string; params?: any; result?: any };
 
@@ -1207,6 +1207,127 @@ describe("AcpSession titles", () => {
     const plain = await off.adapter.openSession({ threadId: "t", cwd: "/tmp" });
     await plain.setTitle?.("Anything");
     expect(off.sent.some((m) => m.method === "session/set_title")).toBe(false);
+  });
+});
+
+describe("listModels", () => {
+  const modelOption = {
+    id: "model",
+    name: "Model",
+    category: "model",
+    type: "select",
+    currentValue: "gpt-6",
+    options: [
+      { value: "gpt-6", name: "GPT-6" },
+      { value: "gpt-6-luna", name: "Luna" },
+    ],
+  };
+
+  it("asks session/options without opening a session when the agent offers it", async () => {
+    const { adapter, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return {
+            protocolVersion: 1,
+            agentCapabilities: { sessionCapabilities: { options: {} } },
+          };
+        case "session/options":
+          return { configOptions: [modelOption] };
+        default:
+          return null;
+      }
+    });
+    const catalog = await adapter.listModels!({ cwd: "/tmp" });
+    expect(catalog.models.map((model) => model.id)).toEqual(["gpt-6", "gpt-6-luna"]);
+    expect(catalog.currentId).toBe("gpt-6");
+    expect(sent.find((m) => m.method === "session/options")?.params).toEqual({ cwd: "/tmp" });
+    expect(sent.some((m) => m.method === "session/new")).toBe(false);
+  });
+
+  it("falls back to a throwaway session when session/options fails", async () => {
+    const { adapter, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return {
+            protocolVersion: 1,
+            agentCapabilities: { sessionCapabilities: { options: {} } },
+          };
+        case "session/options":
+          throw new Error("nope");
+        case "session/new":
+          return { sessionId: "s1", configOptions: [modelOption] };
+        default:
+          return null;
+      }
+    });
+    const catalog = await adapter.listModels!({ cwd: "/tmp" });
+    expect(catalog.models).toHaveLength(2);
+    expect(sent.some((m) => m.method === "session/new")).toBe(true);
+  });
+});
+
+describe("AcpSession speed", () => {
+  const speedOption = (current: string) => ({
+    id: "fast-mode",
+    name: "Speed",
+    category: "speed",
+    type: "select",
+    currentValue: current,
+    options: [
+      { value: "off", name: "Standard", description: "Default speed, normal usage" },
+      { value: "fast", name: "Fast", description: "1.5x speed, increased usage" },
+    ],
+  });
+
+  it("reads the speed option, switches it and reports it in the model catalog", async () => {
+    const { adapter, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1", configOptions: [speedOption("off")] };
+        case "session/set_config_option":
+          return { configOptions: [speedOption(message.params.value)] };
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(session.modelState().speed).toEqual({
+      current: "off",
+      available: [
+        { id: "off", name: "Standard", description: "Default speed, normal usage" },
+        { id: "fast", name: "Fast", description: "1.5x speed, increased usage" },
+      ],
+    });
+    await session.setSpeed?.("fast");
+    // 已经是它、或当前模型没有这一档:什么都不发
+    await session.setSpeed?.("fast");
+    await session.setSpeed?.("ultrafast");
+    expect(
+      sent.filter((m) => m.method === "session/set_config_option").map((m) => m.params),
+    ).toEqual([{ sessionId: "s1", configId: "fast-mode", value: "fast" }]);
+    expect(session.modelState().speed?.current).toBe("fast");
+  });
+
+  it("puts the speeds on the current model in the catalog", () => {
+    const catalog = acpModelCatalog({
+      configOptions: [
+        {
+          id: "model",
+          name: "Model",
+          category: "model",
+          type: "select",
+          currentValue: "gpt-6",
+          options: [{ value: "gpt-6", name: "GPT-6" }],
+        },
+        speedOption("off"),
+      ],
+    } as never);
+    expect(catalog.models[0]?.capabilities?.speeds?.map((speed) => speed.id)).toEqual([
+      "off",
+      "fast",
+    ]);
   });
 });
 

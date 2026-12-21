@@ -474,6 +474,7 @@ export function applyEvent(db: Db, event: DomainEvent): void {
     case "thread.runtimeModeChanged":
     case "thread.planModeChanged":
     case "thread.contextWindowChanged":
+    case "thread.speedChanged":
     case "thread.contextChanged":
     case "thread.promptSuggestionChanged":
     case "thread.titleChanged":

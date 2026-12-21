@@ -15,6 +15,7 @@ import {
   formatTokens,
   pricingTierSymbol,
   selectableContextWindows,
+  selectableSpeeds,
   selectableThinkingLevels,
   supportsUltracode,
   thinkingLevelLabel,
@@ -46,6 +47,11 @@ interface ThinkingColumnProps {
   readonly ultracode?: {
     readonly value: boolean;
     readonly onChange: (on: boolean) => void;
+  };
+  /** 速度档(模型能选两档以上才显示);`value` 为 null = 不去动 agent 自己的设置。不传就没有这一组。 */
+  readonly speed?: {
+    readonly value: string | null;
+    readonly onPick: (speed: string | null) => void;
   };
   /** 当前 Provider 下的全部模型(用来算价格条的对数刻度范围)。 */
   readonly scaleModels?: ReadonlyArray<AgentModel> | undefined;
@@ -88,6 +94,7 @@ export function ThinkingColumn({
   accentColor,
   context,
   ultracode,
+  speed,
   scaleModels,
 }: ThinkingColumnProps) {
   const { t } = useTranslation();
@@ -183,6 +190,7 @@ export function ThinkingColumn({
       {ultracode !== undefined && supportsUltracode(model) && (
         <UltracodeGroup disabled={disabled} {...ultracode} />
       )}
+      {speed !== undefined && <SpeedGroup model={model} disabled={disabled} {...speed} />}
       {context !== undefined && <ContextGroup model={model} disabled={disabled} {...context} />}
       {hasCostSpectrum && (
         <CostSpectrum
@@ -217,6 +225,57 @@ function UltracodeGroup({
         aria-label={t("ultracode.title")}
       />
     </div>
+  );
+}
+
+/** 速度档(例如 Codex 的 Standard / Fast / Ultrafast):只属于选中的模型,选一档就生效;"默认"是不去动 agent 自己的设置。 */
+function SpeedGroup({
+  model,
+  value,
+  onPick,
+  disabled,
+}: {
+  readonly model: AgentModel | undefined;
+  readonly value: string | null;
+  readonly onPick: (speed: string | null) => void;
+  readonly disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const speeds = selectableSpeeds(model);
+  if (speeds.length === 0) return null;
+  const current = value !== null && speeds.some((entry) => entry.id === value) ? value : null;
+  return (
+    <>
+      <div className={`${styles.header} ${styles.subHeader}`}>
+        <span className={styles.heading}>{t("speed.pick")}</span>
+      </div>
+      <div
+        role="radiogroup"
+        aria-label={t("speed.pick")}
+        className={`${styles.list} ${styles.contextList}`}
+        data-speeds
+      >
+        <Row
+          label={t("speed.default")}
+          hint={t("speed.defaultDetail")}
+          selected={current === null}
+          tabStop={current === null}
+          disabled={disabled}
+          onPick={() => current !== null && onPick(null)}
+        />
+        {speeds.map((entry) => (
+          <Row
+            key={entry.id}
+            label={entry.name ?? entry.id}
+            hint={entry.description}
+            selected={entry.id === current}
+            tabStop={entry.id === current}
+            disabled={disabled}
+            onPick={() => entry.id !== current && onPick(entry.id)}
+          />
+        ))}
+      </div>
+    </>
   );
 }
 

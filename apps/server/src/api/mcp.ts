@@ -79,7 +79,12 @@ export function createMcp(deps: McpDeps) {
     thinkingLevel: Schema.optionalKey(Schema.String),
     contextWindow: Schema.optionalKey(Schema.Number),
     ultracode: Schema.optionalKey(Schema.Boolean),
+    speed: Schema.optionalKey(Schema.String),
     planMode: Schema.optionalKey(Schema.Boolean),
+  });
+  const SetSpeedArgs = Schema.Struct({
+    threadId: Schema.String,
+    speed: Schema.NullOr(Schema.String),
   });
   const SetPlanModeArgs = Schema.Struct({ threadId: Schema.String, planMode: Schema.Boolean });
   const SetUltracodeArgs = Schema.Struct({ threadId: Schema.String, ultracode: Schema.Boolean });
@@ -184,6 +189,8 @@ export function createMcp(deps: McpDeps) {
             contextWindow: projection.thread.contextWindow ?? null,
             // Ultracode:null = 没选过(不去动 agent 自己的设置)
             ultracode: projection.thread.ultracode ?? null,
+            // 速度档:null = 没选过(不去动 agent 自己的设置)
+            speed: projection.thread.speed ?? null,
             planMode: projection.thread.planMode === true,
             // 当前会话的上下文用量(agent 上报,或 estimated 为 true 时是估算);不知道是 null
             context:
@@ -297,6 +304,11 @@ export function createMcp(deps: McpDeps) {
             description:
               "Start with Ultracode on (Claude Code orchestrates sub-tasks on its own; uses much more quota). Only models whose capabilities.ultracode is true in list_agents support it. Omit to leave the agent's own setting alone; switch later with set_thread_ultracode.",
           },
+          speed: {
+            type: "string",
+            description:
+              "Speed id from the model's capabilities.speeds in list_agents (Codex: Standard / Fast / Ultrafast; faster uses more quota). Omit to leave the agent's own setting alone; switch later with set_thread_speed.",
+          },
           planMode: {
             type: "boolean",
             description:
@@ -326,6 +338,7 @@ export function createMcp(deps: McpDeps) {
             ...(input.thinkingLevel === undefined ? {} : { thinkingLevel: input.thinkingLevel }),
             ...(input.contextWindow === undefined ? {} : { contextWindow: input.contextWindow }),
             ...(input.ultracode === undefined ? {} : { ultracode: input.ultracode }),
+            ...(input.speed === undefined ? {} : { speed: input.speed }),
             ...(input.planMode === true ? { planMode: true } : {}),
           }),
         );
@@ -430,6 +443,26 @@ export function createMcp(deps: McpDeps) {
           }),
         );
         return { threadId, ultracode };
+      },
+    },
+    {
+      name: "set_thread_speed",
+      description:
+        "Pick the speed for a thread: an id from the model's capabilities.speeds in list_agents (Codex: Standard / Fast / Ultrafast; faster uses more quota), or null to leave the agent's own setting alone. Takes effect from the thread's next run; on a model without that speed the run continues with the agent's own setting. Switching the thread to another agent clears the choice.",
+      scope: "write",
+      inputSchema: {
+        type: "object",
+        properties: { threadId: { type: "string" }, speed: { type: ["string", "null"] } },
+        required: ["threadId", "speed"],
+        additionalProperties: false,
+      },
+      run: (args, principal) => {
+        const { threadId, speed } = decode(SetSpeedArgs, args);
+        requireThread(principal, threadId);
+        dispatchOrThrow(() =>
+          sink.dispatch({ type: "thread.setSpeed", commandId: randomUUID(), threadId, speed }),
+        );
+        return { threadId, speed };
       },
     },
     {

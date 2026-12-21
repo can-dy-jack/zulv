@@ -37,6 +37,30 @@ export function contextSizeLabel(model: AgentModel | undefined): string | null {
   return size === undefined ? null : formatTokens(size);
 }
 
+/** agent 让用户选的速度档(两档以上,第一档是标准速度,例如 Codex 的 Standard / Fast / Ultrafast);否则是空列表。 */
+export const selectableSpeeds = (model: AgentModel | undefined): ThinkingLevel[] => {
+  const speeds = model?.capabilities?.speeds ?? [];
+  return speeds.length >= 2 ? [...speeds] : [];
+};
+
+/** 这条线程选的速度档在当前模型里还有就留着,否则当作没选(和上下文大小同一规则)。 */
+export function effectiveSpeed(model: AgentModel | undefined, speed: string | null): string | null {
+  if (speed === null) return null;
+  return selectableSpeeds(model).some((entry) => entry.id === speed) ? speed : null;
+}
+
+/** 触发器上要标出来的速度:选了比标准(第一档)更快的那档才标(更耗额度,不能忘了它开着)。 */
+export function fasterSpeedLabel(
+  model: AgentModel | undefined,
+  speed: string | null,
+): string | null {
+  const speeds = selectableSpeeds(model);
+  const active = effectiveSpeed(model, speed);
+  if (active === null || active === speeds[0]?.id) return null;
+  const entry = speeds.find((item) => item.id === active);
+  return entry?.name ?? entry?.id ?? null;
+}
+
 /** 这个模型能开 Ultracode(Claude Code 的"自行编排子任务"开关):只有学到确定能开才算。 */
 export const supportsUltracode = (model: AgentModel | undefined): boolean =>
   model?.capabilities?.ultracode === true;

@@ -217,6 +217,8 @@ interface InitializeResult {
       readonly fork?: unknown;
       /** `session/set_title`:改 agent 自己记的会话标题(codex-acp 有)。 */
       readonly title?: unknown;
+      /** `session/options`:不建会话就能拿到配置项(模型、强度……;codex-acp 有)。 */
+      readonly options?: unknown;
     };
   };
   /** 预标准的插话扩展(`_session/steering`)写在顶层 `_meta.steering.supported`。 */
@@ -489,6 +491,19 @@ const thinkingLevelsOf = (option: ConfigOption): ThinkingLevelInfo[] => {
   });
 };
 
+/**
+ * 速度档:`category: "speed"` 的 select(codex-acp 2.16 的 `fast-mode`:Standard / Fast / Ultrafast,
+ * 当前模型支持才有)。和思考强度一样只属于当前模型。
+ */
+const speedOptionOf = (setup: SessionSetup | null | undefined) =>
+  setup?.configOptions?.find(
+    (option) =>
+      option.category === "speed" &&
+      option.type === "select" &&
+      typeof option.id === "string" &&
+      option.id !== "",
+  );
+
 /** "200k"、"1M"、"200000" 这样的上下文大小写法 → token 数;认不出来就是 null。 */
 export function parseTokenCount(text: string | undefined): number | null {
   const match = /^(\d+(?:\.\d+)?)\s*([km]?)(?:\s*tokens?)?$/i.exec(text?.trim() ?? "");
@@ -581,8 +596,11 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
   const contextOption = contextOptionOf(setup);
   const contextWindows = contextOption === undefined ? [] : contextWindowsOf(contextOption);
   const contextWindow = contextOption === undefined ? null : contextCurrentOf(contextOption);
+  const speed = speedOptionOf(setup);
+  const speeds = speed === undefined ? [] : thinkingLevelsOf(speed);
   const capabilities = {
     ...(thinkingLevels.length === 0 ? {} : { thinkingLevels }),
+    ...(speeds.length === 0 ? {} : { speeds }),
     ...(contextWindows.length === 0 ? {} : { contextWindows }),
     ...(contextWindow === null ? {} : { contextWindow }),
   };
@@ -1007,6 +1025,13 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       }, LIST_MODELS_TIMEOUT_MS);
       try {
         const init = await initialize(connection);
+        // 能不建会话就问到配置项的(`session/options`)先这么问;没有模型信息、出错再开一个会话
+        if (init?.agentCapabilities?.sessionCapabilities?.options != null) {
+          const options = await connection
+            .request<SessionSetup | null>("session/options", { cwd })
+            .catch(() => null);
+          if (hasModelInfo(options)) return acpModelCatalog(options);
+        }
         const created = await connection.request<SessionSetup & { sessionId: string }>(
           "session/new",
           { cwd, mcpServers: [] },
@@ -1134,6 +1159,10 @@ class AcpSession implements ProviderSession {
   private contextCurrent: number | null = null;
   private contextConfigId: string | undefined;
   private contextChoices: Array<{ value: string; tokens: number }> = [];
+  /** 当前模型的速度档(`speedOptionOf`);没有就是 undefined / 空。 */
+  private speedConfigId: string | undefined;
+  private speedLevels: ThinkingLevelInfo[] = [];
+  private speedCurrent: string | null = null;
   /** 正在进行的、我们自己发起的改动(按项计数;见 `owning`)。 */
   private readonly ownedSettings: Record<OwnedSetting, number> = { model: 0, thinking: 0 };
   /** agent 上次在 model 选项里自己报的当前模型(它的写法,可能和我们传的 id 不同);用来认出它自己换了模型。 */
@@ -1786,6 +1815,21 @@ class AcpSession implements ProviderSession {
     else this.contextCurrent = tokens;
   }
 
+  async setSpeed(speed: string): Promise<void> {
+    const configId = this.speedConfigId;
+    if (configId === undefined || speed === this.speedCurrent) return;
+    if (!this.speedLevels.some((entry) => entry.id === speed)) return;
+    const after = await this.owning(["thinking"], () =>
+      this.connection.request<SessionSetup | null>("session/set_config_option", {
+        sessionId: this.sessionId,
+        configId,
+        value: speed,
+      }),
+    );
+    if (after?.configOptions) this.applyThought(after);
+    else this.speedCurrent = speed;
+  }
+
   async setRuntimeMode(mode: RuntimeMode): Promise<void> {
     // 权限请求的处理先生效,再去切原生模式(原生模式切失败也不该让后面的请求没人管)
     this.runtimeMode = mode;
@@ -1910,6 +1954,9 @@ class AcpSession implements ProviderSession {
       ...(this.commandsKnown
         ? { ultracode: ultracodeSupported(this.slashCommands, this.thoughtLevels) }
         : {}),
+      ...(this.speedConfigId === undefined
+        ? {}
+        : { speed: { current: this.speedCurrent, available: this.speedLevels } }),
     };
   }
 
@@ -1925,6 +1972,11 @@ class AcpSession implements ProviderSession {
             const tokens = parseTokenCount(choice.value) ?? parseTokenCount(choice.name);
             return tokens === null ? [] : [{ value: choice.value, tokens }];
           });
+    const speed = speedOptionOf(setup);
+    this.speedConfigId = speed?.id;
+    this.speedLevels = speed === undefined ? [] : thinkingLevelsOf(speed);
+    this.speedCurrent =
+      speed !== undefined && typeof speed.currentValue === "string" ? speed.currentValue : null;
     const option = thoughtOptionOf(setup);
     if (option === undefined) return this.dropThought(false);
     this.thoughtConfigId = option.id;
@@ -1938,6 +1990,9 @@ class AcpSession implements ProviderSession {
       this.contextCurrent = null;
       this.contextConfigId = undefined;
       this.contextChoices = [];
+      this.speedConfigId = undefined;
+      this.speedLevels = [];
+      this.speedCurrent = null;
     }
     this.thoughtConfigId = undefined;
     this.thoughtLevels = [];

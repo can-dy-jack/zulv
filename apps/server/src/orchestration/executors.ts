@@ -235,6 +235,16 @@ export function createExecutors({
           );
         }
       }
+      // 速度档同理:当前模型没有这一档就什么都不做,agent 不接受只提示
+      if (wanted.speed !== undefined && ensured.session.setSpeed !== undefined) {
+        try {
+          await ensured.session.setSpeed(wanted.speed);
+        } catch (error) {
+          settingNotices.push(
+            ref("run.speedFailed", { speed: wanted.speed, detail: message(error) }),
+          );
+        }
+      }
       // 用户起的标题写进 agent 自己的会话记录(改名时会话没开着的,在这里补上);写不进去不影响回合
       if (thread.titleRenamed === true)
         await ensured.session.setTitle?.(thread.title).catch(() => {});
@@ -286,7 +296,7 @@ export function createExecutors({
           settingNotices.push(ref("run.ultracodeFailed", { detail: message(error) }));
         }
       }
-      // 记住这个模型有哪几档强度、能不能开 Ultracode(下次不用开会话也能选)
+      // 记住这个模型有哪几档强度、能不能开 Ultracode、有哪几档速度(下次不用开会话也能选)
       const state = ensured.session.modelState();
       if (state.modelId !== null)
         learnModelCapabilities(db, ensured.agentId, state.modelId, {
@@ -295,6 +305,7 @@ export function createExecutors({
             ? {}
             : { contextWindows: state.context.available }),
           ...(state.ultracode === undefined ? {} : { ultracode: state.ultracode }),
+          ...(state.speed === undefined ? {} : { speeds: state.speed.available }),
         });
       if (getRun(db, runId)?.status !== "starting") return;
 

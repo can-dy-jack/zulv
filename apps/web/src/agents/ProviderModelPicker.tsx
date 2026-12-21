@@ -12,7 +12,9 @@ import { ModelBadges, describeModel, describePricing, modelTranslate } from "./M
 import {
   effectiveContextWindow,
   effectiveThinkingLevel,
+  effectiveSpeed,
   effectiveUltracode,
+  fasterSpeedLabel,
   formatTokens,
   pricingRowTag,
   selectedModel,
@@ -76,6 +78,12 @@ interface ProviderModelPickerProps {
     readonly value: boolean;
     readonly onChange: (on: boolean) => void;
   };
+  /** 速度档(放在强度那一列里,模型能选两档以上才出现);要和 `thinking` 一起用。 */
+  readonly speed?: {
+    /** 线程里已经选的速度档;null = 不去动 agent 自己的设置。 */
+    readonly value: string | null;
+    readonly onChange: (speed: string | null) => void;
+  };
 }
 
 /**
@@ -116,6 +124,7 @@ export function ProviderModelPicker({
   thinking,
   context,
   ultracode,
+  speed,
 }: ProviderModelPickerProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -175,6 +184,8 @@ export function ProviderModelPicker({
   )
     ? t("ultracode.on")
     : null;
+  // 比标准更快的速度档同理
+  const speedSuffix = fasterSpeedLabel(selectedModel(agents, value), speed?.value ?? null);
   const triggerTitle = [
     currentAgent?.name,
     currentAgent?.account?.label,
@@ -182,6 +193,7 @@ export function ProviderModelPicker({
     levelSuffix,
     contextSuffix,
     ultracodeSuffix,
+    speedSuffix,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -376,6 +388,11 @@ export function ProviderModelPicker({
             {ultracodeSuffix !== null && (
               <span className={styles.triggerLevel} data-ultracode-suffix>
                 {ultracodeSuffix}
+              </span>
+            )}
+            {speedSuffix !== null && (
+              <span className={styles.triggerLevel} data-speed-suffix>
+                {speedSuffix}
               </span>
             )}
             <ChevronDown
@@ -791,6 +808,14 @@ export function ProviderModelPicker({
                       ultracode: {
                         value: effectiveUltracode(columnModel, ultracode.value),
                         onChange: ultracode.onChange,
+                      },
+                    })}
+                {...(speed === undefined
+                  ? {}
+                  : {
+                      speed: {
+                        value: effectiveSpeed(columnModel, speed.value),
+                        onPick: speed.onChange,
                       },
                     })}
               />

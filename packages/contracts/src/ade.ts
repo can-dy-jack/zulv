@@ -83,6 +83,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.agentDisabled",
   "run.thinkingLevelFailed",
   "run.contextWindowFailed",
+  "run.speedFailed",
   "run.runtimeModeFailed",
   "run.planModeFailed",
   "run.planModeUnsupported",
@@ -215,6 +216,11 @@ export const Thread = Schema.Struct({
   planMode: Schema.optionalKey(Schema.Boolean),
   /** 线程选的上下文大小(tokens,来自模型的 `contextWindows`);没有就是 agent 的默认。可以用 thread.setContextWindow 换(下一回合起生效)。 */
   contextWindow: Schema.optionalKey(Schema.Number),
+  /**
+   * 线程选的速度档(id 来自模型的 `speeds`,原样交给 agent);没有就是 agent 自己的设置。可以用 thread.setSpeed 换
+   * (下一回合起生效);模型没有这一档时不生效;换 agent 时清掉。
+   */
+  speed: Schema.optionalKey(Id),
   /** 当前会话的上下文用量;不知道就没有。 */
   context: Schema.optionalKey(ContextUsage),
   /** agent 预测的用户下一条消息(一轮结束后给);用户发了新消息、换 agent、回退时清掉。 */
@@ -530,6 +536,7 @@ export const DomainEvent = Schema.Union([
   eventOf("thread.planModeChanged", Thread),
   eventOf("thread.agentChanged", Thread),
   eventOf("thread.contextWindowChanged", Thread),
+  eventOf("thread.speedChanged", Thread),
   /** 上下文用量变了(agent 上报、估算、压缩后清掉)。不推给侧栏。 */
   eventOf("thread.contextChanged", Thread),
   /** 下一步建议变了(agent 给出、被清掉)。不推给侧栏。 */
@@ -665,6 +672,8 @@ export const Command = Schema.Union([
     ultracode: Schema.optionalKey(Schema.Boolean),
     /** 用多大的上下文(tokens);不传就用 agent 的默认。 */
     contextWindow: Schema.optionalKey(Schema.Number),
+    /** 用哪档速度(见模型的 `speeds`);不传就不去动 agent 自己的设置。 */
+    speed: Schema.optionalKey(Id),
     /** 权限模式;不传就是 approval-required。 */
     runtimeMode: Schema.optionalKey(RuntimeMode),
     /** 一开始就进入计划模式。 */
@@ -764,6 +773,13 @@ export const Command = Schema.Union([
     commandId: Id,
     threadId: Id,
     contextWindow: Schema.NullOr(Schema.Number),
+  }),
+  /** 换线程用的速度档:下一个回合开始前才切过去;`null` 不再去动 agent 自己的设置。 */
+  Schema.Struct({
+    type: Schema.Literal("thread.setSpeed"),
+    commandId: Id,
+    threadId: Id,
+    speed: Schema.NullOr(Id),
   }),
   /**
    * 压缩上下文:和消息一样排队,轮到它时 agent 能自己压缩就让它压(pi 的 compact、ACP 的 /compact),

@@ -1874,6 +1874,8 @@ export const en = {
       restoreFailed: "Could not restore the files to that turn: {{detail}}",
       contextWindowFailed:
         "The provider did not accept the context size {{size}}; continuing with its own setting: {{detail}}",
+      speedFailed:
+        'The provider did not accept the speed "{{speed}}"; continuing with its own setting: {{detail}}',
       thinkingLevelFailed:
         'The provider did not accept the thinking level "{{level}}"; continuing with its own setting: {{detail}}',
       runtimeModeFailed:
@@ -2150,6 +2152,11 @@ export const en = {
     pick: "Context size",
     default: "Default",
     defaultDetail: "The provider's own default size",
+  },
+  speed: {
+    pick: "Speed",
+    default: "Default",
+    defaultDetail: "Keep the provider's own setting",
   },
   ultracode: {
     title: "Ultracode",

@@ -1,6 +1,8 @@
 import type { AgentInfo, AgentList, AgentModel } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  effectiveSpeed,
+  fasterSpeedLabel,
   compactPricingRates,
   contextSizeLabel,
   effectiveThinkingLevel,
@@ -206,5 +208,30 @@ describe("selectedModel", () => {
     expect(selectedModel(agents, { agentId: "a", modelId: "x" })).toBeUndefined();
     expect(selectedModel(agents, { agentId: "zz", modelId: null })).toBeUndefined();
     expect(selectedModel(null, null)).toBeUndefined();
+  });
+});
+
+describe("speeds", () => {
+  const model: AgentModel = {
+    id: "gpt",
+    name: "GPT",
+    capabilities: {
+      speeds: [
+        { id: "off", name: "Standard" },
+        { id: "fast", name: "Fast" },
+      ],
+    },
+  };
+
+  it("keeps a speed only while the model still has it", () => {
+    expect(effectiveSpeed(model, "fast")).toBe("fast");
+    expect(effectiveSpeed(model, "ultrafast")).toBeNull();
+    expect(effectiveSpeed(undefined, "fast")).toBeNull();
+  });
+
+  it("labels the trigger only for speeds faster than the standard one", () => {
+    expect(fasterSpeedLabel(model, "fast")).toBe("Fast");
+    expect(fasterSpeedLabel(model, "off")).toBeNull();
+    expect(fasterSpeedLabel(model, null)).toBeNull();
   });
 });

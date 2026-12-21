@@ -185,6 +185,28 @@ describe("ThinkingColumn", () => {
     );
   });
 
+  it("adds the speeds only when the model offers two or more, with the picked one checked", () => {
+    const fast: AgentModel = {
+      id: "gpt",
+      name: "GPT",
+      capabilities: {
+        thinkingLevels: [{ id: "low" }],
+        speeds: [
+          { id: "off", name: "Standard" },
+          { id: "fast", name: "Fast" },
+        ],
+      },
+    };
+    const html = render({ model: fast, speed: { value: "fast", onPick: () => {} } });
+    expect(html).toContain("data-speeds");
+    expect(html).toContain("Standard");
+    expect(html).toMatch(/aria-checked="true"[^>]*data-thinking-level="Fast"/);
+    const single = { ...fast, capabilities: { speeds: [{ id: "off", name: "Standard" }] } };
+    expect(render({ model: single, speed: { value: null, onPick: () => {} } })).not.toContain(
+      "data-speeds",
+    );
+  });
+
   it("shows image input / output icons under the model name only for known-yes capabilities", () => {
     const withCaps = (input?: string[], output?: string[]) =>
       ({

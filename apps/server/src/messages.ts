@@ -25,6 +25,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "This provider has no plan mode, so plan mode was turned off for this conversation.",
   "run.attachmentMissing": (p) => `The attached image is gone: ${p.name ?? ""}`,
   "run.restoreFailed": (p) => `Could not restore the files to that turn: ${p.detail ?? ""}`,
+  "run.speedFailed": (p) =>
+    `The provider did not accept the speed "${p.speed ?? ""}"; continuing with its own setting: ${p.detail ?? ""}`,
   "run.ultracodeFailed": (p) =>
     `The provider did not switch Ultracode; continuing with its own setting: ${p.detail ?? ""}`,
   "run.agentInitiated": () =>

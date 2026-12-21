@@ -1032,6 +1032,39 @@ describe("context management", () => {
     expect(payload.context).toBeUndefined();
   });
 
+  it("sets and clears the speed, and drops it when the agent changes", () => {
+    const ctx = { now, project, worktreeRoot };
+    const set = decide(
+      state(),
+      { type: "thread.setSpeed", commandId: "c", threadId: "t", speed: "fast" },
+      ctx,
+    );
+    expect(set.ok && set.events[0]).toMatchObject({
+      type: "thread.speedChanged",
+      payload: { speed: "fast" },
+    });
+    const fast = { ...state(), thread: { ...state().thread, agentId: "a", speed: "fast" } };
+    expect(
+      decide(fast, { type: "thread.setSpeed", commandId: "c", threadId: "t", speed: "fast" }, ctx),
+    ).toEqual({ ok: true, events: [], effects: [] });
+    const cleared = decide(
+      fast,
+      { type: "thread.setSpeed", commandId: "c", threadId: "t", speed: null },
+      ctx,
+    );
+    expect(cleared.ok && (cleared.events[0]!.payload as any).speed).toBeUndefined();
+    expect(
+      decide(state(), { type: "thread.setSpeed", commandId: "c", threadId: "t", speed: " " }, ctx)
+        .ok,
+    ).toBe(false);
+    const switched = decide(
+      fast,
+      { type: "thread.setAgent", commandId: "c", threadId: "t", agentId: "b" },
+      { ...ctx, agentId: "b" },
+    );
+    expect(switched.ok && (switched.events[0]!.payload as any).speed).toBeUndefined();
+  });
+
   it("asks for an automatic compaction only past the threshold, for agents that do not compact themselves", () => {
     const usage = (used: number, autoCompacts = false) => ({
       ...state([done]),

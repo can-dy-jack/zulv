@@ -30,7 +30,12 @@ import {
   writeRemembered,
   type RememberedSelection,
 } from "../agents/lastSelection.ts";
-import { effectiveUltracode, imagesBlocked, selectedModel } from "../agents/modelInfo.ts";
+import {
+  effectiveSpeed,
+  effectiveUltracode,
+  imagesBlocked,
+  selectedModel,
+} from "../agents/modelInfo.ts";
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
 import { parallelTitle } from "./parallel.ts";
@@ -95,6 +100,9 @@ export function NewThreadView({
   // Ultracode 很耗额度,和计划模式一样是一次性的意图:不记住上次的选择;换到不支持的模型就当没开
   const [ultracodeOn, setUltracodeOn] = useState(false);
   const ultracode = effectiveUltracode(selectedModel(agents, selection), ultracodeOn);
+  // 更快的速度档也更耗额度:同样不记住;换到没有这一档的模型就当没选
+  const [speedPick, setSpeedPick] = useState<string | null>(null);
+  const speed = effectiveSpeed(selectedModel(agents, selection), speedPick);
   // 计划模式是一次性的意图:不记住上次的选择
   const [planMode, setPlanMode] = useState(false);
   const planUnsupported =
@@ -219,6 +227,7 @@ export function NewThreadView({
           ...(thinkingLevel === null ? {} : { thinkingLevel }),
           ...(contextWindow === null ? {} : { contextWindow }),
           ...(ultracode ? { ultracode: true } : {}),
+          ...(speed === null ? {} : { speed }),
           // 不会请求权限的 Provider(pi)没有模式可言:不带,线程当作默认
           ...(approvals ? { runtimeMode } : {}),
           ...(withPlan ? { planMode: true } : {}),
@@ -298,6 +307,7 @@ export function NewThreadView({
                       selection !== null && remember(rememberLevel(remembered, selection, level)),
                   }}
                   ultracode={{ value: ultracode, onChange: setUltracodeOn }}
+                  speed={{ value: speed, onChange: setSpeedPick }}
                   context={{
                     value: contextWindow,
                     onChange: (size) =>

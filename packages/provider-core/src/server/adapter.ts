@@ -415,6 +415,11 @@ export interface ProviderSession {
    * 或已经是这个状态就什么都不做;agent 拒绝就 reject。调用方保证此时没有回合在跑。
    */
   setUltracode?(on: boolean): Promise<void>;
+  /**
+   * 把会话换到另一档速度(`modelState().speed` 里的 id)。当前模型没有这一档、或已经是它就什么都不做;
+   * agent 拒绝就 reject。调用方保证此时没有回合在跑。
+   */
+  setSpeed?(speed: string): Promise<void>;
   /** 会话眼下的压缩能力(ACP 会在 agent 公布命令之后变化)。 */
   compaction(): CompactionSupport;
   /**
@@ -499,6 +504,8 @@ export interface ModelCapabilitiesInfo {
   readonly contextWindows?: ReadonlyArray<number>;
   readonly thinkingLevels?: ReadonlyArray<ThinkingLevelInfo>;
   readonly defaultThinkingLevel?: string;
+  /** agent 让用户选的速度档(第一项是标准速度;形状和强度一样,`id` 原样回传)。 */
+  readonly speeds?: ReadonlyArray<ThinkingLevelInfo>;
 }
 
 /** 适配器直接上报的模型价格(如 pi 的 `get_available_models` 自带 `cost`)。 */
@@ -536,6 +543,11 @@ export interface SessionModelState {
   } | null;
   /** 当前模型能不能开 Ultracode;agent 还没把能力说完(命令列表没到)时没有这个字段。 */
   readonly ultracode?: boolean;
+  /** 当前模型可选的速度档(第一项是标准速度);agent 没有速度档时没有这个字段。 */
+  readonly speed?: {
+    readonly current: string | null;
+    readonly available: ReadonlyArray<ThinkingLevelInfo>;
+  };
 }
 
 /** agent 当前能选的模型,以及它自己的默认(当前)模型;不支持选模型就是空列表。 */

@@ -72,6 +72,7 @@ export function applyEvent(projection: ThreadProjection, event: DomainEvent): Th
     case "thread.planModeChanged":
     case "thread.agentChanged":
     case "thread.contextWindowChanged":
+    case "thread.speedChanged":
     case "thread.contextChanged":
     case "thread.promptSuggestionChanged":
     case "thread.titleChanged":
@@ -169,6 +170,7 @@ export function applyShellEvent(shell: ShellSnapshot, event: DomainEvent): Shell
     case "thread.planModeChanged":
     case "thread.agentChanged":
     case "thread.contextWindowChanged":
+    case "thread.speedChanged":
     case "thread.titleChanged": {
       const existing = shell.threads.find((t) => t.thread.id === event.threadId);
       if (existing === undefined) return shell;

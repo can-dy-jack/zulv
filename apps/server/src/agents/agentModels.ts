@@ -35,7 +35,12 @@ interface Row {
 /** 用过之后学到的每个模型的能力。 */
 type Learned = Record<
   string,
-  { thinkingLevels?: ThinkingLevel[]; contextWindows?: number[]; ultracode?: boolean }
+  {
+    thinkingLevels?: ThinkingLevel[];
+    contextWindows?: number[];
+    ultracode?: boolean;
+    speeds?: ThinkingLevel[];
+  }
 >;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -93,6 +98,7 @@ export function sanitizeCapabilities(raw: unknown): ModelCapabilities | undefine
   const input = modalitiesOf(raw["input"]);
   const output = modalitiesOf(raw["output"]);
   const thinkingLevels = thinkingLevelsOf(raw["thinkingLevels"]);
+  const speeds = thinkingLevelsOf(raw["speeds"]);
   const contextWindows = contextWindowsOf(raw["contextWindows"]);
   const defaultLevel =
     typeof raw["defaultThinkingLevel"] === "string"
@@ -108,6 +114,7 @@ export function sanitizeCapabilities(raw: unknown): ModelCapabilities | undefine
     ...(thinkingLevels === undefined ? {} : { thinkingLevels }),
     ...(defaultLevel ? { defaultThinkingLevel: defaultLevel } : {}),
     ...(typeof raw["ultracode"] === "boolean" ? { ultracode: raw["ultracode"] } : {}),
+    ...(speeds === undefined || speeds.length === 0 ? {} : { speeds }),
   };
   return Object.keys(result).length === 0 ? undefined : result;
 }
@@ -122,6 +129,7 @@ const CAPABILITY_KEYS = [
   "thinkingLevels",
   "defaultThinkingLevel",
   "ultracode",
+  "speeds",
 ] as const satisfies ReadonlyArray<keyof ModelCapabilities>;
 
 /** 逐字段合并:agent 上报 > 用过之后学到的 > 模型库(思考强度例外,见下);有字段取自模型库就标成估算。 */
@@ -139,7 +147,10 @@ export function mergeCapabilities(
   for (const key of CAPABILITY_KEYS) {
     // 思考强度和可选的上下文大小以最近在会话里读到的为准(读取模型清单时只看得到当时的当前模型)
     const value =
-      key === "thinkingLevels" || key === "contextWindows" || key === "ultracode"
+      key === "thinkingLevels" ||
+      key === "contextWindows" ||
+      key === "ultracode" ||
+      key === "speeds"
         ? (learned?.[key] ?? reported?.[key])
         : (reported?.[key] ?? learned?.[key]);
     if (value !== undefined) merged[key] = value;
@@ -491,7 +502,7 @@ export function setModelFavorite(
   );
 }
 
-/** 记住某个模型有哪几档思考强度、可选哪几种上下文大小、能不能开 Ultracode(会话里读到的);和已存的一样就不写。 */
+/** 记住某个模型有哪几档思考强度、可选哪几种上下文大小、能不能开 Ultracode、有哪几档速度(会话里读到的);和已存的一样就不写。 */
 export function learnModelCapabilities(
   db: Db,
   agentId: string,
@@ -500,9 +511,12 @@ export function learnModelCapabilities(
     readonly thinkingLevels?: ReadonlyArray<ThinkingLevel>;
     readonly contextWindows?: ReadonlyArray<number>;
     readonly ultracode?: boolean;
+    /** 当前模型的速度档;空列表 = 这个模型没有速度档(记下来,免得界面一直以为有)。 */
+    readonly speeds?: ReadonlyArray<ThinkingLevel>;
   },
 ): void {
   const levels = thinkingLevelsOf(patch.thinkingLevels);
+  const speeds = thinkingLevelsOf(patch.speeds);
   const windows = contextWindowsOf(patch.contextWindows);
   const id = modelId.trim();
   if (id === "" || id.length > MAX_ID_LENGTH) return;
@@ -513,6 +527,7 @@ export function learnModelCapabilities(
     ...(levels === undefined || levels.length === 0 ? {} : { thinkingLevels: levels }),
     ...(windows === undefined ? {} : { contextWindows: windows }),
     ...(patch.ultracode === undefined ? {} : { ultracode: patch.ultracode }),
+    ...(speeds === undefined ? {} : { speeds }),
   };
   if (JSON.stringify(before) === JSON.stringify(next)) return;
   if (!(id in learned) && Object.keys(learned).length >= MAX_MODELS) return;

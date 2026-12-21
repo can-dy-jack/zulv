@@ -1794,6 +1794,7 @@ export const zhCN = {
       attachmentMissing: "附带的图片已经不存在：{{name}}",
       restoreFailed: "没能把文件还原到那一轮：{{detail}}",
       contextWindowFailed: "提供商不接受上下文大小 {{size}}，继续使用它自己的设置：{{detail}}",
+      speedFailed: "提供商不接受速度档“{{speed}}”，继续使用它自己的设置：{{detail}}",
       thinkingLevelFailed: '提供商不接受思考强度"{{level}}"，继续使用它自己的设置：{{detail}}',
       runtimeModeFailed:
         '提供商不接受权限模式"{{mode}}"，它自己的设置保持不变，但权限请求仍按这个模式处理：{{detail}}',
@@ -2051,6 +2052,11 @@ export const zhCN = {
     pick: "上下文大小",
     default: "默认",
     defaultDetail: "提供商自己的默认大小",
+  },
+  speed: {
+    pick: "速度",
+    default: "默认",
+    defaultDetail: "沿用提供商自己的设置",
   },
   ultracode: {
     title: "Ultracode",
