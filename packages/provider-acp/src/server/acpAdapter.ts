@@ -56,7 +56,15 @@ import {
   type ModeSetup,
 } from "./acpPlanMode.ts";
 import { subagentInfo, subagentLaunch } from "./acpSubagent.ts";
-import { acpToolDetail, acpToolImages, mergeToolStream, type ToolStream } from "./acpToolDetail.ts";
+import {
+  acpToolDetail,
+  acpToolImages,
+  acpToolTitle,
+  mergeToolStream,
+  readBeforeEdit,
+  singleLocation,
+  type ToolStream,
+} from "./acpToolDetail.ts";
 import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
 import { parseContextMarkdown, parseContextReport } from "./acpContext.ts";
 import {
@@ -135,6 +143,10 @@ interface ToolState {
   parentId?: string;
   /** 原始工具名(opencode 在第一次 `tool_call` 里给的非标准字段 `name`)。 */
   name?: string;
+  /** `locations` 里唯一的路径(见 `singleLocation`;后来的更新不带时沿用)。 */
+  location?: string;
+  /** 改文件之前的内容(kind `edit` 第一次有位置时读,见 `readBeforeEdit`);null 是读不到。 */
+  before?: string | null;
 }
 
 /** 会话对象建好之前到的更新是哪个会话的(通知里的 `sessionId`;子 agent 会话的要丢掉)。 */
@@ -710,6 +722,17 @@ const notSignedIn = (init: InitializeResult | null): string => {
 };
 
 /**
+ * Antigravity 在 `session/new` 响应的 `_meta.antigravity.tier` 里报账号的套餐(`{ name: "Google AI Pro", id,
+ * upgradeUri }`;用 API key 登录的没有);它没有 `auth/status`,这是唯一能拿到账号信息的地方。
+ */
+export function antigravityTierOf(meta: unknown): string | undefined {
+  const antigravity = isRecordValue(meta) ? meta["antigravity"] : undefined;
+  const tier = isRecordValue(antigravity) ? antigravity["tier"] : undefined;
+  const name = isRecordValue(tier) ? tier["name"] : undefined;
+  return typeof name === "string" && name.trim() !== "" ? name.trim() : undefined;
+}
+
+/**
  * agent 实现了 `auth/status` 时直接问它(不用开会话,后台检查也能用):
  * 有些 agent 没登录也照样建得起会话(例如凭据只在发第一条消息时才用到),只靠建会话会误报"已登录"。
  * `unknown` 或问不出来返回 null,由调用方退回别的办法。
@@ -1169,12 +1192,17 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         if (reported !== null) return { version, ...reported };
         if (!deep) return { version, auth: "unknown" };
         try {
-          const created = await connection.request<{ sessionId: string }>("session/new", {
-            cwd,
-            mcpServers: [],
-          });
+          const created = await connection.request<{ sessionId: string; _meta?: unknown }>(
+            "session/new",
+            { cwd, mcpServers: [] },
+          );
           await discardSession(connection, init, created.sessionId);
-          return { version, auth: "authenticated" };
+          const tier = antigravityTierOf(created._meta);
+          return {
+            version,
+            auth: "authenticated",
+            ...(tier === undefined ? {} : { account: { label: tier } }),
+          };
         } catch (error) {
           if (timedOut || !isAuthError(error)) throw error;
           return { version, auth: "unauthenticated", message: notSignedIn(init) };
@@ -2657,8 +2685,14 @@ class AcpSession implements ProviderSession {
     const known = this.tools.get(id);
     // 工具调用的 content 是数组(文字块、diff),和消息块的 content 不同
     const content: unknown = (update as { readonly content?: unknown }).content;
+    const location =
+      singleLocation((update as { readonly locations?: unknown }).locations, this.cwd) ??
+      known?.location;
     const next: ToolState = {
-      title: update.title ?? known?.title ?? "Tool call",
+      title:
+        typeof update.title === "string"
+          ? acpToolTitle(update.title, location, this.cwd)
+          : (known?.title ?? "Tool call"),
       kind: update.kind ?? known?.kind ?? "other",
       status: toolStatus(update.status) ?? known?.status ?? "running",
       rawInput: update.rawInput ?? known?.rawInput,
@@ -2668,6 +2702,9 @@ class AcpSession implements ProviderSession {
     const stream = mergeToolStream(known?.stream, update._meta);
     if (stream !== undefined) next.stream = stream;
     if (known?.images !== undefined) next.images = known.images;
+    if (location !== undefined) next.location = location;
+    if (known?.before !== undefined) next.before = known.before;
+    else if (next.kind === "edit" && location !== undefined) next.before = readBeforeEdit(location);
     if (
       known?.mcp === true ||
       (isRecordValue(update._meta) && update._meta["is_mcp_tool_call"] === true)
@@ -2976,9 +3013,13 @@ class AcpSession implements ProviderSession {
       runId,
       nativeKey,
       title:
-        params.toolCall?.title ??
-        (toolId === undefined ? undefined : this.tools.get(toolId)?.title) ??
-        "Permission request",
+        (typeof call?.title === "string"
+          ? acpToolTitle(
+              call.title,
+              singleLocation(call.locations, this.cwd) ?? tracked?.location,
+              this.cwd,
+            )
+          : tracked?.title) ?? "Permission request",
       options: params.options ?? [],
       ...(plan === undefined ? {} : { plan }),
     });

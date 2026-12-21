@@ -1,10 +1,17 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   acpToolDetail,
   acpToolImages,
   acpToolInput,
   acpToolOutputs,
+  acpToolTitle,
+  cleanCommandText,
   mergeToolStream,
+  readBeforeEdit,
+  singleLocation,
 } from "./acpToolDetail.ts";
 
 describe("acpToolInput", () => {
@@ -163,5 +170,79 @@ describe("acpToolDetail", () => {
     expect(
       acpToolDetail({ rawInput: { file_path: "/a.ts", old_string: "a" }, content: [diff] }),
     ).toEqual({ outputs: [{ type: "diff", path: "/a.ts", oldText: "a", newText: "b" }] });
+  });
+});
+
+describe("Antigravity 的工具展示", () => {
+  // 形状取自 Antigravity 1.6.1 的实测
+  it("run_command:输入是 CommandLine,输出去掉固定的开头、CRLF 换成 LF", () => {
+    expect(acpToolInput({ CommandLine: "ls -la", WaitMsBeforeAsync: 5000, toolSummary: "x" })).toBe(
+      "ls -la",
+    );
+    const text = "Command exited with code 0.\n\nCommand output:\ntotal 16\r\n-rw-r--r-- a\r\n";
+    expect(cleanCommandText(text)).toBe("total 16\n-rw-r--r-- a\n");
+    expect(cleanCommandText("Command exited with code 1.\n\nCommand output:\n")).toBeUndefined();
+    expect(cleanCommandText("plain\r\n")).toBe("plain\r\n");
+    expect(
+      acpToolOutputs([{ type: "content", content: { type: "text", text } }], {
+        output: text,
+        exit_code: 0,
+      }),
+    ).toEqual([{ type: "text", text: "total 16\n-rw-r--r-- a\n" }]);
+    const empty = "Command exited with code 2.\n\nCommand output:\n";
+    expect(
+      acpToolOutputs([{ type: "content", content: { type: "text", text: empty } }], {
+        output: empty,
+        exit_code: 2,
+      }),
+    ).toEqual([{ type: "text", text: "Exit code: 2" }]);
+  });
+
+  it("diff 没给 oldText 时用改之前读到的内容;和写进去的一样就还当新文件", () => {
+    const diff = [{ type: "diff", path: "/w/a.txt", newText: "NEW\n" }];
+    expect(acpToolOutputs(diff, {}, undefined, "old\n")).toEqual([
+      { type: "diff", path: "/w/a.txt", oldText: "old\n", newText: "NEW\n" },
+    ]);
+    expect(acpToolOutputs(diff, {}, undefined, "NEW\n")[0]).toMatchObject({ oldText: null });
+    expect(acpToolOutputs(diff, {}, undefined, null)[0]).toMatchObject({ oldText: null });
+    const given = [{ type: "diff", path: "/w/a.txt", oldText: "x", newText: "y" }];
+    expect(acpToolOutputs(given, {}, undefined, "old")[0]).toMatchObject({ oldText: "x" });
+  });
+
+  it("readBeforeEdit 读已有的普通文件,不存在或相对路径是 null", () => {
+    const dir = mkdtempSync(join(tmpdir(), "zulv-acp-before-"));
+    writeFileSync(join(dir, "a.txt"), "old");
+    expect(readBeforeEdit(join(dir, "a.txt"))).toBe("old");
+    expect(readBeforeEdit(join(dir, "missing.txt"))).toBeNull();
+    expect(readBeforeEdit(dir)).toBeNull();
+    expect(readBeforeEdit("a.txt")).toBeNull();
+    expect(readBeforeEdit(undefined)).toBeNull();
+  });
+
+  it("标题里 ../ 开头的路径换成相对工作目录或 ~ 的路径,别的标题不动", () => {
+    expect(singleLocation([{ path: "/w/a.txt" }], "/w")).toBe("/w/a.txt");
+    expect(singleLocation([{ path: "b.txt" }], "/w")).toBe("/w/b.txt");
+    expect(singleLocation([{ path: "/a" }, { path: "/b" }], "/w")).toBeUndefined();
+    expect(singleLocation(undefined, "/w")).toBeUndefined();
+    const home = "/Users/me";
+    expect(
+      acpToolTitle("File ../../../../tmp/w/src/a.txt", "/tmp/w/src/a.txt", "/tmp/w", home),
+    ).toBe("File src/a.txt");
+    expect(
+      acpToolTitle(
+        "File ../../../../Users/me/.gemini/antigravity-cli/brain/s/plan.md",
+        "/Users/me/.gemini/antigravity-cli/brain/s/plan.md",
+        "/tmp/w",
+        home,
+      ),
+    ).toBe("File ~/.gemini/antigravity-cli/brain/s/plan.md");
+    expect(acpToolTitle("File ../../etc/hosts", "/etc/hosts", "/tmp/w", home)).toBe(
+      "File /etc/hosts",
+    );
+    expect(acpToolTitle("File upper.txt", "/tmp/w/upper.txt", "/tmp/w", home)).toBe(
+      "File upper.txt",
+    );
+    expect(acpToolTitle("Read ../a.txt", undefined, "/tmp/w", home)).toBe("Read ../a.txt");
+    expect(acpToolTitle("ls -la", "/tmp/w", "/tmp/w", home)).toBe("ls -la");
   });
 });

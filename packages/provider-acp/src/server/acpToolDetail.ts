@@ -1,3 +1,6 @@
+import { readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { ToolDetailInput } from "@zulv/provider-core/server/adapter";
 
 type Outputs = ToolDetailInput["outputs"];
@@ -21,7 +24,8 @@ function argvCommand(argv: ReadonlyArray<unknown>): string | undefined {
 function commandOf(rawInput: unknown): string | undefined {
   if (typeof rawInput === "string") return rawInput;
   if (!isRecord(rawInput)) return undefined;
-  const command = rawInput["command"] ?? rawInput["cmd"];
+  // Antigravity 的 run_command 叫 `CommandLine`
+  const command = rawInput["command"] ?? rawInput["cmd"] ?? rawInput["CommandLine"];
   if (typeof command === "string") return command;
   return Array.isArray(command) ? argvCommand(command) : undefined;
 }
@@ -37,8 +41,26 @@ export function acpToolInput(rawInput: unknown): string | undefined {
 const OUTPUT_KEYS = ["formatted_output", "aggregated_output", "output", "stdout", "result", "text"];
 const EXIT_KEYS = ["exit_code", "exitCode"];
 
+const COMMAND_PREAMBLE = /^Command exited with code -?\d+\.\r?\n\r?\nCommand output:(?:\r?\n|$)/;
+
+/**
+ * Antigravity 的命令输出前面固定有一段 `Command exited with code N.\n\nCommand output:\n`(退出码另外在
+ * `rawOutput.exit_code` 里报),终端输出的换行是 CRLF:去掉这段、换成 LF;只有这段(没输出)是 undefined。
+ * 别的文字原样返回。
+ */
+export function cleanCommandText(text: string): string | undefined {
+  if (!COMMAND_PREAMBLE.test(text)) return text;
+  const output = text.replace(COMMAND_PREAMBLE, "").replace(/\r\n/g, "\n");
+  return output === "" ? undefined : output;
+}
+
 /** `rawOutput` 里的文字:常见的输出字段,外加 stderr;只有退出码时没有;都没有就是整个 JSON。 */
 function rawOutputText(rawOutput: unknown): string | undefined {
+  const text = rawOutputRaw(rawOutput);
+  return text === undefined ? undefined : cleanCommandText(text);
+}
+
+function rawOutputRaw(rawOutput: unknown): string | undefined {
   if (typeof rawOutput === "string") return rawOutput;
   if (Array.isArray(rawOutput)) {
     const texts = rawOutput.flatMap((part) =>
@@ -138,7 +160,13 @@ export function acpToolImages(
  * 没有这个块就接在最后;非 0 的退出码另起一行。`content` 里什么都没有(图片也没有)时退回 `rawOutput`
  * (很多 agent 把命令输出只放在这里),再没有才用 MCP 的进度。
  */
-export function acpToolOutputs(content: unknown, rawOutput: unknown, stream?: ToolStream): Outputs {
+export function acpToolOutputs(
+  content: unknown,
+  rawOutput: unknown,
+  stream?: ToolStream,
+  /** 改文件之前的内容(见 `readBeforeEdit`):diff 没给 `oldText` 时拿它当原内容。 */
+  before?: string | null,
+): Outputs {
   const outputs: Array<Outputs[number]> = [];
   const streamed = stream?.output;
   let placed = streamed === undefined;
@@ -147,16 +175,19 @@ export function acpToolOutputs(content: unknown, rawOutput: unknown, stream?: To
     if (!isRecord(entry)) continue;
     if (entry["type"] === "diff" && typeof entry["path"] === "string") {
       const newText = typeof entry["newText"] === "string" ? entry["newText"] : "";
-      const oldText = typeof entry["oldText"] === "string" ? entry["oldText"] : null;
+      const given = typeof entry["oldText"] === "string" ? entry["oldText"] : null;
+      // 和写进去的一样多半是写完才读到,分不清就还当新文件
+      const oldText = given ?? (typeof before === "string" && before !== newText ? before : null);
       outputs.push({ type: "diff", path: entry["path"], oldText, newText });
     } else if (entry["type"] === "terminal" && !placed) {
       outputs.push({ type: "text", text: streamed! });
       placed = true;
     } else if (entry["type"] === "content" && isRecord(entry["content"])) {
       const block = entry["content"];
-      if (block["type"] === "text" && typeof block["text"] === "string")
-        outputs.push({ type: "text", text: block["text"] });
-      else if (block["type"] === "image") images = true;
+      if (block["type"] === "text" && typeof block["text"] === "string") {
+        const text = cleanCommandText(block["text"]);
+        if (text !== undefined) outputs.push({ type: "text", text });
+      } else if (block["type"] === "image") images = true;
     }
   }
   if (!placed) outputs.push({ type: "text", text: streamed! });
@@ -176,12 +207,66 @@ export function acpToolDetail(parts: {
   readonly content?: unknown;
   readonly rawOutput?: unknown;
   readonly stream?: ToolStream;
+  readonly before?: string | null;
 }): ToolDetailInput | undefined {
-  const outputs = acpToolOutputs(parts.content, parts.rawOutput, parts.stream);
+  const outputs = acpToolOutputs(parts.content, parts.rawOutput, parts.stream, parts.before);
   // 有 diff 时参数 JSON 只是重复(改文件的参数里就是新旧内容),只留命令
   const input = outputs.some((output) => output.type === "diff")
     ? commandOf(parts.rawInput)
     : acpToolInput(parts.rawInput);
   if (input === undefined && outputs.length === 0) return undefined;
   return { ...(input === undefined ? {} : { input }), outputs };
+}
+
+/** 改之前的文件超过这么大就不读(服务端对这么大的内容也不算 diff)。 */
+const MAX_BEFORE_BYTES = 400 * 1024;
+
+/** 工具调用 `locations` 里唯一的那个路径(相对的按 `cwd` 解析);没有或不止一个是 undefined。 */
+export function singleLocation(locations: unknown, cwd: string): string | undefined {
+  if (!Array.isArray(locations) || locations.length !== 1) return undefined;
+  const entry: unknown = locations[0];
+  const path = isRecord(entry) ? entry["path"] : undefined;
+  if (typeof path !== "string" || path === "") return undefined;
+  return isAbsolute(path) || cwd === "" ? path : resolve(cwd, path);
+}
+
+/**
+ * 改文件之前的内容:有的 agent(Antigravity)给的 diff 只有 `newText`,覆盖已有文件、局部修改都画成了新文件。
+ * 第一次看到改文件的工具调用时(执行之前)读一下;文件不存在、不是普通文件、太大或读不了是 null。
+ */
+export function readBeforeEdit(path: string | undefined): string | null {
+  if (path === undefined || !isAbsolute(path)) return null;
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile() || stat.size > MAX_BEFORE_BYTES) return null;
+    return readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** 给人看的路径:在工作目录里的写相对路径,在家目录里的写 `~/…`,其余写绝对路径。 */
+function displayPath(path: string, cwd: string, home: string): string {
+  if (cwd !== "") {
+    const inside = relative(cwd, path);
+    if (inside !== "" && !inside.startsWith("..") && !isAbsolute(inside)) return inside;
+  }
+  return home !== "" && path.startsWith(home + sep) ? `~${path.slice(home.length)}` : path;
+}
+
+const UP_PATH = /(^|\s)((?:\.\.\/)+\S*)$/;
+
+/**
+ * Antigravity 的文件工具标题是 `File ../../../../tmp/x/hello.txt`(从别处算的相对路径),同一个调用的
+ * 不同更新里还会变成 `File hello.txt`:标题末尾是 `../` 开头的路径、调用又只有一个位置时,换成这个位置
+ * 给人看的路径。别的标题原样返回。
+ */
+export function acpToolTitle(
+  title: string,
+  location: string | undefined,
+  cwd: string,
+  home: string = homedir(),
+): string {
+  if (location === undefined || !UP_PATH.test(title)) return title;
+  return title.replace(UP_PATH, (_, lead: string) => `${lead}${displayPath(location, cwd, home)}`);
 }

@@ -562,6 +562,8 @@ export const QuotaWindow = Schema.Struct({
   /** 已经被限流(用到上限)。 */
   limited: Schema.optionalKey(Schema.Boolean),
   budget: Schema.optionalKey(QuotaBudgetInfo),
+  /** 共用这份额度的模型(显示名;Antigravity 按模型组计额度)。 */
+  models: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type QuotaWindow = typeof QuotaWindow.Type;
 

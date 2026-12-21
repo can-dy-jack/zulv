@@ -68,10 +68,17 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
     label = t("usagePage.windowMins", { mins });
   }
 
+  const models =
+    window.models === undefined || window.models.length === 0
+      ? undefined
+      : t("usagePage.windowModels", {
+          models: new Intl.ListFormat(i18n.language).format(window.models),
+        });
+
   return (
     <div className={styles.windowRow}>
       <div className={styles.windowHead}>
-        <span className={styles.windowLabel}>
+        <span className={styles.windowLabel} title={models}>
           {label}
           {window.limited === true && (
             <span className={styles.limited}>{t("usagePage.limited")}</span>

@@ -143,6 +143,7 @@ export const en = {
       claudeExtraUsage: "Extra usage",
     },
     limited: "Limit reached",
+    windowModels: "Models sharing this limit: {{models}}",
     workspaceUsage: "View usage in Console",
     workspaceNamed: "{{name}} · usage in Console",
     budget: {

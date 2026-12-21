@@ -112,6 +112,30 @@ describe("antigravity quota probe", () => {
     expect(resolveAntigravityCli(["other"])).toBe("antigravity");
   });
 
+  it("attaches the models that share each group's quota", () => {
+    const groups = SAMPLE_RESPONSE.command.data.groups;
+    const response = {
+      ...SAMPLE_RESPONSE,
+      command: {
+        ...SAMPLE_RESPONSE.command,
+        data: {
+          ...SAMPLE_RESPONSE.command.data,
+          groups: [
+            {
+              ...groups[0],
+              description: "Models within this group: Gemini Neon, Orchestrator (Neon)",
+            },
+            { ...groups[1], description: "Something else" },
+          ],
+        },
+      },
+    };
+    const snapshot = parseAntigravityQuota("antigravity", "antigravity", response, 1);
+    expect(snapshot.primary?.models).toEqual(["Gemini Neon", "Orchestrator (Neon)"]);
+    expect(snapshot.secondary?.models).toEqual(["Gemini Neon", "Orchestrator (Neon)"]);
+    expect(snapshot.extra?.map((window) => window.models)).toEqual([undefined, undefined]);
+  });
+
   it("parses Gemini and Claude/GPT quota groups into ordered windows", () => {
     const snapshot = parseAntigravityQuota("antigravity", "antigravity", SAMPLE_RESPONSE, 123456);
     expect(snapshot).toEqual({

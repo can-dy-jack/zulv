@@ -7,6 +7,7 @@ import {
   parseTokenCount,
   parseModelUsage,
   parseTurnUsage,
+  antigravityTierOf,
 } from "./acpAdapter.ts";
 
 describe("parseTokenCount", () => {
@@ -415,5 +416,25 @@ describe("acpModelCatalog groups", () => {
     expect(
       acpModelCatalog({ models: { availableModels: [{ modelId: "x", name: "X" }] } }).models,
     ).toEqual([{ id: "x", name: "X" }]);
+  });
+});
+
+describe("antigravityTierOf", () => {
+  it("reads the plan name Antigravity reports when a session is created", () => {
+    // 实测 Antigravity 1.6.1 的 session/new 响应
+    expect(
+      antigravityTierOf({
+        antigravity: {
+          tier: {
+            name: "Google AI Pro",
+            id: "g1-pro-tier",
+            upgradeUri: "https://antigravity.google/g1-upgrade",
+          },
+        },
+      }),
+    ).toBe("Google AI Pro");
+    expect(antigravityTierOf({ antigravity: { tier: { name: " " } } })).toBeUndefined();
+    expect(antigravityTierOf({ antigravity: {} })).toBeUndefined();
+    expect(antigravityTierOf(undefined)).toBeUndefined();
   });
 });

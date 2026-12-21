@@ -143,6 +143,7 @@ export const zhCN = {
       claudeExtraUsage: "额外用量",
     },
     limited: "已达上限",
+    windowModels: "共用这份额度的模型：{{models}}",
     workspaceUsage: "在控制台查看用量",
     workspaceNamed: "{{name}} · 在控制台查看用量",
     budget: {

@@ -134,7 +134,23 @@ function cleanBucketName(name: string | null): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
-function parseBucket(raw: unknown, groupName: string | null): QuotaWindow | null {
+/** 分组说明里的模型清单:`Models within this group: Gemini Neon, Gemini Carbon, …`;认不出是空的。 */
+export function groupModelsOf(description: string | null): string[] {
+  const match =
+    description === null ? null : /models within this group:\s*(.+)$/i.exec(description);
+  if (match === null) return [];
+  return match[1]!
+    .replace(/\.\s*$/, "")
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name !== "");
+}
+
+function parseBucket(
+  raw: unknown,
+  groupName: string | null,
+  models: ReadonlyArray<string>,
+): QuotaWindow | null {
   if (!isRecord(raw)) return null;
   const remaining = asNumber(raw["remaining_fraction"]);
   if (remaining === null) return null;
@@ -157,6 +173,7 @@ function parseBucket(raw: unknown, groupName: string | null): QuotaWindow | null
     resetsAt,
     ...(fallbackLabel === null ? {} : { label: fallbackLabel }),
     ...(clampedRemaining <= 0 ? { limited: true } : {}),
+    ...(models.length === 0 ? {} : { models }),
   };
 }
 
@@ -218,11 +235,12 @@ export function parseAntigravityQuota(
   for (const group of groups) {
     if (!isRecord(group)) continue;
     const groupName = asString(group["name"]);
+    const models = groupModelsOf(asString(group["description"]));
     const buckets = Array.isArray(group["buckets"]) ? group["buckets"] : [];
     // 同一分组内把短窗口(5h)排在长窗口(weekly)前面,和其他 Provider 的展示顺序一致
     const groupWindows: QuotaWindow[] = [];
     for (const bucket of buckets) {
-      const parsed = parseBucket(bucket, groupName);
+      const parsed = parseBucket(bucket, groupName, models);
       if (parsed !== null) groupWindows.push(parsed);
     }
     groupWindows.sort(

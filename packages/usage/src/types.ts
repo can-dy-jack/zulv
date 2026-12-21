@@ -74,6 +74,8 @@ export interface QuotaWindow {
   readonly unit?: "usd";
   readonly limited?: boolean;
   readonly budget?: QuotaBudgetInfo;
+  /** 共用这份额度的模型(显示名;Antigravity 按模型组计额度)。 */
+  readonly models?: ReadonlyArray<string>;
 }
 
 export interface QuotaCredits {
