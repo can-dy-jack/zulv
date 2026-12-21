@@ -90,6 +90,11 @@ export interface AcpAdapterOptions {
    * 随写随发 `plan_update`(`type: "markdown"`,每次是完整的当前内容),清单清空发 `plan_removed`。
    */
   readonly planUpdates?: boolean;
+  /**
+   * 声明 `subagents`(ACP 的 subagents 草案,核对过 codex-acp):子 agent 是独立的子会话,`subagent_update` 报它的
+   * 名字和状态,子会话自己的工具调用挂在它的卡片下面(见 `handleSubagent`)。
+   */
+  readonly subagents?: boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -112,6 +117,18 @@ interface ToolState {
   /** 从 `_meta` 认出来的子 agent 信息(后来的更新不带 `_meta` 时沿用)。 */
   subagent?: true;
   parentId?: string;
+}
+
+/** 会话对象建好之前到的更新是哪个会话的(通知里的 `sessionId`;子 agent 会话的要丢掉)。 */
+const earlySessionOf = new WeakMap<SessionUpdate, string>();
+
+/** 子 agent 会话的卡片(见 `handleSubagent`);`runId` 是最近一次发卡片的回合。 */
+interface SubagentCard {
+  title: string;
+  status: ToolStatus;
+  description?: string;
+  parentId?: string;
+  runId: string | null;
 }
 
 interface SessionUpdate {
@@ -158,6 +175,9 @@ interface SessionUpdate {
   /** cursor_update(Session Cursors 草案):`cursorId` 不透明,不能解析;`capabilities` 说这个位置能不能 fork / rewind */
   readonly cursorId?: unknown;
   readonly capabilities?: unknown;
+  /** subagent_update:子会话的 id 和它的状态(`{ state: "running" | "idle" | ..., stopReason? }`) */
+  readonly sessionId?: unknown;
+  readonly state?: unknown;
   /** plan_update:`{ type: "items", planId, entries }` 或 `{ type: "markdown", planId, content }`;plan_removed 只有 `planId` */
   readonly plan?: unknown;
   readonly planId?: unknown;
@@ -737,11 +757,17 @@ export function noticeTextOf(update: SessionUpdate): string | null {
   return /[.!?:;。！？：；]$/.test(title) ? `${title} ${description}` : `${title}: ${description}`;
 }
 
+/** `initialize` 里按 agent 打开的可选声明(见 `AcpAdapterOptions`);一次性会话一个都不开。 */
+interface InitializeOptions {
+  readonly promptSuggestions?: boolean;
+  readonly branching?: boolean;
+  readonly planUpdates?: boolean;
+  readonly subagents?: boolean;
+}
+
 async function initialize(
   connection: AcpConnection,
-  promptSuggestions = false,
-  branching = false,
-  planUpdates = false,
+  { promptSuggestions, branching, planUpdates, subagents }: InitializeOptions = {},
 ): Promise<InitializeResult | null> {
   return connection.request<InitializeResult | null>("initialize", {
     protocolVersion: 1,
@@ -763,6 +789,9 @@ async function initialize(
       elicitation: { form: {}, url: {} },
       // 声明了 plan,codex-acp 计划模式写的计划随写随发 `plan_update`(否则写完才作为一整段回复出来)
       ...(planUpdates ? { plan: {} } : {}),
+      // 声明了 subagents,codex-acp 把子 agent 当成独立的子会话报出来(`subagent_update` + 子会话自己的更新);
+      // 否则子 agent 在做什么完全看不到,只有一条派出它的工具调用
+      ...(subagents ? { subagents: {} } : {}),
     },
   });
 }
@@ -929,17 +958,22 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       // 会话对象建好之前到的通知(命令列表、用量)先存着,建好后交给它
       const early: SessionUpdate[] = [];
       connection.onNotification((message) => {
-        const update = (message.params as { update?: SessionUpdate } | undefined)?.update;
-        if (message.method === "session/update" && update !== undefined) early.push(update);
+        const params = message.params as
+          | { sessionId?: unknown; update?: SessionUpdate }
+          | undefined;
+        const update = params?.update;
+        if (message.method !== "session/update" || update === undefined) return;
+        if (typeof params?.sessionId === "string") earlySessionOf.set(update, params.sessionId);
+        early.push(update);
       });
       try {
         const branching = options.branching === true && ephemeral !== true;
-        const init = await initialize(
-          connection,
-          ephemeral !== true && options.promptSuggestions?.() === true,
+        const init = await initialize(connection, {
+          promptSuggestions: ephemeral !== true && options.promptSuggestions?.() === true,
           branching,
-          options.planUpdates === true,
-        );
+          planUpdates: options.planUpdates === true,
+          subagents: ephemeral !== true && options.subagents === true,
+        });
         // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)。一次性会话不接 MCP
         const mcp =
           ephemeral !== true &&
@@ -1210,6 +1244,8 @@ class AcpSession implements ProviderSession {
   private retries = 0;
   /** 本回合已经作为提示发过的 Codex 错误(同一句只提示一次)。 */
   private readonly codexNotices = new Set<string>();
+  /** 见过的子 agent 会话(ACP 的 subagents 草案):卡片的标题、状态、父卡片;跨回合保留(子 agent 可能在后台接着跑)。 */
+  private readonly subagents = new Map<string, SubagentCard>();
   /** 本回合 `plan_update` 报过的待办清单 planId(`plan_removed` 只清它们,不管 Markdown 计划)。 */
   private readonly plans = new Set<string>();
   /** 扩展通知报的、正在进行的那次压缩的 nativeKey;`extCompactions` 是本回合第几次。 */
@@ -1300,6 +1336,9 @@ class AcpSession implements ProviderSession {
     this.ownedSettings.model += 1;
     this.ownedSettings.thinking += 1;
     early.forEach((update, index) => {
+      // 子 agent 会话的(回放历史时 codex-acp 也会重放它们)不是这个会话的
+      const owner = earlySessionOf.get(update);
+      if (owner !== undefined && owner !== sessionId) return;
       // 建会话期间到的文字(`session/load` 回放的历史)不是开场白
       this.replaying = index < earlySetup;
       this.handleUpdate(update);
@@ -1318,8 +1357,13 @@ class AcpSession implements ProviderSession {
         if (progress !== null) this.handleExtProgress(progress);
         return;
       }
-      const update = (message.params as { update?: SessionUpdate } | undefined)?.update;
-      if (update !== undefined) this.handleUpdate(update);
+      const params = message.params as { sessionId?: unknown; update?: SessionUpdate } | undefined;
+      const update = params?.update;
+      if (update === undefined) return;
+      // 子 agent 会话的更新(subagents 草案)单独处理,不能当成主会话的
+      if (typeof params?.sessionId === "string" && params.sessionId !== this.sessionId)
+        this.handleChildUpdate(params.sessionId, update);
+      else this.handleUpdate(update);
     });
     connection.onRequest((message, reply) => {
       if (message.method === "session/request_permission")
@@ -2422,58 +2466,12 @@ class AcpSession implements ProviderSession {
         return;
       }
       case "tool_call":
-      case "tool_call_update": {
-        const id = update.toolCallId;
-        if (id === undefined) return;
-        this.lastChunk = "t";
-        const known = this.tools.get(id);
-        // 工具调用的 content 是数组(文字块、diff),和消息块的 content 不同
-        const content: unknown = (update as { readonly content?: unknown }).content;
-        const next: ToolState = {
-          title: update.title ?? known?.title ?? "Tool call",
-          kind: update.kind ?? known?.kind ?? "other",
-          status: toolStatus(update.status) ?? known?.status ?? "running",
-          rawInput: update.rawInput ?? known?.rawInput,
-          content: Array.isArray(content) ? content : known?.content,
-          rawOutput: update.rawOutput ?? known?.rawOutput,
-        };
-        const stream = mergeToolStream(known?.stream, update._meta);
-        if (stream !== undefined) next.stream = stream;
-        if (known?.images !== undefined) next.images = known.images;
-        if (
-          known?.mcp === true ||
-          (isRecordValue(update._meta) && update._meta["is_mcp_tool_call"] === true)
-        )
-          next.mcp = true;
-        const sub = subagentInfo(update._meta);
-        const subagent = sub === null ? known?.subagent : sub.subagent;
-        const parentId = sub?.parentId ?? known?.parentId;
-        if (subagent !== undefined) next.subagent = subagent;
-        if (parentId !== undefined) next.parentId = parentId;
-        this.tools.set(id, next);
-        const detail = acpToolDetail(next);
-        const proposedPlan = next.kind === "switch_mode" ? proposedPlanOf(next) : undefined;
-        this.emit({
-          type: "item.updated",
-          runId,
-          nativeKey: `t:${id}`,
-          item: {
-            type: "tool_call",
-            status: next.status,
-            text: next.title,
-            tool: {
-              kind: next.kind,
-              nativeId: id,
-              ...(next.subagent === undefined ? {} : { subagent: next.subagent }),
-              ...(next.parentId === undefined ? {} : { parentId: next.parentId }),
-            },
-            ...(detail === undefined ? {} : { detail }),
-            ...(proposedPlan === undefined ? {} : { proposedPlan }),
-          },
-        });
-        this.emitToolImages(runId, id, next);
+      case "tool_call_update":
+        this.handleTool(runId, update);
         return;
-      }
+      case "subagent_update":
+        this.handleSubagent(runId, this.sessionId, update);
+        return;
       case "plan": {
         // 待办清单一个回合一份,后来的整份替换前面的
         this.lastChunk = "t";
@@ -2526,6 +2524,162 @@ class AcpSession implements ProviderSession {
       default:
         console.debug(`ignored session update: ${update.sessionUpdate ?? "(none)"}`);
     }
+  }
+
+  /**
+   * 一个工具调用的新状态(ACP 的更新只替换给出的字段)。`parentId` 给了就是子 agent 会话里的调用,挂在那个子 agent
+   * 的卡片下面;否则从 Claude 的 `_meta` 认出子 agent 关系。
+   */
+  private handleTool(runId: string, update: SessionUpdate, parentId?: string): void {
+    const id = update.toolCallId;
+    if (id === undefined) return;
+    this.lastChunk = "t";
+    const known = this.tools.get(id);
+    // 工具调用的 content 是数组(文字块、diff),和消息块的 content 不同
+    const content: unknown = (update as { readonly content?: unknown }).content;
+    const next: ToolState = {
+      title: update.title ?? known?.title ?? "Tool call",
+      kind: update.kind ?? known?.kind ?? "other",
+      status: toolStatus(update.status) ?? known?.status ?? "running",
+      rawInput: update.rawInput ?? known?.rawInput,
+      content: Array.isArray(content) ? content : known?.content,
+      rawOutput: update.rawOutput ?? known?.rawOutput,
+    };
+    const stream = mergeToolStream(known?.stream, update._meta);
+    if (stream !== undefined) next.stream = stream;
+    if (known?.images !== undefined) next.images = known.images;
+    if (
+      known?.mcp === true ||
+      (isRecordValue(update._meta) && update._meta["is_mcp_tool_call"] === true)
+    )
+      next.mcp = true;
+    const sub = subagentInfo(update._meta);
+    const subagent = sub === null ? known?.subagent : sub.subagent;
+    const parent = parentId ?? sub?.parentId ?? known?.parentId;
+    if (subagent !== undefined) next.subagent = subagent;
+    if (parent !== undefined) next.parentId = parent;
+    this.tools.set(id, next);
+    const detail = acpToolDetail(next);
+    const proposedPlan = next.kind === "switch_mode" ? proposedPlanOf(next) : undefined;
+    this.emit({
+      type: "item.updated",
+      runId,
+      nativeKey: `t:${id}`,
+      item: {
+        type: "tool_call",
+        status: next.status,
+        text: next.title,
+        tool: {
+          kind: next.kind,
+          nativeId: id,
+          ...(next.subagent === undefined ? {} : { subagent: next.subagent }),
+          ...(next.parentId === undefined ? {} : { parentId: next.parentId }),
+        },
+        ...(detail === undefined ? {} : { detail }),
+        ...(proposedPlan === undefined ? {} : { proposedPlan }),
+      },
+    });
+    this.emitToolImages(runId, id, next);
+  }
+
+  /**
+   * 子 agent 会话里的更新(ACP 的 subagents 草案,codex-acp 在声明了 `subagents` 后发):通知的 `sessionId` 是子会话。
+   * 只认回合里的工具调用(挂在子 agent 卡片下面)和孙辈的 `subagent_update`;子 agent 自己的文字、计划等不进主回复
+   * (它的结论会回到派出它的会话里),和 Claude 的子 agent 一样。
+   */
+  private handleChildUpdate(childSessionId: string, update: SessionUpdate): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    switch (update.sessionUpdate) {
+      case "tool_call":
+      case "tool_call_update":
+        this.handleTool(runId, update, this.subagentCard(runId, childSessionId));
+        return;
+      case "subagent_update":
+        this.handleSubagent(runId, childSessionId, update);
+        return;
+    }
+  }
+
+  /**
+   * 子 agent 的卡片:一条 `subagent` 的工具调用(`t:sa:<子会话>`),标题是 agent 给的名字或描述,状态跟着
+   * `state` 走(idle 完成、出错失败、其余在跑)。孙辈的卡片挂在它父辈的卡片下面。
+   */
+  private handleSubagent(runId: string, parentSessionId: string, update: SessionUpdate): void {
+    const child = typeof update.sessionId === "string" ? update.sessionId : "";
+    if (child === "" || child === this.sessionId) return;
+    const known = this.subagents.get(child);
+    const state = isRecordValue(update.state) ? update.state : null;
+    const stop = isRecordValue(state?.["stopReason"]) ? state["stopReason"] : null;
+    const status: ToolStatus =
+      state === null
+        ? (known?.status ?? "running")
+        : stop?.["error"] != null
+          ? "failed"
+          : state["state"] === "idle"
+            ? "completed"
+            : state["state"] === "unknown"
+              ? (known?.status ?? "running")
+              : "running";
+    const title =
+      typeof update.title === "string" && update.title.trim() !== ""
+        ? update.title.trim()
+        : undefined;
+    const description =
+      typeof update.description === "string" && update.description.trim() !== ""
+        ? update.description.trim()
+        : undefined;
+    // 子会话报自己的状态时不改它挂在谁下面
+    const parentCard =
+      parentSessionId === this.sessionId || parentSessionId === child
+        ? undefined
+        : this.subagentCard(runId, parentSessionId);
+    const about = description ?? known?.description;
+    const parentId = parentCard ?? known?.parentId;
+    const next: SubagentCard = {
+      title: title ?? known?.title ?? about ?? "Agent",
+      status,
+      runId: null,
+      ...(about === undefined ? {} : { description: about }),
+      ...(parentId === undefined ? {} : { parentId }),
+    };
+    this.subagents.set(child, next);
+    this.emitSubagentCard(runId, child, next);
+  }
+
+  /** 这个子会话的卡片在本回合里的 nativeId(本回合还没发过就先发一次;没见过的子会话按未命名的子 agent 记)。 */
+  private subagentCard(runId: string, childSessionId: string): string {
+    const known = this.subagents.get(childSessionId);
+    if (known === undefined) {
+      const card: SubagentCard = { title: "Agent", status: "running", runId: null };
+      this.subagents.set(childSessionId, card);
+      this.emitSubagentCard(runId, childSessionId, card);
+    } else if (known.runId !== runId) this.emitSubagentCard(runId, childSessionId, known);
+    return `sa:${childSessionId}`;
+  }
+
+  private emitSubagentCard(runId: string, childSessionId: string, card: SubagentCard): void {
+    card.runId = runId;
+    this.lastChunk = "t";
+    this.emit({
+      type: "item.updated",
+      runId,
+      nativeKey: `t:sa:${childSessionId}`,
+      item: {
+        type: "tool_call",
+        status: card.status,
+        text: card.title,
+        tool: {
+          kind: "think",
+          nativeId: `sa:${childSessionId}`,
+          subagent: true,
+          ...(card.parentId === undefined ? {} : { parentId: card.parentId }),
+        },
+        ...(card.description === undefined || card.description === card.title
+          ? {}
+          : { detail: { input: card.description, outputs: [] } }),
+      },
+    });
   }
 
   /**

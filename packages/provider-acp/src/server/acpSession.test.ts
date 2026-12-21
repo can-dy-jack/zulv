@@ -16,6 +16,7 @@ function scriptedAgent(
     contextInspect?: "claude-markdown" | "omp-text";
     branching?: boolean;
     planUpdates?: boolean;
+    subagents?: boolean;
   } = {},
 ) {
   const toAgent = new PassThrough();
@@ -1328,6 +1329,121 @@ describe("AcpSession speed", () => {
       "off",
       "fast",
     ]);
+  });
+});
+
+describe("AcpSession subagent sessions", () => {
+  it("shows a child session as a subagent card with its own tool calls nested under it", async () => {
+    const { adapter, agent, sent } = scriptedAgent(
+      (message) => {
+        switch (message.method) {
+          case "initialize":
+            return { protocolVersion: 1 };
+          case "session/new":
+            return { sessionId: "s1" };
+          case "session/prompt":
+            return undefined;
+          default:
+            return null;
+        }
+      },
+      { subagents: true },
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(
+      sent.find((m) => m.method === "initialize")?.params.clientCapabilities.subagents,
+    ).toEqual({});
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    const child = "s1:subagent:t2";
+    const grandchild = "s1:subagent:t3";
+    const onSession = (sessionId: string, update: unknown) =>
+      agent.reply({ method: "session/update", params: { sessionId, update } });
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    agent.notify({
+      sessionUpdate: "subagent_update",
+      sessionId: child,
+      title: "explorer",
+      description: "Look around the repo",
+      capabilities: {},
+    });
+    onSession(child, {
+      sessionUpdate: "subagent_update",
+      sessionId: child,
+      state: { state: "running" },
+    });
+    onSession(child, {
+      sessionUpdate: "tool_call",
+      toolCallId: "c1",
+      title: "ls",
+      kind: "execute",
+      status: "in_progress",
+    });
+    // 子 agent 自己的文字不进主回复
+    onSession(child, {
+      sessionUpdate: "agent_message_chunk",
+      messageId: "m",
+      content: { type: "text", text: "child says" },
+    });
+    onSession(child, { sessionUpdate: "subagent_update", sessionId: grandchild, title: "helper" });
+    onSession(child, {
+      sessionUpdate: "subagent_update",
+      sessionId: child,
+      state: { state: "idle" },
+    });
+    await flush();
+    const tools = events.flatMap((event) =>
+      event.type === "item.updated" && event.item.tool !== null
+        ? [
+            {
+              key: event.nativeKey,
+              status: event.item.status,
+              text: event.item.text,
+              tool: event.item.tool,
+            },
+          ]
+        : [],
+    );
+    expect(tools).toEqual([
+      {
+        key: `t:sa:${child}`,
+        status: "running",
+        text: "explorer",
+        tool: { kind: "think", nativeId: `sa:${child}`, subagent: true },
+      },
+      {
+        key: `t:sa:${child}`,
+        status: "running",
+        text: "explorer",
+        tool: { kind: "think", nativeId: `sa:${child}`, subagent: true },
+      },
+      {
+        key: "t:c1",
+        status: "running",
+        text: "ls",
+        tool: { kind: "execute", nativeId: "c1", parentId: `sa:${child}` },
+      },
+      {
+        key: `t:sa:${grandchild}`,
+        status: "running",
+        text: "helper",
+        tool: {
+          kind: "think",
+          nativeId: `sa:${grandchild}`,
+          subagent: true,
+          parentId: `sa:${child}`,
+        },
+      },
+      {
+        key: `t:sa:${child}`,
+        status: "completed",
+        text: "explorer",
+        tool: { kind: "think", nativeId: `sa:${child}`, subagent: true },
+      },
+    ]);
+    expect(events.some((event) => event.type === "item.delta")).toBe(false);
+    await session.close();
   });
 });
 

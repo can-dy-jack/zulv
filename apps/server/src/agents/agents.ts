@@ -1407,7 +1407,7 @@ export function createAgentRegistry({
               ? {}
               : { contextInspect: contextInspectOf(agent)! }),
             ...(branchingOf(agent) ? { branching: true } : {}),
-            ...(codexBased(agent) ? { planUpdates: true } : {}),
+            ...(codexBased(agent) ? { planUpdates: true, subagents: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;
