@@ -141,6 +141,15 @@ export type AdapterEvent =
       readonly runtimeMode?: RuntimeMode;
     }
   | {
+      /**
+       * agent 自己换了模型或思考强度(用户在 agent 里打的换模型命令、进计划模式换成计划用的模型、额度不够换方案等),
+       * 不是响应我们的 `setModel` / `setThinkingLevel`。不属于某个回合;只带变了的那项。
+       */
+      readonly type: "model.changed";
+      readonly modelId?: string;
+      readonly thinkingLevel?: string;
+    }
+  | {
       /** agent 回传的一张图片(base64);服务端存成附件,时间线里显示在这条消息里。 */
       readonly type: "item.image";
       readonly runId: string;

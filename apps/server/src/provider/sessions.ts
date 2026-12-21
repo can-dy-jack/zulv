@@ -185,6 +185,7 @@ export function createSessions({
       if (event.type === "promptSuggestion.updated")
         return ingestor.promptSuggestion(threadId, agentId, event.text);
       if (event.type === "mode.changed") return ingestor.modeChanged(threadId, agentId, event);
+      if (event.type === "model.changed") return ingestor.modelChanged(threadId, agentId, event);
       if (event.type === "turn.started")
         return ingestor.agentTurnStarted(
           threadId,

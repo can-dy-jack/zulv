@@ -203,3 +203,43 @@ describe("ingestor steering", () => {
     ingestor.dispose();
   });
 });
+
+describe("ingestor model changes", () => {
+  it("follows the agent's own model / thinking change only for settings the thread chose", () => {
+    const core = createCore();
+    const { threadId } = createThread(core);
+    const ingestor = createIngestor({ db: core.db, sink: core.sink });
+    const thread = () => loadProjection(core.db, threadId)!.thread;
+    // 线程都用 agent 默认的:不替它定
+    ingestor.modelChanged(threadId, "omp", {
+      type: "model.changed",
+      modelId: "p/plan",
+      thinkingLevel: "high",
+    });
+    expect(thread().modelId).toBeUndefined();
+    expect(thread().thinkingLevel).toBeUndefined();
+
+    core.sink.dispatch({ type: "thread.setModel", commandId: "c1", threadId, modelId: "p/main" });
+    core.sink.dispatch({
+      type: "thread.setThinkingLevel",
+      commandId: "c2",
+      threadId,
+      thinkingLevel: "low",
+    });
+    ingestor.modelChanged(threadId, "omp", {
+      type: "model.changed",
+      modelId: "p/plan",
+      thinkingLevel: "high",
+    });
+    expect(thread()).toMatchObject({ modelId: "p/plan", thinkingLevel: "high" });
+    ingestor.modelChanged(threadId, "omp", { type: "model.changed", modelId: "p/main" });
+    expect(thread()).toMatchObject({ modelId: "p/main", thinkingLevel: "high" });
+
+    // 线程已经换了别的 agent:旧会话报的丢掉
+    core.sink.dispatch({ type: "thread.setAgent", commandId: "c3", threadId, agentId: "claude" });
+    const before = thread();
+    ingestor.modelChanged(threadId, "omp", { type: "model.changed", modelId: "p/other" });
+    expect(thread().modelId).toBe(before.modelId);
+    ingestor.dispose();
+  });
+});

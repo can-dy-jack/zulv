@@ -166,6 +166,10 @@ const clipRetryError = (error: string): string => {
 };
 
 type ModeChanged = Extract<AdapterEvent, { type: "mode.changed" }>;
+type ModelChanged = Extract<AdapterEvent, { type: "model.changed" }>;
+/** 和 `decide` 校验线程设置的上限一致。 */
+const MAX_MODEL_ID_LENGTH = 512;
+const MAX_THINKING_LEVEL_LENGTH = 64;
 
 /**
  * AdapterEvent → 领域事件。provider 的 id 只是引用,应用自己的 id 是主键:
@@ -628,6 +632,58 @@ export function createIngestor({
     },
 
     /**
+     * agent 自己换了模型或思考强度(不属于回合,由会话层转过来):线程明确选过的那项跟上,不然下一回合开始时
+     * 又会被切回去(omp 进计划模式换成计划用的模型、在 agent 里打 `/switch`)。线程没选过的(用 agent 默认的)
+     * 不替它定:会话报的当前模型照常记在 run 上。线程已经换了 agent 时旧会话报的丢掉。
+     */
+    modelChanged(threadId: string, agentId: string, event: ModelChanged): void {
+      sink.writeIfThread(threadId, (thread) => {
+        if (thread.agentId !== undefined && thread.agentId !== agentId) return null;
+        const modelId = event.modelId?.trim();
+        const level = event.thinkingLevel?.trim();
+        const followModel =
+          modelId !== undefined &&
+          modelId !== "" &&
+          modelId.length <= MAX_MODEL_ID_LENGTH &&
+          thread.modelId !== undefined &&
+          thread.modelId !== modelId;
+        const followLevel =
+          level !== undefined &&
+          level !== "" &&
+          level.length <= MAX_THINKING_LEVEL_LENGTH &&
+          thread.thinkingLevel !== undefined &&
+          thread.thinkingLevel !== level;
+        if (!followModel && !followLevel) return null;
+        const at = nowIso();
+        const withModel = followModel ? { ...thread, modelId } : thread;
+        return {
+          events: [
+            ...(followModel
+              ? [
+                  {
+                    type: "thread.modelChanged" as const,
+                    threadId,
+                    occurredAt: at,
+                    payload: withModel,
+                  },
+                ]
+              : []),
+            ...(followLevel
+              ? [
+                  {
+                    type: "thread.thinkingLevelChanged" as const,
+                    threadId,
+                    occurredAt: at,
+                    payload: { ...withModel, thinkingLevel: level },
+                  },
+                ]
+              : []),
+          ],
+        };
+      });
+    },
+
+    /**
      * agent 没等 `startTurn` 就自己开始了一个回合(Codex 的 goal 续轮等):建一个没有用户消息的 run 承接它的事件,
      * 开头放一条说明性的 notice(也是这个 run 的 `userItemId`,时间线靠它定位回复头)。线程里已有活跃或排队的 run
      * 时放弃(这个回合的事件之后都会被当成过期的丢掉);线程已经换了 agent 时旧会话报的也丢掉。
@@ -754,6 +810,7 @@ export function createIngestor({
         event.type === "promptSuggestion.updated" ||
         event.type === "title.updated" ||
         event.type === "mode.changed" ||
+        event.type === "model.changed" ||
         event.type === "turn.usage" ||
         event.type === "turn.anchor" ||
         event.type === "turn.started"

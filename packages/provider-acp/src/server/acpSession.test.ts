@@ -5,7 +5,10 @@ import { createAcpAdapter, promptSuggestionOf } from "./acpAdapter.ts";
 
 type Message = { id?: number; method?: string; params?: any; result?: any };
 
-/** 内存里的脚本化 ACP agent:`on` 按方法名回应请求(返回 undefined 就不回),`notify` 发 session/update。 */
+/**
+ * 内存里的脚本化 ACP agent:`on` 按方法名回应请求(返回 undefined 就不回),`notify` 发 session/update,
+ * `ext` 发扩展通知。
+ */
 function scriptedAgent(
   on: (message: Message, agent: { notify: (update: unknown) => void }) => unknown,
   adapterOptions: { promptSuggestions?: () => boolean; contextInspect?: "claude-markdown" } = {},
@@ -17,6 +20,10 @@ function scriptedAgent(
     notify: (update: unknown) =>
       fromAgent.write(
         `${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "s1", update } })}\n`,
+      ),
+    ext: (method: string, params: Record<string, unknown>) =>
+      fromAgent.write(
+        `${JSON.stringify({ jsonrpc: "2.0", method, params: { sessionId: "s1", ...params } })}\n`,
       ),
   };
   let buffer = "";
@@ -521,5 +528,209 @@ describe("AcpSession steering", () => {
       false,
     );
     expect(sent.some((m) => m.method === "_session/steering")).toBe(false);
+  });
+});
+
+describe("AcpSession agent-initiated model changes", () => {
+  /** 像 omp:进计划模式时自己换成计划用的模型和强度;`normalize` 让它把我们传的模型名改写成自己的写法。 */
+  const ompLike = (normalize: (model: string) => string = (model) => model) => {
+    const state = { model: "p/main", thinking: "medium", mode: "default" };
+    const config = () => [
+      {
+        id: "mode",
+        name: "Mode",
+        category: "mode",
+        type: "select",
+        currentValue: state.mode,
+        options: [
+          { value: "default", name: "Default" },
+          { value: "plan", name: "Plan" },
+        ],
+      },
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        type: "select",
+        currentValue: state.model,
+        options: ["p/main", "p/plan", "p/other", "claude-sonnet-5"].map((value) => ({
+          value,
+          name: value,
+        })),
+      },
+      {
+        id: "thinking",
+        name: "Thinking",
+        category: "thought_level",
+        type: "select",
+        currentValue: state.thinking,
+        options: ["off", "medium", "high"].map((value) => ({ value, name: value })),
+      },
+    ];
+    const scripted = scriptedAgent((message, a) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1", configOptions: config() };
+        case "session/set_config_option": {
+          const { configId, value } = message.params as { configId: string; value: string };
+          if (configId === "model") state.model = normalize(value);
+          if (configId === "thinking") state.thinking = value;
+          if (configId === "mode") {
+            state.mode = value;
+            if (value === "plan") Object.assign(state, { model: "p/plan", thinking: "high" });
+          }
+          // omp 先发通知再回响应
+          a.notify({ sessionUpdate: "config_option_update", configOptions: config() });
+          return { configOptions: config() };
+        }
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    return { ...scripted, state, config };
+  };
+
+  it("reports the switch it made itself, even while the session was opening", async () => {
+    const { adapter, agent, config, state } = ompLike();
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp", planMode: true });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    const changes = () => events.filter((event) => event.type === "model.changed");
+    expect(changes()).toEqual([
+      { type: "model.changed", modelId: "p/plan", thinkingLevel: "high" },
+    ]);
+    expect(session.modelState()).toMatchObject({
+      modelId: "p/plan",
+      thinking: { current: "high" },
+    });
+
+    // 我们自己换的:不报
+    await session.setModel("p/main");
+    await session.setThinkingLevel("off");
+    await flush();
+    expect(changes()).toHaveLength(1);
+
+    // agent 自己换的(在 agent 里打 /switch)
+    state.model = "p/other";
+    agent.notify({ sessionUpdate: "config_option_update", configOptions: config() });
+    await flush();
+    expect(changes().at(-1)).toEqual({ type: "model.changed", modelId: "p/other" });
+    expect(session.modelState().modelId).toBe("p/other");
+    // 之后线程照常能切回来
+    await session.setModel("p/main");
+    expect(session.modelState().modelId).toBe("p/main");
+  });
+
+  it("does not mistake the agent's own spelling of the model we picked for a switch", async () => {
+    const { adapter, agent, config } = ompLike((model) =>
+      model === "sonnet" ? "claude-sonnet-5" : model,
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp", model: "sonnet" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    agent.notify({ sessionUpdate: "config_option_update", configOptions: config() });
+    await flush();
+    expect(events.filter((event) => event.type === "model.changed")).toEqual([]);
+    expect(session.modelState().modelId).toBe("sonnet");
+  });
+});
+
+describe("AcpSession extension progress", () => {
+  it("turns omp's retry and compaction notifications into turn events", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    // 回合之外的不记
+    agent.ext("_omp/retry/start", { attempt: 1, maxAttempts: 3, errorMessage: "429" });
+    await flush();
+    session.startTurn({ runId: "r1", text: "hi" });
+    agent.ext("_omp/retry/start", {
+      attempt: 1,
+      maxAttempts: 3,
+      delayMs: 2000,
+      errorMessage: "429",
+    });
+    agent.ext("_omp/retry/start", {
+      attempt: 2,
+      maxAttempts: 3,
+      delayMs: 4000,
+      errorMessage: "529",
+    });
+    agent.ext("_omp/retry/end", { attempt: 2, success: true });
+    agent.ext("_omp/compaction/start", { reason: "threshold", action: "context-full" });
+    agent.ext("_omp/compaction/end", {
+      action: "context-full",
+      aborted: false,
+      tokensBefore: 9000,
+    });
+    // 别的会话的不记
+    agent.ext("_omp/retry/start", { sessionId: "other", attempt: 1 });
+    await flush();
+    expect(
+      events.filter(
+        (event) => event.type === "retry.updated" || event.type === "compaction.updated",
+      ),
+    ).toEqual([
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 1,
+        maxAttempts: 3,
+        delayMs: 2000,
+        error: "429",
+      },
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 2,
+        maxAttempts: 3,
+        delayMs: 4000,
+        error: "529",
+      },
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "succeeded",
+        attempt: 2,
+        maxAttempts: 3,
+        error: "529",
+      },
+      {
+        type: "compaction.updated",
+        runId: "r1",
+        nativeKey: "c:ext:1",
+        status: "running",
+        trigger: "auto",
+      },
+      {
+        type: "compaction.updated",
+        runId: "r1",
+        nativeKey: "c:ext:1",
+        status: "completed",
+        trigger: "auto",
+        tokensBefore: 9000,
+      },
+    ]);
   });
 });

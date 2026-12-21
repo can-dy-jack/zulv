@@ -189,12 +189,14 @@ export function createExecutors({
         );
         return;
       }
+      // 开会话时 agent 可能自己换了模型或强度(omp 进计划模式),线程已经跟上(`ingestor.modelChanged`):按最新的来
+      const wanted = getThread(db, thread.id) ?? thread;
       // 线程中途换过模型:活着的会话要先切过去,这个回合才用新模型(刚开的会话已经在用它,这里什么都不做)
-      if (thread.modelId !== undefined) {
+      if (wanted.modelId !== undefined) {
         try {
           // 没有"上下文大小"选项、把 1M 当成另一个模型 id 的 agent:按线程选的大小挑 `X` 还是 `X[1m]`
           await ensured.session.setModel(
-            modelFor?.(ensured.agentId, thread.modelId, thread.contextWindow) ?? thread.modelId,
+            modelFor?.(ensured.agentId, wanted.modelId, wanted.contextWindow) ?? wanted.modelId,
           );
         } catch (error) {
           ingestor.finishRun(
@@ -208,13 +210,13 @@ export function createExecutors({
       }
       // 思考强度同理;agent 不接受只提示,回合照常(用它自己的设置)
       const settingNotices: MessageRef[] = [];
-      if (thread.thinkingLevel !== undefined) {
+      if (wanted.thinkingLevel !== undefined) {
         try {
-          await ensured.session.setThinkingLevel(thread.thinkingLevel);
+          await ensured.session.setThinkingLevel(wanted.thinkingLevel);
         } catch (error) {
           settingNotices.push(
             ref("run.thinkingLevelFailed", {
-              level: thread.thinkingLevel,
+              level: wanted.thinkingLevel,
               detail: message(error),
             }),
           );
@@ -322,6 +324,8 @@ export function createExecutors({
           ref("worktree.setupFailed", { detail: ready.setupFailed }),
         );
       for (const notice of settingNotices) ingestor.notice(thread.id, runId, notice);
+      // 切计划模式时 agent 也可能换模型(线程跟上了):记实际用的
+      const modelId = (getThread(db, thread.id) ?? wanted).modelId;
       const started = sink.writeIfRunActive(thread.id, runId, (current) =>
         current.status !== "starting"
           ? null
@@ -336,11 +340,11 @@ export function createExecutors({
                     status: "running",
                     startedAt: nowIso(),
                     agentId: ensured.agentId,
-                    ...(thread.modelId === undefined
+                    ...(modelId === undefined
                       ? state.modelId === null || state.modelId === ""
                         ? {}
                         : { defaultModelId: state.modelId }
-                      : { modelId: thread.modelId }),
+                      : { modelId }),
                     ...(state.thinking?.current == null || state.thinking.current === ""
                       ? {}
                       : { thinkingLevel: state.thinking.current }),
@@ -370,7 +374,7 @@ export function createExecutors({
       if (
         handoffItems !== null &&
         ensured.session.acceptsImages !== false &&
-        imageInput(ensured.agentId, thread.modelId ?? null) !== "no"
+        imageInput(ensured.agentId, modelId ?? null) !== "no"
       ) {
         const recent = handoffItems
           .filter((item) => item.runId !== runId)

@@ -55,6 +55,7 @@ import { subagentInfo } from "./acpSubagent.ts";
 import { acpToolDetail } from "./acpToolDetail.ts";
 import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
 import { parseContextMarkdown } from "./acpContext.ts";
+import { parseExtProgress, type ExtProgress } from "./acpExtNotifications.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -78,6 +79,7 @@ export interface AcpAdapterOptions {
 }
 
 type ToolStatus = "running" | "completed" | "failed";
+type OwnedSetting = "model" | "thinking";
 
 interface ToolState {
   title: string;
@@ -409,6 +411,12 @@ const modelOptionOf = (setup: SessionSetup | null | undefined) =>
       typeof option.id === "string" &&
       option.id !== "",
   );
+
+/** model 选项里 agent 报的当前模型;没有 model 选项或没报是 null。 */
+const reportedModelOf = (setup: SessionSetup | null | undefined): string | null => {
+  const current = modelOptionOf(setup)?.currentValue;
+  return typeof current === "string" && current !== "" ? current : null;
+};
 
 /** 思考强度:`category: "thought_level"` 的 select(claude 的 `effort`、codex 的 `reasoning_effort`)。 */
 const thoughtOptionOf = (setup: SessionSetup | null | undefined) =>
@@ -960,6 +968,13 @@ class AcpSession implements ProviderSession {
   private contextCurrent: number | null = null;
   private contextConfigId: string | undefined;
   private contextChoices: Array<{ value: string; tokens: number }> = [];
+  /** 正在进行的、我们自己发起的改动(按项计数;见 `owning`)。 */
+  private readonly ownedSettings: Record<OwnedSetting, number> = { model: 0, thinking: 0 };
+  /** agent 上次在 model 选项里自己报的当前模型(它的写法,可能和我们传的 id 不同);用来认出它自己换了模型。 */
+  private reportedModel: string | null;
+  /** 已经有人在听事件了(`onEvent`);之前 agent 自己换的模型先攒在 `pendingModelChange`。 */
+  private listening = false;
+  private pendingModelChange: Extract<AdapterEvent, { type: "model.changed" }> | null = null;
   /** agent 公布的命令里有没有 /compact、它收不收参数;null = 还没公布过。 */
   private compactCommand: { readonly input: boolean } | null = null;
   /** agent 公布的全部命令;null = 还没公布过。 */
@@ -976,6 +991,12 @@ class AcpSession implements ProviderSession {
   /** 当前回合里每次压缩(compactionId)已经拼出来的摘要。 */
   private readonly compactions = new Map<string, { summary: string; status: string }>();
   private compactRun = false;
+  /** 扩展通知报的自动重试(见 `acpExtNotifications.ts`):正在进行的一轮;`retries` 是本回合第几轮(nativeKey 用)。 */
+  private retry: { key: string; maxAttempts: number; error: string } | null = null;
+  private retries = 0;
+  /** 扩展通知报的、正在进行的那次压缩的 nativeKey;`extCompactions` 是本回合第几次。 */
+  private extCompaction: string | null = null;
+  private extCompactions = 0;
   /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
   acceptsImages = false;
   /** agent 在 `initialize` 里声明了 `_session/steering`(回合中途插话)。 */
@@ -1017,6 +1038,7 @@ class AcpSession implements ProviderSession {
     this.discard = discard;
     this.modelConfigId = modelConfigId;
     this.currentModel = currentModel;
+    this.reportedModel = reportedModelOf(setup);
     this.contextSize = acpContextSize(setup);
     this.applyThought(setup);
     this.applyModes(setup);
@@ -1045,9 +1067,18 @@ class AcpSession implements ProviderSession {
         resolve();
       });
     });
+    // 会话建好前到的配置变化是开会话(包括切到线程选的模型)引起的,`setup` 已经是那之后的状态:不算 agent 自己换的
+    this.ownedSettings.model += 1;
+    this.ownedSettings.thinking += 1;
     for (const update of early) this.handleUpdate(update);
+    this.ownedSettings.model -= 1;
+    this.ownedSettings.thinking -= 1;
     connection.onNotification((message) => {
-      if (message.method !== "session/update") return;
+      if (message.method !== "session/update") {
+        const progress = parseExtProgress(message.method, message.params, this.sessionId);
+        if (progress !== null) this.handleExtProgress(progress);
+        return;
+      }
       const update = (message.params as { update?: SessionUpdate } | undefined)?.update;
       if (update !== undefined) this.handleUpdate(update);
     });
@@ -1063,8 +1094,12 @@ class AcpSession implements ProviderSession {
 
   onEvent(listener: (event: AdapterEvent) => void): void {
     this.eventListener = listener;
+    this.listening = true;
     // 接回会话时 agent 可能在会话建好前就报了用量
     if (this.lastUsage !== null) listener(this.lastUsage);
+    const change = this.pendingModelChange;
+    this.pendingModelChange = null;
+    if (change !== null) listener(change);
   }
 
   pid(): number | null {
@@ -1148,6 +1183,10 @@ class AcpSession implements ProviderSession {
     this.tools.clear();
     this.compactions.clear();
     this.compactRun = false;
+    this.retry = null;
+    this.retries = 0;
+    this.extCompaction = null;
+    this.extCompactions = 0;
   }
 
   private beginAutonomousTurn(): void {
@@ -1371,10 +1410,13 @@ class AcpSession implements ProviderSession {
     if (model === this.currentModel) return;
     // 换模型可能带着强度一起变,CLI 会因此关掉 Ultracode:之后要重新校准
     this.ultracodeKnown = null;
-    const after = await switchModel(this.connection, this.sessionId, this.modelConfigId, model);
+    const after = await this.owning(["model", "thinking"], () =>
+      switchModel(this.connection, this.sessionId, this.modelConfigId, model),
+    );
     this.currentModel = model;
     if (after?.configOptions) {
       this.modelConfigId = modelOptionOf(after)?.id ?? this.modelConfigId;
+      this.reportedModel = reportedModelOf(after) ?? this.reportedModel;
       this.applyThought(after);
     } else this.dropThought();
   }
@@ -1385,13 +1427,62 @@ class AcpSession implements ProviderSession {
     if (!this.thoughtLevels.some((entry) => entry.id === level)) return;
     // 改强度时 CLI 会顺手关掉 Ultracode(它的强度设置不带 ultracode):之后要重新校准
     this.ultracodeKnown = null;
-    const after = await this.connection.request<SessionSetup | null>("session/set_config_option", {
-      sessionId: this.sessionId,
-      configId,
-      value: level,
-    });
+    const after = await this.owning(["thinking"], () =>
+      this.connection.request<SessionSetup | null>("session/set_config_option", {
+        sessionId: this.sessionId,
+        configId,
+        value: level,
+      }),
+    );
     if (after?.configOptions) this.applyThought(after);
     else this.thoughtCurrent = level;
+  }
+
+  /** 我们自己在改 `keys` 这几项:请求期间 agent 报来的这几项变化是我们引起的,不当作它自己换的。 */
+  private async owning<T>(keys: ReadonlyArray<OwnedSetting>, run: () => Promise<T>): Promise<T> {
+    for (const key of keys) this.ownedSettings[key] += 1;
+    try {
+      return await run();
+    } finally {
+      for (const key of keys) this.ownedSettings[key] -= 1;
+    }
+  }
+
+  /**
+   * agent 报来的完整配置(`config_option_update`、切模式的响应):记下当前模型和强度;不是我们正在改的那项变了,
+   * 就是 agent 自己换的(omp 进计划模式换计划用的模型、在 agent 里打 `/switch`、额度不够换方案),发 `model.changed`。
+   */
+  private observeConfig(setup: SessionSetup): void {
+    const before = this.thoughtCurrent;
+    const option = modelOptionOf(setup);
+    if (option !== undefined) this.modelConfigId = option.id;
+    // 和 agent 上次自己报的比,不和我们传的 id 比(agent 可能把名字规范成别的写法)
+    const reported = reportedModelOf(setup);
+    const modelId =
+      reported !== null && reported !== this.reportedModel && this.ownedSettings.model === 0
+        ? reported
+        : undefined;
+    if (reported !== null) this.reportedModel = reported;
+    if (modelId !== undefined) this.currentModel = modelId;
+    this.applyThought(setup);
+    const thinkingLevel =
+      this.ownedSettings.thinking === 0 &&
+      this.thoughtCurrent !== null &&
+      this.thoughtCurrent !== "" &&
+      this.thoughtCurrent !== before
+        ? this.thoughtCurrent
+        : undefined;
+    if (modelId === undefined && thinkingLevel === undefined) return;
+    // CLI 换模型或强度时会顺手关掉 Ultracode
+    this.ultracodeKnown = null;
+    const event = {
+      type: "model.changed" as const,
+      ...(modelId === undefined ? {} : { modelId }),
+      ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
+    };
+    // 开会话期间(切计划模式等)就换了:还没人监听,留到 `onEvent` 再交出去
+    if (this.listening) this.emit(event);
+    else this.pendingModelChange = { ...this.pendingModelChange, ...event };
   }
 
   /**
@@ -1402,10 +1493,12 @@ class AcpSession implements ProviderSession {
   async setUltracode(on: boolean): Promise<void> {
     if (!ultracodeSupported(this.slashCommands, this.thoughtLevels)) return;
     if (this.ultracodeKnown === on) return;
-    await this.connection.request("session/prompt", {
-      sessionId: this.sessionId,
-      prompt: [{ type: "text", text: ultracodeCommand(on) }],
-    });
+    await this.owning(["thinking"], () =>
+      this.connection.request("session/prompt", {
+        sessionId: this.sessionId,
+        prompt: [{ type: "text", text: ultracodeCommand(on) }],
+      }),
+    );
     this.ultracodeKnown = on;
   }
 
@@ -1414,11 +1507,13 @@ class AcpSession implements ProviderSession {
     if (configId === undefined || tokens === this.contextCurrent) return;
     const choice = this.contextChoices.find((entry) => entry.tokens === tokens);
     if (choice === undefined) return;
-    const after = await this.connection.request<SessionSetup | null>("session/set_config_option", {
-      sessionId: this.sessionId,
-      configId,
-      value: choice.value,
-    });
+    const after = await this.owning(["thinking"], () =>
+      this.connection.request<SessionSetup | null>("session/set_config_option", {
+        sessionId: this.sessionId,
+        configId,
+        value: choice.value,
+      }),
+    );
     if (after?.configOptions) this.applyThought(after);
     else this.contextCurrent = tokens;
   }
@@ -1492,6 +1587,8 @@ class AcpSession implements ProviderSession {
         ? { ...this.modeSetup, configOptions: after.configOptions }
         : withAxisCurrent(this.modeSetup, axis, value),
     );
+    // 切模式可能让 agent 换了模型(omp 进计划模式换成计划用的模型)
+    if (after?.configOptions) this.observeConfig(after);
   }
 
   /** 记下 agent 声明的会话模式;两种写法都留着(权限和计划可能各在一边)。 */
@@ -1642,6 +1739,81 @@ class AcpSession implements ProviderSession {
     this.permissions.clear();
   }
 
+  /**
+   * 扩展通知报的自动重试和自动压缩(omp)。只记回合里的;重试没有 end 又来 start 是同一轮的下一次,
+   * 和 pi 的 `auto_retry_*` 同一套语义。
+   */
+  private handleExtProgress(progress: ExtProgress): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    this.lastChunk = "t";
+    switch (progress.kind) {
+      case "retry.start": {
+        this.retry ??= {
+          key: `retry:${++this.retries}`,
+          maxAttempts: progress.attempt,
+          error: progress.error,
+        };
+        this.retry.error = progress.error;
+        this.retry.maxAttempts = progress.maxAttempts ?? this.retry.maxAttempts;
+        this.emit({
+          type: "retry.updated",
+          runId,
+          nativeKey: this.retry.key,
+          status: "waiting",
+          attempt: progress.attempt,
+          maxAttempts: this.retry.maxAttempts,
+          ...(progress.delayMs === undefined ? {} : { delayMs: progress.delayMs }),
+          error: progress.error,
+        });
+        return;
+      }
+      case "retry.end": {
+        const retry = this.retry;
+        if (retry === null) return;
+        this.retry = null;
+        this.emit({
+          type: "retry.updated",
+          runId,
+          nativeKey: retry.key,
+          status: progress.success ? "succeeded" : this.stopRequested ? "cancelled" : "failed",
+          attempt: progress.attempt ?? retry.maxAttempts,
+          maxAttempts: retry.maxAttempts,
+          error:
+            progress.success || this.stopRequested
+              ? retry.error
+              : (progress.finalError ?? retry.error),
+        });
+        return;
+      }
+      case "compaction.start": {
+        this.extCompaction = `c:ext:${++this.extCompactions}`;
+        this.emit({
+          type: "compaction.updated",
+          runId,
+          nativeKey: this.extCompaction,
+          status: "running",
+          trigger: this.compactRun ? "manual" : "auto",
+        });
+        return;
+      }
+      case "compaction.end": {
+        const nativeKey = this.extCompaction ?? `c:ext:${++this.extCompactions}`;
+        this.extCompaction = null;
+        this.emit({
+          type: "compaction.updated",
+          runId,
+          nativeKey,
+          status: progress.status,
+          trigger: this.compactRun ? "manual" : "auto",
+          ...(progress.tokensBefore === undefined ? {} : { tokensBefore: progress.tokensBefore }),
+          ...(progress.error === undefined ? {} : { error: progress.error }),
+        });
+        return;
+      }
+    }
+  }
+
   private handleUpdate(update: SessionUpdate): void {
     // 会话级的状态:不管有没有回合都要记
     switch (update.sessionUpdate) {
@@ -1694,6 +1866,7 @@ class AcpSession implements ProviderSession {
       case "config_option_update": {
         if (!Array.isArray(update.configOptions)) return;
         this.setModes({ ...this.modeSetup, configOptions: update.configOptions });
+        this.observeConfig({ configOptions: update.configOptions });
         this.syncPlan();
         return;
       }

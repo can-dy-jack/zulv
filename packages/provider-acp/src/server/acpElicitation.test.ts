@@ -56,6 +56,43 @@ describe("parseFormElicitation", () => {
     expect(form.result("anything-else", undefined)).toEqual({ action: "cancel" });
   });
 
+  it("reads omp's ask form: the __other companion is the question's 'other' box", () => {
+    const form = parseFormElicitation({
+      mode: "form",
+      message: "Which store?",
+      requestedSchema: {
+        properties: {
+          q0: {
+            type: "string",
+            title: "Which store?",
+            oneOf: [
+              { const: "Redis", title: "Redis" },
+              { const: "SQLite", title: "SQLite" },
+            ],
+            default: "Redis",
+          },
+          q0__other: { type: "string", title: "Other (type your own)" },
+        },
+      },
+    });
+    expect(form.questions).toEqual([
+      {
+        key: "q0",
+        header: "Which store?",
+        kind: "single",
+        options: [
+          { value: "Redis", label: "Redis" },
+          { value: "SQLite", label: "SQLite" },
+        ],
+        allowOther: true,
+      },
+    ]);
+    expect(form.result("submit", [{ key: "q0", values: [], other: "Postgres" }])).toEqual({
+      action: "accept",
+      content: { q0__other: "Postgres" },
+    });
+  });
+
   it("maps enum, boolean, number and plain text fields and converts them back", () => {
     const form = parseFormElicitation({
       requestedSchema: {

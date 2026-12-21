@@ -1,7 +1,7 @@
 // ACP 的表单请求(`elicitation/create`,mode "form"):agent 用 JSON Schema 描述要用户填的字段,
 // 这里把它翻成界面认的问题列表,再把用户的回答翻回 `accept` 的 content。
 // Claude 的 AskUserQuestion 就走这条:每题一个字段 `question_<n>`(单选 oneOf、多选 array + anyOf),
-// 再配一个可选的自由文本字段 `question_<n>_custom`("其他")。
+// 再配一个可选的自由文本字段 `question_<n>_custom`("其他");omp 的 ask 是 `q<n>` 配 `q<n>__other`。
 
 import { QUESTION_SKIP_OPTION, QUESTION_SUBMIT_OPTION } from "@zulv/contracts";
 import type { AnswerInfo, QuestionInfo } from "@zulv/provider-core/server/adapter";
@@ -84,6 +84,8 @@ function optionsOf(field: Record<string, unknown>): ChoiceOption[] | null {
   return titledOptions(items.anyOf) ?? titledOptions(items.oneOf) ?? enumOptions(items);
 }
 
+const OTHER_SUFFIXES = ["_custom", "__other"] as const;
+
 const YES_NO: ChoiceOption[] = [
   { value: "true", label: "Yes" },
   { value: "false", label: "No" },
@@ -103,9 +105,13 @@ export function parseFormElicitation(params: ElicitationFormParams): ParsedElici
     const type = typeof field.type === "string" ? field.type : "string";
     const choices = optionsOf(field) ?? (type === "boolean" ? YES_NO : null);
     const multi = type === "array";
-    // 选择题的"其他"文本框是同名加 _custom 的字符串字段
+    // 选择题的"其他"文本框是同名加后缀的字符串字段:Claude 用 `_custom`,omp 用 `__other`
     const customKey =
-      choices !== null && properties[`${key}_custom`] !== undefined ? `${key}_custom` : null;
+      choices === null
+        ? null
+        : (OTHER_SUFFIXES.map((suffix) => `${key}${suffix}`).find(
+            (name) => properties[name] !== undefined,
+          ) ?? null);
     if (customKey !== null) consumed.add(customKey);
     const header = str(field.title);
     const prompt = str(field.description);
