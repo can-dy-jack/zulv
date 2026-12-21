@@ -8,7 +8,8 @@ import { StringDecoder } from "node:string_decoder";
 //   tool     运行一次写文件的工具(成功);toolfail 同上但工具报错
 //   toolimage 运行一次读图片的工具:结果里带一张图片
 //   error    模型报错(stopReason: error)
-//   ui       先发一个扩展 UI 的 confirm 请求,等到回答再继续
+//   ui       先发一个扩展 UI 的 confirm 请求,等到回答再继续(回复 `ui:<回答的 JSON>`);uiselect / uiinput /
+//            uieditor 换成对应的弹窗,uitimeout 的 confirm 带 300ms 超时(到点按默认值处理,回答 `{"timedOut":true}`)
 //   hang     回合不结束,也不响应 abort
 //   crash    流式到一半 process.exit(1)
 //   long     连续输出几千块
@@ -89,6 +90,7 @@ let hangs = false;
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const uiAnswers = new Map<string, (answer: Rec) => void>();
+let uiCount = 0;
 let steering: string[] = [];
 
 // `--usage`:每条助手消息带 provider / model / usage(input 不含缓存,reasoning 是 output 的子集),
@@ -145,18 +147,34 @@ async function runPrompt(message: string, images = 0) {
   }
 
   if (lower.includes("ui")) {
+    const request = lower.includes("uiselect")
+      ? { method: "select", title: "Pick one", options: ["Allow", "Block"] }
+      : lower.includes("uieditor")
+        ? { method: "editor", title: "Edit it", prefill: "line 1\nline 2" }
+        : lower.includes("uiinput")
+          ? { method: "input", title: "Name?", placeholder: "type" }
+          : {
+              method: "confirm",
+              title: "Allow?",
+              message: "x",
+              ...(lower.includes("uitimeout") ? { timeout: 300 } : {}),
+            };
+    const uiId = `ui${++uiCount}`;
     const answer = await new Promise<Rec>((resolve) => {
-      uiAnswers.set("ui1", resolve);
-      send({
-        type: "extension_ui_request",
-        id: "ui1",
-        method: "confirm",
-        title: "Allow?",
-        message: "x",
-      });
+      uiAnswers.set(uiId, resolve);
+      // 和真实 pi 一样:到点自己按默认值处理,不告诉客户端
+      if ("timeout" in request)
+        setTimeout(() => {
+          uiAnswers.delete(uiId);
+          resolve({ timedOut: true });
+        }, request.timeout);
+      send({ type: "extension_ui_request", id: uiId, ...request });
     });
+    // 超时后多停一会儿,让测试看得到卡片在回合结束前就收掉了
+    if (answer["timedOut"] === true) await sleep(400);
     update({ type: "text_start", contentIndex: index });
-    const text = answer["cancelled"] === true ? "ui-cancelled" : "ui-answered";
+    const { type: _type, id: _id, ...rest } = answer;
+    const text = `ui:${JSON.stringify(rest)}`;
     update({ type: "text_delta", contentIndex: index, delta: text });
     update({ type: "text_end", contentIndex: index, content: text });
     index += 1;

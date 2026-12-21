@@ -10,6 +10,7 @@ import {
   piCacheUsage,
   piMessageUsage,
   piSlashCommands,
+  piDialog,
 } from "./piAdapter.ts";
 
 describe("piMessageUsage", () => {
@@ -287,5 +288,95 @@ describe("piSlashCommands", () => {
   it("响应不对时是空列表", () => {
     expect(piSlashCommands(null)).toEqual([]);
     expect(piSlashCommands({ commands: "x" })).toEqual([]);
+  });
+});
+
+describe("piDialog", () => {
+  const ui = (fields: Record<string, unknown>) => ({
+    type: "extension_ui_request",
+    id: "u1",
+    ...fields,
+  });
+
+  it("select:一道必答单选,值用序号(选项可以重名),交回选中的原文", () => {
+    const dialog = piDialog(
+      ui({
+        method: "select",
+        title: "Allow dangerous command?",
+        options: ["Allow", "Block", "Allow"],
+      }),
+    )!;
+    expect(dialog.title).toBe("Allow dangerous command?");
+    expect(dialog.questions).toEqual([
+      {
+        key: "answer",
+        kind: "single",
+        options: [
+          { value: "0", label: "Allow" },
+          { value: "1", label: "Block" },
+          { value: "2", label: "Allow" },
+        ],
+        allowOther: false,
+        required: true,
+      },
+    ]);
+    expect(dialog.response("submit", [{ key: "answer", values: ["1"] }])).toEqual({
+      value: "Block",
+    });
+    expect(dialog.response("submit", [{ key: "answer", values: ["9"] }])).toEqual({
+      cancelled: true,
+    });
+    expect(dialog.response("skip", undefined)).toEqual({ cancelled: true });
+  });
+
+  it("confirm:正文放进问题,是 / 否翻成 confirmed,跳过是取消", () => {
+    const dialog = piDialog(
+      ui({
+        method: "confirm",
+        title: "Clear session?",
+        message: "All messages will be lost.",
+        timeout: 5000,
+      }),
+    )!;
+    expect(dialog.timeoutMs).toBe(5000);
+    expect(dialog.questions[0]).toMatchObject({
+      prompt: "All messages will be lost.",
+      kind: "single",
+      options: [
+        { value: "yes", label: "Yes" },
+        { value: "no", label: "No" },
+      ],
+    });
+    expect(dialog.response("submit", [{ key: "answer", values: ["yes"] }])).toEqual({
+      confirmed: true,
+    });
+    expect(dialog.response("submit", [{ key: "answer", values: ["no"] }])).toEqual({
+      confirmed: false,
+    });
+    expect(dialog.response("skip", undefined)).toEqual({ cancelled: true });
+  });
+
+  it("input / editor:文本题,editor 是多行并带预填;没填就交回空串", () => {
+    const input = piDialog(ui({ method: "input", title: "Branch", placeholder: "feature/x" }))!;
+    expect(input.questions).toEqual([
+      { key: "answer", prompt: "feature/x", kind: "text", options: [], allowOther: true },
+    ]);
+    expect(input.response("submit", [{ key: "answer", values: [], other: "main" }])).toEqual({
+      value: "main",
+    });
+    expect(input.response("submit", [])).toEqual({ value: "" });
+
+    const editor = piDialog(ui({ method: "editor", title: "Edit", prefill: "a\nb" }))!;
+    expect(editor.questions[0]).toMatchObject({
+      kind: "text",
+      multiline: true,
+      initialText: "a\nb",
+    });
+    expect(editor.response("skip", undefined)).toEqual({ cancelled: true });
+  });
+
+  it("不用回答的扩展 UI 不是弹窗;没有标题时给个兜底", () => {
+    expect(piDialog(ui({ method: "notify", message: "hi" }))).toBeUndefined();
+    expect(piDialog(ui({ method: "input" }))!.title).toBe("Question");
   });
 });

@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import type { RuntimeAnswer, ThreadProjection } from "@zulv/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
 import { updateServerSettings } from "../src/persistence/settings.ts";
@@ -136,15 +137,107 @@ describe("pi provider (fake pi --mode rpc)", () => {
     expect(projection.turnItems.some((i) => i.status === "running")).toBe(false);
   });
 
-  it("cancels extension dialogs nobody can answer, so the turn does not hang", async () => {
-    const core = start();
-    const { threadId } = createThread(core);
-    const command = send(core, threadId, "show ui");
+  describe("extension dialogs", () => {
+    const waiting = (p: ThreadProjection) => p.runs.some((run) => run.status === "waiting");
+    const respond = (
+      core: Core,
+      projection: ThreadProjection,
+      optionId: string,
+      answers?: ReadonlyArray<RuntimeAnswer>,
+    ) =>
+      core.sink.dispatch({
+        type: "runtime-request.respond",
+        commandId: id("cmd"),
+        threadId: projection.thread.id,
+        requestId: projection.runtimeRequests.find((r) => r.status === "pending")!.id,
+        optionId,
+        ...(answers === undefined ? {} : { answers }),
+      });
 
-    const projection = await waitForProjection(core, threadId, ended);
+    it("asks the user a confirm and hands the answer back to the extension", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      const command = send(core, threadId, "show ui");
 
-    expect(runStatus(projection, command.runId)).toBe("completed");
-    expect(projection.turnItems.at(-1)!.text).toBe("ui-cancelled");
+      let projection = await waitForProjection(core, threadId, waiting);
+      expect(projection.runtimeRequests).toMatchObject([
+        {
+          title: "Allow?",
+          status: "pending",
+          options: [{ optionId: "submit" }, { optionId: "skip" }],
+          questions: [{ key: "answer", prompt: "x", kind: "single", required: true }],
+        },
+      ]);
+      respond(core, projection, "submit", [{ key: "answer", values: ["yes"] }]);
+
+      projection = await waitForProjection(core, threadId, ended);
+      expect(runStatus(projection, command.runId)).toBe("completed");
+      expect(projection.runtimeRequests[0]).toMatchObject({ status: "resolved" });
+      expect(projection.turnItems.at(-1)!.text).toBe('ui:{"confirmed":true}');
+    });
+
+    it("returns the picked option of a select, and skipping an editor cancels it", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      send(core, threadId, "uiselect");
+      let projection = await waitForProjection(core, threadId, waiting);
+      respond(core, projection, "submit", [{ key: "answer", values: ["1"] }]);
+      projection = await waitForProjection(core, threadId, ended);
+      expect(projection.turnItems.at(-1)!.text).toBe('ui:{"value":"Block"}');
+
+      send(core, threadId, "uieditor");
+      projection = await waitForProjection(core, threadId, waiting);
+      expect(projection.runtimeRequests.at(-1)!.questions).toEqual([
+        {
+          key: "answer",
+          kind: "text",
+          options: [],
+          allowOther: true,
+          multiline: true,
+          initialText: "line 1\nline 2",
+        },
+      ]);
+      respond(core, projection, "skip");
+      projection = await waitForProjection(core, threadId, (p) => p.runs.length === 2 && ended(p));
+      expect(projection.turnItems.at(-1)!.text).toBe('ui:{"cancelled":true}');
+    });
+
+    it("closes the card when pi gives up waiting on its own", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      const command = send(core, threadId, "uitimeout");
+      await waitForProjection(core, threadId, waiting);
+
+      // 回合还没结束卡片就收掉了,run 回到 running
+      let projection = await waitForProjection(
+        core,
+        threadId,
+        (p) => p.runtimeRequests[0]?.status === "cancelled",
+      );
+      expect(runStatus(projection, command.runId)).toBe("running");
+
+      projection = await waitForProjection(core, threadId, ended);
+      expect(runStatus(projection, command.runId)).toBe("completed");
+      expect(projection.runtimeRequests[0]).toMatchObject({ status: "cancelled" });
+      expect(projection.turnItems.at(-1)!.text).toBe('ui:{"timedOut":true}');
+    });
+
+    it("cancels an open dialog when the run is interrupted", async () => {
+      const core = start();
+      const { threadId } = createThread(core);
+      const command = send(core, threadId, "show ui");
+      await waitForProjection(core, threadId, waiting);
+      core.sink.dispatch({
+        type: "run.interrupt",
+        commandId: id("cmd"),
+        threadId,
+        runId: command.runId,
+      });
+
+      const projection = await waitForProjection(core, threadId, ended);
+      expect(runStatus(projection, command.runId)).toBe("interrupted");
+      expect(projection.runtimeRequests[0]).toMatchObject({ status: "cancelled" });
+    });
   });
 
   it("finishes the run when an extension command handles the prompt itself", async () => {

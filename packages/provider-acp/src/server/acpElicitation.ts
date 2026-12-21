@@ -30,12 +30,6 @@ interface Field {
   readonly customKey: string | null;
 }
 
-/** 提问请求的两个固定选项:提交(用户回答了)、跳过(告诉 agent 用户没有回答)。 */
-export const QUESTION_OPTIONS = [
-  { optionId: QUESTION_SUBMIT_OPTION, name: "Submit", kind: "allow_once" },
-  { optionId: QUESTION_SKIP_OPTION, name: "Skip", kind: "reject_once" },
-] as const;
-
 export interface ParsedElicitation {
   readonly title: string;
   readonly questions: ReadonlyArray<QuestionInfo>;

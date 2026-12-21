@@ -902,6 +902,37 @@ export function createIngestor({
             };
           });
           return;
+        case "request.closed": {
+          const requestId = `${event.runId}:${event.nativeKey}`;
+          sink.writeIfRunActive(threadId, event.runId, (run) => {
+            const requests = listRunRequests(db, event.runId);
+            const request = requests.find((r) => r.id === requestId);
+            if (request?.status !== "pending") return null;
+            const at = nowIso();
+            const stillWaiting = requests.some((r) => r.id !== requestId && r.status === "pending");
+            return {
+              events: [
+                {
+                  type: "runtime-request.updated",
+                  threadId,
+                  occurredAt: at,
+                  payload: { ...request, status: "cancelled" },
+                },
+                ...(stillWaiting || run.status !== "waiting"
+                  ? []
+                  : [
+                      {
+                        type: "run.updated" as const,
+                        threadId,
+                        occurredAt: at,
+                        payload: { ...run, status: "running" as const },
+                      },
+                    ]),
+              ],
+            };
+          });
+          return;
+        }
         case "turn.steered": {
           // 插话进了这个回合:之前的文字到此为止,插话的消息排在后面,之后的输出是在回应它
           settleText(state, "");

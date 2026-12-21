@@ -1,5 +1,7 @@
 // 适配器边界:上层(编排、摄取、界面)只认这个接口,不认具体协议,更不按 provider 名字分支。
 
+import { QUESTION_SKIP_OPTION, QUESTION_SUBMIT_OPTION } from "@zulv/contracts";
+
 /** provider 真正支持的能力。只声明真的支持的,上层按能力降级。 */
 /** 线程的权限模式(和 contracts 的 `RuntimeMode` 同一组取值)。 */
 export type RuntimeMode = "approval-required" | "auto-accept-edits" | "full-access";
@@ -20,7 +22,15 @@ export interface QuestionInfo {
   }>;
   readonly allowOther: boolean;
   readonly required?: boolean;
+  readonly multiline?: boolean;
+  readonly initialText?: string;
 }
+
+/** 提问请求的两个固定选项:提交(用户回答了)、跳过(告诉 agent 用户没有回答)。 */
+export const QUESTION_OPTIONS = [
+  { optionId: QUESTION_SUBMIT_OPTION, name: "Submit", kind: "allow_once" },
+  { optionId: QUESTION_SKIP_OPTION, name: "Skip", kind: "reject_once" },
+] as const;
 
 /** 用户对一个问题的回答(和 contracts 的 `RuntimeAnswer` 同一形状)。 */
 export interface AnswerInfo {
@@ -139,6 +149,15 @@ export type AdapterEvent =
       readonly plan?: string;
       /** 提问请求:agent 要用户回答的问题;选项固定是 submit / skip。 */
       readonly questions?: ReadonlyArray<QuestionInfo>;
+    }
+  | {
+      /**
+       * agent 自己撤回了还没回答的请求 `nativeKey`(例如等到超时、按默认值处理了)。上层把卡片收掉;
+       * 之后再对它 `respondToRequest` 什么都不做。
+       */
+      readonly type: "request.closed";
+      readonly runId: string;
+      readonly nativeKey: string;
     }
   | {
       /**

@@ -189,6 +189,11 @@ export function createRunMetrics(db: Db, now: () => number = Date.now) {
         case "request.opened":
           state.waits.push({ start: at, end: null });
           return;
+        case "request.closed": {
+          const open = state.waits.find((wait) => wait.end === null);
+          if (open !== undefined) open.end = at;
+          return;
+        }
         case "turn.terminal":
           runs.delete(event.runId);
           guard("record a turn", () => write(event.runId, state, event.status));

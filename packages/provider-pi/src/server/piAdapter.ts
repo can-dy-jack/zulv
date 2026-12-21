@@ -1,20 +1,24 @@
 import { randomUUID } from "node:crypto";
-import type {
-  AdapterEvent,
-  CompactionSupport,
-  Modality,
-  ModelCapabilitiesInfo,
-  ModelCatalog,
-  ModelInfo,
-  ModelPricingInfo,
-  PlanModeSupport,
-  ProviderAdapter,
-  ProviderInspection,
-  ProviderSession,
-  SessionModelState,
-  SlashCommandInfo,
-  ThinkingLevelInfo,
-  ToolDetailInput,
+import { QUESTION_SUBMIT_OPTION } from "@zulv/contracts";
+import {
+  QUESTION_OPTIONS,
+  type AdapterEvent,
+  type AnswerInfo,
+  type CompactionSupport,
+  type Modality,
+  type ModelCapabilitiesInfo,
+  type ModelCatalog,
+  type ModelInfo,
+  type ModelPricingInfo,
+  type PlanModeSupport,
+  type ProviderAdapter,
+  type ProviderInspection,
+  type ProviderSession,
+  type QuestionInfo,
+  type SessionModelState,
+  type SlashCommandInfo,
+  type ThinkingLevelInfo,
+  type ToolDetailInput,
 } from "@zulv/provider-core/server/adapter";
 import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
 
@@ -298,12 +302,112 @@ export function piSlashCommands(data: unknown): SlashCommandInfo[] {
   });
 }
 
-/** 弹出对话框、等用户回答的扩展 UI 请求;没有人回答 pi 的回合就会一直挂着。 */
-const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
+/** 扩展弹窗翻成的提问请求。 */
+export interface PiDialog {
+  readonly title: string;
+  readonly questions: ReadonlyArray<QuestionInfo>;
+  /** 扩展给了超时:pi 自己等这么久(毫秒)就按默认值处理掉,不再等回答。 */
+  readonly timeoutMs?: number;
+  /** 用户的决定翻成 `extension_ui_response` 的内容(不含 type / id)。 */
+  response(optionId: string, answers: ReadonlyArray<AnswerInfo> | undefined): PiRecord;
+}
+
+const DIALOG_KEY = "answer";
+const CANCELLED = { cancelled: true } as const;
 
 /**
- * pi 的 RPC 模式没有权限请求:工具由 pi 直接执行。所以这里声明 `approvals: false`,
- * 界面据此如实告知用户,而不是摆出一个假的"可拒绝"。
+ * 扩展 UI 请求里要等用户回答的弹窗(`select` / `confirm` / `input` / `editor`)翻成一题的提问请求:
+ * 跳过 = 取消(扩展拿到 undefined,confirm 拿到 false)。pi 没有权限请求,"要不要执行这条命令"这类检查
+ * 都是扩展用这些弹窗做的。不是弹窗(`notify` 等不用回答的)返回 undefined。
+ */
+export function piDialog(record: PiRecord): PiDialog | undefined {
+  const method = str(record["method"]);
+  const timeoutMs = positiveInt(record["timeout"]);
+  const base = {
+    title: str(record["title"])?.trim() || "Question",
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  };
+  const answerOf = (optionId: string, answers: ReadonlyArray<AnswerInfo> | undefined) =>
+    optionId !== QUESTION_SUBMIT_OPTION
+      ? undefined
+      : (answers?.find((answer) => answer.key === DIALOG_KEY) ?? { key: DIALOG_KEY, values: [] });
+  const single = (options: QuestionInfo["options"], prompt: string | undefined): QuestionInfo => ({
+    key: DIALOG_KEY,
+    ...(prompt ? { prompt } : {}),
+    kind: "single",
+    options,
+    allowOther: false,
+    required: true,
+  });
+  switch (method) {
+    case "select": {
+      const labels = (Array.isArray(record["options"]) ? record["options"] : []).filter(
+        (option): option is string => typeof option === "string",
+      );
+      return {
+        ...base,
+        // 选项可能重名:值用序号
+        questions: [
+          single(
+            labels.map((label, index) => ({ value: String(index), label })),
+            undefined,
+          ),
+        ],
+        response(optionId, answers) {
+          const picked = answerOf(optionId, answers)?.values[0];
+          const label = picked === undefined ? undefined : labels[Number(picked)];
+          return label === undefined ? CANCELLED : { value: label };
+        },
+      };
+    }
+    case "confirm":
+      return {
+        ...base,
+        questions: [
+          single(
+            [
+              { value: "yes", label: "Yes" },
+              { value: "no", label: "No" },
+            ],
+            str(record["message"])?.trim(),
+          ),
+        ],
+        response(optionId, answers) {
+          const picked = answerOf(optionId, answers)?.values[0];
+          return picked === undefined ? CANCELLED : { confirmed: picked === "yes" };
+        },
+      };
+    case "input":
+    case "editor": {
+      const placeholder = method === "input" ? str(record["placeholder"])?.trim() : undefined;
+      const prefill = method === "editor" ? str(record["prefill"]) : undefined;
+      return {
+        ...base,
+        questions: [
+          {
+            key: DIALOG_KEY,
+            ...(placeholder ? { prompt: placeholder } : {}),
+            kind: "text",
+            options: [],
+            allowOther: true,
+            ...(method === "editor" ? { multiline: true } : {}),
+            ...(prefill ? { initialText: prefill } : {}),
+          },
+        ],
+        response(optionId, answers) {
+          const answer = answerOf(optionId, answers);
+          return answer === undefined ? CANCELLED : { value: answer.other ?? "" };
+        },
+      };
+    }
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * pi 的 RPC 模式没有权限请求:工具由 pi 直接执行,权限模式管不到它。所以这里声明 `approvals: false`,
+ * 界面据此如实告知用户,而不是摆出一个假的"可拒绝"。扩展自己弹的确认框走提问请求(`piDialog`)。
  */
 export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
   return {
@@ -452,6 +556,11 @@ class PiSession implements ProviderSession {
   /** 本回合每个模型(`provider/id`,不知道是 ""):各次模型请求的用量之和。 */
   private turnUsage = new Map<string, { -readonly [K in keyof TurnUsageTokens]: number }>();
   private slashCommands: SlashCommandInfo[] | null = null;
+  /** 本回合等用户回答的扩展弹窗,按 nativeKey(`ui:<pi 的请求 id>`)。 */
+  private readonly dialogs = new Map<
+    string,
+    { id: string; dialog: PiDialog; timer: NodeJS.Timeout | undefined }
+  >();
 
   constructor(
     connection: PiRpcConnection,
@@ -697,6 +806,8 @@ class PiSession implements ProviderSession {
     this.connection.request({ type: "abort" }).catch(() => {
       // 进程已退出:turn.terminal 会由 onExit 补发
     });
+    // 扩展弹窗没带 abort signal 时,abort 不会结束它,回合就停在那里:跟着把弹窗取消掉
+    this.cancelDialogs();
   }
 
   async setModel(model: string): Promise<void> {
@@ -739,8 +850,54 @@ class PiSession implements ProviderSession {
     };
   }
 
-  respondToRequest(): void {
-    throw new Error("This provider does not request approvals.");
+  respondToRequest(input: {
+    nativeKey: string;
+    optionId: string;
+    answers?: ReadonlyArray<AnswerInfo>;
+  }): void {
+    const pending = this.dialogs.get(input.nativeKey);
+    // 已经超时、或回合结束时取消掉了
+    if (pending === undefined) return;
+    this.dialogs.delete(input.nativeKey);
+    clearTimeout(pending.timer);
+    this.reply(pending.id, pending.dialog.response(input.optionId, input.answers));
+  }
+
+  /** 扩展弹窗:回合里的交给用户;回合之外没人能接(不会有卡片),直接取消。 */
+  private openDialog(record: PiRecord): void {
+    const id = str(record["id"]);
+    const dialog = piDialog(record);
+    if (id === undefined || dialog === undefined) return;
+    const runId = this.runId;
+    if (runId === null) return this.reply(id, CANCELLED);
+    const nativeKey = `ui:${id}`;
+    // pi 到点自己按默认值处理了,不会再告诉我们:卡片同时收掉
+    const timer =
+      dialog.timeoutMs === undefined
+        ? undefined
+        : setTimeout(() => {
+            if (this.dialogs.delete(nativeKey))
+              this.emit({ type: "request.closed", runId, nativeKey });
+          }, dialog.timeoutMs);
+    timer?.unref();
+    this.dialogs.set(nativeKey, { id, dialog, timer });
+    this.emit({
+      type: "request.opened",
+      runId,
+      nativeKey,
+      title: dialog.title,
+      options: QUESTION_OPTIONS,
+      questions: dialog.questions,
+    });
+  }
+
+  /** 回合结束:还没回答的弹窗都取消(上层也会把卡片收掉),扩展不会一直挂着。 */
+  private cancelDialogs(): void {
+    for (const { id, timer } of this.dialogs.values()) {
+      clearTimeout(timer);
+      this.reply(id, CANCELLED);
+    }
+    this.dialogs.clear();
   }
 
   async close(): Promise<void> {
@@ -764,6 +921,7 @@ class PiSession implements ProviderSession {
     if (runId === null) return;
     this.runId = null;
     this.dropPendingSteers();
+    this.cancelDialogs();
     const interrupted = status === "failed" && this.stopRequested;
     this.emitTurnUsage(runId);
     this.emit({
@@ -832,13 +990,8 @@ class PiSession implements ProviderSession {
         this.emitCompaction(key, trigger, status, result, str(record["errorMessage"]));
         return;
       }
-      case "extension_ui_request": {
-        const method = str(record["method"]);
-        const id = str(record["id"]);
-        if (id !== undefined && method !== undefined && DIALOG_METHODS.has(method))
-          this.respondCancelled(id);
-        return;
-      }
+      case "extension_ui_request":
+        return this.openDialog(record);
       default:
         return;
     }
@@ -876,9 +1029,9 @@ class PiSession implements ProviderSession {
     this.finishTurn("completed", null);
   }
 
-  private respondCancelled(id: string): void {
+  private reply(id: string, response: PiRecord): void {
     try {
-      this.connection.send({ type: "extension_ui_response", id, cancelled: true });
+      this.connection.send({ type: "extension_ui_response", id, ...response });
     } catch {
       // 连接已关闭
     }

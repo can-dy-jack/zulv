@@ -437,6 +437,10 @@ export const RuntimeQuestion = Schema.Struct({
   allowOther: Schema.Boolean,
   /** 必答:没回答不能提交(可以跳过)。 */
   required: Schema.optionalKey(Schema.Boolean),
+  /** `text` 题:多行文本框(pi 扩展的 `editor`)。 */
+  multiline: Schema.optionalKey(Schema.Boolean),
+  /** `text` 题:文本框里预填的文字,用户在它上面改。 */
+  initialText: Schema.optionalKey(Schema.String),
 });
 export type RuntimeQuestion = typeof RuntimeQuestion.Type;
 

@@ -189,6 +189,15 @@
   font-size: var(--font-size-base);
 }
 
+/* 多行文本(pi 扩展的 editor):等宽,能往下拉高 */
+.multiline {
+  padding: 6px var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 6px);
+  resize: vertical;
+}
+
 .other::placeholder {
   color: var(--text-3);
 }

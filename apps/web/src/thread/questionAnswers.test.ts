@@ -39,6 +39,22 @@ describe("question answers", () => {
     ).toEqual([{ key: "q1", values: ["a", "b"], other: "more" }]);
   });
 
+  it("starts a text question from its prefilled text and keeps multi-line text as typed", () => {
+    const editor: RuntimeQuestion = {
+      key: "e",
+      kind: "text",
+      options: [],
+      allowOther: true,
+      multiline: true,
+      initialText: "  line 1\nline 2\n",
+    };
+    expect(toAnswers([editor], {})).toEqual([
+      { key: "e", values: [], other: "  line 1\nline 2\n" },
+    ]);
+    expect(toAnswers([editor], { e: { values: [], other: "  " } })).toEqual([]);
+    expect(canSubmit([{ ...editor, required: true }], {})).toBe(true);
+  });
+
   it("blocks submit until required questions have an answer", () => {
     const required = { ...single, required: true };
     expect(canSubmit([required], {})).toBe(false);

@@ -180,7 +180,7 @@ export const QuestionCard = memo(function QuestionCard({
             <QuestionBlock
               key={question.key}
               question={question}
-              draft={draftOf(drafts, question.key)}
+              draft={draftOf(drafts, question)}
               inputId={`${baseId}-${current}`}
               numbered={multiple}
               disabled={inert}
@@ -305,17 +305,29 @@ function QuestionBlock({
           })}
         </div>
       )}
-      {question.allowOther && (
-        <input
-          type="text"
-          className={styles.other}
-          value={draft.other}
-          data-question-other
-          placeholder={choice ? t("question.other") : t("question.answer")}
-          aria-label={choice ? t("question.other") : (question.header ?? question.prompt ?? "")}
-          onChange={(event) => onChange({ ...draft, other: event.target.value })}
-        />
-      )}
+      {question.allowOther &&
+        (!choice && question.multiline === true ? (
+          <textarea
+            className={`${styles.other} ${styles.multiline}`}
+            value={draft.other}
+            rows={8}
+            spellCheck={false}
+            data-question-other
+            placeholder={t("question.answer")}
+            aria-label={question.header ?? question.prompt ?? ""}
+            onChange={(event) => onChange({ ...draft, other: event.target.value })}
+          />
+        ) : (
+          <input
+            type="text"
+            className={styles.other}
+            value={draft.other}
+            data-question-other
+            placeholder={choice ? t("question.other") : t("question.answer")}
+            aria-label={choice ? t("question.other") : (question.header ?? question.prompt ?? "")}
+            onChange={(event) => onChange({ ...draft, other: event.target.value })}
+          />
+        ))}
     </fieldset>
   );
 }

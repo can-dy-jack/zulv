@@ -4,27 +4,24 @@ import {
   type AcpConnectionStreams,
   type AcpSpawnOptions,
 } from "@zulv/provider-acp/server/connection";
-import type {
-  AdapterEvent,
-  AnswerInfo,
-  CompactionSupport,
-  ModelCatalog,
-  ModelInfo,
-  PlanModeSupport,
-  ContextBreakdownInfo,
-  ProviderAdapter,
-  ProviderInspection,
-  ProviderSession,
-  RuntimeMode,
-  SessionModelState,
-  SlashCommandInfo,
-  ThinkingLevelInfo,
-} from "@zulv/provider-core/server/adapter";
 import {
   QUESTION_OPTIONS,
-  parseFormElicitation,
-  type ElicitationFormParams,
-} from "./acpElicitation.ts";
+  type AdapterEvent,
+  type AnswerInfo,
+  type CompactionSupport,
+  type ModelCatalog,
+  type ModelInfo,
+  type PlanModeSupport,
+  type ContextBreakdownInfo,
+  type ProviderAdapter,
+  type ProviderInspection,
+  type ProviderSession,
+  type RuntimeMode,
+  type SessionModelState,
+  type SlashCommandInfo,
+  type ThinkingLevelInfo,
+} from "@zulv/provider-core/server/adapter";
+import { parseFormElicitation, type ElicitationFormParams } from "./acpElicitation.ts";
 import {
   AUTONOMOUS_IDLE_GRACE_MS,
   agentBusyOf,
