@@ -176,6 +176,8 @@ interface InitializeResult {
       readonly close?: unknown;
     };
   };
+  /** 预标准的插话扩展(`_session/steering`)写在顶层 `_meta.steering.supported`。 */
+  readonly _meta?: { readonly steering?: { readonly supported?: unknown } | null } | null;
 }
 
 interface SelectChoice {
@@ -811,6 +813,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         if (contextWindow !== undefined)
           await session.setContextWindow(contextWindow).catch(() => {});
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
+        session.steeringSupported = ephemeral !== true && init?._meta?.steering?.supported === true;
         session.turnUsage = options.turnUsage;
         if (options.contextInspect === "claude-markdown")
           session.inspectContext = () => session.probeContext();
@@ -978,6 +981,8 @@ class AcpSession implements ProviderSession {
   private compactRun = false;
   /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
   acceptsImages = false;
+  /** agent 在 `initialize` 里声明了 `_session/steering`(回合中途插话)。 */
+  steeringSupported = false;
   /** 回合末 `usage` 要不要、怎么发成 `turn.usage`(见 `AcpAdapterOptions.turnUsage`)。 */
   turnUsage: AcpAdapterOptions["turnUsage"];
   /** 只给开了 `contextInspect` 的 agent 设上(见 `probeContext`)。 */
@@ -1303,6 +1308,51 @@ class AcpSession implements ProviderSession {
       this.probe = null;
       finish();
     }
+  }
+
+  steering(): boolean {
+    return this.steeringSupported;
+  }
+
+  /**
+   * 发 `_session/steering`(预标准扩展,claude-agent-acp、codex-acp 等实现):`injected` 才算送进了回合。
+   * 带 `idleBehavior: "promptRequired"`:回合刚好结束时 agent 不消费这条消息,也不自己另开回合,由我们照常排队。
+   */
+  async steerTurn(input: {
+    runId: string;
+    steerId: string;
+    text: string;
+    images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
+  }): Promise<boolean> {
+    const images = input.images ?? [];
+    if (
+      !this.steeringSupported ||
+      this.runId !== input.runId ||
+      this.compactRun ||
+      this.stopRequested ||
+      this.probe !== null ||
+      this.closedFired ||
+      (images.length > 0 && !this.acceptsImages)
+    )
+      return false;
+    let result: { outcome?: unknown } | null;
+    try {
+      result = await this.connection.request<{ outcome?: unknown } | null>("_session/steering", {
+        sessionId: this.sessionId,
+        prompt: [
+          { type: "text", text: input.text },
+          ...images.map((image) => ({ type: "image", data: image.data, mimeType: image.mimeType })),
+        ],
+        _meta: { steering: { idleBehavior: "promptRequired" } },
+      });
+    } catch {
+      return false;
+    }
+    if (result?.outcome !== "injected") return false;
+    // 之后的回复是在回应插话:另起一段,不接在插话前那段文字后面
+    if (this.runId === input.runId) this.lastChunk = null;
+    this.emit({ type: "turn.steered", runId: input.runId, steerId: input.steerId });
+    return true;
   }
 
   interruptTurn(): void {

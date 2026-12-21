@@ -261,6 +261,13 @@
   line-height: calc(var(--font-size-xs) + 5px);
 }
 
+/* 插话中:转圈和字排成一行 */
+.queued[data-steering] .queuedLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .queuedText {
   flex: 1;
   min-width: 0;

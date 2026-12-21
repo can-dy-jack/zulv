@@ -22,6 +22,7 @@ import {
 import { openDatabase, type Db } from "./persistence/db.ts";
 import {
   createExecutors,
+  clearSteering,
   createFailureHandler,
   type CheckpointService,
 } from "./orchestration/executors.ts";
@@ -39,7 +40,7 @@ import {
   saveSlashCommands,
 } from "./provider/slashCommands.ts";
 import { getProject } from "./workspace/projects.ts";
-import { getThread, listActiveRuns } from "./orchestration/projection.ts";
+import { getThread, listActiveRuns, listSteeringRuns } from "./orchestration/projection.ts";
 import { createMcp } from "./api/mcp.ts";
 import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
@@ -180,6 +181,8 @@ export function startCore(options: CoreOptions) {
   reconcileAfterRestart(db);
   for (const run of listActiveRuns(db))
     ingestor.finishRun(run.threadId, run.id, "interrupted", RESTART_REF);
+  // 没等到结果的插话:留在队列里照常排队
+  for (const run of listSteeringRuns(db)) clearSteering(sink, db, run.threadId, run.id);
   pruneEvents(db, options.keepEvents ?? 5000);
 
   const executors = createExecutors({
@@ -209,7 +212,7 @@ export function startCore(options: CoreOptions) {
     runMetrics: usage.metrics,
   });
   const worker = startWorker(db, bus, executors, {
-    onPermanentFailure: createFailureHandler(ingestor, sink),
+    onPermanentFailure: createFailureHandler(ingestor, sink, db),
     ...(options.retryBaseMs === undefined ? {} : { retryBaseMs: options.retryBaseMs }),
   });
   worker.wake();

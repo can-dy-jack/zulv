@@ -23,6 +23,8 @@ export type TimelineRow =
       readonly item: TurnItem;
       /** 是这一轮的消息(不是压缩):可以编辑后从这里重新开始。 */
       readonly rewindable: boolean;
+      /** 回合进行中插进来的消息(不是这一轮开头那条)。 */
+      readonly steered: boolean;
     }
   | { readonly kind: "working"; readonly key: string; readonly startedAt: string | null }
   | {
@@ -294,9 +296,17 @@ function foldedItems(run: Run | undefined, items: ReadonlyArray<TurnItem>): Set<
   const terminal = terminalReply(items);
   if (terminal === undefined) return null;
   const terminalIndex = items.indexOf(terminal);
+  // 回合中途插的话:它前面最近的那条回复也留着,插话才有上文
+  const kept = new Set<string>();
+  items.forEach((item, index) => {
+    if (item.type !== "user_message" || item.id === run.userItemId) return;
+    const before = terminalReply(items.slice(0, index));
+    if (before !== undefined) kept.add(before.id);
+  });
   const hidden = new Set<string>();
   items.forEach((item, index) => {
     if (index < terminalIndex) {
+      if (kept.has(item.id)) return;
       if (isWork(item) || item.type === "assistant_message") hidden.add(item.id);
     } else if (index > terminalIndex && isWork(item) && item.status !== "failed") {
       // 回复之后收尾的工具调用也收起;失败的留着
@@ -476,6 +486,7 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
                 key: item.id,
                 item,
                 rewindable: item.id === run?.userItemId && !compact,
+                steered: run !== undefined && item.id !== run.userItemId && !compact,
               });
               break;
             }

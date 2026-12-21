@@ -443,6 +443,7 @@ export const zhTW = {
     composer: {
       send: "傳送訊息",
       newline: "插入換行",
+      altSend: "回合進行中用另一種方式傳送（插話 / 排隊）",
     },
     browserTitle: "瀏覽器分頁",
     browserDescription: "焦點位於內建瀏覽器網址列、工具列或網頁內時生效，優先於同鍵位全域指令。",
@@ -475,6 +476,11 @@ export const zhTW = {
     modEnterMultiline: "多行訊息用 {{mod}}+Enter 傳送",
     modEnter: "一律用 {{mod}}+Enter 傳送",
     restoreDefault: "還原預設",
+    busySendTitle: "回合進行中傳送訊息",
+    busySendDescription:
+      "供應商支援時，可以把訊息直接送進正在進行的這一輪（它在下一步讀到），也可以排隊等這一輪結束；另一種方式用 {{key}}。不支援的供應商一律排隊。",
+    busySendSteer: "插話",
+    busySendQueue: "排隊",
   },
   threadView: {
     section: "對話介面",
@@ -732,6 +738,7 @@ export const zhTW = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    steered: "回合中插話",
     thinking: "思考中",
     startingAgent: "正在啟動 {{name}}…",
     thought: "已思考",
@@ -828,6 +835,10 @@ export const zhTW = {
     send: "傳送",
     queueSend: "排隊傳送",
     queueSendTitle: "排隊傳送（目前這輪結束後自動開始）",
+    steerSend: "插話",
+    steerSendTitle: "插話（送進目前這輪，agent 在下一步讀到）",
+    steerQueued: "立即插話（送進目前這輪）",
+    steering: "插話中…",
     queuedCompaction: "壓縮上下文",
     paste: {
       token_one: "[貼上的文字 #{{id}} · {{count}} 行]",

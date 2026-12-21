@@ -213,6 +213,16 @@
   align-items: flex-end;
 }
 
+/* 回合中途插的话:气泡上方一行小字 */
+.userSteered {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
 /* 视觉样式(7 套风格、媒体/裸图/跳转闪动)都在 userBubble.module.css,和设置页缩略预览共用;
    这里只留时间线列内的宽度上限和图文混排时的文字内边距。 */
 .userBubble {

@@ -18,6 +18,7 @@ export interface OutboxRow {
 export const PROCESS_BOUND_EFFECT_TYPES: ReadonlyArray<EffectType> = [
   "provider-turn.start",
   "provider-turn.interrupt",
+  "provider-turn.steer",
   "runtime-request.respond",
   "provider-session.runtime-mode",
   "provider-session.plan-mode",

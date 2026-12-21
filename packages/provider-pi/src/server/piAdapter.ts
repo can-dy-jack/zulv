@@ -422,6 +422,12 @@ class PiSession implements ProviderSession {
   private runId: string | null = null;
   private segment = 0;
   private stopRequested = false;
+  /** 本回合是 `compact`(不接插话)。 */
+  private compactTurn = false;
+  /** 本回合见过 prompt 自己的那条用户消息;之后的用户消息是插话。 */
+  private promptSeen = false;
+  /** pi 接下了、还没送进回合的插话(按先后)。 */
+  private pendingSteers: string[] = [];
   /** 当前 assistant 消息里 contentIndex → 本回合内唯一的 nativeKey。 */
   private blocks = new Map<number, string>();
   private readonly tools = new Map<
@@ -528,6 +534,9 @@ class PiSession implements ProviderSession {
 
   private beginTurn(runId: string): void {
     this.runId = runId;
+    this.compactTurn = false;
+    this.promptSeen = false;
+    this.pendingSteers = [];
     this.segment = 0;
     this.stopRequested = false;
     this.blocks.clear();
@@ -572,6 +581,7 @@ class PiSession implements ProviderSession {
   /** pi 的 `compact` RPC:进展走 compaction_start/end 事件,响应回来就是压缩完了。 */
   compact(input: { runId: string; instructions?: string }): void {
     this.beginTurn(input.runId);
+    this.compactTurn = true;
     const customInstructions = input.instructions?.trim();
     this.connection
       .request(
@@ -632,8 +642,57 @@ class PiSession implements ProviderSession {
     return "none";
   }
 
+  steering(): boolean {
+    return true;
+  }
+
+  /**
+   * pi 的 `steer`:排进 pi 自己的插话队列,当前工具调用跑完、下一次请求模型前送进回合(那时发一条用户消息,
+   * 见 `handleEvent`)。老版本不认识这个命令、或被输入处理器当场处理掉了,都算没接。
+   */
+  async steerTurn(input: {
+    runId: string;
+    steerId: string;
+    text: string;
+    images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
+  }): Promise<boolean> {
+    if (this.runId !== input.runId || this.compactTurn || this.stopRequested) return false;
+    const images = (input.images ?? []).map((image) => ({
+      type: "image",
+      data: image.data,
+      mimeType: image.mimeType,
+    }));
+    // 先登记:送达的用户消息可能比响应先到
+    this.pendingSteers.push(input.steerId);
+    const drop = () => {
+      this.pendingSteers = this.pendingSteers.filter((id) => id !== input.steerId);
+      return false;
+    };
+    try {
+      const result = await this.connection.request({
+        type: "steer",
+        message: input.text,
+        ...(images.length === 0 ? {} : { images }),
+      });
+      if (rec(result)?.["disposition"] !== "queued") return drop();
+    } catch {
+      return drop();
+    }
+    return true;
+  }
+
+  /** 回合结束时还没送进去的插话从 pi 的队列里拿掉(否则会跟着下一个 prompt 一起发);zulv 这边它们还在排队。 */
+  private dropPendingSteers(): void {
+    if (this.pendingSteers.length === 0) return;
+    this.pendingSteers = [];
+    this.connection.request({ type: "clear_queue" }).catch(() => {
+      // 进程已退出
+    });
+  }
+
   interruptTurn(): void {
     if (this.runId === null) return;
+    this.dropPendingSteers();
     this.stopRequested = true;
     this.connection.request({ type: "abort" }).catch(() => {
       // 进程已退出:turn.terminal 会由 onExit 补发
@@ -704,6 +763,7 @@ class PiSession implements ProviderSession {
     const runId = this.runId;
     if (runId === null) return;
     this.runId = null;
+    this.dropPendingSteers();
     const interrupted = status === "failed" && this.stopRequested;
     this.emitTurnUsage(runId);
     this.emit({
@@ -716,9 +776,20 @@ class PiSession implements ProviderSession {
 
   private handleEvent(record: PiRecord): void {
     switch (record["type"]) {
-      case "message_start":
-        if (rec(record["message"])?.["role"] === "assistant") this.blocks.clear();
+      case "message_start": {
+        const role = rec(record["message"])?.["role"];
+        if (role === "assistant") this.blocks.clear();
+        else if (role === "user" && this.runId !== null) {
+          // 回合里第一条用户消息是 prompt 自己,之后的是按先后送进来的插话
+          if (!this.promptSeen) this.promptSeen = true;
+          else {
+            const steerId = this.pendingSteers.shift();
+            if (steerId !== undefined)
+              this.emit({ type: "turn.steered", runId: this.runId, steerId });
+          }
+        }
         return;
+      }
       case "message_update":
         return this.handleMessageUpdate(rec(record["assistantMessageEvent"]));
       case "message_end": {

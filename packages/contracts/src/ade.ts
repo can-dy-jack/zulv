@@ -291,6 +291,12 @@ export const Run = Schema.Struct({
   rewind: Schema.optionalKey(Schema.Literals(["edit", "regenerate"])),
   /** agent 自己发起的回合(例如 Codex 的 goal 续轮):没有用户消息,`userItemId` 指向开头那条说明性的 notice。 */
   origin: Schema.optionalKey(Schema.Literal("agent")),
+  /** 这个回合的会话支持回合中途插话(run 开始运行时写上;压缩 run 没有)。 */
+  steerable: Schema.optionalKey(Schema.Literal(true)),
+  /** 排队中的消息正在插进当前回合、agent 还没确认送达;没送进去就照常排队。 */
+  steering: Schema.optionalKey(Schema.Literal(true)),
+  /** 插话已经送进了这个 run:消息条目归到那个 run,这个 run 记为 cancelled。 */
+  steeredInto: Schema.optionalKey(Id),
 });
 export type Run = typeof Run.Type;
 
@@ -648,6 +654,10 @@ export const Command = Schema.Union([
     text: Schema.String,
     /** 附件(先用 uploadAttachment 上传);当前模型已知不支持图片时被拒绝。 */
     attachments: Schema.optionalKey(Schema.Array(Attachment)),
+    /**
+     * 线程忙时尽量插进正在跑的回合(agent 支持插话时);送不进去就照常排队。线程空闲时忽略,照常开始。
+     */
+    steer: Schema.optionalKey(Schema.Boolean),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.delete"),
@@ -789,6 +799,15 @@ export const Command = Schema.Union([
     text: Schema.String,
     attachments: Schema.optionalKey(Schema.Array(Attachment)),
   }),
+  /**
+   * 把一条排队中的消息插进正在跑的回合;送不进去就留在队列里。当前回合不支持插话、消息已经在插话或是压缩时被拒绝。
+   */
+  Schema.Struct({
+    type: Schema.Literal("run.steer"),
+    commandId: Id,
+    threadId: Id,
+    runId: Id,
+  }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
     commandId: Id,
@@ -805,6 +824,8 @@ export type CommandType = Command["type"];
 export const EffectRequest = Schema.Union([
   Schema.Struct({ type: Schema.Literal("provider-turn.start"), runId: Id }),
   Schema.Struct({ type: Schema.Literal("provider-turn.interrupt"), runId: Id }),
+  /** 把排队 run `runId` 的消息插进线程正在跑的回合;送不进去就去掉它的 `steering`,留在队列里。 */
+  Schema.Struct({ type: Schema.Literal("provider-turn.steer"), runId: Id }),
   Schema.Struct({
     type: Schema.Literal("runtime-request.respond"),
     requestId: Id,

@@ -123,7 +123,7 @@ export function promoteNextQueued(
     .filter((run) => run.status === "queued" && run.id !== finishingRunId)
     .sort((a, b) => a.ordinal - b.ordinal)[0];
   if (next === undefined) return null;
-  const { queuedText, queuedAttachments, ...started } = next;
+  const { queuedText, queuedAttachments, steering: _steering, ...started } = next;
   const ordinal = Math.max(Math.max(0, ...state.turnItems.map((i) => i.ordinal)) + 1, ordinalFloor);
   return {
     events: [
@@ -188,6 +188,18 @@ export const compactionPending = (state: ThreadProjection, exceptRunId?: string)
       isCompactRun(run) &&
       (run.status === "queued" || isActiveRunStatus(run.status)),
   );
+
+/** 线程里能接插话的回合:正在跑(或在等审批)、会话支持插话、没在停止、不是压缩。没有就是 undefined。 */
+export const steerTarget = (state: ThreadProjection): Run | undefined =>
+  state.runs.find(
+    (run) =>
+      (run.status === "running" || run.status === "waiting") &&
+      run.steerable === true &&
+      !run.stopRequested &&
+      !isCompactRun(run),
+  );
+
+const BEING_DELIVERED = "This message is being delivered.";
 
 /**
  * 回合结束时要不要由 zulv 自动压缩(只对不会自己压缩的 agent):这个回合正常完成、不是压缩、
@@ -568,6 +580,8 @@ export function decide(
           queuedText: command.text,
           ...(attachments.length === 0 ? {} : { queuedAttachments: attachments }),
         };
+        // 要插话、当前回合也接得住:排着队的同时试着送进去,送不进去就照常排队
+        const steer = command.steer === true && steerTarget(state) !== undefined;
         return {
           ok: true,
           events: [
@@ -576,10 +590,10 @@ export function decide(
               type: "run.created",
               threadId: queued.threadId,
               occurredAt: ctx.now,
-              payload: queued,
+              payload: steer ? { ...queued, steering: true } : queued,
             },
           ],
-          effects: [],
+          effects: steer ? [{ type: "provider-turn.steer", runId: queued.id }] : [],
         };
       }
       const started = startMessageRun(state, {
@@ -1170,6 +1184,7 @@ export function decide(
       const run = state.runs.find((r) => r.id === command.runId);
       // 排队中:取消它,不会开始
       if (run?.status === "queued") {
+        if (run.steering === true) return reject(BEING_DELIVERED);
         const { queuedText: _text, queuedAttachments: _attachments, ...rest } = run;
         return {
           ok: true,
@@ -1221,6 +1236,7 @@ export function decide(
       if (run === undefined) return reject("Unknown run.");
       if (run.status !== "queued") return reject("This message has already started.");
       if (isCompactRun(run)) return reject("A queued compaction cannot be edited.");
+      if (run.steering === true) return reject(BEING_DELIVERED);
       if (command.text.trim() === "") return reject("Empty message.");
       // 只能去掉原有的图片:按 id 对回服务端自己记的元数据,不信客户端给的
       const original = run.queuedAttachments ?? [];
@@ -1244,6 +1260,22 @@ export function decide(
             ctx.now,
           ),
         ],
+      };
+    }
+
+    case "run.steer": {
+      if (state === null) return reject("Unknown thread.");
+      const run = state.runs.find((r) => r.id === command.runId);
+      if (run === undefined) return reject("Unknown run.");
+      if (run.status !== "queued") return reject("This message has already started.");
+      if (isCompactRun(run)) return reject("A queued compaction cannot be sent into a turn.");
+      if (run.steering === true) return { ok: true, events: [], effects: [] };
+      if (steerTarget(state) === undefined)
+        return reject("The current turn cannot take messages right now.");
+      return {
+        ok: true,
+        events: [runUpdated({ ...run, steering: true }, ctx.now)],
+        effects: [{ type: "provider-turn.steer", runId: run.id }],
       };
     }
 

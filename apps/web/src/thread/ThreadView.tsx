@@ -1093,6 +1093,14 @@ export function ThreadView({
                           runId: run.id,
                         })
                       }
+                      onSteerQueued={(run) =>
+                        void thread.send({
+                          type: "run.steer",
+                          commandId: newId(),
+                          threadId,
+                          runId: run.id,
+                        })
+                      }
                       onEditQueued={(run, edited) =>
                         void thread.send({
                           type: "run.editQueued",
@@ -1244,7 +1252,7 @@ export function ThreadView({
                                     },
                             }
                       }
-                      onSend={(text, attachments) => {
+                      onSend={(text, attachments, options) => {
                         // `/compact [说明]` 是压缩命令,不当作消息
                         const instructions =
                           attachments.length === 0 ? parseCompactCommand(text) : null;
@@ -1263,6 +1271,7 @@ export function ThreadView({
                           itemId: newId(),
                           text: planned ? plan : text,
                           ...(attachments.length === 0 ? {} : { attachments }),
+                          ...(options?.steer === true ? { steer: true } : {}),
                         });
                       }}
                       onStop={(run) =>

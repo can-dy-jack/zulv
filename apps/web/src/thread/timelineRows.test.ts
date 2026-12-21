@@ -668,3 +668,33 @@ describe("buildTimelineRows: 计划", () => {
     expect(rowRunId(list.find((row) => row.kind === "plan")!)).toBe("r1");
   });
 });
+
+describe("回合中插话", () => {
+  const steeredTurn = () => [
+    item("u1", "user_message"),
+    tool("read", "read"),
+    item("a1", "assistant_message"),
+    item("u2", "user_message"),
+    tool("edit", "edit"),
+    item("a2", "assistant_message"),
+  ];
+
+  it("插进来的消息标成插话、不能回退", () => {
+    const list = rows(steeredTurn(), [run()], { expandedRuns: ["r1"] });
+    const users = list.filter((row) => row.kind === "user");
+    expect(users.map((row) => [row.item.id, row.rewindable, row.steered])).toEqual([
+      ["u1", true, false],
+      ["u2", false, true],
+    ]);
+  });
+
+  it("收起时留着插话前面那条回复", () => {
+    expect(shape(rows(steeredTurn(), [run()]))).toEqual([
+      "user(u1)",
+      "fold",
+      "assistant(a1)",
+      "user(u2)",
+      "assistant(a2,meta)",
+    ]);
+  });
+});

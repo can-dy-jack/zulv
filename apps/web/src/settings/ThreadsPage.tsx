@@ -13,6 +13,14 @@ import {
   type SendKey,
 } from "../composer/sendKey.ts";
 import {
+  altSendLabel,
+  BUSY_SENDS,
+  DEFAULT_BUSY_SEND,
+  setBusySend,
+  useBusySend,
+  type BusySend,
+} from "../composer/busySend.ts";
+import {
   DETAILS_LAYOUTS,
   OUTLINE_SIDES,
   useThreadViewPrefs,
@@ -147,6 +155,11 @@ function SendKeySection() {
     "mod-enter-multiline": t("sendKey.modEnterMultiline", { mod }),
     "mod-enter": t("sendKey.modEnter", { mod }),
   };
+  const busySend = useBusySend();
+  const busyLabels: Record<BusySend, string> = {
+    steer: t("sendKey.busySendSteer"),
+    queue: t("sendKey.busySendQueue"),
+  };
   return (
     <SettingsSection title={t("sendKey.section")}>
       <SettingsRow
@@ -164,6 +177,25 @@ function SendKeySection() {
               value={sendKey}
               options={SEND_KEYS.map((value) => ({ value, label: labels[value] }))}
               onChange={(value) => setSendKey(value as SendKey)}
+            />
+          </>
+        }
+      />
+      <SettingsRow
+        title={t("sendKey.busySendTitle")}
+        description={t("sendKey.busySendDescription", { key: altSendLabel(isMacPlatform()) })}
+        control={
+          <>
+            {busySend !== DEFAULT_BUSY_SEND && (
+              <Button size="sm" onClick={() => setBusySend(DEFAULT_BUSY_SEND)}>
+                {t("sendKey.restoreDefault")}
+              </Button>
+            )}
+            <Select
+              label={t("sendKey.busySendTitle")}
+              value={busySend}
+              options={BUSY_SENDS.map((value) => ({ value, label: busyLabels[value] }))}
+              onChange={(value) => setBusySend(value as BusySend)}
             />
           </>
         }

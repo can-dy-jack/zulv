@@ -14,6 +14,7 @@ const noop: Executor = async () => {};
 const executors = (overrides: Partial<Executors> = {}): Executors => ({
   "provider-turn.start": noop,
   "provider-turn.interrupt": noop,
+  "provider-turn.steer": noop,
   "runtime-request.respond": noop,
   "checkpoint.capture": noop,
   "thread.cleanup": noop,

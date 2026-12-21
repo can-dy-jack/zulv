@@ -159,7 +159,11 @@ export function createSessions({
         return ingestor.agentTurnStarted(
           threadId,
           event.runId,
-          { agentId, support: session.compaction() },
+          {
+            agentId,
+            support: session.compaction(),
+            steerable: session.steerTurn !== undefined && session.steering?.() === true,
+          },
           session.modelState(),
         );
       if (event.type === "turn.terminal") clearWatchdog(threadId);

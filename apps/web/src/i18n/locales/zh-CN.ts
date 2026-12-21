@@ -446,6 +446,7 @@ export const zhCN = {
     composer: {
       send: "发送消息",
       newline: "插入换行",
+      altSend: "回合进行中用另一种方式发送（插话 / 排队）",
     },
     browserTitle: "浏览器标签页",
     browserDescription: "焦点位于内置浏览器地址栏、工具栏或网页内时生效，优先于同键位全局命令。",
@@ -478,6 +479,11 @@ export const zhCN = {
     modEnterMultiline: "多行消息用 {{mod}}+Enter 发送",
     modEnter: "始终用 {{mod}}+Enter 发送",
     restoreDefault: "恢复默认",
+    busySendTitle: "回合进行中发送消息",
+    busySendDescription:
+      "提供商支持时，可以把消息直接送进正在进行的这一轮（它在下一步读到），也可以排队等这一轮结束；另一种方式用 {{key}}。不支持的提供商一律排队。",
+    busySendSteer: "插话",
+    busySendQueue: "排队",
   },
   threadView: {
     section: "对话界面",
@@ -735,6 +741,7 @@ export const zhCN = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    steered: "回合中插话",
     thinking: "思考中",
     startingAgent: "正在启动 {{name}}…",
     thought: "已思考",
@@ -832,6 +839,10 @@ export const zhCN = {
     send: "发送",
     queueSend: "排队发送",
     queueSendTitle: "排队发送（当前这轮结束后自动开始）",
+    steerSend: "插话",
+    steerSendTitle: "插话（送进当前这轮，agent 在下一步读到）",
+    steerQueued: "立即插话（送进当前这轮）",
+    steering: "插话中…",
     queuedCompaction: "压缩上下文",
     paste: {
       token_one: "[粘贴的文本 #{{id}} · {{count}} 行]",

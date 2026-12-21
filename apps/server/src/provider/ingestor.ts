@@ -78,6 +78,8 @@ export interface IngestorOptions {
 export interface RunSession {
   readonly agentId: string;
   readonly support: CompactionSupport;
+  /** 会话支持回合中途插话。 */
+  readonly steerable?: boolean;
 }
 
 /** 估算用量:每个 token 大约几个字符(偏保守,看不到的系统提示、工具输出会让真实值更大)。 */
@@ -656,6 +658,7 @@ export function createIngestor({
               ? {}
               : { defaultModelId: model.modelId }),
           ...(thinking == null || thinking === "" ? {} : { thinkingLevel: thinking }),
+          ...(session.steerable === true ? { steerable: true as const } : {}),
         };
         created.run = run;
         created.cwd = thread.cwd;
@@ -899,6 +902,48 @@ export function createIngestor({
             };
           });
           return;
+        case "turn.steered": {
+          // 插话进了这个回合:之前的文字到此为止,插话的消息排在后面,之后的输出是在回应它
+          settleText(state, "");
+          flush(state, true);
+          const steerId = event.steerId;
+          sink.writeIfRunActive(threadId, event.runId, () => {
+            const queued = getRun(db, steerId);
+            if (queued === null || queued.status !== "queued" || queued.threadId !== threadId)
+              return null;
+            const at = nowIso();
+            const { queuedText, queuedAttachments, steering: _steering, ...rest } = queued;
+            const item: TurnItem = {
+              id: queued.userItemId,
+              threadId,
+              runId: event.runId,
+              ordinal: state.nextOrdinal++,
+              type: "user_message",
+              status: "completed",
+              text: queuedText ?? "",
+              ...(queuedAttachments === undefined ? {} : { attachments: queuedAttachments }),
+              tool: null,
+              updatedAt: at,
+            };
+            return {
+              events: [
+                itemEvent(item, at),
+                {
+                  type: "run.updated",
+                  threadId,
+                  occurredAt: at,
+                  payload: {
+                    ...rest,
+                    status: "cancelled",
+                    completedAt: at,
+                    steeredInto: event.runId,
+                  },
+                },
+              ],
+            };
+          });
+          return;
+        }
         case "turn.terminal":
           finish(threadId, event.runId, event.status, {
             error: event.error,

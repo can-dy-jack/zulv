@@ -1,7 +1,8 @@
 import type { DomainEvent, ResponseStreaming } from "@zulv/contracts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { openDatabase } from "../persistence/db.ts";
-import { getToolDetail } from "../orchestration/projection.ts";
+import { getToolDetail, loadProjection } from "../orchestration/projection.ts";
+import { createCore, createThread, messageCommand } from "../../test/helpers.ts";
 import type { Sink } from "../orchestration/sink.ts";
 import { createIngestor } from "./ingestor.ts";
 
@@ -148,5 +149,57 @@ describe("ingestor tool details", () => {
       subagent: true,
       parentId: "0",
     });
+  });
+});
+
+describe("ingestor steering", () => {
+  it("folds a landed steer into the running turn after the text so far", () => {
+    const core = createCore();
+    const { threadId } = createThread(core);
+    const first = messageCommand(threadId, "first");
+    const second = messageCommand(threadId, "second");
+    core.sink.dispatch(first);
+    core.sink.dispatch(second);
+    const ingestor = createIngestor({ db: core.db, sink: core.sink });
+    ingestor.beginRun(threadId, first.runId);
+    ingestor.handle(threadId, {
+      type: "item.delta",
+      runId: first.runId,
+      nativeKey: "a:1",
+      itemType: "assistant_message",
+      text: "before",
+    });
+    ingestor.handle(threadId, { type: "turn.steered", runId: first.runId, steerId: second.runId });
+    // 已经并进去的再来一次:不重复
+    ingestor.handle(threadId, { type: "turn.steered", runId: first.runId, steerId: second.runId });
+    ingestor.handle(threadId, {
+      type: "item.delta",
+      runId: first.runId,
+      nativeKey: "a:2",
+      itemType: "assistant_message",
+      text: "after",
+    });
+    ingestor.handle(threadId, {
+      type: "turn.terminal",
+      runId: first.runId,
+      status: "completed",
+      error: null,
+    });
+    const projection = loadProjection(core.db, threadId)!;
+    expect(
+      projection.turnItems.map((item) => [item.runId, item.type, item.text, item.status]),
+    ).toEqual([
+      [first.runId, "user_message", "first", "completed"],
+      [first.runId, "assistant_message", "before", "completed"],
+      [first.runId, "user_message", "second", "completed"],
+      [first.runId, "assistant_message", "after", "completed"],
+    ]);
+    expect(projection.turnItems[2]!.id).toBe(second.itemId);
+    expect(projection.runs.find((run) => run.id === second.runId)).toMatchObject({
+      status: "cancelled",
+      steeredInto: first.runId,
+    });
+    expect(projection.runs.find((run) => run.id === second.runId)?.queuedText).toBeUndefined();
+    ingestor.dispose();
   });
 });

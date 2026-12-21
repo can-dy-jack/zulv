@@ -267,6 +267,18 @@ export function listActiveRuns(db: Db): Run[] {
   );
 }
 
+/** 还在等插话结果的排队 run(重启后它们的插话副作用已经作废)。 */
+export function listSteeringRuns(db: Db): Run[] {
+  return decodeRows(
+    db
+      .prepare(
+        "SELECT payload_json FROM projection_runs WHERE status = 'queued' AND json_extract(payload_json, '$.steering') = 1 ORDER BY run_id",
+      )
+      .all(),
+    decodeRun,
+  );
+}
+
 export function listRunItems(db: Db, runId: string): TurnItem[] {
   return decodeRows(
     db

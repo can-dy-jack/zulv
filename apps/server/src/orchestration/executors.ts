@@ -41,6 +41,8 @@ import { removeWorktree } from "../workspace/worktree.ts";
 import { otherWorktreeUsers } from "../workspace/worktreeCleanup.ts";
 import { deleteThreadCheckpointRefs } from "../workspace/checkpoint.ts";
 import type { Executors } from "./worker.ts";
+import { steerTarget } from "./decide.ts";
+import type { ProviderSession } from "@zulv/provider-core/server/adapter";
 import type { RunMetrics } from "../usage/runMetrics.ts";
 
 /** 检查点服务的接缝(M10 实现)。 */
@@ -86,6 +88,8 @@ export interface ExecutorDeps {
   readonly checkpoints?: CheckpointService | undefined;
   /** 回合用时(`usage/runMetrics.ts`):发出回合前、回答审批后告诉它。 */
   readonly runMetrics?: Pick<RunMetrics, "begin" | "answered">;
+  /** 插话等 agent 回话最多等多久(默认 15 秒),到点当作没送进去。 */
+  readonly steerTimeoutMs?: number;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -135,6 +139,7 @@ export function createExecutors({
   titleAgentGraceMs = 10_000,
   checkpoints,
   runMetrics,
+  steerTimeoutMs = 15_000,
 }: ExecutorDeps): Executors {
   return {
     // 发出 prompt 就返回,不等回合结束;结束走适配器事件流 → ingestor。
@@ -335,6 +340,9 @@ export function createExecutors({
                     ...(state.thinking?.current == null || state.thinking.current === ""
                       ? {}
                       : { thinkingLevel: state.thinking.current }),
+                    ...(!compacting && canSteer(ensured.session)
+                      ? { steerable: true as const }
+                      : {}),
                   },
                 },
               ],
@@ -442,6 +450,35 @@ export function createExecutors({
       } catch (error) {
         ingestor.finishRun(thread.id, runId, "failed", message(error));
       }
+    },
+
+    // 插话:送进去由适配器发 turn.steered(ingestor 把消息并进当前回合);送不进去就留在队列里
+    "provider-turn.steer": async ({ runId }: { runId: string }) => {
+      const queued = getRun(db, runId);
+      if (queued === null || queued.status !== "queued" || queued.steering !== true) return;
+      const projection = loadProjection(db, queued.threadId);
+      const target = projection === null ? undefined : steerTarget(projection);
+      const session = sessions.get(queued.threadId);
+      let accepted = false;
+      if (target !== undefined && session !== undefined && canSteer(session)) {
+        const images: { mimeType: string; data: string }[] = [];
+        for (const attachment of queued.queuedAttachments ?? []) {
+          const stored = attachments.read(attachment.id);
+          if (stored !== null)
+            images.push({ mimeType: attachment.mimeType, data: stored.bytes.toString("base64") });
+        }
+        if (images.length === (queued.queuedAttachments?.length ?? 0))
+          accepted = await withTimeout(
+            session.steerTurn!({
+              runId: target.id,
+              steerId: queued.id,
+              text: queued.queuedText ?? "",
+              ...(images.length === 0 ? {} : { images }),
+            }),
+            steerTimeoutMs,
+          ).catch(() => false);
+      }
+      if (!accepted) clearSteering(sink, db, queued.threadId, runId);
     },
 
     "provider-turn.interrupt": async ({ runId }: { runId: string }) => {
@@ -626,9 +663,41 @@ function settleTitle(
   return { type: "thread.titleChanged", threadId: thread.id, occurredAt: nowIso(), payload };
 }
 
+/** 会话支持插话。 */
+const canSteer = (session: ProviderSession): boolean =>
+  session.steerTurn !== undefined && session.steering?.() === true;
+
+/** 到点还没结果就当 false(不 reject)。 */
+function withTimeout(task: Promise<boolean>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    task,
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+/** 插话没送进去:去掉排队 run 的 `steering`(它还在排队、还带着标记时),照常等着轮到它。 */
+export function clearSteering(sink: Sink, db: Db, threadId: string, runId: string): void {
+  sink.writeIfThread(threadId, () => {
+    const run = getRun(db, runId);
+    if (run === null || run.status !== "queued" || run.steering !== true) return null;
+    const { steering: _steering, ...rest } = run;
+    return {
+      events: [{ type: "run.updated", threadId, occurredAt: nowIso(), payload: rest }],
+    };
+  });
+}
+
 /** 副作用永久失败时,把失败写回领域状态。 */
-export function createFailureHandler(ingestor: Ingestor, sink: Sink) {
+export function createFailureHandler(ingestor: Ingestor, sink: Sink, db: Db) {
   return (row: OutboxRow, error: unknown): void => {
+    if (row.effect_type === "provider-turn.steer") {
+      const { runId } = JSON.parse(row.payload_json) as { runId: string };
+      clearSteering(sink, db, row.thread_id, runId);
+      return;
+    }
     if (row.effect_type === "provider-turn.start") {
       const { runId } = JSON.parse(row.payload_json) as { runId: string };
       ingestor.finishRun(row.thread_id, runId, "failed", message(error));

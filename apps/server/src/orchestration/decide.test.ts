@@ -1323,3 +1323,90 @@ describe("decide: fork", () => {
     expect(decide(source(), fork("r1"), ctx())).toMatchObject({ ok: false });
   });
 });
+
+describe("decide: steering", () => {
+  const ctx = { now, project, worktreeRoot };
+  const active = run({ steerable: true });
+  const queued = run({
+    id: "q",
+    ordinal: 2,
+    status: "queued",
+    userItemId: "qi",
+    startedAt: null,
+    queuedText: "later",
+  });
+
+  it("queues the message and tries to steer it into a steerable turn", () => {
+    const decision = decide(state([active]), { ...message, steer: true }, ctx);
+    expect(decision.ok && decision.events[0]).toMatchObject({
+      type: "run.created",
+      payload: { id: "r2", status: "queued", steering: true },
+    });
+    expect(decision.ok && decision.effects).toEqual([{ type: "provider-turn.steer", runId: "r2" }]);
+  });
+
+  it("just queues when the turn cannot take it", () => {
+    for (const current of [
+      run(),
+      run({ steerable: true, stopRequested: true }),
+      run({ steerable: true, status: "starting" }),
+      run({ steerable: true, kind: "compact" }),
+    ]) {
+      const decision = decide(state([current]), { ...message, steer: true }, ctx);
+      expect(decision.ok && decision.events[0]).toMatchObject({ payload: { status: "queued" } });
+      expect(decision.ok && "steering" in decision.events[0]!.payload!).toBe(false);
+      expect(decision.ok && decision.effects).toEqual([]);
+    }
+  });
+
+  it("starts right away on an idle thread", () => {
+    const decision = decide(state([]), { ...message, steer: true }, ctx);
+    expect(decision.ok && decision.effects[0]).toEqual({
+      type: "provider-turn.start",
+      runId: "r2",
+    });
+  });
+
+  it("steers an existing queued message, and refuses what cannot be steered", () => {
+    const steer = { type: "run.steer", commandId: "c", threadId: "t", runId: "q" } as const;
+    const decision = decide(state([active, queued]), steer, ctx);
+    expect(decision.ok && decision.events[0]).toMatchObject({
+      type: "run.updated",
+      payload: { id: "q", steering: true },
+    });
+    expect(decision.ok && decision.effects).toEqual([{ type: "provider-turn.steer", runId: "q" }]);
+    expect(decide(state([run(), queued]), steer, ctx).ok).toBe(false);
+    expect(decide(state([active, { ...queued, kind: "compact" }]), steer, ctx).ok).toBe(false);
+    expect(decide(state([active, { ...queued, status: "starting" }]), steer, ctx).ok).toBe(false);
+    expect(decide(state([active, { ...queued, steering: true }]), steer, ctx)).toEqual({
+      ok: true,
+      events: [],
+      effects: [],
+    });
+  });
+
+  it("does not edit or cancel a message while it is being delivered", () => {
+    const delivering = state([active, { ...queued, steering: true }]);
+    const reason = { ok: false, error: "This message is being delivered." };
+    expect(
+      decide(
+        delivering,
+        { type: "run.editQueued", commandId: "c", threadId: "t", runId: "q", text: "x" },
+        ctx,
+      ),
+    ).toEqual(reason);
+    expect(
+      decide(delivering, { type: "run.interrupt", commandId: "c", threadId: "t", runId: "q" }, ctx),
+    ).toEqual(reason);
+  });
+
+  it("starts a message whose steer did not land as the next turn", () => {
+    const next = promoteNextQueued(
+      state([run({ status: "completed" }), { ...queued, steering: true }]),
+      "r1",
+      now,
+    );
+    expect(next?.events[1]).toMatchObject({ type: "run.updated", payload: { status: "starting" } });
+    expect("steering" in next!.events[1]!.payload!).toBe(false);
+  });
+});

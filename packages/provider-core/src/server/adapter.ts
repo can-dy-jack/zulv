@@ -225,6 +225,15 @@ export type AdapterEvent =
       readonly byModel: boolean;
     }
   | {
+      /**
+       * `steerTurn` 送的那条插话真的进了回合 `runId`(之后的输出是在回应它)。和回合其它事件同一条流,
+       * 上层据此把这条消息放进这个回合的时间线。
+       */
+      readonly type: "turn.steered";
+      readonly runId: string;
+      readonly steerId: string;
+    }
+  | {
       readonly type: "turn.terminal";
       readonly runId: string;
       readonly status: "completed" | "interrupted" | "failed";
@@ -250,6 +259,19 @@ export interface ProviderSession {
     images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
   }): void;
   interruptTurn(): void;
+  /** 会话支不支持回合中途插话(`steerTurn` 可用);没实现就是不支持。 */
+  steering?(): boolean;
+  /**
+   * 把一条消息插进正在跑的回合 `runId`(agent 在下一个工具边界或下一次请求模型前读到)。
+   * true:agent 接下了,真正送进回合时发 `turn.steered`;false:没接(没有能接的回合、不支持、出错),
+   * 消息没被消费,调用方照常排队。
+   */
+  steerTurn?(input: {
+    runId: string;
+    steerId: string;
+    text: string;
+    images?: ReadonlyArray<{ readonly mimeType: string; readonly data: string }>;
+  }): Promise<boolean>;
   /** `answers` 只有提问请求选 submit 时才有。 */
   respondToRequest(input: {
     nativeKey: string;

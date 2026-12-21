@@ -101,7 +101,11 @@ export function createMcp(deps: McpDeps) {
     threadId: Schema.String,
     thinkingLevel: Schema.NullOr(Schema.String),
   });
-  const SendArgs = Schema.Struct({ threadId: Schema.String, text: Schema.String });
+  const SendArgs = Schema.Struct({
+    threadId: Schema.String,
+    text: Schema.String,
+    steer: Schema.optionalKey(Schema.Boolean),
+  });
 
   const tools: ReadonlyArray<Tool> = [
     {
@@ -199,6 +203,9 @@ export function createMcp(deps: McpDeps) {
             error: r.error,
             ...(r.kind === undefined ? {} : { kind: r.kind }),
             ...(r.queuedText === undefined ? {} : { queuedText: clip(r.queuedText, 500) }),
+            ...(r.steerable === true ? { steerable: true } : {}),
+            ...(r.steering === true ? { steering: true } : {}),
+            ...(r.steeredInto === undefined ? {} : { steeredInto: r.steeredInto }),
           })),
           pendingRequests: projection.runtimeRequests
             .filter((r) => r.status === "pending")
@@ -513,16 +520,24 @@ export function createMcp(deps: McpDeps) {
     {
       name: "send_message",
       description:
-        "Send a message to a thread. If the thread is busy the message is queued and runs when the current run ends.",
+        "Send a message to a thread. If the thread is busy the message is queued and runs when the current run ends; with steer, zulv also tries to deliver it into the running turn (when the agent supports mid-turn messages) and falls back to the queue if it cannot.",
       scope: "write",
       inputSchema: {
         type: "object",
-        properties: { threadId: { type: "string" }, text: { type: "string" } },
+        properties: {
+          threadId: { type: "string" },
+          text: { type: "string" },
+          steer: {
+            type: "boolean",
+            description:
+              "When the thread is busy, deliver the message into the running turn instead of waiting for it to end (agents whose runs have steerable: true). The result's steering is true while delivery is in progress.",
+          },
+        },
         required: ["threadId", "text"],
         additionalProperties: false,
       },
       run: (args, principal) => {
-        const { threadId, text } = decode(SendArgs, args);
+        const { threadId, text, steer } = decode(SendArgs, args);
         requireThread(principal, threadId);
         const runId = randomUUID();
         dispatchOrThrow(() =>
@@ -533,10 +548,15 @@ export function createMcp(deps: McpDeps) {
             runId,
             itemId: randomUUID(),
             text,
+            ...(steer === true ? { steer: true } : {}),
           }),
         );
-        const status = loadProjection(db, threadId)?.runs.find((r) => r.id === runId)?.status;
-        return { runId, queued: status === "queued" };
+        const run = loadProjection(db, threadId)?.runs.find((r) => r.id === runId);
+        return {
+          runId,
+          queued: run?.status === "queued",
+          ...(run?.steering === true ? { steering: true } : {}),
+        };
       },
     },
   ];

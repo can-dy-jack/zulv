@@ -24,6 +24,7 @@ import {
   AtSign,
   CircleAlert,
   ClipboardPaste,
+  CornerDownRight,
   ImagePlus,
   ListChecks,
   LoaderCircle,
@@ -60,6 +61,7 @@ import {
   uploadImage,
 } from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
+import { altSendLabel, isAltSendEvent, shouldSteer, useBusySend } from "./busySend.ts";
 import {
   ComposerMenu,
   isMentionItem,
@@ -103,6 +105,8 @@ interface ComposerProps {
   readonly onCancelQueued: (run: Run) => void;
   /** 改一条排队中的消息(位置不变);不传就不能编辑。 */
   readonly onEditQueued?: (run: Run, edited: QueuedDraft) => void;
+  /** 把一条排队中的消息插进正在进行的这一轮;不传就没有这个按钮。 */
+  readonly onSteerQueued?: (run: Run) => void;
   readonly unconfirmed: ReadonlyArray<Command>;
   readonly commandError: string | null;
   readonly disabled: boolean;
@@ -111,7 +115,12 @@ interface ComposerProps {
   readonly sendBlockedReason?: string | undefined;
   /** 草稿的存放位置(`composerDrafts.ts`):切线程、刷新后还在;不传就不记。 */
   readonly draftKey?: string;
-  readonly onSend: (text: string, attachments: ReadonlyArray<Attachment>) => void;
+  /** `steer`:回合进行中,要插进这一轮(而不是排队)。 */
+  readonly onSend: (
+    text: string,
+    attachments: ReadonlyArray<Attachment>,
+    options?: { readonly steer: boolean },
+  ) => void;
   /** 能不能附图片:不传就没有附件功能;`blocked` 是当前模型确定不收图片(`reason` 给用户看)。 */
   readonly images?: { readonly blocked: boolean; readonly reason: string };
   readonly onStop: (run: Run) => void;
@@ -166,6 +175,7 @@ export function Composer({
   queuedRuns,
   onCancelQueued,
   onEditQueued,
+  onSteerQueued,
   unconfirmed,
   commandError,
   disabled,
@@ -185,6 +195,7 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
+  const busySend = useBusySend();
   const [loaded] = useState(() =>
     draftKey === undefined ? { text: "", pastes: [] } : loadDraft(draftKey),
   );
@@ -364,10 +375,22 @@ export function Composer({
   const showStop = activeRun !== undefined && empty;
   const mac = isMacPlatform();
   const sendHint = sendKeyLabel(sendKey, mac, draft);
+  // 回合接得住插话:默认的方式按偏好,另一种用 ⌘⇧↵
+  const steerable = activeRun?.steerable === true && !activeRun.stopRequested;
+  const steerByDefault = shouldSteer({
+    busy: activeRun !== undefined,
+    steerable,
+    preference: busySend,
+    alt: false,
+  });
+  const steerTitle = t("composer.steerSendTitle");
+  const queueTitle = t("composer.queueSendTitle");
   const sendTitle =
     activeRun === undefined
       ? `${t("composer.send")} (${sendHint})`
-      : `${t("composer.queueSendTitle")} (${sendHint})`;
+      : !steerable
+        ? `${queueTitle} (${sendHint})`
+        : `${steerByDefault ? steerTitle : queueTitle} (${sendHint}) · ${steerByDefault ? queueTitle : steerTitle} (${altSendLabel(mac)})`;
   const actionIconId = showStop ? (activeRun.stopRequested ? "stopping" : "stop") : "send";
 
   // 输入框随内容长高,到上限后内部滚动
@@ -380,17 +403,20 @@ export function Composer({
     element.style.overflowY = element.scrollHeight > MAX_HEIGHT ? "auto" : "hidden";
   }, [draft]);
 
-  function submit(event?: FormEvent) {
+  function submit(event?: FormEvent, alt = false) {
     event?.preventDefault();
-    send(expandPastes(draft, pastes).trim());
+    send(
+      expandPastes(draft, pastes).trim(),
+      shouldSteer({ busy: activeRun !== undefined, steerable, preference: busySend, alt }),
+    );
   }
 
-  function send(text: string) {
+  function send(text: string, steer: boolean) {
     if (text === "" || sendBlocked) return;
     const attachments = images.flatMap((image) =>
       image.attachment === undefined ? [] : [image.attachment],
     );
-    if (rewinding === null) onSend(text, attachments);
+    if (rewinding === null) onSend(text, attachments, { steer });
     else rewinding.onSend(text, attachments);
     setDraft("");
     setPastes([]);
@@ -630,6 +656,9 @@ export function Composer({
     if (isSendKeyEvent(event.nativeEvent, sendKey, mac, draft)) {
       event.preventDefault();
       submit();
+    } else if (isAltSendEvent(event.nativeEvent, mac)) {
+      event.preventDefault();
+      submit(undefined, true);
     }
   }
 
@@ -727,9 +756,26 @@ export function Composer({
                     />
                   </li>
                 ) : (
-                  <li key={run.id} className={styles.queued} data-queued-run={run.id}>
+                  <li
+                    key={run.id}
+                    className={styles.queued}
+                    data-queued-run={run.id}
+                    data-steering={run.steering === true || undefined}
+                  >
                     <span className={styles.queuedLabel}>
-                      {t("composer.queued", { index: index + 1 })}
+                      {run.steering === true ? (
+                        <>
+                          <LoaderCircle
+                            size={12}
+                            strokeWidth={2}
+                            className={styles.spin}
+                            aria-hidden
+                          />
+                          {t("composer.steering")}
+                        </>
+                      ) : (
+                        t("composer.queued", { index: index + 1 })
+                      )}
                     </span>
                     {run.queuedAttachments !== undefined && run.queuedAttachments.length > 0 && (
                       <AttachmentThumbs attachments={run.queuedAttachments} size="mini" />
@@ -750,7 +796,7 @@ export function Composer({
                         className={`${styles.queuedText} selectable`}
                         title={run.queuedText}
                         onDoubleClick={
-                          onEditQueued === undefined || disabled
+                          onEditQueued === undefined || disabled || run.steering === true
                             ? undefined
                             : () => startEditing(run)
                         }
@@ -758,29 +804,51 @@ export function Composer({
                         {run.queuedText}
                       </span>
                     )}
-                    {onEditQueued !== undefined && !disabled && !isCompactRun(run) && (
+                    {onSteerQueued !== undefined &&
+                      steerable &&
+                      !disabled &&
+                      !isCompactRun(run) &&
+                      run.steering !== true && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          icon
+                          aria-label={t("composer.steerQueued")}
+                          title={t("composer.steerQueued")}
+                          data-steer-queued
+                          onClick={() => onSteerQueued(run)}
+                        >
+                          <CornerDownRight size={12} strokeWidth={1.75} aria-hidden />
+                        </Button>
+                      )}
+                    {onEditQueued !== undefined &&
+                      !disabled &&
+                      !isCompactRun(run) &&
+                      run.steering !== true && (
+                        <Button
+                          variant="ghost"
+                          size="xs"
+                          icon
+                          aria-label={t("composer.editQueued")}
+                          title={t("composer.editQueued")}
+                          data-edit-queued
+                          onClick={() => startEditing(run)}
+                        >
+                          <Pencil size={12} strokeWidth={1.75} aria-hidden />
+                        </Button>
+                      )}
+                    {run.steering !== true && (
                       <Button
                         variant="ghost"
                         size="xs"
                         icon
-                        aria-label={t("composer.editQueued")}
-                        title={t("composer.editQueued")}
-                        data-edit-queued
-                        onClick={() => startEditing(run)}
+                        aria-label={t("composer.cancelQueued")}
+                        title={t("composer.cancelQueued")}
+                        onClick={() => onCancelQueued(run)}
                       >
-                        <Pencil size={12} strokeWidth={1.75} aria-hidden />
+                        <X size={13} strokeWidth={1.75} aria-hidden />
                       </Button>
                     )}
-                    <Button
-                      variant="ghost"
-                      size="xs"
-                      icon
-                      aria-label={t("composer.cancelQueued")}
-                      title={t("composer.cancelQueued")}
-                      onClick={() => onCancelQueued(run)}
-                    >
-                      <X size={13} strokeWidth={1.75} aria-hidden />
-                    </Button>
                   </li>
                 ),
               )}
@@ -1005,7 +1073,9 @@ export function Composer({
                       : t("composer.stop")
                     : activeRun === undefined
                       ? t("composer.send")
-                      : t("composer.queueSend")
+                      : steerByDefault
+                        ? t("composer.steerSend")
+                        : t("composer.queueSend")
                 }
                 title={
                   showStop

@@ -233,6 +233,11 @@ const message = (sessionId: string, text: string) =>
 const thought = (sessionId: string, text: string) =>
   update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
 const autonomousFlag = process.argv.includes("--autonomous");
+// 插话:--steering 时 initialize 声明 `_meta.steering.supported`,实现 `_session/steering`:有 prompt 在跑时回
+// injected,正文写完后回复 "steered: <内容>";没有就回 promptRequired。提示词带 wait 时正文写完最多等 3 秒插话。
+const steeringFlag = process.argv.includes("--steering");
+let promptRunning = false;
+const steers: string[] = [];
 let lastPrompt = "";
 const threadStatus = (sessionId: string, type: "active" | "idle") =>
   update(sessionId, {
@@ -256,6 +261,7 @@ async function autonomousTurns(sessionId: string, slow: boolean) {
   }
 }
 const finish = (id: number, stopReason: string) => {
+  promptRunning = false;
   if (usageFlag) reportUsage(currentSession);
   if (autonomousFlag) threadStatus(currentSession, "idle");
   send({
@@ -397,6 +403,7 @@ const announceCommands = (sessionId: string) =>
 
 async function prompt(id: number, sessionId: string, text: string, images = 0) {
   cancelled = false;
+  promptRunning = true;
   currentSession = sessionId;
   lastPrompt = text;
   const ultracodeCommand = ultracodeFlag && /^\/effort ultracode (on|off)$/i.exec(text.trim());
@@ -704,6 +711,10 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
     await sleep(20);
   }
   if (lower.includes("hang")) return new Promise<void>(() => {});
+  if (lower.includes("wait"))
+    for (let waited = 0; steers.length === 0 && !cancelled && waited < 3000; waited += 20)
+      await sleep(20);
+  while (steers.length > 0 && !cancelled) message(sessionId, `steered: ${steers.shift()} `);
 
   if (planEntriesFlag) {
     todoUpdate(sessionId, 0);
@@ -910,6 +921,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       result: {
         protocolVersion: 1,
         agentInfo: { name: "fake-agent", version: "9.9.9" },
+        ...(steeringFlag ? { _meta: { steering: { supported: true } } } : {}),
         ...(filteredMethods !== null
           ? { authMethods: filteredMethods }
           : authRequired
@@ -1050,6 +1062,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       (request.params?.prompt ?? []).filter((block: { type?: string }) => block.type === "image")
         .length,
     );
+  } else if (request.method === "_session/steering") {
+    const injected = steeringFlag && promptRunning && !cancelled;
+    if (injected) steers.push(String(request.params?.prompt?.[0]?.text ?? ""));
+    send({
+      jsonrpc: "2.0",
+      id: request.id,
+      result: injected
+        ? { outcome: "injected" }
+        : { outcome: "promptRequired", reason: "noRunningTurn" },
+    });
   } else if (request.method === "session/cancel") {
     cancelled = true;
   } else if (request.id !== undefined && pending.has(request.id)) {

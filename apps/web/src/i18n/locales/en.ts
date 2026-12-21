@@ -458,6 +458,7 @@ export const en = {
     composer: {
       send: "Send message",
       newline: "Insert new line",
+      altSend: "Send the other way while a turn runs (send now / queue)",
     },
     browserTitle: "Browser tab",
     browserDescription:
@@ -492,6 +493,11 @@ export const en = {
     modEnterMultiline: "{{mod}}+Enter for multiline messages",
     modEnter: "{{mod}}+Enter always",
     restoreDefault: "Restore default",
+    busySendTitle: "Sending while a turn is running",
+    busySendDescription:
+      "When the provider supports it, a message can go straight into the running turn (it reads it at its next step) or wait in the queue until the turn ends; use {{key}} for the other one. Providers without support always queue.",
+    busySendSteer: "Send into the turn",
+    busySendQueue: "Queue",
   },
   threadView: {
     section: "Conversation view",
@@ -753,6 +759,7 @@ export const en = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    steered: "Sent during the turn",
     thinking: "Thinking",
     startingAgent: "Starting {{name}}…",
     thought: "Thought",
@@ -852,6 +859,10 @@ export const en = {
     send: "Send",
     queueSend: "Queue message",
     queueSendTitle: "Queue message (starts automatically when the current turn ends)",
+    steerSend: "Send now",
+    steerSendTitle: "Send into the current turn (the agent reads it at its next step)",
+    steerQueued: "Send into the current turn now",
+    steering: "Sending…",
     queuedCompaction: "Compact context",
     paste: {
       token_one: "[Pasted text #{{id}} · {{count}} line]",

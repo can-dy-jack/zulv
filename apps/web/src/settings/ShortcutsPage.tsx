@@ -3,6 +3,7 @@ import {
   ArrowRight,
   Command,
   CornerDownLeft,
+  CornerDownRight,
   Cpu,
   Delete,
   ExternalLink,
@@ -110,6 +111,8 @@ function iconForShortcut(id: string): ReactNode {
       return <ListTodo {...props} />;
     case "send-message":
       return <CornerDownLeft {...props} />;
+    case "alt-send-message":
+      return <CornerDownRight {...props} />;
     case "insert-newline":
       return <WrapText {...props} />;
     case "toggle-sidebar":
@@ -327,6 +330,12 @@ export function ShortcutsPage() {
             label: t("shortcuts.composer.newline"),
             chords: ["shift+enter"],
             icon: iconForShortcut("insert-newline"),
+          },
+          {
+            id: "alt-send-message",
+            label: t("shortcuts.composer.altSend"),
+            chords: ["mod+shift+enter"],
+            icon: iconForShortcut("alt-send-message"),
           },
         ],
       },

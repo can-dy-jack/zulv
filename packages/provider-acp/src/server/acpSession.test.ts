@@ -446,3 +446,80 @@ describe("AcpSession context inspection", () => {
     expect(other.inspectContext === undefined).toBe(true);
   });
 });
+
+describe("AcpSession steering", () => {
+  const steeringAgent = (supported: boolean, outcome: () => string) =>
+    scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return supported
+            ? { protocolVersion: 1, _meta: { steering: { supported: true } } }
+            : { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        case "_session/steering":
+          return { outcome: outcome() };
+        default:
+          return null;
+      }
+    });
+
+  it("injects into the running turn and starts a new text item after it", async () => {
+    const { adapter, sent, agent } = steeringAgent(true, () => "injected");
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    expect(session.steering?.()).toBe(true);
+    session.startTurn({ runId: "r1", text: "hi" });
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "a" } });
+    await flush();
+    await expect(session.steerTurn!({ runId: "r1", steerId: "q1", text: "also" })).resolves.toBe(
+      true,
+    );
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "b" } });
+    await flush();
+    const steer = sent.find((m) => m.method === "_session/steering");
+    expect(steer?.params).toEqual({
+      sessionId: "s1",
+      prompt: [{ type: "text", text: "also" }],
+      _meta: { steering: { idleBehavior: "promptRequired" } },
+    });
+    const keys = events.flatMap((event) =>
+      event.type === "item.delta"
+        ? [event.nativeKey]
+        : event.type === "turn.steered"
+          ? [`steered:${event.steerId}`]
+          : [],
+    );
+    expect(keys).toEqual(["a:1", "steered:q1", "a:2"]);
+  });
+
+  it("keeps the message when the agent has no turn to take it", async () => {
+    const { adapter } = steeringAgent(true, () => "promptRequired");
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    // 没有回合在跑:不发请求
+    await expect(session.steerTurn!({ runId: "r1", steerId: "q1", text: "x" })).resolves.toBe(
+      false,
+    );
+    session.startTurn({ runId: "r1", text: "hi" });
+    await expect(session.steerTurn!({ runId: "r1", steerId: "q1", text: "x" })).resolves.toBe(
+      false,
+    );
+    expect(events.some((event) => event.type === "turn.steered")).toBe(false);
+  });
+
+  it("does not steer agents that did not declare it", async () => {
+    const { adapter, sent } = steeringAgent(false, () => "injected");
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(session.steering?.()).toBe(false);
+    session.startTurn({ runId: "r1", text: "hi" });
+    await expect(session.steerTurn!({ runId: "r1", steerId: "q1", text: "x" })).resolves.toBe(
+      false,
+    );
+    expect(sent.some((m) => m.method === "_session/steering")).toBe(false);
+  });
+});

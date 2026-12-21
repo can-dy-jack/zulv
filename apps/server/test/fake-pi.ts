@@ -23,6 +23,8 @@ import { StringDecoder } from "node:string_decoder";
 // compact 发 compaction_start/end(reason manual,带摘要和前后 token 数),之后 tokens 为 null(刚压缩完)。
 // 命令:get_commands 返回一个提示词模板、一个技能和一个扩展命令 `ext`;`/ext` 开头的 prompt 由扩展当场处理
 // (响应 disposition: handled,不开始新一轮、不发任何事件)。`--no-commands` 时 get_commands 报错(模拟老版本)。
+// 插话:`steer` 排进队列(响应 disposition: queued),正文写完后有排着的就送进回合(先结束当前助手消息,
+// 再发用户消息和一条 "steered: <内容>" 的回复);提示词带 wait 时写完正文最多等 3 秒插话,带 deaf 时不送。`clear_queue` 清掉并返回。
 // 不认识的命令和真实 pi 一样回 success: false。
 
 // `--version` 打印版本就退出(给版本检查用)。
@@ -87,6 +89,7 @@ let hangs = false;
 const PNG_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 const uiAnswers = new Map<string, (answer: Rec) => void>();
+let steering: string[] = [];
 
 // `--usage`:每条助手消息带 provider / model / usage(input 不含缓存,reasoning 是 output 的子集),
 // 形状取自真实 pi 的 message_end。每次请求固定 100 输入、50 缓存读、5 缓存写、20 输出(含 8 思考)。
@@ -182,6 +185,28 @@ async function runPrompt(message: string, images = 0) {
   }
 
   if (hangs) return new Promise<void>(() => {});
+
+  if (lower.includes("wait"))
+    for (let waited = 0; steering.length === 0 && !aborted && waited < 3000; waited += 20)
+      await sleep(20);
+  // deaf:接下插话却不送进回合(模拟回合在送达前就结束了),等一会儿再结束
+  if (lower.includes("deaf")) await sleep(400);
+  while (steering.length > 0 && !aborted && !lower.includes("deaf")) {
+    const steer = steering.shift()!;
+    const done = { role: "assistant", content: [], stopReason: "stop" };
+    send({ type: "message_end", message: done });
+    send({ type: "turn_end", message: done });
+    send({ type: "turn_start" });
+    const user = { role: "user", content: [{ type: "text", text: steer }] };
+    send({ type: "message_start", message: user });
+    send({ type: "message_end", message: user });
+    send({ type: "message_start", message: { role: "assistant", content: [] } });
+    index = 0;
+    update({ type: "text_start", contentIndex: index });
+    update({ type: "text_delta", contentIndex: index, delta: `steered: ${steer}` });
+    update({ type: "text_end", contentIndex: index });
+    index += 1;
+  }
 
   if (!aborted && lower.includes("toolimage")) {
     const toolCallId = "call_img";
@@ -377,6 +402,14 @@ function handle(command: Rec) {
         respond(id, "compact", { data: result });
       }, 10);
       return;
+    }
+    case "steer":
+      steering.push(String(command["message"]));
+      return respond(id, "steer", { data: { disposition: "queued" } });
+    case "clear_queue": {
+      const cleared = steering;
+      steering = [];
+      return respond(id, "clear_queue", { data: { steering: cleared, followUp: [] } });
     }
     case "abort":
       if (!hangs) aborted = true;

@@ -18,6 +18,7 @@ import {
   Brain,
   ChevronRight,
   CircleAlert,
+  CornerDownRight,
   FileDiff,
   FilePen,
   FileText,
@@ -305,9 +306,11 @@ function MessageMeta({
 const UserRow = memo(function UserRow({
   item,
   rewindable,
+  steered,
 }: {
   readonly item: TurnItem;
   readonly rewindable: boolean;
+  readonly steered: boolean;
 }) {
   const { t } = useTranslation();
   const bubbleStyle = useBubbleStyle();
@@ -340,6 +343,12 @@ const UserRow = memo(function UserRow({
   );
   return (
     <div className={styles.user}>
+      {steered && (
+        <span className={styles.userSteered} data-steered-label>
+          <CornerDownRight size={12} strokeWidth={1.75} aria-hidden />
+          {t("timeline.steered")}
+        </span>
+      )}
       <div
         className={`${bubbleStyles.bubble} ${styles.userBubble} selectable`}
         data-user-bubble
@@ -982,7 +991,7 @@ function ProposedPlanRow({ item }: { readonly item: TurnItem }) {
 function RowContent({ row }: { readonly row: TimelineRow }) {
   switch (row.kind) {
     case "user":
-      return <UserRow item={row.item} rewindable={row.rewindable} />;
+      return <UserRow item={row.item} rewindable={row.rewindable} steered={row.steered} />;
     case "assistant":
       return <AssistantRow item={row.item} meta={row.meta} rewindable={row.rewindable} />;
     case "working":
