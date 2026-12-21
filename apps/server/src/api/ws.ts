@@ -512,11 +512,11 @@ export async function startWsServer(options: WsServerOptions) {
         }
         case "getServerSettings":
           return reply<"getServerSettings">(frame.id, getServerSettings(core.db));
-        case "updateServerSettings":
-          return reply<"updateServerSettings">(
-            frame.id,
-            updateServerSettings(core.db, frame.params),
-          );
+        case "updateServerSettings": {
+          const settings = updateServerSettings(core.db, frame.params);
+          if (frame.params.keepAwake !== undefined) core.keepAwake.refresh();
+          return reply<"updateServerSettings">(frame.id, settings);
+        }
         case "openScratchProject": {
           const scratch = ensureScratchProject(core.db, core.scratchRoot);
           subscriptions.notifyProjects();

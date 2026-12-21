@@ -1173,6 +1173,7 @@ describe("ws rpc", () => {
       autoCompactPercent: 85,
       browserAgent: "local",
       promptSuggestions: true,
+      keepAwake: true,
     });
     expect(await client.request("updateServerSettings", { autoSettleDays: 14 })).toEqual({
       autoSettleDays: 14,
@@ -1181,6 +1182,7 @@ describe("ws rpc", () => {
       autoCompactPercent: 85,
       browserAgent: "local",
       promptSuggestions: true,
+      keepAwake: true,
     });
     expect(
       await client.request("updateServerSettings", { responseStreaming: "paragraph" }),
@@ -1191,6 +1193,7 @@ describe("ws rpc", () => {
       autoCompactPercent: 85,
       browserAgent: "local",
       promptSuggestions: true,
+      keepAwake: true,
     });
     expect(await client.request("updateServerSettings", { autoCompactPercent: 90 })).toEqual({
       autoSettleDays: 14,
@@ -1199,6 +1202,7 @@ describe("ws rpc", () => {
       autoCompactPercent: 90,
       browserAgent: "local",
       promptSuggestions: true,
+      keepAwake: true,
     });
     expect(await client.request("getServerSettings")).toEqual({
       autoSettleDays: 14,
@@ -1207,6 +1211,7 @@ describe("ws rpc", () => {
       autoCompactPercent: 90,
       browserAgent: "local",
       promptSuggestions: true,
+      keepAwake: true,
     });
     expect(await client.request("updateServerSettings", { browserAgent: "off" })).toMatchObject({
       browserAgent: "off",

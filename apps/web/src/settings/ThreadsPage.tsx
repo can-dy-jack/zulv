@@ -267,6 +267,20 @@ function AutoSettleSection() {
           )
         }
       />
+      <SettingsRow
+        title={t("threadSettings.keepAwake")}
+        description={t("threadSettings.keepAwakeHint")}
+        control={
+          settings !== null && (
+            <Switch
+              checked={settings.keepAwake}
+              onCheckedChange={(checked) => void save({ keepAwake: checked })}
+              aria-label={t("threadSettings.keepAwake")}
+              title={t("threadSettings.keepAwake")}
+            />
+          )
+        }
+      />
       {error !== null && <div className="form-error">{error}</div>}
     </SettingsSection>
   );

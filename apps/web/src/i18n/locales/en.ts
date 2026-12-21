@@ -1927,6 +1927,9 @@ export const en = {
     streamingRealtime: "Real time",
     streamingParagraph: "By paragraph",
     autoCompact: "Compact context automatically",
+    keepAwake: "Keep the computer awake while agents run",
+    keepAwakeHint:
+      "While a turn is running, the computer does not go to sleep when idle; the display still turns off and locks as usual. A turn waiting for approval keeps it awake for up to 30 minutes, and sleep is allowed again 1 minute after the last turn ends. macOS only; closing the lid or choosing Sleep still puts it to sleep.",
     promptSuggestions: "Next-step suggestions",
     promptSuggestionsHint:
       "After a turn, show the message the provider predicts you will send next in the composer; press Tab or → to fill it in. Only Claude Code gives suggestions, at the cost of one extra cached request per turn. Takes effect for new sessions.",

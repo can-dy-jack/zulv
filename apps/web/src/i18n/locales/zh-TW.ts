@@ -1836,6 +1836,9 @@ export const zhTW = {
     streamingRealtime: "即時",
     streamingParagraph: "按段落",
     autoCompact: "自動壓縮上下文",
+    keepAwake: "有 agent 執行時保持電腦喚醒",
+    keepAwakeHint:
+      "有回合在執行時阻止電腦閒置睡眠，螢幕照常關閉和鎖定；等待審批的回合最多保持 30 分鐘，最後一個回合結束 1 分鐘後恢復。只在 macOS 上生效；闔上筆電或手動睡眠時仍會睡眠。",
     promptSuggestions: "下一步建議",
     promptSuggestionsHint:
       "一輪結束後，把供應商預測你接下來會發的訊息顯示在輸入框裡，按 Tab 或 → 填入。目前只有 Claude Code 會給建議，每輪多一次走快取的請求。對新開的工作階段生效。",

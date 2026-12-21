@@ -1838,6 +1838,9 @@ export const zhCN = {
     streamingRealtime: "实时",
     streamingParagraph: "按段落",
     autoCompact: "自动压缩上下文",
+    keepAwake: "有 agent 运行时保持电脑唤醒",
+    keepAwakeHint:
+      "有回合在运行时阻止电脑闲置睡眠，屏幕照常熄灭和锁屏；等待审批的回合最多保持 30 分钟，最后一个回合结束 1 分钟后恢复。只在 macOS 上生效；合上笔记本盖子或手动睡眠时仍会睡眠。",
     promptSuggestions: "下一步建议",
     promptSuggestionsHint:
       "一轮结束后,把提供商预测你接下来会发的消息显示在输入框里,按 Tab 或 → 填入。目前只有 Claude Code 会给建议,每轮多一次走缓存的请求。对新开的会话生效。",

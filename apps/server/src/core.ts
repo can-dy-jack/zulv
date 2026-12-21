@@ -16,6 +16,7 @@ import { createCheckpointService } from "./workspace/checkpoint.ts";
 import {
   getAutoCompactPercent,
   getBrowserAgent,
+  getKeepAwake,
   getResponseStreaming,
 } from "./persistence/settings.ts";
 import { openDatabase, type Db } from "./persistence/db.ts";
@@ -50,6 +51,7 @@ import { createPreviewForwarder, parsePortRange } from "./browser/forward.ts";
 import { createEditors, type EditorsOptions } from "./workspace/editors.ts";
 import { createWorkspaceFileSearch } from "./workspace/fileSearch.ts";
 import { startWorker } from "./orchestration/worker.ts";
+import { startKeepAwake, type KeepAwakeHold } from "./workspace/keepAwake.ts";
 
 export interface CoreOptions {
   readonly dbPath: string;
@@ -86,6 +88,8 @@ export interface CoreOptions {
   readonly titleAgentGraceMs?: number;
   /** 后台检查 Provider 状态(会 spawn 进程)。不传就不检查,测试默认不碰外部命令。 */
   readonly agentHealth?: Omit<AgentHealthOptions, "agents">;
+  /** 有回合在跑时阻止电脑闲置睡眠用的手段(macOS 是 `caffeinateHold`)。不传就不管,测试默认不碰外部命令。 */
+  readonly keepAwake?: KeepAwakeHold;
 }
 
 const RESTART_REF = ref("run.restarted");
@@ -220,6 +224,16 @@ export function startCore(options: CoreOptions) {
     (threadId) => terminals.hasLive(threadId),
     options.autoSettleIntervalMs,
   );
+
+  const keepAwake =
+    options.keepAwake === undefined
+      ? { refresh: () => {}, stop: () => {} }
+      : startKeepAwake({
+          activeRuns: () => listActiveRuns(db),
+          bus,
+          enabled: () => getKeepAwake(db),
+          hold: options.keepAwake,
+        });
 
   const stopAgentHealth =
     options.agentHealth === undefined
@@ -362,9 +376,11 @@ export function startCore(options: CoreOptions) {
     worker,
     checkpoints,
     titles,
+    keepAwake,
     async close(): Promise<void> {
       if (closed) return;
       closed = true;
+      keepAwake.stop();
       stopAgentHealth();
       stopAutoSettle();
       stopWorktreeCleanup();

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadOrCreateToken } from "./api/auth.ts";
 import { startCore } from "./core.ts";
+import { caffeinateHold } from "./workspace/keepAwake.ts";
 import { parseNetworkConfig } from "./api/network.ts";
 import { allowedOriginsFor } from "./api/origin.ts";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
@@ -122,6 +123,10 @@ const core = startCore({
   ...(process.env.ZULV_AGENT_HEALTH === "0"
     ? {}
     : { agentHealth: { shouldRun: () => clientCount() > 0 } }),
+  // 有回合在跑时阻止闲置睡眠(设置里可关);只有 macOS 有 caffeinate。ZULV_KEEP_AWAKE=0 关掉(e2e 里要数 agent 子进程)
+  ...(process.platform === "darwin" && process.env.ZULV_KEEP_AWAKE !== "0"
+    ? { keepAwake: caffeinateHold }
+    : {}),
 });
 const agentList = core.agents.list();
 console.log(

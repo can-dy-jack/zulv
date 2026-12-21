@@ -1,5 +1,6 @@
 import {
   DEFAULT_BROWSER_AGENT,
+  DEFAULT_KEEP_AWAKE,
   DEFAULT_AUTO_COMPACT_PERCENT,
   DEFAULT_AUTO_SETTLE_DAYS,
   DEFAULT_PROMPT_SUGGESTIONS,
@@ -17,6 +18,7 @@ const RESPONSE_STREAMING_KEY = "response_streaming";
 const AUTO_COMPACT_KEY = "auto_compact_percent";
 const BROWSER_AGENT_KEY = "browser_agent";
 const PROMPT_SUGGESTIONS_KEY = "prompt_suggestions";
+const KEEP_AWAKE_KEY = "keep_awake";
 
 const readMeta = (db: Db, key: string): string | undefined =>
   (db.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | undefined)
@@ -52,6 +54,11 @@ export function getPromptSuggestions(db: Db): boolean {
   return value === "on" ? true : value === "off" ? false : DEFAULT_PROMPT_SUGGESTIONS;
 }
 
+export function getKeepAwake(db: Db): boolean {
+  const value = readMeta(db, KEEP_AWAKE_KEY);
+  return value === "on" ? true : value === "off" ? false : DEFAULT_KEEP_AWAKE;
+}
+
 export function getServerSettings(db: Db): ServerSettings {
   const days = Number(readMeta(db, AUTO_SETTLE_KEY) ?? Number.NaN);
   const cleanupDays = Number(readMeta(db, WORKTREE_CLEANUP_KEY) ?? Number.NaN);
@@ -65,6 +72,7 @@ export function getServerSettings(db: Db): ServerSettings {
     autoCompactPercent: getAutoCompactPercent(db),
     browserAgent: getBrowserAgent(db),
     promptSuggestions: getPromptSuggestions(db),
+    keepAwake: getKeepAwake(db),
   };
 }
 
@@ -80,5 +88,6 @@ export function updateServerSettings(db: Db, input: Partial<ServerSettings>): Se
   if (input.browserAgent !== undefined) writeMeta(db, BROWSER_AGENT_KEY, input.browserAgent);
   if (input.promptSuggestions !== undefined)
     writeMeta(db, PROMPT_SUGGESTIONS_KEY, input.promptSuggestions ? "on" : "off");
+  if (input.keepAwake !== undefined) writeMeta(db, KEEP_AWAKE_KEY, input.keepAwake ? "on" : "off");
   return getServerSettings(db);
 }
