@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Boxes, Folder, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
+import { useHistoryNav } from "../layout/historyNav.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { UsageChoices, UsageMultiFilter, type UsageOption } from "./UsageMultiFilter.tsx";
@@ -59,6 +60,7 @@ export function UsageSidebar({
 }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const { canGoBack, back } = useHistoryNav();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const { from, to } = rangeDates(range, now, tzOffsetMinutes);
   const rangeLabel =
@@ -111,7 +113,11 @@ export function UsageSidebar({
           variant="ghost"
           className={styles.back}
           title={t("tokensPage.back")}
-          onClick={() => void navigate({ to: "/" })}
+          onClick={() => {
+            // 回上一条历史记录(通常是点进来之前的那条对话);直接打开 `/tokens` 时才回首页
+            if (canGoBack) back();
+            else void navigate({ to: "/" });
+          }}
         >
           <ArrowLeft size={14} />
           <span>{t("tokensPage.title")}</span>
