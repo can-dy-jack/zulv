@@ -14,6 +14,7 @@ function scriptedAgent(
   adapterOptions: {
     promptSuggestions?: () => boolean;
     contextInspect?: "claude-markdown" | "omp-text";
+    branching?: boolean;
   } = {},
 ) {
   const toAgent = new PassThrough();
@@ -38,7 +39,16 @@ function scriptedAgent(
       buffer = buffer.slice(newline + 1);
       sent.push(message);
       if (message.method === undefined || message.id === undefined) continue;
-      const result = on(message, agent);
+      let result: unknown;
+      try {
+        result = on(message, agent);
+      } catch (error) {
+        // 抛错 = 回 JSON-RPC 错误
+        fromAgent.write(
+          `${JSON.stringify({ jsonrpc: "2.0", id: message.id, error: { code: -32603, message: String(error) } })}\n`,
+        );
+        continue;
+      }
       // undefined = 先不回(例如 prompt 一直在跑)
       if (result !== undefined)
         fromAgent.write(`${JSON.stringify({ jsonrpc: "2.0", id: message.id, result })}\n`);
@@ -92,7 +102,7 @@ describe("AcpSession context management", () => {
     expect(events).toContainEqual({ type: "context.updated", used: 1200, size: 200_000 });
     expect(session.compaction()).toEqual({ native: true, instructions: true, automatic: true });
     const init = sent.find((m) => m.method === "initialize");
-    expect(init?.params.clientCapabilities.session).toEqual({ compaction: {} });
+    expect(init?.params.clientCapabilities.session).toEqual({ compaction: {}, notices: {} });
 
     session.compact?.({ runId: "r1", instructions: "keep the file list" });
     await flush();
@@ -312,6 +322,48 @@ describe("AcpSession subagent tool calls", () => {
     ]);
     await session.close();
   });
+
+  it("keeps a subagent's own text and thoughts out of the main reply", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    const child = { claudeCode: { parentToolUseId: "a1" } };
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Let " } });
+    agent.notify({
+      sessionUpdate: "agent_thought_chunk",
+      content: { type: "text", text: "child thinks" },
+      _meta: child,
+    });
+    agent.notify({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "child says" },
+      _meta: child,
+    });
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "me" } });
+    await flush();
+    const deltas = events.flatMap((event) =>
+      event.type === "item.delta" ? [[event.nativeKey, event.text]] : [],
+    );
+    expect(deltas).toEqual([
+      ["a:1", "Let "],
+      ["a:1", "me"],
+    ]);
+    await session.close();
+  });
 });
 
 describe("AcpSession prompt suggestions", () => {
@@ -331,19 +383,19 @@ describe("AcpSession prompt suggestions", () => {
     await off.adapter.openSession({ threadId: "t", cwd: "/tmp" });
     expect(
       off.sent.find((m) => m.method === "initialize")?.params.clientCapabilities.session,
-    ).toEqual({ compaction: {} });
+    ).toEqual({ compaction: {}, notices: {} });
 
     const on = scriptedAgent(script, { promptSuggestions: () => true });
     await on.adapter.openSession({ threadId: "t", cwd: "/tmp" });
     expect(
       on.sent.find((m) => m.method === "initialize")?.params.clientCapabilities.session,
-    ).toEqual({ compaction: {}, promptSuggestions: {} });
+    ).toEqual({ compaction: {}, notices: {}, promptSuggestions: {} });
 
     const throwaway = scriptedAgent(script, { promptSuggestions: () => true });
     await throwaway.adapter.openSession({ threadId: "t", cwd: "/tmp", ephemeral: true });
     expect(
       throwaway.sent.find((m) => m.method === "initialize")?.params.clientCapabilities.session,
-    ).toEqual({ compaction: {} });
+    ).toEqual({ compaction: {}, notices: {} });
   });
 
   it("turns the update into an event, and an empty list into a withdrawal", async () => {
@@ -862,6 +914,60 @@ describe("AcpSession preamble", () => {
   });
 });
 
+describe("AcpSession notices", () => {
+  it("shows Claude's notices in the turn, and the ones before the first turn when it starts", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    agent.notify({
+      sessionUpdate: "notice",
+      severity: "warning",
+      title: 'MCP server "zulv" failed to start',
+      description: "Its tools are unavailable in this session.",
+    });
+    await flush();
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "a" } });
+    agent.notify({
+      sessionUpdate: "notice",
+      severity: "warning",
+      title: "Model fallback.",
+      description: "Retried with sonnet.",
+    });
+    agent.notify({ sessionUpdate: "notice", severity: "info", title: "  " });
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "b" } });
+    await flush();
+    expect(
+      events.flatMap((event) =>
+        event.type === "notice.added"
+          ? [["notice", event.text]]
+          : event.type === "item.delta"
+            ? [[event.nativeKey, event.text]]
+            : [],
+      ),
+    ).toEqual([
+      ["notice", 'MCP server "zulv" failed to start: Its tools are unavailable in this session.'],
+      ["a:1", "a"],
+      ["notice", "Model fallback. Retried with sonnet."],
+      ["a:2", "b"],
+    ]);
+    await session.close();
+  });
+});
+
 describe("AcpSession omp context report", () => {
   it("probes /context and parses omp's plain text", async () => {
     const { adapter } = scriptedAgent(
@@ -893,5 +999,219 @@ describe("AcpSession omp context report", () => {
       size: 1000,
       free: 700,
     });
+  });
+});
+
+describe("AcpSession native branching (session cursors)", () => {
+  const fork = { fork: {} };
+  const claudeInit = {
+    protocolVersion: 1,
+    agentCapabilities: {
+      loadSession: true,
+      sessionCapabilities: { resume: {}, fork: {}, close: {} },
+    },
+  };
+  const methods = (sent: Message[]) =>
+    sent.flatMap((m) => (m.method === undefined || m.id === undefined ? [] : [m.method]));
+
+  it("declares cursors only when enabled, and reloads with a replay so every turn gets a cursor", async () => {
+    const script = (message: Message) =>
+      message.method === "initialize"
+        ? claudeInit
+        : message.method === "session/new"
+          ? { sessionId: "s1" }
+          : message.method === "session/load" || message.method === "session/resume"
+            ? {}
+            : null;
+    const off = scriptedAgent(script);
+    expect(off.adapter.capabilities.branching).toBeUndefined();
+    await off.adapter.openSession({ threadId: "t", cwd: "/tmp", resume: "s1" });
+    expect(methods(off.sent)).toContain("session/resume");
+
+    const on = scriptedAgent(script, { branching: true });
+    expect(on.adapter.capabilities.branching).toBe(true);
+    await on.adapter.openSession({ threadId: "t", cwd: "/tmp", resume: "s1" });
+    expect(
+      on.sent.find((m) => m.method === "initialize")?.params.clientCapabilities.session,
+    ).toEqual({ compaction: {}, notices: {}, cursors: {}, rewind: {} });
+    expect(methods(on.sent)).toContain("session/load");
+    expect(methods(on.sent)).not.toContain("session/resume");
+  });
+
+  it("anchors the turn at the cursor reported before any output, not the end cursor", async () => {
+    const { adapter, agent } = scriptedAgent(
+      (message) =>
+        message.method === "initialize"
+          ? claudeInit
+          : message.method === "session/new"
+            ? { sessionId: "s1" }
+            : message.method === "session/prompt"
+              ? undefined
+              : null,
+      { branching: true },
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    // 提示可能比游标先到(接回后第一个回合的 MCP 提示),不定锚点
+    agent.notify({ sessionUpdate: "notice", severity: "warning", title: "MCP server failed" });
+    agent.notify({ sessionUpdate: "cursor_update", cursorId: "c-before", capabilities: fork });
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } });
+    agent.notify({ sessionUpdate: "cursor_update", cursorId: "c-end", capabilities: fork });
+    await flush();
+    expect(events.filter((event) => event.type === "turn.anchor")).toEqual([
+      { type: "turn.anchor", runId: "r1", anchor: "c-before" },
+    ]);
+    await session.close();
+  });
+
+  it("only trusts a lone cursor of a turn without output when it can rewind", async () => {
+    let turn = 0;
+    const { adapter, agent } = scriptedAgent(
+      (message, a) => {
+        if (message.method === "initialize") return claudeInit;
+        if (message.method === "session/new") return { sessionId: "s1" };
+        if (message.method !== "session/prompt") return null;
+        turn += 1;
+        // 1:只有一个游标、没有输出 → 分不清;2:两个游标 → 第一个;3:能 rewind 的 → 直接用
+        if (turn === 1)
+          a.notify({ sessionUpdate: "cursor_update", cursorId: "x1", capabilities: fork });
+        if (turn === 2) {
+          a.notify({ sessionUpdate: "cursor_update", cursorId: "b2", capabilities: fork });
+          a.notify({ sessionUpdate: "cursor_update", cursorId: "e2", capabilities: fork });
+        }
+        if (turn === 3)
+          a.notify({
+            sessionUpdate: "cursor_update",
+            cursorId: "b3",
+            capabilities: { fork: {}, rewind: {} },
+          });
+        return { stopReason: "end_turn" };
+      },
+      { branching: true },
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    for (const runId of ["r1", "r2", "r3"]) {
+      session.startTurn({ runId, text: "hi" });
+      await flush();
+    }
+    // 回合外的游标(回放、截断后收回的)不算
+    agent.notify({ sessionUpdate: "cursor_update", cursorId: "late", capabilities: fork });
+    await flush();
+    expect(events.filter((event) => event.type === "turn.anchor")).toEqual([
+      { type: "turn.anchor", runId: "r2", anchor: "b2" },
+      { type: "turn.anchor", runId: "r3", anchor: "b3" },
+    ]);
+    await session.close();
+  });
+
+  it("rewinds in place after reloading the session", async () => {
+    const { adapter, sent } = scriptedAgent(
+      (message) =>
+        message.method === "initialize"
+          ? claudeInit
+          : message.method === "session/load" || message.method === "session/rewind"
+            ? {}
+            : null,
+      { branching: true },
+    );
+    const session = await adapter.openSession({
+      threadId: "t",
+      cwd: "/tmp",
+      resume: "s1",
+      branch: { before: "c2" },
+    });
+    expect(session.nativeSessionId).toBe("s1");
+    expect(session.resumed).toBe(true);
+    expect(methods(sent).slice(0, 3)).toEqual(["initialize", "session/load", "session/rewind"]);
+    expect(sent.find((m) => m.method === "session/rewind")?.params).toEqual({
+      sessionId: "s1",
+      cursorId: "c2",
+    });
+    await session.close();
+  });
+
+  const reply = (message: Message) => {
+    switch (message.method) {
+      case "initialize":
+        return claudeInit;
+      case "session/load":
+        return {};
+      case "session/fork":
+        return { sessionId: "s2" };
+      case "session/new":
+        return { sessionId: "fresh" };
+      case "session/close":
+        return {};
+      default:
+        return null;
+    }
+  };
+
+  it("forks at the cursor when the agent cannot rewind", async () => {
+    // claude-agent-acp 0.118 之前没有 session/rewind
+    const old = scriptedAgent(
+      (message) => {
+        if (message.method !== "session/rewind") return reply(message);
+        throw new Error("method not found");
+      },
+      { branching: true },
+    );
+    const forked = await old.adapter.openSession({
+      threadId: "t",
+      cwd: "/tmp",
+      resume: "s1",
+      branch: { before: "c2" },
+    });
+    expect(forked.nativeSessionId).toBe("s2");
+    expect(forked.resumed).toBe(true);
+    expect(old.sent.find((m) => m.method === "session/fork")?.params).toMatchObject({
+      sessionId: "s1",
+      cursorId: "c2",
+    });
+    expect(
+      old.sent.filter((m) => m.method === "session/load").map((m) => m.params.sessionId),
+    ).toEqual(["s1", "s2"]);
+    expect(methods(old.sent)).toContain("session/close");
+    await forked.close();
+  });
+
+  it("copies the whole session for a new thread", async () => {
+    const copy = scriptedAgent(reply, { branching: true });
+    const copied = await copy.adapter.openSession({
+      threadId: "t2",
+      cwd: "/tmp",
+      branch: { from: "s1" },
+    });
+    expect(copied.nativeSessionId).toBe("s2");
+    expect(copy.sent.find((m) => m.method === "session/fork")?.params).not.toHaveProperty(
+      "cursorId",
+    );
+    await copied.close();
+  });
+
+  it("opens a new session when it cannot branch, never the old one", async () => {
+    const failing = scriptedAgent(
+      (message) => {
+        if (message.method === "session/rewind" || message.method === "session/fork")
+          throw new Error("invalid cursor");
+        return reply(message);
+      },
+      { branching: true },
+    );
+    const fresh = await failing.adapter.openSession({
+      threadId: "t",
+      cwd: "/tmp",
+      resume: "s1",
+      branch: { before: "stale" },
+    });
+    expect(fresh.nativeSessionId).toBe("fresh");
+    expect(fresh.resumed).toBe(false);
+    expect(methods(failing.sent)).not.toContain("session/resume");
+    await fresh.close();
   });
 });

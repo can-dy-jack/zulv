@@ -1347,6 +1347,12 @@ export function createAgentRegistry({
     return undefined;
   };
 
+  /** 能在自己的会话上回退 / 分支的 ACP agent(Session Cursors 草案,核对过 claude-agent-acp 0.113、0.118 的游标和 fork)。 */
+  const branchingOf = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "claude" || id === "claude-acp";
+  };
+
   function adapterFor(agent: AgentDef): ProviderAdapter {
     const command = launchCommand(agent);
     const key = `${agent.kind}\0${command.join("\0")}\0${envKey(launchEnv(agent))}`;
@@ -1391,6 +1397,7 @@ export function createAgentRegistry({
             ...(contextInspectOf(agent) === undefined
               ? {}
               : { contextInspect: contextInspectOf(agent)! }),
+            ...(branchingOf(agent) ? { branching: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

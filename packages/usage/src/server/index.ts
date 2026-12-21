@@ -1,6 +1,7 @@
 export * from "../types.ts";
 export * from "./probe.ts";
 export * from "./providers/antigravity.ts";
+export * from "./providers/claude.ts";
 export * from "./providers/cline.ts";
 export * from "./providers/codebuddy.ts";
 export * from "./providers/codex.ts";

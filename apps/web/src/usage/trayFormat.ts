@@ -36,6 +36,9 @@ const FIXED_WINDOW_LABELS: Partial<Record<QuotaWindowId, string>> = {
   factoryCoreFiveHour: "Core · 5h",
   factoryCoreWeekly: "Core · 7d",
   factoryCoreMonthly: "Core · 30d",
+  claudeFiveHour: "5h",
+  claudeWeekly: "7d",
+  claudeExtraUsage: "Extra",
   goRolling: "Go · 5h",
   goWeekly: "Go · 7d",
   goMonthly: "Go · 30d",
@@ -75,6 +78,10 @@ export function formatTrayWindowLabel(
       return win.label !== undefined && win.label !== null && win.label.trim() !== ""
         ? win.label.trim()
         : fallbacks.addon;
+    }
+    if (win.id === "claudeModelWeekly") {
+      const model = win.label?.trim() ?? "";
+      return model === "" ? "7d" : `${model} · 7d`;
     }
     if (win.id === "budget") return fallbacks.budget;
     if (win.id === "onDemand") return fallbacks.onDemand;

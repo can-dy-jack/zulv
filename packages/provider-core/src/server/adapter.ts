@@ -572,8 +572,9 @@ export interface OpenSessionInput {
   readonly resume?: string;
   /**
    * 原生分支(只给 `capabilities.branching` 的适配器):`from` 复制这个会话成一个新会话(分支到新对话,
-   * 不和 `resume` 一起给);`before` 把会话截到这个锚点(`turn.anchor`)之前,截出来的是新会话。
-   * 做到了就是新的 `nativeSessionId`,截完还有对话时 `resumed` 为 true;做不到就开新会话、`resumed` 为 false,不报错。
+   * 不和 `resume` 一起给);`before` 把会话截到这个锚点(`turn.anchor`)之前,截出来的是新会话(原地截断的
+   * agent,如 Claude 的 `session/rewind`,id 不变)。做到了 `nativeSessionId` 就是截完的会话,截完还有对话时
+   * `resumed` 为 true;做不到就开新会话、`resumed` 为 false,不报错(不能接回原会话)。
    */
   readonly branch?: { readonly from?: string; readonly before?: string };
 }

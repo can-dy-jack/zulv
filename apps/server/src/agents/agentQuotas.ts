@@ -6,6 +6,7 @@ import type {
 } from "@zulv/contracts";
 import {
   antigravityQuotaProbe,
+  claudeQuotaProbe,
   clineQuotaProbe,
   codebuddyQuotaProbe,
   codexQuotaProbe,
@@ -68,6 +69,7 @@ export function createAgentQuotas({
   spawnPty = defaultSpawnPty,
   probes = [
     codexQuotaProbe,
+    claudeQuotaProbe,
     codebuddyQuotaProbe,
     copilotQuotaProbe,
     kiroQuotaProbe,

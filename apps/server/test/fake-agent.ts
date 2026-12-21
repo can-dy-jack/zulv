@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 
@@ -228,10 +229,54 @@ const failLoad = process.argv.includes("--fail-load");
 
 const update = (sessionId: string, value: unknown) =>
   send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: value } });
-const message = (sessionId: string, text: string) =>
+const message = (sessionId: string, text: string) => {
+  reported = true;
   update(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
-const thought = (sessionId: string, text: string) =>
+};
+// 会话游标(原生分支):--cursors=DIR 时模拟 claude-agent-acp:会话 id 随机,用户消息存在 DIR/<id>.json(uuid + 原文)。
+//   客户端声明了 session.cursors 时,收下 prompt(不是 `/` 命令)就先发这条之前的游标 `before:<uuid>`(这个进程里报过东西、
+//   会话里已有消息才发,声明了 session.rewind 还带 rewind),回合末尾在响应之前发对话末尾的游标 `after:<uuid>`(只能 fork);
+//   session/load 回放历史(每条之前一个游标);session/rewind 原地截掉游标那条及之后(没声明 rewind、或 --no-rewind 时报
+//   方法不存在,模拟 0.118 之前);session/fork 复制(带 cursorId 复制到它之前),uuid 全换新的(和 Claude 的 SDK 一样),
+//   开出来的会话不回放(报过东西之前不给游标)。提示词带 history 时回复会话里这条之前的用户消息(`history: a | b`,
+//   交接进来的只取 "User message:" 之后那段,这条本身带交接写 `history[handoff]:`)。
+const cursorsDir = process.argv.find((arg) => arg.startsWith("--cursors="))?.slice(10);
+const noRewind = process.argv.includes("--no-rewind");
+let clientCursors = false;
+let clientRewind = false;
+let reported = false;
+/** 当前回合那条 prompt 的 uuid(回合末尾的游标用)。 */
+let promptUuid: string | null = null;
+type Entry = { uuid: string; text: string };
+const historyFile = (sessionId: string) => join(cursorsDir ?? "", `${sessionId}.json`);
+const readHistory = (sessionId: string): Entry[] | null =>
+  existsSync(historyFile(sessionId))
+    ? (JSON.parse(readFileSync(historyFile(sessionId), "utf8")) as Entry[])
+    : null;
+const writeHistory = (sessionId: string, entries: Entry[]) =>
+  writeFileSync(historyFile(sessionId), JSON.stringify(entries));
+const cursor = (sessionId: string, cursorId: string, rewindable: boolean) => {
+  if (!clientCursors) return;
+  const rewind = rewindable && clientRewind && !noRewind;
+  update(sessionId, {
+    sessionUpdate: "cursor_update",
+    cursorId,
+    capabilities: { fork: {}, ...(rewind ? { rewind: {} } : {}) },
+  });
+};
+/** 游标之前的那段历史;认不出的游标是 null。 */
+const cutAt = (entries: Entry[], cursorId: string): Entry[] | null => {
+  const before = entries.findIndex((entry) => `before:${entry.uuid}` === cursorId);
+  if (before > 0) return entries.slice(0, before);
+  const after = entries.findIndex((entry) => `after:${entry.uuid}` === cursorId);
+  return after >= 0 ? entries.slice(0, after + 1) : null;
+};
+const rpcError = (id: number | undefined, code: number, text: string) =>
+  send({ jsonrpc: "2.0", id, error: { code, message: text } });
+const thought = (sessionId: string, text: string) => {
+  reported = true;
   update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text } });
+};
 const autonomousFlag = process.argv.includes("--autonomous");
 // 插话:--steering 时 initialize 声明 `_meta.steering.supported`,实现 `_session/steering`:有 prompt 在跑时回
 // injected,正文写完后回复 "steered: <内容>";没有就回 promptRequired。提示词带 wait 时正文写完最多等 3 秒插话。
@@ -262,6 +307,8 @@ async function autonomousTurns(sessionId: string, slow: boolean) {
 }
 const finish = (id: number, stopReason: string) => {
   promptRunning = false;
+  if (promptUuid !== null && reported) cursor(currentSession, `after:${promptUuid}`, false);
+  promptUuid = null;
   if (usageFlag) reportUsage(currentSession);
   if (autonomousFlag) threadStatus(currentSession, "idle");
   send({
@@ -435,6 +482,25 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
     return finish(id, "end_turn");
   }
   if (autonomousFlag) threadStatus(sessionId, "active");
+  if (cursorsDir !== undefined && !text.trimStart().startsWith("/")) {
+    const entries = readHistory(sessionId) ?? [];
+    const uuid = randomUUID();
+    if (entries.length > 0 && reported) cursor(sessionId, `before:${uuid}`, true);
+    entries.push({ uuid, text });
+    writeHistory(sessionId, entries);
+    promptUuid = uuid;
+    if (
+      text
+        .slice(text.lastIndexOf("User message:\n") + 1)
+        .toLowerCase()
+        .includes("history")
+    ) {
+      const own = (entry: Entry) => entry.text.split("User message:\n").at(-1)!.trim();
+      const handoff = text.includes("User message:\n") ? "[handoff]" : "";
+      message(sessionId, `history${handoff}: ${entries.slice(0, -1).map(own).join(" | ")}`);
+      return finish(id, "end_turn");
+    }
+  }
   contextUsed += 1000 + Math.ceil(text.length / 4);
   if (compactFlag && /^\/compact(\s|$)/.test(text)) {
     const instructions = text.slice("/compact".length).trim();
@@ -902,6 +968,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     if (noInit) return;
     clientCompaction = request.params?.clientCapabilities?.session?.compaction != null;
     clientForms = request.params?.clientCapabilities?.elicitation?.form != null;
+    clientCursors = request.params?.clientCapabilities?.session?.cursors != null;
+    clientRewind = request.params?.clientCapabilities?.session?.rewind != null;
     const rawMethods =
       process.env.FAKE_AUTH_METHODS !== undefined
         ? (JSON.parse(process.env.FAKE_AUTH_METHODS) as Array<{ type?: string }>)
@@ -941,10 +1009,57 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           loadSession: !noLoad,
           ...(process.argv.includes("--images") ? { promptCapabilities: { image: true } } : {}),
           mcpCapabilities: { http: mcpHttp },
-          sessionCapabilities: { delete: {} },
+          sessionCapabilities: { delete: {}, ...(cursorsDir ? { fork: {}, close: {} } : {}) },
         },
       },
     });
+  } else if (request.method === "session/load" && cursorsDir !== undefined) {
+    const sessionId = String(request.params?.sessionId);
+    const entries = readHistory(sessionId);
+    if (entries === null) return rpcError(request.id, -32002, `no session ${sessionId}`);
+    cwd = String(request.params?.cwd ?? cwd);
+    mcpServers = request.params?.mcpServers ?? [];
+    currentSession = sessionId;
+    resumed = true;
+    // 回放:每条用户消息之前一个游标,末尾一个对话末尾的游标
+    entries.forEach((entry, index) => {
+      if (index > 0) cursor(sessionId, `before:${entry.uuid}`, true);
+      message(sessionId, `OLD ${entry.text} `);
+    });
+    const last = entries.at(-1);
+    if (last !== undefined) cursor(sessionId, `after:${last.uuid}`, false);
+    send({ jsonrpc: "2.0", id: request.id, result: { ...modelSetup(), ...modeSetup() } });
+    announceCommands(sessionId);
+  } else if (request.method === "session/rewind" && cursorsDir !== undefined) {
+    const sessionId = String(request.params?.sessionId);
+    const cursorId = String(request.params?.cursorId);
+    if (!clientRewind || noRewind) return rpcError(request.id, -32601, "Method not found");
+    const entries = readHistory(sessionId) ?? [];
+    const before = entries.findIndex((entry) => `before:${entry.uuid}` === cursorId);
+    if (before <= 0) return rpcError(request.id, -32602, `no cursor ${cursorId}`);
+    writeHistory(sessionId, entries.slice(0, before));
+    update(sessionId, { sessionUpdate: "session_rewound", cursorId });
+    send({ jsonrpc: "2.0", id: request.id, result: {} });
+  } else if (request.method === "session/fork" && cursorsDir !== undefined) {
+    const entries = readHistory(String(request.params?.sessionId));
+    if (entries === null) return rpcError(request.id, -32002, "no such session");
+    const cursorId = request.params?.cursorId as string | undefined;
+    const kept = cursorId === undefined ? entries : cutAt(entries, cursorId);
+    if (kept === null) return rpcError(request.id, -32602, `no cursor ${cursorId}`);
+    const sessionId = randomUUID();
+    writeHistory(
+      sessionId,
+      kept.map((entry) => ({ ...entry, uuid: randomUUID() })),
+    );
+    currentSession = sessionId;
+    reported = false;
+    send({
+      jsonrpc: "2.0",
+      id: request.id,
+      result: { sessionId, ...modelSetup(), ...modeSetup() },
+    });
+  } else if (request.method === "session/close") {
+    send({ jsonrpc: "2.0", id: request.id, result: {} });
   } else if (request.method === "session/load") {
     if (failLoad) {
       send({ jsonrpc: "2.0", id: request.id, error: { code: -32602, message: "unknown session" } });
@@ -991,12 +1106,15 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   } else if (request.method === "session/new") {
     cwd = String(request.params?.cwd ?? cwd);
     mcpServers = request.params?.mcpServers ?? [];
+    const sessionId = cursorsDir === undefined ? "s1" : randomUUID();
+    if (cursorsDir !== undefined) writeHistory(sessionId, []);
+    currentSession = sessionId;
     send({
       jsonrpc: "2.0",
       id: request.id,
-      result: { sessionId: "s1", ...modelSetup(), ...modeSetup() },
+      result: { sessionId, ...modelSetup(), ...modeSetup() },
     });
-    announceCommands("s1");
+    announceCommands(sessionId);
   } else if (request.method === "session/set_mode") {
     const modeId = String(request.params?.modeId);
     if (!modesFlag || !MODE_IDS.includes(modeId))

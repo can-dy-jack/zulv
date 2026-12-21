@@ -52,7 +52,8 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
   let label: string;
   const mins = window.windowDurationMins;
   if (window.id !== undefined) {
-    label = t(`usagePage.window.${window.id}`);
+    // 各模型的每周额度(Claude):`label` 是模型名
+    label = t(`usagePage.window.${window.id}`, { model: window.label ?? "" });
   } else if (window.label !== undefined && window.label !== null && window.label.trim() !== "") {
     label = window.label;
   } else if (amounts !== null) {

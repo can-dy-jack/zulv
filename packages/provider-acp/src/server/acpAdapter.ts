@@ -78,6 +78,11 @@ export interface AcpAdapterOptions {
    * `omp-text` 解析 omp 回的纯文字(`parseContextReport`)。
    */
   readonly contextInspect?: "claude-markdown" | "omp-text";
+  /**
+   * 原生分支(ACP 的 Session Cursors 草案)只给核对过的 agent 开(Claude):声明 `session.cursors` / `session.rewind`,
+   * 回合开始时 agent 报的游标发成 `turn.anchor`,回退和分支到新对话在 agent 自己的会话上截断或复制(`openBranch`)。
+   */
+  readonly branching?: boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -109,6 +114,8 @@ interface SessionUpdate {
   readonly rawInput?: unknown;
   readonly rawOutput?: unknown;
   readonly title?: string | null;
+  /** notice(ACP 的 session notices,草案):`title` 一句话,`description` 可选的补充 */
+  readonly description?: string | null;
   readonly kind?: string | null;
   readonly status?: string | null;
   /** usage_update */
@@ -135,6 +142,9 @@ interface SessionUpdate {
   readonly _meta?: unknown;
   /** agent_message_chunk:同一条消息的块 id 相同(omp 带) */
   readonly messageId?: unknown;
+  /** cursor_update(Session Cursors 草案):`cursorId` 不透明,不能解析;`capabilities` 说这个位置能不能 fork / rewind */
+  readonly cursorId?: unknown;
+  readonly capabilities?: unknown;
 }
 
 interface PendingRequest {
@@ -177,6 +187,7 @@ interface InitializeResult {
       readonly resume?: unknown;
       readonly delete?: unknown;
       readonly close?: unknown;
+      readonly fork?: unknown;
     };
   };
   /** 预标准的插话扩展(`_session/steering`)写在顶层 `_meta.steering.supported`。 */
@@ -664,9 +675,19 @@ export function promptSuggestionOf(update: SessionUpdate): string | null {
     : text;
 }
 
+/** `notice` 的一行文字:标题,有补充就接在后面(标题自己没有句末标点时加冒号);没有标题是 null。 */
+export function noticeTextOf(update: SessionUpdate): string | null {
+  const title = typeof update.title === "string" ? update.title.trim() : "";
+  if (title === "") return null;
+  const description = typeof update.description === "string" ? update.description.trim() : "";
+  if (description === "") return title;
+  return /[.!?:;。！？：；]$/.test(title) ? `${title} ${description}` : `${title}: ${description}`;
+}
+
 async function initialize(
   connection: AcpConnection,
   promptSuggestions = false,
+  branching = false,
 ): Promise<InitializeResult | null> {
   return connection.request<InitializeResult | null>("initialize", {
     protocolVersion: 1,
@@ -674,8 +695,15 @@ async function initialize(
       fs: { readTextFile: false, writeTextFile: false },
       terminal: false,
       // 声明了才会收到 compaction_update(否则 agent 只用一段普通文字说"压缩完了");
-      // 声明了 promptSuggestions 才会收到 prompt_suggestions_update(agent 每轮多一次预测请求,所以可以关)
-      session: { compaction: {}, ...(promptSuggestions ? { promptSuggestions: {} } : {}) },
+      // 声明了 promptSuggestions 才会收到 prompt_suggestions_update(agent 每轮多一次预测请求,所以可以关);
+      // 声明了 notices,Claude 的提示(MCP 没起来、hook 的警告、换了兜底模型)才发成 notice,否则混在正文里当引用块
+      // 声明了 cursors 才有 cursor_update(回退 / 分支的锚点),rewind 是原地截断(claude-agent-acp 0.118 起)
+      session: {
+        compaction: {},
+        notices: {},
+        ...(promptSuggestions ? { promptSuggestions: {} } : {}),
+        ...(branching ? { cursors: {}, rewind: {} } : {}),
+      },
       // 声明了表单,agent 才会把向用户提问(Claude 的 AskUserQuestion)发过来;否则它直接禁用这个工具
       elicitation: { form: {} },
     },
@@ -698,14 +726,21 @@ async function tryResume(
   sessionId: string,
   cwd: string,
   mcpServers: ReadonlyArray<unknown>,
+  /**
+   * 能原生分支的:优先 `session/load`。Claude 只在报过东西之后才给下一个 prompt 游标,接回却不回放时
+   * 接回后的第一个回合没有锚点,回退到它只能退回文字交接。
+   */
+  preferLoad = false,
 ): Promise<Resumed | null> {
   const capabilities = init?.agentCapabilities;
   const method =
-    capabilities?.sessionCapabilities?.resume !== undefined
-      ? "session/resume"
-      : capabilities?.loadSession === true
-        ? "session/load"
-        : null;
+    preferLoad && capabilities?.loadSession === true
+      ? "session/load"
+      : capabilities?.sessionCapabilities?.resume !== undefined
+        ? "session/resume"
+        : capabilities?.loadSession === true
+          ? "session/load"
+          : null;
   if (method === null) return null;
   try {
     const setup = await connection.request<SessionSetup | null>(method, {
@@ -716,6 +751,65 @@ async function tryResume(
     return { setup };
   } catch {
     return null;
+  }
+}
+
+/**
+ * 原生分支(Session Cursors 草案;`before` 是那个回合开始时 agent 报的游标,见 `turn.anchor`)。
+ * 只截断(没有 `from`):`session/load` 接回原会话(回放历史,截完后下一个 prompt 才有游标),再 `session/rewind`
+ * 原地截掉,会话 id 和之前回合的游标都不变;agent 没有这个方法(claude-agent-acp 0.118 之前)或不肯(游标在最近
+ * 一次压缩之前)就关掉它,退回 `session/fork` 在游标处复制一份。复制(`from`,可带 `before`)用 `session/fork`,
+ * 再 `session/load` 新会话回放。复制出来的会话消息 id 都是新的,之前回合的游标在它上面不再认(回退到那里会退回文字交接)。
+ * 做不到是 null,由调用方开新会话。
+ */
+async function openBranch(
+  connection: AcpConnection,
+  init: InitializeResult | null,
+  branch: { readonly from?: string; readonly before?: string },
+  resume: string | undefined,
+  cwd: string,
+  mcpServers: ReadonlyArray<unknown>,
+): Promise<{ readonly sessionId: string; readonly setup: SessionSetup | null } | null> {
+  const capabilities = init?.agentCapabilities;
+  const canLoad = capabilities?.loadSession === true;
+  const load = (sessionId: string) =>
+    connection.request<SessionSetup | null>("session/load", { sessionId, cwd, mcpServers });
+  const fork = async (sessionId: string) => {
+    if (capabilities?.sessionCapabilities?.fork === undefined) return null;
+    try {
+      const forked = await connection.request<(SessionSetup & { sessionId?: unknown }) | null>(
+        "session/fork",
+        {
+          sessionId,
+          cwd,
+          mcpServers,
+          ...(branch.before === undefined ? {} : { cursorId: branch.before }),
+        },
+      );
+      if (typeof forked?.sessionId !== "string" || forked.sessionId === "") return null;
+      // fork 开好的会话已经能用;接一次只为回放历史,接不上就算了
+      const loaded = canLoad ? await load(forked.sessionId).catch(() => null) : null;
+      return { sessionId: forked.sessionId, setup: loaded ?? forked };
+    } catch {
+      return null;
+    }
+  };
+  if (branch.from !== undefined) return fork(branch.from);
+  if (resume === undefined || branch.before === undefined || !canLoad) return null;
+  let setup: SessionSetup | null;
+  try {
+    setup = await load(resume);
+  } catch {
+    // 原会话接不回来,复制也找不到它
+    return null;
+  }
+  try {
+    await connection.request("session/rewind", { sessionId: resume, cursorId: branch.before });
+    return { sessionId: resume, setup };
+  } catch {
+    if (capabilities?.sessionCapabilities?.close !== undefined)
+      await connection.request("session/close", { sessionId: resume }).catch(() => {});
+    return fork(resume);
   }
 }
 
@@ -760,10 +854,11 @@ async function withModel(
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
     id: "acp",
-    capabilities: { approvals: true },
+    capabilities: { approvals: true, ...(options.branching === true ? { branching: true } : {}) },
     async openSession({
       cwd,
       resume,
+      branch,
       mcpServers,
       model,
       thinkingLevel,
@@ -781,9 +876,11 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         if (message.method === "session/update" && update !== undefined) early.push(update);
       });
       try {
+        const branching = options.branching === true && ephemeral !== true;
         const init = await initialize(
           connection,
           ephemeral !== true && options.promptSuggestions?.() === true,
+          branching,
         );
         // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)。一次性会话不接 MCP
         const mcp =
@@ -796,17 +893,22 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
                 headers: [...server.headers],
               }))
             : [];
-        const resumed =
-          resume === undefined || ephemeral === true
-            ? null
-            : await tryResume(connection, init, resume, cwd, mcp);
+        // 要分支的:做不到就开新会话,不能接回原会话(它还带着要丢掉的回合)
+        const reopened =
+          branching && branch !== undefined
+            ? await openBranch(connection, init, branch, resume, cwd, mcp)
+            : resume === undefined || ephemeral === true
+              ? null
+              : await tryResume(connection, init, resume, cwd, mcp, branching).then((resumed) =>
+                  resumed === null ? null : { sessionId: resume, setup: resumed.setup },
+                );
         let session: AcpSession;
-        if (resume !== undefined && resumed !== null)
+        if (reopened !== null)
           session = await withModel(
             connection,
-            resume,
+            reopened.sessionId,
             true,
-            resumed.setup,
+            reopened.setup,
             model,
             undefined,
             early,
@@ -1029,6 +1131,12 @@ class AcpSession implements ProviderSession {
   /** 扩展通知报的、正在进行的那次压缩的 nativeKey;`extCompactions` 是本回合第几次。 */
   private extCompaction: string | null = null;
   private extCompactions = 0;
+  /**
+   * 这个回合的锚点候选:回合还没有任何输出时 agent 报的游标。第一个是这条 prompt 之前的位置(Claude 收下 prompt
+   * 时报);回合结束前它还会报"对话末尾"的游标,所以只有一个候选、整个回合又没有输出时分不清是哪种,不用。
+   */
+  private anchorCandidates: string[] = [];
+  private anchorSettled = false;
   /** agent 在 `initialize` 里声明收图片(`promptCapabilities.image`);不收就只发文字。 */
   acceptsImages = false;
   /** agent 在 `initialize` 里声明了 `_session/steering`(回合中途插话)。 */
@@ -1231,6 +1339,16 @@ class AcpSession implements ProviderSession {
     this.retries = 0;
     this.extCompaction = null;
     this.extCompactions = 0;
+    this.anchorCandidates = [];
+    this.anchorSettled = false;
+  }
+
+  /** 回合有了第一个输出(或能确定了):第一个候选就是这条 prompt 之前的游标。 */
+  private settleAnchor(runId: string): void {
+    if (this.anchorSettled) return;
+    this.anchorSettled = true;
+    const anchor = this.anchorCandidates[0];
+    if (anchor !== undefined) this.emit({ type: "turn.anchor", runId, anchor });
   }
 
   private beginAutonomousTurn(): void {
@@ -1788,6 +1906,8 @@ class AcpSession implements ProviderSession {
     }
     const runId = this.runId;
     if (runId === null) return;
+    // 没有输出的回合:报过两个游标才知道第一个是 prompt 之前的(另一个是对话末尾的)
+    if (this.anchorCandidates.length >= 2) this.settleAnchor(runId);
     this.runId = null;
     if (this.autonomous.auto) this.autonomous = autonomousOnAutoEnd(this.autonomous);
     this.cancelPermissions();
@@ -1949,6 +2069,33 @@ class AcpSession implements ProviderSession {
         return;
       }
     }
+    // 子 agent 自己的文字和思考(Claude 的流式块带 `_meta.claudeCode.parentToolUseId`):它的结论会作为派出它的
+    // 工具调用的输出回来,不混进主回复(Claude Code 自己的界面也不显示)
+    if (
+      (update.sessionUpdate === "agent_message_chunk" ||
+        update.sessionUpdate === "agent_thought_chunk") &&
+      subagentInfo(update._meta)?.parentId !== undefined
+    )
+      return;
+    // 提示:回合里的是回合内的一行提示;第一个回合之前的(MCP 没起来)收进开场白,之后回合外的丢掉。
+    // 它不是模型的输出,可能比这条 prompt 的游标先到(接回后第一个回合的 MCP 提示),不定锚点
+    if (update.sessionUpdate === "notice") {
+      const text = noticeTextOf(update);
+      if (text === null) return;
+      if (this.runId !== null) {
+        this.lastChunk = "t";
+        this.emit({ type: "notice.added", runId: this.runId, text });
+      } else if (
+        this.preamble !== null &&
+        this.probe === null &&
+        !this.replaying &&
+        this.quietPrompts === 0
+      ) {
+        this.preamble.push(text);
+        this.preambleMessage = undefined;
+      }
+      return;
+    }
     const runId = this.runId;
     if (runId === null) {
       if (
@@ -1968,6 +2115,22 @@ class AcpSession implements ProviderSession {
       }
       return;
     }
+    if (update.sessionUpdate === "cursor_update") {
+      const capabilities = isRecordValue(update.capabilities) ? update.capabilities : null;
+      if (
+        this.anchorSettled ||
+        typeof update.cursorId !== "string" ||
+        update.cursorId === "" ||
+        capabilities === null ||
+        (capabilities["fork"] == null && capabilities["rewind"] == null)
+      )
+        return;
+      this.anchorCandidates.push(update.cursorId);
+      // 能原地截断的游标只会在 prompt 之前(对话末尾的那个不能),不用等输出
+      if (capabilities["rewind"] != null) this.settleAnchor(runId);
+      return;
+    }
+    this.settleAnchor(runId);
     switch (update.sessionUpdate) {
       case "compaction_update":
       case "compaction_summary_chunk": {
