@@ -148,6 +148,7 @@ export const QuestionCard = memo(function QuestionCard({
     <div
       ref={rootRef}
       className={styles.root}
+      data-density="compact"
       role="group"
       aria-label={t("question.title")}
       data-busy={busy || undefined}

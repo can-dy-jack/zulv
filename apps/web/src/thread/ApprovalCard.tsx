@@ -138,6 +138,7 @@ export const ApprovalCard = memo(function ApprovalCard({
     <div
       ref={rootRef}
       className={styles.root}
+      data-density="compact"
       role="group"
       aria-label={title}
       data-busy={busy || undefined}
