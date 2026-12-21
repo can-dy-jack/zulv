@@ -1,5 +1,43 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseExtProgress } from "./acpExtNotifications.ts";
+import { parseExtProgress, parseOpencodeRetry } from "./acpExtNotifications.ts";
+
+describe("parseOpencodeRetry", () => {
+  const now = Date.parse("2026-12-21T12:00:00.000Z");
+
+  it("reads a scheduled retry and its wait", () => {
+    expect(
+      parseOpencodeRetry(
+        {
+          "opencode/retry": {
+            attempt: 2,
+            nextRetryAt: "2026-12-21T12:00:04.000Z",
+            error: { type: "provider.rate-limit", message: " Rate limited " },
+          },
+        },
+        now,
+      ),
+    ).toEqual({ attempt: 2, delayMs: 4000, error: "Rate limited" });
+    expect(parseOpencodeRetry({ "opencode/retry": { error: "boom" } }, now)).toEqual({
+      attempt: 1,
+      error: "boom",
+    });
+  });
+
+  it("is null when the retry starts and undefined when the update says nothing about it", () => {
+    expect(parseOpencodeRetry({ "opencode/retry": null }, now)).toBeNull();
+    expect(parseOpencodeRetry({ codex: {} }, now)).toBeUndefined();
+    expect(parseOpencodeRetry(undefined, now)).toBeUndefined();
+  });
+
+  it("ignores a child session's retry", () => {
+    expect(
+      parseOpencodeRetry(
+        { "opencode/retry": { attempt: 1 }, "opencode/child-session": { id: "ses_c" } },
+        now,
+      ),
+    ).toBeUndefined();
+  });
+});
 
 describe("parseExtProgress", () => {
   it("reads omp's retry notifications", () => {

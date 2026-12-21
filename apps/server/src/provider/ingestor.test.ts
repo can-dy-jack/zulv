@@ -243,3 +243,42 @@ describe("ingestor model changes", () => {
     ingestor.dispose();
   });
 });
+
+describe("ingestor retries", () => {
+  it("leaves the cap out of the message when the agent reports none", () => {
+    const { written, ingestor } = setup("realtime");
+    const retry = (status: "waiting" | "failed", maxAttempts?: number) =>
+      ingestor.handle("t", {
+        type: "retry.updated",
+        runId: "r",
+        nativeKey: `k:${maxAttempts ?? "none"}`,
+        status,
+        attempt: 2,
+        ...(maxAttempts === undefined ? {} : { maxAttempts }),
+        ...(status === "waiting" ? { delayMs: 3000 } : {}),
+        error: "Overloaded",
+      });
+    retry("waiting");
+    retry("failed");
+    retry("waiting", 5);
+    retry("failed", 5);
+    const messages = written.flatMap((event) =>
+      event.type === "turn-item.updated" && event.payload.message !== undefined
+        ? [event.payload.message]
+        : [],
+    );
+    expect(messages).toEqual([
+      {
+        key: "run.retryingUncapped",
+        params: { error: "Overloaded", attempt: "2", seconds: "3" },
+      },
+      { key: "run.retryFailedUncapped", params: { error: "Overloaded", attempt: "2" } },
+      {
+        key: "run.retrying",
+        params: { error: "Overloaded", attempt: "2", max: "5", seconds: "3" },
+      },
+      { key: "run.retryFailed", params: { error: "Overloaded", attempt: "2", max: "5" } },
+    ]);
+    ingestor.dispose();
+  });
+});

@@ -1070,17 +1070,18 @@ export function createIngestor({
         }
         case "retry.updated": {
           settleText(state, "");
+          const capped = event.maxAttempts !== undefined;
           const params = {
             error: clipRetryError(event.error),
             attempt: String(event.attempt),
-            max: String(event.maxAttempts),
+            ...(capped ? { max: String(event.maxAttempts) } : {}),
           };
-          // 没报等多久的(Codex 的重连)不写秒数
+          // 没报等多久的(Codex 的重连)不写秒数;没报最多几次的(opencode)不写上限
           const message =
             event.status === "waiting"
               ? event.delayMs === undefined
-                ? ref("run.retryingNow", params)
-                : ref("run.retrying", {
+                ? ref(capped ? "run.retryingNow" : "run.retryingUncappedNow", params)
+                : ref(capped ? "run.retrying" : "run.retryingUncapped", {
                     ...params,
                     seconds: String(Math.max(1, Math.round(event.delayMs / 1000))),
                   })
@@ -1088,7 +1089,9 @@ export function createIngestor({
                   event.status === "succeeded"
                     ? "run.retrySucceeded"
                     : event.status === "failed"
-                      ? "run.retryFailed"
+                      ? capped
+                        ? "run.retryFailed"
+                        : "run.retryFailedUncapped"
                       : "run.retryCancelled",
                   params,
                 );

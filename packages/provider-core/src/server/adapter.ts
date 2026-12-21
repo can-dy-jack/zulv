@@ -325,7 +325,8 @@ export type AdapterEvent =
       readonly nativeKey: string;
       readonly status: "waiting" | "succeeded" | "failed" | "cancelled";
       readonly attempt: number;
-      readonly maxAttempts: number;
+      /** agent 没说最多重试几次(opencode)就没有。 */
+      readonly maxAttempts?: number;
       /** 只有 `waiting` 有;agent 没说要等多久(Codex 的重连)就没有。 */
       readonly delayMs?: number;
       readonly error: string;

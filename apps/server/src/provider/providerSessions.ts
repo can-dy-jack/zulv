@@ -57,7 +57,7 @@ export function deleteProviderSession(db: Db, threadId: string, provider: string
   clearRunAnchors(db, threadId, provider);
 }
 
-// ---- 原生分支(只有 `capabilities.branching` 的 agent,现在是 pi 和 Claude) ----
+// ---- 原生分支(只有 `capabilities.branching` 的 agent,现在是 pi、Claude、Codex;opencode 不报锚点,只有整段复制) ----
 // 每个回合开始时记一行锚点(`beginRunAnchor`,anchor 先空着,agent 报了 `turn.anchor` 再填)。回退、分支到新对话时
 // 不再一律作废会话,而是记下"下次开会话时在原会话上截到哪个锚点之前 / 从哪个会话复制"(`branch_json`),
 // 游标改成被截掉的那个回合开始前的值,之后照常按游标补发它没看过的回合。锚点只记当前会话这一脉:

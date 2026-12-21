@@ -1,11 +1,18 @@
 /**
  * agent 自己发起的回合(Codex 的 goal 续轮、后台任务):没有 `session/prompt`,所以也没有 `stopReason`。
  * ACP v1 没有标准信号,目前只认 codex-acp 的 `thread/status/changed`,它会转成
- * `session_info_update`,状态在 `_meta.codex.threadStatus.type`。别的 agent 没有这个信号,这个功能对它们不生效。
+ * `session_info_update`,状态在 `_meta.codex.threadStatus.type`。连这个信号都没有的,只有开了 `quietTurns` 的
+ * (opencode)按回合外到的输出开、按安静收尾(`QUIET_TURN_END_MS`);别的 agent 这个功能不生效。
  */
 
 /** 回合之间 `idle` 和下一个 `active` 常常同一毫秒到:`idle` 之后等这么久没有 `active`,才算自发回合结束。 */
 export const AUTONOMOUS_IDLE_GRACE_MS = 1200;
+
+/**
+ * 没有忙 / 闲信号的 agent(`quietTurns`,opencode)自己续的回合:这么久没有新的更新、也没有在跑的工具,就算结束。
+ * 判早了只是把一轮拆成两个自发回合,不丢内容。
+ */
+export const QUIET_TURN_END_MS = 5000;
 
 const IDLE_STATUSES: ReadonlySet<string> = new Set(["idle", "notLoaded", "systemError"]);
 

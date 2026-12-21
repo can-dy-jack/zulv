@@ -42,6 +42,12 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The model request failed (${p.error ?? ""}); it went through on retry ${p.attempt ?? ""}.`,
   "run.retryFailed": (p) =>
     `The model request failed (${p.error ?? ""}); automatic retries ran out (${p.attempt ?? ""} of ${p.max ?? ""}).`,
+  "run.retryingUncapped": (p) =>
+    `The model request failed (${p.error ?? ""}); retrying in ${p.seconds ?? ""}s (attempt ${p.attempt ?? ""}).`,
+  "run.retryingUncappedNow": (p) =>
+    `The model request failed (${p.error ?? ""}); retrying (attempt ${p.attempt ?? ""}).`,
+  "run.retryFailedUncapped": (p) =>
+    `The model request failed (${p.error ?? ""}); it still failed after ${p.attempt ?? ""} automatic retries.`,
   "run.agentNotice": (p) => p.text ?? "",
   "run.retryCancelled": (p) =>
     `The model request failed (${p.error ?? ""}); automatic retry was cancelled.`,

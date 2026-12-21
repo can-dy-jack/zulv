@@ -1,13 +1,13 @@
 import { PassThrough } from "node:stream";
 import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
-import { describe, expect, it } from "vite-plus/test";
-import { AUTONOMOUS_IDLE_GRACE_MS } from "./acpAutonomous.ts";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { AUTONOMOUS_IDLE_GRACE_MS, QUIET_TURN_END_MS } from "./acpAutonomous.ts";
 import { createAcpAdapter } from "./acpAdapter.ts";
 
 type Message = { id?: number; method?: string; params?: any };
 
 /** 内存里的脚本化 ACP agent;prompt 的响应由测试自己在合适的时刻发(`respond`)。 */
-function scriptedAgent() {
+function scriptedAgent(options: { quietTurns?: boolean } = {}) {
   const toAgent = new PassThrough();
   const fromAgent = new PassThrough();
   const sent: Message[] = [];
@@ -46,6 +46,7 @@ function scriptedAgent() {
   });
   const adapter = createAcpAdapter({
     connect: () => ({ input: fromAgent, output: toAgent, close: () => fromAgent.end() }),
+    ...options,
   });
   return { adapter, sent, agent };
 }
@@ -53,8 +54,8 @@ function scriptedAgent() {
 const tick = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
 const settle = () => tick(AUTONOMOUS_IDLE_GRACE_MS + 300);
 
-async function open() {
-  const { adapter, sent, agent } = scriptedAgent();
+async function open(options: { quietTurns?: boolean } = {}) {
+  const { adapter, sent, agent } = scriptedAgent(options);
   const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
   const events: AdapterEvent[] = [];
   session.onEvent((event) => events.push(event));
@@ -206,5 +207,106 @@ describe("agent-initiated turns (codex goal)", () => {
     await tick();
     await session.close();
     expect(events.at(-1)).toMatchObject({ type: "turn.terminal", status: "interrupted" });
+  });
+});
+
+describe("agent-initiated turns without a busy signal (opencode quietTurns)", () => {
+  afterEach(() => vi.useRealTimers());
+  /** 开会话本身要等计时器:开好之后再换成假的 */
+  const openFaked = async (options: { quietTurns?: boolean } = {}) => {
+    const opened = await open(options);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const close = async () => {
+      vi.useRealTimers();
+      await opened.session.close();
+    };
+    return { ...opened, close };
+  };
+  const wait = (ms = 30) => vi.advanceTimersByTimeAsync(ms);
+  const message = (
+    agent: { notify: (update: unknown) => void },
+    messageId: string,
+    text: string,
+    kind = "agent_message_chunk",
+  ) => agent.notify({ sessionUpdate: kind, messageId, content: { type: "text", text } });
+
+  it("回合之外的新输出开一个自发回合,安静一段时间后收尾;在跑的工具撑住回合", async () => {
+    const { session, agent, events, kinds, close } = await openFaked({ quietTurns: true });
+    session.startTurn({ runId: "r1", text: "launch a background subagent" });
+    await wait();
+    message(agent, "m1", "launched");
+    agent.respondToPrompt();
+    await wait();
+    // 同一条消息迟到的尾巴不算新的一轮
+    message(agent, "m1", " it");
+    await wait(QUIET_TURN_END_MS + 100);
+    expect(kinds()).toEqual(["delta:launched", "terminal:completed"]);
+
+    // 子 agent 跑完,opencode 自己续一轮:思考、工具、回复
+    message(agent, "m2:reasoning:0", "now run ls", "agent_thought_chunk");
+    await wait();
+    const started = events.find((event) => event.type === "turn.started") as { runId: string };
+    expect(started).toMatchObject({ origin: "agent" });
+    agent.notify({ sessionUpdate: "tool_call", toolCallId: "c1", title: "ls", status: "pending" });
+    await wait(QUIET_TURN_END_MS + 100);
+    // 工具还在跑:不收尾
+    expect(events.at(-1)?.type).not.toBe("turn.terminal");
+    agent.notify({ sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" });
+    message(agent, "m3", "SUBAGENT SAID: finished");
+    await wait(QUIET_TURN_END_MS - 1000);
+    expect(events.at(-1)?.type).not.toBe("turn.terminal");
+    await wait(1100);
+    expect(events.at(-1)).toEqual({
+      type: "turn.terminal",
+      runId: started.runId,
+      status: "completed",
+      error: null,
+    });
+    expect(
+      events.flatMap((event) =>
+        event.type === "item.delta" || event.type === "item.updated" ? [event.runId] : [],
+      ),
+    ).toEqual(["r1", started.runId, started.runId, started.runId, started.runId]);
+    await close();
+  });
+
+  it("没有开 quietTurns 的 agent 回合外的输出照旧丢掉", async () => {
+    const off = await openFaked();
+    off.session.startTurn({ runId: "r1", text: "hi" });
+    await wait();
+    off.agent.respondToPrompt();
+    await wait();
+    message(off.agent, "m2", "later");
+    await wait(QUIET_TURN_END_MS + 100);
+    expect(off.kinds()).toEqual(["terminal:completed"]);
+    await off.close();
+  });
+
+  it("开了 quietTurns 的在第一个回合之前也不开自发回合", async () => {
+    const on = await openFaked({ quietTurns: true });
+    message(on.agent, "m0", "before any turn");
+    await wait();
+    expect(on.events.some((event) => event.type === "turn.started")).toBe(false);
+    await on.close();
+  });
+
+  it("排队的消息在自发回合没收尾时开始:先结束它,再发 prompt", async () => {
+    const { session, sent, agent, kinds, close } = await openFaked({ quietTurns: true });
+    session.startTurn({ runId: "r1", text: "hi" });
+    await wait();
+    agent.respondToPrompt();
+    await wait();
+    message(agent, "m2", "background result");
+    await wait();
+    session.startTurn({ runId: "r2", text: "next" });
+    await wait();
+    expect(kinds()).toEqual([
+      "terminal:completed",
+      "started:agent",
+      "delta:background result",
+      "terminal:completed",
+    ]);
+    expect(sent.filter((m) => m.method === "session/prompt")).toHaveLength(2);
+    await close();
   });
 });

@@ -1349,11 +1349,22 @@ export function createAgentRegistry({
 
   /**
    * 能在自己的会话上回退 / 分支的 ACP agent(Session Cursors 草案,核对过 claude-agent-acp 0.113、0.118 和
-   * codex-acp 2.16.1 的游标、rewind 和 fork)。
+   * codex-acp 2.16.1 的游标、rewind 和 fork)。`fork`:只能整个会话复制(opencode 2.5.1 实测 `session/fork`
+   * 复制出的会话带着历史、之后互不影响;没有游标和 rewind,1.x 不声明 fork 时退回文字交接)。
    */
-  const branchingOf = (agent: AgentDef): boolean => {
+  const branchingOf = (agent: AgentDef): true | "fork" | undefined => {
     const id = agent.base ?? agent.id;
-    return id === "claude" || id === "claude-acp" || codexBased(agent);
+    if (id === "claude" || id === "claude-acp" || codexBased(agent)) return true;
+    return opencodeBased(agent) ? "fork" : undefined;
+  };
+
+  /**
+   * opencode(内置的和 Registry 里的 opencode-v2):后台子 agent 跑完后它自己续的一轮没有忙 / 闲信号,
+   * 靠 `quietTurns` 接住(2.5.1 实测)。
+   */
+  const opencodeBased = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "opencode" || id === "opencode-v2";
   };
 
   /** codex-acp(内置的 Codex 和 Registry 里的 codex-acp):只对它打开、核对过的 ACP 声明。 */
@@ -1406,8 +1417,9 @@ export function createAgentRegistry({
             ...(contextInspectOf(agent) === undefined
               ? {}
               : { contextInspect: contextInspectOf(agent)! }),
-            ...(branchingOf(agent) ? { branching: true } : {}),
+            ...(branchingOf(agent) === undefined ? {} : { branching: branchingOf(agent)! }),
             ...(codexBased(agent) ? { planUpdates: true, subagents: true } : {}),
+            ...(opencodeBased(agent) ? { quietTurns: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

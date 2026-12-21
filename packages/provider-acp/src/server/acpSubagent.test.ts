@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { subagentInfo } from "./acpSubagent.ts";
+import { subagentInfo, subagentLaunch } from "./acpSubagent.ts";
 
 describe("subagentInfo", () => {
   it("recognizes Claude's Agent and Task launches", () => {
@@ -21,5 +21,38 @@ describe("subagentInfo", () => {
     expect(subagentInfo({ other: 1 })).toBeNull();
     expect(subagentInfo(null)).toBeNull();
     expect(subagentInfo("x")).toBeNull();
+  });
+
+  it("reads opencode's child session marker", () => {
+    expect(
+      subagentInfo({
+        "opencode/child-session": { id: "ses_c", parentID: "ses_p", depth: 1, title: "Read a" },
+      }),
+    ).toEqual({ childSession: { id: "ses_c", title: "Read a" } });
+    expect(subagentInfo({ "opencode/child-session": { id: "ses_c" } })).toEqual({
+      childSession: { id: "ses_c" },
+    });
+    expect(subagentInfo({ "opencode/child-session": { title: "x" } })).toBeNull();
+  });
+});
+
+describe("subagentLaunch", () => {
+  it("recognizes opencode's subagent tool and the child session it reports on return", () => {
+    expect(subagentLaunch({ name: "subagent", rawInput: {} })).toEqual({});
+    expect(
+      subagentLaunch({
+        name: "subagent",
+        rawInput: { agent: "general", description: "Read a", prompt: "..." },
+        rawOutput: { metadata: { sessionID: "ses_c", status: "running" } },
+      }),
+    ).toEqual({ description: "Read a", childSession: "ses_c" });
+    expect(subagentLaunch({ name: "task", rawInput: { description: "Old" } })).toEqual({
+      description: "Old",
+    });
+  });
+
+  it("ignores other tools", () => {
+    expect(subagentLaunch({ name: "read", rawInput: { description: "x" } })).toBeNull();
+    expect(subagentLaunch({ rawInput: { description: "x" } })).toBeNull();
   });
 });

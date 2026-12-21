@@ -14,7 +14,7 @@ function scriptedAgent(
   adapterOptions: {
     promptSuggestions?: () => boolean;
     contextInspect?: "claude-markdown" | "omp-text";
-    branching?: boolean;
+    branching?: boolean | "fork";
     planUpdates?: boolean;
     subagents?: boolean;
   } = {},
@@ -324,6 +324,102 @@ describe("AcpSession subagent tool calls", () => {
       { kind: "think", nativeId: "a1", subagent: true },
       { kind: "read", nativeId: "c1", parentId: "a1" },
       { kind: "think", nativeId: "a1", subagent: true },
+    ]);
+    await session.close();
+  });
+
+  it("nests opencode's child session tool calls under the subagent launch (2.5.1 shapes)", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    const childMeta = (id: string, title: string) => ({
+      "opencode/child-session": { id, parentID: "s1", depth: 1, title },
+    });
+    // 后台子 agent:派出它的调用先返回,带子会话 id
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "call_a",
+      name: "subagent",
+      title: "subagent",
+      kind: "think",
+      status: "pending",
+      rawInput: {},
+    });
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "call_a",
+      status: "in_progress",
+      title: "subagent",
+      rawInput: { agent: "general", description: "Read a", prompt: "read a" },
+    });
+    // 前台子 agent:派出它的调用还在跑,只能按子任务标题对上
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "call_b",
+      name: "subagent",
+      title: "subagent",
+      kind: "think",
+      status: "in_progress",
+      rawInput: { description: "Grep b", prompt: "grep b" },
+    });
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "call_a",
+      status: "completed",
+      rawOutput: { metadata: { sessionID: "ses_a", status: "running" } },
+    });
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "ses_a:call_1",
+      name: "read",
+      title: "Read a: read",
+      kind: "read",
+      status: "pending",
+      _meta: childMeta("ses_a", "Read a"),
+    });
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "ses_b:call_2",
+      name: "grep",
+      title: "Grep b: grep",
+      kind: "search",
+      status: "pending",
+      _meta: childMeta("ses_b", "Grep b"),
+    });
+    // 认不出派出者的子会话:保持平铺,标题不动
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "ses_x:call_3",
+      title: "Other: bash",
+      kind: "execute",
+      status: "pending",
+      _meta: childMeta("ses_x", "Other"),
+    });
+    await flush();
+    const last = new Map<string, { text: string; tool: unknown }>();
+    for (const event of events)
+      if (event.type === "item.updated" && event.item.tool !== null)
+        last.set(event.item.tool.nativeId, { text: event.item.text, tool: event.item.tool });
+    expect([...last.values()]).toEqual([
+      { text: "Read a", tool: { kind: "think", nativeId: "call_a", subagent: true } },
+      { text: "Grep b", tool: { kind: "think", nativeId: "call_b", subagent: true } },
+      { text: "read", tool: { kind: "read", nativeId: "ses_a:call_1", parentId: "call_a" } },
+      { text: "grep", tool: { kind: "search", nativeId: "ses_b:call_2", parentId: "call_b" } },
+      { text: "Other: bash", tool: { kind: "execute", nativeId: "ses_x:call_3" } },
     ]);
     await session.close();
   });
@@ -1038,6 +1134,56 @@ describe("AcpSession Codex tool output, images and retries", () => {
       { type: "retry.updated", status: "failed", attempt: 5, maxAttempts: 5, error: "503" },
       { type: "turn.terminal", status: "failed" },
     ]);
+    await session.close();
+  });
+
+  it("turns opencode's retry status into one retry that succeeds on output after it restarts", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    const retry = (value: unknown) =>
+      agent.notify({ sessionUpdate: "session_info_update", _meta: { "opencode/retry": value } });
+    const scheduled = (attempt: number) => ({
+      attempt,
+      nextRetryAt: new Date(Date.now() + 5000).toISOString(),
+      error: { type: "provider.overloaded", message: "Overloaded" },
+    });
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    retry(scheduled(1));
+    retry(null);
+    // 重试又失败了:同一轮的下一次;等待期间不会因为别的更新算成功
+    retry(scheduled(2));
+    agent.notify({ sessionUpdate: "usage_update", used: 10, size: 100 });
+    retry(null);
+    agent.notify({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "msg_1",
+      content: { type: "text", text: "ok" },
+    });
+    await flush();
+    const retries = events.filter((event) => event.type === "retry.updated");
+    expect(retries).toMatchObject([
+      { status: "waiting", attempt: 1, nativeKey: "retry:1", error: "Overloaded" },
+      { status: "waiting", attempt: 2, nativeKey: "retry:1" },
+      { status: "succeeded", attempt: 2, nativeKey: "retry:1" },
+    ]);
+    for (const event of retries) expect(event).not.toHaveProperty("maxAttempts");
+    const delay = (retries[0] as { delayMs?: number }).delayMs ?? 0;
+    expect(delay).toBeGreaterThan(4000);
+    expect(delay).toBeLessThanOrEqual(5000);
     await session.close();
   });
 });
@@ -1943,5 +2089,36 @@ describe("AcpSession native branching (session cursors)", () => {
     expect(fresh.resumed).toBe(false);
     expect(methods(failing.sent)).not.toContain("session/resume");
     await fresh.close();
+  });
+
+  it("copies whole sessions without declaring cursors when the agent can only fork (opencode)", async () => {
+    const forkOnly = () =>
+      scriptedAgent((message) => (message.method === "session/resume" ? {} : reply(message)), {
+        branching: "fork",
+      });
+    const copy = forkOnly();
+    expect(copy.adapter.capabilities.branching).toBe(true);
+    const copied = await copy.adapter.openSession({
+      threadId: "t2",
+      cwd: "/tmp",
+      branch: { from: "s1" },
+    });
+    expect(copied.nativeSessionId).toBe("s2");
+    expect(copied.resumed).toBe(true);
+    expect(
+      copy.sent.find((m) => m.method === "initialize")?.params.clientCapabilities.session,
+    ).toEqual({ compaction: {}, notices: {} });
+    expect(copy.sent.find((m) => m.method === "session/fork")?.params).toEqual({
+      sessionId: "s1",
+      cwd: "/tmp",
+      mcpServers: [],
+    });
+    await copied.close();
+
+    // 接回照旧用 session/resume,不为游标回放历史
+    const resumed = forkOnly();
+    await resumed.adapter.openSession({ threadId: "t", cwd: "/tmp", resume: "s1" });
+    expect(methods(resumed.sent)).toContain("session/resume");
+    expect(methods(resumed.sent)).not.toContain("session/load");
   });
 });

@@ -1,7 +1,8 @@
 /**
  * agent 用扩展通知(方法名以 `_` 开头)报的回合内进展。ACP v1 没有自动重试、自动压缩的标准更新
  * (omp 也不发 `compaction_update`),这里只认核对过的:omp 的 `_omp/retry/start|end` 和
- * `_omp/compaction/start|end`(2026-12 读 omp 19.8 的 ACP 源码核对字段)。
+ * `_omp/compaction/start|end`(2026-12 读 omp 19.8 的 ACP 源码核对字段)。opencode 的重试不是扩展通知,
+ * 写在 `session_info_update` 的 `_meta` 里,见 `parseOpencodeRetry`。
  */
 export type ExtProgress =
   | {
@@ -91,4 +92,34 @@ export function parseExtProgress(
     default:
       return null;
   }
+}
+
+/** opencode 安排的一次重试:第几次、还要等多久、让它重试的错误。 */
+export interface OpencodeRetry {
+  readonly attempt: number;
+  readonly delayMs?: number;
+  readonly error: string;
+}
+
+/**
+ * opencode 的重试状态(2026-12 读 2.5.1 的 ACP 源码核对):`session_info_update._meta["opencode/retry"]`,
+ * 安排了重试时是 `{ attempt, nextRetryAt(ISO), error: { message, ... } }`,重试开始发请求时置为 null
+ * (不代表成功,失败了会再安排下一次);没有最大次数。子会话的(同时带 `opencode/child-session`)不算。
+ * 返回 undefined:这条更新没说重试;null:重试开始了。
+ */
+export function parseOpencodeRetry(meta: unknown, now: number): OpencodeRetry | null | undefined {
+  const value = record(meta);
+  if (value === null || !("opencode/retry" in value) || value["opencode/child-session"] != null)
+    return undefined;
+  const retry = value["opencode/retry"];
+  if (retry === null) return null;
+  const fields = record(retry);
+  if (fields === null) return undefined;
+  const at = typeof fields["nextRetryAt"] === "string" ? Date.parse(fields["nextRetryAt"]) : NaN;
+  const error = fields["error"];
+  return {
+    attempt: positiveInt(fields["attempt"]) ?? 1,
+    ...(Number.isNaN(at) ? {} : { delayMs: Math.max(0, at - now) }),
+    error: text(error) ?? text(record(error)?.["message"]) ?? "Unknown error",
+  };
 }

@@ -25,6 +25,7 @@ import {
 import { parseFormElicitation, type ElicitationFormParams } from "./acpElicitation.ts";
 import {
   AUTONOMOUS_IDLE_GRACE_MS,
+  QUIET_TURN_END_MS,
   agentBusyOf,
   autonomousOnAutoEnd,
   autonomousOnBusy,
@@ -52,11 +53,16 @@ import {
   type ModeAxis,
   type ModeSetup,
 } from "./acpPlanMode.ts";
-import { subagentInfo } from "./acpSubagent.ts";
+import { subagentInfo, subagentLaunch } from "./acpSubagent.ts";
 import { acpToolDetail, acpToolImages, mergeToolStream, type ToolStream } from "./acpToolDetail.ts";
 import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
 import { parseContextMarkdown, parseContextReport } from "./acpContext.ts";
-import { parseExtProgress, type ExtProgress } from "./acpExtNotifications.ts";
+import {
+  parseExtProgress,
+  parseOpencodeRetry,
+  type ExtProgress,
+  type OpencodeRetry,
+} from "./acpExtNotifications.ts";
 import { compactCommandText, parseCompactReply } from "./acpCompact.ts";
 import { parseCodexError, type CodexError } from "./acpCodexError.ts";
 
@@ -83,8 +89,16 @@ export interface AcpAdapterOptions {
   /**
    * 原生分支(ACP 的 Session Cursors 草案)只给核对过的 agent 开(Claude、Codex):声明 `session.cursors` / `session.rewind`,
    * 回合开始时 agent 报的游标发成 `turn.anchor`,回退和分支到新对话在 agent 自己的会话上截断或复制(`openBranch`)。
+   * `fork`:agent 只能整个会话复制(`session/fork`,没有游标和 rewind;核对过 opencode 2.5.1),不声明游标,
+   * 只有从最新一轮分支到新对话走原生复制,回退和从中间分支照旧文字交接。
    */
-  readonly branching?: boolean;
+  readonly branching?: boolean | "fork";
+  /**
+   * agent 自己续的回合没有忙 / 闲信号(opencode 2.5.1 实测:父回合返回后,后台子 agent 或后台 shell 跑完时它自己
+   * 再跑一轮,只推送更新,不发开始、结束,也不报用量)。打开后,回合之外到的新输出开一个自发回合,
+   * 安静 `QUIET_TURN_END_MS` 并且没有在跑的工具、没有等回答的请求就收尾(见 `startsQuietTurn`)。
+   */
+  readonly quietTurns?: boolean;
   /**
    * 声明 `plan`(核对过 codex-acp):待办清单改发 `plan_update`(`type: "items"`),计划模式写的 Markdown 计划
    * 随写随发 `plan_update`(`type: "markdown"`,每次是完整的当前内容),清单清空发 `plan_removed`。
@@ -117,6 +131,8 @@ interface ToolState {
   /** 从 `_meta` 认出来的子 agent 信息(后来的更新不带 `_meta` 时沿用)。 */
   subagent?: true;
   parentId?: string;
+  /** 原始工具名(opencode 在第一次 `tool_call` 里给的非标准字段 `name`)。 */
+  name?: string;
 }
 
 /** 会话对象建好之前到的更新是哪个会话的(通知里的 `sessionId`;子 agent 会话的要丢掉)。 */
@@ -140,6 +156,8 @@ interface SessionUpdate {
     readonly mimeType?: string;
   };
   readonly toolCallId?: string;
+  /** tool_call:原始工具名(opencode 的扩展字段) */
+  readonly name?: unknown;
   /** tool_call / tool_call_update */
   readonly rawInput?: unknown;
   readonly rawOutput?: unknown;
@@ -940,7 +958,12 @@ async function withModel(
 export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
     id: "acp",
-    capabilities: { approvals: true, ...(options.branching === true ? { branching: true } : {}) },
+    capabilities: {
+      approvals: true,
+      ...(options.branching === undefined || options.branching === false
+        ? {}
+        : { branching: true }),
+    },
     async openSession({
       cwd,
       resume,
@@ -967,10 +990,13 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         early.push(update);
       });
       try {
-        const branching = options.branching === true && ephemeral !== true;
+        const branching =
+          options.branching !== undefined && options.branching !== false && ephemeral !== true;
+        // 有游标的(不是只能整段复制的)才声明 cursors / rewind,接回时才要回放历史
+        const cursors = branching && options.branching === true;
         const init = await initialize(connection, {
           promptSuggestions: ephemeral !== true && options.promptSuggestions?.() === true,
-          branching,
+          branching: cursors,
           planUpdates: options.planUpdates === true,
           subagents: ephemeral !== true && options.subagents === true,
         });
@@ -991,7 +1017,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
             ? await openBranch(connection, init, branch, resume, cwd, mcp)
             : resume === undefined || ephemeral === true
               ? null
-              : await tryResume(connection, init, resume, cwd, mcp, branching).then((resumed) =>
+              : await tryResume(connection, init, resume, cwd, mcp, cursors).then((resumed) =>
                   resumed === null ? null : { sessionId: resume, setup: resumed.setup },
                 );
         let session: AcpSession;
@@ -1034,6 +1060,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.titleSupported =
           ephemeral !== true && init?.agentCapabilities?.sessionCapabilities?.title != null;
         session.turnUsage = options.turnUsage;
+        session.quietTurns = ephemeral !== true && options.quietTurns === true;
         const contextInspect = options.contextInspect;
         if (contextInspect !== undefined)
           session.inspectContext = () =>
@@ -1175,6 +1202,8 @@ class AcpSession implements ProviderSession {
   private segment = 0;
   private lastChunk: "a" | "r" | "t" | "i" | null = null;
   private readonly tools = new Map<string, ToolState>();
+  /** 本回合子会话 → 派出它的工具调用(opencode,见 `launcherOf`)。 */
+  private readonly childLaunchers = new Map<string, string>();
   private readonly permissions = new Map<string, PendingRequest>();
   private stopRequested = false;
 
@@ -1232,12 +1261,13 @@ class AcpSession implements ProviderSession {
   private compactRun = false;
   /**
    * 正在进行的一轮自动重试;`retries` 是本回合第几轮(nativeKey 用)。omp 的扩展通知(`acpExtNotifications.ts`)
-   * 有明确的结束;Codex 的(`acpCodexError.ts`)没有,`implicit`:回合又有了模型输出就算重试成功。
+   * 有明确的结束;Codex 的(`acpCodexError.ts`)和 opencode 的(重试开始后)没有,`implicit`:回合又有了模型输出
+   * 就算重试成功。opencode 不报最多几次,`maxAttempts` 没有。
    */
   private retry: {
     key: string;
     attempt?: number;
-    maxAttempts: number;
+    maxAttempts?: number;
     error: string;
     implicit?: true;
   } | null = null;
@@ -1267,6 +1297,12 @@ class AcpSession implements ProviderSession {
   private sentTitle: string | null = null;
   /** 回合末 `usage` 要不要、怎么发成 `turn.usage`(见 `AcpAdapterOptions.turnUsage`)。 */
   turnUsage: AcpAdapterOptions["turnUsage"];
+  /** 见 `AcpAdapterOptions.quietTurns`。 */
+  quietTurns = false;
+  /** 当前的自发回合是靠输出认出来的(`quietTurns`),要靠安静收尾。 */
+  private quietAuto = false;
+  /** 最近一个回合里见过的消息 id:回合结束后才到的同一条消息的尾巴不算新的一轮。 */
+  private readonly turnMessages = new Set<string>();
   /** 只给开了 `contextInspect` 的 agent 设上(见 `probeContext`)。 */
   inspectContext?: () => Promise<ContextBreakdownInfo | null>;
   /** 正在探测上下文构成:不属于回合的回复文字收进 `text`;`done` 在探测结束时兑现。 */
@@ -1476,6 +1512,9 @@ class AcpSession implements ProviderSession {
     this.lastChunk = null;
     this.stopRequested = false;
     this.tools.clear();
+    this.childLaunchers.clear();
+    this.turnMessages.clear();
+    this.quietAuto = false;
     this.compactions.clear();
     this.compactRun = false;
     this.retry = null;
@@ -1505,6 +1544,52 @@ class AcpSession implements ProviderSession {
     this.resetTurn(runId);
     this.emit({ type: "turn.started", runId, origin: "agent" });
     this.flushPreamble(runId);
+  }
+
+  /**
+   * 回合之外到的这条更新是不是 agent 自己续的一轮的开头(`quietTurns`):开过回合之后、不在回放 / 探测 / 本地命令里,
+   * 是新的输出(文字、思考、新的工具调用),并且不是上个回合那条消息的尾巴。
+   */
+  private startsQuietTurn(update: SessionUpdate): boolean {
+    if (
+      !this.quietTurns ||
+      this.preamble !== null ||
+      this.replaying ||
+      this.probe !== null ||
+      this.quietPrompts > 0 ||
+      this.closedFired
+    )
+      return false;
+    if (typeof update.messageId === "string" && this.turnMessages.has(update.messageId))
+      return false;
+    switch (update.sessionUpdate) {
+      case "agent_message_chunk":
+      case "agent_thought_chunk":
+        return update.content?.type === "text" && (update.content.text ?? "") !== "";
+      case "tool_call":
+        return typeof update.toolCallId === "string";
+      default:
+        return false;
+    }
+  }
+
+  private beginQuietTurn(): void {
+    this.autonomous = { ...this.autonomous, auto: true };
+    this.beginAutonomousTurn();
+    this.quietAuto = true;
+  }
+
+  /** 靠安静收尾的自发回合:每来一条更新重新计时;到点时还有在跑的工具或等回答的请求就接着等。 */
+  private armQuietEnd(): void {
+    if (this.autoIdleTimer !== null) clearTimeout(this.autoIdleTimer);
+    this.autoIdleTimer = setTimeout(() => {
+      this.autoIdleTimer = null;
+      const busy =
+        [...this.tools.values()].some((tool) => tool.status === "running") ||
+        [...this.permissions.values()].some((pending) => pending.background !== true);
+      if (busy && !this.stopRequested) return this.armQuietEnd();
+      this.finishTurn(this.stopRequested ? "interrupted" : "completed", null);
+    }, QUIET_TURN_END_MS);
   }
 
   /** 第一个回合开始了:把此前 agent 自己说的话作为这个回合里的提示交出去,之后不再收集。 */
@@ -2121,9 +2206,36 @@ class AcpSession implements ProviderSession {
       runId,
       nativeKey: retry.key,
       status,
-      attempt: attempt ?? retry.attempt ?? retry.maxAttempts,
-      maxAttempts: retry.maxAttempts,
+      attempt: attempt ?? retry.attempt ?? retry.maxAttempts ?? 1,
+      ...(retry.maxAttempts === undefined ? {} : { maxAttempts: retry.maxAttempts }),
       error: error ?? retry.error,
+    });
+  }
+
+  /**
+   * opencode 的重试(`parseOpencodeRetry`):安排一次就是这一轮的一次等待;null 是重试开始发请求了,
+   * 之后有了模型输出就算成功,再失败它会安排下一次(还是这一轮)。只记回合里的。
+   */
+  private onOpencodeRetry(retry: OpencodeRetry | null): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    if (retry === null) {
+      if (this.retry !== null) this.retry.implicit = true;
+      return;
+    }
+    this.lastChunk = "t";
+    this.retry ??= { key: `retry:${++this.retries}`, error: retry.error };
+    delete this.retry.implicit;
+    this.retry.attempt = retry.attempt;
+    this.retry.error = retry.error;
+    this.emit({
+      type: "retry.updated",
+      runId,
+      nativeKey: this.retry.key,
+      status: "waiting",
+      attempt: retry.attempt,
+      ...(retry.delayMs === undefined ? {} : { delayMs: retry.delayMs }),
+      error: retry.error,
     });
   }
 
@@ -2190,14 +2302,15 @@ class AcpSession implements ProviderSession {
           error: progress.error,
         };
         this.retry.error = progress.error;
-        this.retry.maxAttempts = progress.maxAttempts ?? this.retry.maxAttempts;
+        const maxAttempts = progress.maxAttempts ?? this.retry.maxAttempts ?? progress.attempt;
+        this.retry.maxAttempts = maxAttempts;
         this.emit({
           type: "retry.updated",
           runId,
           nativeKey: this.retry.key,
           status: "waiting",
           attempt: progress.attempt,
-          maxAttempts: this.retry.maxAttempts,
+          maxAttempts,
           ...(progress.delayMs === undefined ? {} : { delayMs: progress.delayMs }),
           error: progress.error,
         });
@@ -2265,6 +2378,8 @@ class AcpSession implements ProviderSession {
         if (busy !== null) this.onAgentBusy(busy);
         const codexError = parseCodexError(update._meta);
         if (codexError !== null) this.onCodexError(codexError);
+        const opencodeRetry = parseOpencodeRetry(update._meta, Date.now());
+        if (opencodeRetry !== undefined) this.onOpencodeRetry(opencodeRetry);
         if (typeof update.title === "string" && update.title.trim() !== "")
           this.emit({ type: "title.updated", text: update.title.trim() });
         return;
@@ -2331,6 +2446,7 @@ class AcpSession implements ProviderSession {
       }
       return;
     }
+    if (this.runId === null && this.startsQuietTurn(update)) this.beginQuietTurn();
     const runId = this.runId;
     if (runId === null) {
       if (
@@ -2350,6 +2466,8 @@ class AcpSession implements ProviderSession {
       }
       return;
     }
+    if (this.quietAuto) this.armQuietEnd();
+    if (typeof update.messageId === "string") this.turnMessages.add(update.messageId);
     if (update.sessionUpdate === "cursor_update") {
       const capabilities = isRecordValue(update.capabilities) ? update.capabilities : null;
       if (
@@ -2553,11 +2671,22 @@ class AcpSession implements ProviderSession {
       (isRecordValue(update._meta) && update._meta["is_mcp_tool_call"] === true)
     )
       next.mcp = true;
+    const name = typeof update.name === "string" ? update.name : known?.name;
+    if (name !== undefined) next.name = name;
     const sub = subagentInfo(update._meta);
-    const subagent = sub === null ? known?.subagent : sub.subagent;
-    const parent = parentId ?? sub?.parentId ?? known?.parentId;
+    const launch = subagentLaunch(next);
+    if (launch?.childSession !== undefined) this.childLaunchers.set(launch.childSession, id);
+    // opencode 的标题就是工具名 `subagent`:换成子任务标题
+    if (launch?.description !== undefined && next.title === name) next.title = launch.description;
+    const subagent = launch !== null ? true : sub === null ? known?.subagent : sub.subagent;
+    const parent =
+      parentId ?? sub?.parentId ?? this.launcherOf(sub?.childSession) ?? known?.parentId;
     if (subagent !== undefined) next.subagent = subagent;
     if (parent !== undefined) next.parentId = parent;
+    // 挂到子 agent 下面了,agent 加在工具标题前面的子任务标题就是重复
+    const prefix = sub?.childSession?.title;
+    if (parent !== undefined && prefix !== undefined && next.title.startsWith(`${prefix}: `))
+      next.title = next.title.slice(prefix.length + 2);
     this.tools.set(id, next);
     const detail = acpToolDetail(next);
     const proposedPlan = next.kind === "switch_mode" ? proposedPlanOf(next) : undefined;
@@ -2580,6 +2709,25 @@ class AcpSession implements ProviderSession {
       },
     });
     this.emitToolImages(runId, id, next);
+  }
+
+  /**
+   * 子会话(opencode)里的调用挂在哪个工具调用下面:派出它的 `subagent` 调用返回时报了子会话 id 就用它;
+   * 还没返回(前台跑的子 agent)就按子任务标题找本回合还没对上子会话的那个。都对不上就不挂。
+   */
+  private launcherOf(
+    child: { readonly id: string; readonly title?: string } | undefined,
+  ): string | undefined {
+    if (child === undefined) return undefined;
+    const known = this.childLaunchers.get(child.id);
+    if (known !== undefined || child.title === undefined) return known;
+    const claimed = new Set(this.childLaunchers.values());
+    for (const [toolId, tool] of this.tools) {
+      if (claimed.has(toolId) || subagentLaunch(tool)?.description !== child.title) continue;
+      this.childLaunchers.set(child.id, toolId);
+      return toolId;
+    }
+    return undefined;
   }
 
   /**
