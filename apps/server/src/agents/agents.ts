@@ -21,6 +21,7 @@ import type {
 } from "@zulv/contracts";
 import type { ProviderAdapter, ProviderInspection } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
+import { writePiMcpExtension } from "@zulv/provider-pi/server/mcpExtension";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
 import type { QuotaProbeTarget } from "@zulv/usage/server";
 import {
@@ -857,6 +858,8 @@ export interface AgentRegistryOptions {
   readonly fakeAgentCommand?: ReadonlyArray<string>;
   /** pi 的会话文件放在这个目录下,不污染用户自己的 ~/.pi。 */
   readonly piSessionDir?: string;
+  /** zulv 给 pi 带的扩展(接 MCP 用)写在这个目录下。 */
+  readonly piExtensionDir?: string;
   /** zulv 替用户装的 agent 放在这里(`<toolsDir>/<agentId>/<version>/`)。 */
   readonly toolsDir?: string;
   /** zulv 托管的账号隔离目录根路径(`<profilesDir>/<agentId>`)。 */
@@ -984,6 +987,7 @@ export function createAgentRegistry({
   db,
   fakeAgentCommand,
   piSessionDir = join(tmpdir(), "zulv-pi-sessions"),
+  piExtensionDir = join(tmpdir(), "zulv-pi-extensions"),
   toolsDir = join(tmpdir(), "zulv-tools"),
   profilesDir = join(toolsDir, "..", "profiles"),
   env = process.env,
@@ -1372,6 +1376,7 @@ export function createAgentRegistry({
                 ...extraEnv,
               };
             },
+            mcpExtension: () => writePiMcpExtension(piExtensionDir),
           })
         : createAcpAdapter({
             connect: (cwd) => {

@@ -110,6 +110,7 @@ const core = startCore({
           }
         : {}),
       piSessionDir: join(home, "pi-sessions"),
+      piExtensionDir: join(home, "pi-extensions"),
       toolsDir: join(home, "tools"),
       profilesDir: join(home, "profiles"),
       // 用模型库补全模型的上下文、输出、模态等 agent 没说的信息(模型库刷新后跟着换)

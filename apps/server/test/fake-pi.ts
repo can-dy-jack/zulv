@@ -12,6 +12,8 @@ import { StringDecoder } from "node:string_decoder";
 //   retry    第一次请求 529,自动重试一次后成功;retryfail 重试 2 次仍失败;retrywait 重试前等 5 秒(用来测停止)
 //   ui       先发一个扩展 UI 的 confirm 请求,等到回答再继续(回复 `ui:<回答的 JSON>`);uiselect / uiinput /
 //            uieditor 换成对应的弹窗,uitimeout 的 confirm 带 300ms 超时(到点按默认值处理,回答 `{"timedOut":true}`)
+//   mcp-tools / mcp-threads  用 `-e` 扩展注册的 MCP 服务列工具 / 调 list_threads,回复
+//            `MCP>服务名 exposure env:gone|left 状态码 响应<MCP`(env 是扩展读完后环境变量还在不在)
 //   hang     回合不结束,也不响应 abort
 //   crash    流式到一半 process.exit(1)
 //   long     连续输出几千块
@@ -46,6 +48,28 @@ const argValue = (flag: string) => {
   const index = process.argv.indexOf(flag);
   return index === -1 ? undefined : process.argv[index + 1];
 };
+// `-e <扩展>`:像真实 pi 一样加载扩展(zulv 接 MCP 的那个),记下它注册的 MCP 服务
+const mcpServers: Array<{ name: string; config: Rec }> = [];
+const extension = argValue("-e");
+if (extension !== undefined) {
+  const loaded = (await import(extension)) as { default: (pi: Rec) => void };
+  loaded.default({
+    registerMcpServer: (name: string, config: Rec) => mcpServers.push({ name, config }),
+  });
+}
+const mcpEnvLeft = process.env["ZULV_PI_MCP"] !== undefined;
+
+async function callMcp(method: string, params: unknown) {
+  const server = mcpServers[0];
+  if (server === undefined) return "no mcp server was given";
+  const response = await fetch(String(server.config["url"]), {
+    method: "POST",
+    headers: { "content-type": "application/json", ...server.config["headers"] },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  return `${server.name} ${server.config["exposure"]} env:${mcpEnvLeft ? "left" : "gone"} ${response.status} ${await response.text()}`;
+}
+
 const sessionId = argValue("--session-id") ?? "none";
 const sessionFile = join(argValue("--session-dir") ?? process.cwd(), `${sessionId}.count`);
 let messageCount = existsSync(sessionFile) ? Number(readFileSync(sessionFile, "utf8")) : 0;
@@ -183,6 +207,15 @@ async function runPrompt(message: string, images = 0) {
 
   if (retryFailed || (aborted && retried > 0)) {
     // 重试用完(或等重试时被停):不再输出正文
+  } else if (lower.includes("mcp-")) {
+    const text = `MCP>${await callMcp(
+      lower.includes("mcp-tools") ? "tools/list" : "tools/call",
+      lower.includes("mcp-tools") ? {} : { name: "list_threads", arguments: {} },
+    )}<MCP`;
+    update({ type: "text_start", contentIndex: index });
+    update({ type: "text_delta", contentIndex: index, delta: text });
+    update({ type: "text_end", contentIndex: index, content: text });
+    index += 1;
   } else if (lower.includes("ui")) {
     const request = lower.includes("uiselect")
       ? { method: "select", title: "Pick one", options: ["Allow", "Block"] }
@@ -279,7 +312,7 @@ async function runPrompt(message: string, images = 0) {
       },
       isError: false,
     });
-  } else if (!aborted && (lower.includes("tool") || lower.includes("toolfail"))) {
+  } else if (!aborted && !lower.includes("mcp-") && lower.includes("tool")) {
     const toolCallId = "call_1";
     const args = { path: join(process.cwd(), "pi-created.txt"), content: "hi\n" };
     update({ type: "toolcall_start", contentIndex: index, id: toolCallId, toolName: "write" });

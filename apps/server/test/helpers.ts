@@ -18,6 +18,7 @@ import { openDatabase, type Db } from "../src/persistence/db.ts";
 import { loadProjection } from "../src/orchestration/projection.ts";
 import { addProject } from "../src/workspace/projects.ts";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
+import { writePiMcpExtension } from "@zulv/provider-pi/server/mcpExtension";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
 import { createSink } from "../src/orchestration/sink.ts";
 
@@ -182,6 +183,7 @@ export const fakePiAdapter = (
   command = process.execPath,
   args: string[] = [FAKE_PI],
   sessionDir = tempDir("ade-pi-sessions-"),
+  options: { mcp?: boolean } = {},
 ) =>
   createPiAdapter({
     spawn: (cwd, sessionId) => ({
@@ -189,6 +191,9 @@ export const fakePiAdapter = (
       args: [...args, "--session-dir", sessionDir, "--session-id", sessionId],
       cwd,
     }),
+    ...(options.mcp === true
+      ? { mcpExtension: () => writePiMcpExtension(tempDir("ade-pi-extensions-")) }
+      : {}),
   });
 
 /** 等到某线程的投影满足条件;靠总线事件驱动,不轮询。超时只用来让失败的测试报错而不是挂住。 */

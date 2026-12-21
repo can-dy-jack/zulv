@@ -8,8 +8,10 @@ import { updateServerSettings } from "../src/persistence/settings.ts";
 import { TestClient } from "./wsClient.ts";
 import {
   FAKE_AGENT,
+  FAKE_PI,
   createThread,
   fakeAgentAdapter,
+  fakePiAdapter,
   id,
   messageCommand,
   runStatus,
@@ -380,6 +382,55 @@ describe("MCP for agents", () => {
     await core.sessions.closeThread(threadId);
 
     expect(core.mcp.agentTokenCount()).toBe(0);
+  });
+
+  describe("pi (registered by the extension zulv loads with -e)", () => {
+    async function setupPi(mcp = true) {
+      core = startCore({
+        dbPath: ":memory:",
+        agents: singleAgent(
+          fakePiAdapter(process.execPath, [FAKE_PI], tempDir("ade-pi-sessions-"), { mcp }),
+        ),
+      });
+      owner = loadOrCreateToken(core.db);
+      server = await startWsServer({
+        core,
+        token: owner,
+        port: 0,
+        allowedOrigins: allowedOriginsFor([5173]),
+      });
+    }
+
+    it("hands pi a direct, project-scoped MCP server and scrubs the token from its environment", async () => {
+      await setupPi();
+      const mine = createThread(core);
+      const other = createThread(core);
+
+      const tools = await ask(mine.threadId, "mcp-tools");
+      expect(tools).toMatch(/^MCP>zulv direct env:gone 200 /);
+      expect(tools).toContain("list_threads");
+      expect(tools).not.toContain("send_message");
+
+      const threads = await ask(mine.threadId, "mcp-threads");
+      expect(threads).toContain(mine.threadId);
+      expect(threads).not.toContain(other.threadId);
+    });
+
+    it("gives nothing when the adapter has no extension, and revokes the token with the session", async () => {
+      await setupPi(false);
+      const { threadId } = createThread(core);
+      expect(await ask(threadId, "mcp-tools")).toContain("no mcp server was given");
+      expect(core.mcp.agentTokenCount()).toBe(0);
+      await server.close();
+      await core.close();
+
+      await setupPi();
+      const second = createThread(core);
+      await ask(second.threadId, "hello");
+      expect(core.mcp.agentTokenCount()).toBe(1);
+      await core.sessions.closeThread(second.threadId);
+      expect(core.mcp.agentTokenCount()).toBe(0);
+    });
   });
 });
 

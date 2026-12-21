@@ -20,6 +20,7 @@ import {
   type ThinkingLevelInfo,
   type ToolDetailInput,
 } from "@zulv/provider-core/server/adapter";
+import { PI_MCP_ENV, piMcpEnv } from "./mcpExtension.ts";
 import { PiRpcConnection, type PiRecord, type PiSpawnOptions } from "./rpc.ts";
 
 export interface PiAdapterOptions {
@@ -30,6 +31,11 @@ export interface PiAdapterOptions {
   readonly spawn: (cwd: string, sessionId: string, ephemeral: boolean) => PiSpawnOptions;
   /** 读 pi 的版本(`pi --version`);读不出来就 null。pi 的 RPC 不报版本,所以由调用方提供。 */
   readonly readVersion?: (cwd: string) => Promise<string | null>;
+  /**
+   * 给会话接 MCP 用的扩展文件路径(`writePiMcpExtension`);不传就不接 MCP。
+   * 只在会话真要接 MCP 时才调用(写文件)。
+   */
+  readonly mcpExtension?: () => string;
 }
 
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
@@ -413,10 +419,24 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
   return {
     id: "pi",
     capabilities: { approvals: false, planMode: "none" },
-    async openSession({ threadId, cwd, resume, model, thinkingLevel, ephemeral }) {
+    async openSession({ threadId, cwd, resume, model, thinkingLevel, ephemeral, mcpServers }) {
       // `pi --session-id` 存在就接回,不存在就用这个 id 新建:所以 id 一直用同一个
       const sessionId = resume ?? `zulv-${threadId}`;
-      const connection = new PiRpcConnection(options.spawn(cwd, sessionId, ephemeral === true));
+      const base = options.spawn(cwd, sessionId, ephemeral === true);
+      // 一次性会话不接 MCP;接回的会话每次重起进程都重新注册(注册不落盘)
+      const mcp =
+        ephemeral !== true && options.mcpExtension !== undefined && mcpServers !== undefined
+          ? mcpServers()
+          : [];
+      const connection = new PiRpcConnection(
+        mcp.length === 0
+          ? base
+          : {
+              ...base,
+              args: [...(base.args ?? []), "-e", options.mcpExtension!()],
+              env: { ...base.env, [PI_MCP_ENV]: piMcpEnv(mcp) },
+            },
+      );
       try {
         const state = await connection.request({ type: "get_state" });
         const messages = (state as { messageCount?: unknown } | null)?.messageCount;
