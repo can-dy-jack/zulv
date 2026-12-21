@@ -1,0 +1,51 @@
+/* 视口模拟开着时按钮保持按下的样子 */
+.toggle[data-active] {
+  background: var(--bg-active);
+  color: var(--text-1);
+}
+
+.bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: calc(28px + var(--control-grow));
+  padding: 0 var(--space-2);
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+.name {
+  margin-right: var(--space-1);
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.input {
+  width: 4.5em;
+  height: calc(22px + var(--control-grow));
+  padding: 0 var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  outline: none;
+  background: var(--bg-inset);
+  color: var(--text-1);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: border-color var(--duration-fast) var(--ease);
+}
+
+.input:focus {
+  border-color: var(--border-strong);
+}
+
+.scale {
+  margin-left: var(--space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.exit {
+  margin-left: auto;
+}

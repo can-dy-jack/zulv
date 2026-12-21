@@ -60,6 +60,11 @@ const WaitArgs = Schema.Struct({
 });
 const ConsoleArgs = Schema.Struct({ clear: Schema.optionalKey(Schema.Boolean) });
 const EvaluateArgs = Schema.Struct({ expression: Schema.String });
+const ResizeArgs = Schema.Struct({
+  width: Schema.optionalKey(Schema.Number),
+  height: Schema.optionalKey(Schema.Number),
+  reset: Schema.optionalKey(Schema.Boolean),
+});
 
 /** `localhost:5173` 这种没写协议的补上 http://。 */
 export function agentAddress(raw: string): string {
@@ -226,6 +231,25 @@ export function browserTools(deps: BrowserToolDeps): Tool[] {
       { expression: { type: "string" } },
       ["expression"],
       (args, principal) => run(principal, "evaluate", { ...decodeArgs(EvaluateArgs, args) }),
+    ),
+    tool(
+      "browser_resize",
+      "Set the viewport size of your browser tab (CSS pixels, 100–4000) to test responsive layouts, e.g. 390×844 for a phone or 768×1024 for a tablet. The page sees this as window.innerWidth/innerHeight and media queries match it; take a browser_screenshot afterwards to look at the result. reset=true goes back to following the size of the user's panel. Returns the size the page now sees.",
+      {
+        width: { type: "number", description: "Viewport width in CSS pixels." },
+        height: { type: "number", description: "Viewport height in CSS pixels." },
+        reset: {
+          type: "boolean",
+          description: "Stop emulating a size (width and height are ignored).",
+        },
+      },
+      [],
+      (args, principal) => {
+        const resize = decodeArgs(ResizeArgs, args);
+        if (resize.reset !== true && (resize.width === undefined || resize.height === undefined))
+          throw new ToolError("Pass both width and height, or reset=true.");
+        return run(principal, "resize", { ...resize });
+      },
     ),
     tool(
       "browser_list_ports",

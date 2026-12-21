@@ -446,6 +446,7 @@ export const BrowserOp = Schema.Literals([
   "wait",
   "console",
   "evaluate",
+  "resize",
 ]);
 export type BrowserOp = typeof BrowserOp.Type;
 

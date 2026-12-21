@@ -103,6 +103,11 @@
   background: var(--bg-app);
 }
 
+/* 视口模拟:网页只占中间一块,四周露出这层底色 */
+.content[data-emulating] {
+  background: var(--bg-inset);
+}
+
 .error {
   display: flex;
   flex-direction: column;

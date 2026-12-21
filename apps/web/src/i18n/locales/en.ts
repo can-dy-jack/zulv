@@ -1317,6 +1317,16 @@ export const en = {
     detected: "Local Services",
     detectedEmpty: "Dev servers started in a terminal or by the agent show up here.",
     process: "{{name}} (PID {{pid}})",
+    viewport: {
+      title: "Viewport Size",
+      responsive: "Fit panel",
+      custom: "Custom",
+      width: "Width",
+      height: "Height",
+      rotate: "Rotate",
+      exit: "Exit viewport size",
+      scaleHint: "Shown smaller to fit the panel; the page still sees {{width}} × {{height}}",
+    },
     agent: {
       owned: "Agent’s tab",
       active: "Agent is using this tab",

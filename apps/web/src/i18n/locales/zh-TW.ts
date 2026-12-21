@@ -1273,6 +1273,16 @@ export const zhTW = {
     detected: "本機服務",
     detectedEmpty: "在終端機裡或讓 agent 啟動開發伺服器後，會出現在這裡。",
     process: "{{name}}（程序 {{pid}}）",
+    viewport: {
+      title: "視口尺寸",
+      responsive: "跟隨面板",
+      custom: "自訂",
+      width: "寬度",
+      height: "高度",
+      rotate: "旋轉",
+      exit: "結束視口尺寸",
+      scaleHint: "為配合面板縮小顯示，網頁看到的仍是 {{width}} × {{height}}",
+    },
     agent: {
       owned: "agent 的分頁",
       active: "agent 正在操作",

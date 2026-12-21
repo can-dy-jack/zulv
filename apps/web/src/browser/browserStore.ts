@@ -9,6 +9,7 @@ import {
 } from "./driver.ts";
 import { createIframeBrowser } from "./iframeDriver.ts";
 import { rememberRecent } from "./recent.ts";
+import { fitViewport, sameViewport, type Viewport } from "./viewport.ts";
 
 /**
  * 活着的内置浏览器实例(桌面版的 `<webview>`),按 线程 + 标签页 持有。
@@ -46,6 +47,10 @@ export interface BrowserView {
   readonly agentActive: boolean;
   /** 用户按了"停止 agent 控制":之后 agent 的命令一律拒绝,直到恢复。 */
   readonly agentPaused: boolean;
+  /** 视口模拟:网页的视口固定成这个尺寸(CSS 像素);null 是跟着面板走。 */
+  readonly viewport: Viewport | null;
+  /** 模拟视口放不下面板时的显示缩放(1 是原大小)。 */
+  readonly viewportScale: number;
 }
 
 export interface LiveBrowser {
@@ -113,6 +118,8 @@ const ABORTED = -3;
 const keyOf = (threadId: string, surfaceId: string) => `${threadId}\u0000${surfaceId}`;
 
 const instances = new Map<string, Instance>();
+/** 标签页的模拟视口:实例被回收后重新建出来时接着用(关掉标签页才忘掉)。 */
+const viewports = new Map<string, Viewport>();
 const listeners = new Set<() => void>();
 let layer: HTMLElement | null = null;
 let frame = 0;
@@ -168,6 +175,8 @@ function createInstance(
       owner,
       agentActive: false,
       agentPaused: false,
+      viewport: viewports.get(keyOf(threadId, surfaceId)) ?? null,
+      viewportScale: 1,
     },
     placeholder: null,
     lastShownAt: Date.now(),
@@ -313,10 +322,16 @@ function createWebview(base: InstanceBase, url: string): Instance {
   return instance;
 }
 
+const sizeStyle = ({ width, height }: Viewport) => `width:${width}px;height:${height}px`;
+/** 缩小显示的网页画一圈细线,看得出视口的边界。 */
+const scaleStyle = (scale: number) =>
+  `transform:scale(${scale});transform-origin:0 0;outline:1px solid var(--border-strong)`;
+
 /** 看得见的实例盖到占位元素上,其余保持尺寸移到屏幕外。有看得见的就每帧跟一次(分栏拖动、动画都能跟上)。 */
 function position(): void {
   frame = 0;
   let tracking = false;
+  let rescaled = false;
   for (const instance of instances.values()) {
     const placeholder = instance.placeholder;
     let style: string;
@@ -326,20 +341,38 @@ function position(): void {
         ? placeholder.getBoundingClientRect()
         : null;
     if (placeholder !== null) tracking = true;
+    const emulated = instance.view.viewport;
+    let scale = 1;
     if (rect !== null && rect.width >= 1 && rect.height >= 1) {
       visible = true;
-      style = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+      if (emulated === null)
+        style = `left:${rect.left}px;top:${rect.top}px;width:${rect.width}px;height:${rect.height}px`;
+      else {
+        const fit = fitViewport(rect, emulated);
+        scale = fit.scale;
+        style = `left:${rect.left + fit.left}px;top:${rect.top + fit.top}px;${sizeStyle(fit)};${scaleStyle(fit.scale)}`;
+      }
     } else {
-      // 保持上次的尺寸:网页不会因为被藏起来而重新排版
+      // 保持上次的尺寸:网页不会因为被藏起来而重新排版;模拟视口时就是那个尺寸
       const size =
+        (emulated === null ? null : sizeStyle(emulated)) ??
         /width:[^;]+;height:[^;]+/.exec(instance.lastStyle)?.[0] ??
         `width:${OFFSCREEN_SIZE.width}px;height:${OFFSCREEN_SIZE.height}px`;
       // agent 的标签页要在看不见时也能被点击、截图:移到视口外的 webview 不再渲染(sendInputEvent 不生效、
-      // capturePage 报 UnknownVizError),所以把它透明地停在视口里;用户的标签页照旧移到视口外,省得一直渲染
+      // capturePage 报 UnknownVizError),所以把它透明地停在视口里(比窗口大的模拟视口缩小到放得下);
+      // 用户的标签页照旧移到视口外,省得一直渲染
+      const parked =
+        emulated === null
+          ? ""
+          : `${scaleStyle(fitViewport({ width: innerWidth, height: innerHeight }, emulated, 0).scale)};`;
       style =
         instance.view.owner === "agent"
-          ? `left:0;top:0;${size};opacity:0;pointer-events:none;z-index:-1`
+          ? `left:0;top:0;${size};${parked}opacity:0;pointer-events:none;z-index:-1`
           : `left:-100000px;top:0;${size}`;
+    }
+    if (visible && scale !== instance.view.viewportScale) {
+      instance.view = { ...instance.view, viewportScale: scale };
+      rescaled = true;
     }
     if (style !== instance.lastStyle) {
       instance.lastStyle = style;
@@ -347,6 +380,7 @@ function position(): void {
       instance.wrapper.toggleAttribute("data-visible", visible);
     }
   }
+  if (rescaled) emit();
   if (tracking) schedule();
 }
 
@@ -502,9 +536,21 @@ export const browserStore = {
 
   /** 关掉标签页:页面一起销毁。 */
   destroy: (threadId: string, surfaceId: string): void => {
+    viewports.delete(keyOf(threadId, surfaceId));
     if (!instances.has(keyOf(threadId, surfaceId))) return;
     remove(keyOf(threadId, surfaceId));
     emit();
+  },
+
+  /** 视口模拟:固定成这个尺寸,null 取消(跟着面板走)。 */
+  setViewport: (threadId: string, surfaceId: string, viewport: Viewport | null): void => {
+    const key = keyOf(threadId, surfaceId);
+    if (viewport === null) viewports.delete(key);
+    else viewports.set(key, viewport);
+    const instance = instances.get(key);
+    if (instance === undefined || sameViewport(instance.view.viewport, viewport)) return;
+    update(instance, { viewport });
+    position();
   },
 
   /**

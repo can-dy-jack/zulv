@@ -1275,6 +1275,16 @@ export const zhCN = {
     detected: "本机服务",
     detectedEmpty: "在终端里或让 agent 启动开发服务器后，会出现在这里。",
     process: "{{name}}（进程 {{pid}}）",
+    viewport: {
+      title: "视口尺寸",
+      responsive: "跟随面板",
+      custom: "自定义",
+      width: "宽度",
+      height: "高度",
+      rotate: "旋转",
+      exit: "退出视口尺寸",
+      scaleHint: "为适应面板缩小显示，网页看到的仍是 {{width}} × {{height}}",
+    },
     agent: {
       owned: "agent 的标签页",
       active: "agent 正在操作",

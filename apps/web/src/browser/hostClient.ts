@@ -4,6 +4,7 @@ import { loadRightPanel } from "../panels/rightPanelState.ts";
 import { connection } from "../state/runtime.ts";
 import { browserStore, type AgentTab } from "./browserStore.ts";
 import { webviewSupported } from "./driver.ts";
+import { clampViewport } from "./viewport.ts";
 import { evaluateScript, pageAgentCall, parseKeyCombo, type PageAgent } from "./pageAgent.ts";
 
 /**
@@ -226,6 +227,22 @@ async function execute(item: BrowserHostItem): Promise<unknown> {
         return json.length > MAX_EVALUATE_CHARS
           ? { value: `${json.slice(0, MAX_EVALUATE_CHARS)}…(truncated)` }
           : { value };
+      }
+      case "resize": {
+        const viewport =
+          args["reset"] === true
+            ? null
+            : clampViewport(num(args["width"], NaN), num(args["height"], NaN));
+        if (viewport === null && args["reset"] !== true)
+          throw new AgentCommandError("Pass both width and height (CSS pixels), or reset=true.");
+        browserStore.setViewport(threadId, current.surfaceId, viewport);
+        // 等页面按新尺寸重新排版,再问页面它现在看到的尺寸
+        await sleep(150);
+        await current.ready();
+        const seen = await current.driver
+          .evaluate("({width:innerWidth,height:innerHeight})")
+          .catch(() => null);
+        return { ...summary(current), viewport: seen };
       }
       default:
         throw new AgentCommandError(`Unsupported browser operation: ${String(op)}.`);

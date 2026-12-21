@@ -26,6 +26,7 @@ import { browserMode } from "./driver.ts";
 import { REMOTE_ONLY } from "./iframeDriver.ts";
 import { usePicker } from "./usePicker.tsx";
 import { browserShortcut } from "./browserKeys.ts";
+import { ViewportBar, ViewportMenu } from "./ViewportControls.tsx";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import styles from "./BrowserSurface.module.css";
 
@@ -211,6 +212,12 @@ function BrowserPage({
         >
           <SquareDashedMousePointer size={14} strokeWidth={1.75} aria-hidden />
         </Button>
+        <ViewportMenu
+          threadId={threadId}
+          surfaceId={surfaceId}
+          viewport={view?.viewport ?? null}
+          disabled={view === undefined}
+        />
         {view?.owner === "agent" && (
           <>
             <span
@@ -267,7 +274,19 @@ function BrowserPage({
         )}
       </form>
       <div className={styles.progress} data-active={loading || undefined} aria-hidden />
-      <div ref={placeholder} className={styles.content}>
+      {view?.viewport != null && (
+        <ViewportBar
+          threadId={threadId}
+          surfaceId={surfaceId}
+          viewport={view.viewport}
+          scale={view.viewportScale}
+        />
+      )}
+      <div
+        ref={placeholder}
+        className={styles.content}
+        data-emulating={(view?.viewport != null && error === null) || undefined}
+      >
         {error !== null && (
           <div className={styles.error} role="alert">
             <Globe size={28} strokeWidth={1.5} aria-hidden />
