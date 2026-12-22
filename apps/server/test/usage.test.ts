@@ -231,6 +231,26 @@ describe("usage statistics (fake ACP agent)", () => {
     expect(core.usage.summary(range()).totals).toMatchObject({ turns: 1, totalTokens: 12_800 });
   });
 
+  it("keeps fx's thought tokens and takes the cache read out of its cache-inclusive input", async () => {
+    const core = start(["--turn-usage-fx"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    // fx 0.0.21 实测:一回合两次模型请求的合计,输入 15910 里 15759 是缓存读;
+    // `thoughtTokens` 是输出 174 的子集,照原样记(不像 vibe-acp 恒为 0)
+    expect(rows(core)).toMatchObject([
+      {
+        model_id: "fake-fast",
+        input: 151,
+        cache_read: 15_759,
+        cache_write: 0,
+        output: 174,
+        reasoning: 99,
+      },
+    ]);
+    expect(core.usage.summary(range()).totals).toMatchObject({ turns: 1, totalTokens: 16_084 });
+  });
+
   it("records nothing when the agent does not report usage", async () => {
     const core = start([]);
     const { threadId } = createThread(core);

@@ -317,6 +317,23 @@ describe("parseCachedInputUsage", () => {
       { input: 100, cacheRead: 0, cacheWrite: 0, output: 50, reasoning: 0 },
     );
   });
+  it("keeps fx's thought tokens, which are a subset of its output", () => {
+    // fx 0.0.21 实测:一回合两次模型请求的合计,输入 15910 里 15759 是缓存读、思考 99 算在输出 174 里
+    expect(
+      parseCachedInputUsage({
+        totalTokens: 16_084,
+        inputTokens: 15_910,
+        outputTokens: 174,
+        cachedReadTokens: 15_759,
+        thoughtTokens: 99,
+      }),
+    ).toEqual({ input: 151, cacheRead: 15_759, cacheWrite: 0, output: 174, reasoning: 99 });
+  });
+  it("clips thought tokens that exceed the output", () => {
+    expect(
+      parseCachedInputUsage({ inputTokens: 10, outputTokens: 5, thoughtTokens: 9 })?.reasoning,
+    ).toBe(5);
+  });
   it("is undefined unless input and output are really reported", () => {
     expect(parseCachedInputUsage(undefined)).toBeUndefined();
     expect(parseCachedInputUsage(null)).toBeUndefined();

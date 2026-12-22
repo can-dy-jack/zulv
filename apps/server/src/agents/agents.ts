@@ -1336,6 +1336,10 @@ export function createAgentRegistry({
    * deepseek-acp 0.14.0(源码核对)`session/prompt` 响应带合计 `usage` 和 `_meta.quota`(codex-acp 形状:
    * `token_count` + 按模型拆分的 `model_usage`,缓存写字段叫 `cacheWriteInputTokens`),输入不含缓存、
    * 思考是输出子集,走 `by-model`(0.13.0 及更早不报 token,开着也收不到,无害)。
+   * fx 0.0.21(实测 probe,和它本地会话记录里的 `model_call` 逐条对得上)的 `usage` 是整回合合计
+   * (一回合两次模型请求:输入 7905+8005、输出 99+75 → {inputTokens: 15910、outputTokens: 174、
+   * cachedReadTokens: 15759、thoughtTokens: 99、totalTokens: 16084}),`inputTokens` 含缓存读、
+   * `cachedReadTokens` 为 0 时也显式给、`thoughtTokens` 是输出子集,走 `cached-input`;取消的回合是空对象 `{}`。
    * devin 的 `usage` 只是最后一次请求(回合里有工具调用时少算),kiro 不报 token,别的没法登录核对,都不开。
    */
   const turnUsageMode = (
@@ -1349,6 +1353,7 @@ export function createAgentRegistry({
     if (id === "opencode" || id === "opencode-v2") return "separate-reasoning";
     if (id === "grok" || id === "grok-build") return "grok";
     if (id === "vibe" || id === "mistral-vibe") return "cached-input";
+    if (fxBased(agent)) return "cached-input";
     return undefined;
   };
 

@@ -177,7 +177,7 @@ export const fakeAgentAdapter = (command = process.execPath, args: string[] = [F
         ? { turnUsage: "separate-reasoning" as const }
         : args.includes("--turn-usage-grok")
           ? { turnUsage: "grok" as const }
-          : args.includes("--turn-usage-vibe")
+          : args.includes("--turn-usage-vibe") || args.includes("--turn-usage-fx")
             ? { turnUsage: "cached-input" as const }
             : args.includes("--turn-usage")
               ? { turnUsage: "total" as const }

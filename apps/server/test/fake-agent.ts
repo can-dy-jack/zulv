@@ -46,6 +46,7 @@ import { createInterface } from "node:readline";
 //   和 `_meta.quota.model_usage`(模型名 fake-model)。
 //   --turn-usage-opencode / --turn-usage-grok 模拟 opencode / grok 实测的形状(口径见 acpAdapter 的 turnUsage)。
 //   --turn-usage-vibe 模拟 vibe-acp 3.2.3 实测的形状:回合增量、输入含缓存读、没有模型名和思考字段。
+//   --turn-usage-fx 模拟 fx 0.0.21 实测的形状:一回合两次模型请求的合计、输入含缓存读、思考是输出的子集。
 //   --turn-usage-models 模拟 claude-agent-acp:`usage` 只有主循环(1000 输入、4000 缓存读、200 缓存写、300 输出),
 //   `_meta.quota.model_usage` 按模型拆成两项(claude-sonnet-5[1m] 主模型,claude-haiku-4-5 子 agent),总数比 `usage` 多。
 //   --turn-usage-deepseek 模拟 deepseek-acp 0.14.0:合计 `usage`(ACP 字段名)+ `_meta.quota`(codex-acp 形状,
@@ -174,6 +175,7 @@ const turnUsageModelsFlag = process.argv.includes("--turn-usage-models");
 const turnUsageOpencodeFlag = process.argv.includes("--turn-usage-opencode");
 const turnUsageGrokFlag = process.argv.includes("--turn-usage-grok");
 const turnUsageVibeFlag = process.argv.includes("--turn-usage-vibe");
+const turnUsageFxFlag = process.argv.includes("--turn-usage-fx");
 const turnUsageDeepseekFlag = process.argv.includes("--turn-usage-deepseek");
 const compactFlag = process.argv.includes("--compact");
 let contextSize = "200k";
@@ -422,59 +424,72 @@ const finish = (id: number, stopReason: string) => {
                   },
                   _meta: {},
                 }
-              : turnUsageDeepseekFlag
-                ? // deepseek-acp 0.14.0 源码形状:合计 `usage` 用 ACP 字段名,`_meta.quota` 照 codex-acp
-                  // (缓存写叫 cacheWriteInputTokens);输入不含缓存,思考是输出的子集
+              : turnUsageFxFlag
+                ? // fx 0.0.21 实测形状:一回合两次模型请求的合计(7905+8005 输入、99+75 输出),
+                  // `inputTokens` 含缓存读(15910 里 15759 是缓存)、`thoughtTokens` 是输出的子集、没有模型名
                   {
                     usage: {
-                      totalTokens: 5500,
-                      inputTokens: 1000,
-                      outputTokens: 300,
-                      thoughtTokens: 120,
-                      cachedReadTokens: 4000,
-                      cachedWriteTokens: 200,
+                      totalTokens: 16_084,
+                      inputTokens: 15_910,
+                      outputTokens: 174,
+                      cachedReadTokens: 15_759,
+                      thoughtTokens: 99,
                     },
-                    _meta: {
-                      quota: {
-                        token_count: {
-                          totalTokens: 5500,
-                          inputTokens: 1000,
-                          cachedInputTokens: 4000,
-                          cacheWriteInputTokens: 200,
-                          outputTokens: 300,
-                          reasoningOutputTokens: 120,
-                        },
-                        model_usage: [
-                          {
-                            model: "deepseek-v4-pro",
-                            token_count: {
-                              totalTokens: 5500,
-                              inputTokens: 1000,
-                              cachedInputTokens: 4000,
-                              cacheWriteInputTokens: 200,
-                              outputTokens: 300,
-                              reasoningOutputTokens: 120,
-                            },
-                          },
-                        ],
-                      },
-                    },
+                    _meta: {},
                   }
-                : turnUsageFlag
-                  ? {
+                : turnUsageDeepseekFlag
+                  ? // deepseek-acp 0.14.0 源码形状:合计 `usage` 用 ACP 字段名,`_meta.quota` 照 codex-acp
+                    // (缓存写叫 cacheWriteInputTokens);输入不含缓存,思考是输出的子集
+                    {
                       usage: {
-                        totalTokens: 73_543,
-                        inputTokens: 603,
-                        cachedReadTokens: 72_448,
-                        cachedWriteTokens: 0,
-                        outputTokens: 492,
-                        thoughtTokens: 324,
+                        totalTokens: 5500,
+                        inputTokens: 1000,
+                        outputTokens: 300,
+                        thoughtTokens: 120,
+                        cachedReadTokens: 4000,
+                        cachedWriteTokens: 200,
                       },
                       _meta: {
-                        quota: { model_usage: [{ model: "fake-model", token_count: {} }] },
+                        quota: {
+                          token_count: {
+                            totalTokens: 5500,
+                            inputTokens: 1000,
+                            cachedInputTokens: 4000,
+                            cacheWriteInputTokens: 200,
+                            outputTokens: 300,
+                            reasoningOutputTokens: 120,
+                          },
+                          model_usage: [
+                            {
+                              model: "deepseek-v4-pro",
+                              token_count: {
+                                totalTokens: 5500,
+                                inputTokens: 1000,
+                                cachedInputTokens: 4000,
+                                cacheWriteInputTokens: 200,
+                                outputTokens: 300,
+                                reasoningOutputTokens: 120,
+                              },
+                            },
+                          ],
+                        },
                       },
                     }
-                  : {}),
+                  : turnUsageFlag
+                    ? {
+                        usage: {
+                          totalTokens: 73_543,
+                          inputTokens: 603,
+                          cachedReadTokens: 72_448,
+                          cachedWriteTokens: 0,
+                          outputTokens: 492,
+                          thoughtTokens: 324,
+                        },
+                        _meta: {
+                          quota: { model_usage: [{ model: "fake-model", token_count: {} }] },
+                        },
+                      }
+                    : {}),
     },
   });
   if (autonomousFlag && stopReason !== "cancelled" && lastPrompt.toLowerCase().includes("goal"))

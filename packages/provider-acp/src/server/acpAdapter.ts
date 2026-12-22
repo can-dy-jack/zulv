@@ -93,12 +93,12 @@ export interface AcpAdapterOptions {
   readonly promptSuggestions?: () => boolean;
   /**
    * 回合末 `usage` 的口径核对过的 agent 才打开:打开后把它发成 `turn.usage` 供用量统计。
-   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(核对过的:Codex、Claude、omp、opencode、grok、Antigravity、Vibe)。
+   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(核对过的:Codex、Claude、omp、opencode、grok、Antigravity、Vibe、fx)。
    * `total`:只认回合合计(`usage`,模型靠 zulv 记录的);`by-model`:优先用 `_meta.quota.model_usage`
    * 的按模型拆分(Claude:一个回合可能还有子 agent 的别的模型),没有再退回合计;
    * `separate-reasoning`:同 `total`,但思考 token 在 `outputTokens` 之外(opencode);
    * `grok`:读 `_meta.usage`(输入含缓存,见 `parseGrokUsage`);
-   * `cached-input`:读回合合计 `usage`,但 `inputTokens` 含缓存读、要减掉(vibe-acp,见 `parseCachedInputUsage`)。
+   * `cached-input`:读回合合计 `usage`,但 `inputTokens` 含缓存读、要减掉(vibe-acp 和 fx,见 `parseCachedInputUsage`)。
    */
   readonly turnUsage?: "total" | "by-model" | "separate-reasoning" | "grok" | "cached-input";
   /**
@@ -420,10 +420,12 @@ export function parseTurnUsage(
 }
 
 /**
- * vibe-acp 回合末 `usage` 的口径:`inputTokens` 含缓存读(`cachedReadTokens` 是它的子集、为 0 时省略),
- * 没有缓存写、思考字段和模型名,子 agent 的用量也不计入;减掉缓存读得到 zulv 统一的不含缓存输入。
- * 来源:vibe-acp 3.2.3 源码(`agent.py` 的 `_usage`,回合开始拍快照、结束时做差)+ 实测(一回合响应
- * {inputTokens: 13141、outputTokens: 20、cachedReadTokens: 2048、totalTokens: 13161},归一后总量不变)。
+ * 回合末 `usage` 里 `inputTokens` 含缓存读的口径(`cachedReadTokens` 是它的子集),减掉缓存读得到 zulv
+ * 统一的不含缓存输入;没有缓存写字段。
+ * - vibe-acp 3.2.3(源码 `agent.py` 的 `_usage`,回合开始拍快照、结束做差 + 实测一回合响应
+ *   {inputTokens: 13141、outputTokens: 20、cachedReadTokens: 2048、totalTokens: 13161},归一后总量不变)
+ *   没有思考字段,`reasoning` 恒为 0。
+ * - fx 0.0.21(实测 probe)同一口径,另报 `thoughtTokens`(输出的子集,比照 grok 取小)。
  */
 export function parseCachedInputUsage(usage: unknown): TurnTokens | undefined {
   if (typeof usage !== "object" || usage === null) return undefined;
@@ -432,13 +434,14 @@ export function parseCachedInputUsage(usage: unknown): TurnTokens | undefined {
   const output = count(record["outputTokens"]);
   if (rawInput === undefined || output === undefined) return undefined;
   const cacheRead = optionalCount(record["cachedReadTokens"]);
-  if (cacheRead === null) return undefined;
+  const reasoning = optionalCount(record["thoughtTokens"]);
+  if (cacheRead === null || reasoning === null) return undefined;
   return {
     input: Math.max(0, rawInput - cacheRead),
     cacheRead,
     cacheWrite: 0,
     output,
-    reasoning: 0,
+    reasoning: Math.min(reasoning, output),
   };
 }
 
