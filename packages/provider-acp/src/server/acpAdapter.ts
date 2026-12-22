@@ -430,11 +430,30 @@ function grokTokens(record: Record<string, unknown>): TurnTokens | undefined {
 }
 
 /**
- * grok 回合末 `_meta.usage`:这个回合所有模型请求之和(`_meta` 顶层的 `inputTokens` 等只是最后一次请求),
- * `modelUsage` 按模型拆分。只有一个模型时当整个回合的合计(模型取 `_meta.modelId`,和会话里选的同名;
- * `modelUsage` 的键带 `-build` 之类后缀,查不到价);有多个(子 agent 用了别的模型)才按模型拆。
+ * grok 的 `modelUsage` 键带 `-build` 这类产品后缀(实测会话里模型是 `grok-4.7`、键是 `grok-4.7-build`),
+ * 直接用查不到价、也和选择器里的模型对不上。只在剥掉 `-build` 后能对上会话自己报的模型清单时才改名,
+ * 精确命中和对不上的都保留原文。
  */
-export function parseGrokUsage(meta: unknown):
+function grokModelName(key: string, knownModels: ReadonlySet<string> | undefined): string {
+  if (knownModels === undefined || knownModels.has(key)) return key;
+  const suffix = "-build";
+  if (key.endsWith(suffix)) {
+    const stripped = key.slice(0, key.length - suffix.length);
+    if (stripped !== "" && knownModels.has(stripped)) return stripped;
+  }
+  return key;
+}
+
+/**
+ * grok 回合末 `_meta.usage`:这个回合所有模型请求之和(`_meta` 顶层的 `inputTokens` 等只是最后一次请求),
+ * `modelUsage` 按模型拆分。只有一个模型时当整个回合的合计(模型取 `_meta.modelId`,和会话里选的同名);
+ * 有多个(子 agent 用了别的模型)才按模型拆,键经 `grokModelName` 归一。
+ * `knownModels` 是会话自己报的模型 id 清单(见 `knownModelIdsOf`),没有就不改名。
+ */
+export function parseGrokUsage(
+  meta: unknown,
+  knownModels?: ReadonlySet<string>,
+):
   | {
       readonly byModel: boolean;
       readonly parts: Array<{ readonly model?: string; readonly tokens: TurnTokens }>;
@@ -448,7 +467,7 @@ export function parseGrokUsage(meta: unknown):
     for (const [model, entry] of models) {
       const tokens = isRecordValue(entry) ? grokTokens(entry) : undefined;
       if (tokens === undefined) return undefined;
-      if (tokensTotal(tokens) > 0) parts.push({ model, tokens });
+      if (tokensTotal(tokens) > 0) parts.push({ model: grokModelName(model, knownModels), tokens });
     }
     return { byModel: true, parts };
   }
@@ -724,10 +743,25 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
     ...(contextWindows.length === 0 ? {} : { contextWindows }),
     ...(contextWindow === null ? {} : { contextWindow }),
   };
-  const models =
-    current === null || Object.keys(capabilities).length === 0
-      ? unique
-      : unique.map((model) => (model.id === current ? { ...model, capabilities } : model));
+  // grok 在旧 models 状态里给每个模型带 `_meta.totalContextTokens`(别的 agent 没有这个扩展),
+  // 和 model 选项可以同时存在;按 id 合进每个模型自己的能力。配置项推导的能力只属于当前模型、优先级不变
+  const metaContextWindows = new Map<string, number>();
+  for (const entry of setup?.models?.availableModels ?? []) {
+    const tokens = finiteNumber(entry._meta?.totalContextTokens);
+    if (tokens !== undefined && tokens > 0 && entry.modelId !== "") {
+      metaContextWindows.set(entry.modelId, tokens);
+    }
+  }
+  const models = unique.map((model) => {
+    const size = metaContextWindows.get(model.id);
+    const optionCaps =
+      model.id === current && Object.keys(capabilities).length > 0 ? capabilities : undefined;
+    if (size === undefined && optionCaps === undefined) return model;
+    return {
+      ...model,
+      capabilities: { ...(size === undefined ? {} : { contextWindow: size }), ...optionCaps },
+    };
+  });
   return { models, currentId: current };
 }
 
@@ -748,6 +782,22 @@ export function acpContextSize(setup: SessionSetup | null | undefined): number |
     if (current === null || model.modelId === current) return tokens;
   }
   return null;
+}
+
+/**
+ * 会话自己报的模型 id 清单(model 选项的值 + 旧 models 状态的 id,两者可以同时存在)。
+ * grok 的 `modelUsage` 键带 `-build` 后缀,靠它归一回选择器里的模型名(见 `grokModelName`)。
+ */
+function knownModelIdsOf(setup: SessionSetup | null | undefined): ReadonlySet<string> {
+  const ids = new Set<string>();
+  const option = modelOptionOf(setup);
+  if (option !== undefined) {
+    for (const choice of flattenChoices(option)) if (choice.value !== "") ids.add(choice.value);
+  }
+  for (const model of setup?.models?.availableModels ?? []) {
+    if (model.modelId !== "") ids.add(model.modelId);
+  }
+  return ids;
 }
 
 /** 把会话切到指定模型:有 model 配置项就改它,否则用旧的 `session/set_model`。agent 不认识会报错,由调用方处理。 */
@@ -1355,6 +1405,8 @@ class AcpSession implements ProviderSession {
   private lastCache: CacheUsage | undefined;
   /** 当前模型的上下文大小(grok 在模型 `_meta.totalContextTokens` 里报的;没报是 null)。 */
   private contextSize: number | null = null;
+  /** 会话自己报的模型 id 清单;归一 grok `modelUsage` 键的 `-build` 后缀用(见 `grokModelName`)。 */
+  private readonly knownModelIds: ReadonlySet<string>;
   /** 当前回合里每次压缩(compactionId)已经拼出来的摘要。 */
   private readonly compactions = new Map<string, { summary: string; status: string }>();
   private compactRun = false;
@@ -1450,6 +1502,7 @@ class AcpSession implements ProviderSession {
     this.currentModel = currentModel;
     this.reportedModel = reportedModelOf(setup);
     this.contextSize = acpContextSize(setup);
+    this.knownModelIds = knownModelIdsOf(setup);
     this.applyThought(setup);
     this.applyModes(setup);
     const { mode, plan, planId } = this.axes;
@@ -1773,7 +1826,7 @@ class AcpSession implements ProviderSession {
   ): void {
     if (this.turnUsage === undefined) return;
     if (this.turnUsage === "grok") {
-      const grok = parseGrokUsage(result._meta);
+      const grok = parseGrokUsage(result._meta, this.knownModelIds);
       const total = grok?.parts.reduce((sum, part) => sum + tokensTotal(part.tokens), 0) ?? 0;
       if (grok !== undefined && total > 0) this.emit({ type: "turn.usage", runId, ...grok });
       return;

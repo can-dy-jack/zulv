@@ -101,6 +101,65 @@ describe("acpModelCatalog", () => {
     });
     expect(catalog.models.every((entry) => entry.capabilities === undefined)).toBe(true);
   });
+
+  it("reads each model's own context size from the _meta extension (grok)", () => {
+    // 实测 grok 的 session/new:model 选项和旧 models 状态同时存在,_meta 只在后者上
+    const catalog = acpModelCatalog({
+      configOptions: [model],
+      models: {
+        currentModelId: "a",
+        availableModels: [
+          { modelId: "a", _meta: { totalContextTokens: 128_000 } },
+          { modelId: "b", _meta: { totalContextTokens: 256_000 } },
+        ],
+      },
+    });
+    expect(catalog.models.find((entry) => entry.id === "a")?.capabilities).toEqual({
+      contextWindow: 128_000,
+    });
+    expect(catalog.models.find((entry) => entry.id === "b")?.capabilities).toEqual({
+      contextWindow: 256_000,
+    });
+  });
+
+  it("attaches the _meta context size on the legacy models path too", () => {
+    expect(
+      acpModelCatalog({
+        models: {
+          currentModelId: "x",
+          availableModels: [{ modelId: "x", name: "X", _meta: { totalContextTokens: 256_000 } }],
+        },
+      }).models,
+    ).toEqual([{ id: "x", name: "X", capabilities: { contextWindow: 256_000 } }]);
+  });
+
+  it("keeps option-derived capabilities ahead of the _meta size on the current model", () => {
+    const catalog = acpModelCatalog({
+      configOptions: [
+        model,
+        {
+          id: "context_size",
+          name: "Context Size",
+          category: "model_config",
+          type: "select",
+          currentValue: "1m",
+          options: [
+            { value: "1m", name: "1M" },
+            { value: "200k", name: "200K" },
+          ],
+        },
+      ],
+      models: {
+        currentModelId: "a",
+        availableModels: [{ modelId: "a", _meta: { totalContextTokens: 128_000 } }],
+      },
+    });
+    expect(catalog.models.find((entry) => entry.id === "a")?.capabilities).toEqual({
+      contextWindows: [200_000, 1_000_000],
+      contextWindow: 1_000_000,
+    });
+    expect(catalog.models.find((entry) => entry.id === "b")?.capabilities).toBeUndefined();
+  });
 });
 
 describe("acpContextSize", () => {
@@ -298,18 +357,21 @@ describe("parseGrokUsage", () => {
     });
   });
 
-  it("splits by model only when more than one model was used", () => {
+  it("splits by model only when more than one model was used, normalizing the -build key", () => {
     const small = { inputTokens: 100, outputTokens: 10, cachedReadTokens: 40, reasoningTokens: 50 };
     expect(
-      parseGrokUsage({
-        modelId: "grok-4.7",
-        usage: { ...entry, modelUsage: { "grok-4.7-build": entry, "grok-mini": small } },
-      }),
+      parseGrokUsage(
+        {
+          modelId: "grok-4.7",
+          usage: { ...entry, modelUsage: { "grok-4.7-build": entry, "grok-mini": small } },
+        },
+        new Set(["grok-4.7", "grok-mini"]),
+      ),
     ).toEqual({
       byModel: true,
       parts: [
         {
-          model: "grok-4.7-build",
+          model: "grok-4.7",
           tokens: { input: 19_968, cacheRead: 2176, cacheWrite: 0, output: 36, reasoning: 35 },
         },
         {
@@ -319,6 +381,21 @@ describe("parseGrokUsage", () => {
         },
       ],
     });
+  });
+
+  it("normalizes the -build suffix only against the session's own model list", () => {
+    const usage = { ...entry, modelUsage: { "grok-4.7-build": entry, "grok-mini": entry } };
+    const names = (known?: ReadonlySet<string>) =>
+      parseGrokUsage({ usage }, known)?.parts.map((part) => part.model);
+    // 精确命中优先:清单里真有叫 …-build 的模型就不改名
+    expect(names(new Set(["grok-4.7-build", "grok-mini"]))).toEqual([
+      "grok-4.7-build",
+      "grok-mini",
+    ]);
+    // 剥掉后缀对不上清单的保留原文
+    expect(names(new Set(["grok-4.7"]))).toEqual(["grok-4.7", "grok-mini"]);
+    // 没有清单不改名
+    expect(names()).toEqual(["grok-4.7-build", "grok-mini"]);
   });
 
   it("is undefined without a complete usage, and never reads the last-request fields at the top", () => {
