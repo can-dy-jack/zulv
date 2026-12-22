@@ -11,8 +11,8 @@ const isRecord = (value: unknown): value is Json =>
  * approval-required 对应 Claude 的 `default`、Mistral Vibe 的 `ask`;
  * auto-accept-edits 对应 `acceptEdits` / `accept-edits`;
  * smart-approve 对应 Mistral Vibe 的 `smart-approve`( agent 自己的分类器审批,zulv 没有分类器,收到了请求照常问);
- * full-access 对应 `bypassPermissions` / `full-access` / `danger-full-access` / `yolo` / `auto-approve`
- * (最后那个是 DeepSeek Harness 的沙箱档位,另外两档 read-only / workspace-write 不映射)。
+ * full-access 对应 `bypassPermissions` / `full-access` / `danger-full-access` / `yolo` / `auto-approve`。
+ * DeepSeek Harness 的沙箱档位有自己下面的签名表(实测 probe 验证过触发语义)。
  */
 const NATIVE_MODES: Record<RuntimeMode, ReadonlyArray<string>> = {
   "approval-required": ["default", "ask"],
@@ -53,6 +53,33 @@ export function isFactoryModeSet(available: ReadonlyArray<string>): boolean {
   return available.includes(FACTORY_SIGNATURE);
 }
 
+/**
+ * DeepSeek Harness(deepseek-acp)的沙箱档位,0.14.0 实测 probe 验证过触发语义:
+ * `read-only` 下**每次写入都变成升级审批请求**(发 `session/request_permission`),
+ * `workspace-write`(部署默认）下工作区与系统临时目录内的写入**静默放行、一个请求都不发**,
+ * 只有越界才请求单次授权,`danger-full-access` 不设边界。请求只带 toolCallId 和允许/拒绝两个一次性选项,
+ * 没有 kind / paths,客户端策略拿不到路径只能照常问。
+ * 实测结论:不映射的话 zulv 的"受监督"对工作区内编辑形同虚设(沙箱静默放行、请求根本不到 zulv),
+ * 所以受监督映到 `read-only`。签名要同时有 `workspace-write` 和 `danger-full-access` 且没有 codex 的
+ * `agent-full-access`——codex 也有前两个同名档位,靠这个区分。
+ */
+const DEEPSEEK_MODES: Record<RuntimeMode, string> = {
+  "approval-required": "read-only",
+  "auto-accept-edits": "workspace-write",
+  // dsh 没有分类器审批档,smart-approve 退到最严格的 read-only(客户端策略照常问)
+  "smart-approve": "read-only",
+  "full-access": "danger-full-access",
+};
+
+/** 对方声明的模式是不是 DeepSeek Harness 那一套沙箱档位。 */
+export function isDeepseekModeSet(available: ReadonlyArray<string>): boolean {
+  return (
+    available.includes("workspace-write") &&
+    available.includes("danger-full-access") &&
+    !available.includes(CODEX_SIGNATURE)
+  );
+}
+
 /** agent 提供的模式里对应这个权限模式的那个;没有就是 undefined。 */
 export function nativeModeId(
   mode: RuntimeMode,
@@ -62,6 +89,8 @@ export function nativeModeId(
     return CODEX_MODES[mode];
   if (isFactoryModeSet(available) && available.includes(FACTORY_MODES[mode]))
     return FACTORY_MODES[mode];
+  if (isDeepseekModeSet(available) && available.includes(DEEPSEEK_MODES[mode]))
+    return DEEPSEEK_MODES[mode];
   return NATIVE_MODES[mode].find((id) => available.includes(id));
 }
 
@@ -81,6 +110,10 @@ export function runtimeModeOfNative(
   if (isFactoryModeSet(available)) {
     const factory = modes.find((mode) => FACTORY_MODES[mode] === modeId);
     if (factory !== undefined) return factory;
+  }
+  if (isDeepseekModeSet(available)) {
+    const deepseek = modes.find((mode) => DEEPSEEK_MODES[mode] === modeId);
+    if (deepseek !== undefined) return deepseek;
   }
   return modes.find((mode) => NATIVE_MODES[mode].includes(modeId));
 }

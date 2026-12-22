@@ -148,6 +148,47 @@ describe("usage statistics (fake ACP agent)", () => {
     expect(patterns.hours.filter((hour) => hour.turns)).toMatchObject([haiku.totals]);
   });
 
+  it("reads deepseek-acp 0.14.0's per-model usage, cache writes included under their field name", async () => {
+    const core = start(["--turn-usage-deepseek"]);
+    const { threadId } = createThread(core);
+    const command = messageCommand(threadId, "hello");
+    core.sink.dispatch(command);
+    await waitForProjection(core, threadId, idle);
+
+    expect(
+      rows(core).map(({ run_id, model_id, input, cache_read, cache_write, output, reasoning }) => ({
+        run_id,
+        model_id,
+        input,
+        cache_read,
+        cache_write,
+        output,
+        reasoning,
+      })),
+    ).toEqual([
+      {
+        run_id: command.runId,
+        model_id: "deepseek-v4-pro",
+        input: 1000,
+        cache_read: 4000,
+        cache_write: 200,
+        output: 300,
+        reasoning: 120,
+      },
+    ]);
+
+    const summary = core.usage.summary(range());
+    // 一个模型一个回合;思考是输出的子集不另加。deepseek-v4-pro 只要 LiteLLM 兜底价
+    // (输入 1.32、输出 3.96、缓存读 0.044 美元/百万 token,缓存写没有单独价、按输入价)
+    expect(summary.totals).toMatchObject({ turns: 1, totalTokens: 5500, reasoning: 120 });
+    const usd = (1000 * 1.32 + 4000 * 0.044 + 200 * 1.32 + 300 * 3.96) / 1e6;
+    expect(summary.totals.costUsd).toBeCloseTo(usd, 10);
+    expect(summary.totals.unpricedTokens).toBe(0);
+    expect(
+      summary.byModel.map(({ key, turns, totalTokens }) => ({ key, turns, totalTokens })),
+    ).toEqual([{ key: "deepseek-v4-pro", turns: 1, totalTokens: 5500 }]);
+  });
+
   it("counts opencode's thoughts as output, apart from its non-cache input", async () => {
     const core = start(["--turn-usage-opencode"]);
     const { threadId } = createThread(core);

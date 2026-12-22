@@ -442,6 +442,34 @@ describe("parseModelUsage", () => {
       },
     ]);
   });
+  it("reads the codex-acp field name for cache writes (deepseek-acp 0.14.0 sends the same shape)", () => {
+    // deepseek-acp 0.14.0 的 token_count 照 codex-acp:缓存写叫 cacheWriteInputTokens 而不是 cachedWriteTokens
+    expect(
+      parseModelUsage({
+        quota: {
+          token_count: null,
+          model_usage: [
+            {
+              model: "deepseek-v4-pro",
+              token_count: {
+                totalTokens: 6300,
+                inputTokens: 1000,
+                cachedInputTokens: 4000,
+                cacheWriteInputTokens: 200,
+                outputTokens: 300,
+                reasoningOutputTokens: 120,
+              },
+            },
+          ],
+        },
+      }),
+    ).toEqual([
+      {
+        model: "deepseek-v4-pro",
+        tokens: { input: 1000, cacheRead: 4000, cacheWrite: 200, output: 300, reasoning: 120 },
+      },
+    ]);
+  });
   it("reads a real claude-agent-acp turn, where the model's row exceeds the main loop's usage", () => {
     // 实测(第二个回合):`usage` 只有主循环(17398),`model_usage` 还含下一步建议等内部请求(18432)
     expect(

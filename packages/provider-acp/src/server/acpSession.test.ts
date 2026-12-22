@@ -18,6 +18,7 @@ function scriptedAgent(
     planUpdates?: boolean;
     subagents?: boolean;
     vibeCompaction?: boolean;
+    terminalOutput?: boolean;
   } = {},
 ) {
   const toAgent = new PassThrough();
@@ -1535,6 +1536,77 @@ describe("AcpSession Codex tool output, images and retries", () => {
   });
 });
 
+describe("AcpSession deepseek-acp terminal cards", () => {
+  // 线格式照 deepseek-acp 0.14.0 源码:只对声明了 clientCapabilities._meta.terminal_output 的客户端
+  // 发终端卡片；结果更新**不带 content**(发了会冲掉调用侧的终端块)，输出整份在
+  // _meta.terminal_output({ terminal_id, data })，退出码在 _meta.terminal_exit；不声明就降级成围栏文本块
+  const deepseekAgent = (adapterOptions: { terminalOutput?: boolean } = {}) =>
+    scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    }, adapterOptions);
+
+  it("declares the Zed terminal _meta convention only when the option is on", async () => {
+    const on = deepseekAgent({ terminalOutput: true });
+    const onSession = await on.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const off = deepseekAgent();
+    const offSession = await off.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const capsOf = (sent: Message[]) =>
+      sent.find((m) => m.method === "initialize")?.params.clientCapabilities;
+    expect(capsOf(on.sent)?._meta).toEqual({ terminal_output: true });
+    expect(capsOf(off.sent)?._meta).toBeUndefined();
+    // close 要等连接退出的兜底定时器(这个 harness 里约 3 秒),两个并发关才不超测试超时
+    await Promise.all([onSession.close(), offSession.close()]);
+  });
+
+  it("shows command output that arrives only in _meta on the result update, with the exit code", async () => {
+    const { adapter, agent } = deepseekAgent({ terminalOutput: true });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "bash-1",
+      kind: "execute",
+      title: "npm test",
+      status: "in_progress",
+      rawInput: { command: "npm test" },
+      _meta: { terminal_info: { terminal_id: "bash-1", cwd: "/tmp" } },
+    });
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "bash-1",
+      status: "failed",
+      _meta: {
+        terminal_output: { terminal_id: "bash-1", data: "1 passing\n2 failing\n" },
+        terminal_exit: { terminal_id: "bash-1", exit_code: 1 },
+      },
+    });
+    await flush();
+    const details = events.flatMap((event) =>
+      event.type === "item.updated" && event.nativeKey === `t:bash-1` ? [event.item.detail] : [],
+    );
+    expect(details.at(-1)).toEqual({
+      input: "npm test",
+      outputs: [
+        { type: "text", text: "1 passing\n2 failing\n" },
+        { type: "text", text: "Exit code: 1" },
+      ],
+    });
+    await session.close();
+  });
+});
+
 describe("AcpSession URL forms and background questions", () => {
   const plainAgent = () =>
     scriptedAgent((message) => {
@@ -1960,6 +2032,68 @@ describe("AcpSession Factory Droid modes", () => {
       // 退出计划回到权限模式对应的档
       { sessionId: "s1", configId: "autonomy_level", value: "normal" },
     ]);
+    await session.close();
+  });
+});
+
+describe("AcpSession DeepSeek sandbox modes", () => {
+  // 0.14.0 实测 probe:权限在 sandbox 配置项(category "mode")，计划在 modes 旧写法，两条轴分离;
+  // workspace-write 下工作区内写入一个权限请求都不发，所以受监督必须映到 read-only
+  const dshModes = (current: string) => ({
+    modes: {
+      currentModeId: "default",
+      availableModes: [
+        { id: "default", name: "常规" },
+        { id: "plan", name: "计划" },
+      ],
+    },
+    configOptions: [
+      {
+        id: "sandbox",
+        name: "文件权限",
+        category: "mode",
+        type: "select",
+        currentValue: current,
+        options: ["read-only", "workspace-write", "danger-full-access"].map((value) => ({
+          value,
+          name: value,
+        })),
+      },
+    ],
+  });
+
+  it("maps the four runtime modes onto the sandbox tiers on the config-option axis", async () => {
+    const { adapter, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1", ...dshModes("workspace-write") };
+        case "session/set_config_option":
+          return dshModes(message.params.value);
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    // 计划在 modes 轴、权限在 sandbox 轴，分离；dsh 没有分类器档
+    expect(session.planMode?.()).toBe("native");
+    expect(session.smartApprove?.()).toBe(false);
+
+    await session.setRuntimeMode("approval-required");
+    await session.setRuntimeMode("auto-accept-edits");
+    await session.setRuntimeMode("smart-approve");
+    await session.setRuntimeMode("full-access");
+    expect(
+      sent.filter((m) => m.method === "session/set_config_option").map((m) => m.params),
+    ).toEqual([
+      { sessionId: "s1", configId: "sandbox", value: "read-only" },
+      { sessionId: "s1", configId: "sandbox", value: "workspace-write" },
+      { sessionId: "s1", configId: "sandbox", value: "read-only" },
+      { sessionId: "s1", configId: "sandbox", value: "danger-full-access" },
+    ]);
+    // 权限切换不动计划轴
+    expect(sent.filter((m) => m.method === "session/set_mode")).toEqual([]);
     await session.close();
   });
 });

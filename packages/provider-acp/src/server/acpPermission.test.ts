@@ -44,16 +44,10 @@ describe("nativeModeId", () => {
     ).toBe("auto-approve");
     expect(nativeModeId("approval-required", ["read-only", "auto", "full-access"])).toBeUndefined();
     expect(nativeModeId("auto-accept-edits", ["auto"])).toBeUndefined();
-    // DeepSeek Harness 的沙箱档位:只有"完全访问"有对应的一档,另外两档不猜
+    // DeepSeek Harness 的沙箱档位:完整矩阵见下面的专门用例,这里只留"完全访问"的泛化路径
     expect(
       nativeModeId("full-access", ["read-only", "workspace-write", "danger-full-access"]),
     ).toBe("danger-full-access");
-    expect(
-      nativeModeId("approval-required", ["read-only", "workspace-write", "danger-full-access"]),
-    ).toBeUndefined();
-    expect(
-      nativeModeId("auto-accept-edits", ["read-only", "workspace-write", "danger-full-access"]),
-    ).toBeUndefined();
   });
 
   it("codex-acp 的档位(带 agent-full-access):三档各有对应,Auto review 不算", () => {
@@ -84,6 +78,25 @@ describe("nativeModeId", () => {
     // 没有 auto-high 签名不认 Factory 那一套
     expect(nativeModeId("full-access", ["normal", "auto-low"])).toBeUndefined();
     expect(runtimeModeOfNative("auto-low", ["normal", "auto-low"])).toBeUndefined();
+  });
+
+  it("DeepSeek Harness 的沙箱档位(0.14.0 实测 probe):受监督映到 read-only 才真监督", () => {
+    // 实测:workspace-write 下工作区内写入一个权限请求都不发,不映射受监督就形同虚设
+    const deepseek = ["read-only", "workspace-write", "danger-full-access"];
+    expect(nativeModeId("approval-required", deepseek)).toBe("read-only");
+    expect(nativeModeId("auto-accept-edits", deepseek)).toBe("workspace-write");
+    // dsh 没有分类器档,smart-approve 退到最严格的 read-only
+    expect(nativeModeId("smart-approve", deepseek)).toBe("read-only");
+    expect(nativeModeId("full-access", deepseek)).toBe("danger-full-access");
+    expect(runtimeModeOfNative("read-only", deepseek)).toBe("approval-required");
+    expect(runtimeModeOfNative("workspace-write", deepseek)).toBe("auto-accept-edits");
+    expect(runtimeModeOfNative("danger-full-access", deepseek)).toBe("full-access");
+    // codex 也有 read-only / workspace-write 同名档位,带 agent-full-access 时必须走 codex 那一套
+    const codex = ["read-only", "workspace-write", "agent", "agent-full-access"];
+    expect(nativeModeId("full-access", codex)).toBe("agent-full-access");
+    expect(nativeModeId("full-access", deepseek)).toBe("danger-full-access");
+    // 缺 danger-full-access 不算 deepseek 那一套(比如只有前两个同名档位的别的 agent)
+    expect(nativeModeId("approval-required", ["read-only", "workspace-write"])).toBeUndefined();
   });
 });
 

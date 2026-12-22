@@ -132,6 +132,13 @@ export interface AcpAdapterOptions {
    * wire 上可能一直不完成,不出才能避免转圈)。
    */
   readonly vibeCompaction?: boolean;
+  /**
+   * 声明 Zed 的终端卡片 `_meta` 约定(`clientCapabilities._meta.terminal_output`,核对过 deepseek-acp
+   * 0.14.0):命令输出改走工具调用 `_meta` 里的 `terminal_output`(`{ terminal_id, data }`)与
+   * `terminal_exit`,结果更新不带 content。不声明时这类 agent 把输出降级成围栏文本块。
+   * 只给核对过的 agent 开——声明会改变 agent 的发包行为,别到处打开。
+   */
+  readonly terminalOutput?: boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -483,9 +490,10 @@ export function parseGrokUsage(
 
 /**
  * 回合末 `_meta.quota.model_usage`:按模型拆分的用量(claude-agent-acp 来自 SDK 的 `result.modelUsage`,
- * 算上子 agent、压缩等内部调用,所以可能比回合的 `usage` 大;每项的 `token_count` 口径同 `usage`:
- * `inputTokens` 不含缓存,`cachedInputTokens` 是缓存读,`cachedWriteTokens` 是缓存写,Claude 的思考算在输出里)。
- * 任何一项写坏了整份作废(undefined);全 0 的项丢掉。
+ * 算上子 agent、压缩等内部调用,所以可能比回合的 `usage` 大;deepseek-acp 0.14.0 发 codex-acp 同款形状。
+ * 每项的 `token_count` 口径同 `usage`:`inputTokens` 不含缓存,`cachedInputTokens` 是缓存读,
+ * 缓存写 Claude 叫 `cachedWriteTokens`、codex / deepseek-acp 叫 `cacheWriteInputTokens`,都认;
+ * 思考是输出的子集只展示)。任何一项写坏了整份作废(undefined);全 0 的项丢掉。
  */
 export function parseModelUsage(
   meta: unknown,
@@ -502,7 +510,7 @@ export function parseModelUsage(
     const input = count(usage["inputTokens"]);
     const output = count(usage["outputTokens"]);
     const cacheRead = optionalCount(usage["cachedInputTokens"] ?? usage["cachedReadTokens"]);
-    const cacheWrite = optionalCount(usage["cachedWriteTokens"]);
+    const cacheWrite = optionalCount(usage["cachedWriteTokens"] ?? usage["cacheWriteInputTokens"]);
     const reasoning = optionalCount(usage["reasoningOutputTokens"]);
     if (input === undefined || output === undefined) return undefined;
     if (cacheRead === null || cacheWrite === null || reasoning === null) return undefined;
@@ -925,11 +933,12 @@ interface InitializeOptions {
   readonly branching?: boolean;
   readonly planUpdates?: boolean;
   readonly subagents?: boolean;
+  readonly terminalOutput?: boolean;
 }
 
 async function initialize(
   connection: AcpConnection,
-  { promptSuggestions, branching, planUpdates, subagents }: InitializeOptions = {},
+  { promptSuggestions, branching, planUpdates, subagents, terminalOutput }: InitializeOptions = {},
 ): Promise<InitializeResult | null> {
   return connection.request<InitializeResult | null>("initialize", {
     protocolVersion: 1,
@@ -954,6 +963,9 @@ async function initialize(
       // 声明了 subagents,codex-acp 把子 agent 当成独立的子会话报出来(`subagent_update` + 子会话自己的更新);
       // 否则子 agent 在做什么完全看不到,只有一条派出它的工具调用
       ...(subagents ? { subagents: {} } : {}),
+      // Zed 的终端卡片 `_meta` 约定(deepseek-acp 只对声明了它的客户端发 `terminal_output` / `terminal_exit`,
+      // 否则把命令输出降级成围栏文本块);`mergeToolStream` 已经认这套键
+      ...(terminalOutput ? { _meta: { terminal_output: true } } : {}),
     },
   });
 }
@@ -1143,6 +1155,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           branching: cursors,
           planUpdates: options.planUpdates === true,
           subagents: ephemeral !== true && options.subagents === true,
+          terminalOutput: options.terminalOutput === true,
         });
         // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)。一次性会话不接 MCP
         const mcp =

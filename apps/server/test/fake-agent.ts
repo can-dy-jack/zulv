@@ -48,6 +48,8 @@ import { createInterface } from "node:readline";
 //   --turn-usage-vibe 模拟 vibe-acp 3.2.3 实测的形状:回合增量、输入含缓存读、没有模型名和思考字段。
 //   --turn-usage-models 模拟 claude-agent-acp:`usage` 只有主循环(1000 输入、4000 缓存读、200 缓存写、300 输出),
 //   `_meta.quota.model_usage` 按模型拆成两项(claude-sonnet-5[1m] 主模型,claude-haiku-4-5 子 agent),总数比 `usage` 多。
+//   --turn-usage-deepseek 模拟 deepseek-acp 0.14.0:合计 `usage`(ACP 字段名)+ `_meta.quota`(codex-acp 形状,
+//   缓存写字段叫 cacheWriteInputTokens),按模型拆分一项(deepseek-v4-pro),思考是输出的子集。
 // 上下文构成:--context-markdown 时模拟 Claude Code 的本地命令:收到 "/context" 回一段 Markdown(Tokens 一行加分类表格),
 //   不算回合内容、不涨用量。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
@@ -172,6 +174,7 @@ const turnUsageModelsFlag = process.argv.includes("--turn-usage-models");
 const turnUsageOpencodeFlag = process.argv.includes("--turn-usage-opencode");
 const turnUsageGrokFlag = process.argv.includes("--turn-usage-grok");
 const turnUsageVibeFlag = process.argv.includes("--turn-usage-vibe");
+const turnUsageDeepseekFlag = process.argv.includes("--turn-usage-deepseek");
 const compactFlag = process.argv.includes("--compact");
 let contextSize = "200k";
 let contextUsed = 0;
@@ -419,21 +422,59 @@ const finish = (id: number, stopReason: string) => {
                   },
                   _meta: {},
                 }
-              : turnUsageFlag
-                ? {
+              : turnUsageDeepseekFlag
+                ? // deepseek-acp 0.14.0 源码形状:合计 `usage` 用 ACP 字段名,`_meta.quota` 照 codex-acp
+                  // (缓存写叫 cacheWriteInputTokens);输入不含缓存,思考是输出的子集
+                  {
                     usage: {
-                      totalTokens: 73_543,
-                      inputTokens: 603,
-                      cachedReadTokens: 72_448,
-                      cachedWriteTokens: 0,
-                      outputTokens: 492,
-                      thoughtTokens: 324,
+                      totalTokens: 5500,
+                      inputTokens: 1000,
+                      outputTokens: 300,
+                      thoughtTokens: 120,
+                      cachedReadTokens: 4000,
+                      cachedWriteTokens: 200,
                     },
                     _meta: {
-                      quota: { model_usage: [{ model: "fake-model", token_count: {} }] },
+                      quota: {
+                        token_count: {
+                          totalTokens: 5500,
+                          inputTokens: 1000,
+                          cachedInputTokens: 4000,
+                          cacheWriteInputTokens: 200,
+                          outputTokens: 300,
+                          reasoningOutputTokens: 120,
+                        },
+                        model_usage: [
+                          {
+                            model: "deepseek-v4-pro",
+                            token_count: {
+                              totalTokens: 5500,
+                              inputTokens: 1000,
+                              cachedInputTokens: 4000,
+                              cacheWriteInputTokens: 200,
+                              outputTokens: 300,
+                              reasoningOutputTokens: 120,
+                            },
+                          },
+                        ],
+                      },
                     },
                   }
-                : {}),
+                : turnUsageFlag
+                  ? {
+                      usage: {
+                        totalTokens: 73_543,
+                        inputTokens: 603,
+                        cachedReadTokens: 72_448,
+                        cachedWriteTokens: 0,
+                        outputTokens: 492,
+                        thoughtTokens: 324,
+                      },
+                      _meta: {
+                        quota: { model_usage: [{ model: "fake-model", token_count: {} }] },
+                      },
+                    }
+                  : {}),
     },
   });
   if (autonomousFlag && stopReason !== "cancelled" && lastPrompt.toLowerCase().includes("goal"))

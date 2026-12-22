@@ -171,7 +171,7 @@ export const FAKE_AGENT = fileURLToPath(new URL("./fake-agent.ts", import.meta.u
 export const fakeAgentAdapter = (command = process.execPath, args: string[] = [FAKE_AGENT]) =>
   createAcpAdapter({
     connect: (cwd) => ({ command, args, cwd }),
-    ...(args.includes("--turn-usage-models")
+    ...(args.includes("--turn-usage-models") || args.includes("--turn-usage-deepseek")
       ? { turnUsage: "by-model" as const }
       : args.includes("--turn-usage-opencode")
         ? { turnUsage: "separate-reasoning" as const }

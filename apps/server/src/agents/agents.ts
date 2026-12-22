@@ -568,11 +568,13 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     name: "DeepSeek Harness",
     kind: "acp",
     // DeepSeek 的 Harness(dsh)自己不说 ACP,靠它的编辑器适配器 deepseek-acp;zulv 能替用户装(版本取发布满一周的稳定版)
+    // 0.14.0 起才有回合用量(`_meta.quota`)、游标与 fork、`_session/steering`、下一步建议、会话标题,
+    // zulv 的接线(用量 / 原生分支 / 终端卡片声明)都以它为最低版本
     command: ["deepseek-acp"],
     builtin: true,
     enabledByDefault: false,
     catalogProviders: ["deepseek"],
-    install: { package: "deepseek-acp", version: "0.13.0", bin: "deepseek-acp" },
+    install: { package: "deepseek-acp", version: "0.14.0", bin: "deepseek-acp" },
     // 登录走它声明的 authMethod(终端里跑 `deepseek-acp --setup` 把 API Key 存进 $DSH_HOME/.credentials.yaml),也能用 DEEPSEEK_API_KEY
     hint: { url: "https://github.com/xintaofei/deepseek-acp" },
     // 它没有 auth/status,而且没 key 也建得起会话(到第一个消息才报 MISSING_CREDENTIAL):看它自己存的凭据。
@@ -1331,7 +1333,10 @@ export function createAgentRegistry({
    * vibe-acp 3.2.3(源码核对 + 实测)的 `usage` 是回合增量(快照做差),但 `inputTokens` 含缓存读、
    * 没有模型名和思考字段、子 agent 用量不计入,走 `cached-input`。实测一回合响应:
    * {inputTokens: 13141、outputTokens: 20、cachedReadTokens: 2048、totalTokens: 13161}。
-   * devin 的 `usage` 只是最后一次请求(回合里有工具调用时少算),kiro / deepseek-acp 不报 token,别的没法登录核对,都不开。
+   * deepseek-acp 0.14.0(源码核对)`session/prompt` 响应带合计 `usage` 和 `_meta.quota`(codex-acp 形状:
+   * `token_count` + 按模型拆分的 `model_usage`,缓存写字段叫 `cacheWriteInputTokens`),输入不含缓存、
+   * 思考是输出子集,走 `by-model`(0.13.0 及更早不报 token,开着也收不到,无害)。
+   * devin 的 `usage` 只是最后一次请求(回合里有工具调用时少算),kiro 不报 token,别的没法登录核对,都不开。
    */
   const turnUsageMode = (
     agent: AgentDef,
@@ -1340,6 +1345,7 @@ export function createAgentRegistry({
     if (id === "codex" || id === "codex-acp" || id === "omp") return "total";
     if (id === "antigravity" || id === "antigravity-acp") return "total";
     if (id === "claude" || id === "claude-acp") return "by-model";
+    if (deepseekBased(agent)) return "by-model";
     if (id === "opencode" || id === "opencode-v2") return "separate-reasoning";
     if (id === "grok" || id === "grok-build") return "grok";
     if (id === "vibe" || id === "mistral-vibe") return "cached-input";
@@ -1363,11 +1369,16 @@ export function createAgentRegistry({
    * 往返成功、历史完整);它的 rewind 是 `_rewind/to` 扩展方法、锚点是用户消息的 messageId,但 messageId 由
    * vibe-acp 自己生成且只对 Mistral VS Code 客户端回显(实测普通客户端收不到 user_message_chunk),回放里的
    * messageId 是合成的 imported-N,_rewind/preview 实测认不得,所以 zulv 拿不到锚点,回退照旧文字交接,
-   * 只有"从最新一轮分支到新对话"走原生复制。
+   * 只有"从最新一轮分支到新对话"走原生复制。deepseek-acp 0.14.0(源码核对)是游标这一套:`cursor_update`
+   * 的游标(`before:<用户消息 id>`)只有 fork 能力——原地 rewind 是 AIR 扩展 `_session/rewind`,要求客户端
+   * 声明 jetbrains.air,zulv 不声明(声明了会连 sessionFailure 结构化记录等一整套 AIR 行为一起打开),
+   * 所以原地截断走 `openBranch` 的 fork 兜底(会话 id 换新);`session/fork` 带 cursorId 可用,
+   * 游标只在客户端手上有实体时宣告,接回走 preferLoad 回放历史才有锚点。
    */
   const branchingOf = (agent: AgentDef): true | "fork" | undefined => {
     const id = agent.base ?? agent.id;
     if (id === "claude" || id === "claude-acp" || codexBased(agent)) return true;
+    if (deepseekBased(agent)) return true;
     if (id === "antigravity" || id === "antigravity-acp") return "fork";
     if (vibeBased(agent)) return "fork";
     return opencodeBased(agent) ? "fork" : undefined;
@@ -1398,6 +1409,15 @@ export function createAgentRegistry({
   const vibeBased = (agent: AgentDef): boolean => {
     const id = agent.base ?? agent.id;
     return id === "vibe" || id === "mistral-vibe";
+  };
+
+  /**
+   * deepseek-acp(内置的 DeepSeek Harness 和 Registry 里的同名条目):0.14.0 起才有回合用量、游标与
+   * `_session/steering`,zulv 对它的接线(用量 `by-model`、原生分支游标、终端卡片声明)都以 0.14.0 为最低版本。
+   */
+  const deepseekBased = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "deepseek" || id === "deepseek-acp";
   };
 
   function adapterFor(agent: AgentDef): ProviderAdapter {
@@ -1439,7 +1459,10 @@ export function createAgentRegistry({
               ensureProfile(agent);
               return { command: file, args, cwd, ...extraEnv };
             },
-            promptSuggestions: () => getPromptSuggestions(db),
+            // deepseek-acp 0.14.0 的"下一步建议"预测取样与下一条 prompt 争抢同一个 agent 循环:
+            // 实测 probe 出现过下一条 prompt 无限期挂起(0.14.0 实测 1 次、6 次未复现,属上游竞态),
+            // 而 zulv 的排队消息会在回合结束瞬间立即发出、正中竞态窗口,上游修复前不对它声明
+            promptSuggestions: () => !deepseekBased(agent) && getPromptSuggestions(db),
             ...(turnUsageMode(agent) === undefined ? {} : { turnUsage: turnUsageMode(agent)! }),
             ...(contextInspectOf(agent) === undefined
               ? {}
@@ -1448,6 +1471,7 @@ export function createAgentRegistry({
             ...(codexBased(agent) ? { planUpdates: true, subagents: true } : {}),
             ...(opencodeBased(agent) || vibeBased(agent) ? { quietTurns: true } : {}),
             ...(vibeBased(agent) ? { vibeCompaction: true } : {}),
+            ...(deepseekBased(agent) ? { terminalOutput: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;
