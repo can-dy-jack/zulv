@@ -288,6 +288,12 @@ export function createExecutors({
           );
         }
       }
+      // 有的 agent(目前只有 fx)的原生模式切换会写穿它自己的全局配置:切成功适配器记着待提示,
+      // 这里取出来写进时间线(开会话时已经切过的也在这一次一起提示);模式没再变就不重复提示
+      const persistedMode = ensured.session.consumeGlobalModeSwitch?.() ?? null;
+      if (persistedMode !== null) {
+        settingNotices.push(ref("run.runtimeModePersisted", { mode: persistedMode }));
+      }
       // 计划模式同理;agent 没有计划模式就提示并关掉开关(不然每个回合都提示一遍)
       const planSupport = ensured.session.planMode?.() ?? "none";
       learnPlanModeSupport(db, ensured.agentId, planSupport);
@@ -610,6 +616,8 @@ export function createExecutors({
     },
 
     // 权限模式改了:立刻应用到活着的会话(没有会话就算了,下一回合开始时会应用)。失败不报:回合开始时会再试并提示
+    // 全局持久化的切换( fx )也不在这里提示:这时没有进行中的 run 挂提示,适配器留着待提示标记,
+    // 下一回合开始时一起写进时间线
     "provider-session.runtime-mode": async (_payload: Record<string, never>, row) => {
       const thread = getThread(db, row.thread_id);
       if (thread?.runtimeMode === undefined) return;

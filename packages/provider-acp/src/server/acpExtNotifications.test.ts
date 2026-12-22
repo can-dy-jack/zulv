@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseExtProgress, parseOpencodeRetry, parseVibeRetrying } from "./acpExtNotifications.ts";
+import {
+  parseExtProgress,
+  parseFxRecovery,
+  parseOpencodeRetry,
+  parseVibeRetrying,
+} from "./acpExtNotifications.ts";
 
 describe("parseOpencodeRetry", () => {
   const now = Date.parse("2026-12-21T12:00:00.000Z");
@@ -122,5 +127,58 @@ describe("parseVibeRetrying", () => {
     ).toBeNull();
     expect(parseVibeRetrying("_session/retrying", null, "s")).toBeNull();
     expect(parseVibeRetrying("_session/retrying", "nope", "s")).toBeNull();
+  });
+});
+
+describe("parseFxRecovery", () => {
+  it("reads a waiting recovery with the countdown parsed out of the message", () => {
+    expect(
+      parseFxRecovery({
+        fx: {
+          modelResponseRecovery: {
+            state: "waiting",
+            attempt: 35,
+            cause: "offline",
+            message: "Offline · retrying in 3s (try 36)",
+          },
+        },
+      }),
+    ).toEqual({ state: "waiting", attempt: 35, cause: "offline", delayMs: 3000 });
+  });
+
+  it("reads a retrying recovery without a countdown", () => {
+    expect(
+      parseFxRecovery({
+        fx: {
+          modelResponseRecovery: {
+            state: "retrying",
+            attempt: 2,
+            cause: "rate_limited",
+            message: "Rate limited · retrying (try 3)",
+          },
+        },
+      }),
+    ).toEqual({ state: "retrying", attempt: 2, cause: "rate_limited" });
+  });
+
+  it("falls back when fields are missing or the countdown is unparseable", () => {
+    expect(parseFxRecovery({ fx: { modelResponseRecovery: { state: "waiting" } } })).toEqual({
+      state: "waiting",
+      attempt: 1,
+      cause: "unknown",
+    });
+    expect(
+      parseFxRecovery({
+        fx: { modelResponseRecovery: { state: "waiting", attempt: 0, cause: 42 } },
+      }),
+    ).toEqual({ state: "waiting", attempt: 1, cause: "unknown" });
+  });
+
+  it("ignores updates that say nothing about fx recovery", () => {
+    expect(parseFxRecovery(undefined)).toBeNull();
+    expect(parseFxRecovery({ codex: {} })).toBeNull();
+    expect(parseFxRecovery({ fx: {} })).toBeNull();
+    expect(parseFxRecovery({ fx: { modelResponseRecovery: { state: "done" } } })).toBeNull();
+    expect(parseFxRecovery({ fx: { modelResponseRecovery: "nope" } })).toBeNull();
   });
 });

@@ -184,6 +184,7 @@ export const fakeAgentAdapter = (command = process.execPath, args: string[] = [F
               : {}),
     ...(args.includes("--context-markdown") ? { contextInspect: "claude-markdown" as const } : {}),
     ...(args.some((arg) => arg.startsWith("--cursors=")) ? { branching: true } : {}),
+    ...(args.includes("--mode-persists") ? { modePersistsGlobally: true } : {}),
   });
 
 export const FAKE_PI = fileURLToPath(new URL("./fake-pi.ts", import.meta.url));

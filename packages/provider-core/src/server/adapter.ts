@@ -409,6 +409,12 @@ export interface ProviderSession {
    */
   setRuntimeMode(mode: RuntimeMode): Promise<void>;
   /**
+   * 原生模式切换会写穿 agent 自己的全局配置时(目前只有 fx,0.0.20 实测:改 mode 配置项会改写它
+   * 全局 settings 里的 permission_mode,终端里直接用也跟着变),适配器把切成功的模式记下待提示;
+   * 这里取出来并清空,没有就 null。没有这类副作用的 agent 不实现。
+   */
+  consumeGlobalModeSwitch?(): RuntimeMode | null;
+  /**
    * 进入或退出计划模式(有回合在跑也行)。退出时回到线程权限模式对应的原生模式。
    * agent 没有计划模式(`planMode()` 为 none)就什么都不做;agent 拒绝就 reject。
    */

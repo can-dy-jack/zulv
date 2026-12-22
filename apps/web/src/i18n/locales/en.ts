@@ -1895,6 +1895,8 @@ export const en = {
         'The provider did not accept the thinking level "{{level}}"; continuing with its own setting: {{detail}}',
       runtimeModeFailed:
         'The provider did not accept the permission mode "{{mode}}"; its own setting stays in effect, but permission requests are still answered by this mode: {{detail}}',
+      runtimeModePersisted:
+        'Permission mode switched to "{{mode}}". Note: this provider persists its permission mode globally, so the switch also changed its global setting — it applies when you use it directly in the terminal too.',
       planModeFailed: "The provider did not switch plan mode: {{detail}}",
       planModeUnsupported:
         "This provider has no plan mode, so plan mode was turned off for this conversation.",

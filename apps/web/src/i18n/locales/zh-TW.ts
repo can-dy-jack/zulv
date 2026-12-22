@@ -1811,6 +1811,8 @@ export const zhTW = {
       thinkingLevelFailed: "供應商不接受思考強度「{{level}}」，繼續使用它自己的設定：{{detail}}",
       runtimeModeFailed:
         "供應商不接受權限模式「{{mode}}」，它自己的設定保持不變，但權限請求仍按這個模式處理：{{detail}}",
+      runtimeModePersisted:
+        "權限模式已切換為「{{mode}}」。注意：這個供應商的權限模式是全域持久化的，這次切換同時修改了它的全域設定，你在終端機裡直接使用時也是這個模式。",
       planModeFailed: "供應商沒能切換計畫模式：{{detail}}",
       planModeUnsupported: "這個供應商沒有計畫模式，已為這個對話關閉計畫模式。",
       agentInitiated: "供應商自行繼續工作（例如目標或背景任務）。",

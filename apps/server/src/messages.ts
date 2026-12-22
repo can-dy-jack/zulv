@@ -19,6 +19,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The provider did not accept the context size ${p.size ?? ""}; continuing with its own setting: ${p.detail ?? ""}`,
   "run.runtimeModeFailed": (p) =>
     `The provider did not accept the permission mode "${p.mode ?? ""}"; its own setting stays in effect, but zulv still answers permission requests by the mode: ${p.detail ?? ""}`,
+  "run.runtimeModePersisted": (p) =>
+    `Permission mode switched to "${p.mode ?? ""}". Note: this provider persists its permission mode globally, so the switch also changed its global setting — it applies when you use it directly in the terminal too.`,
   "run.planModeFailed": (p) =>
     `The provider did not switch ${p.on === "true" ? "into" : "out of"} plan mode: ${p.detail ?? ""}`,
   "run.planModeUnsupported": () =>

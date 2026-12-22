@@ -151,4 +151,36 @@ describe("permission modes (fake ACP agent)", () => {
     ).toBe(false);
     expect(projection.runs[0]).toMatchObject({ status: "completed" });
   });
+
+  it("warns once when the mode switch persists into the agent's global settings (fx-style)", async () => {
+    const core = start(["--modes", "--mode-persists"]);
+    const { threadId } = createThread(core);
+    setMode(core, threadId, "full-access");
+    core.sink.dispatch(messageCommand(threadId, "one"));
+    let projection = await waitForProjection(core, threadId, settled);
+    const persisted = (p: ThreadProjection) =>
+      p.turnItems.filter(
+        (item) => item.type === "notice" && item.message?.key === "run.runtimeModePersisted",
+      );
+    expect(persisted(projection)).toHaveLength(1);
+    expect(persisted(projection)[0]?.message?.params).toMatchObject({ mode: "full-access" });
+
+    // 模式没再变,第二轮不重复提示
+    core.sink.dispatch(messageCommand(threadId, "two"));
+    projection = await waitForProjection(core, threadId, (p) => settled(p) && p.runs.length === 2);
+    expect(persisted(projection)).toHaveLength(1);
+  });
+
+  it("does not warn about global persistence without the agent opting in", async () => {
+    const core = start(["--modes"]);
+    const { threadId } = createThread(core);
+    setMode(core, threadId, "full-access");
+    core.sink.dispatch(messageCommand(threadId, "one"));
+    const projection = await waitForProjection(core, threadId, settled);
+    expect(
+      projection.turnItems.some(
+        (item) => item.type === "notice" && item.message?.key === "run.runtimeModePersisted",
+      ),
+    ).toBe(false);
+  });
 });

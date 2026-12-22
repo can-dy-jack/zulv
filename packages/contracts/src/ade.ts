@@ -88,6 +88,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.contextWindowFailed",
   "run.speedFailed",
   "run.runtimeModeFailed",
+  "run.runtimeModePersisted",
   "run.planModeFailed",
   "run.planModeUnsupported",
   "run.attachmentMissing",

@@ -3,7 +3,8 @@
  * (omp 也不发 `compaction_update`),这里只认核对过的:omp 的 `_omp/retry/start|end` 和
  * `_omp/compaction/start|end`(2026-12 读 omp 19.8 的 ACP 源码核对字段)。opencode 的重试不是扩展通知,
  * 写在 `session_info_update` 的 `_meta` 里,见 `parseOpencodeRetry`。vibe-acp 的重试是扩展通知
- * `_session/retrying`,见 `parseVibeRetrying`。
+ * `_session/retrying`,见 `parseVibeRetrying`。fx 的重试同样写在 `session_info_update` 的 `_meta` 里,
+ * 见 `parseFxRecovery`。
  */
 export type ExtProgress =
   | {
@@ -146,5 +147,37 @@ export function parseVibeRetrying(
   return {
     category: text(value["category"]) ?? "unknown",
     detail: text(value["detail"]) ?? "",
+  };
+}
+
+/**
+ * fx 的一次模型请求恢复(0.0.20 实测 probe):`session_info_update._meta.fx.modelResponseRecovery`,
+ * 形状 `{ state: "waiting" | "retrying", attempt, cause, message }`。waiting 是重试前的倒计时
+ * (message 里带着 "Offline · retrying in 3s (try 36)" 这样的原文),retrying 是请求已经发出——
+ * 和 opencode 的 null 一样,之后有了模型输出就算成功。没有结束通知、没有最大次数;attempt 从 1 开始,
+ * 就是第几次重试(message 里的 try 号比它大 1,是把最初那次请求也算进去了)。
+ */
+export interface FxRecovery {
+  readonly state: "waiting" | "retrying";
+  readonly attempt: number;
+  /** 让它重试的原因分类(offline / rate_limited 之类),界面当错误原文显示。 */
+  readonly cause: string;
+  /** 只有 waiting 有:从 message 原文里解析出的倒计时;解析不出就没有(照 Codex 的不写秒数处理)。 */
+  readonly delayMs?: number;
+}
+
+export function parseFxRecovery(meta: unknown): FxRecovery | null {
+  const fx = record(record(meta)?.["fx"]);
+  const fields = record(fx?.["modelResponseRecovery"]);
+  if (fields === null) return null;
+  const state = fields["state"];
+  if (state !== "waiting" && state !== "retrying") return null;
+  const message = text(fields["message"]) ?? "";
+  const countdown = /retrying in (\d+)s/.exec(message);
+  return {
+    state,
+    attempt: positiveInt(fields["attempt"]) ?? 1,
+    cause: text(fields["cause"]) ?? "unknown",
+    ...(state === "waiting" && countdown !== null ? { delayMs: Number(countdown[1]) * 1000 } : {}),
   };
 }

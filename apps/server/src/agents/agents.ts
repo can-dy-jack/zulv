@@ -1401,6 +1401,16 @@ export function createAgentRegistry({
   };
 
   /**
+   * fx(Vercel Labs):原生权限模式切换会写穿它自己的全局配置(0.0.20 实测 probe:改 mode 配置项会改写
+   * ~/.fx/settings.json 的 permission_mode,终端里直接用 fx 也跟着变)。打开后切成功记下待提示,
+   * 回合开始时写成时间线提示(见 executors 的 consumeGlobalModeSwitch)。
+   */
+  const fxBased = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "fx";
+  };
+
+  /**
    * vibe-acp(内置的 Mistral Vibe 和 Registry 里的 mistral-vibe,3.2.3 源码核对 + 实测):
    * loop / goal 自己续的回合没有忙 / 闲信号,输出直接以 session/update 推送(agent.py 的注释承认
    * ACP 客户端看不见这些回合),靠 `quietTurns` 接住;声明了 `sessionCapabilities.fork`,走整段复制。
@@ -1480,6 +1490,7 @@ export function createAgentRegistry({
             ...(vibeBased(agent) ? { vibeCompaction: true } : {}),
             ...(deepseekBased(agent) ? { terminalOutput: true } : {}),
             ...(kiroBased(agent) ? { kiroAutopilot: true, kiroContext: true } : {}),
+            ...(fxBased(agent) ? { modePersistsGlobally: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

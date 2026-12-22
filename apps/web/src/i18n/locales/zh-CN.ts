@@ -1813,6 +1813,8 @@ export const zhCN = {
       thinkingLevelFailed: '提供商不接受思考强度"{{level}}"，继续使用它自己的设置：{{detail}}',
       runtimeModeFailed:
         '提供商不接受权限模式"{{mode}}"，它自己的设置保持不变，但权限请求仍按这个模式处理：{{detail}}',
+      runtimeModePersisted:
+        '权限模式已切换为"{{mode}}"。注意：这个提供商的权限模式是全局持久化的，这次切换同时修改了它的全局设置，你在终端里直接使用时也是这个模式。',
       planModeFailed: "提供商没能切换计划模式：{{detail}}",
       planModeUnsupported: "这个提供商没有计划模式，已为这个对话关闭计划模式。",
       agentInitiated: "提供商自行继续工作（例如目标或后台任务）。",

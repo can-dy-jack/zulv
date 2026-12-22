@@ -70,9 +70,11 @@ import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
 import { parseContextMarkdown, parseContextReport } from "./acpContext.ts";
 import {
   parseExtProgress,
+  parseFxRecovery,
   parseOpencodeRetry,
   parseVibeRetrying,
   type ExtProgress,
+  type FxRecovery,
   type OpencodeRetry,
   type VibeRetrying,
 } from "./acpExtNotifications.ts";
@@ -158,6 +160,12 @@ export interface AcpAdapterOptions {
    * sessionFiles,每项带 tokens 和 percent)。打开后解析它并缓存,`inspectContext` 返回缓存的最新一份。
    */
   readonly kiroContext?: boolean;
+  /**
+   * 原生权限模式切换会写穿 agent 自己的全局配置( fx 0.0.20 实测:`session/set_config_option` 改
+   * mode 配置项会改写它全局 settings 里的 permission_mode,终端里直接用也跟着变)。打开后切成功
+   * 记下待提示的模式,等调用方 `consumeGlobalModeSwitch` 取走写成时间线提示;切换本身照常做。
+   */
+  readonly modePersistsGlobally?: boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -1260,6 +1268,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.quietTurns = ephemeral !== true && options.quietTurns === true;
         session.vibeCompaction = ephemeral !== true && options.vibeCompaction === true;
         session.kiroAutopilot = ephemeral !== true && options.kiroAutopilot === true;
+        session.modePersistsGlobally = ephemeral !== true && options.modePersistsGlobally === true;
         session.kiroContext = ephemeral !== true && options.kiroContext === true;
         const contextInspect = options.contextInspect;
         if (contextInspect !== undefined)
@@ -1515,6 +1524,10 @@ class AcpSession implements ProviderSession {
   kiroAutopilot = false;
   /** 见 `AcpAdapterOptions.kiroContext`。 */
   kiroContext = false;
+  /** 见 `AcpAdapterOptions.modePersistsGlobally`。 */
+  modePersistsGlobally = false;
+  /** 切成功但还没被调用方取走提示的全局持久化模式切换(开会话时切的也算)。 */
+  private pendingGlobalModeSwitch: RuntimeMode | null = null;
   /** Kiro 推送的最近一份上下文构成(`kiroContext` 打开时解析 `_meta.kiro.breakdown` 缓存)。 */
   kiroContextCache: ContextBreakdownInfo | null = null;
   /**
@@ -2215,7 +2228,18 @@ class AcpSession implements ProviderSession {
     // 计划和权限在同一组、正在计划:先不动,退出计划时再切到权限对应的档
     if (this.planShared() && (this.planWanted || this.planActive())) return;
     const target = this.permissionTarget();
-    if (target !== null) await this.switchAxis(axis, target);
+    if (target !== null) {
+      const switched = await this.switchAxis(axis, target);
+      // 切成功且这个 agent 的模式是全局持久化的:记下待提示(开会话时切的也算,调用方回合开始时取)
+      if (switched && this.modePersistsGlobally) this.pendingGlobalModeSwitch = mode;
+    }
+  }
+
+  /** 取走并清空待提示的全局持久化模式切换;没有就 null。见 `AcpAdapterOptions.modePersistsGlobally`。 */
+  consumeGlobalModeSwitch(): RuntimeMode | null {
+    const mode = this.pendingGlobalModeSwitch;
+    this.pendingGlobalModeSwitch = null;
+    return mode;
   }
 
   /** Kiro 的 `autopilot` 配置项:on = 自动执行,off = 改文件前问用户。没有这个配置项就跳过。 */
@@ -2286,15 +2310,15 @@ class AcpSession implements ProviderSession {
     );
   }
 
-  private async switchAxis(axis: ModeAxis, value: string): Promise<void> {
-    if (value === axis.current || !axis.ids.includes(value)) return;
+  private async switchAxis(axis: ModeAxis, value: string): Promise<boolean> {
+    if (value === axis.current || !axis.ids.includes(value)) return false;
     if (axis.configId === undefined) {
       await this.connection.request("session/set_mode", {
         sessionId: this.sessionId,
         modeId: value,
       });
       this.setModes(withAxisCurrent(this.modeSetup, axis, value));
-      return;
+      return true;
     }
     const after = await this.connection.request<SessionSetup | null>("session/set_config_option", {
       sessionId: this.sessionId,
@@ -2308,6 +2332,7 @@ class AcpSession implements ProviderSession {
     );
     // 切模式可能让 agent 换了模型(omp 进计划模式换成计划用的模型)
     if (after?.configOptions) this.observeConfig(after);
+    return true;
   }
 
   /** 记下 agent 声明的会话模式;两种写法都留着(权限和计划可能各在一边)。 */
@@ -2534,6 +2559,34 @@ class AcpSession implements ProviderSession {
   }
 
   /**
+   * fx 的模型请求恢复(`parseFxRecovery`):waiting 是一次重试前的倒计时,retrying 是请求已经发出
+   * (和 opencode 的 null 一样标记 implicit,等模型输出算成功)。没有结束通知、没有最大次数,
+   * 第几次重试 agent 自己报。只记回合里的。
+   */
+  private onFxRecovery(recovery: FxRecovery): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    this.lastChunk = "t";
+    if (recovery.state === "retrying") {
+      if (this.retry !== null) this.retry.implicit = true;
+      return;
+    }
+    this.retry ??= { key: `retry:${++this.retries}`, error: recovery.cause };
+    delete this.retry.implicit;
+    this.retry.attempt = recovery.attempt;
+    this.retry.error = recovery.cause;
+    this.emit({
+      type: "retry.updated",
+      runId,
+      nativeKey: this.retry.key,
+      status: "waiting",
+      attempt: recovery.attempt,
+      ...(recovery.delayMs === undefined ? {} : { delayMs: recovery.delayMs }),
+      error: recovery.cause,
+    });
+  }
+
+  /**
    * Codex 报的错误(`acpCodexError.ts`),只记回合里的:带次数的重连记成一轮重试(没有等待时长,也没有结束通知),
    * 别的(没有次数的重连、别的回合的错误)作为回合内的一行提示,同一句只提示一次。
    */
@@ -2698,6 +2751,8 @@ class AcpSession implements ProviderSession {
         if (codexError !== null) this.onCodexError(codexError);
         const opencodeRetry = parseOpencodeRetry(update._meta, Date.now());
         if (opencodeRetry !== undefined) this.onOpencodeRetry(opencodeRetry);
+        const fxRecovery = parseFxRecovery(update._meta);
+        if (fxRecovery !== null) this.onFxRecovery(fxRecovery);
         if (this.kiroContext) {
           const breakdown = parseKiroContextBreakdown(update._meta);
           if (breakdown !== null) this.kiroContextCache = breakdown;

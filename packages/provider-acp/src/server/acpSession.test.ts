@@ -19,6 +19,7 @@ function scriptedAgent(
     subagents?: boolean;
     vibeCompaction?: boolean;
     terminalOutput?: boolean;
+    modePersistsGlobally?: boolean;
   } = {},
 ) {
   const toAgent = new PassThrough();
@@ -1001,6 +1002,98 @@ describe("AcpSession extension progress", () => {
       status: "succeeded",
       attempt: 2,
       error: "503",
+    });
+    await session.close();
+  });
+
+  it("turns fx's modelResponseRecovery into an uncapped retry with a countdown", async () => {
+    // 线格式照 fx 0.0.20 实测 probe:session_info_update 的 _meta.fx.modelResponseRecovery
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    const recovery = (state: string, attempt: number, seconds?: number) =>
+      agent.notify({
+        sessionUpdate: "session_info_update",
+        _meta: {
+          fx: {
+            modelResponseRecovery: {
+              state,
+              attempt,
+              cause: "offline",
+              message:
+                seconds === undefined
+                  ? `Offline · retrying (try ${attempt + 1})`
+                  : `Offline · retrying in ${seconds}s (try ${attempt + 1})`,
+            },
+          },
+        },
+      });
+    // 回合之外的不记
+    recovery("waiting", 1, 1);
+    await flush();
+    session.startTurn({ runId: "r1", text: "hi" });
+    recovery("waiting", 1, 5);
+    recovery("waiting", 1, 4);
+    // 请求发出去了:等模型输出算成功,期间再来 waiting 还是同一轮(次数以 agent 报的为准)
+    recovery("retrying", 1);
+    recovery("waiting", 2, 2);
+    recovery("retrying", 2);
+    await flush();
+    expect(events.filter((event) => event.type === "retry.updated")).toEqual([
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 1,
+        delayMs: 5000,
+        error: "offline",
+      },
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 1,
+        delayMs: 4000,
+        error: "offline",
+      },
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 2,
+        delayMs: 2000,
+        error: "offline",
+      },
+    ]);
+    // 最后一次 retrying 之后有了模型输出就算成功
+    agent.notify({
+      sessionUpdate: "agent_message_chunk",
+      messageId: "m1",
+      content: { type: "text", text: "hello" },
+    });
+    await flush();
+    expect(events.filter((event) => event.type === "retry.updated").at(-1)).toEqual({
+      type: "retry.updated",
+      runId: "r1",
+      nativeKey: "retry:1",
+      status: "succeeded",
+      attempt: 2,
+      error: "offline",
     });
     await session.close();
   });
@@ -2094,6 +2187,67 @@ describe("AcpSession DeepSeek sandbox modes", () => {
     ]);
     // 权限切换不动计划轴
     expect(sent.filter((m) => m.method === "session/set_mode")).toEqual([]);
+    await session.close();
+  });
+});
+
+describe("AcpSession globally persisted modes (fx)", () => {
+  // fx 0.0.20 实测 probe:mode 配置项(category "mode"),改它会写穿 ~/.fx/settings.json 的 permission_mode
+  const fxModes = (current: string) => ({
+    configOptions: [
+      {
+        id: "mode",
+        name: "Session Mode",
+        category: "mode",
+        type: "select",
+        currentValue: current,
+        options: ["auto", "ask", "full-access"].map((value) => ({ value, name: value })),
+      },
+    ],
+  });
+
+  const fxAgent = (message: Message) => {
+    switch (message.method) {
+      case "initialize":
+        return { protocolVersion: 1 };
+      case "session/new":
+        return { sessionId: "s1", ...fxModes("full-access") };
+      case "session/set_config_option":
+        return fxModes(message.params.value);
+      default:
+        return null;
+    }
+  };
+
+  it("records a switched mode for the caller to warn about, once per actual switch", async () => {
+    const { adapter } = scriptedAgent(fxAgent, { modePersistsGlobally: true });
+    // 开会话就带权限模式:受监督 → ask,切成功记下待提示
+    const session = await adapter.openSession({
+      threadId: "t",
+      cwd: "/tmp",
+      runtimeMode: "approval-required",
+    });
+    expect(session.consumeGlobalModeSwitch?.()).toBe("approval-required");
+    // 取过一次就清空;模式没再变不重复记
+    expect(session.consumeGlobalModeSwitch?.()).toBeNull();
+    await session.setRuntimeMode("approval-required");
+    expect(session.consumeGlobalModeSwitch?.()).toBeNull();
+    // 换一个模式再记一次
+    await session.setRuntimeMode("full-access");
+    expect(session.consumeGlobalModeSwitch?.()).toBe("full-access");
+    expect(session.consumeGlobalModeSwitch?.()).toBeNull();
+    await session.close();
+  });
+
+  it("records nothing when the option is off", async () => {
+    const { adapter } = scriptedAgent(fxAgent);
+    const session = await adapter.openSession({
+      threadId: "t",
+      cwd: "/tmp",
+      runtimeMode: "approval-required",
+    });
+    await session.setRuntimeMode("full-access");
+    expect(session.consumeGlobalModeSwitch?.()).toBeNull();
     await session.close();
   });
 });
