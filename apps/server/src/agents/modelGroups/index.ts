@@ -5,6 +5,7 @@ import { factoryRule } from "./factory.ts";
 import { fxRule } from "./fx.ts";
 import { hermesRule } from "./hermes.ts";
 import { junieRule } from "./junie.ts";
+import { kiroRule } from "./kiro.ts";
 import { ompRule } from "./omp.ts";
 import { opencodeRule } from "./opencode.ts";
 import { piRule } from "./pi.ts";
@@ -23,6 +24,7 @@ const RULES: ReadonlyArray<ModelRule> = [
   commandCodeRule,
   junieRule,
   hermesRule,
+  kiroRule,
 ];
 
 /** 这个 Provider 的显示名规则;没有规则就是 undefined(用 agent 报的名字)。 */

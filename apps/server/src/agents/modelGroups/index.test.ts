@@ -37,15 +37,18 @@ const hermes: GroupSubject[] = [
   { id: "hermes", command: ["hermes", "acp"] },
   { id: "mine", command: ["/home/me/.local/bin/hermes", "acp"] },
 ];
+const kiro: GroupSubject[] = [
+  { id: "kiro", command: ["kiro-cli", "acp"] },
+  { id: "mine", base: "kiro", command: ["kiro", "acp"] },
+];
 const others: GroupSubject[] = [
   { id: "win", command: ["cmd.exe", "/c", "tool"] },
   { id: "codex", command: ["codex"] },
-  { id: "x", base: "kiro", command: ["kiro", "acp"] },
   { id: "pi-acp", kind: "acp", command: ["pi-acp"] },
 ];
 
 describe("modelGrouperOf", () => {
-  it("applies to Factory, Devin, opencode, pi, omp, fx, Command Code and Hermes agents only", () => {
+  it("applies to Factory, Devin, opencode, pi, omp, fx, Command Code, Hermes and Kiro agents only", () => {
     for (const agent of [
       ...factory,
       ...devin,
@@ -55,6 +58,7 @@ describe("modelGrouperOf", () => {
       ...fx,
       ...commandCode,
       ...hermes,
+      ...kiro,
     ])
       expect(modelGrouperOf(agent)).toBeTypeOf("function");
     for (const agent of [...junie, ...others]) expect(modelGrouperOf(agent)).toBeUndefined();

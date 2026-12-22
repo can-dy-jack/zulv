@@ -1381,6 +1381,7 @@ export function createAgentRegistry({
     if (deepseekBased(agent)) return true;
     if (id === "antigravity" || id === "antigravity-acp") return "fork";
     if (vibeBased(agent)) return "fork";
+    if (kiroBased(agent)) return "fork";
     return opencodeBased(agent) ? "fork" : undefined;
   };
 
@@ -1418,6 +1419,12 @@ export function createAgentRegistry({
   const deepseekBased = (agent: AgentDef): boolean => {
     const id = agent.base ?? agent.id;
     return id === "deepseek" || id === "deepseek-acp";
+  };
+
+  /** kiro-cli(内置的和 Registry 里的 kiro):实测 3.13.0 声明 `sessionCapabilities.fork`,走整段复制。 */
+  const kiroBased = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "kiro";
   };
 
   function adapterFor(agent: AgentDef): ProviderAdapter {
