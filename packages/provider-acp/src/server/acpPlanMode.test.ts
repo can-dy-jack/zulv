@@ -45,10 +45,12 @@ const SETUPS: Record<string, ModeSetup> = {
     configOptions: [select("mode", "mode", ["accept-edits", "smart", "ask", "bypass", "plan"])],
   },
   omp: { configOptions: [select("mode", "mode", ["default", "plan"])] },
+  // 0.233.0 实测两种写法都给(和 Claude 一样):权限轴取配置项
   droid: {
     configOptions: [
-      select("autonomy_level", "mode", ["normal", "auto-low", "auto-medium", "auto-high", "spec"]),
+      select("autonomy_level", "mode", ["normal", "spec", "auto-low", "auto-medium", "auto-high"]),
     ],
+    modes: legacy(["normal", "spec", "auto-low", "auto-medium", "auto-high"]),
   },
   kiro: { configOptions: [select("mode", "mode", ["default", "plan", "spec", "quick-spec"])] },
   deepseek: {
@@ -89,7 +91,11 @@ describe("modeAxesOf", () => {
   });
 
   it("Factory Droid 的计划档叫 spec", () => {
-    expect(modeAxesOf(SETUPS["droid"]!)).toMatchObject({ plan: null, planId: "spec" });
+    const axes = modeAxesOf(SETUPS["droid"]!);
+    expect(axes).toMatchObject({ plan: null, planId: "spec" });
+    // 两种写法都给时权限轴取配置项(走 session/set_config_option)
+    expect(axes.mode?.configId).toBe("autonomy_level");
+    expect(axes.mode?.ids).toEqual(["normal", "spec", "auto-low", "auto-medium", "auto-high"]);
   });
 
   it("Codex 的计划是独立的 collaboration_mode", () => {

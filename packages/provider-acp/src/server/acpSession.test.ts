@@ -282,6 +282,55 @@ describe("AcpSession context management", () => {
 });
 
 describe("AcpSession subagent tool calls", () => {
+  it("marks Droid's Task launch as a subagent card titled by its description (0.233.0 shape)", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    // 实测形状:没有 name 没有 _meta,标题就是工具名 "Task",rawInput 带 subagent_type
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "call_1",
+      title: "Task",
+      kind: "other",
+      status: "pending",
+      rawInput: {
+        subagent_type: "explorer",
+        description: "List current directory files",
+        prompt: "Only job: list the files in the current working directory.",
+        await: true,
+      },
+    });
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "call_1",
+      status: "completed",
+      rawOutput: { text: "session_id: bc1a8d62-169f-4be2-942e-a840cc49dc7e\nlive.txt\nout.txt" },
+    });
+    await flush();
+    const items = events.flatMap((event) => (event.type === "item.updated" ? [event.item] : []));
+    expect(items).toHaveLength(2);
+    for (const item of items) {
+      expect(item.text).toBe("List current directory files");
+      expect(item.tool).toEqual({ kind: "other", nativeId: "call_1", subagent: true });
+    }
+    expect(items[1]?.status).toBe("completed");
+    await session.close();
+  });
+
   it("marks Claude's Agent launch and its child calls, keeping them across updates", async () => {
     const { adapter, agent } = scriptedAgent((message) => {
       switch (message.method) {
@@ -1848,6 +1897,70 @@ describe("AcpSession speed", () => {
       "off",
       "fast",
     ]);
+  });
+});
+
+describe("AcpSession Factory Droid modes", () => {
+  // 0.233.0 实测:modes 旧写法和 autonomy_level 配置项同时给,五档切换都走 session/set_config_option
+  const droidModes = (current: string) => ({
+    modes: {
+      currentModeId: current,
+      availableModes: ["normal", "spec", "auto-low", "auto-medium", "auto-high"].map((id) => ({
+        id,
+        name: id,
+      })),
+    },
+    configOptions: [
+      {
+        id: "autonomy_level",
+        name: "Autonomy Level",
+        category: "mode",
+        type: "select",
+        currentValue: current,
+        options: ["normal", "spec", "auto-low", "auto-medium", "auto-high"].map((value) => ({
+          value,
+          name: value,
+        })),
+      },
+    ],
+  });
+
+  it("maps the four runtime modes onto the autonomy levels and learns smart-approve", async () => {
+    const { adapter, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1", ...droidModes("normal") };
+        case "session/set_config_option":
+          return droidModes(message.params.value);
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    // auto-medium 是 agent 侧按风险分级自动批准 → 算分类器审批档;spec 是计划档
+    expect(session.smartApprove?.()).toBe(true);
+    expect(session.planMode?.()).toBe("native");
+
+    await session.setRuntimeMode("smart-approve");
+    await session.setRuntimeMode("full-access");
+    await session.setRuntimeMode("auto-accept-edits");
+    await session.setRuntimeMode("approval-required");
+    await session.setPlanMode?.(true);
+    await session.setPlanMode?.(false);
+    expect(
+      sent.filter((m) => m.method === "session/set_config_option").map((m) => m.params),
+    ).toEqual([
+      { sessionId: "s1", configId: "autonomy_level", value: "auto-medium" },
+      { sessionId: "s1", configId: "autonomy_level", value: "auto-high" },
+      { sessionId: "s1", configId: "autonomy_level", value: "auto-low" },
+      { sessionId: "s1", configId: "autonomy_level", value: "normal" },
+      { sessionId: "s1", configId: "autonomy_level", value: "spec" },
+      // 退出计划回到权限模式对应的档
+      { sessionId: "s1", configId: "autonomy_level", value: "normal" },
+    ]);
+    await session.close();
   });
 });
 

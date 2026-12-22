@@ -68,6 +68,23 @@ describe("nativeModeId", () => {
     expect(runtimeModeOfNative("agent-full-access", codex)).toBe("full-access");
     expect(runtimeModeOfNative("agent", codex)).toBeUndefined();
   });
+
+  it("Factory Droid 的档位(带 auto-high,0.233.0 实测):四档各有对应,spec 是计划档不算", () => {
+    const factory = ["normal", "spec", "auto-low", "auto-medium", "auto-high"];
+    expect(nativeModeId("approval-required", factory)).toBe("normal");
+    expect(nativeModeId("auto-accept-edits", factory)).toBe("auto-low");
+    // auto-medium 是 agent 侧按风险分级自动批准,就是分类器审批
+    expect(nativeModeId("smart-approve", factory)).toBe("auto-medium");
+    expect(nativeModeId("full-access", factory)).toBe("auto-high");
+    expect(runtimeModeOfNative("normal", factory)).toBe("approval-required");
+    expect(runtimeModeOfNative("auto-low", factory)).toBe("auto-accept-edits");
+    expect(runtimeModeOfNative("auto-medium", factory)).toBe("smart-approve");
+    expect(runtimeModeOfNative("auto-high", factory)).toBe("full-access");
+    expect(runtimeModeOfNative("spec", factory)).toBeUndefined();
+    // 没有 auto-high 签名不认 Factory 那一套
+    expect(nativeModeId("full-access", ["normal", "auto-low"])).toBeUndefined();
+    expect(runtimeModeOfNative("auto-low", ["normal", "auto-low"])).toBeUndefined();
+  });
 });
 
 describe("runtimeModeOfNative", () => {

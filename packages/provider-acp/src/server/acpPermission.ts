@@ -35,6 +35,24 @@ const CODEX_MODES: Record<RuntimeMode, string> = {
   "full-access": "agent-full-access",
 };
 
+/**
+ * Factory Droid 的档位(有 `auto-high` 的就是它,0.233.0 实测):`normal` 只自动批读操作,
+ * `auto-low` 自动批文件编辑和低风险操作,`auto-medium` 自动批中等风险操作(agent 侧按风险分级放行,
+ * 就是分类器审批,发过来的已是它认为高风险的),`auto-high` 全部自动批。`spec` 是计划档,不映射权限模式。
+ */
+const FACTORY_SIGNATURE = "auto-high";
+const FACTORY_MODES: Record<RuntimeMode, string> = {
+  "approval-required": "normal",
+  "auto-accept-edits": "auto-low",
+  "smart-approve": "auto-medium",
+  "full-access": "auto-high",
+};
+
+/** 对方声明的模式是不是 Factory Droid 那一套(以 `auto-high` 作签名)。 */
+export function isFactoryModeSet(available: ReadonlyArray<string>): boolean {
+  return available.includes(FACTORY_SIGNATURE);
+}
+
 /** agent 提供的模式里对应这个权限模式的那个;没有就是 undefined。 */
 export function nativeModeId(
   mode: RuntimeMode,
@@ -42,12 +60,14 @@ export function nativeModeId(
 ): string | undefined {
   if (available.includes(CODEX_SIGNATURE) && available.includes(CODEX_MODES[mode]))
     return CODEX_MODES[mode];
+  if (isFactoryModeSet(available) && available.includes(FACTORY_MODES[mode]))
+    return FACTORY_MODES[mode];
   return NATIVE_MODES[mode].find((id) => available.includes(id));
 }
 
 /**
  * 原生模式 → 对应的权限模式(agent 自己切过去时同步线程的设置);对应不上(如 Claude 的 `auto`)就是 undefined。
- * 传了 agent 提供的全部模式时,codex-acp 的档位也认。
+ * 传了 agent 提供的全部模式时,codex-acp 和 Factory Droid 的档位也认。
  */
 export function runtimeModeOfNative(
   modeId: string,
@@ -57,6 +77,10 @@ export function runtimeModeOfNative(
   if (available.includes(CODEX_SIGNATURE)) {
     const codex = modes.find((mode) => CODEX_MODES[mode] === modeId);
     if (codex !== undefined) return codex;
+  }
+  if (isFactoryModeSet(available)) {
+    const factory = modes.find((mode) => FACTORY_MODES[mode] === modeId);
+    if (factory !== undefined) return factory;
   }
   return modes.find((mode) => NATIVE_MODES[mode].includes(modeId));
 }

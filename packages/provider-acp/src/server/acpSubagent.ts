@@ -81,20 +81,34 @@ export function subagentInfo(meta: unknown): SubagentInfo | null {
 
 /**
  * 不带 `_meta`、靠工具本身认出来的派出子 agent 的调用(opencode 的 `subagent` 工具:原始工具名在非标准的
- * `name` 里)。`description` 是子任务标题(和子会话的 `title` 相同),`childSession` 是派出的子会话
+ * `name` 里;Factory Droid 的 `Task` 工具:没有 `name`，标题就是工具名)。`description` 是子任务标题
+ * (opencode 和子会话的 `title` 相同),`childSession` 是派出的子会话
  * (`rawOutput.metadata.sessionID`,工具返回时才有)。认不出是 null。传进来的是合并过历次更新的状态。
  */
 export function subagentLaunch(tool: {
   readonly name?: unknown;
+  readonly title?: unknown;
   readonly rawInput?: unknown;
   readonly rawOutput?: unknown;
 }): { readonly description?: string; readonly childSession?: string } | null {
   // `task` 是 opencode 认的旧名字(它的 ACP 也把 task 当成 subagent)
-  if (tool.name !== "subagent" && tool.name !== "task") return null;
-  const description = nonEmpty(record(tool.rawInput)?.["description"]);
-  const childSession = nonEmpty(record(record(tool.rawOutput)?.["metadata"])?.["sessionID"]);
-  return {
-    ...(description === undefined ? {} : { description }),
-    ...(childSession === undefined ? {} : { childSession }),
-  };
+  if (tool.name === "subagent" || tool.name === "task") {
+    const description = nonEmpty(record(tool.rawInput)?.["description"]);
+    const childSession = nonEmpty(record(record(tool.rawOutput)?.["metadata"])?.["sessionID"]);
+    return {
+      ...(description === undefined ? {} : { description }),
+      ...(childSession === undefined ? {} : { childSession }),
+    };
+  }
+  // Factory Droid(0.233.0 实测):没有 `name` 也没有 `_meta`,派出卡片是标题为 "Task" 的工具调用,
+  // rawInput 带 `subagent_type` / `description` / `prompt`。子 agent 内部的调用完全不上 ACP 线,
+  // 只有派出卡片能认;返回值的文本开头藏着 `session_id: …`,但没有通道消费子会话,不解析。
+  if (tool.name === undefined && tool.title === "Task") {
+    const input = record(tool.rawInput);
+    if (input !== null && nonEmpty(input["subagent_type"]) !== undefined) {
+      const description = nonEmpty(input["description"]);
+      return description === undefined ? {} : { description };
+    }
+  }
+  return null;
 }

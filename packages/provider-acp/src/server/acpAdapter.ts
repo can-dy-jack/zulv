@@ -37,6 +37,7 @@ import {
 import { acpSlashCommands, type AcpAvailableCommand } from "./acpCommands.ts";
 import {
   autoPermissionOption,
+  isFactoryModeSet,
   nativeModeId,
   permissionPaths,
   runtimeModeOfNative,
@@ -2169,9 +2170,10 @@ class AcpSession implements ProviderSession {
     return this.axes.planId === null ? "none" : "native";
   }
 
-  /** 会话声明的模式里有没有 smart-approve(Mistral Vibe 的分类器审批档)。 */
+  /** 会话声明的模式里有没有分类器审批档(Mistral Vibe 的 `smart-approve`；Factory Droid 的 `auto-medium`，0.233.0 实测)。 */
   smartApprove(): boolean {
-    return this.axes.mode?.ids.includes("smart-approve") ?? false;
+    const ids = this.axes.mode?.ids ?? [];
+    return ids.includes("smart-approve") || (isFactoryModeSet(ids) && ids.includes("auto-medium"));
   }
 
   /** 计划档和权限档在同一组里(Claude、Gemini、Droid 等):进计划就离开了权限档。 */
@@ -2992,8 +2994,9 @@ class AcpSession implements ProviderSession {
     const sub = subagentInfo(update._meta);
     const launch = subagentLaunch(next);
     if (launch?.childSession !== undefined) this.childLaunchers.set(launch.childSession, id);
-    // opencode 的标题就是工具名 `subagent`:换成子任务标题
-    if (launch?.description !== undefined && next.title === name) next.title = launch.description;
+    // opencode 的标题就是工具名 `subagent`:换成子任务标题；Droid 没有 name 字段,标题 "Task" 就是工具名
+    if (launch?.description !== undefined && (next.title === name || name === undefined))
+      next.title = launch.description;
     const subagent = launch !== null ? true : sub === null ? known?.subagent : sub.subagent;
     const parent =
       parentId ?? sub?.parentId ?? this.launcherOf(sub?.childSession) ?? known?.parentId;
