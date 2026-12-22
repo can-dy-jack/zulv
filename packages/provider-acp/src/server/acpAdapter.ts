@@ -70,8 +70,10 @@ import { parseContextMarkdown, parseContextReport } from "./acpContext.ts";
 import {
   parseExtProgress,
   parseOpencodeRetry,
+  parseVibeRetrying,
   type ExtProgress,
   type OpencodeRetry,
+  type VibeRetrying,
 } from "./acpExtNotifications.ts";
 import { compactCommandText, parseCompactReply } from "./acpCompact.ts";
 import { parseCodexError, type CodexError } from "./acpCodexError.ts";
@@ -121,6 +123,14 @@ export interface AcpAdapterOptions {
    * 名字和状态,子会话自己的工具调用挂在它的卡片下面(见 `handleSubagent`)。
    */
   readonly subagents?: boolean;
+  /**
+   * vibe-acp 的压缩不走 `compaction_update`(3.2.3 源码核对 + 实测):手动 `/compact` 发两张工具卡——
+   * 摘要卡(标题固定为 "Compacting conversation history...",完成时 content 里是摘要正文)和检查点卡
+   * (`_meta.checkpoint_kind` 是 `"compaction"`,rawInput 带 `trigger`),自动压缩只有检查点卡。
+   * 打开后 `handleVibeCompaction` 把卡片合成一条 `compaction.updated`,卡片本身不出(检查点卡在
+   * wire 上可能一直不完成,不出才能避免转圈)。
+   */
+  readonly vibeCompaction?: boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -511,6 +521,31 @@ const textOf = (blocks: ReadonlyArray<{ readonly type?: string; readonly text?: 
   blocks
     .map((block) => (block.type === "text" && typeof block.text === "string" ? block.text : ""))
     .join("");
+
+/** vibe 压缩卡 content 里的正文(工具卡的 content 是 `{ type: "content", content: TextContentBlock }` 的数组)。 */
+const vibeCardText = (content: unknown): string | undefined => {
+  if (!Array.isArray(content)) return undefined;
+  for (const block of content) {
+    const inner = isRecordValue(block) ? block["content"] : null;
+    if (
+      isRecordValue(inner) &&
+      inner["type"] === "text" &&
+      typeof inner["text"] === "string" &&
+      inner["text"].trim() !== ""
+    )
+      return inner["text"];
+  }
+  return undefined;
+};
+
+/** vibe 压缩卡失败的原因:摘要卡把错误放在 rawOutput 里(字符串),检查点卡放在 details 的 error 里。 */
+const vibeCardError = (update: SessionUpdate): string | undefined => {
+  const raw = (update as { readonly rawOutput?: unknown }).rawOutput;
+  if (typeof raw === "string" && raw.trim() !== "") return raw;
+  if (isRecordValue(raw) && typeof raw["error"] === "string" && raw["error"].trim() !== "")
+    return raw["error"];
+  return undefined;
+};
 const INSPECT_TIMEOUT_MS = 15_000;
 
 /** 没登录:ACP 规定用 -32000(auth_required)回答;连接层把错误拼成 `code: message`,也认文字里明说要认证的。 */
@@ -1119,6 +1154,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           ephemeral !== true && init?.agentCapabilities?.sessionCapabilities?.title != null;
         session.turnUsage = options.turnUsage;
         session.quietTurns = ephemeral !== true && options.quietTurns === true;
+        session.vibeCompaction = ephemeral !== true && options.vibeCompaction === true;
         const contextInspect = options.contextInspect;
         if (contextInspect !== undefined)
           session.inspectContext = () =>
@@ -1362,6 +1398,16 @@ class AcpSession implements ProviderSession {
   turnUsage: AcpAdapterOptions["turnUsage"];
   /** 见 `AcpAdapterOptions.quietTurns`。 */
   quietTurns = false;
+  /** 见 `AcpAdapterOptions.vibeCompaction`。 */
+  vibeCompaction = false;
+  /**
+   * vibe 的压缩卡(见 `handleVibeCompaction`):toolCallId → 卡片角色;`vibeOpenCompactions` 是还没
+   * 收尾的压缩的 nativeKey(回合结束时按回合结局收尾),`vibeCheckpointKey` 是最近一张检查点卡的
+   * nativeKey(摘要卡收尾时认它,两张卡合成一条压缩)。
+   */
+  private readonly vibeCompactionCards = new Map<string, "checkpoint" | "summary">();
+  private readonly vibeOpenCompactions = new Set<string>();
+  private vibeCheckpointKey: string | null = null;
   /** 当前的自发回合是靠输出认出来的(`quietTurns`),要靠安静收尾。 */
   private quietAuto = false;
   /** 最近一个回合里见过的消息 id:回合结束后才到的同一条消息的尾巴不算新的一轮。 */
@@ -1457,6 +1503,11 @@ class AcpSession implements ProviderSession {
         return;
       }
       if (message.method !== "session/update") {
+        const vibeRetrying = parseVibeRetrying(message.method, message.params, this.sessionId);
+        if (vibeRetrying !== null) {
+          this.onVibeRetrying(vibeRetrying);
+          return;
+        }
         const progress = parseExtProgress(message.method, message.params, this.sessionId);
         if (progress !== null) this.handleExtProgress(progress);
         return;
@@ -1591,6 +1642,9 @@ class AcpSession implements ProviderSession {
     this.plans.clear();
     this.extCompaction = null;
     this.extCompactions = 0;
+    this.vibeCompactionCards.clear();
+    this.vibeOpenCompactions.clear();
+    this.vibeCheckpointKey = null;
     this.anchorCandidates = [];
     this.anchorSettled = false;
   }
@@ -2258,6 +2312,22 @@ class AcpSession implements ProviderSession {
           ? "failed"
           : "succeeded",
     );
+    // vibe 的压缩卡没等到完成更新回合就结束了:一样按回合的结局收尾(检查点卡在 wire 上可能一直不完成)
+    for (const key of this.vibeOpenCompactions) {
+      this.emit({
+        type: "compaction.updated",
+        runId,
+        nativeKey: key,
+        status:
+          this.stopRequested || status === "interrupted"
+            ? "cancelled"
+            : status === "failed"
+              ? "failed"
+              : "completed",
+        trigger: this.compactRun ? "manual" : "auto",
+      });
+    }
+    this.vibeOpenCompactions.clear();
     this.runId = null;
     if (this.autonomous.auto) this.autonomous = autonomousOnAutoEnd(this.autonomous);
     this.cancelPermissions();
@@ -2350,6 +2420,30 @@ class AcpSession implements ProviderSession {
       attempt: error.attempt,
       maxAttempts: error.maxAttempts,
       error: error.text,
+    });
+  }
+
+  /**
+   * vibe-acp 的重试(`_session/retrying`，见 acpExtNotifications.ts 的 parseVibeRetrying):只有开始、
+   * 没有结束通知，agent 也不报次数——和 Codex 一样 implicit 等模型输出推断成功，尝试次数本地数，
+   * 不封顶(不写"第 N/M 次"，和 opencode 一样)。只记回合里的。
+   */
+  private onVibeRetrying(retrying: VibeRetrying): void {
+    const runId = this.runId;
+    if (runId === null) return;
+    this.lastChunk = "t";
+    const error = retrying.detail !== "" ? retrying.detail : retrying.category;
+    this.retry ??= { key: `retry:${++this.retries}`, error };
+    this.retry.error = error;
+    this.retry.implicit = true;
+    this.retry.attempt = (this.retry.attempt ?? 0) + 1;
+    this.emit({
+      type: "retry.updated",
+      runId,
+      nativeKey: this.retry.key,
+      status: "waiting",
+      attempt: this.retry.attempt,
+      error,
     });
   }
 
@@ -2727,10 +2821,91 @@ class AcpSession implements ProviderSession {
    * 一个工具调用的新状态(ACP 的更新只替换给出的字段)。`parentId` 给了就是子 agent 会话里的调用,挂在那个子 agent
    * 的卡片下面;否则从 Claude 的 `_meta` 认出子 agent 关系。
    */
+  /**
+   * vibe 的压缩卡合成一条压缩条目(vibeCompaction 打开才认,见 `AcpAdapterOptions.vibeCompaction`)。
+   * 两张卡:检查点卡(`_meta.checkpoint_kind` 是 `"compaction"`,rawInput 带 `trigger`/`currentContextTokens`,
+   * 自动压缩只有它)和手动 `/compact` 的摘要卡(标题固定 "Compacting conversation history...",完成更新的
+   * content 里是摘要正文)。卡片本身都不出:检查点卡在 wire 上可能一直不完成,出了会转圈。
+   * 返回 true 表示这条更新被接走了。只认主会话的卡(子 agent 的不算)。
+   */
+  private handleVibeCompaction(runId: string, id: string, update: SessionUpdate): boolean {
+    if (!this.vibeCompaction) return false;
+    const role = this.vibeCompactionCards.get(id);
+    if (update.sessionUpdate === "tool_call") {
+      const meta = isRecordValue(update._meta) ? update._meta : null;
+      if (meta?.["checkpoint_kind"] === "compaction") {
+        this.vibeCompactionCards.set(id, "checkpoint");
+        const key = `c:vibe:${id}`;
+        this.vibeCheckpointKey = key;
+        this.vibeOpenCompactions.add(key);
+        const raw = isRecordValue(update.rawInput) ? update.rawInput : null;
+        const wire = raw?.["trigger"];
+        const tokensBefore = raw?.["currentContextTokens"];
+        this.emit({
+          type: "compaction.updated",
+          runId,
+          nativeKey: key,
+          status: "running",
+          trigger:
+            wire === "automatic"
+              ? "auto"
+              : wire === "manual"
+                ? "manual"
+                : this.compactRun
+                  ? "manual"
+                  : "auto",
+          ...(typeof tokensBefore === "number" ? { tokensBefore } : {}),
+        });
+        return true;
+      }
+      // 摘要卡没有 _meta,只能认标题(vibe 源码里的固定文案)
+      if (update.title === "Compacting conversation history...") {
+        this.vibeCompactionCards.set(id, "summary");
+        return true;
+      }
+      return false;
+    }
+    if (role === undefined) return false;
+    // 卡片的更新:按 id 认,不看 _meta(更新可能不带)
+    const status = toolStatus(update.status);
+    if (status === undefined || status === "running") return true;
+    if (role === "checkpoint") {
+      const key = `c:vibe:${id}`;
+      this.vibeOpenCompactions.delete(key);
+      const error = status === "failed" ? vibeCardError(update) : undefined;
+      this.emit({
+        type: "compaction.updated",
+        runId,
+        nativeKey: key,
+        status,
+        trigger: this.compactRun ? "manual" : "auto",
+        ...(error === undefined ? {} : { error }),
+      });
+      return true;
+    }
+    // 摘要卡:完成更新的 content 里是摘要正文;nativeKey 认最近的检查点卡,两张卡合成一条
+    const key = this.vibeCheckpointKey ?? `c:vibe:summary:${id}`;
+    this.vibeOpenCompactions.delete(key);
+    const summary = vibeCardText((update as { readonly content?: unknown }).content);
+    const error = status === "failed" ? vibeCardError(update) : undefined;
+    this.emit({
+      type: "compaction.updated",
+      runId,
+      nativeKey: key,
+      status,
+      // 摘要卡只在 `/compact` 命令里发,一定是 manual；成对时 trigger 以先到的检查点卡为准(ingestor 首次写入赢)
+      trigger: "manual",
+      ...(status === "completed" && summary !== undefined ? { summary } : {}),
+      ...(error === undefined ? {} : { error }),
+    });
+    return true;
+  }
+
   private handleTool(runId: string, update: SessionUpdate, parentId?: string): void {
     const id = update.toolCallId;
     if (id === undefined) return;
     this.lastChunk = "t";
+    if (parentId === undefined && this.handleVibeCompaction(runId, id, update)) return;
     const known = this.tools.get(id);
     // 工具调用的 content 是数组(文字块、diff),和消息块的 content 不同
     const content: unknown = (update as { readonly content?: unknown }).content;

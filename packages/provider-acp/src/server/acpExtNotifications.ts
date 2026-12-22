@@ -2,7 +2,8 @@
  * agent 用扩展通知(方法名以 `_` 开头)报的回合内进展。ACP v1 没有自动重试、自动压缩的标准更新
  * (omp 也不发 `compaction_update`),这里只认核对过的:omp 的 `_omp/retry/start|end` 和
  * `_omp/compaction/start|end`(2026-12 读 omp 19.8 的 ACP 源码核对字段)。opencode 的重试不是扩展通知,
- * 写在 `session_info_update` 的 `_meta` 里,见 `parseOpencodeRetry`。
+ * 写在 `session_info_update` 的 `_meta` 里,见 `parseOpencodeRetry`。vibe-acp 的重试是扩展通知
+ * `_session/retrying`,见 `parseVibeRetrying`。
  */
 export type ExtProgress =
   | {
@@ -121,5 +122,29 @@ export function parseOpencodeRetry(meta: unknown, now: number): OpencodeRetry | 
     attempt: positiveInt(fields["attempt"]) ?? 1,
     ...(Number.isNaN(at) ? {} : { delayMs: Math.max(0, at - now) }),
     error: text(error) ?? text(record(error)?.["message"]) ?? "Unknown error",
+  };
+}
+
+/**
+ * vibe-acp 的一次重试(3.2.3 源码核对):TurnRetrying 时发扩展通知 `_session/retrying`,只有
+ * `category`(rate_limited / server_error / timed_out / connection / unknown)和 `detail`,没有次数、
+ * 没有等待时长、也没有结束通知——和 Codex 的重连一样,得靠 implicit 等模型输出推断成功。
+ */
+export interface VibeRetrying {
+  readonly category: string;
+  readonly detail: string;
+}
+
+export function parseVibeRetrying(
+  method: string,
+  params: unknown,
+  sessionId: string,
+): VibeRetrying | null {
+  if (method !== "_session/retrying") return null;
+  const value = record(params);
+  if (value === null || value["sessionId"] !== sessionId) return null;
+  return {
+    category: text(value["category"]) ?? "unknown",
+    detail: text(value["detail"]) ?? "",
   };
 }

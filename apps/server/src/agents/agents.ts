@@ -1447,6 +1447,7 @@ export function createAgentRegistry({
             ...(branchingOf(agent) === undefined ? {} : { branching: branchingOf(agent)! }),
             ...(codexBased(agent) ? { planUpdates: true, subagents: true } : {}),
             ...(opencodeBased(agent) || vibeBased(agent) ? { quietTurns: true } : {}),
+            ...(vibeBased(agent) ? { vibeCompaction: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

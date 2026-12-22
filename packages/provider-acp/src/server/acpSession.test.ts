@@ -17,6 +17,7 @@ function scriptedAgent(
     branching?: boolean | "fork";
     planUpdates?: boolean;
     subagents?: boolean;
+    vibeCompaction?: boolean;
   } = {},
 ) {
   const toAgent = new PassThrough();
@@ -888,6 +889,303 @@ describe("AcpSession extension progress", () => {
         tokensBefore: 9000,
       },
     ]);
+  });
+
+  it("turns vibe's _session/retrying into an uncapped retry that succeeds on the next output", async () => {
+    const { adapter, agent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    // 回合之外的不记
+    agent.ext("_session/retrying", { category: "rate_limited", detail: "429" });
+    await flush();
+    session.startTurn({ runId: "r1", text: "hi" });
+    agent.ext("_session/retrying", { category: "rate_limited", detail: "429" });
+    // 同一轮的下一次等待,次数本地累加,不封顶(没有 maxAttempts)
+    agent.ext("_session/retrying", { category: "server_error", detail: "503" });
+    // 别的会话的不记
+    agent.ext("_session/retrying", { sessionId: "other", category: "rate_limited" });
+    // usage_update 保活不算模型输出,不会提前算成功
+    agent.notify({ sessionUpdate: "usage_update", used: 100, size: 400000 });
+    await flush();
+    expect(events.filter((event) => event.type === "retry.updated")).toEqual([
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 1,
+        error: "429",
+      },
+      {
+        type: "retry.updated",
+        runId: "r1",
+        nativeKey: "retry:1",
+        status: "waiting",
+        attempt: 2,
+        error: "503",
+      },
+    ]);
+    // 又有了模型的输出就算成功(vibe 的块都带 messageId)
+    agent.notify({
+      sessionUpdate: "agent_thought_chunk",
+      messageId: "reasoning-1",
+      content: { type: "text", text: "thinking" },
+    });
+    await flush();
+    expect(events.filter((event) => event.type === "retry.updated").at(-1)).toEqual({
+      type: "retry.updated",
+      runId: "r1",
+      nativeKey: "retry:1",
+      status: "succeeded",
+      attempt: 2,
+      error: "503",
+    });
+    await session.close();
+  });
+});
+
+describe("AcpSession vibe compaction cards", () => {
+  // 线格式照 3.2.3 实测(probe 2):手动 /compact 发摘要卡 + 检查点卡,自动压缩只有检查点卡
+  const summaryStart = (id: string) => ({
+    sessionUpdate: "tool_call",
+    toolCallId: id,
+    title: "Compacting conversation history...",
+    kind: "other",
+    status: "in_progress",
+    content: [
+      {
+        type: "content",
+        content: {
+          type: "text",
+          text: "Automatic context management, no approval required. This may take some time...",
+        },
+      },
+    ],
+  });
+  const checkpointStart = (id: string, rawInput: Record<string, unknown>) => ({
+    sessionUpdate: "tool_call",
+    toolCallId: id,
+    title: "Compacting context",
+    kind: "think",
+    status: "in_progress",
+    rawInput,
+    _meta: { checkpoint_kind: "compaction" },
+    content: [{ type: "content", content: { type: "text", text: "Compacting context" } }],
+  });
+  const summaryEnd = (id: string, summary: string) => ({
+    sessionUpdate: "tool_call_update",
+    toolCallId: id,
+    title: "Compacted conversation history",
+    status: "completed",
+    content: [{ type: "content", content: { type: "text", text: summary } }],
+  });
+  const compactingAgent = (adapterOptions: { vibeCompaction?: boolean } = {}) =>
+    scriptedAgent((message, a) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          a.notify({
+            sessionUpdate: "available_commands_update",
+            availableCommands: [{ name: "compact", input: { hint: "instructions" } }],
+          });
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    }, adapterOptions);
+
+  it("merges the summary card and the checkpoint card of a manual /compact into one compaction", async () => {
+    const { adapter, agent } = compactingAgent({ vibeCompaction: true });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    await session.whenReady?.(500);
+    session.compact?.({ runId: "r1" });
+    await flush();
+    // 实测顺序:摘要卡先起,检查点卡紧跟,摘要卡带着摘要正文完成;检查点卡一直不完成
+    agent.notify(summaryStart("s-1"));
+    agent.notify(checkpointStart("checkpoint-compaction-1", { trigger: "manual", attempt: 1 }));
+    agent.notify(summaryEnd("s-1", "## Summary"));
+    await flush();
+    expect(events.filter((event) => event.type === "compaction.updated")).toEqual([
+      {
+        type: "compaction.updated",
+        runId: "r1",
+        nativeKey: "c:vibe:checkpoint-compaction-1",
+        status: "running",
+        trigger: "manual",
+      },
+      {
+        type: "compaction.updated",
+        runId: "r1",
+        nativeKey: "c:vibe:checkpoint-compaction-1",
+        status: "completed",
+        trigger: "manual",
+        summary: "## Summary",
+      },
+    ]);
+    // 两张卡都不出工具卡片(检查点卡在 wire 上不完成,出了会转圈)
+    expect(
+      events.filter((event) => event.type === "item.updated" && event.item.type === "tool_call"),
+    ).toEqual([]);
+    await session.close();
+  });
+
+  it("turns an automatic compaction's checkpoint card into a compaction and settles it on its update", async () => {
+    const { adapter, agent } = compactingAgent({ vibeCompaction: true });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    // 普通的工具调用不受影响
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "t-1",
+      title: "Read",
+      kind: "read",
+      status: "completed",
+    });
+    agent.notify(checkpointStart("cp-1", { trigger: "automatic", currentContextTokens: 90_000 }));
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "cp-1",
+      status: "completed",
+      _meta: { checkpoint_kind: "compaction" },
+    });
+    await flush();
+    expect(events.filter((event) => event.type === "compaction.updated")).toEqual([
+      {
+        type: "compaction.updated",
+        runId: "r1",
+        nativeKey: "c:vibe:cp-1",
+        status: "running",
+        trigger: "auto",
+        tokensBefore: 90_000,
+      },
+      {
+        type: "compaction.updated",
+        runId: "r1",
+        nativeKey: "c:vibe:cp-1",
+        status: "completed",
+        trigger: "auto",
+      },
+    ]);
+    expect(
+      events.filter(
+        (event) =>
+          event.type === "item.updated" &&
+          event.item.type === "tool_call" &&
+          event.item.tool?.nativeId === "t-1",
+      ),
+    ).toHaveLength(1);
+    await session.close();
+  });
+
+  it("settles a checkpoint card the turn outlives by the turn's outcome", async () => {
+    let promptId: number | undefined;
+    const { adapter, agent } = scriptedAgent(
+      (message) => {
+        switch (message.method) {
+          case "initialize":
+            return { protocolVersion: 1 };
+          case "session/new":
+            return { sessionId: "s1" };
+          case "session/prompt":
+            promptId = message.id;
+            return undefined;
+          default:
+            return null;
+        }
+      },
+      { vibeCompaction: true },
+    );
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    // 检查点卡起了,完成更新却一直没来;回合正常结束时按回合结局收尾
+    agent.notify(checkpointStart("cp-1", { trigger: "automatic" }));
+    await flush();
+    agent.reply({ id: promptId, result: { stopReason: "end_turn" } });
+    await flush();
+    expect(events.filter((event) => event.type === "compaction.updated").at(-1)).toEqual({
+      type: "compaction.updated",
+      runId: "r1",
+      nativeKey: "c:vibe:cp-1",
+      status: "completed",
+      trigger: "auto",
+    });
+    expect(events.at(-1)).toMatchObject({ type: "turn.terminal", status: "completed" });
+    await session.close();
+  });
+
+  it("reports a failed summary card with its error", async () => {
+    const { adapter, agent } = compactingAgent({ vibeCompaction: true });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    await session.whenReady?.(500);
+    session.compact?.({ runId: "r1" });
+    await flush();
+    agent.notify(summaryStart("s-1"));
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "s-1",
+      title: "Compaction failed",
+      status: "failed",
+      rawOutput: "boom",
+    });
+    await flush();
+    // 没有检查点卡,摘要卡自己成一条
+    expect(events.filter((event) => event.type === "compaction.updated")).toEqual([
+      {
+        type: "compaction.updated",
+        runId: "r1",
+        nativeKey: "c:vibe:summary:s-1",
+        status: "failed",
+        trigger: "manual",
+        error: "boom",
+      },
+    ]);
+    await session.close();
+  });
+
+  it("leaves the cards as ordinary tool calls when the option is off", async () => {
+    const { adapter, agent } = compactingAgent();
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    agent.notify(summaryStart("s-1"));
+    agent.notify(checkpointStart("cp-1", { trigger: "automatic" }));
+    await flush();
+    expect(events.filter((event) => event.type === "compaction.updated")).toEqual([]);
+    expect(
+      events.flatMap((event) =>
+        event.type === "item.updated" && event.item.type === "tool_call"
+          ? [event.item.tool?.nativeId]
+          : [],
+      ),
+    ).toEqual(["s-1", "cp-1"]);
+    await session.close();
   });
 });
 

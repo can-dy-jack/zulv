@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseExtProgress, parseOpencodeRetry } from "./acpExtNotifications.ts";
+import { parseExtProgress, parseOpencodeRetry, parseVibeRetrying } from "./acpExtNotifications.ts";
 
 describe("parseOpencodeRetry", () => {
   const now = Date.parse("2026-12-21T12:00:00.000Z");
@@ -86,5 +86,41 @@ describe("parseExtProgress", () => {
     expect(parseExtProgress("_omp/retry/start", { sessionId: "other" }, "s")).toBeNull();
     expect(parseExtProgress("_omp/retry/start", null, "s")).toBeNull();
     expect(parseExtProgress("_omp/usage", { sessionId: "s" }, "s")).toBeNull();
+  });
+});
+
+describe("parseVibeRetrying", () => {
+  it("reads the category and detail of a _session/retrying notification", () => {
+    expect(
+      parseVibeRetrying(
+        "_session/retrying",
+        { sessionId: "s", category: "rate_limited", detail: " Rate limited " },
+        "s",
+      ),
+    ).toEqual({ category: "rate_limited", detail: "Rate limited" });
+    expect(
+      parseVibeRetrying("_session/retrying", { sessionId: "s", category: "timed_out" }, "s"),
+    ).toEqual({ category: "timed_out", detail: "" });
+  });
+
+  it("falls back to unknown when the category is missing or not a string", () => {
+    expect(parseVibeRetrying("_session/retrying", { sessionId: "s", detail: "boom" }, "s")).toEqual(
+      { category: "unknown", detail: "boom" },
+    );
+    expect(parseVibeRetrying("_session/retrying", { sessionId: "s", category: 42 }, "s")).toEqual({
+      category: "unknown",
+      detail: "",
+    });
+  });
+
+  it("ignores other methods, sessions and malformed params", () => {
+    expect(
+      parseVibeRetrying("_omp/retry/start", { sessionId: "s", category: "rate_limited" }, "s"),
+    ).toBeNull();
+    expect(
+      parseVibeRetrying("_session/retrying", { sessionId: "other", category: "rate_limited" }, "s"),
+    ).toBeNull();
+    expect(parseVibeRetrying("_session/retrying", null, "s")).toBeNull();
+    expect(parseVibeRetrying("_session/retrying", "nope", "s")).toBeNull();
   });
 });
