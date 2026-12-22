@@ -913,6 +913,10 @@ export const en = {
       label: "Auto-accept edits",
       description: "Approve file changes in the conversation's folder, ask about the rest",
     },
+    smartApprove: {
+      label: "Smart approve",
+      description: "The provider's classifier auto-runs safe operations, risky ones still ask",
+    },
     fullAccess: {
       label: "Full access",
       description: "Approve every permission request without asking",

@@ -2062,6 +2062,11 @@ class AcpSession implements ProviderSession {
     return this.axes.planId === null ? "none" : "native";
   }
 
+  /** 会话声明的模式里有没有 smart-approve(Mistral Vibe 的分类器审批档)。 */
+  smartApprove(): boolean {
+    return this.axes.mode?.ids.includes("smart-approve") ?? false;
+  }
+
   /** 计划档和权限档在同一组里(Claude、Gemini、Droid 等):进计划就离开了权限档。 */
   private planShared(): boolean {
     return this.axes.plan === null && this.axes.planId !== null;

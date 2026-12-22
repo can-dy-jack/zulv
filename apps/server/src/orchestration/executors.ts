@@ -13,7 +13,11 @@ import {
 } from "@zulv/contracts";
 import type { AgentResolver } from "../agents/agents.ts";
 import { withAttachedFiles, type AttachmentStore } from "../threads/attachments.ts";
-import { learnModelCapabilities, learnPlanModeSupport } from "../agents/agentModels.ts";
+import {
+  learnModelCapabilities,
+  learnPlanModeSupport,
+  learnSmartApproveSupport,
+} from "../agents/agentModels.ts";
 import type { Db } from "../persistence/db.ts";
 import { nowIso } from "../persistence/db.ts";
 import { ref } from "../messages.ts";
@@ -287,6 +291,8 @@ export function createExecutors({
       // 计划模式同理;agent 没有计划模式就提示并关掉开关(不然每个回合都提示一遍)
       const planSupport = ensured.session.planMode?.() ?? "none";
       learnPlanModeSupport(db, ensured.agentId, planSupport);
+      // smart-approve 同理,只学习、不提示(界面按学到的结果决定提供不提供这一档)
+      learnSmartApproveSupport(db, ensured.agentId, ensured.session.smartApprove?.() ?? false);
       if (thread.planMode === true && planSupport === "none") {
         settingNotices.push(ref("run.planModeUnsupported"));
         sink.writeIfThread(thread.id, (current) =>

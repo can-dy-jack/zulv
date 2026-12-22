@@ -23,6 +23,7 @@ import { createInterface } from "node:readline";
 // 图片:--images 时 initialize 声明 promptCapabilities.image,回复前缀里带收到的图片数(`<img:2>`);不带该参数就不声明。
 // 权限模式:--modes 时 session/new 的响应里带 `modes`(default 默认、acceptEdits、bypassPermissions),session/set_mode 切换,
 //   收到不认识的模式报错;回复前缀里带当前模式(非 default 时 `<mode:x>`)。write 场景的权限请求带 locations(写的文件路径)。
+//   --smart-approve(隐含 --modes)模式里再多一个 smart-approve,模拟 Mistral Vibe 的分类器审批档。
 // 计划模式:--plan 时(隐含 --modes)模式里多一个 plan,模拟 Claude 的流程:在 plan 模式下回复完先发一个 kind 为
 //   switch_mode 的工具调用(rawInput.plan 是计划正文),再发权限请求(exit-plan-accept-edits / exit-plan-default /
 //   reject "No, keep planning");批准就切到对应模式(acceptEdits / default)并发 current_mode_update,拒绝则留在
@@ -133,8 +134,15 @@ const subagentsFlag = process.argv.includes("--subagents");
 const askFlag = process.argv.includes("--ask");
 let clientForms = false;
 let asyncAnswer: unknown = null;
-const modesFlag = process.argv.includes("--modes") || planFlag;
-const MODE_IDS = ["default", "acceptEdits", "bypassPermissions", ...(planFlag ? ["plan"] : [])];
+const smartApproveFlag = process.argv.includes("--smart-approve");
+const modesFlag = process.argv.includes("--modes") || planFlag || smartApproveFlag;
+const MODE_IDS = [
+  "default",
+  "acceptEdits",
+  "bypassPermissions",
+  ...(planFlag ? ["plan"] : []),
+  ...(smartApproveFlag ? ["smart-approve"] : []),
+];
 const FAKE_PLAN = "# Fake plan\n\n1. Read the code\n2. Change it";
 const TODOS = ["Read the code", "Change it", "Run the tests"];
 const todoUpdate = (sessionId: string, step: number) =>

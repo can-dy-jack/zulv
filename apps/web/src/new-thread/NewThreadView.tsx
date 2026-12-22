@@ -96,6 +96,8 @@ export function NewThreadView({
   const runtimeMode = resolved?.runtimeMode ?? DEFAULT_RUNTIME_MODE;
   const approvals =
     agents?.agents.find((agent) => agent.id === agentId)?.capabilities.approvals !== false;
+  const smartApprove =
+    agents?.agents.find((agent) => agent.id === agentId)?.capabilities.smartApprove === true;
   const selection = resolved === null ? null : { agentId: resolved.agentId, modelId };
   // Ultracode 很耗额度,和计划模式一样是一次性的意图:不记住上次的选择;换到不支持的模型就当没开
   const [ultracodeOn, setUltracodeOn] = useState(false);
@@ -318,6 +320,7 @@ export function NewThreadView({
                   value={runtimeMode}
                   unavailable={!approvals}
                   disabled={!canWrite}
+                  smartApprove={smartApprove}
                   onChange={(mode) => remember(rememberRuntimeMode(remembered, mode))}
                 />
               </>

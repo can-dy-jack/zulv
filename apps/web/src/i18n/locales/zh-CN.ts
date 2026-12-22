@@ -891,6 +891,10 @@ export const zhCN = {
       label: "自动接受编辑",
       description: "自动批准对话目录里的文件改动，其余照常问",
     },
+    smartApprove: {
+      label: "智能审批",
+      description: "提供商判断安全的操作自动放行，有风险的才问我",
+    },
     fullAccess: {
       label: "完全访问",
       description: "提供商要权限一律批准，不再询问",

@@ -9,7 +9,11 @@ import {
 
 /** provider 真正支持的能力。只声明真的支持的,上层按能力降级。 */
 /** 线程的权限模式(和 contracts 的 `RuntimeMode` 同一组取值)。 */
-export type RuntimeMode = "approval-required" | "auto-accept-edits" | "full-access";
+export type RuntimeMode =
+  | "approval-required"
+  | "auto-accept-edits"
+  | "smart-approve"
+  | "full-access";
 
 /** 会话的计划模式支持:native = agent 有原生的计划模式(`setPlanMode` 可用);none = 没有。 */
 export type PlanModeSupport = "native" | "none";
@@ -411,6 +415,11 @@ export interface ProviderSession {
   setPlanMode?(on: boolean): Promise<void>;
   /** 会话的计划模式支持;没实现就是 none。 */
   planMode?(): PlanModeSupport;
+  /**
+   * 会话是否声明了 smart-approve 原生模式(agent 自己的分类器审批,如 Mistral Vibe)。
+   * 上层据此学习agent 支持情况、决定界面要不要提供 smart-approve 这一档;没实现就是 false。
+   */
+  smartApprove?(): boolean;
   /** 把会话换到另一档上下文大小(tokens);当前模型没有这一档、或 agent 不能选就什么都不做。调用方保证此时没有回合在跑。 */
   setContextWindow(tokens: number): Promise<void>;
   /**

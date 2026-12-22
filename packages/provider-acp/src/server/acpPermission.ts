@@ -10,12 +10,14 @@ const isRecord = (value: unknown): value is Json =>
  * 权限模式 → agent 自己的 session mode(只认几个约定俗成、含义明确的 id;认不出就不碰,权限请求仍由客户端策略处理)。
  * approval-required 对应 Claude 的 `default`、Mistral Vibe 的 `ask`;
  * auto-accept-edits 对应 `acceptEdits` / `accept-edits`;
+ * smart-approve 对应 Mistral Vibe 的 `smart-approve`( agent 自己的分类器审批,zulv 没有分类器,收到了请求照常问);
  * full-access 对应 `bypassPermissions` / `full-access` / `danger-full-access` / `yolo` / `auto-approve`
  * (最后那个是 DeepSeek Harness 的沙箱档位,另外两档 read-only / workspace-write 不映射)。
  */
 const NATIVE_MODES: Record<RuntimeMode, ReadonlyArray<string>> = {
   "approval-required": ["default", "ask"],
   "auto-accept-edits": ["acceptEdits", "accept-edits"],
+  "smart-approve": ["smart-approve"],
   "full-access": ["bypassPermissions", "full-access", "danger-full-access", "yolo", "auto-approve"],
 };
 
@@ -28,6 +30,8 @@ const CODEX_SIGNATURE = "agent-full-access";
 const CODEX_MODES: Record<RuntimeMode, string> = {
   "approval-required": "read-only",
   "auto-accept-edits": "workspace-write",
+  // codex 没有分类器审批档,smart-approve 退到它最严格的 read-only(客户端策略照常问)
+  "smart-approve": "read-only",
   "full-access": "agent-full-access",
 };
 
@@ -109,6 +113,8 @@ export function isWithin(cwd: string, path: string): boolean {
  * 客户端对权限请求的处理:返回要自动选的 optionId,或 null(问用户)。
  * - approval-required:一律问。
  * - auto-accept-edits:改文件(edit / delete / move)且所有改动的路径都在线程目录里才批准;路径不明也问。
+ * - smart-approve:一律问。分类器在 agent 侧,能自动放行的调用根本不会发请求过来,zulv 收到的已经是
+ *   agent 认为有风险的;agent 没有这个原生档(换 agent 等情况)时回退行为也一样安全。
  * - full-access:有批准选项就批准。
  * 切换模式的请求(kind `switch_mode`,如 Claude 退出计划模式的"Ready to code?")一律问用户:
  * 批准它就是批准整份计划,不能替用户做主。
@@ -123,6 +129,7 @@ export function autoPermissionOption(
   if (allow === undefined) return null;
   switch (mode) {
     case "approval-required":
+    case "smart-approve":
       return null;
     case "full-access":
       return allow.optionId;

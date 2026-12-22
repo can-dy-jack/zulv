@@ -730,6 +730,8 @@ export function ThreadView({
   const currentRuntimeMode = projection.thread.runtimeMode ?? DEFAULT_RUNTIME_MODE;
   const approvals =
     agents?.agents.find((agent) => agent.id === currentAgentId)?.capabilities.approvals !== false;
+  const smartApprove =
+    agents?.agents.find((agent) => agent.id === currentAgentId)?.capabilities.smartApprove === true;
   const pickRuntimeMode = (runtimeMode: RuntimeMode) => {
     updateRemembered((remembered) => rememberRuntimeMode(remembered, runtimeMode));
     void thread.send({ type: "thread.setRuntimeMode", commandId: newId(), threadId, runtimeMode });
@@ -1189,6 +1191,7 @@ export function ThreadView({
                             value={currentRuntimeMode}
                             unavailable={!approvals}
                             disabled={!canWrite}
+                            smartApprove={smartApprove}
                             onChange={pickRuntimeMode}
                           />
                         </>

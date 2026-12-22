@@ -1,5 +1,13 @@
 import { RUNTIME_MODES, type RuntimeMode } from "@zulv/contracts";
-import { ChevronDown, Lock, PenLine, ShieldOff, Zap, type LucideIcon } from "lucide-react";
+import {
+  ChevronDown,
+  Lock,
+  PenLine,
+  ShieldOff,
+  Sparkles,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Menu } from "../ui/Menu.tsx";
@@ -9,6 +17,7 @@ import styles from "./RuntimeModePicker.module.css";
 const ICONS: Record<RuntimeMode, LucideIcon> = {
   "approval-required": Lock,
   "auto-accept-edits": PenLine,
+  "smart-approve": Sparkles,
   "full-access": ShieldOff,
 };
 
@@ -16,11 +25,13 @@ const ICONS: Record<RuntimeMode, LucideIcon> = {
 const LABELS = {
   "approval-required": "permission.approvalRequired.label",
   "auto-accept-edits": "permission.autoAcceptEdits.label",
+  "smart-approve": "permission.smartApprove.label",
   "full-access": "permission.fullAccess.label",
 } as const;
 const DESCRIPTIONS = {
   "approval-required": "permission.approvalRequired.description",
   "auto-accept-edits": "permission.autoAcceptEdits.description",
+  "smart-approve": "permission.smartApprove.description",
   "full-access": "permission.fullAccess.description",
 } as const;
 
@@ -33,14 +44,20 @@ interface RuntimeModePickerProps {
    */
   readonly unavailable?: boolean;
   readonly disabled?: boolean;
+  /**
+   * Provider 是否声明了 smart-approve 原生模式(学到的能力,开过会话才知道)。
+   * 只有明确支持才提供这一档;当前值已经是 smart-approve 时触发器照常显示。
+   */
+  readonly smartApprove?: boolean;
 }
 
-/** 输入框底栏里的权限模式:受监督 / 自动接受编辑 / 完全访问。 */
+/** 输入框底栏里的权限模式:受监督 / 自动接受编辑 / 智能审批(支持的 Provider 才有)/ 完全访问。 */
 export function RuntimeModePicker({
   value,
   onChange,
   unavailable = false,
   disabled = false,
+  smartApprove = false,
 }: RuntimeModePickerProps) {
   const { t } = useTranslation();
   const Icon = ICONS[value];
@@ -83,24 +100,26 @@ export function RuntimeModePicker({
           <ChevronDown size={13} strokeWidth={1.75} className={styles.chevron} aria-hidden />
         </Button>
       }
-      items={RUNTIME_MODES.map((mode) => {
-        const ModeIcon = ICONS[mode];
-        return {
-          label: t(LABELS[mode]),
-          description: t(DESCRIPTIONS[mode]),
-          icon: (
-            <ModeIcon
-              size={15}
-              strokeWidth={1.75}
-              className={styles.icon}
-              data-mode={mode}
-              aria-hidden
-            />
-          ),
-          checked: mode === value,
-          onSelect: () => onChange(mode),
-        };
-      })}
+      items={RUNTIME_MODES.filter((mode) => mode !== "smart-approve" || smartApprove).map(
+        (mode) => {
+          const ModeIcon = ICONS[mode];
+          return {
+            label: t(LABELS[mode]),
+            description: t(DESCRIPTIONS[mode]),
+            icon: (
+              <ModeIcon
+                size={15}
+                strokeWidth={1.75}
+                className={styles.icon}
+                data-mode={mode}
+                aria-hidden
+              />
+            ),
+            checked: mode === value,
+            onSelect: () => onChange(mode),
+          };
+        },
+      )}
     />
   );
 }

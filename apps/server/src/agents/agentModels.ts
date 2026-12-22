@@ -553,6 +553,24 @@ export function learnedPlanModeSupport(db: Db, agentId: string): "native" | "non
   return value === "native" || value === "none" ? value : undefined;
 }
 
+/** 记住 agent 有没有 smart-approve 原生模式(开了会话才知道);和已存的一样就不写。 */
+export function learnSmartApproveSupport(db: Db, agentId: string, supported: boolean): void {
+  if (learnedSmartApproveSupport(db, agentId) === supported) return;
+  ensureRow(db, agentId);
+  db.prepare("UPDATE agent_models SET smart_approve = ? WHERE agent_id = ?").run(
+    supported ? "true" : "false",
+    agentId,
+  );
+}
+
+export function learnedSmartApproveSupport(db: Db, agentId: string): boolean | undefined {
+  const found = db
+    .prepare("SELECT smart_approve FROM agent_models WHERE agent_id = ?")
+    .get(agentId) as { smart_approve: string | null } | undefined;
+  const value = found?.smart_approve;
+  return value === "true" ? true : value === "false" ? false : undefined;
+}
+
 export function deleteAgentModels(db: Db, agentId: string): void {
   db.prepare("DELETE FROM agent_models WHERE agent_id = ?").run(agentId);
 }

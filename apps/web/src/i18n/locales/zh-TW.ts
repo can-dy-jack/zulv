@@ -887,6 +887,10 @@ export const zhTW = {
       label: "自動接受編輯",
       description: "自動核准對話目錄裡的檔案變更，其餘照常詢問",
     },
+    smartApprove: {
+      label: "智慧審批",
+      description: "供應商判斷安全的操作自動放行，有風險的才問我",
+    },
     fullAccess: {
       label: "完全存取",
       description: "供應商要權限一律核准，不再詢問",

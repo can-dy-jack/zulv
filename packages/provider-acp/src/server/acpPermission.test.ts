@@ -37,6 +37,9 @@ describe("nativeModeId", () => {
       nativeModeId("auto-accept-edits", ["ask", "accept-edits", "smart-approve", "auto-approve"]),
     ).toBe("accept-edits");
     expect(
+      nativeModeId("smart-approve", ["ask", "accept-edits", "smart-approve", "auto-approve"]),
+    ).toBe("smart-approve");
+    expect(
       nativeModeId("full-access", ["ask", "accept-edits", "smart-approve", "auto-approve"]),
     ).toBe("auto-approve");
     expect(nativeModeId("approval-required", ["read-only", "auto", "full-access"])).toBeUndefined();
@@ -57,6 +60,8 @@ describe("nativeModeId", () => {
     const codex = ["read-only", "workspace-write", "agent", "agent-full-access"];
     expect(nativeModeId("approval-required", codex)).toBe("read-only");
     expect(nativeModeId("auto-accept-edits", codex)).toBe("workspace-write");
+    // codex 没有分类器档,smart-approve 退到最严格的 read-only
+    expect(nativeModeId("smart-approve", codex)).toBe("read-only");
     expect(nativeModeId("full-access", codex)).toBe("agent-full-access");
     expect(runtimeModeOfNative("read-only", codex)).toBe("approval-required");
     expect(runtimeModeOfNative("workspace-write", codex)).toBe("auto-accept-edits");
@@ -70,6 +75,7 @@ describe("runtimeModeOfNative", () => {
     expect(runtimeModeOfNative("acceptEdits")).toBe("auto-accept-edits");
     expect(runtimeModeOfNative("default")).toBe("approval-required");
     expect(runtimeModeOfNative("ask")).toBe("approval-required");
+    expect(runtimeModeOfNative("smart-approve")).toBe("smart-approve");
     expect(runtimeModeOfNative("bypassPermissions")).toBe("full-access");
     expect(runtimeModeOfNative("auto")).toBeUndefined();
     expect(runtimeModeOfNative("workspace-write")).toBeUndefined();
@@ -81,7 +87,12 @@ describe("autoPermissionOption", () => {
   const cwd = mkdtempSync(join(tmpdir(), "zulv-perm-"));
 
   it("切换模式(退出计划)的请求在哪一档都问用户", () => {
-    for (const mode of ["approval-required", "auto-accept-edits", "full-access"] as const)
+    for (const mode of [
+      "approval-required",
+      "auto-accept-edits",
+      "smart-approve",
+      "full-access",
+    ] as const)
       expect(
         autoPermissionOption(mode, request({ kind: "switch_mode", paths: [] }), cwd),
       ).toBeNull();
@@ -89,6 +100,20 @@ describe("autoPermissionOption", () => {
 
   it("approval-required 一律问", () => {
     expect(autoPermissionOption("approval-required", request({}), cwd)).toBeNull();
+  });
+
+  it("smart-approve 一律问(分类器在 agent 侧,zulv 收到的已是有风险的)", () => {
+    expect(autoPermissionOption("smart-approve", request({}), cwd)).toBeNull();
+    expect(
+      autoPermissionOption("smart-approve", request({ kind: "execute", paths: [] }), cwd),
+    ).toBeNull();
+    expect(
+      autoPermissionOption(
+        "smart-approve",
+        request({ kind: "edit", paths: [join(cwd, "a.ts")] }),
+        cwd,
+      ),
+    ).toBeNull();
   });
 
   it("full-access 批准一切,优先一次性的", () => {

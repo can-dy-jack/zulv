@@ -58,6 +58,7 @@ import {
   contextWindowOf,
   imageInputOf,
   learnedPlanModeSupport,
+  learnedSmartApproveSupport,
   type ModelEnrichment,
 } from "./agentModels.ts";
 import type { ModelCatalog } from "./modelCatalog.ts";
@@ -1537,11 +1538,16 @@ export function createAgentRegistry({
     return out;
   };
 
-  /** 适配器声明的能力(只给界面要的;原生分支是服务端内部的事);计划模式适配器不知道时用学到的(开过会话之后才有)。 */
+  /** 适配器声明的能力(只给界面要的;原生分支是服务端内部的事);计划模式和 smart-approve 适配器不知道时用学到的(开过会话之后才有)。 */
   const capabilitiesOf = (agent: AgentDef): AgentInfo["capabilities"] => {
     const { approvals, planMode } = adapterFor(agent).capabilities;
     const known = planMode ?? learnedPlanModeSupport(db, agent.id);
-    return known === undefined ? { approvals } : { approvals, planMode: known };
+    const smartApprove = learnedSmartApproveSupport(db, agent.id);
+    return {
+      approvals,
+      ...(known === undefined ? {} : { planMode: known }),
+      ...(smartApprove === undefined ? {} : { smartApprove }),
+    };
   };
 
   const infoOf = (agent: AgentDef, colors?: ReadonlyMap<string, string>): AgentInfo => {

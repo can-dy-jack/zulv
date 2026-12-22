@@ -115,6 +115,28 @@ describe("permission modes (fake ACP agent)", () => {
     expect(replies(projection).at(-1)).toContain("echo:");
   });
 
+  it("smart-approve: 从会话声明的模式学习,切过去 agent 真的切了", async () => {
+    const core = start(["--smart-approve"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "one"));
+    await waitForProjection(core, threadId, settled);
+    // 开会话时从声明的模式里学到了 smart-approve(agent_id 是适配器的 "acp")
+    const learned = core.db
+      .prepare("SELECT smart_approve FROM agent_models WHERE agent_id = ?")
+      .get("acp") as { smart_approve: string | null };
+    expect(learned.smart_approve).toBe("true");
+
+    setMode(core, threadId, "smart-approve");
+    core.sink.dispatch(messageCommand(threadId, "two"));
+    const projection = await waitForProjection(
+      core,
+      threadId,
+      (p) => settled(p) && p.runs.length === 2,
+    );
+    expect(projection.thread.runtimeMode).toBe("smart-approve");
+    expect(replies(projection).at(-1)).toContain("<mode:smart-approve>");
+  });
+
   it("keeps working when the agent does not know the mode", async () => {
     // 没有 --modes:agent 不声明任何模式,只有客户端策略
     const core = start();

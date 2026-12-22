@@ -6,6 +6,7 @@ const isReject = (option: RuntimeRequestOption) => option.kind.startsWith("rejec
 const MODE_PATTERNS: Record<RuntimeMode, RegExp> = {
   "approval-required": /(?:^|[-_\s])default$|manual|\bask\b/i,
   "auto-accept-edits": /accept[-_\s]?edits|auto[-_\s]?edit/i,
+  "smart-approve": /smart[-_\s]?approve/i,
   "full-access": /bypass|full[-_\s]?access|yolo|dont[-_\s]?ask/i,
 };
 

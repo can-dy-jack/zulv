@@ -34,6 +34,8 @@ export const isScratchProject = (project: Pick<Project, "id">): boolean =>
  * 线程的权限模式:agent 要执行命令、改文件时怎么处理。
  * - approval-required:受监督,agent 每次要权限都问用户。
  * - auto-accept-edits:自动批准线程目录里的文件改动,其余照常问。
+ * - smart-approve:agent 自己的分类器判断,安全的操作自动放行、有风险的才问(目前只有 Mistral Vibe 有);
+ *   zulv 收到的权限请求照常问用户。界面只在 agent 声明支持时提供这一档。
  * - full-access:agent 要权限一律批准,不问。
  * 能原生切换的 agent(声明了 session mode)会切到对应的原生模式;不管有没有,agent 发来的权限请求
  * 都由 zulv 按这个模式处理(客户端策略,不是 agent 的沙箱)。没有权限请求的 agent(pi)不受影响。
@@ -41,6 +43,7 @@ export const isScratchProject = (project: Pick<Project, "id">): boolean =>
 export const RuntimeMode = Schema.Literals([
   "approval-required",
   "auto-accept-edits",
+  "smart-approve",
   "full-access",
 ]);
 export type RuntimeMode = typeof RuntimeMode.Type;
