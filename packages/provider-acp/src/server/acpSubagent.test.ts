@@ -34,6 +34,26 @@ describe("subagentInfo", () => {
     });
     expect(subagentInfo({ "opencode/child-session": { title: "x" } })).toBeNull();
   });
+
+  it("recognizes vibe-acp's subagent spawn card and nothing else", () => {
+    // vibe-acp 3.2.3 源码:`_meta.effect_kind` 是 "subagent",工具名在 `_meta.tool_name`
+    expect(
+      subagentInfo({
+        effect_kind: "subagent",
+        tool_name: "agents.spawn",
+        agent: "explore",
+        task: "Read the auth code",
+      }),
+    ).toEqual({ subagent: true });
+    expect(subagentInfo({ effect_kind: "subagent", tool_name: "subagent.spawn" })).toEqual({
+      subagent: true,
+    });
+    expect(subagentInfo({ effect_kind: "subagent" })).toEqual({ subagent: true });
+    // checkpoint 卡片也是 kind="think",但 `_meta` 里是 checkpoint_kind,不认
+    expect(subagentInfo({ checkpoint_kind: "compaction" })).toBeNull();
+    expect(subagentInfo({ effect_kind: "subagent", tool_name: "agents.list" })).toBeNull();
+    expect(subagentInfo({ effect_kind: "tool", tool_name: "agents.spawn" })).toBeNull();
+  });
 });
 
 describe("subagentLaunch", () => {

@@ -171,6 +171,25 @@ describe("usage statistics (fake ACP agent)", () => {
     expect(core.usage.summary(range()).totals).toMatchObject({ turns: 1, totalTokens: 44_695 });
   });
 
+  it("reads vibe-acp's turn usage and takes the cache read out of its cache-inclusive input", async () => {
+    const core = start(["--turn-usage-vibe"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    // 输入 12000 含 10000 缓存读,要减掉;模型是 zulv 记的(vibe-acp 不随用量报模型名)
+    expect(rows(core)).toMatchObject([
+      {
+        model_id: "fake-fast",
+        input: 2000,
+        cache_read: 10_000,
+        cache_write: 0,
+        output: 800,
+        reasoning: 0,
+      },
+    ]);
+    expect(core.usage.summary(range()).totals).toMatchObject({ turns: 1, totalTokens: 12_800 });
+  });
+
   it("records nothing when the agent does not report usage", async () => {
     const core = start([]);
     const { threadId } = createThread(core);

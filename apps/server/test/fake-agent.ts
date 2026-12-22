@@ -44,6 +44,7 @@ import { createInterface } from "node:readline";
 // 回合用量:--turn-usage 时每个 prompt 的响应里带 codex-acp 形状的 `usage`(603 输入、72448 缓存读、492 输出、324 思考)
 //   和 `_meta.quota.model_usage`(模型名 fake-model)。
 //   --turn-usage-opencode / --turn-usage-grok 模拟 opencode / grok 实测的形状(口径见 acpAdapter 的 turnUsage)。
+//   --turn-usage-vibe 模拟 vibe-acp 3.2.3 实测的形状:回合增量、输入含缓存读、没有模型名和思考字段。
 //   --turn-usage-models 模拟 claude-agent-acp:`usage` 只有主循环(1000 输入、4000 缓存读、200 缓存写、300 输出),
 //   `_meta.quota.model_usage` 按模型拆成两项(claude-sonnet-5[1m] 主模型,claude-haiku-4-5 子 agent),总数比 `usage` 多。
 // 上下文构成:--context-markdown 时模拟 Claude Code 的本地命令:收到 "/context" 回一段 Markdown(Tokens 一行加分类表格),
@@ -162,6 +163,7 @@ const turnUsageFlag = process.argv.includes("--turn-usage");
 const turnUsageModelsFlag = process.argv.includes("--turn-usage-models");
 const turnUsageOpencodeFlag = process.argv.includes("--turn-usage-opencode");
 const turnUsageGrokFlag = process.argv.includes("--turn-usage-grok");
+const turnUsageVibeFlag = process.argv.includes("--turn-usage-vibe");
 const compactFlag = process.argv.includes("--compact");
 let contextSize = "200k";
 let contextUsed = 0;
@@ -397,21 +399,33 @@ const finish = (id: number, stopReason: string) => {
                   },
                 },
               }
-            : turnUsageFlag
-              ? {
+            : turnUsageVibeFlag
+              ? // vibe-acp 3.2.3 实测形状:回合增量,`inputTokens` 含缓存读(12000 里 10000 是缓存),
+                // 没有模型名、思考字段和缓存写
+                {
                   usage: {
-                    totalTokens: 73_543,
-                    inputTokens: 603,
-                    cachedReadTokens: 72_448,
-                    cachedWriteTokens: 0,
-                    outputTokens: 492,
-                    thoughtTokens: 324,
+                    inputTokens: 12_000,
+                    outputTokens: 800,
+                    totalTokens: 12_800,
+                    cachedReadTokens: 10_000,
                   },
-                  _meta: {
-                    quota: { model_usage: [{ model: "fake-model", token_count: {} }] },
-                  },
+                  _meta: {},
                 }
-              : {}),
+              : turnUsageFlag
+                ? {
+                    usage: {
+                      totalTokens: 73_543,
+                      inputTokens: 603,
+                      cachedReadTokens: 72_448,
+                      cachedWriteTokens: 0,
+                      outputTokens: 492,
+                      thoughtTokens: 324,
+                    },
+                    _meta: {
+                      quota: { model_usage: [{ model: "fake-model", token_count: {} }] },
+                    },
+                  }
+                : {}),
     },
   });
   if (autonomousFlag && stopReason !== "cancelled" && lastPrompt.toLowerCase().includes("goal"))

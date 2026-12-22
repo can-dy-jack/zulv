@@ -3,6 +3,7 @@ import {
   acpContextSize,
   acpModelCatalog,
   parseCacheUsage,
+  parseCachedInputUsage,
   parseGrokUsage,
   parseTokenCount,
   parseModelUsage,
@@ -236,6 +237,35 @@ describe("parseTurnUsage", () => {
     expect(parseTurnUsage({ inputTokens: -1, outputTokens: 1 })).toBeUndefined();
     expect(
       parseTurnUsage({ inputTokens: 1, outputTokens: 1, cachedReadTokens: "x" }),
+    ).toBeUndefined();
+  });
+});
+
+describe("parseCachedInputUsage", () => {
+  it("subtracts the cache read from vibe-acp's cache-inclusive input", () => {
+    // vibe-acp 3.2.3 源码口径:`inputTokens` 含缓存读,`cachedReadTokens` 是子集、0 时省略
+    expect(
+      parseCachedInputUsage({
+        inputTokens: 12_000,
+        outputTokens: 800,
+        totalTokens: 12_800,
+        cachedReadTokens: 10_000,
+      }),
+    ).toEqual({ input: 2_000, cacheRead: 10_000, cacheWrite: 0, output: 800, reasoning: 0 });
+  });
+  it("treats an omitted cachedReadTokens as zero (vibe-acp omits it when 0)", () => {
+    expect(parseCachedInputUsage({ inputTokens: 100, outputTokens: 50, totalTokens: 150 })).toEqual(
+      { input: 100, cacheRead: 0, cacheWrite: 0, output: 50, reasoning: 0 },
+    );
+  });
+  it("is undefined unless input and output are really reported", () => {
+    expect(parseCachedInputUsage(undefined)).toBeUndefined();
+    expect(parseCachedInputUsage(null)).toBeUndefined();
+    expect(parseCachedInputUsage({ inputTokens: 10 })).toBeUndefined();
+    expect(parseCachedInputUsage({ outputTokens: 10 })).toBeUndefined();
+    expect(parseCachedInputUsage({ inputTokens: -1, outputTokens: 1 })).toBeUndefined();
+    expect(
+      parseCachedInputUsage({ inputTokens: 1, outputTokens: 1, cachedReadTokens: "x" }),
     ).toBeUndefined();
   });
 });

@@ -83,13 +83,14 @@ export interface AcpAdapterOptions {
   readonly promptSuggestions?: () => boolean;
   /**
    * 回合末 `usage` 的口径核对过的 agent 才打开:打开后把它发成 `turn.usage` 供用量统计。
-   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(核对过的:Codex、Claude、omp、opencode、grok、Antigravity)。
+   * 别的 agent 的 `usage` 是不是"这一回合"的数字还没核对,所以默认不发(核对过的:Codex、Claude、omp、opencode、grok、Antigravity、Vibe)。
    * `total`:只认回合合计(`usage`,模型靠 zulv 记录的);`by-model`:优先用 `_meta.quota.model_usage`
    * 的按模型拆分(Claude:一个回合可能还有子 agent 的别的模型),没有再退回合计;
    * `separate-reasoning`:同 `total`,但思考 token 在 `outputTokens` 之外(opencode);
-   * `grok`:读 `_meta.usage`(输入含缓存,见 `parseGrokUsage`)。
+   * `grok`:读 `_meta.usage`(输入含缓存,见 `parseGrokUsage`);
+   * `cached-input`:读回合合计 `usage`,但 `inputTokens` 含缓存读、要减掉(vibe-acp,见 `parseCachedInputUsage`)。
    */
-  readonly turnUsage?: "total" | "by-model" | "separate-reasoning" | "grok";
+  readonly turnUsage?: "total" | "by-model" | "separate-reasoning" | "grok" | "cached-input";
   /**
    * 能报上下文构成的 agent 才打开(`ProviderSession.inspectContext`):空闲时发本地命令 `/context`(agent 自己算、
    * 不调模型),`claude-markdown` 解析 Claude Code 回的 Markdown(`parseContextMarkdown`),
@@ -99,14 +100,15 @@ export interface AcpAdapterOptions {
   /**
    * 原生分支(ACP 的 Session Cursors 草案)只给核对过的 agent 开(Claude、Codex):声明 `session.cursors` / `session.rewind`,
    * 回合开始时 agent 报的游标发成 `turn.anchor`,回退和分支到新对话在 agent 自己的会话上截断或复制(`openBranch`)。
-   * `fork`:agent 只能整个会话复制(`session/fork`,没有游标和 rewind;核对过 opencode 2.5.1),不声明游标,
-   * 只有从最新一轮分支到新对话走原生复制,回退和从中间分支照旧文字交接。
+   * `fork`:agent 只能整个会话复制(`session/fork`,没有游标和 rewind;核对过 opencode 2.5.1 实测和
+   * vibe-acp 3.2.3 源码 + 实测),不声明游标,只有从最新一轮分支到新对话走原生复制,回退和从中间分支照旧文字交接。
    */
   readonly branching?: boolean | "fork";
   /**
    * agent 自己续的回合没有忙 / 闲信号(opencode 2.5.1 实测:父回合返回后,后台子 agent 或后台 shell 跑完时它自己
-   * 再跑一轮,只推送更新,不发开始、结束,也不报用量)。打开后,回合之外到的新输出开一个自发回合,
-   * 安静 `QUIET_TURN_END_MS` 并且没有在跑的工具、没有等回答的请求就收尾(见 `startsQuietTurn`)。
+   * 再跑一轮,只推送更新、不发开始、结束,也不报用量;vibe-acp 3.2.3 源码核对 + 实测:loop / goal 续的回合同样
+   * 只推送更新)。打开后,回合之外到的新输出开一个自发回合,安静 `QUIET_TURN_END_MS` 并且没有在跑的工具、
+   * 没有等回答的请求就收尾(见 `startsQuietTurn`)。这种回合的 token 记不到。
    */
   readonly quietTurns?: boolean;
   /**
@@ -368,6 +370,35 @@ export function parseTurnUsage(
     output: reasoningSeparate ? output + reasoning : output,
     reasoning,
   };
+}
+
+/**
+ * vibe-acp 回合末 `usage` 的口径:`inputTokens` 含缓存读(`cachedReadTokens` 是它的子集、为 0 时省略),
+ * 没有缓存写、思考字段和模型名,子 agent 的用量也不计入;减掉缓存读得到 zulv 统一的不含缓存输入。
+ * 来源:vibe-acp 3.2.3 源码(`agent.py` 的 `_usage`,回合开始拍快照、结束时做差)+ 实测(一回合响应
+ * {inputTokens: 13141、outputTokens: 20、cachedReadTokens: 2048、totalTokens: 13161},归一后总量不变)。
+ */
+export function parseCachedInputUsage(usage: unknown): TurnTokens | undefined {
+  if (typeof usage !== "object" || usage === null) return undefined;
+  const record = usage as Record<string, unknown>;
+  const rawInput = count(record["inputTokens"]);
+  const output = count(record["outputTokens"]);
+  if (rawInput === undefined || output === undefined) return undefined;
+  const cacheRead = optionalCount(record["cachedReadTokens"]);
+  if (cacheRead === null) return undefined;
+  return {
+    input: Math.max(0, rawInput - cacheRead),
+    cacheRead,
+    cacheWrite: 0,
+    output,
+    reasoning: 0,
+  };
+}
+
+/** 同 `parseCachedInputUsage` 的口径,给 `context.updated` 算缓存命中率用(输入要用减掉缓存后的)。 */
+function cachedInputCacheUsage(usage: unknown): CacheUsage | undefined {
+  const tokens = parseCachedInputUsage(usage);
+  return tokens === undefined ? undefined : { input: tokens.input, read: tokens.cacheRead };
 }
 
 /** grok 的一组用量:`inputTokens` 含缓存(读和写),`reasoningTokens` 是 `outputTokens` 的子集;换成不含缓存的口径。 */
@@ -1698,7 +1729,10 @@ class AcpSession implements ProviderSession {
       this.emit({ type: "turn.usage", runId, byModel: true, parts: rows });
       return;
     }
-    const tokens = parseTurnUsage(result.usage, this.turnUsage === "separate-reasoning");
+    const tokens =
+      this.turnUsage === "cached-input"
+        ? parseCachedInputUsage(result.usage)
+        : parseTurnUsage(result.usage, this.turnUsage === "separate-reasoning");
     // 一个 token 都没花的回合(还没发请求就被打断)不记:它不是一次用量
     if (tokens === undefined || tokensTotal(tokens) === 0) return;
     const model = turnUsageModel(result._meta);
@@ -1713,9 +1747,12 @@ class AcpSession implements ProviderSession {
   /**
    * 回合结束时 agent 带回的 `usage`(ACP 的 End-Turn Token Usage,还是草案):有不含缓存的输入数和缓存读数才记,
    * 少了哪个都算不出命中率,就当没上报。已经有用量时立刻补发一次,界面不用等下一次 `usage_update`。
+   * `cached-input` 口径(vibe-acp)例外:它的输入含缓存读、`cachedReadTokens` 省略就是 0,走归一化后的解析。
    */
   private recordCache(usage: unknown): void {
-    const cache = parseCacheUsage(usage);
+    // `cached-input` 口径的输入含缓存读,命中率要按减掉后的输入算
+    const cache =
+      this.turnUsage === "cached-input" ? cachedInputCacheUsage(usage) : parseCacheUsage(usage);
     if (cache === undefined) return;
     this.lastCache = cache;
     if (this.lastUsage === null) return;

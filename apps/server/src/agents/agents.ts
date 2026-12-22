@@ -1327,17 +1327,21 @@ export function createAgentRegistry({
    * Codex、omp 只用回合合计;Claude 的 `_meta.quota.model_usage` 按模型拆分(含子 agent),优先用它;
    * opencode 的思考在输出之外;grok 的输入含缓存,完整用量在 `_meta.usage`。
    * Antigravity(1.6.1 实测)的 `usage` 是回合内各次请求的累计,`inputTokens` 不含缓存,思考是输出的子集,同 `total`。
+   * vibe-acp 3.2.3(源码核对 + 实测)的 `usage` 是回合增量(快照做差),但 `inputTokens` 含缓存读、
+   * 没有模型名和思考字段、子 agent 用量不计入,走 `cached-input`。实测一回合响应:
+   * {inputTokens: 13141、outputTokens: 20、cachedReadTokens: 2048、totalTokens: 13161}。
    * devin 的 `usage` 只是最后一次请求(回合里有工具调用时少算),kiro / deepseek-acp 不报 token,别的没法登录核对,都不开。
    */
   const turnUsageMode = (
     agent: AgentDef,
-  ): "total" | "by-model" | "separate-reasoning" | "grok" | undefined => {
+  ): "total" | "by-model" | "separate-reasoning" | "grok" | "cached-input" | undefined => {
     const id = agent.base ?? agent.id;
     if (id === "codex" || id === "codex-acp" || id === "omp") return "total";
     if (id === "antigravity" || id === "antigravity-acp") return "total";
     if (id === "claude" || id === "claude-acp") return "by-model";
     if (id === "opencode" || id === "opencode-v2") return "separate-reasoning";
     if (id === "grok" || id === "grok-build") return "grok";
+    if (id === "vibe" || id === "mistral-vibe") return "cached-input";
     return undefined;
   };
 
@@ -1353,12 +1357,18 @@ export function createAgentRegistry({
    * 能在自己的会话上回退 / 分支的 ACP agent(Session Cursors 草案,核对过 claude-agent-acp 0.113、0.118 和
    * codex-acp 2.16.1 的游标、rewind 和 fork)。`fork`:只能整个会话复制(opencode 2.5.1 实测 `session/fork`
    * 复制出的会话带着历史、之后互不影响;没有游标和 rewind,1.x 不声明 fork 时退回文字交接;Antigravity 1.6.1 同样
-   * 只有整段的 `session/fork`,实测复制出的会话记得之前的对话)。
+   * 只有整段的 `session/fork`,实测复制出的会话记得之前的对话)。vibe-acp 3.2.3(源码核对 + 实测)声明了 `fork`,
+   * 不带 `_meta.messageId` 的 `session/fork` 复制到源会话最后一个已结束回合,之后独立(实测 fork + load
+   * 往返成功、历史完整);它的 rewind 是 `_rewind/to` 扩展方法、锚点是用户消息的 messageId,但 messageId 由
+   * vibe-acp 自己生成且只对 Mistral VS Code 客户端回显(实测普通客户端收不到 user_message_chunk),回放里的
+   * messageId 是合成的 imported-N,_rewind/preview 实测认不得,所以 zulv 拿不到锚点,回退照旧文字交接,
+   * 只有"从最新一轮分支到新对话"走原生复制。
    */
   const branchingOf = (agent: AgentDef): true | "fork" | undefined => {
     const id = agent.base ?? agent.id;
     if (id === "claude" || id === "claude-acp" || codexBased(agent)) return true;
     if (id === "antigravity" || id === "antigravity-acp") return "fork";
+    if (vibeBased(agent)) return "fork";
     return opencodeBased(agent) ? "fork" : undefined;
   };
 
@@ -1375,6 +1385,18 @@ export function createAgentRegistry({
   const codexBased = (agent: AgentDef): boolean => {
     const id = agent.base ?? agent.id;
     return id === "codex" || id === "codex-acp";
+  };
+
+  /**
+   * vibe-acp(内置的 Mistral Vibe 和 Registry 里的 mistral-vibe,3.2.3 源码核对 + 实测):
+   * loop / goal 自己续的回合没有忙 / 闲信号,输出直接以 session/update 推送(agent.py 的注释承认
+   * ACP 客户端看不见这些回合),靠 `quietTurns` 接住;声明了 `sessionCapabilities.fork`,走整段复制。
+   * 实测 resume 只推 usage_update 和命令列表、不回放历史(quietTurns 不会误触);中途断线重连再
+   * attach 的 snapshot reconcile 行为没实测,仍是已知边缘风险。
+   */
+  const vibeBased = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "vibe" || id === "mistral-vibe";
   };
 
   function adapterFor(agent: AgentDef): ProviderAdapter {
@@ -1423,7 +1445,7 @@ export function createAgentRegistry({
               : { contextInspect: contextInspectOf(agent)! }),
             ...(branchingOf(agent) === undefined ? {} : { branching: branchingOf(agent)! }),
             ...(codexBased(agent) ? { planUpdates: true, subagents: true } : {}),
-            ...(opencodeBased(agent) ? { quietTurns: true } : {}),
+            ...(opencodeBased(agent) || vibeBased(agent) ? { quietTurns: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

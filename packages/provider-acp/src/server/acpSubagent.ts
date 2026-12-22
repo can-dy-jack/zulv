@@ -47,9 +47,25 @@ function opencodeChild(meta: Record<string, unknown>): SubagentInfo | null {
   return { childSession: { id, ...(title === undefined ? {} : { title }) } };
 }
 
+/**
+ * vibe-acp(3.2.3 源码核对):派出子 agent 的调用是 kind="think" 的工具卡,`_meta.effect_kind` 是
+ * `"subagent"`,`_meta.tool_name` 是 `agents.spawn`(旧会话回放是 `subagent.spawn`),`_meta.agent` 是
+ * agent 类型、`_meta.task` 是任务文本、返回时带 `child_session_id`/`turn_count`/`response`。
+ * 子 agent 内部的调用完全不上 ACP 线(app-server 层就丢了),没有 parentId / childSession 这两类
+ * 信息,只有派出卡片本身能认出来。
+ */
+function vibeSpawn(meta: Record<string, unknown>): SubagentInfo | null {
+  if (meta["effect_kind"] !== "subagent") return null;
+  const toolName = meta["tool_name"];
+  if (toolName !== undefined && toolName !== "agents.spawn" && toolName !== "subagent.spawn")
+    return null;
+  return { subagent: true };
+}
+
 const MATCHERS: ReadonlyArray<(meta: Record<string, unknown>) => SubagentInfo | null> = [
   claudeCode,
   opencodeChild,
+  vibeSpawn,
 ];
 
 /** 工具调用(`tool_call` / `tool_call_update`)的 `_meta` 里认出来的子 agent 信息;认不出是 null。 */
