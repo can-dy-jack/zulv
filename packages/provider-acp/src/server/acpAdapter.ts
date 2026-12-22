@@ -78,6 +78,11 @@ import {
 } from "./acpExtNotifications.ts";
 import { compactCommandText, parseCompactReply } from "./acpCompact.ts";
 import { parseCodexError, type CodexError } from "./acpCodexError.ts";
+import {
+  KIRO_AUTOPILOT_CONFIG_ID,
+  kiroAutopilotValue,
+  parseKiroContextBreakdown,
+} from "./acpKiro.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -139,6 +144,20 @@ export interface AcpAdapterOptions {
    * 只给核对过的 agent 开——声明会改变 agent 的发包行为,别到处打开。
    */
   readonly terminalOutput?: boolean;
+  /**
+   * Kiro 的权限控制不在 mode 轴上、而是独立的 `autopilot` select 配置项(on/off，3.13.0 实测):
+   * `on` = "Agent executes tools without confirmation"(≈ full-access),
+   * `off` = "Agent asks for approval before file changes"(≈ approval-required)。
+   * 打开后 `setRuntimeMode` 除了切 mode 轴,还会同步设置 `autopilot` 配置项;
+   * auto-accept-edits / smart-approve 没有对应档,退到 `off`(最严格)。
+   */
+  readonly kiroAutopilot?: boolean;
+  /**
+   * Kiro 通过 `session_info_update` 的 `_meta.kiro.breakdown` 主动推送上下文构成
+   * (3.13.0 实测:contextFiles / tools(builtin+mcp) / memory / kiroResponses / yourPrompts /
+   * sessionFiles,每项带 tokens 和 percent)。打开后解析它并缓存,`inspectContext` 返回缓存的最新一份。
+   */
+  readonly kiroContext?: boolean;
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -303,6 +322,8 @@ interface SelectChoice {
   readonly value: string;
   readonly name?: string;
   readonly description?: string | null;
+  /** agent 扩展字段(Kiro 的模型选项在 `_meta.kiro` 里带 rateMultiplier/rateUnit)。 */
+  readonly _meta?: Record<string, unknown>;
 }
 
 interface SelectGroup {
@@ -710,13 +731,30 @@ const modelInfo = (
   name: string | undefined,
   description: string | null | undefined,
   group?: string,
+  meta?: Record<string, unknown>,
 ) => {
   const info: ModelInfo = {
     id,
     name: name?.trim() || id,
     ...(group === undefined ? {} : { group }),
   };
-  return description?.trim() ? { ...info, description: description.trim() } : info;
+  const withDesc = description?.trim() ? { ...info, description: description.trim() } : info;
+  // Kiro 的模型选项在 `_meta.kiro` 里带消耗倍率(rateMultiplier + rateUnit，3.13.0 实测)。
+  const kiro = isRecordValue(meta) ? meta["kiro"] : undefined;
+  const multiplier = isRecordValue(kiro) ? kiro["rateMultiplier"] : undefined;
+  const unit = isRecordValue(kiro) ? kiro["rateUnit"] : undefined;
+  if (typeof multiplier !== "number" || !Number.isFinite(multiplier) || multiplier <= 0)
+    return withDesc;
+  const tier: "low" | "medium" | "high" =
+    multiplier > 1 ? "high" : multiplier > 0.3 ? "medium" : "low";
+  return {
+    ...withDesc,
+    pricing: {
+      multiplier,
+      ...(typeof unit === "string" && unit !== "" ? { multiplierUnit: unit } : {}),
+      tier,
+    },
+  };
 };
 
 /** 读出 agent 声明的模型:优先 `configOptions` 里的 model 选项,否则用旧的 `models` 状态。 */
@@ -724,7 +762,9 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
   const option = modelOptionOf(setup);
   const candidates: ModelInfo[] =
     option !== undefined
-      ? flattenChoices(option).map((c) => modelInfo(c.value, c.name, c.description, c.group))
+      ? flattenChoices(option).map((c) =>
+          modelInfo(c.value, c.name, c.description, c.group, c._meta),
+        )
       : (setup?.models?.availableModels ?? []).map((m) =>
           modelInfo(m.modelId, m.name, m.description),
         );
@@ -1219,12 +1259,17 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.turnUsage = options.turnUsage;
         session.quietTurns = ephemeral !== true && options.quietTurns === true;
         session.vibeCompaction = ephemeral !== true && options.vibeCompaction === true;
+        session.kiroAutopilot = ephemeral !== true && options.kiroAutopilot === true;
+        session.kiroContext = ephemeral !== true && options.kiroContext === true;
         const contextInspect = options.contextInspect;
         if (contextInspect !== undefined)
           session.inspectContext = () =>
             session.probeContext(
               contextInspect === "omp-text" ? parseContextReport : parseContextMarkdown,
             );
+        else if (session.kiroContext)
+          // Kiro 主动推送 breakdown,inspectContext 直接返回缓存的最新一份
+          session.inspectContext = () => Promise.resolve(session.kiroContextCache);
         session.cwd = cwd;
         // 权限模式:请求按它处理立刻生效;原生模式切不过去也不影响开会话(回合开始前调用方会再试一次并提示)
         if (runtimeMode !== undefined) await session.setRuntimeMode(runtimeMode).catch(() => {});
@@ -1466,6 +1511,12 @@ class AcpSession implements ProviderSession {
   quietTurns = false;
   /** 见 `AcpAdapterOptions.vibeCompaction`。 */
   vibeCompaction = false;
+  /** 见 `AcpAdapterOptions.kiroAutopilot`。 */
+  kiroAutopilot = false;
+  /** 见 `AcpAdapterOptions.kiroContext`。 */
+  kiroContext = false;
+  /** Kiro 推送的最近一份上下文构成(`kiroContext` 打开时解析 `_meta.kiro.breakdown` 缓存)。 */
+  kiroContextCache: ContextBreakdownInfo | null = null;
   /**
    * vibe 的压缩卡(见 `handleVibeCompaction`):toolCallId → 卡片角色;`vibeOpenCompactions` 是还没
    * 收尾的压缩的 nativeKey(回合结束时按回合结局收尾),`vibeCheckpointKey` 是最近一张检查点卡的
@@ -2157,12 +2208,38 @@ class AcpSession implements ProviderSession {
   async setRuntimeMode(mode: RuntimeMode): Promise<void> {
     // 权限请求的处理先生效,再去切原生模式(原生模式切失败也不该让后面的请求没人管)
     this.runtimeMode = mode;
+    // Kiro 的权限控制是独立的 `autopilot` 配置项,不在 mode 轴上(3.13.0 实测)
+    if (this.kiroAutopilot) await this.setKiroAutopilot(mode);
     const axis = this.axes.mode;
     if (axis === null) return;
     // 计划和权限在同一组、正在计划:先不动,退出计划时再切到权限对应的档
     if (this.planShared() && (this.planWanted || this.planActive())) return;
     const target = this.permissionTarget();
     if (target !== null) await this.switchAxis(axis, target);
+  }
+
+  /** Kiro 的 `autopilot` 配置项:on = 自动执行,off = 改文件前问用户。没有这个配置项就跳过。 */
+  private async setKiroAutopilot(mode: RuntimeMode): Promise<void> {
+    const option = this.modeSetup.configOptions?.find(
+      (entry) => entry.id === KIRO_AUTOPILOT_CONFIG_ID && entry.type === "select",
+    );
+    if (option?.id === undefined) return;
+    const value = kiroAutopilotValue(mode);
+    if (option.currentValue === value) return;
+    try {
+      const after = await this.connection.request<SessionSetup | null>(
+        "session/set_config_option",
+        {
+          sessionId: this.sessionId,
+          configId: option.id,
+          value,
+        },
+      );
+      if (after?.configOptions)
+        this.setModes({ ...this.modeSetup, configOptions: after.configOptions });
+    } catch {
+      // 切不过去不阻塞回合,客户端策略照常兜底
+    }
   }
 
   async setPlanMode(on: boolean): Promise<void> {
@@ -2621,6 +2698,10 @@ class AcpSession implements ProviderSession {
         if (codexError !== null) this.onCodexError(codexError);
         const opencodeRetry = parseOpencodeRetry(update._meta, Date.now());
         if (opencodeRetry !== undefined) this.onOpencodeRetry(opencodeRetry);
+        if (this.kiroContext) {
+          const breakdown = parseKiroContextBreakdown(update._meta);
+          if (breakdown !== null) this.kiroContextCache = breakdown;
+        }
         if (typeof update.title === "string" && update.title.trim() !== "")
           this.emit({ type: "title.updated", text: update.title.trim() });
         return;

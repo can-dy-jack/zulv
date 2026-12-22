@@ -1479,6 +1479,7 @@ export function createAgentRegistry({
             ...(opencodeBased(agent) || vibeBased(agent) ? { quietTurns: true } : {}),
             ...(vibeBased(agent) ? { vibeCompaction: true } : {}),
             ...(deepseekBased(agent) ? { terminalOutput: true } : {}),
+            ...(kiroBased(agent) ? { kiroAutopilot: true, kiroContext: true } : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;
