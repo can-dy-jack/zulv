@@ -914,6 +914,14 @@ export const zhTW = {
     implementTitle: "關閉計畫模式，讓供應商按這份計畫開始動手",
     implementMessage: "計畫已確認，請按計畫開始實作。",
   },
+  specTasks: {
+    title: "任務 {{done}}/{{total}}",
+    status: {
+      pending: "待辦",
+      inProgress: "進行中",
+      completed: "已完成",
+    },
+  },
   approval: {
     title: "允許執行這個操作嗎？",
     urlTitle: "要開啟連結嗎？",
@@ -1241,6 +1249,7 @@ export const zhTW = {
     binary: "這是二進位檔案，無法預覽",
     truncated: "檔案太大，只顯示了前 1 MB",
     open: "在右側面板開啟 {{path}}",
+    toggleSpecTasks: "切換任務清單 / 原始檔案檢視",
   },
   rightPanel: {
     tabs: "右側面板",

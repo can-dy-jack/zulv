@@ -5,6 +5,7 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Db } from "../persistence/db.ts";
 import { getThread } from "../orchestration/projection.ts";
+import { listKiroSpecFiles } from "../specs/specFiles.ts";
 import { getProject } from "./projects.ts";
 
 /** 一个目录最多收这么多条;再多的不进索引,结果标成 truncated。 */
@@ -81,7 +82,13 @@ async function walkFiles(cwd: string, limit: number): Promise<string[]> {
 
 export async function buildWorkspaceIndex(cwd: string): Promise<WorkspaceIndex> {
   const files = (await gitFiles(cwd)) ?? (await walkFiles(cwd, MAX_INDEX_ENTRIES + 1));
-  const entries = withDirectories(files);
+  // Kiro spec 文件通常被 gitignore,git ls-files 拿不到,单独扫 `.kiro/specs/` 并入索引。
+  // 已经在 git 索引里的(没被 ignore 时)去重。
+  const specFiles = await listKiroSpecFiles(cwd);
+  const fileSet = new Set(files);
+  const extraSpecs = specFiles.filter((path) => !fileSet.has(path));
+  const allFiles = extraSpecs.length === 0 ? files : [...files, ...extraSpecs];
+  const entries = withDirectories(allFiles);
   return {
     entries: entries.slice(0, MAX_INDEX_ENTRIES),
     truncated: entries.length > MAX_INDEX_ENTRIES,

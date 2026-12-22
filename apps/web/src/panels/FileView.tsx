@@ -1,9 +1,11 @@
 import type { BlameInfo, WorkspaceFile } from "@zulv/contracts";
 import { RpcRequestError } from "@zulv/client-runtime/connection";
-import { RefreshCw, UserRound } from "lucide-react";
+import { isSpecTasksPath } from "@zulv/shared/specs";
+import { ListChecks, RefreshCw, UserRound } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
+import { SpecTaskList } from "../specs/SpecTaskList.tsx";
 import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { CopyIcon } from "../ui/CopyIcon.tsx";
@@ -33,9 +35,11 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [reload, setReload] = useState(0);
   const [copied, copy] = useCopied();
+  const [specTasksView, setSpecTasksView] = useState(true);
   useEffect(() => {
     let live = true;
     setLoaded({ status: "loading" });
+    setSpecTasksView(true);
     connection.request("readWorkspaceFile", { threadId, path }).then(
       (file) => live && setLoaded({ status: "ready", file }),
       (reason: unknown) =>
@@ -72,6 +76,7 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
     };
   }, [blameOn, threadId, path, reload]);
   const file = loaded.status === "ready" ? loaded.file : null;
+  const isSpecTasks = file !== null && isSpecTasksPath(file.path);
   const rendered = useMemo(
     () => (file === null || file.binary ? null : renderFile(file.path, file.content)),
     [file],
@@ -100,6 +105,19 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
           {file?.path ?? path}
           {line !== null && <span className={styles.line}>:{line}</span>}
         </span>
+        {isSpecTasks && (
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-label={t("fileView.toggleSpecTasks")}
+            title={t("fileView.toggleSpecTasks")}
+            aria-pressed={specTasksView}
+            onClick={() => setSpecTasksView((current) => !current)}
+          >
+            <ListChecks size={13} strokeWidth={1.75} aria-hidden />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="xs"
@@ -140,6 +158,10 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
         </p>
       ) : loaded.file.binary ? (
         <p className={styles.message}>{t("fileView.binary")}</p>
+      ) : isSpecTasks && specTasksView ? (
+        <div className={styles.specTasksWrap}>
+          <SpecTaskList content={loaded.file.content} />
+        </div>
       ) : (
         <>
           {loaded.file.truncated && <p className={styles.notice}>{t("fileView.truncated")}</p>}

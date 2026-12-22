@@ -67,6 +67,48 @@ describe("buildWorkspaceIndex", () => {
     const paths = (await buildWorkspaceIndex(dir)).entries.map((entry) => entry.path).sort();
     expect(paths).toEqual(["lib", "lib/util.js", "notes.md"]);
   });
+
+  it("Git 仓库:.kiro/specs/ 下的文件即使被 gitignore 也进索引", async () => {
+    const repo = tempDir("ade-files-kiro-specs-");
+    git(repo, "init", "-q");
+    write(repo, ".gitignore");
+    writeFileSync(join(repo, ".gitignore"), ".kiro/\n");
+    write(repo, "src/app.ts");
+    write(repo, ".kiro/specs/my-spec/tasks.md");
+    write(repo, ".kiro/specs/my-spec/design.md");
+    write(repo, ".kiro/specs/another/requirements.md");
+    git(repo, "add", ".");
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+
+    const paths = (await buildWorkspaceIndex(repo)).entries.map((entry) => entry.path).sort();
+    expect(paths).toEqual([
+      ".gitignore",
+      ".kiro",
+      ".kiro/specs",
+      ".kiro/specs/another",
+      ".kiro/specs/another/requirements.md",
+      ".kiro/specs/my-spec",
+      ".kiro/specs/my-spec/design.md",
+      ".kiro/specs/my-spec/tasks.md",
+      "src",
+      "src/app.ts",
+    ]);
+  });
+
+  it("spec 文件已被 git 跟踪时不重复", async () => {
+    const repo = tempDir("ade-files-kiro-tracked-");
+    git(repo, "init", "-q");
+    write(repo, ".kiro/specs/my-spec/tasks.md");
+    write(repo, "src/app.ts");
+    git(repo, "add", ".");
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+
+    const paths = (await buildWorkspaceIndex(repo)).entries.map((entry) => entry.path).sort();
+    // tasks.md 只出现一次
+    expect(paths.filter((p) => p === ".kiro/specs/my-spec/tasks.md")).toHaveLength(1);
+    expect(paths).toContain(".kiro/specs/my-spec/tasks.md");
+    expect(paths).toContain("src/app.ts");
+  });
 });
 
 describe("listIndexDirectory", () => {

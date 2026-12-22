@@ -39,6 +39,14 @@
   line-height: calc(var(--font-size-sm) + 6px);
 }
 
+.specTasksWrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+}
+
 .notice {
   flex-shrink: 0;
   padding: 6px var(--space-3);

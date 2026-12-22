@@ -1,0 +1,108 @@
+/* Kiro Spec tasks.md 任务清单:一行标题(可展开),下面逐项列出 */
+.root {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-height: calc(24px + var(--control-grow));
+  padding: 0;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: color var(--duration-fast) var(--ease);
+}
+
+.head:hover {
+  color: var(--text-1);
+}
+
+.head:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.headIcon {
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.title {
+  flex-shrink: 0;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.current {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  line-height: calc(var(--font-size-sm) + 7px);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: var(--text-3);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.root[data-open] .chevron {
+  transform: rotate(90deg);
+}
+
+.entries {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entry {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  line-height: calc(var(--font-size-sm) + 7px);
+}
+
+.entry[data-depth="1"] {
+  padding-left: var(--space-4);
+}
+
+.taskIcon {
+  flex-shrink: 0;
+  margin-top: calc((var(--font-size-sm) + 7px - 14px) / 2);
+  color: var(--text-3);
+}
+
+.entry[data-status="completed"] .taskIcon {
+  color: var(--success);
+}
+
+.entry[data-status="in_progress"] .taskIcon {
+  color: var(--accent);
+}
+
+.entryText {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.entry[data-status="completed"] .entryText {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.entry[data-status="in_progress"] .entryText {
+  color: var(--text-1);
+}

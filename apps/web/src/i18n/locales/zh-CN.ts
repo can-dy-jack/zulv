@@ -918,6 +918,14 @@ export const zhCN = {
     implementTitle: "关闭计划模式，让提供商按这份计划开始动手",
     implementMessage: "计划已确认，请按计划开始实施。",
   },
+  specTasks: {
+    title: "任务 {{done}}/{{total}}",
+    status: {
+      pending: "待办",
+      inProgress: "进行中",
+      completed: "已完成",
+    },
+  },
   approval: {
     title: "允许执行这个操作吗？",
     urlTitle: "要打开链接吗？",
@@ -1243,6 +1251,7 @@ export const zhCN = {
     binary: "这是二进制文件，不能预览",
     truncated: "文件太大，只显示了前 1 MB",
     open: "在右侧面板打开 {{path}}",
+    toggleSpecTasks: "切换任务清单 / 原始文件视图",
   },
   rightPanel: {
     tabs: "右侧面板",

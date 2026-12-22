@@ -941,6 +941,14 @@ export const en = {
     implementTitle: "Turn off plan mode and have the provider start on this plan",
     implementMessage: "The plan is approved. Please start carrying it out.",
   },
+  specTasks: {
+    title: "Tasks {{done}}/{{total}}",
+    status: {
+      pending: "To do",
+      inProgress: "In progress",
+      completed: "Done",
+    },
+  },
   approval: {
     title: "Allow this action?",
     urlTitle: "Open this link?",
@@ -1285,6 +1293,7 @@ export const en = {
     binary: "This is a binary file and can't be previewed.",
     truncated: "The file is large; showing only the first 1 MB.",
     open: "Open {{path}} in the side panel",
+    toggleSpecTasks: "Toggle task list / raw file view",
   },
   rightPanel: {
     tabs: "Right panel",
