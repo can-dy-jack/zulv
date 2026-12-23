@@ -456,6 +456,8 @@ function createWindow(handle: ServerHandle): void {
 }
 
 app.on("second-instance", () => {
+  // 正在退出时窗口已经藏起来,别再把它显示出来
+  if (quitting) return;
   if (window !== null) revealWindow(window);
 });
 
@@ -516,6 +518,8 @@ else
     createWindow(handle);
 
     app.on("activate", () => {
+      // 正在退出(窗口已藏起、服务端在收尾)时不重建窗口
+      if (quitting) return;
       if (window === null && server !== null) createWindow(server);
     });
   });
@@ -532,5 +536,10 @@ app.on("before-quit", (event) => {
   if (quitting || server === null) return;
   event.preventDefault();
   quitting = true;
+  // 优雅退出要几秒(等 agent 会话和终端收尾),这期间连接已经断开,窗口还开着的话,
+  // 网页会在顶部挂出"正在连接服务端…"的横幅。退出一开始就把窗口藏起来:
+  // 界面立刻消失,剩下的等待在后台发生。用 hide 而不关窗口,避免触发 window-all-closed
+  // (Windows 上会再次 app.quit(),绕过这里的优雅停止)。
+  window?.hide();
   void server.stop().finally(() => app.exit(0));
 });
