@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, isAbsolute, join } from "node:path";
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import type {
   AcpRegistryPrepareResult,
   AcpRegistrySource,
@@ -757,10 +758,17 @@ function readVersion(
   env: NodeJS.ProcessEnv,
 ): Promise<string | null> {
   return new Promise((resolve) => {
+    const spec = launchSpec(file, [...args, "--version"]);
     execFile(
-      file,
-      [...args, "--version"],
-      { cwd, env, timeout: VERSION_TIMEOUT_MS, windowsHide: true },
+      spec.command,
+      [...spec.args],
+      {
+        cwd,
+        env,
+        timeout: VERSION_TIMEOUT_MS,
+        windowsHide: true,
+        ...(spec.shell === true ? { shell: true } : {}),
+      },
       (error, stdout, stderr) =>
         resolve(
           error === null
@@ -778,10 +786,18 @@ function readOutput(
   env: NodeJS.ProcessEnv,
 ): Promise<string | null> {
   return new Promise((resolve) => {
+    const spec = launchSpec(file, [...args]);
     execFile(
-      file,
-      [...args],
-      { cwd: tmpdir(), env, timeout: VERSION_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 },
+      spec.command,
+      [...spec.args],
+      {
+        cwd: tmpdir(),
+        env,
+        timeout: VERSION_TIMEOUT_MS,
+        windowsHide: true,
+        maxBuffer: 64 * 1024,
+        ...(spec.shell === true ? { shell: true } : {}),
+      },
       (error, stdout, stderr) =>
         resolve(
           error !== null && (error as NodeJS.ErrnoException).code === "ENOENT"

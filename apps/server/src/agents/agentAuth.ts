@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { stripVTControlCharacters } from "node:util";
 import * as nodePty from "@lydell/node-pty";
+import { launchSpec, ptyLaunch } from "@zulv/provider-core/server/launch";
 import type {
   AgentAuthInteraction,
   AgentAuthMethod,
@@ -42,7 +43,15 @@ export type SpawnPty = (
 ) => PtyProcess;
 
 export const defaultSpawnPty: SpawnPty = (file, args, { cwd, env, cols, rows }) => {
-  const child = nodePty.spawn(file, [...args], { name: "xterm-256color", cols, rows, cwd, env });
+  // pty 自己拼命令行、不认 Node 的 shell 选项:Windows 的 .cmd 要显式的 cmd.exe 形式(见 launchSpec)
+  const launch = ptyLaunch(launchSpec(file, args), env);
+  const child = nodePty.spawn(launch.command, [...launch.args], {
+    name: "xterm-256color",
+    cols,
+    rows,
+    cwd,
+    env,
+  });
   return {
     onData: (listener) => void child.onData(listener),
     onExit: (listener) => void child.onExit(({ exitCode }) => listener(exitCode)),

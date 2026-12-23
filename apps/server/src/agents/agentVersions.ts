@@ -7,6 +7,7 @@ import type {
 } from "@zulv/contracts";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import type { AgentRegistry, LatestResolver, LatestSource } from "./agents.ts";
 /**
  * 各 Provider 当前版本(agent 自己报告的)和最新版本(npm 的 `latest` 标签,或 ACP Registry 里的条目)。
@@ -158,10 +159,12 @@ const runNpmWithEnv = (
   env: NodeJS.ProcessEnv,
 ): Promise<string> =>
   new Promise((resolve, reject) => {
+    const npm = launchSpec("npm", args);
     execFile(
-      "npm",
-      [...args],
+      npm.command,
+      [...npm.args],
       {
+        ...(npm.shell === true ? { shell: true } : {}),
         // 不在项目目录里跑,免得读到项目自己的 .npmrc
         cwd: tmpdir(),
         signal,

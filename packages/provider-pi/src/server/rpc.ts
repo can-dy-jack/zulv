@@ -1,3 +1,4 @@
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import { killProcessGroup } from "@zulv/provider-core/server/processGroup";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -77,9 +78,12 @@ export class PiRpcConnection {
   }
 
   constructor(options: PiSpawnOptions) {
-    this.child = spawn(options.command, [...(options.args ?? [])], {
+    // Windows 上 pi 是 .cmd 垫片,要经 cmd.exe 起(见 launchSpec)
+    const launch = launchSpec(options.command, options.args ?? []);
+    this.child = spawn(launch.command, [...launch.args], {
       cwd: options.cwd,
       env: { ...process.env, ...options.env },
+      ...(launch.shell === true ? { shell: true } : {}),
       stdio: ["pipe", "pipe", "inherit"],
       detached: process.platform !== "win32",
     });

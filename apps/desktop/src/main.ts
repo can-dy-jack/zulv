@@ -66,6 +66,9 @@ const channel = resolveChannel(process.env, app.isPackaged);
 const profile = CHANNEL_PROFILES[channel];
 app.setName(profile.name);
 app.setPath("userData", join(app.getPath("appData"), profile.userDataDir));
+// Windows 的通知要靠 AppUserModelID 认出是哪个应用,而且要和应用快捷方式上的一致(electron-builder 的 appId),
+// 否则通知中心收下了也不显示
+if (process.platform === "win32") app.setAppUserModelId("dev.zulv.desktop");
 // macOS 的"关于"窗口默认读 .app 的 Info.plist,开发时那是 Electron 自己的版本号:改成应用的版本(package.json),
 // 括号里(macOS 的 build 号位置)放 Electron 版本,排查问题时用得上
 app.setAboutPanelOptions({

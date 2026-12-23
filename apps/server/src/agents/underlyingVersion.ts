@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { launchSpec } from "@zulv/provider-core/server/launch";
 /**
  * ACP 适配器不是用户真正在用的那个程序:`claude-agent-acp` 带着自己依赖里的 Claude Code,
  * `codex-acp` 带着 `@openai/codex`(没设 `CLAUDE_CODE_EXECUTABLE` / `CODEX_PATH` 时)。
@@ -61,10 +62,16 @@ export function readDependencyVersion(
 /** 用户用环境变量指向了另一个程序:问它自己的版本(`claude --version` → `2.1.334 (Claude Code)`)。 */
 export function readBinaryVersion(binary: string): Promise<string | null> {
   return new Promise((resolve) => {
+    const launch = launchSpec(binary, ["--version"]);
     execFile(
-      binary,
-      ["--version"],
-      { timeout: VERSION_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 },
+      launch.command,
+      [...launch.args],
+      {
+        ...(launch.shell === true ? { shell: true } : {}),
+        timeout: VERSION_TIMEOUT_MS,
+        windowsHide: true,
+        maxBuffer: 64 * 1024,
+      },
       (error, stdout) =>
         resolve(error === null ? (stdout.split("\n")[0]?.trim() ?? null) || null : null),
     );

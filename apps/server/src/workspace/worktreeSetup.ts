@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { commandShell } from "./shell.ts";
 
 const TIMEOUT_MS = 10 * 60 * 1000;
 /** 只保留输出的末尾:安装类命令的输出可能很大,失败提示只需要最后一点。 */
@@ -19,7 +20,8 @@ export interface WorktreeSetupResult {
 
 /**
  * 在新建的 worktree 里跑一次项目的创建后命令(装依赖、拷 .env 之类)。
- * 用登录 shell(`-lc`),和终端面板同一个 shell 选取,所以 `.zshrc` 里的 PATH/nvm 可用。
+ * 用登录 shell(`-lc`),和终端面板同一个 shell 选取,所以 `.zshrc` 里的 PATH/nvm 可用;
+ * Windows 上没有登录 shell 这回事,整条命令交给 cmd.exe(见 shell.ts)。
  * 环境变量 `ZULV_PROJECT_ROOT` 指向项目目录、`ZULV_WORKTREE_PATH` 指向 worktree 根,
  * 方便写 `cp "$ZULV_PROJECT_ROOT/.env" .`;`ZULV_WORKTREE_ID` 是线程 id,`ZULV_PORT` 是这个 worktree 专属的端口
  * (比如 `echo PORT=$ZULV_PORT >> .env`)。删除 worktree 之前同样的方式跑项目的"删除前命令"。
@@ -38,9 +40,10 @@ export function runWorktreeSetup(input: {
   readonly onOutput?: (tail: string) => void;
 }): Promise<WorktreeSetupResult> {
   const timeoutMs = input.timeoutMs ?? TIMEOUT_MS;
-  const shell = process.env.SHELL ?? "/bin/sh";
+  // POSIX 用登录 shell 跑(`.zshrc` 里的 nvm 之类可用),Windows 交给 cmd.exe(见 shell.ts)
+  const shell = commandShell(input.command);
   return new Promise((resolve) => {
-    const child = spawn(shell, ["-lc", input.command], {
+    const child = spawn(shell.command, [...shell.args], {
       cwd: input.cwd,
       env: {
         ...process.env,
@@ -50,6 +53,7 @@ export function runWorktreeSetup(input: {
           ? {}
           : { ZULV_WORKTREE_ID: input.threadId, ZULV_PORT: String(worktreePort(input.threadId)) }),
       },
+      ...(shell.shell === true ? { shell: true } : {}),
       stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";

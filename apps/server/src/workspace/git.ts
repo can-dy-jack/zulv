@@ -59,11 +59,19 @@ export function run(
       // 自成进程组:超时、截断时连 git 起的子进程(钩子、ssh)一起杀,不然它们攥着管道不放
       detached: process.platform !== "win32",
     });
+    // Windows 没有进程组:`child.kill()` 只结束 git 自己,钩子、ssh 还攥着管道(结果永远等不到 close),
+    // 所以用 taskkill 按父子关系连子孙一起收。
     const kill = (signal: NodeJS.Signals) => {
+      if (child.pid === undefined) return;
+      if (process.platform === "win32") {
+        spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+          stdio: "ignore",
+          windowsHide: true,
+        }).once("error", () => {});
+        return;
+      }
       try {
-        if (process.platform !== "win32" && child.pid !== undefined)
-          process.kill(-child.pid, signal);
-        else child.kill(signal);
+        process.kill(-child.pid, signal);
       } catch {
         // 已经退出
       }

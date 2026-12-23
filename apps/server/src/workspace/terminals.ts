@@ -6,6 +6,7 @@ import {
 } from "@zulv/contracts";
 import * as pty from "@lydell/node-pty";
 import { basename } from "node:path";
+import { interactiveShell } from "./shell.ts";
 
 const DEFAULT_MAX_BUFFER = 256 * 1024;
 const FLUSH_MS = 16;
@@ -237,8 +238,12 @@ export function createTerminals(options: TerminalsOptions = {}) {
       const live = [...siblings.values()].filter((t) => t.exited === null).length;
       if (live >= MAX_TERMINALS_PER_THREAD)
         throw new Error(`At most ${MAX_TERMINALS_PER_THREAD} terminals per conversation.`);
-      const shell = options.shell ?? process.env.SHELL ?? "/bin/sh";
-      const child = pty.spawn(shell, [...(options.shellArgs ?? ["-l"])], {
+      // 默认 shell 按平台选(Windows 是 PowerShell,见 shell.ts),调用方给了就按给的来
+      const spec =
+        options.shell === undefined
+          ? interactiveShell(process.platform, { ...process.env, ...options.env })
+          : { command: options.shell, args: options.shellArgs ?? ["-l"] };
+      const child = pty.spawn(spec.command, [...spec.args], {
         name: "xterm-256color",
         cols: input.cols,
         rows: input.rows,
@@ -253,7 +258,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
       const terminal: Terminal = {
         terminalId,
         pty: child,
-        shell,
+        shell: spec.command,
         label: null,
         pid: child.pid,
         cols: input.cols,

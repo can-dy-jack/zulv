@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import type { ModelPricing, ModelPricingTier } from "@zulv/contracts";
 import { isAgentNamed, type GroupSubject } from "./modelGroups/rule.ts";
 
@@ -288,10 +289,12 @@ const runJson = <T>(
   parse: (raw: string) => T | null,
 ): Promise<T | null> =>
   new Promise((resolve) => {
+    const launch = launchSpec(command, args);
     execFile(
-      command,
-      args,
+      launch.command,
+      [...launch.args],
       {
+        ...(launch.shell === true ? { shell: true } : {}),
         cwd: tmpdir(),
         env: { ...env, NO_COLOR: "1" },
         timeout: TIMEOUT_MS,
@@ -324,7 +327,9 @@ const runOpencodeModels: ModelCostsProbe = async (command, env) => {
 
 const runOmpModels: ModelCostsProbe = (command, env) =>
   new Promise((resolve) => {
-    const child = spawn(command, ["--mode", "rpc", "--no-session"], {
+    const launch = launchSpec(command, ["--mode", "rpc", "--no-session"]);
+    const child = spawn(launch.command, [...launch.args], {
+      ...(launch.shell === true ? { shell: true } : {}),
       cwd: tmpdir(),
       env: { ...env, NO_COLOR: "1" },
       stdio: ["pipe", "pipe", "ignore"],

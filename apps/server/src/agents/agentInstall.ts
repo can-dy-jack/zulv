@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import {
   accessSync,
   chmodSync,
@@ -250,27 +251,26 @@ export function createAgentInstaller({
     return new Promise((resolve, reject) => {
       let output = "";
       let timedOut = false;
-      const child = spawn(
-        "npm",
-        [
-          "install",
-          "--prefix",
-          dir,
-          ...(spec.scripts === true ? [] : ["--ignore-scripts"]),
-          "--no-save",
-          "--no-package-lock",
-          "--no-audit",
-          "--no-fund",
-          "--loglevel=error",
-          `${spec.package}@${spec.version}`,
-        ],
-        {
-          cwd: dir,
-          env: { ...env, npm_config_update_notifier: "false" },
-          stdio: ["ignore", "pipe", "pipe"],
-          detached: process.platform !== "win32",
-        },
-      );
+      // Windows 上的 npm 是 npm.cmd,要经 cmd.exe 起(见 provider-core 的 launchSpec)
+      const npm = launchSpec("npm", [
+        "install",
+        "--prefix",
+        dir,
+        ...(spec.scripts === true ? [] : ["--ignore-scripts"]),
+        "--no-save",
+        "--no-package-lock",
+        "--no-audit",
+        "--no-fund",
+        "--loglevel=error",
+        `${spec.package}@${spec.version}`,
+      ]);
+      const child = spawn(npm.command, [...npm.args], {
+        ...(npm.shell === true ? { shell: true } : {}),
+        cwd: dir,
+        env: { ...env, npm_config_update_notifier: "false" },
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: process.platform !== "win32",
+      });
       job.child = child;
       const keep = (chunk: Buffer) => {
         output = (output + chunk.toString("utf8")).slice(-OUTPUT_TAIL_CHARS);

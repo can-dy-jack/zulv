@@ -1,5 +1,6 @@
 import { execFile, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import type { AgentAccount } from "@zulv/contracts";
 import {
   parseKiroWhoami,
@@ -125,7 +126,9 @@ function runCodexAccountRead(
   return new Promise((resolve) => {
     let settled = false;
     let buffer = "";
-    const child = spawn(file, args, {
+    const launch = launchSpec(file, args);
+    const child = spawn(launch.command, [...launch.args], {
+      ...(launch.shell === true ? { shell: true } : {}),
       cwd: tmpdir(),
       env,
       stdio: ["pipe", "pipe", "ignore"],
@@ -192,10 +195,18 @@ function execText(
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<{ readonly code: number | null; readonly output: string } | null> {
   return new Promise((resolve) => {
+    const launch = launchSpec(file, args);
     execFile(
-      file,
-      [...args],
-      { cwd: tmpdir(), env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, windowsHide: true },
+      launch.command,
+      [...launch.args],
+      {
+        ...(launch.shell === true ? { shell: true } : {}),
+        cwd: tmpdir(),
+        env,
+        timeout: timeoutMs,
+        maxBuffer: MAX_OUTPUT_BYTES,
+        windowsHide: true,
+      },
       (error, stdout, stderr) => {
         if (error !== null && (error as NodeJS.ErrnoException).code === "ENOENT") {
           resolve(null);

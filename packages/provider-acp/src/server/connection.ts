@@ -1,3 +1,4 @@
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import { killProcessGroup } from "@zulv/provider-core/server/processGroup";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -126,9 +127,12 @@ export class AcpConnection {
     if (typeof source === "string" || "command" in source) {
       const spec: AcpSpawnOptions =
         typeof source === "string" ? { command: process.execPath, args: [source] } : source;
-      const agent = spawn(spec.command, [...(spec.args ?? [])], {
+      // Windows 上 npm 装的 agent 是 .cmd 垫片,要经 cmd.exe 起(见 launchSpec)
+      const launch = launchSpec(spec.command, spec.args ?? []);
+      const agent = spawn(launch.command, [...launch.args], {
         ...(spec.cwd === undefined ? {} : { cwd: spec.cwd }),
         ...(spec.env === undefined ? {} : { env: { ...process.env, ...spec.env } }),
+        ...(launch.shell === true ? { shell: true } : {}),
         stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
       });
