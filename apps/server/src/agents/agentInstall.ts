@@ -31,13 +31,11 @@ export interface BinaryTarget {
   readonly args?: ReadonlyArray<string>;
 }
 
-const ARCHIVE_KINDS: ReadonlyArray<readonly [RegExp, ReadonlyArray<string>]> = [
-  [/\.zip$/i, ["unzip", "-q", "-o"]],
-  [/\.(tar\.gz|tgz)$/i, ["tar", "-xzf"]],
-  [/\.tar\.bz2$/i, ["tar", "-xjf"]],
-];
-
-const archiveTool = (archive: string): ReadonlyArray<string> | undefined => {
+/** 解压用什么命令。Windows 上没有 unzip,用系统自带的 `tar.exe`(bsdtar,Windows 10 起都有,能解 zip)。 */
+export function archiveTool(
+  archive: string,
+  platform: NodeJS.Platform = process.platform,
+): ReadonlyArray<string> | undefined {
   const pathname = (() => {
     try {
       return new URL(archive).pathname;
@@ -45,15 +43,26 @@ const archiveTool = (archive: string): ReadonlyArray<string> | undefined => {
       return archive;
     }
   })();
-  return ARCHIVE_KINDS.find(([pattern]) => pattern.test(pathname))?.[1];
-};
+  if (/\.zip$/i.test(pathname))
+    return platform === "win32" ? ["tar", "-xf"] : ["unzip", "-q", "-o"];
+  if (/\.(tar\.gz|tgz)$/i.test(pathname)) return ["tar", "-xzf"];
+  if (/\.tar\.bz2$/i.test(pathname)) return ["tar", "-xjf"];
+  return undefined;
+}
 
 /** 当前平台在 Registry / 预编译包里的名字,例如 `darwin-aarch64`;不支持的平台是 null。 */
 export function platformTarget(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
 ): string | null {
-  const os = platform === "darwin" ? "darwin" : platform === "linux" ? "linux" : null;
+  const os =
+    platform === "darwin"
+      ? "darwin"
+      : platform === "linux"
+        ? "linux"
+        : platform === "win32"
+          ? "windows"
+          : null;
   const cpu = arch === "arm64" ? "aarch64" : arch === "x64" ? "x86_64" : null;
   return os !== null && cpu !== null ? `${os}-${cpu}` : null;
 }
@@ -171,6 +180,14 @@ const tail = (text: string): string => {
 
 const BIN_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
+/**
+ * `node_modules/.bin` 里那个可执行文件的名字。Windows 上 npm 生成的是 `name.cmd` 垫片
+ * (同名的那份是 shell 脚本,Windows 执行不了),启动时经 cmd.exe(见 provider-core 的 `launchSpec`)。
+ */
+export function binShim(name: string, platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? `${name}.cmd` : name;
+}
+
 /** 从包的 `bin` 字段挑出可执行文件名。 */
 export function pickBin(
   manifestBin: unknown,
@@ -197,7 +214,7 @@ function verified(root: string, spec: InstallSpec): string | null {
     if (manifest.name !== spec.package || manifest.version !== spec.version) return null;
     const name = spec.bin ?? pickBin(manifest.bin, spec.package, spec.binCandidates);
     if (name === null) return null;
-    const command = join(root, "node_modules", ".bin", name);
+    const command = join(root, "node_modules", ".bin", binShim(name));
     accessSync(command, constants.X_OK);
     return statSync(command).isFile() ? command : null;
   } catch {
@@ -233,7 +250,6 @@ export function createAgentInstaller({
   const versionDir = (agentId: string, spec: InstallSpec) => join(toolsDir, agentId, spec.version);
 
   const blocked = (spec?: InstallSpec): string | undefined => {
-    if (process.platform === "win32") return "Installing from zulv is not supported on Windows.";
     if (spec?.binary !== undefined) {
       const target = targetOf(spec);
       if (target === undefined)
