@@ -50,9 +50,11 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { listCommands } from "../commands/registry.ts";
+import { listCommands, useCommands } from "../commands/registry.ts";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
+import { PromptLibraryPopover } from "../prompts/PromptLibraryPopover.tsx";
+import { insertPromptAtCursor } from "../prompts/promptLibrary.ts";
 import { AttachmentThumbs } from "./AttachmentThumbs.tsx";
 import { FileTypeIcon } from "./FileTypeIcon.tsx";
 import { QueuedMessageEditor, type QueuedDraft } from "./QueuedMessageEditor.tsx";
@@ -308,8 +310,44 @@ export function Composer({
     trigger?.kind === "mention",
   );
   const [menuHighlight, setMenuHighlight] = useState<{ id: string; query: string } | null>(null);
+  const [promptsOpen, setPromptsOpen] = useState(false);
+  // 打开提示词浮层前记下输入框光标位置，选中后插入到原位置
+  const promptSelection = useRef<{ readonly start: number; readonly end: number } | null>(null);
   // "+" 菜单里点了 `@` / `/`:菜单关掉时别把焦点还给加号,放回输入框的光标位置
   const pendingCaret = useRef<number | null>(null);
+
+  function handlePromptsOpenChange(next: boolean) {
+    if (next) {
+      if (disabled) return;
+      const element = textarea.current;
+      const start = element?.selectionStart ?? draft.length;
+      const end = element?.selectionEnd ?? start;
+      promptSelection.current = { start, end };
+      composerTrigger.close();
+    }
+    setPromptsOpen(next);
+  }
+
+  function insertPrompt(content: string) {
+    const element = textarea.current;
+    const start = promptSelection.current?.start ?? element?.selectionStart ?? draft.length;
+    const end = promptSelection.current?.end ?? element?.selectionEnd ?? start;
+    promptSelection.current = null;
+    const next = insertPromptAtCursor(draft, start, end, content);
+    pendingCaret.current = next.cursor;
+    setDraft(next.text);
+    composerTrigger.close();
+  }
+
+  useCommands([
+    {
+      id: "toggle-prompt-library",
+      title: t("shortcuts.toggle-prompt-library"),
+      group: t("groups.thread"),
+      enabled: !disabled,
+      run: () => handlePromptsOpenChange(!promptsOpen),
+    },
+  ]);
   const menuItems: ReadonlyArray<ComposerMenuItem> =
     trigger === null
       ? []
@@ -1121,6 +1159,20 @@ export function Composer({
             </span>{" "}
             <span className={styles.actions}>
               {trailing}
+              <PromptLibraryPopover
+                open={promptsOpen}
+                onOpenChange={handlePromptsOpenChange}
+                disabled={disabled}
+                draft={draft}
+                onInsert={insertPrompt}
+                onCloseAutoFocus={(event) => {
+                  if (pendingCaret.current === null) return;
+                  event.preventDefault();
+                  const at = pendingCaret.current;
+                  pendingCaret.current = null;
+                  placeCaret(at);
+                }}
+              />
               <Button
                 type={showStop ? "button" : "submit"}
                 variant="primary"

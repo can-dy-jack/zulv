@@ -18,6 +18,7 @@ export const SHORTCUTS = {
   "toggle-model-picker": { keys: "mod+shift+m" },
   "find-in-thread": { keys: "mod+f" },
   "toggle-plan-mode": { keys: "mod+shift+p" },
+  "toggle-prompt-library": { keys: "mod+shift+l" },
 } as const;
 
 export type ShortcutId = keyof typeof SHORTCUTS;

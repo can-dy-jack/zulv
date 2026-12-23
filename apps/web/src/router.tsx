@@ -16,6 +16,7 @@ import {
 } from "./new-thread/defaultTarget.ts";
 import { HomeEmpty } from "./new-thread/HomeEmpty.tsx";
 import { NewThreadView } from "./new-thread/NewThreadView.tsx";
+import { PromptLibraryPage } from "./prompts/PromptLibraryPage.tsx";
 import { useScopes, useStore } from "./state/hooks.ts";
 import { shell } from "./state/runtime.ts";
 import { TokensPage } from "./usage/TokensPage.tsx";
@@ -127,8 +128,22 @@ const tokensRoute = createRoute({
   component: TokensPage,
 });
 
+const promptLibraryRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/prompts",
+  validateSearch: (search: Record<string, unknown>) =>
+    typeof search["id"] === "string" && search["id"] !== "" ? { id: search["id"] } : {},
+  component: PromptLibraryPage,
+});
+
 export const router = createRouter({
-  routeTree: rootRoute.addChildren([indexRoute, threadRoute, newThreadRoute, tokensRoute]),
+  routeTree: rootRoute.addChildren([
+    indexRoute,
+    threadRoute,
+    newThreadRoute,
+    tokensRoute,
+    promptLibraryRoute,
+  ]),
   // 路由里渲染出错:用统一的崩溃页(重试 / 回首页 / 复制详情),不用 TanStack 自带的英文错误页
   defaultErrorComponent: ({ error, reset, info }) => (
     <CrashPage

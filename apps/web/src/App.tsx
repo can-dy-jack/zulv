@@ -78,7 +78,9 @@ export function App() {
   };
   const [usageOpen, setUsageOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
-  const fullscreen = useRouterState({ select: (s) => s.location.pathname === "/tokens" });
+  const fullscreen = useRouterState({
+    select: (s) => s.location.pathname === "/tokens" || s.location.pathname === "/prompts",
+  });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);
   useEffect(() => {
@@ -149,6 +151,13 @@ export function App() {
       group: view,
       keywords: ["quota", "usage", "balance", "额度", "余额", "用量"],
       run: () => setUsageOpen(true),
+    },
+    {
+      id: "open-prompt-library",
+      title: t("prompts.title"),
+      group: view,
+      keywords: ["prompt", "prompts", "snippet", "template", "提示词", "词库", "模板"],
+      run: () => void navigate({ to: "/prompts", search: {} }),
     },
     { id: "toggle-sidebar", title: t("shortcuts.toggle-sidebar"), group: view, run: toggleSidebar },
     {

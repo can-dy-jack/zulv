@@ -18,6 +18,7 @@ import {
   type UsageSummaryResult,
   type UsagePatternsResult,
 } from "./usage.ts";
+import type { PromptItem } from "./prompts.ts";
 
 // /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
 //
@@ -849,6 +850,53 @@ export const ClientFrame = Schema.Union([
       promptSuggestions: Schema.optionalKey(Schema.Boolean),
       keepAwake: Schema.optionalKey(Schema.Boolean),
     }),
+  }),
+  /** 全局提示词词库。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("listPrompts") }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("createPrompt"),
+    params: Schema.Struct({
+      title: Schema.optionalKey(Schema.String),
+      content: Schema.String,
+      groupName: Schema.optionalKey(Schema.String),
+      tags: Schema.optionalKey(Schema.Array(Schema.String)),
+      pinned: Schema.optionalKey(Schema.Boolean),
+    }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("updatePrompt"),
+    params: Schema.Struct({
+      id: Schema.String,
+      title: Schema.optionalKey(Schema.String),
+      content: Schema.optionalKey(Schema.String),
+      groupName: Schema.optionalKey(Schema.String),
+      tags: Schema.optionalKey(Schema.Array(Schema.String)),
+      pinned: Schema.optionalKey(Schema.Boolean),
+    }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("deletePrompt"),
+    params: Schema.Struct({ id: Schema.String }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("recordPromptUse"),
+    params: Schema.Struct({ id: Schema.String }),
+  }),
+  /** 重命名分组（将该分组下的所有提示词批量移到新分组名，若目标名已存在则合并）。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("renamePromptGroup"),
+    params: Schema.Struct({ from: Schema.String, to: Schema.String }),
+  }),
+  /** 解散分组（将该分组下的提示词移回未分组，不删除提示词本身）。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("clearPromptGroup"),
+    params: Schema.Struct({ name: Schema.String }),
   }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
   Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),
@@ -2105,6 +2153,13 @@ export interface RpcResults {
   readonly openScratchProject: Project;
   readonly getServerSettings: ServerSettings;
   readonly updateServerSettings: ServerSettings;
+  readonly listPrompts: ReadonlyArray<PromptItem>;
+  readonly createPrompt: PromptItem;
+  readonly updatePrompt: PromptItem;
+  readonly deletePrompt: Record<string, never>;
+  readonly recordPromptUse: PromptItem | null;
+  readonly renamePromptGroup: { readonly updated: number };
+  readonly clearPromptGroup: { readonly updated: number };
   readonly listDirectory: DirectoryListing;
   readonly getProjectIcon: { readonly dataUrl: string | null };
   readonly dispatchCommand: { readonly sequence: number };

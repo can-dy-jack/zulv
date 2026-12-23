@@ -15,7 +15,9 @@ import { AttachmentThumbs } from "../composer/AttachmentThumbs.tsx";
 import {
   ArrowDown,
   ArrowRightLeft,
+  BookmarkPlus,
   Brain,
+  Check,
   ChevronRight,
   CircleAlert,
   CornerDownRight,
@@ -73,6 +75,8 @@ import { useThrottledValue } from "./useThrottledValue.ts";
 import { useTallEnoughToFold } from "./useTallEnoughToFold.ts";
 import { ToolDetailView } from "./ToolDetailView.tsx";
 import { FileLink } from "../panels/FileLink.tsx";
+import { createPromptItem } from "../prompts/promptStore.ts";
+import { useScopes } from "../state/hooks.ts";
 import { FileLinkContext, mentionSegments, toolTarget } from "../panels/fileLinks.ts";
 import { RewindDialog, type RestorePreview } from "./RewindDialog.tsx";
 import { OutlineRail } from "./OutlineRail.tsx";
@@ -266,6 +270,51 @@ function CopyButton({ text }: { readonly text: string }) {
   );
 }
 
+function SavePromptButton({ text }: { readonly text: string }) {
+  const { t } = useTranslation();
+  const scopes = useScopes();
+  const [state, setState] = useState<"idle" | "saving" | "saved">("idle");
+  const timer = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+  if (!scopes.has("write") || text.trim() === "") return null;
+  async function save() {
+    if (state === "saving") return;
+    setState("saving");
+    try {
+      await createPromptItem({ content: text });
+      setState("saved");
+      if (timer.current !== null) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setState("idle"), 1800);
+    } catch {
+      setState("idle");
+    }
+  }
+  const saved = state === "saved";
+  return (
+    <Button
+      variant="ghost"
+      size="xs"
+      icon
+      disabled={state === "saving"}
+      aria-label={t("prompts.saveFromMessage")}
+      title={saved ? t("prompts.savedFromMessage") : t("prompts.saveFromMessage")}
+      data-save-prompt
+      onClick={() => void save()}
+    >
+      {saved ? (
+        <Check size={13} strokeWidth={2} aria-hidden />
+      ) : (
+        <BookmarkPlus size={13} strokeWidth={1.75} aria-hidden />
+      )}
+    </Button>
+  );
+}
+
 /** 消息下方的一行:复制 + 时间,悬停(或触屏)时显示。`persistentTime` 时时间排在复制右边并一直显示,只有复制悬停才出现。 */
 function MessageMeta({
   at,
@@ -374,19 +423,22 @@ const UserRow = memo(function UserRow({
         align="end"
         persistentTime
         actions={
-          canEdit && (
-            <Button
-              variant="ghost"
-              size="xs"
-              icon
-              aria-label={t("timeline.edit")}
-              title={blocked ?? t("timeline.edit")}
-              disabled={blocked !== null}
-              onClick={() => rewind?.beginEdit(item)}
-            >
-              <Pencil size={13} strokeWidth={1.75} aria-hidden />
-            </Button>
-          )
+          <>
+            {canEdit && (
+              <Button
+                variant="ghost"
+                size="xs"
+                icon
+                aria-label={t("timeline.edit")}
+                title={blocked ?? t("timeline.edit")}
+                disabled={blocked !== null}
+                onClick={() => rewind?.beginEdit(item)}
+              >
+                <Pencil size={13} strokeWidth={1.75} aria-hidden />
+              </Button>
+            )}
+            <SavePromptButton text={item.text} />
+          </>
         }
       />
     </div>

@@ -6,6 +6,7 @@ import {
   type ShellThread,
 } from "@zulv/contracts";
 import {
+  BookMarked,
   Check,
   ChevronDown,
   CircleAlert,
@@ -746,6 +747,24 @@ export function Sidebar({
           }
         >
           {t("sidebar.tokens")}
+        </Tooltip>
+        <Tooltip
+          side="top"
+          trigger={
+            <Button
+              variant="ghost"
+              size="lg"
+              icon
+              aria-label={t("sidebar.prompts")}
+              aria-current={pathname === "/prompts" ? "page" : undefined}
+              data-sidebar-prompts
+              onClick={() => void navigate({ to: "/prompts", search: {} })}
+            >
+              <BookMarked {...CONTROL_ICON} />
+            </Button>
+          }
+        >
+          {t("sidebar.prompts")}
         </Tooltip>
         {canAdmin && (
           <Tooltip

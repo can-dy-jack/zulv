@@ -11,6 +11,9 @@ interface PopoverProps {
   readonly align?: "start" | "center" | "end";
   readonly side?: "top" | "right" | "bottom" | "left";
   readonly className?: string;
+  readonly onOpenAutoFocus?: (event: Event) => void;
+  readonly onCloseAutoFocus?: (event: Event) => void;
+  readonly onEscapeKeyDown?: (event: KeyboardEvent) => void;
 }
 
 /** 非模态浮层(例如带搜索的选择列表)。内容带 no-drag:它可能盖在标题栏拖拽区上。 */
@@ -22,6 +25,9 @@ export function Popover({
   align = "start",
   side = "bottom",
   className,
+  onOpenAutoFocus,
+  onCloseAutoFocus,
+  onEscapeKeyDown,
 }: PopoverProps) {
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -33,6 +39,9 @@ export function Popover({
           side={side}
           sideOffset={4}
           collisionPadding={8}
+          {...(onOpenAutoFocus === undefined ? {} : { onOpenAutoFocus })}
+          {...(onCloseAutoFocus === undefined ? {} : { onCloseAutoFocus })}
+          {...(onEscapeKeyDown === undefined ? {} : { onEscapeKeyDown })}
         >
           {children}
         </PopoverPrimitive.Content>

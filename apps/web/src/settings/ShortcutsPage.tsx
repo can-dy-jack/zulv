@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowRight,
+  BookMarked,
   Command,
   CornerDownLeft,
   CornerDownRight,
@@ -68,6 +69,7 @@ const CONVERSATION_IDS: readonly ShortcutId[] = [
   "find-in-thread",
   "toggle-model-picker",
   "toggle-plan-mode",
+  "toggle-prompt-library",
 ];
 const WORKSPACE_IDS: readonly ShortcutId[] = [
   "toggle-sidebar",
@@ -109,6 +111,8 @@ function iconForShortcut(id: string): ReactNode {
       return <Cpu {...props} />;
     case "toggle-plan-mode":
       return <ListTodo {...props} />;
+    case "toggle-prompt-library":
+      return <BookMarked {...props} />;
     case "send-message":
       return <CornerDownLeft {...props} />;
     case "alt-send-message":

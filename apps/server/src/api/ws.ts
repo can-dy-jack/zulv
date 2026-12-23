@@ -49,6 +49,17 @@ import {
 import { createProjectIcons, isUsableIconPath } from "../workspace/projectIcon.ts";
 import { removeProject } from "../workspace/projectRemoval.ts";
 import { getServerSettings, updateServerSettings } from "../persistence/settings.ts";
+import {
+  clearPromptGroup,
+  createPrompt,
+  deletePrompt,
+  listPrompts,
+  PromptNotFoundError,
+  PromptValidationError,
+  recordPromptUse,
+  renamePromptGroup,
+  updatePrompt,
+} from "../prompts/index.ts";
 import { CommandRejected } from "../orchestration/sink.ts";
 import { setModelFavorite, updateAgentModels } from "../agents/agentModels.ts";
 import { createSubscriptions } from "./subscriptions.ts";
@@ -148,6 +159,13 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getProjectIcon: "read",
   getServerSettings: "admin",
   updateServerSettings: "admin",
+  listPrompts: "read",
+  createPrompt: "write",
+  updatePrompt: "write",
+  deletePrompt: "write",
+  recordPromptUse: "write",
+  renamePromptGroup: "write",
+  clearPromptGroup: "write",
   subscribeShell: "read",
   subscribeThread: "read",
   getTurnDiff: "read",
@@ -519,6 +537,59 @@ export async function startWsServer(options: WsServerOptions) {
           if (frame.params.keepAwake !== undefined) core.keepAwake.refresh();
           return reply<"updateServerSettings">(frame.id, settings);
         }
+        case "listPrompts":
+          return reply<"listPrompts">(frame.id, listPrompts(core.db));
+        case "createPrompt":
+          try {
+            return reply<"createPrompt">(frame.id, createPrompt(core.db, frame.params));
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid prompt.",
+            );
+          }
+        case "updatePrompt":
+          try {
+            return reply<"updatePrompt">(frame.id, updatePrompt(core.db, frame.params));
+          } catch (error) {
+            if (error instanceof PromptNotFoundError)
+              throw new RpcError("not_found", error.message);
+            if (error instanceof PromptValidationError)
+              throw new RpcError("invalid", error.message);
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid prompt.",
+            );
+          }
+        case "deletePrompt":
+          deletePrompt(core.db, frame.params.id);
+          return reply<"deletePrompt">(frame.id, {});
+        case "recordPromptUse":
+          return reply<"recordPromptUse">(frame.id, recordPromptUse(core.db, frame.params.id));
+        case "renamePromptGroup":
+          try {
+            return reply<"renamePromptGroup">(
+              frame.id,
+              renamePromptGroup(core.db, frame.params.from, frame.params.to),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid prompt group.",
+            );
+          }
+        case "clearPromptGroup":
+          try {
+            return reply<"clearPromptGroup">(
+              frame.id,
+              clearPromptGroup(core.db, frame.params.name),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "invalid",
+              error instanceof Error ? error.message : "Invalid prompt group.",
+            );
+          }
         case "openScratchProject": {
           const scratch = ensureScratchProject(core.db, core.scratchRoot);
           subscriptions.notifyProjects();
