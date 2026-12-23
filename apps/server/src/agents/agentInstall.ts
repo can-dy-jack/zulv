@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { launchSpec } from "@zulv/provider-core/server/launch";
+import { launchSpec, resolveOnPath } from "@zulv/provider-core/server/launch";
 import {
   accessSync,
   chmodSync,
@@ -264,12 +264,18 @@ export function createAgentInstaller({
   };
 
   function runNpm(dir: string, spec: InstallSpec, job: Job): Promise<void> {
+    // 先自己找到 npm 的真实文件:Windows 上 `npm`(sh 脚本)和 `npm.cmd` 并存,
+    // 拿不到就别把一个裸名交给 spawn,报清楚比 ENOENT 有用
+    const npmPath = resolveOnPath("npm", env);
+    if (npmPath === null)
+      return Promise.reject(new Error("npm was not found on the server's PATH."));
+    console.log(`installing ${spec.package} with ${npmPath}`);
     return new Promise((resolve, reject) => {
       let output = "";
       let timedOut = false;
       // Windows 上的 npm 是 npm.cmd,要经 cmd.exe 起(见 provider-core 的 launchSpec)
       const npm = launchSpec(
-        "npm",
+        npmPath,
         [
           "install",
           "--prefix",
@@ -373,11 +379,13 @@ export function createAgentInstaller({
     job.progress = { phase: "extracting", received: job.progress.received };
     await new Promise<void>((resolve, reject) => {
       let output = "";
-      const [command, ...args] = tool;
+      const [toolName, ...args] = tool;
+      const command = launchSpec(toolName!, [], { env });
       const child = spawn(
-        command!,
-        [...args, file, ...(command === "unzip" ? ["-d", dir] : ["-C", dir])],
+        command.command,
+        [...args, file, ...(toolName === "unzip" ? ["-d", dir] : ["-C", dir])],
         {
+          ...(command.shell === true ? { shell: true } : {}),
           cwd: dir,
           env,
           stdio: ["ignore", "pipe", "pipe"],
@@ -390,7 +398,9 @@ export function createAgentInstaller({
       };
       child.stdout.on("data", keep);
       child.stderr.on("data", keep);
-      child.on("error", (error) => reject(new Error(`Could not run ${command}: ${error.message}`)));
+      child.on("error", (error) =>
+        reject(new Error(`Could not run ${toolName}: ${error.message}`)),
+      );
       child.on("close", (code) => {
         if (job.cancelled) return reject(new Error("Install cancelled."));
         if (code === 0) return resolve();

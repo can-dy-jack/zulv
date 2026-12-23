@@ -1,5 +1,5 @@
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, extname, isAbsolute, join } from "node:path";
 
 /**
  * 实际交给 `spawn` 的命令行。
@@ -30,6 +30,10 @@ function isExecutable(path: string): boolean {
 /**
  * 在 PATH 里找命令的真实路径;Windows 上按 PATHEXT 补扩展名(`npm` → `npm.cmd`)。
  * 只查文件、不启动进程。找不到返回 null。
+ *
+ * **Windows 上不给扩展名时不要试裸名**:Node 的安装目录里 `npm`(给 git-bash 的 sh 脚本)、
+ * `npm.cmd`、`npm.ps1` 是并存的,裸名会先命中那个脚本,CreateProcess 执行不了(报 ENOENT)。
+ * 同理,pnpm 全局目录里的 `claude-agent-acp` 也是脚本、`claude-agent-acp.cmd` 才是能跑的。
  */
 export function resolveOnPath(
   command: string,
@@ -44,7 +48,8 @@ export function resolveOnPath(
         .filter(Boolean)
         .map((ext) => ext.toLowerCase())
     : [""];
-  const candidates = (base: string) => [base, ...extensions.map((ext) => base + ext)];
+  const candidates = (base: string) =>
+    windows && extname(base) === "" ? extensions.map((ext) => base + ext) : [base];
   if (isAbsolute(command) || command.includes("/") || (windows && command.includes("\\")))
     return candidates(command).find(isExecutable) ?? null;
   const path = env.PATH ?? env.Path ?? "";

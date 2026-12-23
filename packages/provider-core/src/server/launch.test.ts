@@ -55,6 +55,31 @@ describe("launchSpec", () => {
   });
 });
 
+describe("resolveOnPath:Windows 上同名无扩展名文件的遮盖", () => {
+  it("Node 安装目录里 npm(sh 脚本)和 npm.cmd 并存时,选 npm.cmd", () => {
+    // 真实布局:C:\Program Files\nodejs\ 下同时有 npm、npm.cmd、npm.ps1
+    const dir = fakePath(["npm", "npm.cmd", "npm.ps1"]);
+    const env = { PATH: dir, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
+    expect(resolveOnPath("npm", env, "win32")).toBe(join(dir, "npm.cmd"));
+    const spec = launchSpec("npm", ["install"], { platform: "win32", env });
+    expect(spec.shell).toBe(true);
+    expect(spec.command.startsWith(join(dir, "npm.cmd"))).toBe(true);
+  });
+
+  it("npm 全局目录里 claude-agent-acp(脚本)和 claude-agent-acp.cmd 并存时,选 .cmd", () => {
+    const dir = fakePath(["claude-agent-acp", "claude-agent-acp.cmd"]);
+    const env = { PATH: dir, PATHEXT: ".CMD" };
+    expect(resolveOnPath("claude-agent-acp", env, "win32")).toBe(join(dir, "claude-agent-acp.cmd"));
+  });
+
+  it("给了扩展名就按给的找,不再拼别的", () => {
+    const dir = fakePath(["tool", "tool.cmd"]);
+    const env = { PATH: dir, PATHEXT: ".CMD" };
+    expect(resolveOnPath("tool.cmd", env, "win32")).toBe(join(dir, "tool.cmd"));
+    expect(resolveOnPath("tool.exe", env, "win32")).toBeNull();
+  });
+});
+
 describe("resolveOnPath", () => {
   it("Windows 上按 PATHEXT 补扩展名(npm 实际是 npm.cmd)", () => {
     const dir = fakePath(["npm.cmd"]);
