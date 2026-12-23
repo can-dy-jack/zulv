@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
@@ -11,7 +11,9 @@ import {
   cleanCommandText,
   mergeToolStream,
   readBeforeEdit,
+  readImageFile,
   singleLocation,
+  toolImageFilePaths,
 } from "./acpToolDetail.ts";
 
 describe("acpToolInput", () => {
@@ -244,5 +246,74 @@ describe("Antigravity 的工具展示", () => {
     );
     expect(acpToolTitle("Read ../a.txt", undefined, "/tmp/w", home)).toBe("Read ../a.txt");
     expect(acpToolTitle("ls -la", "/tmp/w", "/tmp/w", home)).toBe("ls -la");
+  });
+});
+
+describe("toolImageFilePaths", () => {
+  it("认 rawOutput 里的 ImageGen 对象(grok 录制的线格式),content 文本块形状也认", () => {
+    const path = "/tmp/x/a.jpg";
+    const rawOutput = { type: "ImageGen", path, filename: "a.jpg", session_folder: "" };
+    expect(toolImageFilePaths(undefined, rawOutput)).toEqual([path]);
+    // 两边都有不重复
+    const result = JSON.stringify({ type: "ImageGen", path, filename: "a.jpg" });
+    expect(
+      toolImageFilePaths([{ type: "content", content: { type: "text", text: result } }], rawOutput),
+    ).toEqual([path]);
+    expect(toolImageFilePaths([{ type: "text", text: result }])).toEqual([path]);
+    expect(
+      toolImageFilePaths([{ type: "content", content: { type: "text", text: result } }]),
+    ).toEqual([path]);
+  });
+
+  it("普通文本、类型不对、没有 path 或图片块都不认", () => {
+    const text = (value: string) => [{ type: "content", content: { type: "text", text: value } }];
+    expect(toolImageFilePaths(text("done"))).toEqual([]);
+    expect(toolImageFilePaths(text('{"type":"Other","path":"/a.jpg"}'))).toEqual([]);
+    expect(toolImageFilePaths(text('{"type":"ImageGen"}'))).toEqual([]);
+    expect(toolImageFilePaths(text('{"type":"ImageGen","path":""}'))).toEqual([]);
+    expect(toolImageFilePaths(undefined)).toEqual([]);
+    expect(toolImageFilePaths(undefined, { type: "Other", path: "/a.jpg" })).toEqual([]);
+    expect(toolImageFilePaths(undefined, "not an object")).toEqual([]);
+    expect(
+      toolImageFilePaths([
+        { type: "content", content: { type: "image", data: "x", mimeType: "image/png" } },
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe("readImageFile", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+  it("读根目录内的图片文件转 base64,roots 里的符号链接按真实路径比较", () => {
+    const dir = mkdtempSync(join(tmpdir(), "zulv-acp-image-"));
+    writeFileSync(join(dir, "a.png"), PNG);
+    const image = readImageFile(join(dir, "a.png"), [dir]);
+    expect(image?.mimeType).toBe("image/png");
+    expect(image?.data).toBe(PNG.toString("base64"));
+    const linkBase = mkdtempSync(join(tmpdir(), "zulv-acp-image-link-"));
+    const link = join(linkBase, "root");
+    symlinkSync(dir, link);
+    expect(readImageFile(join(dir, "a.png"), [link])?.mimeType).toBe("image/png");
+  });
+
+  it("相对路径、目录外、符号链接逃逸、非图片、超大、不存在的都拒绝", () => {
+    const dir = mkdtempSync(join(tmpdir(), "zulv-acp-image-"));
+    const outside = mkdtempSync(join(tmpdir(), "zulv-acp-image-out-"));
+    writeFileSync(join(dir, "a.png"), PNG);
+    writeFileSync(join(outside, "b.png"), PNG);
+    writeFileSync(join(dir, "c.txt"), "not an image");
+    symlinkSync(join(outside, "b.png"), join(dir, "link.png"));
+    const big = join(dir, "big.png");
+    writeFileSync(big, PNG);
+    truncateSync(big, 21 * 1024 * 1024);
+    expect(readImageFile("a.png", [dir])).toBeNull();
+    expect(readImageFile(join(outside, "b.png"), [dir])).toBeNull();
+    expect(readImageFile(join(dir, "link.png"), [dir])).toBeNull();
+    expect(readImageFile(join(dir, "c.txt"), [dir])).toBeNull();
+    expect(readImageFile(big, [dir])).toBeNull();
+    expect(readImageFile(join(dir, "missing.png"), [dir])).toBeNull();
+    expect(readImageFile(join(dir, "a.png"), [])).toBeNull();
+    expect(readImageFile(join(dir, "a.png"), [""])).toBeNull();
   });
 });

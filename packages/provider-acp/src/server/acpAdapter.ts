@@ -63,7 +63,9 @@ import {
   acpToolTitle,
   mergeToolStream,
   readBeforeEdit,
+  readImageFile,
   singleLocation,
+  toolImageFilePaths,
   type ToolStream,
 } from "./acpToolDetail.ts";
 import { ultracodeCommand, ultracodeSupported } from "./acpUltracode.ts";
@@ -166,6 +168,17 @@ export interface AcpAdapterOptions {
    * 记下待提示的模式,等调用方 `consumeGlobalModeSwitch` 取走写成时间线提示;切换本身照常做。
    */
   readonly modePersistsGlobally?: boolean;
+  /**
+   * agent 的生图工具结果只回落盘路径、不回传图片数据(grok 2.0.25 录制的线格式:GenerateImage 完成更新的
+   * `rawOutput` 是 `{"type":"ImageGen","path":…}` 这样的对象,没有图片数据,它自己的 TUI 读文件展示,
+   * ACP 客户端什么都看不到)。打开后适配器认这类结果(`toolImageFilePaths`),自己把文件读出来
+   * (`readImageFile`)发成 `item.image`。读文件有安全闸:解析符号链接后必须在会话 cwd 或 `roots` 给的
+   * 目录内、文件头必须是认得的图片、不超过 20MB,过不去静默跳过。
+   */
+  readonly imageFileResults?: {
+    /** 除会话 cwd 之外允许读的目录(如 grok 的 `~/.grok`,生成的图落在它下面)。 */
+    readonly roots?: ReadonlyArray<string>;
+  };
 }
 
 type ToolStatus = "running" | "completed" | "failed";
@@ -183,6 +196,8 @@ interface ToolState {
   stream?: ToolStream;
   /** `content` 里已经作为 `item.image` 发出去的图片张数。 */
   images?: number;
+  /** 已经作为 `item.image` 发出去的落盘图片路径(见 `emitToolImageFiles`)。 */
+  imageFilePaths?: string[];
   /** codex-acp 标的 MCP 工具调用(`_meta.is_mcp_tool_call`)。 */
   mcp?: true;
   /** 从 `_meta` 认出来的子 agent 信息(后来的更新不带 `_meta` 时沿用)。 */
@@ -1386,6 +1401,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.vibeCompaction = ephemeral !== true && options.vibeCompaction === true;
         session.kiroAutopilot = ephemeral !== true && options.kiroAutopilot === true;
         session.modePersistsGlobally = ephemeral !== true && options.modePersistsGlobally === true;
+        session.imageFileResults = ephemeral !== true ? options.imageFileResults : undefined;
         session.kiroContext = ephemeral !== true && options.kiroContext === true;
         const contextInspect = options.contextInspect;
         if (contextInspect !== undefined)
@@ -1645,6 +1661,8 @@ class AcpSession implements ProviderSession {
   kiroContext = false;
   /** 见 `AcpAdapterOptions.modePersistsGlobally`。 */
   modePersistsGlobally = false;
+  /** 见 `AcpAdapterOptions.imageFileResults`。 */
+  imageFileResults: AcpAdapterOptions["imageFileResults"];
   /** 切成功但还没被调用方取走提示的全局持久化模式切换(开会话时切的也算)。 */
   private pendingGlobalModeSwitch: RuntimeMode | null = null;
   /** Kiro 推送的最近一份上下文构成(`kiroContext` 打开时解析 `_meta.kiro.breakdown` 缓存)。 */
@@ -3277,6 +3295,7 @@ class AcpSession implements ProviderSession {
     const stream = mergeToolStream(known?.stream, update._meta);
     if (stream !== undefined) next.stream = stream;
     if (known?.images !== undefined) next.images = known.images;
+    if (known?.imageFilePaths !== undefined) next.imageFilePaths = known.imageFilePaths;
     if (location !== undefined) next.location = location;
     if (known?.before !== undefined) next.before = known.before;
     else if (next.kind === "edit" && location !== undefined) next.before = readBeforeEdit(location);
@@ -3331,6 +3350,7 @@ class AcpSession implements ProviderSession {
       },
     });
     this.emitToolImages(runId, id, next);
+    this.emitToolImageFiles(runId, id, next);
   }
 
   /**
@@ -3472,6 +3492,34 @@ class AcpSession implements ProviderSession {
         data: image.data,
       });
     });
+  }
+
+  /**
+   * 生图工具只回落盘路径、不回传图片数据时(grok,见 `AcpAdapterOptions.imageFileResults`),自己把文件
+   * 读出来发成 `item.image`。读文件有安全闸(`readImageFile`:只允许会话 cwd 和配置的目录、文件头必须是
+   * 认得的图片),过不去静默跳过;同一个路径只发一次。
+   */
+  private emitToolImageFiles(runId: string, id: string, tool: ToolState): void {
+    const options = this.imageFileResults;
+    if (options === undefined || tool.kind === "read" || tool.mcp === true) return;
+    const paths = toolImageFilePaths(tool.content, tool.rawOutput);
+    if (paths.length === 0) return;
+    const sent = tool.imageFilePaths ?? [];
+    tool.imageFilePaths = sent;
+    const roots = [this.cwd, ...(options.roots ?? [])];
+    for (const path of paths) {
+      if (sent.includes(path)) continue;
+      const image = readImageFile(path, roots);
+      if (image === null) continue;
+      sent.push(path);
+      this.emit({
+        type: "item.image",
+        runId,
+        nativeKey: `i:t:${id}:f:${sent.length - 1}`,
+        mimeType: image.mimeType,
+        data: image.data,
+      });
+    }
   }
 
   /**

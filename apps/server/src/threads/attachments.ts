@@ -16,6 +16,7 @@ import {
   MAX_FILE_BYTES,
   MAX_IMAGE_BYTES,
   isInlineImage,
+  sniffImageType,
   type Attachment,
 } from "@zulv/contracts";
 import { nowIso, type Db } from "../persistence/db.ts";
@@ -37,17 +38,6 @@ const MIME_TYPE = /^[\w.+-]{1,64}\/[\w.+-]{1,128}$/;
 const PARTIAL_DIR = ".partial";
 /** 文件头最多看几个字节(`sniffImageType` 用到的最远位置)。 */
 const HEAD_BYTES = 16;
-
-/** 按文件头判断是不是声明的图片类型(不信客户端说的 mimeType)。 */
-export function sniffImageType(bytes: Uint8Array): string | null {
-  const at = (offset: number, ...values: number[]) =>
-    values.every((value, index) => bytes[offset + index] === value);
-  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
-  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
-  if (at(0, 0x47, 0x49, 0x46, 0x38)) return "image/gif";
-  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
-  return null;
-}
 
 /** 截到 `MAX_NAME_BYTES` 字节以内,尽量保住扩展名。 */
 const fitBytes = (name: string): string => {

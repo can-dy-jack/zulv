@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
 import { describe, expect, it } from "vite-plus/test";
@@ -20,6 +23,7 @@ function scriptedAgent(
     vibeCompaction?: boolean;
     terminalOutput?: boolean;
     modePersistsGlobally?: boolean;
+    imageFileResults?: { roots?: ReadonlyArray<string> };
   } = {},
 ) {
   const toAgent = new PassThrough();
@@ -3111,5 +3115,124 @@ describe("AcpSession native branching (session cursors)", () => {
     await resumed.adapter.openSession({ threadId: "t", cwd: "/tmp", resume: "s1" });
     expect(methods(resumed.sent)).toContain("session/resume");
     expect(methods(resumed.sent)).not.toContain("session/load");
+  });
+});
+
+describe("AcpSession grok image file results", () => {
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+  const grokAgent = (imageFileResults?: { roots?: ReadonlyArray<string> }) =>
+    scriptedAgent(
+      (message) => {
+        switch (message.method) {
+          case "initialize":
+            return { protocolVersion: 1 };
+          case "session/new":
+            return { sessionId: "s1" };
+          case "session/prompt":
+            return undefined;
+          default:
+            return null;
+        }
+      },
+      imageFileResults === undefined ? {} : { imageFileResults },
+    );
+  // grok 2.0.25 录制的线格式:结果在 rawOutput 里是 ImageGen 对象,content 反而没有
+  const imageResult = (path: string) => ({
+    sessionUpdate: "tool_call_update",
+    toolCallId: "ig-1",
+    status: "completed",
+    rawInput: { variant: "ImageGen", prompt: "a pelican" },
+    rawOutput: { type: "ImageGen", path, filename: "pelican.png", session_folder: "" },
+  });
+  const startGrokTurn = async (adapter: ReturnType<typeof grokAgent>["adapter"], cwd: string) => {
+    const session = await adapter.openSession({ threadId: "t", cwd });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "draw" });
+    await flush();
+    return { session, events };
+  };
+
+  it("生图结果只回落盘路径时自己读文件发 item.image,同样的更新不重复发", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "zulv-acp-grok-image-"));
+    writeFileSync(join(dir, "pelican.png"), PNG);
+    const { adapter, agent } = grokAgent({ roots: [dir] });
+    const { session, events } = await startGrokTurn(adapter, dir);
+    agent.notify({
+      sessionUpdate: "tool_call",
+      toolCallId: "ig-1",
+      kind: "other",
+      title: "Generate image",
+      status: "in_progress",
+    });
+    agent.notify(imageResult(join(dir, "pelican.png")));
+    await flush();
+    expect(events.filter((event) => event.type === "item.image")).toEqual([
+      {
+        type: "item.image",
+        runId: "r1",
+        nativeKey: "i:t:ig-1:f:0",
+        mimeType: "image/png",
+        data: PNG.toString("base64"),
+      },
+    ]);
+    agent.notify(imageResult(join(dir, "pelican.png")));
+    await flush();
+    expect(events.filter((event) => event.type === "item.image")).toHaveLength(1);
+    await session.close();
+  });
+
+  it("结果走 content 里的 JSON 文本块时也认(防治 grok 以后改走这条路)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "zulv-acp-grok-image-"));
+    writeFileSync(join(dir, "pelican.png"), PNG);
+    const { adapter, agent } = grokAgent({ roots: [dir] });
+    const { session, events } = await startGrokTurn(adapter, dir);
+    agent.notify({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "ig-1",
+      status: "completed",
+      content: [
+        {
+          type: "content",
+          content: {
+            type: "text",
+            text: JSON.stringify({
+              type: "ImageGen",
+              path: join(dir, "pelican.png"),
+              filename: "pelican.png",
+            }),
+          },
+        },
+      ],
+    });
+    await flush();
+    expect(events.filter((event) => event.type === "item.image")).toHaveLength(1);
+    await session.close();
+  });
+
+  it("选项没打开时同样的结果不发 item.image", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "zulv-acp-grok-image-"));
+    writeFileSync(join(dir, "pelican.png"), PNG);
+    const { adapter, agent } = grokAgent();
+    const { session, events } = await startGrokTurn(adapter, dir);
+    agent.notify(imageResult(join(dir, "pelican.png")));
+    await flush();
+    expect(events.filter((event) => event.type === "item.image")).toEqual([]);
+    await session.close();
+  });
+
+  it("路径在允许目录外、文件不是图片或不存在时都不发", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "zulv-acp-grok-image-"));
+    const outside = mkdtempSync(join(tmpdir(), "zulv-acp-grok-image-out-"));
+    writeFileSync(join(outside, "secret.png"), PNG);
+    writeFileSync(join(dir, "notes.txt"), "not an image");
+    const { adapter, agent } = grokAgent({ roots: [dir] });
+    const { session, events } = await startGrokTurn(adapter, dir);
+    agent.notify(imageResult(join(outside, "secret.png")));
+    agent.notify(imageResult(join(dir, "notes.txt")));
+    agent.notify(imageResult(join(dir, "missing.png")));
+    await flush();
+    expect(events.filter((event) => event.type === "item.image")).toEqual([]);
+    await session.close();
   });
 });

@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { launchSpec, resolveOnPath } from "@zulv/provider-core/server/launch";
 import type {
@@ -1432,6 +1432,16 @@ export function createAgentRegistry({
     return id === "deepseek" || id === "deepseek-acp";
   };
 
+  /**
+   * grok(内置的和 Registry 里的 grok-build):2.0.25 录制的线格式显示生图工具 GenerateImage 的结果只回
+   * 落盘路径(`rawOutput` 里 `{"type":"ImageGen","path":…}` 的对象),不回传图片数据,它自己的 TUI 读文件
+   * 展示、ACP 客户端什么都看不到。打开 `imageFileResults` 让适配器自己把落盘的图片读出来发成 `item.image`。
+   */
+  const grokBased = (agent: AgentDef): boolean => {
+    const id = agent.base ?? agent.id;
+    return id === "grok" || id === "grok-build";
+  };
+
   /** kiro-cli(内置的和 Registry 里的 kiro):实测 3.13.0 声明 `sessionCapabilities.fork`,走整段复制。 */
   const kiroBased = (agent: AgentDef): boolean => {
     const id = agent.base ?? agent.id;
@@ -1492,6 +1502,14 @@ export function createAgentRegistry({
             ...(deepseekBased(agent) ? { terminalOutput: true } : {}),
             ...(kiroBased(agent) ? { kiroAutopilot: true, kiroContext: true } : {}),
             ...(fxBased(agent) ? { modePersistsGlobally: true } : {}),
+            ...(grokBased(agent)
+              ? {
+                  imageFileResults: {
+                    // 生成的图落在 GROK_HOME(账号隔离时可能被 profile 改写)下的 agent-host 目录里
+                    roots: [spawnEnv.GROK_HOME ?? env.GROK_HOME ?? join(homedir(), ".grok")],
+                  },
+                }
+              : {}),
           });
     adapters.set(agent.id, { key, adapter });
     return adapter;

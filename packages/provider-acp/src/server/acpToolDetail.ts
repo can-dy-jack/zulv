@@ -1,6 +1,7 @@
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { sniffImageType } from "@zulv/contracts";
 import type { ToolDetailInput } from "@zulv/provider-core/server/adapter";
 
 type Outputs = ToolDetailInput["outputs"];
@@ -269,4 +270,75 @@ export function acpToolTitle(
 ): string {
   if (location === undefined || !UP_PATH.test(title)) return title;
   return title.replace(UP_PATH, (_, lead: string) => `${lead}${displayPath(location, cwd, home)}`);
+}
+
+/**
+ * 工具结果里"图片已生成、落在某路径"的路径(grok 2.0.25 录制的线格式:GenerateImage 完成更新的
+ * `rawOutput` 就是 `{"type":"ImageGen","path":…,"filename":…}`这样的对象,`content` 反而没有——
+ * 它自己的 TUI 读文件展示,ACP 客户端什么都看不到,见 `AcpAdapterOptions.imageFileResults`)。
+ * `rawOutput` 是结构化对象直接读;content 里的 JSON 文本块(包装 `{type:"content",content:{…}}`
+ * 和直接两种 ContentBlock 形状)也认,防治以后走那条路。没有命中的返回空数组。
+ */
+export function toolImageFilePaths(content: unknown, rawOutput?: unknown): string[] {
+  const paths: string[] = [];
+  const push = (path: unknown) => {
+    if (typeof path === "string" && path !== "" && !paths.includes(path)) paths.push(path);
+  };
+  if (isRecord(rawOutput) && rawOutput["type"] === "ImageGen") push(rawOutput["path"]);
+  for (const entry of Array.isArray(content) ? content : []) {
+    if (!isRecord(entry)) continue;
+    const block =
+      entry["type"] === "content" && isRecord(entry["content"])
+        ? entry["content"]
+        : entry["type"] === "text"
+          ? entry
+          : undefined;
+    if (block === undefined || block["type"] !== "text" || typeof block["text"] !== "string")
+      continue;
+    const text = block["text"].trim();
+    if (!text.startsWith("{")) continue;
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (isRecord(parsed) && parsed["type"] === "ImageGen") push(parsed["path"]);
+    } catch {
+      // 普通文本块,不是 JSON,忽略
+    }
+  }
+  return paths;
+}
+
+/** 落盘图片的字节上限(和服务端 `saveGenerated` 接受 agent 回传图片的 20MB 一致)。 */
+const MAX_IMAGE_FILE_BYTES = 20 * 1024 * 1024;
+
+/**
+ * 把工具结果里落盘的图片文件读成 `item.image` 要的 base64。安全闸:路径必须是绝对路径,解析符号链接后
+ * 必须在 `roots` 某一个目录内(调用方给会话 cwd 和 agent 自己的目录,防 agent 诱导读任意文件),
+ * 是普通文件、不超过上限、文件头是认得的图片;任何一关过不去都返回 null(调用方静默跳过)。
+ */
+export function readImageFile(
+  path: string,
+  roots: ReadonlyArray<string>,
+): { mimeType: string; data: string } | null {
+  if (!isAbsolute(path)) return null;
+  try {
+    const resolved = realpathSync(path);
+    const inside = roots.some((root) => {
+      if (root === "") return false;
+      try {
+        const rel = relative(realpathSync(root), resolved);
+        return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+      } catch {
+        return false;
+      }
+    });
+    if (!inside) return null;
+    const stat = statSync(resolved);
+    if (!stat.isFile() || stat.size > MAX_IMAGE_FILE_BYTES) return null;
+    const body = readFileSync(resolved);
+    const mimeType = sniffImageType(body);
+    if (mimeType === null) return null;
+    return { mimeType, data: body.toString("base64") };
+  } catch {
+    return null;
+  }
 }

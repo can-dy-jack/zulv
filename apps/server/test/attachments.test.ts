@@ -1,9 +1,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { MAX_FILE_BYTES, MAX_IMAGE_BYTES, type Attachment } from "@zulv/contracts";
+import { MAX_FILE_BYTES, MAX_IMAGE_BYTES, sniffImageType, type Attachment } from "@zulv/contracts";
 import { createAgentRegistry } from "../src/agents/agents.ts";
-import { createAttachmentStore, sniffImageType } from "../src/threads/attachments.ts";
+import { createAttachmentStore } from "../src/threads/attachments.ts";
 import { startCore, type Core } from "../src/core.ts";
 import { openDatabase } from "../src/persistence/db.ts";
 import { addProject } from "../src/workspace/projects.ts";
