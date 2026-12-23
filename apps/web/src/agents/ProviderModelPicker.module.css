@@ -490,6 +490,12 @@ button[data-state="open"] .triggerChevron {
   font-variant-numeric: tabular-nums;
 }
 
+/* 不含在订阅额度内、单独计费(grok 的第三方模型):和"耗额度快"同一个慎用色 */
+.tag[data-cost-tier="extra"] {
+  border-color: color-mix(in srgb, var(--warning) 36%, var(--border));
+  color: var(--warning);
+}
+
 .detail {
   min-width: 0;
   overflow: hidden;

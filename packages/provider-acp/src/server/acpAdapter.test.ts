@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   acpContextSize,
   acpModelCatalog,
+  agentVersionOf,
   parseCacheUsage,
   parseCachedInputUsage,
   parseGrokUsage,
@@ -10,6 +11,23 @@ import {
   parseTurnUsage,
   antigravityTierOf,
 } from "./acpAdapter.ts";
+
+describe("agentVersionOf", () => {
+  it("prefers agentInfo.version and falls back to _meta.agentVersion (grok 2.0)", () => {
+    expect(agentVersionOf({ agentInfo: { version: " 1.0.105 " } })).toBe("1.0.105");
+    expect(agentVersionOf({ _meta: { agentVersion: "2.0.25" } })).toBe("2.0.25");
+    expect(
+      agentVersionOf({ agentInfo: { version: "1.0.105" }, _meta: { agentVersion: "2.0.25" } }),
+    ).toBe("1.0.105");
+  });
+
+  it("returns null when neither reports a non-empty string", () => {
+    expect(agentVersionOf(null)).toBeNull();
+    expect(agentVersionOf({})).toBeNull();
+    expect(agentVersionOf({ agentInfo: null, _meta: { agentVersion: 42 } })).toBeNull();
+    expect(agentVersionOf({ agentInfo: { version: "" }, _meta: { agentVersion: " " } })).toBeNull();
+  });
+});
 
 describe("parseTokenCount", () => {
   it("reads the usual ways of writing a context size", () => {
@@ -588,5 +606,129 @@ describe("antigravityTierOf", () => {
     expect(antigravityTierOf({ antigravity: { tier: { name: " " } } })).toBeUndefined();
     expect(antigravityTierOf({ antigravity: {} })).toBeUndefined();
     expect(antigravityTierOf(undefined)).toBeUndefined();
+  });
+});
+
+describe("grok 2.0 model _meta (2.0.25 实测 probe 的真实形状)", () => {
+  const fastOption = {
+    id: "fast",
+    name: "Speed",
+    category: null,
+    type: "select",
+    currentValue: "false",
+    options: [
+      { value: "false", name: "Standard" },
+      { value: "true", name: "Fast" },
+    ],
+  };
+  const grok47Meta = {
+    agentType: "grok-build-plan",
+    totalContextTokens: 256_000,
+    contextWindows: [256_000, 500_000],
+    supportsReasoningEffort: true,
+    reasoningEffort: "high",
+    modelOptions: [
+      {
+        id: "fast",
+        name: "Speed",
+        kind: "boolean",
+        values: [
+          { value: "false", name: "Standard" },
+          { value: "true", name: "Fast" },
+        ],
+        currentValue: "false",
+      },
+    ],
+  };
+
+  it("reads context window choices, the selected window and fast speeds per model", () => {
+    // 真实 grok 的 model 配置项:选项值就是模型 id
+    const grokModelOption = {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: "grok-4.7",
+      options: [
+        { value: "grok-4.7", name: "Grok 4.7" },
+        { value: "grok-4.6", name: "Grok 4.6" },
+        { value: "claude-opus-5-6", name: "Claude Opus 5.6" },
+      ],
+    };
+    const catalog = acpModelCatalog({
+      configOptions: [grokModelOption],
+      models: {
+        currentModelId: "grok-4.7",
+        availableModels: [
+          {
+            modelId: "grok-4.7",
+            name: "Grok 4.7",
+            _meta: { ...grok47Meta, contextWindow: 500_000 },
+          },
+          { modelId: "grok-4.6", name: "Grok 4.6", _meta: { totalContextTokens: 256_000 } },
+          {
+            modelId: "claude-opus-5-6",
+            name: "Claude Opus 5.6",
+            _meta: { totalContextTokens: 300_000, contextWindows: [300_000, 1_000_000] },
+          },
+        ],
+      },
+    });
+    // 选过 500K:当前档是 500000,档位列表照报
+    expect(catalog.models.find((entry) => entry.id === "grok-4.7")?.capabilities).toEqual({
+      contextWindows: [256_000, 500_000],
+      contextWindow: 500_000,
+      speeds: [
+        { id: "false", name: "Standard" },
+        { id: "true", name: "Fast" },
+      ],
+    });
+    // 没选过窗口:退回默认值,没有档位列表就不报 contextWindows
+    expect(catalog.models.find((entry) => entry.id === "grok-4.6")?.capabilities).toEqual({
+      contextWindow: 256_000,
+    });
+    expect(catalog.models.find((entry) => entry.id === "claude-opus-5-6")?.capabilities).toEqual({
+      contextWindows: [300_000, 1_000_000],
+      contextWindow: 300_000,
+    });
+  });
+
+  it("recognizes the fast config option only when the current model declares it in _meta", () => {
+    const withMeta = acpModelCatalog({
+      configOptions: [model, fastOption],
+      models: {
+        currentModelId: "a",
+        availableModels: [{ modelId: "a", _meta: grok47Meta }],
+      },
+    });
+    expect(withMeta.models.find((entry) => entry.id === "a")?.capabilities?.speeds).toEqual([
+      { id: "false", name: "Standard" },
+      { id: "true", name: "Fast" },
+    ]);
+    // 同样的 fast 配置项,模型没有 _meta.modelOptions(别的 agent):不认
+    const withoutMeta = acpModelCatalog({ configOptions: [model, fastOption] });
+    expect(withoutMeta.models.every((entry) => entry.capabilities === undefined)).toBe(true);
+  });
+
+  it("prefers the selected contextWindow over totalContextTokens in acpContextSize", () => {
+    const setup = {
+      models: {
+        currentModelId: "grok-4.7",
+        availableModels: [
+          { modelId: "grok-4.7", _meta: { ...grok47Meta, contextWindow: 500_000 } },
+          { modelId: "grok-4.6", _meta: { totalContextTokens: 256_000 } },
+        ],
+      },
+    };
+    expect(acpContextSize(setup)).toBe(500_000);
+    expect(
+      acpContextSize({
+        models: {
+          currentModelId: "grok-4.7",
+          availableModels: [{ modelId: "grok-4.7", _meta: grok47Meta }],
+        },
+      }),
+    ).toBe(256_000);
+    expect(acpContextSize({ models: { currentModelId: "x", availableModels: [] } })).toBeNull();
   });
 });

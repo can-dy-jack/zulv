@@ -323,7 +323,27 @@ interface InitializeResult {
     };
   };
   /** 预标准的插话扩展(`_session/steering`)写在顶层 `_meta.steering.supported`。 */
-  readonly _meta?: { readonly steering?: { readonly supported?: unknown } | null } | null;
+  readonly _meta?: {
+    readonly steering?: { readonly supported?: unknown } | null;
+    /** grok 2.0(unified)不报 agentInfo,版本挪到这里(实测 2.0.25 报 `"2.0.25"`)。 */
+    readonly agentVersion?: unknown;
+  } | null;
+}
+
+/**
+ * 握手报的版本:`agentInfo.version` 优先;grok 2.0(unified)不报 agentInfo,版本在 `_meta.agentVersion`
+ * (2.0.25 实测 probe)。都没有或不是非空字符串就是 null。
+ */
+export function agentVersionOf(
+  init: {
+    readonly agentInfo?: { readonly version?: string } | null;
+    readonly _meta?: { readonly agentVersion?: unknown } | null;
+  } | null,
+): string | null {
+  const reported = init?.agentInfo?.version?.trim();
+  if (reported) return reported;
+  const meta = init?._meta?.agentVersion;
+  return typeof meta === "string" && meta.trim() !== "" ? meta.trim() : null;
 }
 
 interface SelectChoice {
@@ -364,10 +384,17 @@ interface SessionSetup {
       readonly name?: string;
       readonly description?: string | null;
       /**
-       * 模型自己的能力(grok 的扩展,别的 agent 不带):`totalContextTokens` 是它当前的上下文大小。
-       * grok 没有 context 的 model_config 选项,窗口大小只在这里报。
+       * 模型自己的能力(grok 的扩展,别的 agent 不带):`totalContextTokens` 是默认上下文大小,
+       * `contextWindows` 是可选档位(2.0 起)、`contextWindow` 是当前选中的档(选默认值时不出现),
+       * `modelOptions` 是每模型的开关(如 2.0 的 fast)。grok 没有 context 的 model_config 选项,
+       * 窗口大小只在这里报、设置走 set_model 的 `_meta.contextWindow`(2.0.25 实测)。
        */
-      readonly _meta?: { readonly totalContextTokens?: unknown } | null;
+      readonly _meta?: {
+        readonly totalContextTokens?: unknown;
+        readonly contextWindows?: unknown;
+        readonly contextWindow?: unknown;
+        readonly modelOptions?: unknown;
+      } | null;
     }>;
   } | null;
 }
@@ -671,18 +698,101 @@ const thinkingLevelsOf = (option: ConfigOption): ThinkingLevelInfo[] => {
   });
 };
 
+/** 正整数或 null(`finiteNumber` 之外再排除 0 和负数)。 */
+const positiveNumber = (value: unknown): number | null => {
+  const n = finiteNumber(value);
+  return n === undefined || n <= 0 ? null : n;
+};
+
+/** grok 模型 `_meta` 里的扩展能力(2.0.25 实测 probe);不是这些字段就全是 null。 */
+interface GrokModelMeta {
+  /** 默认上下文大小(`totalContextTokens`)。 */
+  readonly totalContextTokens: number | null;
+  /** 可选上下文档位(升序去重);没有就是 null。 */
+  readonly contextWindows: number[] | null;
+  /** 当前选中的窗口;选默认值(或没选)时是 null。 */
+  readonly contextWindow: number | null;
+  /** fast 开关的档位(如 Standard / Fast);模型不支持就是 null。 */
+  readonly speeds: ThinkingLevelInfo[] | null;
+}
+
+const EMPTY_GROK_META: GrokModelMeta = {
+  totalContextTokens: null,
+  contextWindows: null,
+  contextWindow: null,
+  speeds: null,
+};
+
+/** 解析 grok 模型 `_meta` 里的扩展字段。 */
+function grokModelMeta(meta: unknown): GrokModelMeta {
+  if (meta === null || typeof meta !== "object" || Array.isArray(meta)) return EMPTY_GROK_META;
+  const record = meta as Record<string, unknown>;
+  const rawWindows = record["contextWindows"];
+  const windows = Array.isArray(rawWindows)
+    ? [...new Set(rawWindows.map(positiveNumber).filter((n): n is number => n !== null))].sort(
+        (a, b) => a - b,
+      )
+    : [];
+  let speeds: ThinkingLevelInfo[] | null = null;
+  const rawOptions = record["modelOptions"];
+  if (Array.isArray(rawOptions)) {
+    const fast = rawOptions.find(
+      (entry): entry is Record<string, unknown> =>
+        entry !== null &&
+        typeof entry === "object" &&
+        !Array.isArray(entry) &&
+        (entry as Record<string, unknown>)["id"] === "fast",
+    );
+    const values = fast?.["values"];
+    if (Array.isArray(values)) {
+      const levels = values.flatMap((value) => {
+        if (value === null || typeof value !== "object" || Array.isArray(value)) return [];
+        const choice = value as Record<string, unknown>;
+        const id = typeof choice["value"] === "string" ? choice["value"] : "";
+        if (id === "") return [];
+        const name = typeof choice["name"] === "string" ? choice["name"].trim() : "";
+        return [{ id, ...(name === "" ? {} : { name }) }];
+      });
+      if (levels.length > 0) speeds = levels;
+    }
+  }
+  return {
+    totalContextTokens: positiveNumber(record["totalContextTokens"]),
+    contextWindows: windows.length > 0 ? windows : null,
+    contextWindow: positiveNumber(record["contextWindow"]),
+    speeds,
+  };
+}
+
+/** 当前模型的 grok `_meta`;没有 models 状态、或模型没有 grok 扩展字段就是 null。 */
+function grokCurrentModelMeta(setup: SessionSetup | null | undefined): GrokModelMeta | null {
+  const models = setup?.models;
+  if (models === null || models === undefined) return null;
+  const current = models.availableModels?.find((m) => m.modelId === models.currentModelId);
+  if (current === undefined) return null;
+  const meta = grokModelMeta(current._meta);
+  return meta.totalContextTokens === null &&
+    meta.contextWindows === null &&
+    meta.contextWindow === null &&
+    meta.speeds === null
+    ? null
+    : meta;
+}
+
 /**
  * 速度档:`category: "speed"` 的 select(codex-acp 2.16 的 `fast-mode`:Standard / Fast / Ultrafast,
- * 当前模型支持才有)。和思考强度一样只属于当前模型。
+ * 当前模型支持才有)。grok 2.0 的 fast 开关是 `category: null`、id 为 `"fast"` 的 select
+ * (2.0.25 实测),只在当前模型的 `_meta.modelOptions` 声明了 fast 时才认,避免误认别的 agent
+ * 同 id 的配置项。和思考强度一样只属于当前模型。
  */
 const speedOptionOf = (setup: SessionSetup | null | undefined) =>
-  setup?.configOptions?.find(
-    (option) =>
-      option.category === "speed" &&
-      option.type === "select" &&
-      typeof option.id === "string" &&
-      option.id !== "",
-  );
+  setup?.configOptions?.find((option) => {
+    if (option.type !== "select" || typeof option.id !== "string" || option.id === "") {
+      return false;
+    }
+    if (option.category === "speed") return true;
+    return option.id === "fast" && (grokCurrentModelMeta(setup)?.speeds?.length ?? 0) > 0;
+  });
 
 /** "200k"、"1M"、"200000" 这样的上下文大小写法 → token 数;认不出来就是 null。 */
 export function parseTokenCount(text: string | undefined): number | null {
@@ -803,24 +913,26 @@ export function acpModelCatalog(setup: SessionSetup | null | undefined): ModelCa
     ...(contextWindows.length === 0 ? {} : { contextWindows }),
     ...(contextWindow === null ? {} : { contextWindow }),
   };
-  // grok 在旧 models 状态里给每个模型带 `_meta.totalContextTokens`(别的 agent 没有这个扩展),
-  // 和 model 选项可以同时存在;按 id 合进每个模型自己的能力。配置项推导的能力只属于当前模型、优先级不变
-  const metaContextWindows = new Map<string, number>();
+  // grok 在模型列表 `_meta` 里给每个模型带上下文大小(2.0 起还有可选档位 `contextWindows`、
+  // 当前选中档 `contextWindow` 和 fast 开关 `modelOptions`),和 model 选项可以同时存在;
+  // 按 id 合进每个模型自己的能力。配置项推导的能力只属于当前模型、优先级不变
+  const metaById = new Map<string, GrokModelMeta>();
   for (const entry of setup?.models?.availableModels ?? []) {
-    const tokens = finiteNumber(entry._meta?.totalContextTokens);
-    if (tokens !== undefined && tokens > 0 && entry.modelId !== "") {
-      metaContextWindows.set(entry.modelId, tokens);
-    }
+    if (entry.modelId !== "") metaById.set(entry.modelId, grokModelMeta(entry._meta));
   }
   const models = unique.map((model) => {
-    const size = metaContextWindows.get(model.id);
+    const meta = metaById.get(model.id) ?? EMPTY_GROK_META;
     const optionCaps =
       model.id === current && Object.keys(capabilities).length > 0 ? capabilities : undefined;
-    if (size === undefined && optionCaps === undefined) return model;
-    return {
-      ...model,
-      capabilities: { ...(size === undefined ? {} : { contextWindow: size }), ...optionCaps },
+    // 选过窗口时 `contextWindow` 是当前档,`totalContextTokens` 仍是默认值
+    const size = meta.contextWindow ?? meta.totalContextTokens;
+    const caps = {
+      ...(meta.contextWindows !== null ? { contextWindows: meta.contextWindows } : {}),
+      ...(size !== null ? { contextWindow: size } : {}),
+      ...(meta.speeds !== null ? { speeds: meta.speeds } : {}),
+      ...optionCaps,
     };
+    return Object.keys(caps).length === 0 ? model : { ...model, capabilities: caps };
   });
   return { models, currentId: current };
 }
@@ -829,16 +941,18 @@ const hasModelInfo = (setup: SessionSetup | null | undefined): boolean =>
   modelOptionOf(setup) !== undefined || (setup?.models?.availableModels?.length ?? 0) > 0;
 
 /**
- * 当前模型的上下文大小(grok 在模型列表 `_meta.totalContextTokens` 里报的扩展;没报是 null)。
- * 只是大小、没有选项:不能像 `model_config` 那样切换窗口,只给用量圆环当分母和合成回合末用量用。
+ * 当前模型的上下文大小(grok 在模型列表 `_meta` 里报的扩展;没报是 null)。
+ * 2.0 选过窗口时 `_meta.contextWindow` 是当前档、`totalContextTokens` 仍是默认值,优先取前者。
+ * 只给用量圆环当分母和合成回合末用量用;档位选择见 acpModelCatalog / setContextWindow。
  */
 export function acpContextSize(setup: SessionSetup | null | undefined): number | null {
   const models = setup?.models;
   if (models === null || models === undefined) return null;
   const current = typeof models.currentModelId === "string" ? models.currentModelId : null;
   for (const model of models.availableModels ?? []) {
-    const tokens = finiteNumber(model._meta?.totalContextTokens);
-    if (tokens === undefined || tokens === 0) continue;
+    const meta = grokModelMeta(model._meta);
+    const tokens = meta.contextWindow ?? meta.totalContextTokens;
+    if (tokens === null) continue;
     if (current === null || model.modelId === current) return tokens;
   }
   return null;
@@ -1377,7 +1491,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       }, INSPECT_TIMEOUT_MS);
       try {
         const init = await initialize(connection);
-        const version = init?.agentInfo?.version?.trim() || null;
+        const version = agentVersionOf(init);
         const reported = await readAuthStatus(connection, init);
         if (reported !== null) return { version, ...reported };
         if (!deep) return { version, auth: "unknown" };
@@ -1442,6 +1556,8 @@ class AcpSession implements ProviderSession {
   private contextCurrent: number | null = null;
   private contextConfigId: string | undefined;
   private contextChoices: Array<{ value: string; tokens: number }> = [];
+  /** 上下文档位没有配置项、在模型 `_meta` 里(grok 2.0):设置走 set_model 的 `_meta.contextWindow`。 */
+  private contextViaModel = false;
   /** 当前模型的速度档(`speedOptionOf`);没有就是 undefined / 空。 */
   private speedConfigId: string | undefined;
   private speedLevels: ThinkingLevelInfo[] = [];
@@ -1878,9 +1994,11 @@ class AcpSession implements ProviderSession {
 
   /**
    * 回合结束时 agent 带回的用量。标准草案的 `usage` 只有 token 构成,走 `recordCache`;
-   * grok 不发 `usage_update`,另在结果 `_meta.usage` 里带完整用量(`totalTokens` 是现在窗口里的
-   * token 数,`costUsdTicks` 是 10¹⁰ ticks/美元的会话累计费用):有 `totalTokens` 才合成
-   * `context.updated`,没报过用量的 agent(grok)靠它才有数;报过的也拿它刷新回合末的准确值。
+   * grok 不发 `usage_update`,另在结果 `_meta` 里带会话用量:顶层 `totalTokens` 是回合结束时窗口里的
+   * token 数(`_meta.usage.totalTokens` 在 2.0 是这一回合所有模型请求的累加,带工具调用时会成倍于
+   * 真实上下文,只当旧版本没有顶层值时的兜底),`_meta.usage.costUsdTicks`(1.x;2.0 不再报金额)是
+   * 10¹⁰ ticks/美元的会话累计费用。有总数才合成 `context.updated`,没报过用量的 agent(grok)靠它才有数;
+   * 报过的也拿它刷新回合末的准确值。
    */
   private recordTurnUsage(result: { readonly usage?: unknown; readonly _meta?: unknown }): void {
     this.recordCache(result.usage);
@@ -1888,7 +2006,9 @@ class AcpSession implements ProviderSession {
     const usage = isRecordValue(meta?.usage) ? meta.usage : null;
     if (usage === null) return;
     this.recordCache(usage);
-    const used = finiteNumber(usage.totalTokens);
+    const topLevel = finiteNumber(meta?.totalTokens);
+    const used =
+      topLevel !== undefined && topLevel > 0 ? topLevel : finiteNumber(usage.totalTokens);
     if (used === undefined) return;
     const ticks = finiteNumber(usage.costUsdTicks);
     this.lastUsage = {
@@ -2191,8 +2311,24 @@ class AcpSession implements ProviderSession {
   }
 
   async setContextWindow(tokens: number): Promise<void> {
+    if (tokens === this.contextCurrent) return;
     const configId = this.contextConfigId;
-    if (configId === undefined || tokens === this.contextCurrent) return;
+    if (configId === undefined) {
+      // grok 2.0:没有 context 配置项,档位在模型 `_meta` 里,走 set_model 的 `_meta.contextWindow`
+      // (2.0.25 实测:按模型声明的 contextWindows 校验、会话级、不重置 fast / 强度)
+      if (!this.contextViaModel) return;
+      const modelId = this.currentModel;
+      if (modelId === null || !this.contextWindows.includes(tokens)) return;
+      await this.owning(["thinking"], () =>
+        this.connection.request("session/set_model", {
+          sessionId: this.sessionId,
+          modelId,
+          _meta: { contextWindow: tokens },
+        }),
+      );
+      this.contextCurrent = tokens;
+      return;
+    }
     const choice = this.contextChoices.find((entry) => entry.tokens === tokens);
     if (choice === undefined) return;
     const after = await this.owning(["thinking"], () =>
@@ -2397,16 +2533,24 @@ class AcpSession implements ProviderSession {
 
   private applyThought(setup: SessionSetup | null | undefined): void {
     const context = contextOptionOf(setup);
-    this.contextWindows = context === undefined ? [] : contextWindowsOf(context);
-    this.contextCurrent = context === undefined ? null : contextCurrentOf(context);
+    // grok 没有 context 配置项,档位在当前模型的 `_meta.contextWindows` 里(2.0.25 实测),
+    // 设置走 set_model 的 `_meta.contextWindow`(见 setContextWindow)
+    const meta = context === undefined ? grokCurrentModelMeta(setup) : null;
+    this.contextWindows =
+      context !== undefined ? contextWindowsOf(context) : (meta?.contextWindows ?? []);
+    this.contextCurrent =
+      context !== undefined
+        ? contextCurrentOf(context)
+        : (meta?.contextWindow ?? meta?.totalContextTokens ?? null);
     this.contextConfigId = context?.id;
+    this.contextViaModel = context === undefined && (meta?.contextWindows?.length ?? 0) > 0;
     this.contextChoices =
-      context === undefined
-        ? []
-        : flattenChoices(context).flatMap((choice) => {
+      context !== undefined
+        ? flattenChoices(context).flatMap((choice) => {
             const tokens = parseTokenCount(choice.value) ?? parseTokenCount(choice.name);
             return tokens === null ? [] : [{ value: choice.value, tokens }];
-          });
+          })
+        : (meta?.contextWindows ?? []).map((tokens) => ({ value: String(tokens), tokens }));
     const speed = speedOptionOf(setup);
     this.speedConfigId = speed?.id;
     this.speedLevels = speed === undefined ? [] : thinkingLevelsOf(speed);

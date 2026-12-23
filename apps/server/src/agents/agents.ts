@@ -65,6 +65,7 @@ import type { ModelCatalog } from "./modelCatalog.ts";
 import { goAllowanceProbeOf, type GoAllowances } from "./goAllowance.ts";
 import { modelCostsProbeOf, type ModelCostInfo } from "./modelCosts.ts";
 import {
+  modelExtraCostOf,
   modelFusionOf,
   modelGrouperOf,
   modelNamerOf,
@@ -1531,6 +1532,7 @@ export function createAgentRegistry({
     const nameOf = modelNamerOf(agent);
     const fusionOf = modelFusionOf(agent);
     const pricingOf = modelPricingOf(agent);
+    const extraCostOf = modelExtraCostOf(agent);
     const planRules = modelPlanRulesOf(agent);
     if (
       modelCatalog === undefined &&
@@ -1538,6 +1540,7 @@ export function createAgentRegistry({
       nameOf === undefined &&
       fusionOf === undefined &&
       pricingOf === undefined &&
+      extraCostOf === undefined &&
       planRules === undefined
     )
       return undefined;
@@ -1548,6 +1551,7 @@ export function createAgentRegistry({
       nameOf,
       fusionOf,
       pricingOf,
+      extraCostOf,
       plans: planRules?.plans,
       requiresPlanOf: planRules?.requiresPlanOf,
     };

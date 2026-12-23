@@ -11,6 +11,7 @@ import {
   formatTokens,
   formatUsd,
   imagesBlocked,
+  modelGroupLabel,
   pricingRowTag,
   pricingTierSymbol,
   selectableThinkingLevels,
@@ -233,5 +234,19 @@ describe("speeds", () => {
     expect(fasterSpeedLabel(model, "fast")).toBe("Fast");
     expect(fasterSpeedLabel(model, "off")).toBeNull();
     expect(fasterSpeedLabel(model, null)).toBeNull();
+  });
+});
+
+describe("modelGroupLabel", () => {
+  const t = (key: string) => `translated:${key}`;
+  it("translates known server group keys and passes everything else through", () => {
+    expect(modelGroupLabel("grok:auto", t as never)).toBe("translated:model.groupGrokAuto");
+    expect(modelGroupLabel("grok:official", t as never)).toBe("translated:model.groupGrokOfficial");
+    expect(modelGroupLabel("grok:third-party", t as never)).toBe(
+      "translated:model.groupGrokThirdParty",
+    );
+    // agent 自己报的分组名、已经翻译过的"其他"原样返回
+    expect(modelGroupLabel("Anthropic", t as never)).toBe("Anthropic");
+    expect(modelGroupLabel("其他", t as never)).toBe("其他");
   });
 });

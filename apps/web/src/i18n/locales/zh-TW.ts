@@ -1973,6 +1973,10 @@ export const zhTW = {
     nextMessage: "從下一則訊息起生效",
     noBackToDefault: "對話開始後只能換成具體的模型",
     free: "免費",
+    extraCost: "單獨計費",
+    groupGrokAuto: "Auto 路由",
+    groupGrokOfficial: "官方模型",
+    groupGrokThirdParty: "第三方模型（單獨計費）",
     requiresPlan: "需要 {{plan}} 以上方案",
     requiresPlanTag: "{{plan}}+",
     allowance: {
@@ -2092,6 +2096,7 @@ export const zhTW = {
     thinkingLevels: "思考強度：{{levels}}",
     noThinking: "不支援思考強度",
     pricingFree: "價格：目前方案免費",
+    extraCost: "不含在訂閱額度內，單獨計費",
     pricingTierLow: "低",
     pricingTierMedium: "中",
     pricingTierHigh: "高",

@@ -249,9 +249,115 @@ describe("AcpSession context management", () => {
     expect(events.filter((event) => event.type === "context.updated")).toEqual([
       {
         type: "context.updated",
-        used: 22_929,
+        used: 22_936,
         size: 256_000,
         cost: { amount: 0.043474, currency: "USD" },
+        cache: { input: 22_901, read: 1_664, write: 0 },
+      },
+    ]);
+    await session.close();
+  });
+
+  it("uses the top-level totalTokens for context size when turn usage adds up several requests (grok 2.0)", async () => {
+    // 实测 2.0 工具回合:两个模型请求,`_meta.usage.totalTokens` 是两次之和(48966),
+    // 顶层 `_meta.totalTokens` 才是回合结束时窗口里的 token 数(24506)。
+    const { adapter } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return {
+            sessionId: "s1",
+            models: {
+              currentModelId: "grok-4.7",
+              availableModels: [
+                { modelId: "grok-4.7", name: "Grok 4.7", _meta: { totalContextTokens: 256_000 } },
+              ],
+            },
+          };
+        case "session/prompt":
+          return {
+            stopReason: "end_turn",
+            _meta: {
+              totalTokens: 24_506,
+              modelId: "grok-4.7",
+              usage: {
+                inputTokens: 48_886,
+                outputTokens: 80,
+                totalTokens: 48_966,
+                cachedReadTokens: 48_512,
+                cacheCreationTokens: 0,
+                reasoningTokens: 50,
+                modelCalls: 2,
+                modelUsage: {
+                  "grok-4.7": {
+                    inputTokens: 48_886,
+                    outputTokens: 80,
+                    totalTokens: 48_966,
+                    cachedReadTokens: 48_512,
+                    cacheCreationTokens: 0,
+                    reasoningTokens: 50,
+                    modelCalls: 2,
+                  },
+                },
+              },
+            },
+          };
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "run a tool" });
+    await flush();
+    await flush();
+    const context = events.filter((event) => event.type === "context.updated").at(-1);
+    expect(context).toEqual({
+      type: "context.updated",
+      used: 24_506,
+      size: 256_000,
+      cache: { input: 48_886, read: 48_512, write: 0 },
+    });
+    await session.close();
+  });
+
+  it("falls back to the nested usage.totalTokens when _meta has no top-level totalTokens (grok 1.x)", async () => {
+    const { adapter } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return {
+            stopReason: "end_turn",
+            _meta: {
+              usage: {
+                inputTokens: 22_901,
+                outputTokens: 28,
+                totalTokens: 22_929,
+                cachedReadTokens: 1_664,
+                cacheCreationTokens: 0,
+              },
+            },
+          };
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    await flush();
+    expect(events.filter((event) => event.type === "context.updated")).toEqual([
+      {
+        type: "context.updated",
+        used: 22_929,
+        size: null,
         cache: { input: 22_901, read: 1_664, write: 0 },
       },
     ]);

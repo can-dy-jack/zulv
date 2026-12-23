@@ -61,6 +61,7 @@ function formatRatesParts(
 export function describePricing(model: AgentModel | undefined, t: Translate): string[] {
   if (model === undefined) return [];
   if (model.free === true) return [t("modelInfo.pricingFree")];
+  if (model.extraCost === true) return [t("modelInfo.extraCost")];
   const pricing = model.pricing;
   if (pricing === undefined) return [];
   const lines: string[] = [];

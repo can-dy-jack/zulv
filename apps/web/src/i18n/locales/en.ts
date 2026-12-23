@@ -2073,6 +2073,10 @@ export const en = {
     nextMessage: "Takes effect from the next message",
     noBackToDefault: "Once the conversation has started, pick a specific model",
     free: "Free",
+    extraCost: "Billed separately",
+    groupGrokAuto: "Auto routing",
+    groupGrokOfficial: "xAI models",
+    groupGrokThirdParty: "Third-party models (billed separately)",
     requiresPlan: "Needs the {{plan}} plan or above",
     requiresPlanTag: "{{plan}}+",
     allowance: {
@@ -2195,6 +2199,7 @@ export const en = {
     thinkingLevels: "Thinking levels: {{levels}}",
     noThinking: "No thinking levels",
     pricingFree: "Pricing: Free on current plan",
+    extraCost: "Not included in the subscription quota; billed separately",
     pricingTierLow: "Low",
     pricingTierMedium: "Med",
     pricingTierHigh: "High",

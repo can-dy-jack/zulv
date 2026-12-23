@@ -2,7 +2,12 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { createGrokQuotaProbe, parseGrokQuota, resolveGrokCli } from "./grok.ts";
+import {
+  createGrokQuotaProbe,
+  parseGrokAccountUsage,
+  parseGrokQuota,
+  resolveGrokCli,
+} from "./grok.ts";
 
 const NOW = 1_800_000_000_000;
 
@@ -21,6 +26,17 @@ const WEEKLY = {
     billingPeriodEnd: "2026-12-15T05:02:25.173+00:00",
   },
   subscription_tier: "SuperGrok Lite",
+};
+
+/** `_x.ai/account/usage` 的真实输出(grok 2.0.25 unified,Premium 套餐,实测 probe)。 */
+const ACCOUNT_USAGE = {
+  kind: "planUsage",
+  plan: "Premium",
+  period: "weekly",
+  usedPercent: 3.5969664138678223,
+  resetsAtMs: 1798520545173,
+  onDemand: { mode: "unlimited", usedCents: 0 },
+  partialFailure: null,
 };
 
 describe("resolveGrokCli", () => {
@@ -121,14 +137,53 @@ describe("parseGrokQuota", () => {
   });
 });
 
+describe("parseGrokAccountUsage", () => {
+  it("reports the weekly pool from the 2.0 shape", () => {
+    const quota = parseGrokAccountUsage("grok", "grok", ACCOUNT_USAGE, NOW);
+    expect(quota).toMatchObject({
+      status: "ok",
+      accountType: "subscription",
+      planType: "Premium",
+      primary: {
+        usedPercent: 3.6,
+        windowDurationMins: 7 * 24 * 60,
+        resetsAt: Math.floor(1798520545173 / 1000),
+      },
+      secondary: null,
+    });
+    // onDemand 是 unlimited(没有上限),不画窗口
+    expect(quota.extra).toBeUndefined();
+  });
+
+  it("leaves the window length out for periods other than weekly", () => {
+    const quota = parseGrokAccountUsage(
+      "grok",
+      "grok",
+      { ...ACCOUNT_USAGE, period: "monthly", usedPercent: "42.26" },
+      NOW,
+    );
+    expect(quota.primary).toMatchObject({ usedPercent: 42.3, windowDurationMins: null });
+  });
+
+  it("says unsupported when no percent is reported, and errors on other shapes", () => {
+    expect(
+      parseGrokAccountUsage("grok", "grok", { kind: "planUsage", plan: "Free" }, NOW),
+    ).toMatchObject({ status: "unsupported", planType: "Free" });
+    expect(parseGrokAccountUsage("grok", "grok", { kind: "somethingElse" }, NOW).status).toBe(
+      "error",
+    );
+    expect(parseGrokAccountUsage("grok", "grok", "nope", NOW).status).toBe("error");
+  });
+});
+
 describe("createGrokQuotaProbe", () => {
   const dirs: string[] = [];
   afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** 假的 `grok agent stdio`:握手回 `{}`,`_x.ai/billing` 按 `answer` 回。 */
-  function fakeGrok(answer: string): string {
+  /** 假的 `grok agent stdio`:握手回 `{}`,扩展方法按 `answers` 回(没列出的回 -32601)。 */
+  function fakeGrok(answers: Record<string, unknown>): string {
     const dir = mkdtempSync(path.join(os.tmpdir(), "zulv-grok-quota-"));
     dirs.push(dir);
     const bin = path.join(dir, "grok");
@@ -136,11 +191,12 @@ describe("createGrokQuotaProbe", () => {
       bin,
       `#!${process.execPath}
 if (process.argv.slice(2).join(" ") !== "agent stdio") process.exit(9);
-const answer = ${answer};
+const answers = ${JSON.stringify(answers)};
 require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
   const request = JSON.parse(line);
   const reply = request.method === "initialize" ? { result: {} }
-    : request.method === "_x.ai/billing" ? answer : { error: { code: -32601, message: "Method not found" } };
+    : Object.hasOwn(answers, request.method) ? answers[request.method]
+    : { error: { code: -32601, message: "Method not found" } };
   process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: request.id, ...reply }) + "\\n");
 });
 `,
@@ -171,8 +227,19 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     );
   });
 
-  it("handshakes, asks _x.ai/billing and parses the answer", async () => {
-    const bin = fakeGrok(`{ result: ${JSON.stringify(WEEKLY)} }`);
+  it("asks _x.ai/account/usage first and parses the 2.0 answer", async () => {
+    const bin = fakeGrok({ "_x.ai/account/usage": { result: ACCOUNT_USAGE } });
+    const quota = await probeWith(bin).probe(target);
+    expect(quota).toMatchObject({
+      status: "ok",
+      planType: "Premium",
+      primary: { usedPercent: 3.6, windowDurationMins: 7 * 24 * 60 },
+    });
+  });
+
+  it("falls back to _x.ai/billing when the 2.0 method is missing (1.x)", async () => {
+    // fake 只应答 `_x.ai/billing`,`_x.ai/account/usage` 回 -32601
+    const bin = fakeGrok({ "_x.ai/billing": { result: WEEKLY } });
     const quota = await probeWith(bin).probe(target);
     expect(quota).toMatchObject({
       status: "ok",
@@ -181,15 +248,19 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
     });
   });
 
-  it("says a Grok without the method cannot report usage", async () => {
-    const bin = fakeGrok(`{ error: { code: -32601, message: "Method not found" } }`);
+  it("says a Grok without either method cannot report usage", async () => {
+    const bin = fakeGrok({});
     expect((await probeWith(bin).probe(target)).status).toBe("unsupported");
   });
 
   it("maps auth errors to unauthenticated and others to errors with the reason", async () => {
-    const signedOut = fakeGrok(`{ error: { code: -32000, message: "Authentication required" } }`);
+    const signedOut = fakeGrok({
+      "_x.ai/account/usage": { error: { code: -32000, message: "Authentication required" } },
+    });
     expect((await probeWith(signedOut).probe(target)).status).toBe("unauthenticated");
-    const broken = fakeGrok(`{ error: { code: -32603, message: "billing backend down" } }`);
+    const broken = fakeGrok({
+      "_x.ai/account/usage": { error: { code: -32603, message: "billing backend down" } },
+    });
     expect(await probeWith(broken).probe(target)).toMatchObject({
       status: "error",
       message: "billing backend down",

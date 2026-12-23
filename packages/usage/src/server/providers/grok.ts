@@ -4,10 +4,14 @@ import path from "node:path";
 import type { AgentQuotaSnapshot, QuotaWindow } from "../../types.ts";
 import type { QuotaProbe, QuotaProbeTarget } from "../probe.ts";
 
-// Grok Build 的 `grok usage` 要连后台服务,常常不可用;它的 ACP 服务(`grok agent stdio`)有个扩展方法
-// `_x.ai/billing`,用 Grok 自己缓存的登录回答:套餐、本周额度池已用百分比和重置时间(和 grok.com 的用量页一致)。
+// Grok Build 的 `grok usage` 要连后台服务,常常不可用;它的 ACP 服务(`grok agent stdio`)有扩展方法,
+// 用 Grok 自己缓存的登录回答:套餐、本周额度池已用百分比和重置时间(和 grok.com 的用量页一致)。
 // `initialize` 之后直接问,不用开会话(开会话会在 Grok 那边留一条会话记录),约 1 秒。
-const METHOD = "_x.ai/billing";
+// 2.0(unified,实测 2.0.25)把 `_x.ai/billing` 换成了 `_x.ai/account/usage`,响应形状也变了
+// (见 `parseGrokAccountUsage`);先问新的,-32601(没有这个方法)再退回 1.x 的旧方法,两个都没有才报 unsupported。
+const ACCOUNT_USAGE_METHOD = "_x.ai/account/usage";
+const BILLING_METHOD = "_x.ai/billing";
+const USAGE_METHODS: ReadonlyArray<string> = [ACCOUNT_USAGE_METHOD, BILLING_METHOD];
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_OUTPUT_CHARS = 256 * 1024;
 const MINUTE_MS = 60_000;
@@ -127,6 +131,57 @@ export function parseGrokQuota(
   };
 }
 
+/**
+ * `_x.ai/account/usage`(2.0 unified 实测 2.0.25)的响应换成额度快照:
+ * `{ kind: "planUsage", plan, period, usedPercent, resetsAtMs, onDemand: { mode, usedCents }, partialFailure }`。
+ * 只认实测过的形状:`period` 只有 `weekly` 认(7 天),`onDemand.mode` 只有 `unlimited` 认(没有上限、不画窗口),
+ * 别的取值不猜;`resetsAtMs` 是毫秒时间戳。
+ */
+export function parseGrokAccountUsage(
+  agentId: string,
+  provider: string,
+  response: unknown,
+  checkedAt: number,
+): AgentQuotaSnapshot {
+  const base = { agentId, provider, checkedAt };
+  if (!isRecord(response) || response["kind"] !== "planUsage") {
+    return {
+      ...base,
+      status: "error",
+      accountType: "unknown",
+      message: "Unexpected usage response.",
+    };
+  }
+  const plan = asString(response["plan"]);
+  const percent = asNumber(response["usedPercent"]);
+  const resetsAtMs = asNumber(response["resetsAtMs"]);
+  const primary: QuotaWindow | null =
+    percent === null
+      ? null
+      : {
+          usedPercent: clampPercent(percent),
+          windowDurationMins: asString(response["period"]) === "weekly" ? 7 * 1440 : null,
+          resetsAt: resetsAtMs === null ? null : Math.floor(resetsAtMs / 1000),
+        };
+  if (primary === null) {
+    return {
+      ...base,
+      status: "unsupported",
+      accountType: "unknown",
+      ...(plan === null ? {} : { planType: plan }),
+      message: "Grok did not report plan usage for this account.",
+    };
+  }
+  return {
+    ...base,
+    status: "ok",
+    accountType: "subscription",
+    ...(plan === null ? {} : { planType: plan }),
+    primary,
+    secondary: null,
+  };
+}
+
 interface RpcFailure {
   readonly code: number | null;
   readonly message: string;
@@ -140,13 +195,23 @@ class GrokRpcError extends Error {
   }
 }
 
-/** 起 `grok agent stdio`,握手后问一个扩展方法,拿到结果就结束进程。 */
+interface GrokAnswer {
+  /** 真正回答的那个方法(2.0 回 `_x.ai/account/usage`,1.x 回 `_x.ai/billing`)。 */
+  readonly method: string;
+  readonly result: unknown;
+}
+
+/**
+ * 起 `grok agent stdio`,握手后按顺序问一组扩展方法:第一个不回 -32601(没有这个方法)的就取它的结果,
+ * 拿到结果就结束进程;方法全返回 -32601 时抛最后一个的错误。
+ */
 function askGrok(
   bin: string,
   env: NodeJS.ProcessEnv,
   timeoutMs: number,
   signal: AbortSignal | undefined,
-): Promise<unknown> {
+  methods: ReadonlyArray<string>,
+): Promise<GrokAnswer> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted === true) return reject(new Error("Quota probe aborted."));
     const child = spawn(bin, ["agent", "stdio"], {
@@ -156,6 +221,8 @@ function askGrok(
     });
     let settled = false;
     let buffer = "";
+    let methodIndex = 0;
+    let inFlight: { id: number; method: string } | null = null;
     const finish = (fn: () => void) => {
       if (settled) return;
       settled = true;
@@ -170,8 +237,22 @@ function askGrok(
       timeoutMs,
     );
     signal?.addEventListener("abort", onAbort, { once: true });
-    const send = (id: number, method: string, params: unknown) =>
+    let nextId = 1;
+    const send = (method: string, params: unknown): number => {
+      const id = nextId++;
       child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+      return id;
+    };
+    const rpcError = (error: Record<string, unknown>) =>
+      new GrokRpcError({
+        code: asNumber(error["code"]),
+        message: asString(error["message"]) ?? "Grok returned an error.",
+      });
+    const askNext = () => {
+      const method = methods[methodIndex];
+      if (method === undefined) return finish(() => reject(new Error("Grok has no usage method.")));
+      inFlight = { id: send(method, {}), method };
+    };
 
     child.on("error", (error) => finish(() => reject(error)));
     child.on("close", () => finish(() => reject(new Error("Grok exited before answering."))));
@@ -190,22 +271,29 @@ function askGrok(
           continue;
         }
         if (!isRecord(message) || typeof message["id"] !== "number") continue;
-        if (isRecord(message["error"])) {
-          const error = message["error"];
-          return finish(() =>
-            reject(
-              new GrokRpcError({
-                code: asNumber(error["code"]),
-                message: asString(error["message"]) ?? "Grok returned an error.",
-              }),
-            ),
-          );
+        const error = message["error"];
+        if (inFlight === null) {
+          // 还在等 initialize 的响应
+          if (isRecord(error)) return finish(() => reject(rpcError(error)));
+          askNext();
+          continue;
         }
-        if (message["id"] === 1) send(2, METHOD, {});
-        else if (message["id"] === 2) return finish(() => resolve(message["result"]));
+        if (message["id"] !== inFlight.id) continue;
+        const method = inFlight.method;
+        if (isRecord(error)) {
+          const failure = rpcError(error);
+          // 这个版本没有这个方法:换下一个(1.x 没有 `_x.ai/account/usage`,2.0 没有 `_x.ai/billing`)
+          if (failure.code === -32601 && methodIndex + 1 < methods.length) {
+            methodIndex += 1;
+            askNext();
+            continue;
+          }
+          return finish(() => reject(failure));
+        }
+        return finish(() => resolve({ method, result: message["result"] }));
       }
     });
-    send(1, "initialize", { protocolVersion: 1, clientCapabilities: {} });
+    send("initialize", { protocolVersion: 1, clientCapabilities: {} });
   });
 }
 
@@ -229,17 +317,20 @@ export function createGrokQuotaProbe(options?: CreateGrokQuotaProbeOptions): Quo
     probe: async (target, signal) => {
       const fields = { agentId: target.agentId, provider: target.provider };
       try {
-        const response = await askGrok(
+        const { method, result } = await askGrok(
           resolveCommand(target),
           { ...process.env, ...target.env, NO_COLOR: "1" },
           timeoutMs,
           signal,
+          USAGE_METHODS,
         );
-        return parseGrokQuota(target.agentId, target.provider, response, Date.now());
+        return method === ACCOUNT_USAGE_METHOD
+          ? parseGrokAccountUsage(target.agentId, target.provider, result, Date.now())
+          : parseGrokQuota(target.agentId, target.provider, result, Date.now());
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (error instanceof GrokRpcError) {
-          // 这个 Grok 版本没有 `_x.ai/billing`
+          // 这个 Grok 版本两个用量方法都没有
           if (error.code === -32601)
             return {
               ...fields,

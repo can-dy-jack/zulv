@@ -17,6 +17,8 @@ export interface ModelRule {
   readonly pricingOf?: ModelEnrichment["pricingOf"];
   readonly plans?: ModelEnrichment["plans"];
   readonly requiresPlanOf?: ModelEnrichment["requiresPlanOf"];
+  /** 这个模型是否不含在订阅额度里、单独计费(如 grok 2.0 的第三方模型);不是就返回 undefined。 */
+  readonly extraCostOf?: ModelEnrichment["extraCostOf"];
 }
 
 /** 预设 id(或 Registry 的 base)就是这个名字,或者启动命令的文件名是它(含 `.exe`)。 */

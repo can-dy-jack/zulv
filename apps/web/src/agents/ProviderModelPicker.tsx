@@ -16,6 +16,7 @@ import {
   effectiveUltracode,
   fasterSpeedLabel,
   formatTokens,
+  modelGroupLabel,
   pricingRowTag,
   selectedModel,
   selectableThinkingLevels,
@@ -621,7 +622,7 @@ export function ProviderModelPicker({
                   <Fragment key={row.key}>
                     {heading !== undefined && (
                       <div className={styles.groupLabel} role="presentation" data-model-group>
-                        {heading}
+                        {modelGroupLabel(heading, t)}
                       </div>
                     )}
                     <Command.Item
@@ -657,6 +658,17 @@ export function ProviderModelPicker({
                           }
                         >
                           {t("model.free")}
+                        </span>
+                      )}
+                      {row.model?.extraCost === true && (
+                        <span
+                          className={styles.tag}
+                          data-cost-tier="extra"
+                          title={
+                            describePricing(row.model, modelTranslate(t)).join("\n") || undefined
+                          }
+                        >
+                          {t("model.extraCost")}
                         </span>
                       )}
                       {priceTag !== null && (

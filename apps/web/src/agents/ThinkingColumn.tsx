@@ -228,7 +228,11 @@ function UltracodeGroup({
   );
 }
 
-/** 速度档(例如 Codex 的 Standard / Fast / Ultrafast):只属于选中的模型,选一档就生效;"默认"是不去动 agent 自己的设置。 */
+/**
+ * 速度档:只属于选中的模型。两档(标准 + 一档更快,如 grok 的 Standard/Fast)时渲染成和 Ultracode
+ * 一样的单行开关——打开就是更快的那档、关掉显式切回标准档,比列表省空间;三档以上才用列表(Codex)。
+ * "默认(不去动 agent自己的设置)"只在列表里有,开关关掉就是显式的标准档。
+ */
 function SpeedGroup({
   model,
   value,
@@ -244,6 +248,24 @@ function SpeedGroup({
   const speeds = selectableSpeeds(model);
   if (speeds.length === 0) return null;
   const current = value !== null && speeds.some((entry) => entry.id === value) ? value : null;
+  if (speeds.length === 2) {
+    // 第一档是标准速度,第二档就是"打开"的那档
+    const standard = speeds[0]!;
+    const faster = speeds[1]!;
+    const label = faster.name ?? faster.id;
+    return (
+      <div className={styles.switchRow} data-speeds-toggle>
+        <span className={styles.switchText}>{label}</span>
+        <Switch
+          size="sm"
+          checked={current === faster.id}
+          onCheckedChange={(next) => onPick(next ? faster.id : standard.id)}
+          disabled={disabled}
+          aria-label={label}
+        />
+      </div>
+    );
+  }
   return (
     <>
       <div className={`${styles.header} ${styles.subHeader}`}>

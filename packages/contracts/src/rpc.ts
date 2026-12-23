@@ -120,6 +120,8 @@ export const AgentModel = Schema.Struct({
   fusion: Schema.optionalKey(Schema.Struct({ main: Schema.String, sidekick: Schema.String })),
   /** 这个模型在当前账号下免费(不另计费):读取模型时由 Provider 自己的命令问出来,问不出来就没有这个字段。 */
   free: Schema.optionalKey(Schema.Boolean),
+  /** 这个模型不含在订阅额度里、单独计费(grok 2.0 的第三方模型):服务端按 Provider 规则在读取时标记,不存库。 */
+  extraCost: Schema.optionalKey(Schema.Boolean),
   /** Provider 上报的价格档位和每百万 token 单价(读取模型时顺带问出来,按当前账号套餐算)。 */
   pricing: Schema.optionalKey(ModelPricing),
   /**

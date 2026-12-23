@@ -223,6 +223,8 @@ export interface ModelEnrichment {
   readonly plans?: ReadonlyArray<{ readonly id: string; readonly label: string }> | undefined;
   /** 用户设的套餐下,这个模型至少要哪个套餐(显示名);能用就返回 undefined。 */
   readonly requiresPlanOf?: ((model: AgentModel, plan: string) => string | undefined) | undefined;
+  /** 这个模型是否不含在订阅额度里、单独计费;是返回 true,否则返回 undefined。读取时算,不存库。 */
+  readonly extraCostOf?: ((model: AgentModel) => boolean | undefined) | undefined;
   /** 这个模型是不是"主模型 + 副模型"的组合(Devin 的 Fusion);是就返回两边的显示名,界面据此把它们折成一项。 */
   readonly fusionOf?:
     | ((model: AgentModel) => { readonly main: string; readonly sidekick: string } | undefined)
@@ -252,6 +254,7 @@ function enrichModel(
   const pricing = custom ? rest.pricing : (rest.pricing ?? enrichment?.pricingOf?.(model));
   const requiresPlan =
     plan === null || custom ? undefined : enrichment?.requiresPlanOf?.(model, plan);
+  const extraCost = custom ? undefined : enrichment?.extraCostOf?.(model);
   const entry = enrichment?.catalog?.lookup({
     id: model.id,
     name: model.name,
@@ -270,6 +273,7 @@ function enrichModel(
     ...(fusion === undefined ? {} : { fusion }),
     ...(pricing === undefined ? {} : { pricing }),
     ...(requiresPlan === undefined ? {} : { requiresPlan }),
+    ...(extraCost === true ? { extraCost: true } : {}),
     ...merged,
   };
 }

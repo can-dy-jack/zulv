@@ -16,7 +16,7 @@ import { setModelFavorite, updateAgentModels } from "../../agents/agents.ts";
 import { FUSION_LABEL, isFusionModel } from "../../agents/fusion.ts";
 import { ModelBadges, describePricing, modelTranslate } from "../../agents/ModelBadges.tsx";
 import { clusterByGroup, modelHeadings, sameModelGroup } from "../../agents/modelGroups.ts";
-import { pricingRowTag } from "../../agents/modelInfo.ts";
+import { modelGroupLabel, pricingRowTag } from "../../agents/modelInfo.ts";
 import { useDateTimeFormat } from "../../i18n/format.ts";
 import { useTranslation } from "../../i18n/index.ts";
 import { errorText } from "../../i18n/messages.ts";
@@ -102,6 +102,15 @@ function ModelRow({
             title={describePricing(model, modelTranslate(t)).join("\n") || undefined}
           >
             {t("model.free")}
+          </span>
+        )}
+        {model.extraCost === true && (
+          <span
+            className={styles.modelTag}
+            data-cost-tier="extra"
+            title={describePricing(model, modelTranslate(t)).join("\n") || undefined}
+          >
+            {t("model.extraCost")}
           </span>
         )}
         {priceTag !== null && (
@@ -643,7 +652,7 @@ export function AgentModelsTab({
                   )}
                   {providerHeading !== undefined && (
                     <div className={styles.providerLabel} data-model-group>
-                      {providerHeading}
+                      {modelGroupLabel(providerHeading, t)}
                     </div>
                   )}
                   {editing === model.id && customIds.has(model.id) ? (

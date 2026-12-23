@@ -204,3 +204,21 @@ export function effectiveThinkingLevel(
   if (level === null) return null;
   return selectableThinkingLevels(model).some((entry) => entry.id === level) ? level : null;
 }
+
+/** 服务端推断的分组 key → 界面文案的 i18n key;不在表里的(agent 自己报的分组名)原样显示。 */
+const GROUP_LABEL_KEYS = {
+  "grok:auto": "model.groupGrokAuto",
+  "grok:official": "model.groupGrokOfficial",
+  "grok:third-party": "model.groupGrokThirdParty",
+} as const;
+
+/** 分组标题的显示文案:认识的 key 翻译,不认识的(agent 自己报的组名、已翻译的"其他")原样返回。 */
+export function modelGroupLabel(
+  group: string,
+  t: (key: (typeof GROUP_LABEL_KEYS)[keyof typeof GROUP_LABEL_KEYS]) => string,
+): string {
+  const key = (
+    GROUP_LABEL_KEYS as Record<string, (typeof GROUP_LABEL_KEYS)[keyof typeof GROUP_LABEL_KEYS]>
+  )[group];
+  return key === undefined ? group : t(key);
+}

@@ -185,26 +185,54 @@ describe("ThinkingColumn", () => {
     );
   });
 
-  it("adds the speeds only when the model offers two or more, with the picked one checked", () => {
-    const fast: AgentModel = {
-      id: "gpt",
-      name: "GPT",
+  it("renders two speeds as a compact switch (on = the faster tier), three or more as a list", () => {
+    const twoTier: AgentModel = {
+      id: "grok",
+      name: "Grok",
       capabilities: {
         thinkingLevels: [{ id: "low" }],
         speeds: [
-          { id: "off", name: "Standard" },
-          { id: "fast", name: "Fast" },
+          { id: "false", name: "Standard" },
+          { id: "true", name: "Fast" },
         ],
       },
     };
-    const html = render({ model: fast, speed: { value: "fast", onPick: () => {} } });
-    expect(html).toContain("data-speeds");
-    expect(html).toContain("Standard");
-    expect(html).toMatch(/aria-checked="true"[^>]*data-thinking-level="Fast"/);
-    const single = { ...fast, capabilities: { speeds: [{ id: "off", name: "Standard" }] } };
-    expect(render({ model: single, speed: { value: null, onPick: () => {} } })).not.toContain(
-      "data-speeds",
+    // 打开 = 更快的那档
+    const on = render({ model: twoTier, speed: { value: "true", onPick: () => {} } });
+    expect(on).toContain("data-speeds-toggle");
+    expect(on).not.toContain('data-speeds="true"');
+    expect(on).toContain("Fast");
+    expect(on).toMatch(
+      /role="switch"[^>]*aria-checked="true"|aria-checked="true"[^>]*role="switch"/,
     );
+    // 关掉(默认或显式标准档)都是 unchecked
+    for (const value of [null, "false"]) {
+      const off = render({ model: twoTier, speed: { value, onPick: () => {} } });
+      expect(off).toContain("data-speeds-toggle");
+      expect(off).toMatch(
+        /role="switch"[^>]*aria-checked="false"|aria-checked="false"[^>]*role="switch"/,
+      );
+    }
+    // 三档以上仍是列表(Codex 的 Standard/Fast/Ultrafast),含"默认"行
+    const threeTier: AgentModel = {
+      ...twoTier,
+      capabilities: {
+        speeds: [
+          { id: "standard", name: "Standard" },
+          { id: "fast", name: "Fast" },
+          { id: "ultrafast", name: "Ultrafast" },
+        ],
+      },
+    };
+    const list = render({ model: threeTier, speed: { value: "fast", onPick: () => {} } });
+    expect(list).toContain('data-speeds="true"');
+    expect(list).not.toContain("data-speeds-toggle");
+    expect(list).toContain("Ultrafast");
+    // 只有一档不画任何东西
+    const single = { ...twoTier, capabilities: { speeds: [{ id: "false", name: "Standard" }] } };
+    const none = render({ model: single, speed: { value: null, onPick: () => {} } });
+    expect(none).not.toContain('data-speeds="true"');
+    expect(none).not.toContain("data-speeds-toggle");
   });
 
   it("shows image input / output icons under the model name only for known-yes capabilities", () => {

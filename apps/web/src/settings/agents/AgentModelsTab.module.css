@@ -243,6 +243,11 @@
   color: var(--warning);
 }
 
+/* 不含在订阅额度内、单独计费(grok 的第三方模型) */
+.modelTag[data-cost-tier="extra"] {
+  color: var(--warning);
+}
+
 .modelSummary {
   color: var(--text-3);
   font-size: var(--font-size-xs);

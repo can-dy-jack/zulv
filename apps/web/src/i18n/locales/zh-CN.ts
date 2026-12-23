@@ -1975,6 +1975,10 @@ export const zhCN = {
     nextMessage: "从下一条消息起生效",
     noBackToDefault: "对话开始后只能换成具体的模型",
     free: "免费",
+    extraCost: "单独计费",
+    groupGrokAuto: "Auto 路由",
+    groupGrokOfficial: "官方模型",
+    groupGrokThirdParty: "第三方模型（单独计费）",
     requiresPlan: "需要 {{plan}} 及以上套餐",
     requiresPlanTag: "{{plan}}+",
     allowance: {
@@ -2094,6 +2098,7 @@ export const zhCN = {
     thinkingLevels: "思考强度：{{levels}}",
     noThinking: "不支持思考强度",
     pricingFree: "价格：当前套餐免费",
+    extraCost: "不含在订阅额度内，单独计费",
     pricingTierLow: "低",
     pricingTierMedium: "中",
     pricingTierHigh: "高",

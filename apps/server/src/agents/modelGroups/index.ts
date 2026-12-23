@@ -3,6 +3,7 @@ import { commandCodeRule } from "./commandcode.ts";
 import { devinRule } from "./devin.ts";
 import { factoryRule } from "./factory.ts";
 import { fxRule } from "./fx.ts";
+import { grokRule } from "./grok.ts";
 import { hermesRule } from "./hermes.ts";
 import { junieRule } from "./junie.ts";
 import { kiroRule } from "./kiro.ts";
@@ -21,6 +22,7 @@ const RULES: ReadonlyArray<ModelRule> = [
   piRule,
   ompRule,
   fxRule,
+  grokRule,
   commandCodeRule,
   junieRule,
   hermesRule,
@@ -63,4 +65,9 @@ export function modelFusionOf(agent: GroupSubject): ModelEnrichment["fusionOf"] 
 /** 这个 Provider 从模型元数据补全倍率/价格的规则;没有规则就是 undefined。 */
 export function modelPricingOf(agent: GroupSubject): ModelEnrichment["pricingOf"] {
   return RULES.find((rule) => rule.pricingOf !== undefined && rule.matches(agent))?.pricingOf;
+}
+
+/** 这个 Provider 的"单独计费"标记规则;没有规则就是 undefined。 */
+export function modelExtraCostOf(agent: GroupSubject): ModelEnrichment["extraCostOf"] {
+  return RULES.find((rule) => rule.extraCostOf !== undefined && rule.matches(agent))?.extraCostOf;
 }
