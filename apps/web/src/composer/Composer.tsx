@@ -1158,7 +1158,6 @@ export function Composer({
               {leading}
             </span>{" "}
             <span className={styles.actions}>
-              {trailing}
               <PromptLibraryPopover
                 open={promptsOpen}
                 onOpenChange={handlePromptsOpenChange}
@@ -1173,6 +1172,7 @@ export function Composer({
                   placeCaret(at);
                 }}
               />
+              {trailing}
               <Button
                 type={showStop ? "button" : "submit"}
                 variant="primary"
