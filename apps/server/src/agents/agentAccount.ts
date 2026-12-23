@@ -126,7 +126,7 @@ function runCodexAccountRead(
   return new Promise((resolve) => {
     let settled = false;
     let buffer = "";
-    const launch = launchSpec(file, args);
+    const launch = launchSpec(file, args, { env });
     const child = spawn(launch.command, [...launch.args], {
       ...(launch.shell === true ? { shell: true } : {}),
       cwd: tmpdir(),
@@ -195,7 +195,7 @@ function execText(
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<{ readonly code: number | null; readonly output: string } | null> {
   return new Promise((resolve) => {
-    const launch = launchSpec(file, args);
+    const launch = launchSpec(file, args, { env });
     execFile(
       launch.command,
       [...launch.args],

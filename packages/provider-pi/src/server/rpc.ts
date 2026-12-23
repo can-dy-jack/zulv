@@ -79,7 +79,9 @@ export class PiRpcConnection {
 
   constructor(options: PiSpawnOptions) {
     // Windows 上 pi 是 .cmd 垫片,要经 cmd.exe 起(见 launchSpec)
-    const launch = launchSpec(options.command, options.args ?? []);
+    const launch = launchSpec(options.command, options.args ?? [], {
+      env: { ...process.env, ...options.env },
+    });
     this.child = spawn(launch.command, [...launch.args], {
       cwd: options.cwd,
       env: { ...process.env, ...options.env },

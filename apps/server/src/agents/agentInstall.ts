@@ -268,18 +268,22 @@ export function createAgentInstaller({
       let output = "";
       let timedOut = false;
       // Windows 上的 npm 是 npm.cmd,要经 cmd.exe 起(见 provider-core 的 launchSpec)
-      const npm = launchSpec("npm", [
-        "install",
-        "--prefix",
-        dir,
-        ...(spec.scripts === true ? [] : ["--ignore-scripts"]),
-        "--no-save",
-        "--no-package-lock",
-        "--no-audit",
-        "--no-fund",
-        "--loglevel=error",
-        `${spec.package}@${spec.version}`,
-      ]);
+      const npm = launchSpec(
+        "npm",
+        [
+          "install",
+          "--prefix",
+          dir,
+          ...(spec.scripts === true ? [] : ["--ignore-scripts"]),
+          "--no-save",
+          "--no-package-lock",
+          "--no-audit",
+          "--no-fund",
+          "--loglevel=error",
+          `${spec.package}@${spec.version}`,
+        ],
+        { env },
+      );
       const child = spawn(npm.command, [...npm.args], {
         ...(npm.shell === true ? { shell: true } : {}),
         cwd: dir,

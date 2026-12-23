@@ -159,7 +159,7 @@ const runNpmWithEnv = (
   env: NodeJS.ProcessEnv,
 ): Promise<string> =>
   new Promise((resolve, reject) => {
-    const npm = launchSpec("npm", args);
+    const npm = launchSpec("npm", args, { env });
     execFile(
       npm.command,
       [...npm.args],

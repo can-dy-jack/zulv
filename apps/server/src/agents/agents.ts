@@ -1,9 +1,8 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, isAbsolute, join } from "node:path";
-import { launchSpec } from "@zulv/provider-core/server/launch";
+import { join } from "node:path";
+import { launchSpec, resolveOnPath } from "@zulv/provider-core/server/launch";
 import type {
   AcpRegistryPrepareResult,
   AcpRegistrySource,
@@ -695,32 +694,12 @@ const envKey = (env: AgentEnv): string =>
 export const splitCommand = (command: string | undefined): string[] =>
   command?.trim().split(/\s+/).filter(Boolean) ?? [];
 
-function isExecutable(path: string): boolean {
-  try {
-    if (!statSync(path).isFile()) return false;
-    accessSync(path, constants.X_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** 被动查找:只看文件在不在、能不能执行,不启动任何进程。绝对路径直接检查,否则按 PATH 找。 */
 export function resolveExecutable(
   command: string,
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
-  const windows = process.platform === "win32";
-  const extensions = windows ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";") : [""];
-  const candidates = (base: string) => [base, ...extensions.map((ext) => base + ext)];
-  if (isAbsolute(command) || command.includes("/") || (windows && command.includes("\\")))
-    return candidates(command).find(isExecutable) ?? null;
-  const path = env.PATH ?? env.Path ?? "";
-  for (const dir of path.split(delimiter).filter(Boolean)) {
-    const found = candidates(join(dir, command)).find(isExecutable);
-    if (found !== undefined) return found;
-  }
-  return null;
+  return resolveOnPath(command, env, process.platform);
 }
 export const findExecutable = (command: string, env: NodeJS.ProcessEnv = process.env): boolean =>
   resolveExecutable(command, env) !== null;
@@ -758,7 +737,7 @@ function readVersion(
   env: NodeJS.ProcessEnv,
 ): Promise<string | null> {
   return new Promise((resolve) => {
-    const spec = launchSpec(file, [...args, "--version"]);
+    const spec = launchSpec(file, [...args, "--version"], { env });
     execFile(
       spec.command,
       [...spec.args],
@@ -786,7 +765,7 @@ function readOutput(
   env: NodeJS.ProcessEnv,
 ): Promise<string | null> {
   return new Promise((resolve) => {
-    const spec = launchSpec(file, [...args]);
+    const spec = launchSpec(file, [...args], { env });
     execFile(
       spec.command,
       [...spec.args],

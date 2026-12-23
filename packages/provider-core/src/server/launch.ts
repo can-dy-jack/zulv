@@ -1,3 +1,6 @@
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
+
 /**
  * 实际交给 `spawn` 的命令行。
  * `shell` 为 true 时调用方必须带上 `shell: true`(那时 `command` 是一整行,`args` 为空)。
@@ -10,6 +13,46 @@ export interface LaunchSpec {
 
 export interface LaunchOptions {
   readonly platform?: NodeJS.Platform;
+  /** 找命令用的环境(Windows 上只有 win32 会用到 PATH / PATHEXT)。 */
+  readonly env?: NodeJS.ProcessEnv;
+}
+
+function isExecutable(path: string): boolean {
+  try {
+    if (!statSync(path).isFile()) return false;
+    accessSync(path, constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 在 PATH 里找命令的真实路径;Windows 上按 PATHEXT 补扩展名(`npm` → `npm.cmd`)。
+ * 只查文件、不启动进程。找不到返回 null。
+ */
+export function resolveOnPath(
+  command: string,
+  env: NodeJS.ProcessEnv = process.env,
+  platform: NodeJS.Platform = process.platform,
+): string | null {
+  const windows = platform === "win32";
+  // 扩展名转小写:和 editors.ts 的 findCommand 一样,这样在大小写敏感的盘上也能命中真实文件名
+  const extensions = windows
+    ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD")
+        .split(";")
+        .filter(Boolean)
+        .map((ext) => ext.toLowerCase())
+    : [""];
+  const candidates = (base: string) => [base, ...extensions.map((ext) => base + ext)];
+  if (isAbsolute(command) || command.includes("/") || (windows && command.includes("\\")))
+    return candidates(command).find(isExecutable) ?? null;
+  const path = env.PATH ?? env.Path ?? "";
+  for (const dir of path.split(delimiter).filter(Boolean)) {
+    const found = candidates(join(dir, command)).find(isExecutable);
+    if (found !== undefined) return found;
+  }
+  return null;
 }
 
 /** cmd.exe 眼里的特殊字符(没加引号时):前面加 `^` 让它们不再是命令的一部分。空格也在内,等于给命令路径加了引号。 */
@@ -26,11 +69,13 @@ const escapeArgForCmd = (arg: string): string =>
   `"${arg.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1")}"`.replace(CMD_META, "^$1");
 
 /**
- * Windows 上 npm / pnpm 装的 CLI 是 `.cmd` 垫片(带批处理头的脚本),不是 exe:
- * `claude-agent-acp`、`pi`、`opencode` 装出来都是 `xxx.cmd`。Node 20 起不允许直接 spawn 这种脚本
- * (会报 EINVAL,是 CVE-2024-27980 的修复),只能交给 cmd.exe 跑,所以这里把命令行改写一遍。
+ * Windows 上的命令行要改两处,其他平台原样返回:
  *
- * 传进来的 `command` 通常是已经解析好的绝对路径(见 agents.ts 的 resolveExecutable)。
+ * 1. 裸命令名先按 PATH + PATHEXT 找成绝对路径。CreateProcess 只会自己补 `.exe`,
+ *    而 npm / pnpm 装的 CLI(`npm`、`claude-agent-acp`、`pi`、`opencode`)其实是 `.cmd`,
+ *    直接 spawn 裸名会 ENOENT。
+ * 2. `.cmd` / `.bat` 交给 cmd.exe 跑。Node 20 起不允许直接 spawn 脚本(会报 EINVAL,
+ *    是 CVE-2024-27980 的修复),所以拼成一行、由调用方带 `shell: true`。
  */
 export function launchSpec(
   command: string,
@@ -38,10 +83,13 @@ export function launchSpec(
   options: LaunchOptions = {},
 ): LaunchSpec {
   const platform = options.platform ?? process.platform;
-  if (platform !== "win32" || !/\.(cmd|bat)$/i.test(command)) return { command, args };
+  if (platform !== "win32") return { command, args };
+  const env = options.env ?? process.env;
+  const resolved = resolveOnPath(command, env, platform) ?? command;
+  if (!/\.(cmd|bat)$/i.test(resolved)) return { command: resolved, args };
   return {
     // 命令和参数拼成一整行交给 Node:它自己会拼成 `cmd.exe /d /s /c "<整行>"`,和手写的一样
-    command: [escapeForCmd(command), ...args.map(escapeArgForCmd)].join(" "),
+    command: [escapeForCmd(resolved), ...args.map(escapeArgForCmd)].join(" "),
     args: [],
     shell: true,
   };

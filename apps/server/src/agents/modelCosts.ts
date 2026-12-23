@@ -289,7 +289,7 @@ const runJson = <T>(
   parse: (raw: string) => T | null,
 ): Promise<T | null> =>
   new Promise((resolve) => {
-    const launch = launchSpec(command, args);
+    const launch = launchSpec(command, args, { env });
     execFile(
       launch.command,
       [...launch.args],
@@ -327,7 +327,7 @@ const runOpencodeModels: ModelCostsProbe = async (command, env) => {
 
 const runOmpModels: ModelCostsProbe = (command, env) =>
   new Promise((resolve) => {
-    const launch = launchSpec(command, ["--mode", "rpc", "--no-session"]);
+    const launch = launchSpec(command, ["--mode", "rpc", "--no-session"], { env });
     const child = spawn(launch.command, [...launch.args], {
       ...(launch.shell === true ? { shell: true } : {}),
       cwd: tmpdir(),

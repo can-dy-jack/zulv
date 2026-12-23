@@ -128,7 +128,9 @@ export class AcpConnection {
       const spec: AcpSpawnOptions =
         typeof source === "string" ? { command: process.execPath, args: [source] } : source;
       // Windows 上 npm 装的 agent 是 .cmd 垫片,要经 cmd.exe 起(见 launchSpec)
-      const launch = launchSpec(spec.command, spec.args ?? []);
+      const launch = launchSpec(spec.command, spec.args ?? [], {
+        env: { ...process.env, ...spec.env },
+      });
       const agent = spawn(launch.command, [...launch.args], {
         ...(spec.cwd === undefined ? {} : { cwd: spec.cwd }),
         ...(spec.env === undefined ? {} : { env: { ...process.env, ...spec.env } }),
