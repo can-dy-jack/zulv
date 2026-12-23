@@ -267,8 +267,12 @@ export function createAgentInstaller({
     // 先自己找到 npm 的真实文件:Windows 上 `npm`(sh 脚本)和 `npm.cmd` 并存,
     // 拿不到就别把一个裸名交给 spawn,报清楚比 ENOENT 有用
     const npmPath = resolveOnPath("npm", env);
-    if (npmPath === null)
+    if (npmPath === null) {
+      // 找过哪些目录写进 server.log:用户可能装在 nvm / Scoop / 自定义目录,
+      // 也可能只是进程启动时 PATH 还是旧的(装了 Node 没重启)
+      console.warn(`npm not found; PATH=${env.PATH ?? env.Path ?? ""}`);
       return Promise.reject(new Error("npm was not found on the server's PATH."));
+    }
     console.log(`installing ${spec.package} with ${npmPath}`);
     return new Promise((resolve, reject) => {
       let output = "";
