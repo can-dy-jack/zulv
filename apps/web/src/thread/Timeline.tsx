@@ -450,10 +450,13 @@ const AssistantRow = memo(function AssistantRow({
   item,
   meta,
   rewindable,
+  checkpoint,
 }: {
   readonly item: TurnItem;
   readonly meta: boolean;
   readonly rewindable: boolean;
+  /** 该回合的 git 改动统计;渲染在回复文字和复制/时间工具行之间(工具行悬停才出现)。 */
+  readonly checkpoint?: Checkpoint | undefined;
 }) {
   const { t } = useTranslation();
   const rewind = useContext(RewindContext);
@@ -468,6 +471,11 @@ const AssistantRow = memo(function AssistantRow({
       {text !== "" && (
         <div data-find-text data-find-item={item.id}>
           <RichText text={text} streaming={streaming} streamingId={item.id} />
+        </div>
+      )}
+      {checkpoint !== undefined && (
+        <div className={styles.assistantCheckpoint}>
+          <CheckpointRow checkpoint={checkpoint} />
         </div>
       )}
       {meta && (
@@ -1045,7 +1053,14 @@ function RowContent({ row }: { readonly row: TimelineRow }) {
     case "user":
       return <UserRow item={row.item} rewindable={row.rewindable} steered={row.steered} />;
     case "assistant":
-      return <AssistantRow item={row.item} meta={row.meta} rewindable={row.rewindable} />;
+      return (
+        <AssistantRow
+          item={row.item}
+          meta={row.meta}
+          rewindable={row.rewindable}
+          checkpoint={row.checkpoint}
+        />
+      );
     case "working":
       return <WorkingHeader startedAt={row.startedAt} />;
     case "fold":

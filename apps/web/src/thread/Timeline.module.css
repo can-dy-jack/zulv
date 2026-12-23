@@ -509,6 +509,11 @@ button.workLine:focus-visible {
   align-self: flex-start;
 }
 
+/* 挂在回复里的改动统计:紧跟回复文字，与下方悬停才出现的复制/时间工具行分开 */
+.assistantCheckpoint {
+  margin-top: var(--space-2);
+}
+
 .add {
   color: var(--success);
 }

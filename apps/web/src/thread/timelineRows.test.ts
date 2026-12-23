@@ -63,7 +63,7 @@ const shape = (list: ReadonlyArray<TimelineRow>) =>
     row.kind === "work"
       ? `work(${row.entries.map((entry) => entry.id).join(",")}${row.live ? ",live" : ""}${row.active ? ",active" : ""})`
       : row.kind === "assistant"
-        ? `assistant(${row.item.id}${row.meta ? ",meta" : ""})`
+        ? `assistant(${row.item.id}${row.meta ? ",meta" : ""}${row.checkpoint !== undefined ? ",checkpoint" : ""})`
         : row.kind === "user" || row.kind === "item"
           ? `${row.kind}(${row.item.id})`
           : row.kind,
@@ -546,7 +546,7 @@ describe("回退和分支", () => {
     ).toEqual(["user(u2)", "assistant(a2,meta)"]);
   });
 
-  it("检查点有文件改动才放改动行,没有改动不提示", () => {
+  it("检查点有文件改动才显示,挂在最后一条回复上;没有文字回复时回退为独立行", () => {
     const items = [item("u1", "user_message"), item("a1", "assistant_message")];
     const build = (files: { path: string; additions: number; deletions: number }[]) =>
       shape(
@@ -559,11 +559,24 @@ describe("回退和分支", () => {
         }),
       );
     expect(build([])).toEqual(["user(u1)", "assistant(a1,meta)"]);
+    // 有文字回复:检查点挂在回复上(渲染在文字和复制/时间工具行之间),不产生独立行
     expect(build([{ path: "a.ts", additions: 1, deletions: 0 }])).toEqual([
       "user(u1)",
-      "assistant(a1,meta)",
-      "checkpoint",
+      "assistant(a1,meta,checkpoint)",
     ]);
+    // 没有文字回复(只有工具调用):回退为独立行
+    const toolOnly = shape(
+      buildTimelineRows({
+        items: [item("u1", "user_message"), tool("t1", "read")],
+        runs: [run()],
+        checkpoints: [
+          { runId: "r1", files: [{ path: "a.ts", additions: 1, deletions: 0 }] } as never,
+        ],
+        expandedRuns: new Set(),
+        expandedGroups: new Set(),
+      }),
+    );
+    expect(toolOnly).toEqual(["user(u1)", "work(t1)", "checkpoint"]);
   });
 });
 

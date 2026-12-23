@@ -43,6 +43,9 @@ export type TimelineRow =
       readonly meta: boolean;
       /** 带 meta 的回复所在的回合由用户消息开启:可以重新生成、从这里分支。 */
       readonly rewindable: boolean;
+      /** 该回合的 git 改动统计;挂在回复文字和复制/时间工具行之间显示(工具行悬停才出现,
+       *  统计放在它上面才能紧跟回复)。没有文字回复的回合仍以独立 checkpoint 行显示。 */
+      readonly checkpoint?: Checkpoint | undefined;
     }
   | {
       readonly kind: "work";
@@ -404,6 +407,11 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
     const skip = (item: TurnItem) => hidden !== null && !expanded && hidden.has(item.id);
     const terminalId = active ? undefined : terminalReply(segment.items)?.id;
     const anchorIndex = segment.items.findIndex((item) => item.id === run?.userItemId);
+    // 该回合的 git 改动统计:有文字回复时挂到最后一条回复上(显示在复制/时间工具行上方),
+    // 没有文字回复时回退为独立行(见段末)。
+    const segmentCheckpoint = checkpoints.find(
+      (candidate) => candidate.runId === segment.runId && candidate.files.length > 0,
+    );
 
     const header = (): TimelineRow | null => {
       if (compact || run === undefined) return null;
@@ -515,14 +523,17 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
                   item.text === "" &&
                   (item.attachments?.length ?? 0) === 0
                 )
-              )
+              ) {
+                const isTerminal = item.id === terminalId;
                 segmentRows.push({
                   kind: "assistant",
                   key: item.id,
                   item,
-                  meta: item.id === terminalId,
-                  rewindable: item.id === terminalId && anchoredToUser && !compact,
+                  meta: isTerminal,
+                  rewindable: isTerminal && anchoredToUser && !compact,
+                  checkpoint: isTerminal ? segmentCheckpoint : undefined,
                 });
+              }
               break;
             case "plan":
               segmentRows.push({
@@ -580,9 +591,13 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
         status: run.status,
         rewindable: anchoredToUser && !compact,
       });
-    const checkpoint = checkpoints.find((candidate) => candidate.runId === segment.runId);
-    if (checkpoint !== undefined && checkpoint.files.length > 0)
-      segmentRows.push({ kind: "checkpoint", key: `checkpoint:${segment.runId}`, checkpoint });
+    // 有文字回复时检查点已挂到最后一条回复上；没有文字回复(如只有工具调用)才回退为独立行。
+    if (segmentCheckpoint !== undefined && terminalId === undefined)
+      segmentRows.push({
+        kind: "checkpoint",
+        key: `checkpoint:${segment.runId}`,
+        checkpoint: segmentCheckpoint,
+      });
 
     rows.push(...segmentRows);
     if (forkRow !== null && run !== undefined && run.ordinal === forkedFrom!.throughOrdinal)
