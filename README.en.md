@@ -4,6 +4,8 @@
 
 An Agent Control Plane (ADE) for coding agents. Manage projects and threads in one UI, drive agents such as pi and opencode, watch replies, reasoning and tool calls stream in, approve permission requests, review per-turn diffs, and use a built-in terminal.
 
+![zulv UI preview](./assets/intro.png)
+
 ## Features
 
 - **Multiple agents**: works with any ACP agent (e.g. `opencode acp`) and has a native adapter for pi.

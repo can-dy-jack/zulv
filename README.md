@@ -4,6 +4,8 @@
 
 面向 coding agent 的控制面(Agent Control Plane / ADE):在一个界面里管理项目与线程,驱动 pi、opencode 等 agent,实时查看回复、思考和工具调用,审批权限请求,查看每一轮改动的 diff,并内置终端。
 
+![zulv 界面预览](./assets/intro.png)
+
 ## 特性
 
 - **多 agent 接入**:支持任意 ACP agent(如 `opencode acp`),并原生适配 pi。
