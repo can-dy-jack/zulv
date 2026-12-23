@@ -44,15 +44,12 @@ console.log(`\n# 打 ${targetPlatform}-${targetArch} 的包${dirOnly ? "(只出�
 
 // 换平台打的两个坑在开建之前先查出来,免得等几分钟、下完 Electron 才报错。
 
-// 改 exe 的图标和版本信息靠 rcedit,它要用 wine:在 macOS / Linux 上打 Windows 包时没有 wine 就跳过这一步。
-// 这样出来的 exe 还是 Electron 默认的图标和版本信息,只够调试;能发的包请在 Windows 上打。
-const needsWine = targetPlatform === "win32" && process.platform !== "win32";
-const hasWine = needsWine && spawnSync("wine", ["--version"], { stdio: "ignore" }).status === 0;
-if (needsWine && !hasWine)
-  console.log(
-    "\n# 没有 wine:跳过 exe 的图标和版本信息(-c.win.signAndEditExecutable=false)," +
-      "\n# 打出来的 exe 不能当正式包发。要发的包在 Windows 上打,或先装 wine 再来。",
-  );
+// 换平台打 Windows 包时不签名(没有证书,而且 macOS / Linux 上签名要 wine):
+// 只关签名、不关资源编辑——把图标和版本信息写进 exe 是 electron-builder 自己用 resedit(纯 JS)做的,不需要 wine。
+// 别用 signAndEditExecutable=false:那个连资源编辑一起关掉,exe 会留 Electron 默认的图标和版本号。
+const crossSigning = targetPlatform === "win32" && process.platform !== "win32";
+if (crossSigning)
+  console.log("\n# 换平台打 Windows 包:跳过签名(-c.win.signExecutable=false),图标和版本信息照写");
 
 // NSIS 安装程序靠 electron-builder 自带的 makensis,它只有 x64 的 macOS 版:在 Apple Silicon 上要装了 Rosetta 2 才跑得起来。
 if (
@@ -180,7 +177,7 @@ run(
     "electron-builder.config.mjs",
     `--${TARGETS[targetPlatform]}`,
     `--${targetArch}`,
-    ...(needsWine && !hasWine ? ["-c.win.signAndEditExecutable=false"] : []),
+    ...(crossSigning ? ["-c.win.signExecutable=false"] : []),
     ...(dirOnly ? ["--dir"] : []),
   ],
   desktopDir,

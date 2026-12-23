@@ -401,7 +401,8 @@ function createWindow(handle: ServerHandle): void {
     // macOS:内容延伸到标题栏下面,只留红绿灯;网页自己画标题栏并划出拖拽区(见 apps/web 的 base.css)
     ...(process.platform === "darwin"
       ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 13 } }
-      : {}),
+      : // 别的平台:窗口和任务栏用应用图标(打包后 exe 里也是这张,开发时跑的是 Electron.app 才需要显式给)
+        { icon: join(assetsDir, profile.icon) }),
     webPreferences: {
       // 页面只通过同源的 WebSocket 和服务端说话,不需要 preload,也不给它任何 Node 能力
       contextIsolation: true,
