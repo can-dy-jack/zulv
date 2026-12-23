@@ -1653,6 +1653,8 @@ export const en = {
       devicon:
         "Source of the official multi-colour programming language and tool SVG icons in code block headers.",
       simpleIcons: "Source of the Mermaid diagram icon used in code block headers (CC0-1.0).",
+      lobeIcons:
+        "Source of several Provider brand icons (the DeepSeek monochrome logo, and color variants for Antigravity, CodeBuddy, Codex, Copilot, Gemini, MiniMax, Qwen, Mistral, etc.).",
     },
     dependenciesTitle: "Open-source dependencies",
     dependenciesCount_one: "{{count}} package",

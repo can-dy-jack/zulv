@@ -44,6 +44,7 @@ export function OpenSourcePage() {
       if (needle === "") return true;
       return (
         dep.name.toLowerCase().includes(needle) ||
+        dep.packages.some((pkg) => pkg.toLowerCase().includes(needle)) ||
         dep.license.toLowerCase().includes(needle) ||
         dep.scopes.some((item) => item.toLowerCase().includes(needle))
       );
@@ -163,6 +164,15 @@ export function OpenSourcePage() {
                         aria-hidden
                       />
                     </a>
+                    {dep.packages.length > 1 && (
+                      <div className={styles.depPackages}>
+                        {dep.packages.map((pkg) => (
+                          <code key={pkg} className={styles.depPackage}>
+                            {pkg}
+                          </code>
+                        ))}
+                      </div>
+                    )}
                     <div className={styles.depMeta}>
                       {dep.scopes.map((item) => (
                         <span key={item} className={styles.scopeTag}>

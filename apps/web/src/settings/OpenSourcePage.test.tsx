@@ -13,6 +13,9 @@ describe("OpenSourcePage", () => {
     }
     for (const dep of OPEN_SOURCE_DEPENDENCIES) {
       expect(html).toContain(`data-dependency="${dep.name}"`);
+      for (const pkg of dep.packages) {
+        expect(html).toContain(pkg);
+      }
     }
     expect(html).toContain('rel="noopener noreferrer"');
   });

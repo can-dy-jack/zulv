@@ -1582,6 +1582,8 @@ export const zhTW = {
         "參考了模型選擇器底部的三種思考強度滑塊視覺與渲染實作（星空流光、像素點陣矩陣與 WebGL2 Voronoi 切工水晶稜鏡）。",
       devicon: "程式碼區塊頂列使用的程式語言與工具官方彩色 SVG 圖示來源。",
       simpleIcons: "程式碼區塊 Mermaid 圖表圖示來源（CC0-1.0 品牌向量圖形）。",
+      lobeIcons:
+        "部分 Provider 品牌圖示來源（DeepSeek 單色標，以及 Antigravity、CodeBuddy、Codex、Copilot、Gemini、MiniMax、Qwen、Mistral 等彩色標）。",
     },
     dependenciesTitle: "使用的開源依賴",
     dependenciesCount_one: "{{count}} 個依賴套件",

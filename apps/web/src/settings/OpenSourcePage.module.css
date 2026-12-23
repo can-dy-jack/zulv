@@ -226,6 +226,19 @@
   color: var(--text-3);
 }
 
+.depPackages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+
+.depPackage {
+  color: var(--text-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
 .depMeta {
   display: flex;
   flex-wrap: wrap;

@@ -31,7 +31,7 @@ function collectWorkspaceRuntimeDependencies(): string[] {
 describe("openSource registry", () => {
   it("lists every direct third-party runtime dependency across workspace manifests", () => {
     const expected = collectWorkspaceRuntimeDependencies();
-    const actual = OPEN_SOURCE_DEPENDENCIES.map((item) => item.name).sort();
+    const actual = OPEN_SOURCE_DEPENDENCIES.flatMap((item) => item.packages).sort();
     expect(actual).toEqual(expected);
   });
 

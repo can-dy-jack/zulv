@@ -1584,6 +1584,8 @@ export const zhCN = {
         "参考了模型选择器底部的三种思考强度滑块视觉与渲染实现（星空流光、像素点阵矩阵与 WebGL2 Voronoi 切工水晶棱镜）。",
       devicon: "代码块顶栏使用的编程语言与工具官方彩色 SVG 图标来源。",
       simpleIcons: "代码块 Mermaid 图表图标来源（CC0-1.0 品牌矢量图形）。",
+      lobeIcons:
+        "部分 Provider 品牌图标来源（DeepSeek 单色标，以及 Antigravity、CodeBuddy、Codex、Copilot、Gemini、MiniMax、Qwen、Mistral 等彩色标）。",
     },
     dependenciesTitle: "使用的开源依赖",
     dependenciesCount_one: "{{count}} 个依赖包",
