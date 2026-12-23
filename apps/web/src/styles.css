@@ -454,20 +454,70 @@
   background: color-mix(in srgb, var(--bg-hover) 55%, transparent);
 }
 
+/* 正文链接:默认无下划线,悬停/键盘聚焦时文字对比度提升(浅色变深、深色提亮),
+   下划线用 inline background-size 从左往右滑出,多行折行也能逐行贴合;排除图片徽章与脚注 */
 .markdown a {
   color: var(--link);
+  text-decoration: none;
+  transition: color var(--duration-fast) var(--ease);
 }
 
-/* 外链标识:跟着文字颜色走;链接里只有图片(徽章之类)时不加 */
+.markdown a:not([data-footnote-ref], [data-footnote-backref], :has(> img)) {
+  padding-bottom: 1px;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-repeat: no-repeat;
+  background-position: 0 100%;
+  background-size: 0% 1px;
+  transition:
+    color var(--duration-fast) var(--ease),
+    background-size var(--duration-base) var(--ease-out-strong);
+}
+
+.markdown a:hover,
+.markdown a:focus-visible {
+  color: color-mix(in srgb, var(--link) 76%, var(--text-1));
+}
+
+.markdown
+  a:not([data-footnote-ref], [data-footnote-backref], :has(> img)):is(:hover, :focus-visible) {
+  background-size: 100% 1px;
+}
+
+.markdown a:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* 外链标识:跟着文字颜色走,悬停时渐显并轻移;链接里只有图片(徽章之类)时不加 */
 .markdown .md-external {
   display: inline-block;
   margin-inline-start: 0.2em;
   vertical-align: -0.1em;
   opacity: 0.65;
+  transition:
+    opacity var(--duration-fast) var(--ease),
+    transform var(--duration-base) var(--ease-out-strong);
+}
+
+.markdown a:is(:hover, :focus-visible) > .md-external {
+  opacity: 1;
+  transform: translate(1px, -1px);
 }
 
 .markdown a:has(> img) > .md-external {
   display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown a,
+  .markdown .md-external {
+    transition: none;
+  }
+
+  .markdown a:is(:hover, :focus-visible) > .md-external {
+    transform: none;
+  }
 }
 
 /* 脚注:引用是小号上标(不撑高行距),脚注区缩小、弱化并和正文隔开。remark-rehype 生成的
