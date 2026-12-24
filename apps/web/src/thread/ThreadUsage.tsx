@@ -9,6 +9,7 @@ import { formatPercent, formatUsd } from "../usage/usageFormat.ts";
 import { contextLevel } from "../composer/contextUsage.ts";
 import {
   contextView,
+  formatCredits,
   formatDuration,
   hasCost,
   hasTiming,
@@ -80,6 +81,8 @@ export function ThreadUsage({
 
   const tokens = stats?.tokens;
   const cost = stats?.cost;
+  const creditsText = stats === null ? null : formatCredits(stats.credits.total, locale);
+  const creditTurns = stats === null ? 0 : Object.keys(stats.credits.byRun).length;
   const activity = stats?.activity;
   const tokenParts = tokens === undefined ? [] : tokenSegments(tokens);
   const timeParts = activity === undefined ? [] : timeSegments(activity);
@@ -288,6 +291,18 @@ export function ThreadUsage({
               {t("thread.details.usage.unpriced", { tokens: formatTokens(cost.unpricedTokens) })}
             </div>
           )}
+        </Block>
+      )}
+
+      {creditsText !== null && (
+        <Block
+          title={t("thread.details.usage.credits")}
+          hint={t("thread.details.usage.creditsHint")}
+          value={t("thread.details.usage.creditsValue", { credits: creditsText })}
+        >
+          <div className={styles.line} data-thread-credits>
+            {t("thread.details.usage.creditsTurns", { count: creditTurns })}
+          </div>
         </Block>
       )}
 

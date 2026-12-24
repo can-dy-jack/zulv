@@ -295,6 +295,21 @@ export type AdapterEvent =
     }
   | {
       /**
+       * 一个回合消耗的点数(credits 这类 agent 自己的计费单位,不是美元)。只在 agent 真的上报了才发;
+       * 一个回合可能发好几次(每个 prompt 回合一次),上层累加。现在只有 Kiro(`turn_completion` 的
+       * `promptTurnSummaries`)。
+       */
+      readonly type: "turn.credits";
+      readonly runId: string;
+      /** 按单位分开;`unit` 是 agent 给的单数名(`credit`),`unitPlural` 是复数名。 */
+      readonly credits: ReadonlyArray<{
+        readonly amount: number;
+        readonly unit: string;
+        readonly unitPlural?: string;
+      }>;
+    }
+  | {
+      /**
        * `steerTurn` 送的那条插话真的进了回合 `runId`(之后的输出是在回应它)。和回合其它事件同一条流,
        * 上层据此把这条消息放进这个回合的时间线。
        */

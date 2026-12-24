@@ -487,6 +487,26 @@ describe("ensureUsageSchema", () => {
   });
 });
 
+describe("turn credits (fake ACP agent, Kiro shape)", () => {
+  it("records each turn's credits and totals them for the thread", async () => {
+    const core = start(["--kiro-credits"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    core.sink.dispatch(messageCommand(threadId, "again"));
+    await waitForProjection(core, threadId, (p) => idle(p) && p.runs.length === 2);
+
+    const { credits } = core.usage.thread(threadId);
+    // 每回合 0.1;replay 的旧回合(5)和会话累计都不算
+    expect(Object.keys(credits.byRun)).toHaveLength(2);
+    for (const list of Object.values(credits.byRun))
+      expect(list).toEqual([{ amount: 0.1, unit: "credit", unitPlural: "credits" }]);
+    expect(credits.total).toHaveLength(1);
+    expect(credits.total[0]).toMatchObject({ unit: "credit", unitPlural: "credits" });
+    expect(credits.total[0]!.amount).toBeCloseTo(0.2);
+  });
+});
+
 describe("thread stats (fake ACP agent)", () => {
   it("measures turns, adds the reported cost and token usage, and inspects the context", async () => {
     const core = start(["--turn-usage", "--usage", "--context-markdown"]);

@@ -87,6 +87,7 @@ import {
   KIRO_AUTOPILOT_CONFIG_ID,
   kiroAutopilotValue,
   parseKiroContextBreakdown,
+  parseKiroTurnCredits,
 } from "./acpKiro.ts";
 
 export interface AcpAdapterOptions {
@@ -163,6 +164,11 @@ export interface AcpAdapterOptions {
    * sessionFiles,每项带 tokens 和 percent)。打开后解析它并缓存,`inspectContext` 返回缓存的最新一份。
    */
   readonly kiroContext?: boolean;
+  /**
+   * Kiro 回合末在 `session_info_update` 的 `_meta.kiro`(`kind: "turn_completion"`)里报这个回合用了多少
+   * credits(3.14.0 实测,见 `parseKiroTurnCredits`)。打开后发成 `turn.credits`。
+   */
+  readonly kiroCredits?: boolean;
   /**
    * 原生权限模式切换会写穿 agent 自己的全局配置( fx 0.0.20 实测:`session/set_config_option` 改
    * mode 配置项会改写它全局 settings 里的 permission_mode,终端里直接用也跟着变)。打开后切成功
@@ -1444,6 +1450,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.modePersistsGlobally = ephemeral !== true && options.modePersistsGlobally === true;
         session.imageFileResults = ephemeral !== true ? options.imageFileResults : undefined;
         session.kiroContext = ephemeral !== true && options.kiroContext === true;
+        session.kiroCredits = ephemeral !== true && options.kiroCredits === true;
         const contextInspect = options.contextInspect;
         if (contextInspect !== undefined)
           session.inspectContext = () =>
@@ -1708,6 +1715,8 @@ class AcpSession implements ProviderSession {
   kiroAutopilot = false;
   /** 见 `AcpAdapterOptions.kiroContext`。 */
   kiroContext = false;
+  /** 见 `AcpAdapterOptions.kiroCredits`。 */
+  kiroCredits = false;
   /** 见 `AcpAdapterOptions.modePersistsGlobally`。 */
   modePersistsGlobally = false;
   /** 见 `AcpAdapterOptions.imageFileResults`。 */
@@ -3023,6 +3032,11 @@ class AcpSession implements ProviderSession {
         if (this.kiroContext) {
           const breakdown = parseKiroContextBreakdown(update._meta);
           if (breakdown !== null) this.kiroContextCache = breakdown;
+        }
+        if (this.kiroCredits && this.runId !== null) {
+          // 回合末的计量比 session/prompt 的响应先到(实测),这时 runId 还是这个回合的
+          const credits = parseKiroTurnCredits(update._meta);
+          if (credits !== null) this.emit({ type: "turn.credits", runId: this.runId, credits });
         }
         if (typeof update.title === "string" && update.title.trim() !== "")
           this.emit({ type: "title.updated", text: update.title.trim() });

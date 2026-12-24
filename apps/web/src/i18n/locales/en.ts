@@ -725,6 +725,12 @@ export const en = {
         unpriced: "{{tokens}} tokens have no known price and are not included",
         costHint:
           "Amounts the provider reports come first; other turns are estimated from the price list (without long-context surcharges or batch discounts).",
+        credits: "Credits",
+        creditsValue: "{{credits}} in total",
+        creditsTurns_one: "Recorded for {{count}} turn",
+        creditsTurns_other: "Recorded for {{count}} turns",
+        creditsHint:
+          "What the provider reports it used (for example Kiro credits), shown in its own billing unit and not converted to money.",
         activity: "Activity",
         turns: "Turns {{value}}",
         agentTurns: "By the agent {{value}}",
@@ -806,6 +812,7 @@ export const en = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    turnCredits: "This turn used {{credits}} (reported by the provider)",
     steered: "Sent during the turn",
     thinking: "Thinking",
     startingAgent: "Starting {{name}}…",

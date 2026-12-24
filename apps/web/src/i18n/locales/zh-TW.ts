@@ -699,6 +699,12 @@ export const zhTW = {
         unpriced: "{{tokens}} tokens 查不到價格，沒有計入",
         costHint:
           "供應商自行回報的金額優先；沒回報的回合依價目表估算（不含長上下文加價、批次等折扣）。",
+        credits: "點數",
+        creditsValue: "共 {{credits}}",
+        creditsTurns_one: "{{count}} 個回合有記錄",
+        creditsTurns_other: "{{count}} 個回合有記錄",
+        creditsHint:
+          "供應商自己回報的消耗（例如 Kiro 的 credits），按它的計費單位顯示，不換算成金額。",
         activity: "統計",
         turns: "回合 {{value}}",
         agentTurns: "agent 自發 {{value}}",
@@ -779,6 +785,7 @@ export const zhTW = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    turnCredits: "這一輪用掉 {{credits}}（供應商回報）",
     steered: "回合中插話",
     thinking: "思考中",
     startingAgent: "正在啟動 {{name}}…",

@@ -1004,6 +1004,9 @@ export function ThreadView({
                         search={thread.search}
                         planAction={planAction}
                         navigationRef={timelineNavigation}
+                        {...(threadStats.stats === null
+                          ? {}
+                          : { creditsByRun: threadStats.stats.credits.byRun })}
                       />
                     </ErrorBoundary>
                   )}

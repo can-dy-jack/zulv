@@ -126,3 +126,46 @@ export const KIRO_AUTOPILOT_CONFIG_ID = "autopilot";
 export function kiroAutopilotValue(mode: string): "on" | "off" {
   return mode === "full-access" ? "on" : "off";
 }
+
+export interface KiroTurnCredit {
+  readonly amount: number;
+  readonly unit: string;
+  readonly unitPlural?: string;
+}
+
+/**
+ * Kiro 回合末推的 `session_info_update`,`_meta.kiro.kind` 为 `"turn_completion"` 时
+ * `promptTurnSummaries` 是这个回合每次模型请求的计量(3.14.0 源码核对 + 实测):
+ *
+ * ```json
+ * { "kind": "turn_completion", "status": "success", "elapsedTime": 3735,
+ *   "promptTurnSummaries": [{ "unit": "credit", "unitPlural": "credits",
+ *                             "usage": 0.1004, "usedTools": ["read_file"] }] }
+ * ```
+ *
+ * 同单位的已经由 Kiro 合并成一项(两次模型请求只有一项);这里再按单位合并一次以防万一。
+ * 同时还有一条 `kind: "session_usage"` 的会话累计,不用它(zulv 的线程可能跨好几个 Kiro 会话)。
+ * 接回会话时重放的历史带 `_meta.kiro.replay: true`,不算(那是以前回合的花费)。
+ * 不是这一条、或一项都认不出时返回 null;0 的项丢掉。
+ */
+export function parseKiroTurnCredits(meta: unknown): ReadonlyArray<KiroTurnCredit> | null {
+  if (!isRecord(meta)) return null;
+  const kiro = meta["kiro"];
+  if (!isRecord(kiro) || kiro["kind"] !== "turn_completion" || kiro["replay"] === true) return null;
+  const summaries = kiro["promptTurnSummaries"];
+  if (!Array.isArray(summaries)) return null;
+  const byUnit = new Map<string, { amount: number; unitPlural?: string }>();
+  for (const summary of summaries) {
+    if (!isRecord(summary)) continue;
+    const amount = num(summary, "usage");
+    const unit = typeof summary["unit"] === "string" ? summary["unit"].trim() : "";
+    if (amount === null || amount <= 0 || unit === "") continue;
+    const plural = typeof summary["unitPlural"] === "string" ? summary["unitPlural"].trim() : "";
+    const entry = byUnit.get(unit);
+    if (entry === undefined)
+      byUnit.set(unit, { amount, ...(plural === "" ? {} : { unitPlural: plural }) });
+    else entry.amount += amount;
+  }
+  if (byUnit.size === 0) return null;
+  return [...byUnit].map(([unit, entry]) => ({ unit, ...entry }));
+}

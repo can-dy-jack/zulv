@@ -702,6 +702,12 @@ export const zhCN = {
         unpriced: "{{tokens}} tokens 查不到价格，没有计入",
         costHint:
           "提供商自己报告的金额优先；没报告的回合按价目表估算（不含长上下文加价、批量等折扣）。",
+        credits: "点数",
+        creditsValue: "共 {{credits}}",
+        creditsTurns_one: "{{count}} 个回合有记录",
+        creditsTurns_other: "{{count}} 个回合有记录",
+        creditsHint:
+          "提供商自己报告的消耗（例如 Kiro 的 credits），按它的计费单位显示，不换算成金额。",
         activity: "统计",
         turns: "回合 {{value}}",
         agentTurns: "agent 自发 {{value}}",
@@ -782,6 +788,7 @@ export const zhCN = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    turnCredits: "这一轮用掉 {{credits}}（提供商报告）",
     steered: "回合中插话",
     thinking: "思考中",
     startingAgent: "正在启动 {{name}}…",

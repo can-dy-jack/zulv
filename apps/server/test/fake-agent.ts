@@ -51,6 +51,9 @@ import { createInterface } from "node:readline";
 //   `_meta.quota.model_usage` 按模型拆成两项(claude-sonnet-5[1m] 主模型,claude-haiku-4-5 子 agent),总数比 `usage` 多。
 //   --turn-usage-deepseek 模拟 deepseek-acp 0.14.0:合计 `usage`(ACP 字段名)+ `_meta.quota`(codex-acp 形状,
 //   缓存写字段叫 cacheWriteInputTokens),按模型拆分一项(deepseek-v4-pro),思考是输出的子集。
+// 点数:--kiro-credits 时模拟 kiro-cli 3.14.0 实测:每个回合在 prompt 响应之前发 `session_info_update`,
+//   `_meta.kiro` 先是 `kind: "turn_completion"`(promptTurnSummaries 一项,0.1 credits),再是 `kind: "session_usage"`
+//   (会话累计);另外发一条 `replay: true` 的旧回合完成(要被忽略)。
 // 上下文构成:--context-markdown 时模拟 Claude Code 的本地命令:收到 "/context" 回一段 Markdown(Tokens 一行加分类表格),
 //   不算回合内容、不涨用量。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
@@ -178,6 +181,8 @@ const turnUsageVibeFlag = process.argv.includes("--turn-usage-vibe");
 const turnUsageFxFlag = process.argv.includes("--turn-usage-fx");
 const turnUsageDeepseekFlag = process.argv.includes("--turn-usage-deepseek");
 const compactFlag = process.argv.includes("--compact");
+const kiroCreditsFlag = process.argv.includes("--kiro-credits");
+let kiroSessionCredits = 0;
 let contextSize = "200k";
 let contextUsed = 0;
 let clientCompaction = false;
@@ -328,6 +333,29 @@ const finish = (id: number, stopReason: string) => {
   promptUuid = null;
   if (usageFlag) reportUsage(currentSession);
   if (autonomousFlag) threadStatus(currentSession, "idle");
+  if (kiroCreditsFlag) {
+    kiroSessionCredits += 0.1;
+    const credit = (usage: number) => ({ unit: "credit", unitPlural: "credits", usage });
+    update(currentSession, {
+      sessionUpdate: "session_info_update",
+      _meta: { kiro: { kind: "turn_completion", replay: true, promptTurnSummaries: [credit(5)] } },
+    });
+    update(currentSession, {
+      sessionUpdate: "session_info_update",
+      _meta: {
+        kiro: {
+          kind: "turn_completion",
+          status: "success",
+          elapsedTime: 1200,
+          promptTurnSummaries: [{ ...credit(0.1), usedTools: ["read_file"] }],
+        },
+      },
+    });
+    update(currentSession, {
+      sessionUpdate: "session_info_update",
+      _meta: { kiro: { kind: "session_usage", credits: [credit(kiroSessionCredits)] } },
+    });
+  }
   send({
     jsonrpc: "2.0",
     id,

@@ -7,6 +7,7 @@ import type {
 import type { Db } from "../persistence/db.ts";
 import type { ModelPricing } from "@zulv/usage";
 import { summarizeStoredUsage, storedUsagePatterns } from "./query.ts";
+import { recordTurnCredits, type TurnCreditsEvent } from "./credits.ts";
 import { recordTurnUsage, type TurnUsageEvent } from "./recorder.ts";
 import { createRunMetrics } from "./runMetrics.ts";
 import { threadStatsOf } from "./threadStats.ts";
@@ -21,6 +22,9 @@ export function createUsage(db: Db, resolvePricing: (model: string) => ModelPric
     metrics: createRunMetrics(db),
     record: (threadId: string, agentId: string, event: TurnUsageEvent): void =>
       recordTurnUsage(db, threadId, agentId, event),
+    /** 回合用掉的点数(`turn.credits`)。 */
+    credits: (threadId: string, agentId: string, event: TurnCreditsEvent): void =>
+      recordTurnCredits(db, threadId, agentId, event),
     summary: (params: UsageSummaryParams): UsageSummaryResult =>
       summarizeStoredUsage(db, params, resolvePricing),
     patterns: (params: UsageSummaryParams): UsagePatternsResult =>

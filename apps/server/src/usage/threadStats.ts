@@ -3,6 +3,7 @@ import { summarizeThread, type ModelPricing, type RunMetricsRecord } from "@zulv
 import { isActiveRunStatus, isCompactRun } from "@zulv/contracts";
 import type { Db } from "../persistence/db.ts";
 import { listThreadRuns } from "../orchestration/projection.ts";
+import { threadCreditsOf } from "./credits.ts";
 import { toRecord, type UsageRow } from "./query.ts";
 
 interface MetricsRow {
@@ -61,6 +62,7 @@ export function threadStatsOf(
   return {
     tokens,
     cost,
+    credits: threadCreditsOf(db, threadId, alive),
     activity: {
       turns: started.filter((run) => !isCompactRun(run) && run.origin !== "agent").length,
       agentTurns: started.filter((run) => !isCompactRun(run) && run.origin === "agent").length,

@@ -13,6 +13,7 @@ import {
   setRunAnchor,
 } from "./providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
+import type { TurnCreditsEvent } from "../usage/credits.ts";
 import type { TurnUsageEvent } from "../usage/recorder.ts";
 import type { RunMetrics } from "../usage/runMetrics.ts";
 import { normalizeSlashCommands, saveSlashCommands } from "./slashCommands.ts";
@@ -57,6 +58,8 @@ export interface SessionsOptions {
   /** 用量统计:agent 上报一个回合的 token 时交给它记;不传就不记(测试)。 */
   readonly usage?: {
     record(threadId: string, agentId: string, event: TurnUsageEvent): void;
+    /** agent 报一个回合用掉的点数(`turn.credits`)时交给它记。 */
+    credits?(threadId: string, agentId: string, event: TurnCreditsEvent): void;
     /** 回合用时和自报金额(`usage/runMetrics.ts`):事件旁路转给它。 */
     readonly metrics?: Pick<RunMetrics, "sessionOpened" | "begin" | "event">;
   };
@@ -173,6 +176,7 @@ export function createSessions({
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
       if (event.type === "turn.usage") return usage?.record(threadId, agentId, event);
+      if (event.type === "turn.credits") return usage?.credits?.(threadId, agentId, event);
       if (event.type === "turn.anchor") {
         try {
           setRunAnchor(db, threadId, agentId, event.runId, event.anchor);

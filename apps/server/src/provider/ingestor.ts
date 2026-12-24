@@ -831,6 +831,7 @@ export function createIngestor({
         event.type === "mode.changed" ||
         event.type === "model.changed" ||
         event.type === "turn.usage" ||
+        event.type === "turn.credits" ||
         event.type === "turn.anchor" ||
         event.type === "turn.started"
       )

@@ -1540,7 +1540,9 @@ export function createAgentRegistry({
             ...(opencodeBased(agent) || vibeBased(agent) ? { quietTurns: true } : {}),
             ...(vibeBased(agent) ? { vibeCompaction: true } : {}),
             ...(deepseekBased(agent) ? { terminalOutput: true } : {}),
-            ...(kiroBased(agent) ? { kiroAutopilot: true, kiroContext: true } : {}),
+            ...(kiroBased(agent)
+              ? { kiroAutopilot: true, kiroContext: true, kiroCredits: true }
+              : {}),
             ...(fxBased(agent) ? { modePersistsGlobally: true } : {}),
             ...(grokBased(agent)
               ? {

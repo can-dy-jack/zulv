@@ -3,6 +3,7 @@ import type {
   ContextCategoryKey,
   ContextUsage,
   ThreadStats,
+  CreditAmount,
 } from "@zulv/contracts";
 
 /**
@@ -143,3 +144,18 @@ export const hasUsage = (stats: ThreadStats | null, context: ContextUsage | unde
   context !== undefined ||
   (stats !== null &&
     (stats.activity.turns + stats.activity.agentTurns > 0 || stats.tokens.turnsCounted > 0));
+
+/** 一笔点数(Kiro 的 credits):`0.16 credits`;不到 0.01 写 `<0.01`。几种单位用 ` · ` 连起来。 */
+export function formatCredits(credits: ReadonlyArray<CreditAmount>, locale: string): string | null {
+  const parts = credits
+    .filter((credit) => credit.amount > 0)
+    .map((credit) => {
+      const number =
+        credit.amount < 0.01
+          ? `<${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(0.01)}`
+          : new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(credit.amount);
+      const unit = credit.amount === 1 ? credit.unit : (credit.unitPlural ?? credit.unit);
+      return `${number} ${unit}`;
+    });
+  return parts.length === 0 ? null : parts.join(" · ");
+}

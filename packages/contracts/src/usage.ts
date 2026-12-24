@@ -174,6 +174,16 @@ export type ContextBreakdown = typeof ContextBreakdown.Type;
  * 对话详情里的"上下文与用量":整个线程(所有 agent、所有会话)的 token、费用和用时。
  * token 来自 `usage_records`(只有上报用量的 agent 才有),用时来自 `run_metrics`(上线后才记)。
  */
+/** 一笔点数(credits 这类 agent 自己的计费单位,不是美元)。 */
+export const CreditAmount = Schema.Struct({
+  amount: Count,
+  /** agent 给的单数名(`credit`)。 */
+  unit: Schema.String,
+  /** 复数名(`credits`);agent 没给就没有。 */
+  unitPlural: Schema.optionalKey(Schema.String),
+});
+export type CreditAmount = typeof CreditAmount.Type;
+
 export const ThreadStats = Schema.Struct({
   tokens: Schema.Struct({
     input: Count,
@@ -221,6 +231,14 @@ export const ThreadStats = Schema.Struct({
     /** 线程里所有结束了的回合数(含上线前、没计时的)。 */
     finishedTurns: Count,
     measuredSince: Schema.NullOr(Count),
+  }),
+  /**
+   * agent 自己报的点数消耗(现在只有 Kiro):合计和每个回合的,按单位分开;只算线程里还在的回合。
+   * 没有 agent 报过就都是空的。
+   */
+  credits: Schema.Struct({
+    total: Schema.Array(CreditAmount),
+    byRun: Schema.Record(Schema.String, Schema.Array(CreditAmount)),
   }),
   breakdown: Schema.Struct({
     /** 现在能重新探测:线程有开着的会话,而且它的 agent 能报上下文构成。 */

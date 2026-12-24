@@ -2,6 +2,7 @@ import {
   isActiveRunStatus,
   type Attachment,
   type Checkpoint,
+  type CreditAmount,
   type ThreadSearchResult,
   type CheckpointFile,
   type Run,
@@ -12,6 +13,7 @@ import {
 import { useAgents } from "../agents/agents.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { AttachmentThumbs } from "../composer/AttachmentThumbs.tsx";
+import { formatCredits } from "./usageView.ts";
 import {
   ArrowDown,
   ArrowRightLeft,
@@ -176,6 +178,8 @@ export interface TimelinePlanAction {
   readonly implement: () => void;
 }
 const PlanActionContext = createContext<TimelinePlanAction | null>(null);
+/** 每个回合用掉的点数(Kiro 的 credits,`ThreadStats.credits.byRun`),按 run id。 */
+const CreditsContext = createContext<Readonly<Record<string, ReadonlyArray<CreditAmount>>>>({});
 
 /** 线程当前用的 Provider(agent id):run 还在 starting 时,"正在启动 xx"要用它的名字和图标。 */
 const ThreadAgentContext = createContext<string | null>(null);
@@ -322,6 +326,7 @@ function MessageMeta({
   align,
   persistentTime = false,
   actions,
+  trailing,
 }: {
   readonly at: string;
   readonly text: string;
@@ -329,6 +334,8 @@ function MessageMeta({
   readonly persistentTime?: boolean;
   /** 复制旁边的其他按钮(编辑、重新生成、分支),和复制一样悬停才出现。 */
   readonly actions?: ReactNode;
+  /** 行最右边一直显示的说明(这个回合用掉的 credits)。 */
+  readonly trailing?: ReactNode;
 }) {
   const { formatDateTime, formatTime } = useDateTimeFormat();
   const timeEl = (
@@ -341,12 +348,14 @@ function MessageMeta({
       className={styles.meta}
       data-align={align}
       data-persistent-time={persistentTime || undefined}
+      data-trailing={trailing === undefined ? undefined : true}
     >
       {!persistentTime && align === "end" && timeEl}
       {align === "end" && actions}
       {text !== "" && <CopyButton text={text} />}
       {align === "start" && actions}
       {(persistentTime || align === "start") && timeEl}
+      {trailing !== undefined && <span className={styles.metaTrailing}>{trailing}</span>}
     </div>
   );
 }
@@ -458,9 +467,11 @@ const AssistantRow = memo(function AssistantRow({
   /** 该回合的 git 改动统计;渲染在回复文字和复制/时间工具行之间(工具行悬停才出现)。 */
   readonly checkpoint?: Checkpoint | undefined;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const rewind = useContext(RewindContext);
   const planAction = useContext(PlanActionContext);
+  const credits = useContext(CreditsContext)[item.runId];
+  const creditsText = meta && credits !== undefined ? formatCredits(credits, i18n.language) : null;
   const fork = rewind?.fork ?? null;
   const streaming = item.status === "running";
   const text = useThrottledValue(item.text, STREAM_THROTTLE_MS, streaming);
@@ -483,6 +494,18 @@ const AssistantRow = memo(function AssistantRow({
           at={item.updatedAt}
           text={item.text}
           align="start"
+          {...(creditsText === null
+            ? {}
+            : {
+                trailing: (
+                  <span
+                    title={t("timeline.turnCredits", { credits: creditsText })}
+                    data-turn-credits
+                  >
+                    {creditsText}
+                  </span>
+                ),
+              })}
           actions={
             rewindable &&
             rewind !== null && (
@@ -1174,6 +1197,8 @@ interface TimelineProps {
   readonly planAction?: TimelinePlanAction | null;
   /** 时间线外面(对话详情卡片)要跳到某一轮时用:挂载期间填入导航方法。 */
   readonly navigationRef?: RefObject<TimelineNavigation | null>;
+  /** 每个回合用掉的点数(`ThreadStats.credits.byRun`);引用要稳定。 */
+  readonly creditsByRun?: Readonly<Record<string, ReadonlyArray<CreditAmount>>>;
 }
 
 /** 从时间线外面跳转。 */
@@ -1183,6 +1208,7 @@ export interface TimelineNavigation {
 }
 
 const NO_OLDER_RUNS: ReadonlyArray<RunDigest> = [];
+const NO_CREDITS: Readonly<Record<string, ReadonlyArray<CreditAmount>>> = {};
 const loadNothing = (): Promise<void> => Promise.resolve();
 // 离挂着的那段的顶/底还剩这么远(约两三屏)就接着挂下一批
 const EDGE_MARGIN_PX = 1500;
@@ -1246,6 +1272,7 @@ export function Timeline({
   search = null,
   planAction = null,
   navigationRef,
+  creditsByRun = NO_CREDITS,
 }: TimelineProps) {
   const { t } = useTranslation();
   // 长对话只挂一段连续的 run(见 timelineWindow):往上/往下翻到边上按批扩展,跳到远处整段换掉
@@ -1618,76 +1645,78 @@ export function Timeline({
     <FindQueryContext.Provider value={findQuery}>
       <RewindContext.Provider value={rewind}>
         <PlanActionContext.Provider value={planAction}>
-          <ActionsContext.Provider value={actions}>
-            <ThreadAgentContext.Provider value={agentId}>
-              <div className={styles.root}>
-                <div className={styles.scroll} ref={scrollRef} data-gallery-scope>
-                  <div className={styles.column} data-density="compact" ref={contentRef}>
-                    <div ref={topSentinel} className={styles.sentinel} aria-hidden />
-                    {growth?.direction === "up" && (
-                      <HistoryStatus status={growth.status} onRetry={retry} />
-                    )}
-                    {turns.map((turn, turnIndex) => (
-                      <TurnBlock
-                        key={turn.key}
-                        turn={turn}
-                        anchored={
-                          !detached &&
-                          turnIndex === turns.length - 1 &&
-                          anchoredTurns.has(turn.key) &&
-                          !lastTurnSettled
-                        }
-                        initialKeys={initialKeys}
-                      />
-                    ))}
-                    {growth?.direction === "down" && (
-                      <HistoryStatus status={growth.status} onRetry={retry} />
-                    )}
-                    {detached && (
-                      <div ref={bottomSentinel} className={styles.sentinel} aria-hidden />
-                    )}
+          <CreditsContext.Provider value={creditsByRun}>
+            <ActionsContext.Provider value={actions}>
+              <ThreadAgentContext.Provider value={agentId}>
+                <div className={styles.root}>
+                  <div className={styles.scroll} ref={scrollRef} data-gallery-scope>
+                    <div className={styles.column} data-density="compact" ref={contentRef}>
+                      <div ref={topSentinel} className={styles.sentinel} aria-hidden />
+                      {growth?.direction === "up" && (
+                        <HistoryStatus status={growth.status} onRetry={retry} />
+                      )}
+                      {turns.map((turn, turnIndex) => (
+                        <TurnBlock
+                          key={turn.key}
+                          turn={turn}
+                          anchored={
+                            !detached &&
+                            turnIndex === turns.length - 1 &&
+                            anchoredTurns.has(turn.key) &&
+                            !lastTurnSettled
+                          }
+                          initialKeys={initialKeys}
+                        />
+                      ))}
+                      {growth?.direction === "down" && (
+                        <HistoryStatus status={growth.status} onRetry={retry} />
+                      )}
+                      {detached && (
+                        <div ref={bottomSentinel} className={styles.sentinel} aria-hidden />
+                      )}
+                    </div>
                   </div>
+                  {viewPrefs.outline && outline.length >= OUTLINE_MIN_ENTRIES && (
+                    <OutlineRail
+                      entries={outline}
+                      side={viewPrefs.outlineSide}
+                      scrollRef={scrollRef}
+                      onJump={jump}
+                      revision={`${lo}\0${hi}\0${turns.length}`}
+                    />
+                  )}
+                  {find?.open === true && (
+                    <ThreadFindBar
+                      focusRequest={find.focusRequest}
+                      onClose={find.onClose}
+                      contentRef={contentRef}
+                      scrollRef={scrollRef}
+                      reveal={revealFindMatch}
+                      onQuery={setFindQuery}
+                      onActiveItem={onActiveFindItem}
+                      remote={remoteFind}
+                    />
+                  )}
+                  {viewPrefs.scrollToBottom && away && (
+                    <div className={styles.toBottomWrap}>
+                      <FadeIn from="up">
+                        <Button
+                          icon
+                          round
+                          className={styles.toBottom}
+                          aria-label={t("timeline.scrollToBottom")}
+                          title={t("timeline.scrollToBottom")}
+                          onClick={toEnd}
+                        >
+                          <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
+                        </Button>
+                      </FadeIn>
+                    </div>
+                  )}
                 </div>
-                {viewPrefs.outline && outline.length >= OUTLINE_MIN_ENTRIES && (
-                  <OutlineRail
-                    entries={outline}
-                    side={viewPrefs.outlineSide}
-                    scrollRef={scrollRef}
-                    onJump={jump}
-                    revision={`${lo}\0${hi}\0${turns.length}`}
-                  />
-                )}
-                {find?.open === true && (
-                  <ThreadFindBar
-                    focusRequest={find.focusRequest}
-                    onClose={find.onClose}
-                    contentRef={contentRef}
-                    scrollRef={scrollRef}
-                    reveal={revealFindMatch}
-                    onQuery={setFindQuery}
-                    onActiveItem={onActiveFindItem}
-                    remote={remoteFind}
-                  />
-                )}
-                {viewPrefs.scrollToBottom && away && (
-                  <div className={styles.toBottomWrap}>
-                    <FadeIn from="up">
-                      <Button
-                        icon
-                        round
-                        className={styles.toBottom}
-                        aria-label={t("timeline.scrollToBottom")}
-                        title={t("timeline.scrollToBottom")}
-                        onClick={toEnd}
-                      >
-                        <ArrowDown size={15} strokeWidth={1.75} aria-hidden />
-                      </Button>
-                    </FadeIn>
-                  </div>
-                )}
-              </div>
-            </ThreadAgentContext.Provider>
-          </ActionsContext.Provider>
+              </ThreadAgentContext.Provider>
+            </ActionsContext.Provider>
+          </CreditsContext.Provider>
         </PlanActionContext.Provider>
       </RewindContext.Provider>
     </FindQueryContext.Provider>

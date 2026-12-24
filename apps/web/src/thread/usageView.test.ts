@@ -2,6 +2,7 @@ import type { ContextBreakdown, ContextUsage, ThreadStats } from "@zulv/contract
 import { describe, expect, it } from "vite-plus/test";
 import {
   contextView,
+  formatCredits,
   formatDuration,
   hasCost,
   hasUsage,
@@ -63,6 +64,7 @@ const stats = (over: Partial<ThreadStats["tokens"]> = {}): ThreadStats => ({
     finishedTurns: 1,
     measuredSince: null,
   },
+  credits: { total: [], byRun: {} },
   breakdown: { supported: false, data: null, stale: true },
 });
 
@@ -142,5 +144,30 @@ describe("what to show", () => {
     expect(hasCost(stats().cost)).toBe(false);
     expect(hasCost({ ...stats().cost, unpricedTokens: 5 })).toBe(true);
     expect(hasCost({ ...stats().cost, source: "estimated" })).toBe(true);
+  });
+});
+
+describe("formatCredits", () => {
+  it("writes the amount with the agent's unit, small amounts as <0.01", () => {
+    expect(formatCredits([{ amount: 0.1566, unit: "credit", unitPlural: "credits" }], "en")).toBe(
+      "0.16 credits",
+    );
+    expect(formatCredits([{ amount: 1, unit: "credit", unitPlural: "credits" }], "en")).toBe(
+      "1 credit",
+    );
+    expect(formatCredits([{ amount: 0.004, unit: "credit" }], "en")).toBe("<0.01 credit");
+    expect(
+      formatCredits(
+        [
+          { amount: 2, unit: "credit", unitPlural: "credits" },
+          { amount: 3, unit: "request", unitPlural: "requests" },
+        ],
+        "en",
+      ),
+    ).toBe("2 credits · 3 requests");
+  });
+  it("is null when there is nothing to show", () => {
+    expect(formatCredits([], "en")).toBeNull();
+    expect(formatCredits([{ amount: 0, unit: "credit" }], "en")).toBeNull();
   });
 });

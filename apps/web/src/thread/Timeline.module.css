@@ -199,6 +199,27 @@
   opacity: 1;
 }
 
+/* 行最右边的说明(这个回合用掉的 credits):一直显示,别的按钮照旧悬停才出现 */
+.meta[data-trailing] {
+  opacity: 1;
+}
+.meta[data-trailing] > :not(.metaTrailing) {
+  opacity: 0;
+  transition: opacity var(--duration-base) var(--ease);
+}
+.rowBody:hover .meta[data-trailing] > *,
+.meta[data-trailing]:focus-within > * {
+  opacity: 1;
+}
+.metaTrailing {
+  margin-left: auto;
+  padding-right: 2px;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .metaTime {
   color: var(--text-3);
   font-size: var(--font-size-xs);
@@ -462,6 +483,7 @@ button.workLine:focus-visible {
 @media (pointer: coarse) {
   .meta,
   .meta[data-persistent-time] > button,
+  .meta[data-trailing] > *,
   .turnTime {
     opacity: 1;
   }

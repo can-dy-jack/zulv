@@ -3,7 +3,61 @@ import {
   KIRO_AUTOPILOT_CONFIG_ID,
   kiroAutopilotValue,
   parseKiroContextBreakdown,
+  parseKiroTurnCredits,
 } from "./acpKiro.ts";
+
+describe("parseKiroTurnCredits", () => {
+  const completion = (kiro: Record<string, unknown>) => ({
+    kiro: { kind: "turn_completion", status: "success", ...kiro },
+  });
+  it("reads the turn's credits from real Kiro 3.14.0 output", () => {
+    expect(
+      parseKiroTurnCredits(
+        completion({
+          elapsedTime: 3735,
+          promptTurnSummaries: [
+            {
+              unit: "credit",
+              unitPlural: "credits",
+              usage: 0.1004007769485904,
+              usedTools: ["read_file"],
+            },
+          ],
+        }),
+      ),
+    ).toEqual([{ unit: "credit", unitPlural: "credits", amount: 0.1004007769485904 }]);
+  });
+  it("adds up summaries of the same unit and drops zero or broken ones", () => {
+    expect(
+      parseKiroTurnCredits(
+        completion({
+          promptTurnSummaries: [
+            { unit: "credit", usage: 0.25 },
+            { unit: "credit", unitPlural: "credits", usage: 0.5 },
+            { unit: "credit", usage: 0 },
+            { usage: 1 },
+            "junk",
+          ],
+        }),
+      ),
+    ).toEqual([{ unit: "credit", amount: 0.75 }]);
+  });
+  it("ignores the session total, replayed history and other session info", () => {
+    expect(
+      parseKiroTurnCredits({
+        kiro: { kind: "session_usage", credits: [{ unit: "credit", usage: 1 }] },
+      }),
+    ).toBeNull();
+    expect(
+      parseKiroTurnCredits(
+        completion({ replay: true, promptTurnSummaries: [{ unit: "credit", usage: 1 }] }),
+      ),
+    ).toBeNull();
+    expect(parseKiroTurnCredits(completion({ promptTurnSummaries: [] }))).toBeNull();
+    expect(parseKiroTurnCredits({ codex: {} })).toBeNull();
+    expect(parseKiroTurnCredits(undefined)).toBeNull();
+  });
+});
 
 describe("parseKiroContextBreakdown", () => {
   it("parses the full breakdown from real Kiro 3.13.0 output", () => {

@@ -61,6 +61,22 @@ CREATE TABLE IF NOT EXISTS context_breakdowns (
 );
 `;
 
+// 回合用掉的点数(`credits.ts`,Kiro 的 credits 这类 agent 自己的计费单位,不换算成美元):每个 run 每种单位一行,
+// 一个回合报好几次就累加。和 `usage_records` 一样不随线程删除。
+const CREDITS = `
+CREATE TABLE IF NOT EXISTS run_credits (
+  run_id TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  thread_id TEXT NOT NULL,
+  agent_id TEXT NOT NULL,
+  unit_plural TEXT,
+  amount REAL NOT NULL,
+  recorded_at INTEGER NOT NULL,
+  PRIMARY KEY (run_id, unit)
+);
+CREATE INDEX IF NOT EXISTS run_credits_thread_idx ON run_credits(thread_id);
+`;
+
 const INDEXES = `
 CREATE INDEX IF NOT EXISTS usage_records_time_idx ON usage_records(recorded_at);
 CREATE INDEX IF NOT EXISTS usage_records_thread_idx ON usage_records(thread_id);
@@ -109,4 +125,5 @@ export function ensureUsageSchema(db: Db): void {
   db.exec(INDEXES);
   db.exec(METRICS);
   db.exec(BREAKDOWNS);
+  db.exec(CREDITS);
 }
