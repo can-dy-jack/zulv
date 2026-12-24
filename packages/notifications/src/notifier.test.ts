@@ -126,12 +126,57 @@ describe("createNotifier", () => {
   });
 });
 
+describe("in-page sound", () => {
+  it("plays its own chime per kind, keeps the system notification silent, and respects the switch", () => {
+    const played: string[] = [];
+    const { env, shown } = fakeEnv("granted", { playSound: (kind) => void played.push(kind) });
+    let current = prefs();
+    const notifier = createNotifier({
+      env,
+      getPreferences: () => current,
+      getContext: () => away,
+      describe: () => content,
+      open: () => {},
+    });
+    notifier.notify(event);
+    notifier.notify({ kind: "approval", threadId: "t1", runId: "r2" });
+    expect(played).toEqual(["completed", "approval"]);
+    expect(shown.map((item) => item.options?.silent)).toEqual([true, true]);
+    current = prefs({ sound: false });
+    notifier.notify({ kind: "completed", threadId: "t1", runId: "r3" });
+    expect(played).toHaveLength(2);
+  });
+
+  it("still sounds when the system notification cannot be shown, but not when the policy says no", () => {
+    const played: string[] = [];
+    const denied = fakeEnv("denied", { playSound: (kind) => void played.push(kind) });
+    const options = { getContext: () => away, describe: () => content, open: () => {} };
+    expect(
+      createNotifier({ ...options, env: denied.env, getPreferences: () => prefs() }).notify(event),
+    ).toBe(false);
+    expect(played).toEqual(["completed"]);
+    createNotifier({
+      ...options,
+      env: denied.env,
+      getPreferences: () => prefs({ enabled: false }),
+    }).notify(event);
+    expect(played).toEqual(["completed"]);
+  });
+});
+
 describe("sendTestNotification", () => {
   it("ignores the master switch but needs permission", () => {
     const granted = fakeEnv("granted");
     expect(sendTestNotification(granted.env, prefs({ enabled: false }), content)).toBe(true);
     expect(granted.shown[0]?.options?.tag).toBe("zulv:test");
     expect(sendTestNotification(fakeEnv("default").env, prefs(), content)).toBe(false);
+  });
+  it("plays the chime when sound is on", () => {
+    const played: string[] = [];
+    const { env } = fakeEnv("granted", { playSound: (kind) => void played.push(kind) });
+    sendTestNotification(env, prefs(), content);
+    sendTestNotification(env, prefs({ sound: false }), content);
+    expect(played).toEqual(["completed"]);
   });
 });
 

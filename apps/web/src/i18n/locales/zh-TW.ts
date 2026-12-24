@@ -1458,7 +1458,7 @@ export const zhTW = {
     system: {
       title: "系統通知設定",
       description:
-        "測試通知沒有彈出或沒有聲音時，到系統的通知設定中允許 zulv 通知，把提醒樣式設為「橫幅」或「提醒」並開啟聲音；也檢查專注模式／勿擾是否開著。開發版在 macOS 上可能顯示為 “Electron”。",
+        "測試通知沒有彈出時，到系統的通知設定中允許 zulv 通知，把提醒樣式設為「橫幅」或「提醒」；也檢查專注模式／勿擾是否開著。開發版在 macOS 上可能顯示為 “Electron”。",
       open: "開啟系統設定",
     },
     enabled: {
@@ -1474,7 +1474,8 @@ export const zhTW = {
     behavior: { section: "通知方式" },
     sound: {
       title: "提示音",
-      description: "使用系統預設提示音；是否發聲還取決於系統的通知設定。",
+      description:
+        "回覆完成、需要審批、執行失敗各有一種提示音，由 zulv 自己播放，不依賴系統的通知聲音設定。",
     },
     onlyWhenUnfocused: {
       title: "僅在視窗不在前景時通知",

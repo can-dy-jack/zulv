@@ -29,8 +29,8 @@ function show(
       body: content.body,
       // 同一个 run 的同一种通知,浏览器只留一条(多个标签页也只弹一次)
       tag: options.tag,
-      // 不静音就由系统播放默认提示音
-      silent: !options.sound,
+      // 提示音由页面自己放(`env.playSound`)时系统通知静音;没有它才退回系统的默认提示音
+      silent: env.playSound !== undefined || !options.sound,
     });
     notification.onclick = () => {
       env.focusWindow?.();
@@ -53,6 +53,8 @@ export function createNotifier(options: NotifierOptions): Notifier {
     notify(event) {
       const preferences = options.getPreferences();
       if (!shouldNotify(preferences, event, options.getContext())) return false;
+      // 系统通知弹不出来(没给权限)也照样响:用户开了提示音,至少能听到
+      if (preferences.sound) options.env.playSound?.(event.kind);
       return show(options.env, options.describe(event), {
         tag: `zulv:${event.kind}:${event.runId}`,
         sound: preferences.sound,
@@ -68,6 +70,7 @@ export function sendTestNotification(
   preferences: NotificationPreferences,
   content: NotificationContent,
 ): boolean {
+  if (preferences.sound) env.playSound?.("completed");
   return show(env, content, {
     tag: "zulv:test",
     sound: preferences.sound,

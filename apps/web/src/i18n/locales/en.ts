@@ -1509,7 +1509,7 @@ export const en = {
     system: {
       title: "System notification settings",
       description:
-        "If the test notification doesn’t appear or has no sound, allow zulv in your system’s notification settings, set the alert style to Banners or Alerts and turn sound on; also check that Focus / Do Not Disturb is off. On macOS the development build may be listed as “Electron”.",
+        "If the test notification doesn’t appear, allow zulv in your system’s notification settings and set the alert style to Banners or Alerts; also check that Focus / Do Not Disturb is off. On macOS the development build may be listed as “Electron”.",
       open: "Open system settings",
     },
     enabled: {
@@ -1530,7 +1530,7 @@ export const en = {
     sound: {
       title: "Sound",
       description:
-        "Uses the system’s default notification sound; whether it plays also depends on your system notification settings.",
+        "A finished reply, an approval request and a failed run each have their own chime. zulv plays it itself, so it doesn’t depend on your system’s notification sound settings.",
     },
     onlyWhenUnfocused: {
       title: "Only when the window isn’t in front",

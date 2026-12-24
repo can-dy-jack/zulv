@@ -1460,7 +1460,7 @@ export const zhCN = {
     system: {
       title: "系统通知设置",
       description:
-        "测试通知没有弹出或没有声音时，到系统的通知设置里允许 zulv 通知，把提醒样式设为“横幅”或“提醒”并打开声音；也检查专注模式 / 勿扰是否开着。开发版在 macOS 上可能显示为 “Electron”。",
+        "测试通知没有弹出时，到系统的通知设置里允许 zulv 通知，把提醒样式设为“横幅”或“提醒”；也检查专注模式 / 勿扰是否开着。开发版在 macOS 上可能显示为 “Electron”。",
       open: "打开系统设置",
     },
     enabled: {
@@ -1476,7 +1476,8 @@ export const zhCN = {
     behavior: { section: "通知方式" },
     sound: {
       title: "提示音",
-      description: "使用系统默认提示音；是否发声还取决于系统的通知设置。",
+      description:
+        "回复完成、需要审批、运行失败各有一种提示音，由 zulv 自己播放，不依赖系统的通知声音设置。",
     },
     onlyWhenUnfocused: {
       title: "仅在窗口不在前台时通知",
