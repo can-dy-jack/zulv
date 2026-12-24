@@ -1,4 +1,9 @@
-import type { AgentInfo, AgentVersionEntry } from "@zulv/contracts";
+import type {
+  AgentInfo,
+  AgentPackageRole,
+  AgentVersionEntry,
+  AgentVersionList,
+} from "@zulv/contracts";
 /** 一行的结论:界面据此选徽标和提示。 */
 export type VersionVerdict =
   | { readonly kind: "latest" }
@@ -47,62 +52,6 @@ export function sortVersionEntries(
     .map(({ entry }) => entry);
 }
 
-/** 列表上方的筛选:`issues` 把查询失败、无法判断、没装的归在一起。 */
-export type VersionFilter = "all" | "outdated" | "latest" | "issues";
-export const VERSION_FILTERS: ReadonlyArray<VersionFilter> = [
-  "all",
-  "outdated",
-  "latest",
-  "issues",
-];
-export const filterOfVerdict = (kind: VersionVerdict["kind"]): Exclude<VersionFilter, "all"> =>
-  kind === "outdated" ? "outdated" : kind === "latest" ? "latest" : "issues";
-export interface VersionSummary {
-  readonly total: number;
-  readonly outdated: number;
-  readonly latest: number;
-  readonly unknown: number;
-  readonly failed: number;
-  readonly notInstalled: number;
-  readonly disabled: number;
-  /** `unknown` + `failed` + `notInstalled` + `disabled`。 */
-  readonly issues: number;
-}
-export function summarizeVersions(
-  entries: ReadonlyArray<AgentVersionEntry>,
-  agents: ReadonlyMap<string, VersionAgent>,
-): VersionSummary {
-  const counts = {
-    outdated: 0,
-    latest: 0,
-    unknown: 0,
-    failed: 0,
-    "not-installed": 0,
-    disabled: 0,
-  };
-  for (const entry of entries) counts[versionVerdict(entry, agents.get(entry.agentId)).kind] += 1;
-  return {
-    total: entries.length,
-    outdated: counts.outdated,
-    latest: counts.latest,
-    unknown: counts.unknown,
-    failed: counts.failed,
-    notInstalled: counts["not-installed"],
-    disabled: counts.disabled,
-    issues: counts.unknown + counts.failed + counts["not-installed"] + counts.disabled,
-  };
-}
-export function filterVersionEntries(
-  entries: ReadonlyArray<AgentVersionEntry>,
-  agents: ReadonlyMap<string, VersionAgent>,
-  filter: VersionFilter,
-): ReadonlyArray<AgentVersionEntry> {
-  if (filter === "all") return entries;
-  return entries.filter(
-    (entry) => filterOfVerdict(versionVerdict(entry, agents.get(entry.agentId)).kind) === filter,
-  );
-}
-
 /**
  * agent 本体那一行的最新版本要不要标成"有更新"。`entry.status` 把适配器也算进去了,
  * 所以只靠适配器有更新的时候,agent 这一行(当前版本已经等于最新版本)不该标。
@@ -126,4 +75,51 @@ export function canUpgradeVersionEntry(
   return entry.adapter !== undefined
     ? entry.adapter.status === "outdated"
     : entry.status === "outdated";
+}
+
+/** 一键升级核对过的(有 `packages`)和没核对过的分开放。两组各自保持 `sortVersionEntries` 的顺序。 */
+export function splitVerified(entries: ReadonlyArray<AgentVersionEntry>): {
+  readonly verified: ReadonlyArray<AgentVersionEntry>;
+  readonly unverified: ReadonlyArray<AgentVersionEntry>;
+} {
+  return {
+    verified: entries.filter((entry) => entry.packages !== undefined),
+    unverified: entries.filter((entry) => entry.packages === undefined),
+  };
+}
+
+/** 现在能一键升级的一份安装:核对过的包,或没核对过但由 zulv 装的整个 Provider(`packageId` 为 null)。 */
+export interface UpgradeCandidate {
+  readonly key: string;
+  readonly agentId: string;
+  readonly packageId: AgentPackageRole | null;
+}
+
+/**
+ * 侧栏入口上的数字:能一键升级的安装有几份。几个实例共用同一份安装(同一个 `key`)只算一次;
+ * 关着的、没装的不算。
+ */
+export function upgradeCandidates(
+  list: AgentVersionList | null,
+  agents: ReadonlyMap<string, VersionAgent & Pick<AgentInfo, "setup">>,
+): ReadonlyArray<UpgradeCandidate> {
+  if (list === null) return [];
+  const seen = new Set<string>();
+  const result: UpgradeCandidate[] = [];
+  const add = (candidate: UpgradeCandidate) => {
+    if (seen.has(candidate.key)) return;
+    seen.add(candidate.key);
+    result.push(candidate);
+  };
+  for (const entry of list.versions) {
+    const agent = agents.get(entry.agentId);
+    if (agent?.installed === false || agent?.enabled === false) continue;
+    if (entry.packages !== undefined) {
+      for (const item of entry.packages)
+        if (item.canUpgrade) add({ key: item.key, agentId: entry.agentId, packageId: item.id });
+    } else if (canUpgradeVersionEntry(entry, agent)) {
+      add({ key: `agent:${entry.agentId}`, agentId: entry.agentId, packageId: null });
+    }
+  }
+  return result;
 }

@@ -74,6 +74,7 @@ import {
   modelPlanRulesOf,
   modelPricingOf,
 } from "./modelGroups/index.ts";
+import { CLAUDE_PACKAGES, CODEX_PACKAGES, type UpgradePackageSpec } from "./packageUpgrade.ts";
 import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
 import { getPromptSuggestions } from "../persistence/settings.ts";
@@ -156,6 +157,23 @@ export interface AgentDef {
   readonly credentials?: CredentialCheck;
   /** 查最新版本的来源;不写时,有 npm 安装包的用那个包,其余查不了。必须和已装的是同一条版本线,否则比出来的结论没有意义。 */
   readonly latest?: LatestSource | LatestResolver;
+  /** 一键升级核对过的包(见 `packageUpgrade.ts`);写了的 Provider 在版本弹窗里算"已验证"。 */
+  readonly packages?: ReadonlyArray<UpgradePackageSpec>;
+}
+
+/** 一键升级核对过的一个包现在在哪儿(见 `AgentRegistry.packageTargets`)。 */
+export interface PackageTarget {
+  readonly spec: UpgradePackageSpec;
+  /** PATH 上(或环境变量指定的)那个可执行文件的绝对路径;没找到是 null。 */
+  readonly command: string | null;
+  /** 用的是 zulv 装的那份(升级走 `upgrade`)。 */
+  readonly managed: boolean;
+  /** zulv 的会话用的就是它。 */
+  readonly inUse: boolean;
+  /** ACP 适配器自带的那份背后程序的版本(背后程序没被环境变量指定时才有)。 */
+  readonly bundled?: string;
+  /** 升级时用的环境:服务端自己的,不带实例的环境变量(升级的是整台电脑上的那份)。 */
+  readonly env: NodeJS.ProcessEnv;
 }
 
 export interface ResolvedAgent {
@@ -208,6 +226,8 @@ export interface AgentRegistry extends AgentResolver {
   }>;
   /** 适配器背后那个程序实际会用的版本(读文件,必要时问用户指定的可执行文件);读不出来是 null。 */
   underlyingVersion(agentId: string): Promise<string | null>;
+  /** 一键升级核对过的 Provider(预设写了 `packages`)的各个包现在在哪儿;其余的是空数组。不启动进程。 */
+  packageTargets(agentId: string): ReadonlyArray<PackageTarget>;
   /** ACP Registry 里某个条目的版本;会联网,拉不到时抛错。 */
   registryVersion(
     registryId: string,
@@ -322,6 +342,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       latest: { npm: "@anthropic-ai/claude-code" },
     },
     hint: { url: "https://github.com/agentclientprotocol/claude-agent-acp" },
+    packages: CLAUDE_PACKAGES,
   },
   {
     id: "codex",
@@ -342,6 +363,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       latest: { npm: "@openai/codex" },
     },
     hint: { url: "https://github.com/agentclientprotocol/codex-acp" },
+    packages: CODEX_PACKAGES,
   },
   {
     id: "omp",
@@ -1868,6 +1890,52 @@ export function createAgentRegistry({
       return path === null ? null : readDependencyVersion(path, spec.dependency, spec.versionField);
     },
     registryVersion: (registryId, options) => acpRegistry.version(registryId, options),
+    packageTargets(agentId) {
+      const agent = all().find((candidate) => candidate.id === agentId);
+      if (agent === undefined || agent.source !== "builtin") return [];
+      const specs = presetOf(agent.base ?? agent.id)?.packages;
+      if (specs === undefined) return [];
+      const agentEnv = launchEnv(agent);
+      const underlying = underlyingOf(agent);
+      return specs.map((spec): PackageTarget => {
+        if (spec.locate === "launch") {
+          const [command] = launchCommand(agent);
+          const path = command === undefined ? null : resolveExecutable(command, env);
+          const managed =
+            path !== null &&
+            agent.install !== undefined &&
+            path === installer.managedCommand(installKeyOf(agent), agent.install);
+          const override =
+            underlying === undefined
+              ? undefined
+              : (agentEnv[underlying.executableEnv] ?? env[underlying.executableEnv])?.trim();
+          const bundled =
+            path === null || underlying === undefined || (override !== undefined && override !== "")
+              ? null
+              : readDependencyVersion(path, underlying.dependency, underlying.versionField);
+          return {
+            spec,
+            command: path,
+            managed,
+            inUse: true,
+            ...(bundled === null ? {} : { bundled }),
+            env,
+          };
+        }
+        const override =
+          spec.locate.env === undefined
+            ? undefined
+            : (agentEnv[spec.locate.env] ?? env[spec.locate.env])?.trim();
+        const chosen = override !== undefined && override !== "" ? override : spec.locate.bin;
+        return {
+          spec,
+          command: resolveExecutable(chosen, env),
+          managed: false,
+          inUse: chosen === override,
+          env,
+        };
+      });
+    },
     quotaTargets(agentId) {
       const targets: Array<QuotaProbeTarget> = [];
       for (const agent of all()) {

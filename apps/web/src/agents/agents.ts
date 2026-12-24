@@ -13,6 +13,7 @@ import type {
   AgentList,
   AgentModel,
   AgentModelState,
+  AgentPackageRole,
   AgentProfile,
   AgentSource,
   AgentVersionList,
@@ -275,6 +276,53 @@ export async function upgradeAgent(
     await refreshAgents();
     throw error;
   }
+}
+
+/** 一个正在进行的升级:`packageId` 为 null 时是整个 Provider(zulv 装的那份,走 `upgradeAgent`)。 */
+export interface RunningUpgrade {
+  readonly agentId: string;
+  readonly packageId: AgentPackageRole | null;
+}
+const upgradesStore = createStore<ReadonlyMap<string, RunningUpgrade>>(new Map());
+/** 这个客户端发起、还没结束的升级(键是 `AgentVersionPackage.key`,整个 Provider 是 `agent:<id>`)。 */
+export const useRunningUpgrades = (): ReadonlyMap<string, RunningUpgrade> =>
+  useSyncExternalStore(upgradesStore.subscribe, upgradesStore.getState);
+async function tracked<T>(key: string, upgrade: RunningUpgrade, run: () => Promise<T>): Promise<T> {
+  upgradesStore.setState((prev) => new Map(prev).set(key, upgrade));
+  try {
+    return await run();
+  } finally {
+    upgradesStore.setState((prev) => {
+      const next = new Map(prev);
+      next.delete(key);
+      return next;
+    });
+  }
+}
+/** 升级整个 Provider(zulv 装的那份),期间记在 `useRunningUpgrades` 里。 */
+export const upgradeAgentTracked = (agentId: string) =>
+  tracked(`agent:${agentId}`, { agentId, packageId: null }, () => upgradeAgent(agentId));
+/**
+ * 升级一键升级核对过的 Provider 的某个包(Claude Code 的 ACP 适配器或 CLI):服务端按原来的安装方式升级,
+ * 装完才返回,顺带给回新的 Provider 列表和版本列表。
+ */
+export function upgradeAgentPackage(
+  agentId: string,
+  packageId: AgentPackageRole,
+  key: string,
+): Promise<{ readonly upgraded: boolean; readonly version: string | null }> {
+  return tracked(key, { agentId, packageId }, async () => {
+    try {
+      const result = await connection.request("upgradeAgentPackage", { agentId, packageId });
+      store.setState(result.agents);
+      versionsStore.setState(result.versions);
+      return { upgraded: result.upgraded, version: result.version };
+    } catch (error) {
+      await refreshAgents();
+      await loadAgentVersions(false).catch(() => {});
+      throw error;
+    }
+  });
 }
 
 /** 某个 Provider 的登录状态和方式(服务端按需 spawn 它读 authMethods);登录进行中靠轮询它拿进度。 */

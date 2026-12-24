@@ -1,11 +1,11 @@
-import type { AgentVersionEntry } from "@zulv/contracts";
+import type { AgentInfo, AgentVersionEntry } from "@zulv/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   agentLineOutdated,
   canUpgradeVersionEntry,
-  filterVersionEntries,
   sortVersionEntries,
-  summarizeVersions,
+  splitVerified,
+  upgradeCandidates,
   versionVerdict,
 } from "./agentVersions.ts";
 const entry = (agentId: string, patch: Partial<AgentVersionEntry> = {}): AgentVersionEntry => ({
@@ -57,41 +57,6 @@ describe("sortVersionEntries", () => {
       "same2",
       "missing",
     ]);
-  });
-});
-
-describe("summarizeVersions and filterVersionEntries", () => {
-  const entries = [
-    entry("old", { status: "outdated" }),
-    entry("same"),
-    entry("nosource", { latest: null, status: "unknown" }),
-    entry("failed", { latest: null, status: "unknown", message: "npm answered 500" }),
-    entry("missing", { current: null, status: "unknown" }),
-    entry("off", { latest: null, status: "unknown" }),
-  ];
-  const agents = new Map([
-    ["missing", { installed: false, enabled: true }],
-    ["off", { installed: true, enabled: false }],
-  ]);
-  it("counts each verdict and groups the problem ones", () => {
-    expect(summarizeVersions(entries, agents)).toEqual({
-      total: 6,
-      outdated: 1,
-      latest: 1,
-      unknown: 1,
-      failed: 1,
-      notInstalled: 1,
-      disabled: 1,
-      issues: 4,
-    });
-  });
-  it("filters by group, and all keeps everything", () => {
-    const ids = (filter: Parameters<typeof filterVersionEntries>[2]) =>
-      filterVersionEntries(entries, agents, filter).map((item) => item.agentId);
-    expect(ids("all")).toHaveLength(6);
-    expect(ids("outdated")).toEqual(["old"]);
-    expect(ids("latest")).toEqual(["same"]);
-    expect(ids("issues")).toEqual(["nosource", "failed", "missing", "off"]);
   });
 });
 
@@ -184,5 +149,62 @@ describe("canUpgradeVersionEntry", () => {
     });
     expect(canUpgradeVersionEntry(adapterOutdated, managed)).toBe(true);
     expect(canUpgradeVersionEntry(onlyUnderlyingOutdated, managed)).toBe(false);
+  });
+});
+
+describe("upgradeCandidates", () => {
+  const pkg = (
+    id: "acp" | "cli",
+    key: string,
+    canUpgrade: boolean,
+  ): NonNullable<AgentVersionEntry["packages"]>[number] => ({
+    id,
+    package: id,
+    product: "Claude Code",
+    path: `/bin/${id}`,
+    key,
+    current: "1.0.0",
+    latest: canUpgrade ? "2.0.0" : "1.0.0",
+    status: canUpgrade ? "outdated" : "latest",
+    method: "npm",
+    canUpgrade,
+    upgrading: false,
+    inUse: true,
+  });
+  it("counts each installation once across instances, skipping disabled providers", () => {
+    const list = {
+      checkedAt: 0,
+      versions: [
+        entry("claude", {
+          status: "outdated",
+          packages: [pkg("acp", "k1", true), pkg("cli", "k2", false)],
+        }),
+        entry("claude-2", {
+          status: "outdated",
+          packages: [pkg("acp", "k1", true), pkg("cli", "k3", true)],
+        }),
+        entry("claude-off", { status: "outdated", packages: [pkg("acp", "k4", true)] }),
+        entry("codex", { status: "outdated" }),
+      ],
+    };
+    const setup = { canUpgrade: true } as NonNullable<AgentInfo["setup"]>;
+    const agents = new Map<string, Pick<AgentInfo, "installed" | "enabled" | "setup">>([
+      ["claude-off", { installed: true, enabled: false }],
+      ["codex", { installed: true, enabled: true, setup }],
+    ]);
+    expect(upgradeCandidates(list, agents)).toEqual([
+      { key: "k1", agentId: "claude", packageId: "acp" },
+      { key: "k3", agentId: "claude-2", packageId: "cli" },
+      { key: "agent:codex", agentId: "codex", packageId: null },
+    ]);
+    expect(upgradeCandidates(null, agents)).toEqual([]);
+  });
+  it("splits verified providers from the rest", () => {
+    const { verified, unverified } = splitVerified([
+      entry("claude", { packages: [] }),
+      entry("codex"),
+    ]);
+    expect(verified.map((item) => item.agentId)).toEqual(["claude"]);
+    expect(unverified.map((item) => item.agentId)).toEqual(["codex"]);
   });
 });

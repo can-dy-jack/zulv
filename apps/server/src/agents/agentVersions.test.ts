@@ -1,4 +1,7 @@
 import type { AgentInfo } from "@zulv/contracts";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   compareVersions,
@@ -7,7 +10,8 @@ import {
   NpmUnavailableError,
   type NpmRunner,
 } from "./agentVersions.ts";
-import type { AgentRegistry, LatestResolver, LatestSource } from "./agents.ts";
+import type { AgentRegistry, LatestResolver, LatestSource, PackageTarget } from "./agents.ts";
+import { CLAUDE_PACKAGES, type UpgradePlan } from "./packageUpgrade.ts";
 
 const info = (id: string, patch: Partial<AgentInfo> = {}): AgentInfo => ({
   id,
@@ -53,6 +57,7 @@ function stub(
       return { info: agents.find((agent) => agent.id === id)!, deferred: false };
     },
     underlyingVersion: async (id: string) => underlying[id] ?? null,
+    packageTargets: () => [],
     registryVersion: async (id: string, options?: { fresh?: boolean }) => {
       registryCalls.push({ id, fresh: options?.fresh });
       return registry[id] ?? null;
@@ -576,5 +581,154 @@ describe("createAgentVersions", () => {
       expect(urls).toEqual([]);
       expect(entry!.adapter).toMatchObject({ current: "0.113.0", latest: null, status: "unknown" });
     });
+  });
+});
+
+describe("package upgrades", () => {
+  const acpSpec = CLAUDE_PACKAGES.find((spec) => spec.id === "acp")!;
+  const cliSpec = CLAUDE_PACKAGES.find((spec) => spec.id === "cli")!;
+  /** 磁盘上搭一个 nvm 式的 npm 全局适配器和一个原生安装的 claude。 */
+  function layout() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "zulv-pkg-upgrade-")));
+    const prefix = join(root, "node");
+    const pkg = join(prefix, "lib", "node_modules", "@agentclientprotocol", "claude-agent-acp");
+    mkdirSync(join(pkg, "dist"), { recursive: true });
+    mkdirSync(join(prefix, "bin"), { recursive: true });
+    const writeAcp = (version: string) =>
+      writeFileSync(
+        join(pkg, "package.json"),
+        JSON.stringify({ name: "@agentclientprotocol/claude-agent-acp", version }),
+      );
+    writeAcp("0.119.0");
+    writeFileSync(join(pkg, "dist", "index.js"), "");
+    symlinkSync(join(pkg, "dist", "index.js"), join(prefix, "bin", "claude-agent-acp"));
+    // 前缀自带的 npm(nvm 那样);升级时用它
+    writeFileSync(join(prefix, "bin", "npm"), "#!/bin/sh\n", { mode: 0o755 });
+    const versions = join(root, ".local", "share", "claude", "versions");
+    mkdirSync(versions, { recursive: true });
+    mkdirSync(join(root, ".local", "bin"), { recursive: true });
+    const claude = join(root, ".local", "bin", "claude");
+    const pointClaude = (version: string) => {
+      writeFileSync(join(versions, version), "");
+      rmSync(claude, { force: true });
+      symlinkSync(join(versions, version), claude);
+    };
+    pointClaude("2.1.351");
+    return { acp: join(prefix, "bin", "claude-agent-acp"), claude, prefix, writeAcp, pointClaude };
+  }
+  function setup(disk: ReturnType<typeof layout>, nativeLatest = "2.1.358") {
+    const cli = { ...cliSpec, native: { ...cliSpec.native!, latest: async () => nativeLatest } };
+    const targets: PackageTarget[] = [
+      {
+        spec: acpSpec,
+        command: disk.acp,
+        managed: false,
+        inUse: true,
+        bundled: "2.1.355",
+        env: {},
+      },
+      { spec: cli, command: disk.claude, managed: false, inUse: false, env: {} },
+    ];
+    const { registry, refreshed } = stub(
+      [info("claude", { version: "0.119.0" })],
+      [{ agentId: "claude", latest: { npm: "@anthropic-ai/claude-code" }, underlying: true }],
+      {},
+      { claude: "2.1.355" },
+    );
+    (registry as { packageTargets: unknown }).packageTargets = () => targets;
+    const plans: UpgradePlan[] = [];
+    return { registry, refreshed, plans };
+  }
+  const fetch = npmFetch({
+    "@agentclientprotocol/claude-agent-acp": "0.120.0",
+    "@anthropic-ai/claude-code": "2.1.358",
+  });
+
+  it("lists each package with how it was installed and how it would be upgraded", async () => {
+    const disk = layout();
+    const { registry } = setup(disk);
+    const versions = createAgentVersions({ agents: registry, npm: null, fetch });
+    const [entry] = (await versions.list()).versions;
+    expect(entry!.status).toBe("outdated");
+    expect(entry!.packages).toMatchObject([
+      {
+        id: "acp",
+        method: "npm",
+        current: "0.119.0",
+        latest: "0.120.0",
+        status: "outdated",
+        canUpgrade: true,
+        inUse: true,
+        bundled: "2.1.355",
+      },
+      {
+        id: "cli",
+        method: "native",
+        current: "2.1.351",
+        latest: "2.1.358",
+        status: "outdated",
+        canUpgrade: true,
+        inUse: false,
+        command: `${disk.claude} update`,
+      },
+    ]);
+    expect(entry!.packages![0]!.command).toBe(
+      `${disk.prefix}/bin/npm install -g --prefix ${disk.prefix} --no-fund --no-audit --include=optional @agentclientprotocol/claude-agent-acp@latest`,
+    );
+  });
+
+  it("runs the plan, checks the version moved and re-handshakes the provider", async () => {
+    const disk = layout();
+    const { registry, refreshed, plans } = setup(disk);
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch,
+      runPlan: async (plan) => {
+        plans.push(plan);
+        if (plan.args[0] === "update") disk.pointClaude("2.1.358");
+        else disk.writeAcp("0.120.0");
+      },
+    });
+    await expect(versions.upgradePackage("claude", "cli")).resolves.toEqual({
+      upgraded: true,
+      version: "2.1.358",
+    });
+    await expect(versions.upgradePackage("claude", "acp")).resolves.toEqual({
+      upgraded: true,
+      version: "0.120.0",
+    });
+    expect(plans.map((plan) => plan.args[0])).toEqual(["update", "install"]);
+    expect(refreshed).toContain("claude");
+    const [entry] = (await versions.list()).versions;
+    expect(entry!.packages!.map((item) => item.status)).toEqual(["latest", "latest"]);
+  });
+
+  it("fails when the command exits cleanly but nothing changed", async () => {
+    const disk = layout();
+    const { registry } = setup(disk);
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch,
+      runPlan: async () => {},
+    });
+    await expect(versions.upgradePackage("claude", "cli")).rejects.toThrow(/still 2\.1\.351/);
+  });
+
+  it("does nothing when already on the latest version", async () => {
+    const disk = layout();
+    const { registry, plans } = setup(disk, "2.1.351");
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch,
+      runPlan: async (plan) => void plans.push(plan),
+    });
+    await expect(versions.upgradePackage("claude", "cli")).resolves.toEqual({
+      upgraded: false,
+      version: "2.1.351",
+    });
+    expect(plans).toEqual([]);
   });
 });

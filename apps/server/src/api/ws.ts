@@ -148,6 +148,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   cancelAgentInstall: "admin",
   removeAgentInstall: "admin",
   upgradeAgent: "admin",
+  upgradeAgentPackage: "admin",
   getAgentModels: "admin",
   // 会 spawn agent 进程
   fetchAgentModels: "admin",
@@ -1252,6 +1253,25 @@ export async function startWsServer(options: WsServerOptions) {
             throw new RpcError(
               "rejected",
               error instanceof Error ? error.message : "Cannot upgrade the provider.",
+            );
+          }
+        }
+        case "upgradeAgentPackage": {
+          try {
+            const result = await core.agentVersions.upgradePackage(
+              frame.params.agentId,
+              frame.params.packageId,
+            );
+            return reply<"upgradeAgentPackage">(frame.id, {
+              agents: core.agents.list(),
+              versions: await core.agentVersions.list(),
+              upgraded: result.upgraded,
+              version: result.version,
+            });
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot upgrade the package.",
             );
           }
         }

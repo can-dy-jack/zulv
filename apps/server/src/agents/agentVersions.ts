@@ -1,14 +1,31 @@
 import type {
+  AgentInfo,
+  AgentPackageRole,
   AgentVersionAdapter,
   AgentVersionEntry,
   AgentVersionList,
+  AgentVersionPackage,
   AgentVersionSource,
   AgentVersionStatus,
 } from "@zulv/contracts";
 import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
 import { launchSpec } from "@zulv/provider-core/server/launch";
-import type { AgentRegistry, LatestResolver, LatestSource } from "./agents.ts";
+import type { AgentRegistry, LatestResolver, LatestSource, PackageTarget } from "./agents.ts";
+import {
+  detectInstallSource,
+  homebrewLatest,
+  installedVersionFromFiles,
+  methodOf,
+  normalizePath,
+  planUpgrade,
+  realPathOf,
+  runUpgradePlan,
+  suggestionOf,
+  type InstallSource,
+  type UpgradePlan,
+} from "./packageUpgrade.ts";
+import { readBinaryVersion } from "./underlyingVersion.ts";
 /**
  * 各 Provider 当前版本(agent 自己报告的)和最新版本(npm 的 `latest` 标签,或 ACP Registry 里的条目)。
  * 由 zulv 管理的 Provider 可以通过 `upgradeAgent` 手动升级到最新版本;用户自己装的,界面只提示有新版本。
@@ -193,6 +210,10 @@ export interface AgentVersionsOptions {
   /** 查询失败缓存多久(免得断网时每次打开都要等超时)。 */
   readonly failureTtlMs?: number;
   readonly now?: () => number;
+  /** 测试注入:真正跑升级命令(默认 `runUpgradePlan`)。 */
+  readonly runPlan?: (plan: UpgradePlan, env: NodeJS.ProcessEnv) => Promise<void>;
+  /** 测试注入:问可执行文件自己的版本(默认 `<命令> --version`)。 */
+  readonly binaryVersion?: (command: string) => Promise<string | null>;
 }
 
 export interface AgentVersions {
@@ -201,6 +222,14 @@ export interface AgentVersions {
    * 否则只给没检查过的 agent 握手一次,最新版本用缓存里的(查到的 `ttlMs`,没查到的 `failureTtlMs`)。
    */
   list(options?: { readonly refresh?: boolean }): Promise<AgentVersionList>;
+  /**
+   * 升级一键升级核对过的 Provider 的某个包:zulv 装的走 `agents.upgrade`,用户自己装的按原来的安装方式升级。
+   * 已是最新就不动;跑完后版本没变也算失败(有的安装方式升级"成功"了其实什么也没换)。
+   */
+  upgradePackage(
+    agentId: string,
+    packageId: AgentPackageRole,
+  ): Promise<{ readonly upgraded: boolean; readonly version: string | null }>;
 }
 
 const sourceKey = (source: LatestSource): string =>
@@ -232,9 +261,15 @@ export function createAgentVersions({
   ttlMs = DEFAULT_TTL_MS,
   failureTtlMs = DEFAULT_FAILURE_TTL_MS,
   now = Date.now,
+  runPlan = runUpgradePlan,
+  binaryVersion = readBinaryVersion,
 }: AgentVersionsOptions): AgentVersions {
   const cache = new Map<string, Cached>();
   const inflight = new Map<string, Promise<string>>();
+  /** 正在升级的安装(`AgentVersionPackage.key`)。 */
+  const upgrading = new Map<string, Promise<{ upgraded: boolean; version: string | null }>>();
+  /** 同一个位置(npm 前缀、Homebrew)同一时刻只跑一个升级命令。 */
+  const locks = new Map<string, Promise<unknown>>();
   const npmLatest = (name: string): Promise<string> =>
     resolveNpmLatest(name, { fetch: doFetch, npm });
   async function registryLatest(id: string, fresh: boolean): Promise<string> {
@@ -244,7 +279,17 @@ export function createAgentVersions({
   }
   /** 同一个来源(例如两个实例基于同一个预设)只查一次;查到的和没查到的都缓存,时长不同。 */
   function latestOf(source: LatestSource, refresh: boolean): Promise<string> {
-    const key = sourceKey(source);
+    return cachedLatest(
+      sourceKey(source),
+      () => ("npm" in source ? npmLatest(source.npm) : registryLatest(source.registry, refresh)),
+      refresh,
+    );
+  }
+  function cachedLatest(
+    key: string,
+    load: () => Promise<string>,
+    refresh: boolean,
+  ): Promise<string> {
     const cached = cache.get(key);
     if (!refresh && cached !== undefined) {
       const fresh = now() - cached.at < ("version" in cached ? ttlMs : failureTtlMs);
@@ -255,7 +300,7 @@ export function createAgentVersions({
     }
     let task = inflight.get(key);
     if (task === undefined) {
-      task = ("npm" in source ? npmLatest(source.npm) : registryLatest(source.registry, refresh))
+      task = load()
         .then(
           (version) => {
             cache.set(key, { at: now(), version });
@@ -277,6 +322,165 @@ export function createAgentVersions({
     if (order === null) return "unknown";
     return order < 0 ? "outdated" : "latest";
   };
+  /** 这次看到的安装方式和当前版本(读文件;读不出来再问 `<命令> --version`)。 */
+  async function inspectPackage(target: PackageTarget): Promise<{
+    readonly source: InstallSource | null;
+    readonly real: string | null;
+    readonly current: string | null;
+  }> {
+    if (target.command === null) return { source: null, real: null, current: null };
+    const real = realPathOf(target.command);
+    const source = detectInstallSource({
+      spec: target.spec,
+      command: target.command,
+      real,
+      managed: target.managed,
+    });
+    const fromFiles = installedVersionFromFiles(target.spec, real);
+    const raw = fromFiles ?? (await binaryVersion(target.command).catch(() => null));
+    return { source, real, current: normalizeVersion(raw) };
+  }
+  /** 和安装方式同一条线上的最新版本:原生安装问官方发布地址,Homebrew 问 brew,其余问 npm。 */
+  function packageLatest(
+    target: PackageTarget,
+    source: InstallSource,
+    refresh: boolean,
+  ): Promise<string> {
+    const native = target.spec.native;
+    if (source.kind === "native" && native !== undefined)
+      return cachedLatest(
+        `native:${target.spec.package}`,
+        () => native.latest(target.env),
+        refresh,
+      );
+    if (source.kind === "homebrew")
+      return cachedLatest(`brew:${source.name}`, () => homebrewLatest(source, target.env), refresh);
+    return latestOf({ npm: target.spec.package }, refresh);
+  }
+  /** 一份安装的标识:按入口路径(原生安装升级后真实路径会换,入口不变)。 */
+  const packageKey = (target: PackageTarget): string =>
+    `${target.spec.package}\0${target.command === null ? "" : normalizePath(target.command)}`;
+  async function packageEntry(
+    target: PackageTarget,
+    info: AgentInfo | undefined,
+    refresh: boolean,
+  ): Promise<AgentVersionPackage> {
+    const { source, real, current } = await inspectPackage(target);
+    const key = packageKey(target);
+    const busy = upgrading.has(key);
+    let latest: string | null = null;
+    let status: AgentVersionStatus = "unknown";
+    let message: string | undefined;
+    // 关着的 Provider 不查最新版本(和别的 Provider 一样)
+    if (source !== null && info?.enabled === true && current !== null) {
+      try {
+        latest = normalizeVersion(await packageLatest(target, source, refresh));
+        status = statusOf(current, latest);
+      } catch (error) {
+        message = errorText(error);
+      }
+    }
+    const plan =
+      source === null || target.command === null
+        ? null
+        : planUpgrade({
+            spec: target.spec,
+            source,
+            command: target.command,
+            ...(real === null ? {} : { real }),
+            env: target.env,
+          });
+    const command = plan?.display ?? (source === null ? undefined : suggestionOf(source));
+    const supported =
+      source?.kind === "managed" ? info?.setup?.canUpgrade === true || busy : plan !== null;
+    return {
+      id: target.spec.id,
+      package: target.spec.package,
+      product: target.spec.product,
+      ...(target.spec.locate !== "launch" && target.spec.locate.env !== undefined
+        ? { executableEnv: target.spec.locate.env }
+        : {}),
+      path: target.command,
+      key,
+      current,
+      latest,
+      status,
+      ...(message === undefined ? {} : { message }),
+      method: source === null ? "manual" : methodOf(source),
+      ...(command === undefined ? {} : { command }),
+      canUpgrade: status === "outdated" && supported && !busy,
+      upgrading: busy,
+      inUse: target.inUse,
+      ...(target.bundled === undefined ? {} : { bundled: target.bundled }),
+    };
+  }
+  function withLock<T>(key: string, run: () => Promise<T>): Promise<T> {
+    const previous = locks.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => undefined).then(run);
+    locks.set(key, next);
+    return next.finally(() => {
+      if (locks.get(key) === next) locks.delete(key);
+    });
+  }
+  /** 升级完让用到这份安装的 Provider 重新握手,好读到新版本。 */
+  async function refreshUsers(key: string): Promise<void> {
+    await Promise.all(
+      agents
+        .versionTargets()
+        .filter(({ agentId }) =>
+          agents.packageTargets(agentId).some((target) => packageKey(target) === key),
+        )
+        .map(({ agentId }) => agents.refresh(agentId).catch(() => undefined)),
+    );
+  }
+  async function runPackageUpgrade(
+    agentId: string,
+    target: PackageTarget,
+    key: string,
+  ): Promise<{ upgraded: boolean; version: string | null }> {
+    if (target.managed) {
+      const result = await agents.upgrade(agentId);
+      await refreshUsers(key);
+      return { upgraded: result.upgraded, version: result.version };
+    }
+    const { source, real, current } = await inspectPackage(target);
+    if (source === null || target.command === null)
+      throw new Error(`${target.spec.package} is not installed.`);
+    const plan = planUpgrade({
+      spec: target.spec,
+      source,
+      command: target.command,
+      ...(real === null ? {} : { real }),
+      env: target.env,
+    });
+    if (plan === null)
+      throw new Error(
+        "zulv does not know how this copy was installed, so it cannot upgrade it. Upgrade it the way you installed it.",
+      );
+    const latest = normalizeVersion(await packageLatest(target, source, true));
+    if (current !== null && latest !== null && (compareVersions(current, latest) ?? -1) >= 0)
+      return { upgraded: false, version: current };
+    await withLock(plan.lockKey, () => runPlan(plan, target.env));
+    const after = (await inspectPackage(target)).current;
+    // 退出码是 0 也不一定真换了(装到了别处、被镜像的最短发布时间挡住):版本没往前走就算失败
+    const moved =
+      after !== null && (current === null || (compareVersions(after, current) ?? 0) > 0);
+    if (!moved)
+      throw new Error(
+        `The upgrade command finished, but ${target.spec.package} is still ${after ?? "unreadable"}.`,
+      );
+    await refreshUsers(key);
+    return { upgraded: true, version: after };
+  }
+  const packageStatus = (
+    packages: ReadonlyArray<AgentVersionPackage>,
+    fallback: AgentVersionStatus,
+  ): AgentVersionStatus =>
+    packages.some((item) => item.status === "outdated")
+      ? "outdated"
+      : packages.some((item) => item.status === "latest")
+        ? "latest"
+        : fallback;
   const sourceOf = (
     latest: LatestSource | LatestResolver | null,
     current: string | null,
@@ -341,22 +545,45 @@ export function createAgentVersions({
                 return { ...head, latest: null, status: "unknown", message: errorText(error) };
               }
             };
-            const [checked, adapter] = await Promise.all([checkAgent(), checkAdapter()]);
+            const packageTargets = agents.packageTargets(agentId);
+            const [checked, adapter, packages] = await Promise.all([
+              checkAgent(),
+              checkAdapter(),
+              packageTargets.length === 0
+                ? undefined
+                : Promise.all(packageTargets.map((target) => packageEntry(target, info, refresh))),
+            ]);
             // 任何一个有新版本就算有更新:适配器要升级时,agent 本体的版本不一定变
             const status =
-              adapter?.status === "outdated" && checked.status !== "outdated"
-                ? "outdated"
-                : checked.status;
+              packages !== undefined
+                ? packageStatus(packages, checked.status)
+                : adapter?.status === "outdated" && checked.status !== "outdated"
+                  ? "outdated"
+                  : checked.status;
             return {
               ...base,
               ...checked,
               status,
               ...(adapter === undefined ? {} : { adapter }),
+              ...(packages === undefined ? {} : { packages }),
             };
           },
         ),
       );
       return { versions, checkedAt: now() };
+    },
+    upgradePackage(agentId, packageId) {
+      const target = agents.packageTargets(agentId).find((item) => item.spec.id === packageId);
+      if (target === undefined)
+        return Promise.reject(new Error("This provider has no such package."));
+      if (target.command === null)
+        return Promise.reject(new Error(`${target.spec.package} is not installed.`));
+      const key = packageKey(target);
+      const running = upgrading.get(key);
+      if (running !== undefined) return running;
+      const task = runPackageUpgrade(agentId, target, key).finally(() => upgrading.delete(key));
+      upgrading.set(key, task);
+      return task;
     },
   };
 }

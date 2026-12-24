@@ -662,6 +662,51 @@ export const AgentVersionAdapter = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
 });
 export type AgentVersionAdapter = typeof AgentVersionAdapter.Type;
+/** 一键升级核对过的 Provider(目前是 Claude Code 和 Codex)由几个包组成:acp = ACP 适配器,cli = 它背后的命令行程序。 */
+export const AgentPackageRole = Schema.Literals(["acp", "cli"]);
+export type AgentPackageRole = typeof AgentPackageRole.Type;
+/**
+ * 这份安装是怎么装的,决定怎么升级:managed = zulv 装的;native = 官方安装器(`claude update`);
+ * npm = npm 全局(含 nvm、mise 的 Node);homebrew = Homebrew;manual = zulv 不替你升级(pnpm、bun、volta、nix 等)。
+ */
+export const AgentPackageMethod = Schema.Literals([
+  "managed",
+  "native",
+  "npm",
+  "homebrew",
+  "manual",
+]);
+export type AgentPackageMethod = typeof AgentPackageMethod.Type;
+export const AgentVersionPackage = Schema.Struct({
+  id: AgentPackageRole,
+  /** npm 包名。 */
+  package: Schema.String,
+  /** 背后的产品名(Claude Code、Codex),界面拼 "Codex CLI"、"内置 Codex 0.178.0"。 */
+  product: Schema.String,
+  /** CLI 才有:设了这个环境变量,会话才改用这份 CLI(`CLAUDE_CODE_EXECUTABLE`、`CODEX_PATH`)。 */
+  executableEnv: Schema.optionalKey(Schema.String),
+  /** 找到的可执行文件(绝对路径);没找到是 null。 */
+  path: Schema.NullOr(Schema.String),
+  /** 同一份安装的标识:几个实例共用同一份时,界面按它去重计数。 */
+  key: Schema.String,
+  current: Schema.NullOr(Schema.String),
+  latest: Schema.NullOr(Schema.String),
+  status: AgentVersionStatus,
+  /** 查最新版本失败的原因(英文兜底)。 */
+  message: Schema.optionalKey(Schema.String),
+  method: AgentPackageMethod,
+  /** 一键升级会跑的命令(展示用);`manual` 时是建议你自己跑的命令,认不出来就没有。 */
+  command: Schema.optionalKey(Schema.String),
+  /** 现在能不能一键升级:有新版本、装着、开着、zulv 认得这种安装方式。 */
+  canUpgrade: Schema.Boolean,
+  /** 服务端正在升级这份安装。 */
+  upgrading: Schema.Boolean,
+  /** zulv 的会话用的就是这一份(CLI 只有被 `executableEnv` 指定时才是)。 */
+  inUse: Schema.Boolean,
+  /** ACP 适配器自带的那份 CLI 的版本(CLI 没被指定时会话用的就是它)。 */
+  bundled: Schema.optionalKey(Schema.String),
+});
+export type AgentVersionPackage = typeof AgentVersionPackage.Type;
 export const AgentVersionEntry = Schema.Struct({
   agentId: Schema.String,
   /**
@@ -681,6 +726,8 @@ export const AgentVersionEntry = Schema.Struct({
   source: Schema.optionalKey(AgentVersionSource),
   /** 查最新版本失败的原因(英文兜底)。 */
   message: Schema.optionalKey(Schema.String),
+  /** 一键升级核对过的 Provider 才有:各个包分别的版本和升级方式;有新版本时 `status` 跟着它们走。 */
+  packages: Schema.optionalKey(Schema.Array(AgentVersionPackage)),
 });
 export type AgentVersionEntry = typeof AgentVersionEntry.Type;
 export const AgentVersionList = Schema.Struct({
@@ -1442,6 +1489,16 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("upgradeAgent"),
     params: Schema.Struct({ agentId: Schema.String }),
   }),
+  /**
+   * 升级一键升级核对过的 Provider 的某个包(`AgentVersionEntry.packages`):zulv 装的走 `upgradeAgent`,
+   * 用户自己装的按原来的安装方式升级(`claude update`、`codex update`、`npm install -g --prefix …`、`brew upgrade`)。
+   * 会改服务端那台电脑上的程序,所以是 admin;装完才返回,升级后版本没变也算失败。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("upgradeAgentPackage"),
+    params: Schema.Struct({ agentId: Schema.String, packageId: AgentPackageRole }),
+  }),
   /** 开启/关闭 Provider:关掉的不出现在选择器里,新对话和切换都会被拒绝,用它的对话发不出消息。 */
   Schema.Struct({
     id: Id,
@@ -2145,6 +2202,15 @@ export const AgentUpgradeResult = Schema.Struct({
   version: Schema.String,
 });
 export type AgentUpgradeResult = typeof AgentUpgradeResult.Type;
+export const AgentPackageUpgradeResult = Schema.Struct({
+  agents: AgentList,
+  versions: AgentVersionList,
+  /** 是否真的装了更新的版本;已是最新时为 false。 */
+  upgraded: Schema.Boolean,
+  /** 升级后(或原本已是最新)的版本号;读不出来是 null。 */
+  version: Schema.NullOr(Schema.String),
+});
+export type AgentPackageUpgradeResult = typeof AgentPackageUpgradeResult.Type;
 
 export interface RpcResults {
   readonly hello: ServerInfo;
@@ -2296,6 +2362,7 @@ export interface RpcResults {
   readonly cancelAgentInstall: AgentList;
   readonly removeAgentInstall: AgentList;
   readonly upgradeAgent: AgentUpgradeResult;
+  readonly upgradeAgentPackage: AgentPackageUpgradeResult;
   readonly getAgentModels: AgentModelState;
   readonly fetchAgentModels: AgentModelState;
   readonly updateAgentModels: AgentModelState;

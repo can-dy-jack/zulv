@@ -1,0 +1,131 @@
+/* 侧栏底部靠右的胶囊:图标 + 数字一起带底色;有可升级的包和正在升级时用强调色 */
+.button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: calc(32px + var(--control-grow));
+  height: calc(28px + var(--control-grow));
+  margin-left: auto;
+  padding: 0 9px;
+  border: none;
+  border-radius: 999px;
+  background: var(--bg-hover);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease),
+    box-shadow var(--duration-fast) var(--ease),
+    transform var(--duration-base) var(--ease-out-strong);
+}
+.button:hover {
+  background: var(--bg-active);
+  color: var(--text-1);
+  transform: translateY(-1px);
+}
+.button:active {
+  transform: translateY(0) scale(0.94);
+  transition-duration: 60ms;
+}
+.button:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.button[data-tone="attention"],
+.button[data-tone="busy"] {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent);
+}
+.button[data-tone="attention"]:hover,
+.button[data-tone="busy"]:hover {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  color: var(--accent-hover);
+  box-shadow: 0 2px 10px -2px var(--accent-glow);
+}
+.button[data-tone="attention"]:active,
+.button[data-tone="busy"]:active {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  box-shadow: none;
+}
+
+.icon {
+  display: inline-flex;
+  overflow: hidden;
+}
+/* 悬停时箭头往下落一下再回来,像在下载 */
+.button:hover .download {
+  animation: updates-drop var(--duration-slow) var(--ease-out-strong);
+}
+@keyframes updates-drop {
+  0% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(3px);
+    opacity: 0.4;
+  }
+  46% {
+    transform: translateY(-4px);
+  }
+  100% {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.spinner {
+  animation: updates-spin 0.9s linear infinite;
+}
+@keyframes updates-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 数字变了(key 换了)重新弹一下 */
+.count {
+  min-width: 1ch;
+  line-height: 1;
+  animation: updates-pop var(--duration-slow) var(--ease-out-strong);
+}
+@keyframes updates-pop {
+  from {
+    transform: scale(0.5);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+.tip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tipTitle {
+  font-weight: 600;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .button:hover,
+  .button:active {
+    transform: none;
+  }
+  .button:hover .download,
+  .count {
+    animation: none;
+  }
+  .spinner {
+    animation-duration: 2.4s;
+  }
+}

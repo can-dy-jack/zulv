@@ -115,6 +115,7 @@ export const singleAgent =
       quotaTargets: () => [],
       versionTargets: () => [],
       underlyingVersion: async () => null,
+      packageTargets: () => [],
       registryVersion: async () => null,
       modelState: (agentId) => getAgentModelState(db, agentId),
       imageInput: (agentId, modelId) => imageInputOf(getAgentModelState(db, agentId), modelId),

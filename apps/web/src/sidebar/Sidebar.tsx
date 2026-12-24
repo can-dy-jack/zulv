@@ -24,7 +24,6 @@ import {
   Settings,
   Gauge,
   Coins,
-  PackageCheck,
   ShieldQuestion,
   SquarePen,
   Trash2,
@@ -59,6 +58,7 @@ import {
   useSettledOpen,
 } from "./sidebarThreads.ts";
 import { useAgents } from "../agents/agents.ts";
+import { UpdatesButton } from "../agents/UpdatesButton.tsx";
 import { ProjectIcon } from "../icons/ProjectIcon.tsx";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
@@ -766,26 +766,8 @@ export function Sidebar({
         >
           {t("sidebar.prompts")}
         </Tooltip>
-        {canAdmin && (
-          <Tooltip
-            side="top"
-            trigger={
-              <Button
-                variant="ghost"
-                size="lg"
-                icon
-                aria-label={t("sidebar.versions")}
-                data-agent-versions-trigger
-                onClick={onOpenVersions}
-              >
-                <PackageCheck {...CONTROL_ICON} />
-              </Button>
-            }
-          >
-            {t("sidebar.versions")}
-          </Tooltip>
-        )}
         <DecorSlot slot="sidebar-footer" />
+        {canAdmin && <UpdatesButton onOpen={onOpenVersions} />}
       </footer>
       {deletion.dialog}
       <AddProjectDialog
