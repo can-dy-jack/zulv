@@ -432,6 +432,7 @@ export function applyEvent(db: Db, event: DomainEvent): void {
         "provider_sessions",
         "provider_run_anchors",
         "tool_details",
+        "context_breakdowns",
       ])
         db.prepare(`DELETE FROM ${table} WHERE thread_id = ?`).run(event.payload.id);
       return;

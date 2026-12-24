@@ -48,6 +48,19 @@ CREATE TABLE IF NOT EXISTS run_metrics (
 CREATE INDEX IF NOT EXISTS run_metrics_thread_idx ON run_metrics(thread_id);
 `;
 
+// 上下文构成(`contextInspect.ts`,Claude / omp 的 `/context`):每个线程只留最近一次探测的结果。
+// 探测要开着的会话,服务端重启或会话关掉后就探不了了,所以落库,下次打开对话照样能看(界面写着是什么时候测的)。
+// 是线程自己的状态:随线程删除(projection.ts 的 thread.deleted)。
+const BREAKDOWNS = `
+CREATE TABLE IF NOT EXISTS context_breakdowns (
+  thread_id TEXT PRIMARY KEY,
+  agent_id TEXT NOT NULL,
+  state_key TEXT NOT NULL,
+  data_json TEXT NOT NULL,
+  measured_at INTEGER NOT NULL
+);
+`;
+
 const INDEXES = `
 CREATE INDEX IF NOT EXISTS usage_records_time_idx ON usage_records(recorded_at);
 CREATE INDEX IF NOT EXISTS usage_records_thread_idx ON usage_records(thread_id);
@@ -95,4 +108,5 @@ export function ensureUsageSchema(db: Db): void {
   migrateSingleModelRows(db);
   db.exec(INDEXES);
   db.exec(METRICS);
+  db.exec(BREAKDOWNS);
 }

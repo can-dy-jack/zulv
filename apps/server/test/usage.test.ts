@@ -2,6 +2,7 @@ import type { ThreadProjection } from "@zulv/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
 import { getThread } from "../src/orchestration/projection.ts";
+import { createContextInspector } from "../src/usage/contextInspect.ts";
 import { recordTurnUsage } from "../src/usage/recorder.ts";
 import { ensureUsageSchema } from "../src/usage/schema.ts";
 import {
@@ -534,6 +535,27 @@ describe("thread stats (fake ACP agent)", () => {
     ]);
     expect(breakdown).toMatchObject({ size: 200_000, reserved: 33_000, agentId: "acp" });
     expect(core.contextInspector.snapshot(threadId)).toMatchObject({ stale: false });
+
+    // 存在库里:换一个没有会话的检查器(相当于服务端重启后)照样拿得到,只是探不了
+    const restarted = createContextInspector({
+      db: core.db,
+      session: () => undefined,
+      agentOf: () => "acp",
+    });
+    expect(restarted.snapshot(threadId)).toMatchObject({
+      supported: false,
+      data: { measuredAt: breakdown!.measuredAt, agentId: "acp" },
+      stale: false,
+    });
+    await expect(restarted.inspect(threadId)).resolves.toMatchObject({ used: breakdown!.used });
+    // 换了 agent 不给旧的
+    expect(
+      createContextInspector({
+        db: core.db,
+        session: () => undefined,
+        agentOf: () => "other",
+      }).snapshot(threadId).data,
+    ).toBeNull();
     // the probe is not a turn and left nothing in the timeline
     const items = core.db
       .prepare(
@@ -541,5 +563,17 @@ describe("thread stats (fake ACP agent)", () => {
       )
       .get() as { n: number };
     expect(items.n).toBe(0);
+
+    // 随线程删除
+    core.sink.dispatch({
+      type: "thread.delete",
+      commandId: id("cmd"),
+      threadId,
+      discardWorktree: false,
+    });
+    const left = core.db
+      .prepare("SELECT COUNT(*) AS n FROM context_breakdowns WHERE thread_id = ?")
+      .get(threadId) as { n: number };
+    expect(left.n).toBe(0);
   });
 });

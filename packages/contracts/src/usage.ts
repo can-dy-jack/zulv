@@ -223,8 +223,9 @@ export const ThreadStats = Schema.Struct({
     measuredSince: Schema.NullOr(Count),
   }),
   breakdown: Schema.Struct({
-    /** 当前 agent 能报上下文构成。 */
+    /** 现在能重新探测:线程有开着的会话,而且它的 agent 能报上下文构成。 */
     supported: Schema.Boolean,
+    /** 最近一次探到的结果(存在库里,重启、会话关掉后还在);换了 agent 就不给。 */
     data: Schema.NullOr(ContextBreakdown),
     /** 缓存的结果比最近一个回合旧。 */
     stale: Schema.Boolean,

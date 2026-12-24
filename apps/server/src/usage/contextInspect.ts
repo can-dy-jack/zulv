@@ -1,5 +1,7 @@
 import type { ContextBreakdown, ThreadStats } from "@zulv/contracts";
-import { isActiveRunStatus } from "@zulv/contracts";
+import { ContextBreakdown as ContextBreakdownSchema, isActiveRunStatus } from "@zulv/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import type { ContextBreakdownInfo, ProviderSession } from "@zulv/provider-core/server/adapter";
 import type { Db } from "../persistence/db.ts";
 import { getThread, listThreadRuns } from "../orchestration/projection.ts";
@@ -23,10 +25,13 @@ export interface ContextInspectorOptions {
   readonly now?: () => number;
 }
 
+const decodeBreakdown = Schema.decodeUnknownOption(Schema.fromJsonString(ContextBreakdownSchema));
+
 /**
  * 上下文构成(Claude 的 `/context`)的探测和缓存。只由客户端在用户看得见时发起(RPC `inspectThreadContext`):
  * 每次探测都会在 Claude 的会话记录里留一条很短的本地命令,所以同一状态不重复探、最多 30 秒一次;
  * 会话没开着、正在跑回合时直接给缓存。换了 agent 之后旧的结果不再给。
+ * 每个线程最近一次探到的结果存在 `context_breakdowns` 表里:重启服务端、会话关掉之后还看得到(内存里的只是它的副本)。
  */
 export function createContextInspector({
   db,
@@ -46,8 +51,37 @@ export function createContextInspector({
     };
   }
 
+  /** 内存里没有就读库里存的那份(读坏了当没有)。 */
+  function stored(threadId: string): Cached | undefined {
+    if (cache.has(threadId)) return cache.get(threadId);
+    const row = db
+      .prepare("SELECT state_key, data_json FROM context_breakdowns WHERE thread_id = ?")
+      .get(threadId) as { state_key: string; data_json: string } | undefined;
+    if (row === undefined) return undefined;
+    const data = Option.getOrNull(decodeBreakdown(row.data_json));
+    if (data === null) return undefined;
+    const entry = { data, key: row.state_key, at: data.measuredAt };
+    cache.set(threadId, entry);
+    return entry;
+  }
+
+  function save(threadId: string, data: ContextBreakdown, key: string): void {
+    try {
+      db.prepare(
+        `INSERT INTO context_breakdowns (thread_id, agent_id, state_key, data_json, measured_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(thread_id) DO UPDATE SET agent_id = excluded.agent_id,
+           state_key = excluded.state_key, data_json = excluded.data_json,
+           measured_at = excluded.measured_at`,
+      ).run(threadId, data.agentId, key, JSON.stringify(data), data.measuredAt);
+    } catch (error) {
+      // 存不下只是下次重启后看不到,不影响这一次
+      console.warn("could not save the context breakdown:", error);
+    }
+  }
+
   const cachedOf = (threadId: string): Cached | undefined => {
-    const entry = cache.get(threadId);
+    const entry = stored(threadId);
     return entry?.data != null && entry.data.agentId !== agentOf(threadId) ? undefined : entry;
   };
 
@@ -63,14 +97,15 @@ export function createContextInspector({
     // 读不出来时保留上一次的结果(只更新时间,免得马上又探)
     const previous = cachedOf(threadId);
     cache.set(threadId, { data: data ?? previous?.data ?? null, key, at: now() });
+    if (data !== null) save(threadId, data, key);
     return data ?? previous?.data ?? null;
   }
 
   return {
-    /** 给 `getThreadStats`:不探测,只给缓存和能不能探。 */
+    /** 给 `getThreadStats`:不探测,只给存下的结果和现在能不能重新探(要有开着的、会报构成的会话)。 */
     snapshot(threadId: string): ThreadStats["breakdown"] {
       const entry = cachedOf(threadId);
-      const supported = session(threadId)?.inspectContext !== undefined || entry?.data != null;
+      const supported = session(threadId)?.inspectContext !== undefined;
       return {
         supported,
         data: entry?.data ?? null,
