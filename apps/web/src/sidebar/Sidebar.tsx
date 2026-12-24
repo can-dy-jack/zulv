@@ -22,7 +22,7 @@ import {
   Search,
   Settings,
   Gauge,
-  Coins,
+  ChartColumn,
   ShieldQuestion,
   SquarePen,
   Trash2,
@@ -741,7 +741,7 @@ export function Sidebar({
               aria-current={pathname === "/tokens" ? "page" : undefined}
               onClick={() => void navigate({ to: "/tokens" })}
             >
-              <Coins {...CONTROL_ICON} />
+              <ChartColumn {...CONTROL_ICON} />
             </Button>
           }
         >
