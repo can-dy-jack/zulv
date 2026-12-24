@@ -849,6 +849,121 @@ describe("AcpSession steering", () => {
   });
 });
 
+describe("AcpSession prompt queueing", () => {
+  const qoderAgent = (promptQueueing: boolean) =>
+    scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return {
+            protocolVersion: 1,
+            agentCapabilities: promptQueueing ? { _meta: { qoder: { promptQueueing: true } } } : {},
+          };
+        case "session/new":
+          return { sessionId: "s1" };
+        case "session/prompt":
+          return undefined;
+        default:
+          return null;
+      }
+    });
+
+  it("queues a follow-up session/prompt and keeps the segment boundary", async () => {
+    const { adapter, sent, agent } = qoderAgent(true);
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    expect(session.steering?.()).toBe(true);
+    session.startTurn({ runId: "r1", text: "hi" });
+    await flush();
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "a" } });
+    await flush();
+    await expect(session.steerTurn!({ runId: "r1", steerId: "q1", text: "also" })).resolves.toBe(
+      true,
+    );
+    await flush();
+    const prompts = sent.filter((message) => message.method === "session/prompt");
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]?.params).toEqual({
+      sessionId: "s1",
+      prompt: [{ type: "text", text: "also" }],
+    });
+    expect(sent.some((message) => message.method === "_session/steering")).toBe(false);
+    agent.notify({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "b" } });
+    await flush();
+    const keys = events.flatMap((event) =>
+      event.type === "item.delta"
+        ? [event.nativeKey]
+        : event.type === "turn.steered"
+          ? [`steered:${event.steerId}`]
+          : [],
+    );
+    expect(keys).toEqual(["a:1", "steered:q1", "a:2"]);
+
+    agent.reply({ id: prompts[0]!.id, result: { stopReason: "end_turn" } });
+    await flush();
+    expect(events.some((event) => event.type === "turn.terminal")).toBe(false);
+    agent.reply({ id: prompts[1]!.id, result: { stopReason: "end_turn" } });
+    await flush();
+    expect(events.filter((event) => event.type === "turn.terminal")).toEqual([
+      { type: "turn.terminal", runId: "r1", status: "completed", error: null },
+    ]);
+  });
+
+  it("stays in the run when the queued prompt resolves in a later turn", async () => {
+    const { adapter, sent, agent } = qoderAgent(true);
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    const events: AdapterEvent[] = [];
+    session.onEvent((event) => events.push(event));
+    session.startTurn({ runId: "r1", text: "first" });
+    await flush();
+    await expect(session.steerTurn!({ runId: "r1", steerId: "q1", text: "second" })).resolves.toBe(
+      true,
+    );
+    await flush();
+    const prompts = sent.filter((message) => message.method === "session/prompt");
+    agent.reply({ id: prompts[0]!.id, result: { stopReason: "end_turn" } });
+    await flush();
+    expect(events.some((event) => event.type === "turn.terminal")).toBe(false);
+    agent.notify({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text: "later" },
+    });
+    await flush();
+    expect(
+      events.some(
+        (event) => event.type === "item.delta" && event.runId === "r1" && event.text === "later",
+      ),
+    ).toBe(true);
+    agent.reply({ id: prompts[1]!.id, result: { stopReason: "cancelled" } });
+    await flush();
+    expect(events.filter((event) => event.type === "turn.terminal")).toEqual([
+      { type: "turn.terminal", runId: "r1", status: "interrupted", error: null },
+    ]);
+  });
+
+  it("does not queue when the capability is missing or no turn is running", async () => {
+    const plain = qoderAgent(false);
+    const plainSession = await plain.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    expect(plainSession.steering?.()).toBe(false);
+    plainSession.startTurn({ runId: "r1", text: "hi" });
+    await expect(
+      plainSession.steerTurn!({ runId: "r1", steerId: "q1", text: "also" }),
+    ).resolves.toBe(false);
+    expect(plain.sent.filter((message) => message.method === "session/prompt")).toHaveLength(1);
+
+    const qoder = qoderAgent(true);
+    const qoderSession = await qoder.adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    await expect(
+      qoderSession.steerTurn!({ runId: "r1", steerId: "q1", text: "also" }),
+    ).resolves.toBe(false);
+    qoderSession.startTurn({ runId: "r1", text: "hi" });
+    await expect(
+      qoderSession.steerTurn!({ runId: "other", steerId: "q1", text: "also" }),
+    ).resolves.toBe(false);
+    expect(qoder.sent.filter((message) => message.method === "session/prompt")).toHaveLength(1);
+  });
+});
+
 describe("AcpSession agent-initiated model changes", () => {
   /** 像 omp:进计划模式时自己换成计划用的模型和强度;`normalize` 让它把我们传的模型名改写成自己的写法。 */
   const ompLike = (normalize: (model: string) => string = (model) => model) => {

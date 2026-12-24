@@ -337,6 +337,10 @@ interface InitializeResult {
       /** `session/options`:不建会话就能拿到配置项(模型、强度……;codex-acp 有)。 */
       readonly options?: unknown;
     };
+    /** Qoder:原生 prompt queueing,回合运行中并发发 `session/prompt` 插话。 */
+    readonly _meta?: {
+      readonly qoder?: { readonly promptQueueing?: unknown } | null;
+    } | null;
   };
   /** 预标准的插话扩展(`_session/steering`)写在顶层 `_meta.steering.supported`。 */
   readonly _meta?: {
@@ -423,6 +427,30 @@ const COMMANDS_GRACE_MS = 500;
 const COMPACT_COMMAND = "compact";
 
 type CacheUsage = NonNullable<Extract<AdapterEvent, { type: "context.updated" }>["cache"]>;
+type PromptOutcome = {
+  readonly status: "completed" | "interrupted" | "failed";
+  readonly error: string | null;
+  readonly limit?: "output" | "requests";
+};
+const PROMPT_OUTCOME_RANK: Record<PromptOutcome["status"], number> = {
+  completed: 0,
+  interrupted: 1,
+  failed: 2,
+};
+const promptOutcomeOf = (stopReason: string | undefined): PromptOutcome => {
+  switch (stopReason) {
+    case "cancelled":
+      return { status: "interrupted", error: null };
+    case "refusal":
+      return { status: "failed", error: "The agent refused the request." };
+    case "max_tokens":
+      return { status: "completed", error: null, limit: "output" };
+    case "max_turn_requests":
+      return { status: "completed", error: null, limit: "requests" };
+    default:
+      return { status: "completed", error: null };
+  }
+};
 const isRecordValue = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 type TurnTokens = Extract<AdapterEvent, { type: "turn.usage" }>["parts"][number]["tokens"];
@@ -1405,6 +1433,8 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           await session.setContextWindow(contextWindow).catch(() => {});
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
         session.steeringSupported = ephemeral !== true && init?._meta?.steering?.supported === true;
+        session.promptQueueingSupported =
+          ephemeral !== true && init?.agentCapabilities?._meta?.qoder?.promptQueueing === true;
         session.titleSupported =
           ephemeral !== true && init?.agentCapabilities?.sessionCapabilities?.title != null;
         session.turnUsage = options.turnUsage;
@@ -1656,6 +1686,14 @@ class AcpSession implements ProviderSession {
   acceptsImages = false;
   /** agent 在 `initialize` 里声明了 `_session/steering`(回合中途插话)。 */
   steeringSupported = false;
+  /** Qoder 在 `agentCapabilities._meta.qoder.promptQueueing` 声明了原生 prompt 排队。 */
+  promptQueueingSupported = false;
+  /** 主 prompt 还没返回;Qoder prompt queueing 要等它和所有插话 prompt 都回来才收尾。 */
+  private mainPromptPending = false;
+  /** Qoder prompt queueing 发出去、还没返回的插话 prompt(steerId)。 */
+  private readonly pendingPromptSteers = new Set<string>();
+  /** 本回合 prompt 的结局;主 prompt 和插话 prompt 都回来后按它收尾。 */
+  private promptOutcome: PromptOutcome | null = null;
   /** agent 在 `initialize` 里声明了 `session/set_title`。 */
   titleSupported = false;
   /** 最近一次写给 agent 的标题(同一个不重复写)。 */
@@ -1851,6 +1889,7 @@ class AcpSession implements ProviderSession {
     // 排队的消息轮到时 agent 的自发回合还没收尾:先把它结束,新回合接着用这个会话
     if (this.autonomous.auto) this.finishTurn("completed", null);
     this.resetTurn(input.runId);
+    this.mainPromptPending = true;
     this.compactRun = compacting;
     this.flushPreamble(input.runId);
     if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
@@ -1879,22 +1918,13 @@ class AcpSession implements ProviderSession {
           this.reportTurnUsage(runId, result);
           // prompt 的回合早已被 `idle` 交接给 agent 自己的新回合:迟到的响应不收尾别人的 run
           if (this.runId !== runId) return;
-          switch (result.stopReason) {
-            case "cancelled":
-              return this.finishTurn("interrupted", null);
-            case "refusal":
-              return this.finishTurn("failed", "The agent refused the request.");
-            case "max_tokens":
-              return this.finishTurn("completed", null, "output");
-            case "max_turn_requests":
-              return this.finishTurn("completed", null, "requests");
-            default:
-              // end_turn
-              return this.finishTurn("completed", null);
-          }
+          this.mainPromptPending = false;
+          this.notePromptOutcome(promptOutcomeOf(result.stopReason));
+          this.finishIfPromptsSettled(runId);
         },
         (error: unknown) => {
           if (this.runId !== runId) return;
+          this.mainPromptPending = false;
           this.finishTurn("failed", error instanceof Error ? error.message : String(error));
         },
       )
@@ -1909,6 +1939,9 @@ class AcpSession implements ProviderSession {
     this.segment = 0;
     this.lastChunk = null;
     this.stopRequested = false;
+    this.mainPromptPending = false;
+    this.pendingPromptSteers.clear();
+    this.promptOutcome = null;
     this.tools.clear();
     this.childLaunchers.clear();
     this.turnMessages.clear();
@@ -2183,12 +2216,15 @@ class AcpSession implements ProviderSession {
   }
 
   steering(): boolean {
-    return this.steeringSupported;
+    return this.steeringSupported || this.promptQueueingSupported;
   }
 
   /**
    * 发 `_session/steering`(预标准扩展,claude-agent-acp、codex-acp 等实现):`injected` 才算送进了回合。
    * 带 `idleBehavior: "promptRequired"`:回合刚好结束时 agent 不消费这条消息,也不自己另开回合,由我们照常排队。
+   * Qoder 没有这个扩展,而是原生 prompt queueing:回合中直接并发发一条 `session/prompt`,它在下一个工具结果
+   * 处把消息并进当前回合(没有工具结果时作为下一轮),响应要等那条 prompt 跑完才回来,所以先按已收下处理,
+   * 整轮等所有 prompt 都返回再收尾。
    */
   async steerTurn(input: {
     runId: string;
@@ -2198,7 +2234,7 @@ class AcpSession implements ProviderSession {
   }): Promise<boolean> {
     const images = input.images ?? [];
     if (
-      !this.steeringSupported ||
+      (!this.steeringSupported && !this.promptQueueingSupported) ||
       this.runId !== input.runId ||
       this.compactRun ||
       this.stopRequested ||
@@ -2207,14 +2243,44 @@ class AcpSession implements ProviderSession {
       (images.length > 0 && !this.acceptsImages)
     )
       return false;
+    const prompt = [
+      { type: "text", text: input.text },
+      ...images.map((image) => ({ type: "image", data: image.data, mimeType: image.mimeType })),
+    ];
+    if (this.promptQueueingSupported && !this.steeringSupported) {
+      if (this.pendingPromptSteers.has(input.steerId)) return false;
+      const runId = input.runId;
+      this.pendingPromptSteers.add(input.steerId);
+      const pending = this.connection.request<{
+        stopReason?: string;
+        usage?: unknown;
+        _meta?: unknown;
+      }>("session/prompt", { sessionId: this.sessionId, prompt });
+      // 之后的回复是在回应插话:另起一段,不接在插话前那段文字后面
+      this.lastChunk = null;
+      this.emit({ type: "turn.steered", runId, steerId: input.steerId });
+      void pending.then(
+        (result) => {
+          this.recordTurnUsage(result);
+          this.reportTurnUsage(runId, result);
+          if (this.runId !== runId) return;
+          this.pendingPromptSteers.delete(input.steerId);
+          this.notePromptOutcome(promptOutcomeOf(result.stopReason));
+          this.finishIfPromptsSettled(runId);
+        },
+        (error: unknown) => {
+          if (this.runId !== runId) return;
+          this.pendingPromptSteers.delete(input.steerId);
+          this.finishTurn("failed", error instanceof Error ? error.message : String(error));
+        },
+      );
+      return true;
+    }
     let result: { outcome?: unknown } | null;
     try {
       result = await this.connection.request<{ outcome?: unknown } | null>("_session/steering", {
         sessionId: this.sessionId,
-        prompt: [
-          { type: "text", text: input.text },
-          ...images.map((image) => ({ type: "image", data: image.data, mimeType: image.mimeType })),
-        ],
+        prompt,
         _meta: { steering: { idleBehavior: "promptRequired" } },
       });
     } catch {
@@ -2642,6 +2708,21 @@ class AcpSession implements ProviderSession {
     for (const listener of this.closedListeners.splice(0)) listener();
   }
 
+  private notePromptOutcome(outcome: PromptOutcome): void {
+    const current = this.promptOutcome;
+    if (
+      current === null ||
+      PROMPT_OUTCOME_RANK[outcome.status] >= PROMPT_OUTCOME_RANK[current.status]
+    )
+      this.promptOutcome = outcome;
+  }
+
+  private finishIfPromptsSettled(runId: string): void {
+    if (this.runId !== runId || this.mainPromptPending || this.pendingPromptSteers.size > 0) return;
+    const outcome: PromptOutcome = this.promptOutcome ?? { status: "completed", error: null };
+    this.finishTurn(outcome.status, outcome.error, outcome.limit);
+  }
+
   /** 每条到达终态的路径都走这里:先把未回答的权限请求用 cancelled 回掉,再发 turn.terminal。 */
   private finishTurn(
     status: "completed" | "interrupted" | "failed",
@@ -2682,6 +2763,9 @@ class AcpSession implements ProviderSession {
     }
     this.vibeOpenCompactions.clear();
     this.runId = null;
+    this.mainPromptPending = false;
+    this.pendingPromptSteers.clear();
+    this.promptOutcome = null;
     if (this.autonomous.auto) this.autonomous = autonomousOnAutoEnd(this.autonomous);
     this.cancelPermissions();
     this.emit({
