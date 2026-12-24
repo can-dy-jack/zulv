@@ -195,6 +195,11 @@
   color: var(--text-3);
   text-align: center;
 }
+/* 点数页没有缓存命中率那一列 */
+.scroll[data-no-hit] .head,
+.scroll[data-no-hit] .row {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1.6fr) 0.55fr 0.88fr 1fr;
+}
 @container (width < 840px) {
   .head,
   .row {

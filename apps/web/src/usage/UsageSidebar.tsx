@@ -1,7 +1,7 @@
-import type { UsageTotals } from "@zulv/contracts";
+import type { UsageCreditTotals, UsageTotals } from "@zulv/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Boxes, Folder, RefreshCw, RotateCcw, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { useHistoryNav } from "../layout/historyNav.ts";
 import { Button } from "../ui/Button.tsx";
@@ -33,6 +33,13 @@ interface Props {
   readonly totals: UsageTotals | null;
   readonly metric: Metric;
   readonly onMetric: (metric: Metric) => void;
+  /** 主页面:同样筛选下点数那部分折算的金额(总量卡片据此加上并标出来)。 */
+  readonly credits?: UsageCreditTotals | undefined;
+  /** 顶行的标题和返回;不给就是用量统计本身(回上一条历史记录)。 */
+  readonly title?: string;
+  readonly onBack?: () => void;
+  /** 筛选和总量之间的一块(主页面是点数页的入口,点数页是每点价格)。 */
+  readonly extra?: ReactNode;
 }
 
 /**
@@ -57,6 +64,10 @@ export function UsageSidebar({
   totals,
   metric,
   onMetric,
+  credits,
+  title,
+  onBack,
+  extra,
 }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -79,13 +90,15 @@ export function UsageSidebar({
         tzOffsetMinutes={tzOffsetMinutes}
         earliest={earliest}
       />
-      <UsageChoices
-        inline
-        title={t("tokensPage.filter.agent")}
-        options={options.agent}
-        selection={filters.agent}
-        onChange={(next) => onSelect("agent", next)}
-      />
+      <div className={styles.providers}>
+        <UsageChoices
+          inline
+          title={t("tokensPage.filter.agent")}
+          options={options.agent}
+          selection={filters.agent}
+          onChange={(next) => onSelect("agent", next)}
+        />
+      </div>
       <div className={styles.bottom}>
         {(["model", "project"] as const).map((id) => (
           <UsageMultiFilter
@@ -114,13 +127,14 @@ export function UsageSidebar({
           className={styles.back}
           title={t("tokensPage.back")}
           onClick={() => {
+            if (onBack !== undefined) return onBack();
             // 回上一条历史记录(通常是点进来之前的那条对话);直接打开 `/tokens` 时才回首页
             if (canGoBack) back();
             else void navigate({ to: "/" });
           }}
         >
           <ArrowLeft size={14} />
-          <span>{t("tokensPage.title")}</span>
+          <span>{title ?? t("tokensPage.title")}</span>
         </Button>
         {narrow && (
           <Button
@@ -152,7 +166,8 @@ export function UsageSidebar({
         ) : (
           choices
         )}
-        <UsageSummary totals={totals} metric={metric} onMetric={onMetric} />
+        {extra}
+        <UsageSummary totals={totals} metric={metric} onMetric={onMetric} credits={credits} />
       </div>
     </aside>
   );

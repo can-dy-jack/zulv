@@ -59,7 +59,7 @@ export interface SessionsOptions {
   readonly usage?: {
     record(threadId: string, agentId: string, event: TurnUsageEvent): void;
     /** agent 报一个回合用掉的点数(`turn.credits`)时交给它记。 */
-    credits?(threadId: string, agentId: string, event: TurnCreditsEvent): void;
+    credits?(threadId: string, agentId: string, provider: string, event: TurnCreditsEvent): void;
     /** 回合用时和自报金额(`usage/runMetrics.ts`):事件旁路转给它。 */
     readonly metrics?: Pick<RunMetrics, "sessionOpened" | "begin" | "event">;
   };
@@ -176,7 +176,11 @@ export function createSessions({
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
       if (event.type === "turn.usage") return usage?.record(threadId, agentId, event);
-      if (event.type === "turn.credits") return usage?.credits?.(threadId, agentId, event);
+      if (event.type === "turn.credits") {
+        // 每点价格按预设(实例的 base)算:几个 Kiro 实例共用一个价格
+        const def = agents.get(agentId)?.agent;
+        return usage?.credits?.(threadId, agentId, def?.base ?? def?.id ?? agentId, event);
+      }
       if (event.type === "turn.anchor") {
         try {
           setRunAnchor(db, threadId, agentId, event.runId, event.anchor);

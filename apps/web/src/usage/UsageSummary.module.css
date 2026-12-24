@@ -2,13 +2,14 @@
   --tint: var(--chart-1);
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  /* clip 而不是 hidden:伸出去的装饰曲线不会让卡片变成可滚动的(聚焦里面的开关时会被横着滚走一截) */
+  overflow: clip;
   display: flex;
   flex: none;
   flex-direction: column;
   gap: var(--space-2);
-  /* 侧栏有富余高度时总量贴底,上面的筛选不会被拉开 */
-  margin: auto var(--space-3) var(--space-3);
+  /* 紧跟在筛选下面(多出来的高度给了供应商列表) */
+  margin: 0 var(--space-3) var(--space-3);
   padding: var(--space-3);
   border-radius: var(--radius-lg);
   border: 1px solid var(--border);
@@ -45,6 +46,20 @@
   font-size: var(--font-size-base);
   font-weight: 500;
 }
+/* 两种口径叠在同一格:高度取两者里高的,切换不跳;不显示的那份看不见、也不能聚焦 */
+.views {
+  display: grid;
+}
+.view {
+  display: flex;
+  grid-area: 1 / 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.view:not([data-active]) {
+  visibility: hidden;
+}
 .root strong {
   overflow-wrap: anywhere;
   font-size: var(--font-size-display);
@@ -68,8 +83,15 @@
     align-items: center;
     margin: 0 var(--space-3) var(--space-2);
   }
-  .head {
+  .head,
+  .views {
     grid-column: 1 / -1;
+  }
+  .view {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1) var(--space-4);
   }
   .root strong {
     font-size: var(--font-size-xl);
@@ -80,4 +102,19 @@
 }
 .meta [data-tone="warning"] {
   color: var(--warning);
+}
+/* 主页面金额下面:点数折算的那部分加没加,带开关 */
+.credits {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 1.4;
+}
+.credits [data-included] {
+  color: var(--text-2);
 }

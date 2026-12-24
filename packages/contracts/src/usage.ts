@@ -72,6 +72,11 @@ export const UsageSummaryParams = Schema.Struct({
   agentIds: Schema.optionalKey(Schema.Array(Schema.String)),
   projectIds: Schema.optionalKey(Schema.Array(Schema.String)),
   modelIds: Schema.optionalKey(Schema.Array(Schema.String)),
+  /**
+   * 统计哪类用量:`tokens`(默认)是报 token 的 agent;`credits` 是只报点数的(Kiro),这时结果里的
+   * "token"字段装的是点数(`input` = 点数,其余为 0),金额是点数 × 每点价格(估算),模型是 `<provider>/<模型>`。
+   */
+  source: Schema.optionalKey(Schema.Literals(["tokens", "credits"])),
 });
 export type UsageSummaryParams = typeof UsageSummaryParams.Type;
 
@@ -96,12 +101,24 @@ const UsageContext = Schema.Struct({
     last: Schema.NullOr(Schema.Number),
   }),
 });
+/** 同样的筛选下按点数计费那部分折算的金额(只在 `source` 为 `tokens` 时给,主页面的总金额据此决定加不加)。 */
+export const UsageCreditTotals = Schema.Struct({
+  /** 库里有没有过点数记录(决定要不要显示入口)。 */
+  available: Schema.Boolean,
+  credits: Count,
+  /** 点数 × 每点价格(估算)。 */
+  costUsd: Count,
+  turns: Count,
+});
+export type UsageCreditTotals = typeof UsageCreditTotals.Type;
+
 export const UsageSummaryResult = Schema.Struct({
   ...UsageContext.fields,
   series: UsageSeries,
   byAgent: Schema.Array(UsageGroup),
   byModel: Schema.Array(UsageGroup),
   byProject: Schema.Array(UsageGroup),
+  credits: Schema.optionalKey(UsageCreditTotals),
 });
 export type UsageSummaryResult = typeof UsageSummaryResult.Type;
 
@@ -174,6 +191,19 @@ export type ContextBreakdown = typeof ContextBreakdown.Type;
  * 对话详情里的"上下文与用量":整个线程(所有 agent、所有会话)的 token、费用和用时。
  * token 来自 `usage_records`(只有上报用量的 agent 才有),用时来自 `run_metrics`(上线后才记)。
  */
+/** 一种按点数计费的 Provider 每点折多少美元:`usd` 是现在用的(用户改过就是改的),`defaultUsd` 是官方价(不知道是 null)。 */
+export const CreditRate = Schema.Struct({
+  /** 预设 id(实例的 `base ?? id`,如 `kiro`)。 */
+  provider: Schema.String,
+  usd: Schema.NullOr(Count),
+  defaultUsd: Schema.NullOr(Count),
+  /** 用户改过。 */
+  custom: Schema.Boolean,
+});
+export type CreditRate = typeof CreditRate.Type;
+export const CreditRateList = Schema.Struct({ rates: Schema.Array(CreditRate) });
+export type CreditRateList = typeof CreditRateList.Type;
+
 /** 一笔点数(credits 这类 agent 自己的计费单位,不是美元)。 */
 export const CreditAmount = Schema.Struct({
   amount: Count,

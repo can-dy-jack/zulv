@@ -14,7 +14,8 @@ import type { ChartOption } from "../ui/charts/chartCore.ts";
 import { useChartTheme } from "../ui/charts/chartTheme.ts";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { mixColors, parseColor } from "./canvasColor.ts";
-import { formatPercent, formatTokens, formatUsd, metricValue, type Metric } from "./usageFormat.ts";
+import { formatPercent, formatUsd, metricValue, type Metric } from "./usageFormat.ts";
+import { useAmountFormat, useMetricLabel, useUnitText } from "./usageUnit.tsx";
 import {
   bucketLabel,
   bucketStats,
@@ -89,6 +90,9 @@ export default memo(function UsageChart({
   labelOf,
 }: Props) {
   const { t, i18n } = useTranslation();
+  const metricLabel = useMetricLabel();
+  const formatAmount = useAmountFormat();
+  const ut = useUnitText();
   const locale = i18n.language;
   const { tokens, axisLabel, tooltip, base } = useChartTheme();
   const colors = useSeriesColors();
@@ -107,7 +111,7 @@ export default memo(function UsageChart({
   const isCost = metric === "cost";
   const stacks = useMemo(() => stackSeries(series, dimension, metric), [series, dimension, metric]);
   const { amounts, peak, peakIndex, average } = bucketStats(stacks, metric);
-  const label = `${t("tokensPage.usageChart")} · ${t(`tokensPage.chartType.${chartType}`)} · ${t(`tokensPage.metric.${metric}`)} · ${t(`tokensPage.granularity.${granularity}`)}`;
+  const label = `${t("tokensPage.usageChart")} · ${t(`tokensPage.chartType.${chartType}`)} · ${metricLabel(metric)} · ${t(`tokensPage.granularity.${granularity}`)}`;
   if (peak === null || average === null) {
     return (
       <section className={styles.noPrice} aria-label={label}>
@@ -125,7 +129,7 @@ export default memo(function UsageChart({
     isCost && !isBar ? stacks.filter((item) => metricValue(item.total, metric) !== null) : stacks;
   const colorOf = (key: string) => colors[(colorIndex.get(key) ?? 0) % colors.length]!;
   const format = (value: number) =>
-    isCost ? formatUsd(value, locale) : formatTokens(value, locale);
+    isCost ? formatUsd(value, locale) : formatAmount(value, locale);
   // 金额很小时(不足 $0.01 的刻度)坐标轴要留着小数位,否则每个刻度都写成 <$0.01
   const preciseCost = new Intl.NumberFormat(locale, {
     style: "currency",
@@ -208,7 +212,7 @@ export default memo(function UsageChart({
           element(
             "div",
             styles.tipNote,
-            t("tokensPage.unpricedCount", { tokens: formatTokens(unpriced, locale) }),
+            ut("unpricedCount", { tokens: formatAmount(unpriced, locale) }),
           ),
         );
       }
@@ -345,7 +349,7 @@ export default memo(function UsageChart({
           <div title={t("tokensPage.averageHint", { count: buckets.length })}>
             <dt>
               <ChartNoAxesCombined size={15} aria-hidden />
-              {t(`tokensPage.average.${granularity}`)} {t(`tokensPage.metric.${metric}`)}
+              {t(`tokensPage.average.${granularity}`)} {metricLabel(metric)}
             </dt>
             <dd>{format(average)}</dd>
           </div>

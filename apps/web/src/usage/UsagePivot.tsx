@@ -16,7 +16,8 @@ import {
   type PivotConfig,
   type PivotSlot,
 } from "./pivotModel.ts";
-import { formatPercent, formatTokens, formatUsd, type Metric } from "./usageFormat.ts";
+import { formatPercent, formatUsd, type Metric } from "./usageFormat.ts";
+import { useAmountFormat, useMetricLabel, useUsageSource } from "./usageUnit.tsx";
 import { PIVOT_MEASURES, type Axis, type Dimension, type PivotMeasure } from "./usageSeries.ts";
 import styles from "./UsagePivot.module.css";
 
@@ -37,6 +38,10 @@ interface Props {
  */
 export default function UsagePivot({ series, metric, config, onConfig, labelOf }: Props) {
   const { t, i18n } = useTranslation();
+  const formatAmount = useAmountFormat();
+  const metricLabel = useMetricLabel();
+  // 点数页只有一个数(点数放在 input 里),输入 / 缓存 / 输出这些拆分没有意义
+  const credits = useUsageSource() === "credits";
   const locale = i18n.language;
   const { tokens } = useTheme().resolved;
   const host = useRef<HTMLDivElement>(null);
@@ -50,7 +55,7 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
     const show = (value: unknown) => {
       if (typeof value !== "number") return "—";
       if (measure === "cacheHit") return formatPercent(value, locale);
-      return money ? formatUsd(value, locale) : formatTokens(value, locale);
+      return money ? formatUsd(value, locale) : formatAmount(value, locale);
     };
     const { aggregationRules, calculatedFieldRules } = aggregationOf(measure, metric);
     const cellMax = maxCell(data.records, rows, columns, measure, metric);
@@ -83,9 +88,7 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
         {
           indicatorKey: INDICATOR,
           title:
-            measure === "total"
-              ? t(`tokensPage.metric.${metric}`)
-              : t(`tokensPage.pivot.measure.${measure}`),
+            measure === "total" ? metricLabel(metric) : t(`tokensPage.pivot.measure.${measure}`),
           width: "auto",
           minWidth: 90,
           format: show,
@@ -216,7 +219,7 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
     </label>
   );
   const measureLabel = (id: PivotMeasure) =>
-    id === "total" ? t(`tokensPage.metric.${metric}`) : t(`tokensPage.pivot.measure.${id}`);
+    id === "total" ? metricLabel(metric) : t(`tokensPage.pivot.measure.${id}`);
 
   return (
     <section className={styles.root}>
@@ -244,7 +247,10 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
           <Select
             value={measure}
             label={t("tokensPage.pivot.values")}
-            options={PIVOT_MEASURES.map((id) => ({ value: id, label: measureLabel(id) }))}
+            options={(credits ? (["total"] as const) : PIVOT_MEASURES).map((id) => ({
+              value: id,
+              label: measureLabel(id),
+            }))}
             onChange={(next) => onConfig({ ...config, measure: next as PivotMeasure })}
           />
         </label>

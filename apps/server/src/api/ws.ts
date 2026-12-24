@@ -223,6 +223,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getWorktreeUsage: "read",
   getUsageSummary: "read",
   getUsagePatterns: "read",
+  getCreditRates: "read",
+  setCreditRate: "write",
   getThreadStats: "read",
   inspectThreadContext: "read",
   // 会删目录和分支,影响所有项目:和设置页里的清理开关一样只有 admin
@@ -684,6 +686,20 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"getUsageSummary">(frame.id, core.usage.summary(frame.params));
         case "getUsagePatterns":
           return reply<"getUsagePatterns">(frame.id, core.usage.patterns(frame.params));
+        case "getCreditRates":
+          return reply<"getCreditRates">(frame.id, core.usage.creditRates());
+        case "setCreditRate":
+          try {
+            return reply<"setCreditRate">(
+              frame.id,
+              core.usage.setCreditRate(frame.params.provider, frame.params.usd),
+            );
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              error instanceof Error ? error.message : "Cannot change the price.",
+            );
+          }
         case "getThreadStats": {
           const { threadId } = frame.params;
           if (getThread(core.db, threadId) === null)

@@ -79,7 +79,10 @@ export function App() {
   const [usageOpen, setUsageOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const fullscreen = useRouterState({
-    select: (s) => s.location.pathname === "/tokens" || s.location.pathname === "/prompts",
+    select: (s) =>
+      s.location.pathname === "/tokens" ||
+      s.location.pathname === "/tokens/credits" ||
+      s.location.pathname === "/prompts",
   });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null);

@@ -65,10 +65,22 @@
 }
 .choices {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+/* 供应商列表吃掉侧栏剩下的高度(多了在列表里滚),模型 / 项目筛选和总量卡片紧跟在下面,中间不留空 */
+.providers {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.providers > div {
+  flex: 1 1 auto;
+  max-height: none;
 }
 .body > .choices {
   margin-bottom: var(--space-2);

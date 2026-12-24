@@ -4,6 +4,7 @@ import { TokenComposition } from "./TokenComposition.tsx";
 import UsageChart from "./UsageChart.tsx";
 import type { Metric } from "./usageFormat.ts";
 import type { Dimension } from "./usageSeries.ts";
+import { useUsageSource } from "./usageUnit.tsx";
 import styles from "./UsageChartTab.module.css";
 
 interface Props {
@@ -16,6 +17,8 @@ interface Props {
 
 /** 图表页:用量趋势占满剩余高度,Token 构成条在下面。 */
 export default function UsageChartTab({ data, metric, dimension, onDimension, labelOf }: Props) {
+  // 点数页没有 token 构成
+  const source = useUsageSource();
   return (
     <FadeIn className={styles.root}>
       <div className={styles.usage}>
@@ -27,9 +30,11 @@ export default function UsageChartTab({ data, metric, dimension, onDimension, la
           labelOf={labelOf}
         />
       </div>
-      <div className={styles.composition}>
-        <TokenComposition totals={data.totals} />
-      </div>
+      {source === "tokens" && (
+        <div className={styles.composition}>
+          <TokenComposition totals={data.totals} />
+        </div>
+      )}
     </FadeIn>
   );
 }

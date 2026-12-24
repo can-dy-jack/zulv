@@ -11,6 +11,7 @@ import {
 } from "@zulv/usage";
 import type { Db } from "../persistence/db.ts";
 import { getProjectRecord } from "../workspace/projects.ts";
+import { creditPricingResolver, creditTotalsOf, readCreditUsage } from "./credits.ts";
 
 export interface UsageRow {
   run_id: string;
@@ -56,6 +57,18 @@ const only = (list: ReadonlyArray<string> | undefined): Set<string> | null =>
  * 筛选里项目和模型的 "" 表示"未知"。
  */
 function readUsage(db: Db, params: UsageSummaryParams) {
+  if (params.source === "credits") {
+    const credit = readCreditUsage(db, params);
+    return {
+      records: credit.records,
+      filters: {
+        agents: credit.agents.sort(),
+        models: credit.models,
+        projects: projectFilters(db, credit.projectIds),
+      },
+      coverage: credit.coverage,
+    };
+  }
   const agents = only(params.agentIds);
   const projects = only(params.projectIds);
   const models = only(params.modelIds);
@@ -95,18 +108,28 @@ function readUsage(db: Db, params: UsageSummaryParams) {
     filters: {
       agents: agentIds.sort(),
       models: [...modelKeys].sort(),
-      projects: projectIds.map((id) => {
-        const record = id === null ? null : getProjectRecord(db, id);
-        return {
-          id: id ?? "",
-          name: record?.project.name ?? null,
-          removed: id !== null && (record === null || record.removed),
-        };
-      }),
+      projects: projectFilters(db, projectIds),
     },
     coverage: { first: span.first, last: span.last },
   };
 }
+
+const projectFilters = (db: Db, projectIds: ReadonlyArray<string | null>) =>
+  projectIds.map((id) => {
+    const record = id === null ? null : getProjectRecord(db, id);
+    return {
+      id: id ?? "",
+      name: record?.project.name ?? null,
+      removed: id !== null && (record === null || record.removed),
+    };
+  });
+
+/** 点数那一类的金额按每点价格算,不用模型价目表。 */
+const pricingFor = (
+  db: Db,
+  params: UsageSummaryParams,
+  resolvePricing?: (model: string) => ModelPricing | null,
+) => (params.source === "credits" ? creditPricingResolver(db) : resolvePricing);
 
 export function summarizeStoredUsage(
   db: Db,
@@ -114,6 +137,7 @@ export function summarizeStoredUsage(
   resolvePricing?: (model: string) => ModelPricing | null,
 ): UsageSummaryResult {
   const { records, filters, coverage } = readUsage(db, params);
+  resolvePricing = pricingFor(db, params, resolvePricing);
   const { tzOffsetMinutes, to } = params;
   const { byDay: _byDay, ...summary } = summarizeUsage(records, {
     tzOffsetMinutes,
@@ -131,6 +155,7 @@ export function summarizeStoredUsage(
       buckets: usageBuckets(from, to, tzOffsetMinutes, granularity),
       cells: summarizeUsageCells(records, { tzOffsetMinutes, granularity, resolvePricing }),
     },
+    ...(params.source === "credits" ? {} : { credits: creditTotalsOf(db, params) }),
   };
 }
 
@@ -140,6 +165,7 @@ export function storedUsagePatterns(
   resolvePricing?: (model: string) => ModelPricing | null,
 ): UsagePatternsResult {
   const { records, filters, coverage } = readUsage(db, params);
+  resolvePricing = pricingFor(db, params, resolvePricing);
   // 仅“全部”从第一条记录算起。固定范围保留最早一条前面的空日子。
   const from = params.from === 0 ? (coverage.first ?? params.to) : params.from;
   return {

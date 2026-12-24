@@ -445,6 +445,27 @@ describe("recordTurnUsage", () => {
 });
 
 describe("ensureUsageSchema", () => {
+  it("adds provider, model and project columns to the first run_credits table", () => {
+    const core = start([]);
+    core.db.exec(`
+      DROP TABLE run_credits;
+      CREATE TABLE run_credits (
+        run_id TEXT NOT NULL, unit TEXT NOT NULL, thread_id TEXT NOT NULL, agent_id TEXT NOT NULL,
+        unit_plural TEXT, amount REAL NOT NULL, recorded_at INTEGER NOT NULL, PRIMARY KEY (run_id, unit)
+      );
+      INSERT INTO run_credits VALUES ('r', 'credit', 't', 'kiro', 'credits', 0.5, 10);
+    `);
+    ensureUsageSchema(core.db);
+    ensureUsageSchema(core.db);
+    expect(core.db.prepare("SELECT * FROM run_credits").all()).toEqual([
+      expect.objectContaining({ provider: "kiro", model_id: "", project_id: null, amount: 0.5 }),
+    ]);
+    // 老行没有模型:记成 `kiro/unknown`,按 Kiro 的官方价算
+    const summary = core.usage.summary({ ...range(), from: 0, source: "credits" });
+    expect(summary.byModel.map((group) => group.key)).toEqual(["kiro/unknown"]);
+    expect(summary.totals.costUsd).toBeCloseTo(0.01);
+  });
+
   it("moves the first-version table (one row per run) onto (run, model) rows", () => {
     const core = start([]);
     core.db.exec(`
@@ -504,6 +525,46 @@ describe("turn credits (fake ACP agent, Kiro shape)", () => {
     expect(credits.total).toHaveLength(1);
     expect(credits.total[0]).toMatchObject({ unit: "credit", unitPlural: "credits" });
     expect(credits.total[0]!.amount).toBeCloseTo(0.2);
+
+    // 用量页的点数那一类:点数在 `input` 里,模型是 `<provider>/<模型>`;这个 provider 没有官方价,先是未定价
+    const creditRange = { ...range(), source: "credits" as const };
+    const before = core.usage.summary(creditRange);
+    expect(before.totals.turns).toBe(2);
+    expect(before.totals.input).toBeCloseTo(0.2);
+    expect(before.totals.costUsd).toBe(0);
+    expect(before.byModel.map((group) => group.key)).toEqual(["acp/fake-fast"]);
+    expect(before.filters.models).toEqual(["acp/fake-fast"]);
+    expect(before).not.toHaveProperty("credits");
+    expect(core.usage.summary(range()).credits).toMatchObject({
+      available: true,
+      turns: 2,
+      costUsd: 0,
+    });
+
+    // 设了每点价格:金额按估算算,主页面的折算跟着变;恢复官方价(这里没有)又回到未定价
+    expect(core.usage.setCreditRate("acp", 0.02).rates).toContainEqual({
+      provider: "acp",
+      usd: 0.02,
+      defaultUsd: null,
+      custom: true,
+    });
+    const priced = core.usage.summary(creditRange);
+    expect(priced.totals.costUsd).toBeCloseTo(0.004);
+    expect(priced.totals.estimatedCostUsd).toBeCloseTo(0.004);
+    expect(core.usage.summary(range()).credits!.costUsd).toBeCloseTo(0.004);
+    expect(core.usage.patterns(creditRange).totals.costUsd).toBeCloseTo(0.004);
+    // 只看别的模型(token 那边的):点数那部分不算
+    expect(core.usage.summary({ ...range(), modelIds: ["fake-fast"] }).credits!.turns).toBe(0);
+    core.usage.setCreditRate("acp", null);
+    expect(core.usage.summary(creditRange).totals.costUsd).toBe(0);
+    expect(() => core.usage.setCreditRate("acp", -1)).toThrow();
+    // Kiro 带官方价
+    expect(core.usage.creditRates().rates).toContainEqual({
+      provider: "kiro",
+      usd: 0.02,
+      defaultUsd: 0.02,
+      custom: false,
+    });
   });
 });
 

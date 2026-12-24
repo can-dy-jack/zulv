@@ -1,7 +1,10 @@
 import type { UsageSummaryParams } from "@zulv/contracts";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 import {
   CalendarRange,
+  ChevronRight,
   ChartNoAxesCombined,
+  Coins,
   ChartColumnStacked,
   Grid3x3,
   RefreshCw,
@@ -43,6 +46,9 @@ import {
 import { only, selectionParam, type Selection } from "./usageSelection.ts";
 import type { Dimension } from "./usageSeries.ts";
 import { useUsageSummary } from "./useUsageSummary.ts";
+import { CreditRates } from "./CreditRates.tsx";
+import entryStyles from "./CreditsEntry.module.css";
+import { UsageSourceProvider, useUnitText, type UsageSource } from "./usageUnit.tsx";
 
 const UsageChartTab = lazy(() => import("./UsageChartTab.tsx"));
 const UsagePatterns = lazy(() => import("./UsagePatterns.tsx"));
@@ -64,8 +70,27 @@ function subscribeWidth(notify: () => void) {
   return () => narrowScreen.removeEventListener("change", notify);
 }
 
-export function TokensPage() {
+/** 按 credits 计费的那一类(Kiro):同一套界面,数量是 credits,金额是 credits × 每 credit 价格。 */
+export function CreditsPage() {
+  return (
+    <UsageSourceProvider source="credits">
+      <TokensPage source="credits" />
+    </UsageSourceProvider>
+  );
+}
+
+export function TokensPage({ source = "tokens" }: { readonly source?: UsageSource }) {
   const { t } = useTranslation();
+  const ut = useUnitText();
+  const navigate = useNavigate();
+  const { history } = useRouter();
+  const credits = source === "credits";
+  // credits 页的返回:从用量统计页点进来的就退回那条历史(用量统计页自己的返回才能继续往回走);
+  // 直接打开的(链接、刷新)换成用量统计页,不多推一条,免得两页之间来回跳
+  const backToUsage = () => {
+    if (history.location.state.fromUsage === true) history.back();
+    else void navigate({ to: "/tokens", replace: true });
+  };
   const narrow = useSyncExternalStore(subscribeWidth, () => narrowScreen.matches);
   const agentList = useAgents();
   const [anchor, setAnchor] = useState(Date.now);
@@ -102,8 +127,9 @@ export function TokensPage() {
       ...(agentIds === undefined ? {} : { agentIds }),
       ...(projectIds === undefined ? {} : { projectIds }),
       ...(modelIds === undefined ? {} : { modelIds }),
+      ...(credits ? { source } : {}),
     };
-  }, [range, anchor, tzOffsetMinutes, filters]);
+  }, [range, anchor, tzOffsetMinutes, filters, credits, source]);
   const { data, loading, error } = useUsageSummary(params, patterns);
   const options = useMemo(() => {
     const agents = new Map(agentList?.agents.map((agent) => [agent.id, agent]));
@@ -141,6 +167,11 @@ export function TokensPage() {
   const switching = data !== null && "days" in data !== patterns;
   const hasData = data !== null && !switching && data.totals.turns > 0;
   const summary = data && "series" in data ? data : null;
+  // 点数页的入口:库里有过点数记录才出;看规律(只有日历的结果)时沿用上一次知道的
+  const [creditsAvailable, setCreditsAvailable] = useState(false);
+  const knownAvailable = summary?.credits?.available;
+  if (knownAvailable !== undefined && knownAvailable !== creditsAvailable)
+    setCreditsAvailable(knownAvailable);
   const groups = { agent: summary?.byAgent, project: summary?.byProject, model: summary?.byModel };
   const activeFilters = dimensions.flatMap((id) => {
     const selection = filters[id];
@@ -181,6 +212,32 @@ export function TokensPage() {
       totals={hasData ? data.totals : null}
       metric={metric}
       onMetric={setMetric}
+      credits={credits ? undefined : summary?.credits}
+      {...(credits ? { title: t("creditsPage.title"), onBack: backToUsage } : {})}
+      extra={
+        credits ? (
+          <CreditRates onChanged={refresh} />
+        ) : creditsAvailable ? (
+          <button
+            type="button"
+            className={entryStyles.entry}
+            data-credits-entry
+            onClick={() =>
+              void navigate({
+                to: "/tokens/credits",
+                state: { fromUsage: true },
+              })
+            }
+          >
+            <Coins size={16} aria-hidden />
+            <span className={entryStyles.text}>
+              <span className={entryStyles.label}>{t("creditsPage.entry")}</span>
+              <span className={entryStyles.hint}>{t("creditsPage.entryHint")}</span>
+            </span>
+            <ChevronRight size={14} className={entryStyles.chevron} aria-hidden />
+          </button>
+        ) : undefined
+      }
     />
   );
   const main = (
@@ -311,8 +368,8 @@ export function TokensPage() {
             ) : first === null ? (
               <>
                 <EmptyIllustration />
-                <strong>{t("tokensPage.noData")}</strong>
-                <p className={styles.emptyDetail}>{t("tokensPage.empty")}</p>
+                <strong>{ut("noData")}</strong>
+                <p className={styles.emptyDetail}>{ut("empty")}</p>
               </>
             ) : (
               <>

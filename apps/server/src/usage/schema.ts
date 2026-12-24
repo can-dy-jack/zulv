@@ -61,8 +61,9 @@ CREATE TABLE IF NOT EXISTS context_breakdowns (
 );
 `;
 
-// 回合用掉的点数(`credits.ts`,Kiro 的 credits 这类 agent 自己的计费单位,不换算成美元):每个 run 每种单位一行,
-// 一个回合报好几次就累加。和 `usage_records` 一样不随线程删除。
+// 回合用掉的点数(`credits.ts`,Kiro 的 credits 这类 agent 自己的计费单位):每个 run 每种单位一行,
+// 一个回合报好几次就累加。和 `usage_records` 一样不随线程删除。`provider` 是预设 id(按它查每点价格),
+// `model_id` 是这个回合用的模型(Kiro 的 `auto` 也是一个),空串 = 不知道;`project_id` 写入时从线程补。
 const CREDITS = `
 CREATE TABLE IF NOT EXISTS run_credits (
   run_id TEXT NOT NULL,
@@ -75,7 +76,25 @@ CREATE TABLE IF NOT EXISTS run_credits (
   PRIMARY KEY (run_id, unit)
 );
 CREATE INDEX IF NOT EXISTS run_credits_thread_idx ON run_credits(thread_id);
+CREATE INDEX IF NOT EXISTS run_credits_time_idx ON run_credits(recorded_at);
 `;
+/** 第一版的表没有 provider / model / project:补列,老行的 provider 先当成 agent id。 */
+const CREDIT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["provider", "TEXT NOT NULL DEFAULT ''"],
+  ["model_id", "TEXT NOT NULL DEFAULT ''"],
+  ["project_id", "TEXT"],
+  ["run_kind", "TEXT NOT NULL DEFAULT 'message'"],
+];
+function addCreditColumns(db: Db): void {
+  const present = new Set(
+    (db.prepare("PRAGMA table_info(run_credits)").all() as unknown as Array<{ name: string }>).map(
+      (column) => column.name,
+    ),
+  );
+  for (const [name, type] of CREDIT_COLUMNS)
+    if (!present.has(name)) db.exec(`ALTER TABLE run_credits ADD COLUMN ${name} ${type}`);
+  db.exec("UPDATE run_credits SET provider = agent_id WHERE provider = ''");
+}
 
 const INDEXES = `
 CREATE INDEX IF NOT EXISTS usage_records_time_idx ON usage_records(recorded_at);
@@ -126,4 +145,5 @@ export function ensureUsageSchema(db: Db): void {
   db.exec(METRICS);
   db.exec(BREAKDOWNS);
   db.exec(CREDITS);
+  addCreditColumns(db);
 }

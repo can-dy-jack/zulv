@@ -7,7 +7,8 @@ import type { ChartOption } from "../ui/charts/chartCore.ts";
 import { useChartTheme } from "../ui/charts/chartTheme.ts";
 import { mixColors } from "./canvasColor.ts";
 import { HOURS } from "./patterns.ts";
-import { formatPercent, formatTokens, formatUsd, metricValue, type Metric } from "./usageFormat.ts";
+import { formatPercent, formatUsd, metricValue, type Metric } from "./usageFormat.ts";
+import { useAmountFormat, useMetricLabel, useUnitText } from "./usageUnit.tsx";
 import type { Dimension } from "./usageSeries.ts";
 import { useSeriesColors } from "./useSeriesColors.ts";
 import styles from "./UsagePatterns.module.css";
@@ -21,6 +22,9 @@ interface Props {
 
 export default function HourlyChart({ data, metric, dimension, labelOf }: Props) {
   const { t, i18n } = useTranslation();
+  const formatAmount = useAmountFormat();
+  const ut = useUnitText();
+  const metricLabel = useMetricLabel();
   const format = useCalendarFormat();
   const { tokens, base, axisLabel, tooltip } = useChartTheme();
   const colors = useSeriesColors();
@@ -64,7 +68,7 @@ export default function HourlyChart({ data, metric, dimension, labelOf }: Props)
   const tops = HOURS.map((hour) => series.findLastIndex((item) => item.values[hour]! > 0));
   const radius = parseFloat(tokens["radius-sm"]);
   const display = (amount: number) =>
-    isCost ? formatUsd(amount, i18n.language) : formatTokens(amount, i18n.language);
+    isCost ? formatUsd(amount, i18n.language) : formatAmount(amount, i18n.language);
   const describe = (hour: number) => {
     const amount = values[hour];
     const unpriced = data.hours[hour]!.unpricedTokens;
@@ -79,7 +83,7 @@ export default function HourlyChart({ data, metric, dimension, labelOf }: Props)
       }
     }
     if (isCost && unpriced)
-      parts.push(t("tokensPage.unpricedCount", { tokens: formatTokens(unpriced, i18n.language) }));
+      parts.push(ut("unpricedCount", { tokens: formatAmount(unpriced, i18n.language) }));
     return parts.join("\n");
   };
   const option: ChartOption = {
@@ -180,7 +184,7 @@ export default function HourlyChart({ data, metric, dimension, labelOf }: Props)
       <Chart
         option={option}
         className={styles.plot}
-        label={`${t("tokensPage.patterns.hourly")} · ${t(`tokensPage.metric.${metric}`)}`}
+        label={`${t("tokensPage.patterns.hourly")} · ${metricLabel(metric)}`}
       />
       <ol className={styles.accessible}>
         {HOURS.map((hour) => (

@@ -6,7 +6,8 @@ import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { calendarPage, heatLevel, WEEK } from "./patterns.ts";
-import { costText, formatPercent, formatTokens, metricValue, type Metric } from "./usageFormat.ts";
+import { costText, formatPercent, metricValue, type Metric } from "./usageFormat.ts";
+import { useAmountFormat, useMetricLabel, useUnitText } from "./usageUnit.tsx";
 import type { Dimension } from "./usageSeries.ts";
 import styles from "./UsagePatterns.module.css";
 
@@ -64,6 +65,9 @@ export default memo(function ActivityCalendar({
   labelOf,
 }: Props) {
   const { t, i18n } = useTranslation();
+  const formatAmount = useAmountFormat();
+  const ut = useUnitText();
+  const metricLabel = useMetricLabel();
   const format = useCalendarFormat();
   const first = Number(data.from.slice(0, 4));
   const last = Number(data.to.slice(0, 4));
@@ -91,7 +95,7 @@ export default memo(function ActivityCalendar({
   ] as const;
   const columns = compact ? 7 : weeks;
   const gridTemplateColumns = `repeat(${columns}, minmax(0, 1fr))`;
-  const metricLabel = t(`tokensPage.metric.${metric}`);
+  const metricName = metricLabel(metric);
   const heading = t("tokensPage.patterns.calendar");
   return (
     <section className={styles.panel} aria-label={heading}>
@@ -170,7 +174,7 @@ export default memo(function ActivityCalendar({
                   ? t("tokensPage.patterns.noUsage")
                   : metric === "cost"
                     ? costText(day, i18n.language)
-                    : formatTokens(day.totalTokens, i18n.language);
+                    : formatAmount(day.totalTokens, i18n.language);
                 const title = `${format.date(date)} · ${format.weekday(weekday)}`;
                 const cell = (
                   <button
@@ -184,7 +188,7 @@ export default memo(function ActivityCalendar({
                       gridRow: (compact ? week : weekday) + 1,
                     }}
                     tabIndex={index === dates.length - 1 ? 0 : -1}
-                    aria-label={`${title} · ${metricLabel} · ${amountText}`}
+                    aria-label={`${title} · ${metricName} · ${amountText}`}
                     aria-pressed={selected === date}
                     title={!day ? `${title} · ${amountText}` : undefined}
                     onClick={() => onSelect(selected === date ? null : date)}
@@ -203,14 +207,14 @@ export default memo(function ActivityCalendar({
                     <div className={styles.detail}>
                       <strong>{title}</strong>
                       <span>
-                        {formatTokens(day.totalTokens, i18n.language)}{" "}
-                        {t("tokensPage.metric.tokens")} · {costText(day, i18n.language)} ·{" "}
+                        {formatAmount(day.totalTokens, i18n.language)} {metricLabel("tokens")} ·{" "}
+                        {costText(day, i18n.language)} ·{" "}
                         {t("tokensPage.turnsCount", { count: day.turns, turns: day.turns })}
                       </span>
                       {day.unpricedTokens > 0 && (
                         <span>
-                          {t("tokensPage.unpricedCount", {
-                            tokens: formatTokens(day.unpricedTokens, i18n.language),
+                          {ut("unpricedCount", {
+                            tokens: formatAmount(day.unpricedTokens, i18n.language),
                           })}
                         </span>
                       )}
@@ -239,7 +243,7 @@ export default memo(function ActivityCalendar({
         <span>
           {picked ? (
             <>
-              {formatTokens(picked.totalTokens, i18n.language)} {t("tokensPage.metric.tokens")} ·{" "}
+              {formatAmount(picked.totalTokens, i18n.language)} {metricLabel("tokens")} ·{" "}
               {costText(picked, i18n.language)} ·{" "}
               {t("tokensPage.turnsCount", { count: picked.turns, turns: picked.turns })}
             </>

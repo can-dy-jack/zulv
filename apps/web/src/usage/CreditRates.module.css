@@ -1,0 +1,106 @@
+/* 点数页侧栏:每 credit 价格,在筛选和总量卡片之间 */
+.root {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0 var(--space-3) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+.title {
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.hint {
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(24px + var(--control-grow));
+}
+.name {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.value {
+  flex: none;
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding-left: calc(16px + var(--space-2));
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+.badge {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--warning-subtle);
+  color: var(--warning);
+}
+.form {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-left: calc(16px + var(--space-2));
+}
+.currency {
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+.input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: calc(24px + var(--control-grow));
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-inset);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.error {
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--font-size-xs);
+}

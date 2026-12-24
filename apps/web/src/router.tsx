@@ -19,7 +19,7 @@ import { NewThreadView } from "./new-thread/NewThreadView.tsx";
 import { PromptLibraryPage } from "./prompts/PromptLibraryPage.tsx";
 import { useScopes, useStore } from "./state/hooks.ts";
 import { shell } from "./state/runtime.ts";
-import { TokensPage } from "./usage/TokensPage.tsx";
+import { CreditsPage, TokensPage } from "./usage/TokensPage.tsx";
 import { ThreadView } from "./thread/ThreadView.tsx";
 
 /**
@@ -128,6 +128,13 @@ const tokensRoute = createRoute({
   component: TokensPage,
 });
 
+// 按 credits 计费的那一类(Kiro):用量统计的二级页面,同一套界面换了口径
+const creditsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/tokens/credits",
+  component: CreditsPage,
+});
+
 const promptLibraryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/prompts",
@@ -142,6 +149,7 @@ export const router = createRouter({
     threadRoute,
     newThreadRoute,
     tokensRoute,
+    creditsRoute,
     promptLibraryRoute,
   ]),
   // 路由里渲染出错:用统一的崩溃页(重试 / 回首页 / 复制详情),不用 TanStack 自带的英文错误页
@@ -159,5 +167,9 @@ export const router = createRouter({
 declare module "@tanstack/react-router" {
   interface Register {
     router: typeof router;
+  }
+  interface HistoryState {
+    /** 从用量统计页点进 credits 页时带上:那边的"返回"就退回这条历史,而不是再推一条用量统计页。 */
+    fromUsage?: boolean;
   }
 }

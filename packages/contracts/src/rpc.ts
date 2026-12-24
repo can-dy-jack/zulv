@@ -17,6 +17,7 @@ import {
   type ThreadStats,
   type UsageSummaryResult,
   type UsagePatternsResult,
+  type CreditRateList,
 } from "./usage.ts";
 import type { PromptItem } from "./prompts.ts";
 
@@ -1235,6 +1236,14 @@ export const ClientFrame = Schema.Union([
   /** 用量与支出统计(token、估算金额);筛选不给就是全选。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getUsageSummary"), params: UsageSummaryParams }),
   Schema.Struct({ id: Id, method: Schema.Literal("getUsagePatterns"), params: UsageSummaryParams }),
+  /** 按点数计费的 Provider 每点折多少美元(库里出现过的和有官方价的)。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("getCreditRates"), params: Schema.Struct({}) }),
+  /** 改某个 Provider 的每点价格;`usd` 为 null 是恢复官方价。改的是这台服务端上的统计口径,所以要 write。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setCreditRate"),
+    params: Schema.Struct({ provider: Schema.String, usd: Schema.NullOr(Schema.Number) }),
+  }),
   /** 对话详情里的上下文与用量:整个线程的 token、费用、用时,和缓存的上下文构成。 */
   Schema.Struct({
     id: Id,
@@ -2307,6 +2316,8 @@ export interface RpcResults {
   readonly getWorktreeSetup: WorktreeSetupSnapshot | null;
   readonly getUsageSummary: UsageSummaryResult;
   readonly getUsagePatterns: UsagePatternsResult;
+  readonly getCreditRates: CreditRateList;
+  readonly setCreditRate: CreditRateList;
   readonly getThreadStats: ThreadStats;
   readonly inspectThreadContext: ContextBreakdown | null;
   readonly getWorktreeUsage: ReadonlyArray<{

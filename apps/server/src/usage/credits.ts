@@ -1,26 +1,36 @@
-import type { CreditAmount } from "@zulv/contracts";
+import type { CreditAmount, UsageCreditTotals, UsageSummaryParams } from "@zulv/contracts";
 import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
+import { usageModelKey, type ModelPricing, type UsageRecord } from "@zulv/usage";
 import type { Db } from "../persistence/db.ts";
-import { getRun } from "../orchestration/projection.ts";
+import { getRun, getThread } from "../orchestration/projection.ts";
+import { creditPrice, creditPricing } from "./creditRates.ts";
 
 export type TurnCreditsEvent = Extract<AdapterEvent, { type: "turn.credits" }>;
 
+/** 点数统计里的模型名:`<provider>/<模型>`(Kiro 的 `auto` 也算一个);不知道模型写 `unknown`。 */
+export const creditModelKey = (provider: string, model: string): string =>
+  `${provider}/${model === "" ? "unknown" : model}`;
+
 /**
  * 记一个回合用掉的点数(`turn.credits`,现在只有 Kiro)。一个回合可能报好几次(每次 prompt 回合一次),
- * 按 (run, 单位) 累加。和 `usage_records` 一样不随线程删除;失败只警告,不影响回合。
+ * 按 (run, 单位) 累加。模型取 run 记下的(用户选的,没选就是会话报的默认模型),项目从线程补。
+ * 和 `usage_records` 一样不随线程删除;失败只警告,不影响回合。
  */
 export function recordTurnCredits(
   db: Db,
   threadId: string,
   agentId: string,
+  provider: string,
   event: TurnCreditsEvent,
   now: () => number = Date.now,
 ): void {
   try {
     const run = getRun(db, event.runId);
+    const thread = getThread(db, threadId);
     const insert = db.prepare(
-      `INSERT INTO run_credits (run_id, unit, thread_id, agent_id, unit_plural, amount, recorded_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO run_credits
+        (run_id, unit, thread_id, agent_id, provider, model_id, project_id, run_kind, unit_plural, amount, recorded_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(run_id, unit) DO UPDATE SET amount = amount + excluded.amount,
          unit_plural = COALESCE(excluded.unit_plural, unit_plural), recorded_at = excluded.recorded_at`,
     );
@@ -31,6 +41,10 @@ export function recordTurnCredits(
           credit.unit,
           threadId,
           run?.agentId ?? agentId,
+          provider,
+          run?.modelId ?? run?.defaultModelId ?? "",
+          thread?.projectId ?? null,
+          run?.kind === "compact" ? "compact" : "message",
           credit.unitPlural ?? null,
           credit.amount,
           now(),
@@ -38,6 +52,119 @@ export function recordTurnCredits(
   } catch (error) {
     console.warn("could not record turn credits:", error instanceof Error ? error.message : error);
   }
+}
+
+interface StoredCreditRow {
+  run_id: string;
+  thread_id: string;
+  agent_id: string;
+  provider: string;
+  model_id: string;
+  project_id: string | null;
+  run_kind: string;
+  amount: number;
+  recorded_at: number;
+}
+
+const only = (list: ReadonlyArray<string> | undefined): Set<string> | null =>
+  list === undefined ? null : new Set(list);
+
+/**
+ * 点数记录换成用量统计的记录(`UsageRecord`):点数放在 `input` 里、其余 token 为 0,模型是
+ * `<provider>/<模型>`,这样用量页的汇总、图表、透视都能原样用;金额由 `creditPricing` 按每点价格算(估算)。
+ * 筛选的口径和 token 那边一样:不给是全选,项目和模型的 "" 是未知(点数的模型不会是空的)。
+ */
+export function readCreditUsage(
+  db: Db,
+  params: Pick<UsageSummaryParams, "from" | "to" | "agentIds" | "projectIds" | "modelIds">,
+) {
+  const agents = only(params.agentIds);
+  const projects = only(params.projectIds);
+  const models = only(params.modelIds);
+  const rows = db
+    .prepare("SELECT * FROM run_credits WHERE recorded_at >= ? AND recorded_at <= ?")
+    .all(params.from, params.to) as unknown as StoredCreditRow[];
+  const records = rows
+    .map((row): UsageRecord => ({
+      runId: row.run_id,
+      threadId: row.thread_id,
+      projectId: row.project_id,
+      agentId: row.agent_id,
+      modelId: creditModelKey(row.provider, row.model_id),
+      thinkingLevel: null,
+      runKind: row.run_kind === "compact" ? "compact" : "message",
+      origin: null,
+      costUsd: null,
+      recordedAt: row.recorded_at,
+      input: row.amount,
+      cacheRead: 0,
+      cacheWrite: 0,
+      output: 0,
+      reasoning: 0,
+    }))
+    .filter(
+      (record) =>
+        (agents === null || agents.has(record.agentId)) &&
+        (projects === null || projects.has(record.projectId ?? "")) &&
+        (models === null || models.has(usageModelKey(record) ?? "")),
+    );
+  const distinct = (sql: string) =>
+    db.prepare(sql).all() as unknown as Array<Record<string, string | null>>;
+  const span = db
+    .prepare("SELECT MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM run_credits")
+    .get() as unknown as { first: number | null; last: number | null };
+  return {
+    records,
+    agents: distinct("SELECT DISTINCT agent_id AS value FROM run_credits")
+      .map((row) => row["value"])
+      .filter((id): id is string => typeof id === "string"),
+    models: [
+      ...new Set(
+        distinct("SELECT DISTINCT provider, model_id FROM run_credits").map(
+          (row) =>
+            usageModelKey({
+              modelId: creditModelKey(row["provider"] ?? "", row["model_id"] ?? ""),
+            }) ?? "",
+        ),
+      ),
+    ].sort(),
+    projectIds: distinct("SELECT DISTINCT project_id AS value FROM run_credits").map(
+      (row) => row["value"] ?? null,
+    ),
+    coverage: { first: span.first, last: span.last },
+  };
+}
+
+/** 点数记录的查价:模型名的第一段就是 provider,按它的每点价格算;没有价格的是未定价。 */
+export function creditPricingResolver(db: Db): (model: string) => ModelPricing | null {
+  const cache = new Map<string, ModelPricing | null>();
+  return (model) => {
+    const provider = model.split("/")[0] ?? "";
+    if (!cache.has(provider)) {
+      const price = creditPrice(db, provider);
+      cache.set(provider, price === null ? null : creditPricing(price));
+    }
+    return cache.get(provider) ?? null;
+  };
+}
+
+/** 主页面要的:同样的时间、Agent、项目筛选下点数那部分的合计和折算金额。 */
+export function creditTotalsOf(db: Db, params: UsageSummaryParams): UsageCreditTotals {
+  const available = db.prepare("SELECT 1 FROM run_credits LIMIT 1").get() !== undefined;
+  if (!available) return { available, credits: 0, costUsd: 0, turns: 0 };
+  // 模型筛选是 token 那边的模型,和点数的 `<provider>/<模型>` 对不上:选了模型就按选中的过滤(通常一条也不剩)
+  const { records } = readCreditUsage(db, params);
+  const resolve = creditPricingResolver(db);
+  let credits = 0;
+  let costUsd = 0;
+  const runs = new Set<string>();
+  for (const record of records) {
+    credits += record.input;
+    runs.add(record.runId);
+    const pricing = record.modelId === null ? null : resolve(record.modelId);
+    if (pricing !== null) costUsd += (record.input * pricing.inputPerMillionUsd) / 1_000_000;
+  }
+  return { available, credits, costUsd, turns: runs.size };
 }
 
 interface CreditRow {

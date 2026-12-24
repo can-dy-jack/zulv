@@ -1,33 +1,50 @@
-import type { UsageTotals } from "@zulv/contracts";
+import type { UsageCreditTotals, UsageTotals } from "@zulv/contracts";
 import { useTranslation } from "../i18n/index.ts";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
-import { costText, formatTokens, metricValue, type Metric } from "./usageFormat.ts";
+import { Switch } from "../ui/Switch.tsx";
+import { setIncludeCredits, useIncludeCredits } from "./creditPrefs.ts";
+import { costText, formatUsd, metricValue, type Metric } from "./usageFormat.ts";
+import { useAmountFormat, useMetricLabel, useUnitText } from "./usageUnit.tsx";
 import styles from "./UsageSummary.module.css";
 
 interface Props {
   readonly totals: UsageTotals | null;
   readonly metric: Metric;
   readonly onMetric: (metric: Metric) => void;
+  /** 主页面才有:同样筛选下点数那部分折算的金额(没有点数记录就不给)。 */
+  readonly credits?: UsageCreditTotals | undefined;
 }
 
-/** 侧栏底部的总量:Token 或金额二选一,这里的切换管整个页面。 */
-export function UsageSummary({ totals, metric, onMetric }: Props) {
+/**
+ * 侧栏底部的总量:数量(Token,点数页是 Credits)或金额二选一,这里的切换管整个页面。
+ * 主页面的金额可以加上点数折算的那部分(开关按设备记,默认加),加没加写在下面。
+ */
+export function UsageSummary({ totals, metric, onMetric, credits }: Props) {
   const { t, i18n } = useTranslation();
+  const ut = useUnitText();
+  const formatAmount = useAmountFormat();
+  const metricLabel = useMetricLabel();
+  const include = useIncludeCredits();
   const locale = i18n.language;
   const isCost = metric === "cost";
-  const value =
-    totals && (isCost ? costText(totals, locale) : formatTokens(totals.totalTokens, locale));
-  const exact =
-    totals && metricValue(totals, metric) !== null
-      ? isCost
-        ? new Intl.NumberFormat(locale, {
-            style: "currency",
-            currency: "USD",
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 4,
-          }).format(totals.costUsd)
-        : totals.totalTokens.toLocaleString(locale)
+  const extra = credits !== undefined && credits.turns > 0 ? credits : null;
+  const added = extra !== null && include ? extra.costUsd : 0;
+  const tokenCost = totals === null ? null : metricValue(totals, "cost");
+  const costValue =
+    totals &&
+    (added > 0 ? `≈ ${formatUsd((tokenCost ?? 0) + added, locale)}` : costText(totals, locale));
+  const amountValue = totals && formatAmount(totals.totalTokens, locale);
+  const currency = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+  });
+  const costExact =
+    totals && (tokenCost !== null || added > 0)
+      ? currency.format((tokenCost ?? 0) + added)
       : undefined;
+  const amountExact = totals?.totalTokens.toLocaleString(locale);
   const unpriced = totals !== null && totals.unpricedTokens > 0;
   const turns =
     totals &&
@@ -35,20 +52,20 @@ export function UsageSummary({ totals, metric, onMetric }: Props) {
       count: totals.turns,
       turns: totals.turns.toLocaleString(locale),
     });
-  const detail = totals
-    ? isCost
-      ? unpriced
-        ? t("tokensPage.unpricedHint", { tokens: formatTokens(totals.unpricedTokens, locale) })
-        : t("tokensPage.estimatedHint")
-      : totals.reasoning > 0
-        ? t("tokensPage.reasoningLine", { tokens: formatTokens(totals.reasoning, locale) })
-        : null
+  const costDetail = totals
+    ? unpriced
+      ? ut("unpricedHint", { tokens: formatAmount(totals.unpricedTokens, locale) })
+      : ut("estimatedHint")
     : null;
+  const amountDetail =
+    totals && totals.reasoning > 0
+      ? t("tokensPage.reasoningLine", { tokens: formatAmount(totals.reasoning, locale) })
+      : null;
   return (
     <section
       className={styles.root}
       data-metric={metric}
-      aria-label={t(isCost ? "tokensPage.cost" : "tokensPage.total")}
+      aria-label={isCost ? t("tokensPage.cost") : ut("total")}
     >
       <svg className={styles.contours} viewBox="0 0 200 104" fill="none" aria-hidden>
         {Array.from({ length: 16 }, (_, i) => (
@@ -61,24 +78,61 @@ export function UsageSummary({ totals, metric, onMetric }: Props) {
         ))}
       </svg>
       <div className={styles.head}>
-        <span>{t(isCost ? "tokensPage.cost" : "tokensPage.total")}</span>
+        <span>{isCost ? t("tokensPage.cost") : ut("total")}</span>
         <SegmentedControl
           value={metric}
           onChange={onMetric}
           label={t("tokensPage.metric.label")}
           options={[
-            { value: "tokens", label: t("tokensPage.metric.tokens") },
-            { value: "cost", label: t("tokensPage.metric.cost") },
+            { value: "tokens", label: metricLabel("tokens") },
+            { value: "cost", label: metricLabel("cost") },
           ]}
         />
       </div>
-      <strong title={exact}>{value ?? "—"}</strong>
-      {(turns || detail) && (
-        <div className={styles.meta}>
-          {turns && <span>{turns}</span>}
-          {detail && <span data-tone={isCost && unpriced ? "warning" : undefined}>{detail}</span>}
+      {/* 两种口径的内容叠在同一格里,只显示当前那份:卡片一直是两者里高的那个高度,切换时不跳 */}
+      <div className={styles.views}>
+        <div className={styles.view} data-active={!isCost || undefined} aria-hidden={isCost}>
+          <strong title={amountExact}>{amountValue ?? "—"}</strong>
+          {(turns || amountDetail) && (
+            <div className={styles.meta}>
+              {turns && <span>{turns}</span>}
+              {amountDetail && <span>{amountDetail}</span>}
+            </div>
+          )}
         </div>
-      )}
+        <div className={styles.view} data-active={isCost || undefined} aria-hidden={!isCost}>
+          <strong title={costExact}>{costValue ?? "—"}</strong>
+          {(turns || costDetail) && (
+            <div className={styles.meta}>
+              {turns && <span>{turns}</span>}
+              {costDetail && <span data-tone={unpriced ? "warning" : undefined}>{costDetail}</span>}
+            </div>
+          )}
+          {extra !== null && (
+            <div
+              className={styles.credits}
+              title={t("creditsPage.include.hint")}
+              data-usage-credits
+            >
+              <span data-included={include || undefined}>
+                {include
+                  ? t("creditsPage.include.line", {
+                      amount: formatUsd(extra.costUsd, locale),
+                      turns: extra.turns.toLocaleString(locale),
+                    })
+                  : t("creditsPage.include.excluded", { amount: formatUsd(extra.costUsd, locale) })}
+              </span>
+              <Switch
+                size="sm"
+                checked={include}
+                onCheckedChange={setIncludeCredits}
+                aria-label={t("creditsPage.include.label")}
+                title={t("creditsPage.include.hint")}
+              />
+            </div>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

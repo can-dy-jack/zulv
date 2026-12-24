@@ -5,14 +5,8 @@ import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import type { UsageOption } from "./UsageMultiFilter.tsx";
-import {
-  cacheHitRate,
-  costText,
-  formatPercent,
-  formatTokens,
-  metricValue,
-  type Metric,
-} from "./usageFormat.ts";
+import { useAmountFormat, useMetricLabel, useUnitText, useUsageSource } from "./usageUnit.tsx";
+import { cacheHitRate, costText, formatPercent, metricValue, type Metric } from "./usageFormat.ts";
 import { seriesColorIndex, useSeriesColors } from "./useSeriesColors.ts";
 import styles from "./UsageRankList.module.css";
 
@@ -53,6 +47,11 @@ export function UsageRankList<T extends string>({
   onPick,
 }: Props<T>) {
   const { t, i18n } = useTranslation();
+  const formatAmount = useAmountFormat();
+  const metricLabel = useMetricLabel();
+  const ut = useUnitText();
+  // 点数没有缓存一说:不出缓存命中率那一列
+  const credits = useUsageSource() === "credits";
   const locale = i18n.language;
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
@@ -170,17 +169,13 @@ export function UsageRankList<T extends string>({
           />
         </label>
       </div>
-      <div className={styles.scroll}>
+      <div className={styles.scroll} data-no-hit={credits || undefined}>
         <div className={styles.head}>
           {header("name", active?.label ?? "")}
-          {header(
-            "share",
-            t("tokensPage.share", { metric: t(`tokensPage.metric.${metric}`) }),
-            styles.share,
-          )}
+          {header("share", t("tokensPage.share", { metric: metricLabel(metric) }), styles.share)}
           {header("turns", t("tokensPage.turns"), styles.turns)}
-          {header("hit", t("tokensPage.cacheHit"), styles.hit)}
-          {header("tokens", t("tokensPage.total"))}
+          {!credits && header("hit", t("tokensPage.cacheHit"), styles.hit)}
+          {header("tokens", ut("total"))}
           {header("cost", t("tokensPage.cost"))}
         </div>
         {sorted
@@ -207,21 +202,23 @@ export function UsageRankList<T extends string>({
                   <span>{fraction === null ? "—" : formatPercent(fraction, locale)}</span>
                 </span>
                 <span className={styles.turns}>{group.turns.toLocaleString(locale)}</span>
-                <span className={styles.hit}>
-                  {hit === null ? "—" : formatPercent(hit, locale)}
-                </span>
+                {!credits && (
+                  <span className={styles.hit}>
+                    {hit === null ? "—" : formatPercent(hit, locale)}
+                  </span>
+                )}
                 <span
                   data-active={metric === "tokens"}
                   title={group.totalTokens.toLocaleString(locale)}
                 >
-                  {formatTokens(group.totalTokens, locale)}
+                  {formatAmount(group.totalTokens, locale)}
                 </span>
                 <span data-active={metric === "cost"}>
                   {costText(group, locale)}
                   {group.unpricedTokens > 0 && (
                     <small
-                      title={t("tokensPage.unpricedHint", {
-                        tokens: formatTokens(group.unpricedTokens, locale),
+                      title={ut("unpricedHint", {
+                        tokens: formatAmount(group.unpricedTokens, locale),
                       })}
                     >
                       *

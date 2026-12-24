@@ -1,4 +1,5 @@
 import type {
+  CreditRateList,
   ThreadStats,
   UsageSummaryParams,
   UsageSummaryResult,
@@ -7,6 +8,7 @@ import type {
 import type { Db } from "../persistence/db.ts";
 import type { ModelPricing } from "@zulv/usage";
 import { summarizeStoredUsage, storedUsagePatterns } from "./query.ts";
+import { listCreditRates, setCreditRate } from "./creditRates.ts";
 import { recordTurnCredits, type TurnCreditsEvent } from "./credits.ts";
 import { recordTurnUsage, type TurnUsageEvent } from "./recorder.ts";
 import { createRunMetrics } from "./runMetrics.ts";
@@ -23,8 +25,12 @@ export function createUsage(db: Db, resolvePricing: (model: string) => ModelPric
     record: (threadId: string, agentId: string, event: TurnUsageEvent): void =>
       recordTurnUsage(db, threadId, agentId, event),
     /** 回合用掉的点数(`turn.credits`)。 */
-    credits: (threadId: string, agentId: string, event: TurnCreditsEvent): void =>
-      recordTurnCredits(db, threadId, agentId, event),
+    credits: (threadId: string, agentId: string, provider: string, event: TurnCreditsEvent): void =>
+      recordTurnCredits(db, threadId, agentId, provider, event),
+    /** 按点数计费的 Provider 每点折多少美元。 */
+    creditRates: (): CreditRateList => listCreditRates(db),
+    setCreditRate: (provider: string, usd: number | null): CreditRateList =>
+      setCreditRate(db, provider, usd),
     summary: (params: UsageSummaryParams): UsageSummaryResult =>
       summarizeStoredUsage(db, params, resolvePricing),
     patterns: (params: UsageSummaryParams): UsagePatternsResult =>

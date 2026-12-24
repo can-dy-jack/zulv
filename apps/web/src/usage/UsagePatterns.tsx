@@ -9,7 +9,8 @@ import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import ActivityCalendar, { HeatScale, moveCell } from "./ActivityCalendar.tsx";
 import HourlyChart from "./HourlyChart.tsx";
 import { heatLevel, HOURS, WEEK, weekdayMeans } from "./patterns.ts";
-import { formatTokens, formatUsd, type Metric } from "./usageFormat.ts";
+import { formatUsd, type Metric } from "./usageFormat.ts";
+import { useAmountFormat, useMetricLabel, useUnitText } from "./usageUnit.tsx";
 import { rangeBounds } from "./usageRange.ts";
 import type { Dimension } from "./usageSeries.ts";
 import { useUsageSummary } from "./useUsageSummary.ts";
@@ -24,6 +25,9 @@ interface Props {
 
 function WeekGrid({ data, metric }: Pick<Props, "data" | "metric">) {
   const { t, i18n } = useTranslation();
+  const formatAmount = useAmountFormat();
+  const ut = useUnitText();
+  const metricLabel = useMetricLabel();
   const format = useCalendarFormat();
   const cells = useMemo(() => weekdayMeans(data.week, metric), [data, metric]);
   const peak = cells.reduce((best, cell) => ((cell.value ?? 0) > (best.value ?? 0) ? cell : best));
@@ -35,12 +39,12 @@ function WeekGrid({ data, metric }: Pick<Props, "data" | "metric">) {
         ? t("tokensPage.patterns.unpriced")
         : metric === "cost"
           ? formatUsd(value, i18n.language)
-          : formatTokens(value, i18n.language);
+          : formatAmount(value, i18n.language);
     const note =
       metric === "cost" && totals.unpricedTokens > 0 && value !== null
-        ? ` · ${t("tokensPage.unpricedCount", { tokens: formatTokens(totals.unpricedTokens, i18n.language) })}`
+        ? ` · ${ut("unpricedCount", { tokens: formatAmount(totals.unpricedTokens, i18n.language) })}`
         : "";
-    return `${format.weekday(weekday)} ${format.slot(hour)} · ${t("tokensPage.patterns.mean", { metric: t(`tokensPage.metric.${metric}`) })} ${text}${note}`;
+    return `${format.weekday(weekday)} ${format.slot(hour)} · ${t("tokensPage.patterns.mean", { metric: metricLabel(metric) })} ${text}${note}`;
   };
   return (
     <>
