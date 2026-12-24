@@ -68,6 +68,7 @@ export const zhTW = {
     usedPercent: "已用 {{percent}}%",
     remainingPercent: "剩餘 {{percent}}%",
     resetsAt: "重設於 {{time}}",
+    expiresAt: "到期於 {{time}}",
     credits: "附加點數",
     balance: "餘額",
     creditsUnlimited: "無限制",

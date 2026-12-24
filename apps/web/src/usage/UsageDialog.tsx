@@ -124,10 +124,16 @@ function WindowMeter({ window }: { readonly window: QuotaWindow }) {
           style={{ width: `${used}%` }}
         />
       </div>
-      {window.resetsAt !== null && (
+      {window.expiresAt !== undefined && window.expiresAt !== null ? (
         <span className={styles.windowReset}>
-          {t("usagePage.resetsAt", { time: formatDateTime(window.resetsAt * 1000) })}
+          {t("usagePage.expiresAt", { time: formatDateTime(window.expiresAt * 1000) })}
         </span>
+      ) : (
+        window.resetsAt !== null && (
+          <span className={styles.windowReset}>
+            {t("usagePage.resetsAt", { time: formatDateTime(window.resetsAt * 1000) })}
+          </span>
+        )
       )}
       {window.budget !== undefined && <BudgetNotes budget={window.budget} money={amount} />}
     </div>

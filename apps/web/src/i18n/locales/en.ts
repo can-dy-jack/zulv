@@ -71,6 +71,7 @@ export const en = {
     usedPercent: "{{percent}}% used",
     remainingPercent: "{{percent}}% left",
     resetsAt: "Resets {{time}}",
+    expiresAt: "Expires {{time}}",
     credits: "Credits",
     balance: "Balance",
     creditsUnlimited: "Unlimited",

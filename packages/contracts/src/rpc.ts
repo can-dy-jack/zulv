@@ -555,6 +555,8 @@ export const QuotaWindow = Schema.Struct({
   usedPercent: Schema.Number,
   windowDurationMins: Schema.NullOr(Schema.Number),
   resetsAt: Schema.NullOr(Schema.Number),
+  /** 到期时间(Unix 秒,失效不重置的额度,如赠送点数);界面优先于 resetsAt 显示。 */
+  expiresAt: Schema.optionalKey(Schema.NullOr(Schema.Number)),
   label: Schema.optionalKey(Schema.NullOr(Schema.String)),
   // 按数量计的额度(如 Kiro 的 credits、opencode 的美元预算):已用和总量;只给百分比的(Codex)不写
   used: Schema.optionalKey(Schema.NullOr(Schema.Number)),

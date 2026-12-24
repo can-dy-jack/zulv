@@ -71,6 +71,7 @@ export const zhCN = {
     usedPercent: "已用 {{percent}}%",
     remainingPercent: "剩余 {{percent}}%",
     resetsAt: "重置于 {{time}}",
+    expiresAt: "到期于 {{time}}",
     credits: "附加点数",
     balance: "余额",
     creditsUnlimited: "无限",
