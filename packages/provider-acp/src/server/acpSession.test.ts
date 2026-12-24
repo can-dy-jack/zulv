@@ -2301,6 +2301,75 @@ describe("AcpSession DeepSeek sandbox modes", () => {
   });
 });
 
+describe("AcpSession Qoder modes", () => {
+  // 1.1.86 实测:session/new 同时给 modes 旧写法和 configOptions(mode 配置项);权限切换走 configOptions
+  const qoderModes = (current: string) => ({
+    modes: {
+      currentModeId: current,
+      availableModes: ["default", "acceptEdits", "auto", "dontAsk", "yolo"].map((id) => ({
+        id,
+        name: id,
+      })),
+    },
+    configOptions: [
+      {
+        id: "mode",
+        name: "Session Mode",
+        category: "mode",
+        type: "select",
+        currentValue: current,
+        options: ["default", "acceptEdits", "auto", "dontAsk", "yolo"].map((value) => ({
+          value,
+          name: value,
+        })),
+      },
+      {
+        id: "model",
+        name: "Model",
+        category: "model",
+        type: "select",
+        currentValue: "auto",
+        options: [
+          { value: "auto", name: "Auto (default)", description: "Vision · 0.30x Credit" },
+          { value: "efficient", name: "Efficient", description: "Vision · 0.00x Credit" },
+        ],
+      },
+    ],
+  });
+
+  it("maps the permission modes and reports Qoder's auto as smart-approve", async () => {
+    const { adapter, sent } = scriptedAgent((message) => {
+      switch (message.method) {
+        case "initialize":
+          return { protocolVersion: 1 };
+        case "session/new":
+          return { sessionId: "s1", ...qoderModes("default") };
+        case "session/set_config_option":
+          return qoderModes(message.params.value);
+        default:
+          return null;
+      }
+    });
+    const session = await adapter.openSession({ threadId: "t", cwd: "/tmp" });
+    // Qoder 没有计划档;auto 是 agent 侧分类器审批
+    expect(session.planMode?.()).toBe("none");
+    expect(session.smartApprove?.()).toBe(true);
+    await session.setRuntimeMode("smart-approve");
+    await session.setRuntimeMode("full-access");
+    await session.setRuntimeMode("auto-accept-edits");
+    await session.setRuntimeMode("approval-required");
+    expect(
+      sent.filter((m) => m.method === "session/set_config_option").map((m) => m.params),
+    ).toEqual([
+      { sessionId: "s1", configId: "mode", value: "auto" },
+      { sessionId: "s1", configId: "mode", value: "yolo" },
+      { sessionId: "s1", configId: "mode", value: "acceptEdits" },
+      { sessionId: "s1", configId: "mode", value: "default" },
+    ]);
+    await session.close();
+  });
+});
+
 describe("AcpSession globally persisted modes (fx)", () => {
   // fx 0.0.20 实测 probe:mode 配置项(category "mode"),改它会写穿 ~/.fx/settings.json 的 permission_mode
   const fxModes = (current: string) => ({

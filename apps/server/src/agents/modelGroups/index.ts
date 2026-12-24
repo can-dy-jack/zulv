@@ -10,6 +10,7 @@ import { kiroRule } from "./kiro.ts";
 import { ompRule } from "./omp.ts";
 import { opencodeRule } from "./opencode.ts";
 import { piRule } from "./pi.ts";
+import { qoderRule } from "./qoder.ts";
 import type { GroupSubject, ModelRule } from "./rule.ts";
 
 export type { GroupSubject, ModelRule } from "./rule.ts";
@@ -27,6 +28,7 @@ const RULES: ReadonlyArray<ModelRule> = [
   junieRule,
   hermesRule,
   kiroRule,
+  qoderRule,
 ];
 
 /** 这个 Provider 的显示名规则;没有规则就是 undefined(用 agent 报的名字)。 */
@@ -70,4 +72,15 @@ export function modelPricingOf(agent: GroupSubject): ModelEnrichment["pricingOf"
 /** 这个 Provider 的"单独计费"标记规则;没有规则就是 undefined。 */
 export function modelExtraCostOf(agent: GroupSubject): ModelEnrichment["extraCostOf"] {
   return RULES.find((rule) => rule.extraCostOf !== undefined && rule.matches(agent))?.extraCostOf;
+}
+
+/** 这个 Provider 的免费模型识别规则;没有规则就是 undefined。 */
+export function modelFreeOf(agent: GroupSubject): ModelEnrichment["freeOf"] {
+  return RULES.find((rule) => rule.freeOf !== undefined && rule.matches(agent))?.freeOf;
+}
+
+/** 这个 Provider 从模型元数据补全能力的规则;没有规则就是 undefined。 */
+export function modelCapabilitiesOf(agent: GroupSubject): ModelEnrichment["capabilitiesOf"] {
+  return RULES.find((rule) => rule.capabilitiesOf !== undefined && rule.matches(agent))
+    ?.capabilitiesOf;
 }

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { launchSpec } from "@zulv/provider-core/server/launch";
 import type { AgentAccount } from "@zulv/contracts";
 import {
+  isQoderTarget,
   parseKiroWhoami,
   queryVibeAcp,
   resolveCodexAppServerCommand,
@@ -76,6 +77,35 @@ export function parseGithubUser(raw: string): AccountProbeResult | null {
   } catch {
     return null;
   }
+}
+
+/** 解析 `qodercli status -o json`(1.1.86 实测)的账号信息;未登录时返回终端登录提示。 */
+export function parseQoderStatus(raw: string, login = "qodercli login"): AccountProbeResult | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  if (parsed["logged_in"] === false) return { auth: "unauthenticated", login };
+  const email = asString(parsed["email"]);
+  const username = asString(parsed["username"]);
+  const label = email ?? username;
+  if (label === null) {
+    return parsed["logged_in"] === true ? { auth: "authenticated" } : null;
+  }
+  const accountType = asString(parsed["account_type"]);
+  const detail =
+    email !== null && username !== null && username !== email
+      ? username
+      : accountType !== null && accountType !== "user" && accountType !== label
+        ? accountType
+        : null;
+  return {
+    auth: "authenticated",
+    account: { label, ...(detail === null ? {} : { detail }) },
+  };
 }
 
 /** 解析 Mistral Vibe(`vibe-acp`)的 `_auth/status` + `_identity/read` + `_account/read` 结果。 */
@@ -219,12 +249,48 @@ function execText(
   });
 }
 
+const QODER_LAUNCHERS = new Set(["npx", "npx.cmd", "node", "node.exe", "bun", "bun.exe", "bunx"]);
+
+/**
+ * 拼出查 Qoder 状态的命令:`qodercli status -o json`。Registry 的 npx 分发和 `node` 脚本启动时
+ * 保留到包/脚本为止的参数、去掉启动 ACP 的 `--acp`,再追 status;直接是 qodercli 可执行文件就只用它。
+ */
+function qoderStatusInvocation(command: ReadonlyArray<string>): ReadonlyArray<string> | null {
+  const [file, ...args] = command;
+  if (file === undefined || file === "") return null;
+  const statusArgs = ["status", "-o", "json"];
+  const name = file.replace(/\\/g, "/").split("/").pop()?.toLowerCase() ?? "";
+  if (QODER_LAUNCHERS.has(name)) {
+    return [file, ...args.filter((arg) => arg !== "--acp"), ...statusArgs];
+  }
+  return [file, ...statusArgs];
+}
+
 /** 按 Provider 探测当前登录账号(邮箱/用户名/套餐);不支持或问不出来返回 null。 */
 export async function probeProviderAccount(
   providerKey: string | null | undefined,
   command: ReadonlyArray<string>,
   env: NodeJS.ProcessEnv,
 ): Promise<AccountProbeResult | null> {
+  if (
+    isQoderTarget({
+      agentId: providerKey ?? "",
+      provider: providerKey ?? "",
+      command,
+    })
+  ) {
+    const invocation = qoderStatusInvocation(command);
+    const [file, ...args] = invocation ?? [];
+    if (file === undefined) return null;
+    const res = await execText(file, args, { ...env, NO_COLOR: "1" });
+    if (res === null) return null;
+    const lower = invocation?.join(" ").toLowerCase() ?? "";
+    const login =
+      lower.includes("qoderclicn") || lower.includes("@qodercn-ai")
+        ? "qoderclicn login"
+        : "qodercli login";
+    return parseQoderStatus(res.output, login);
+  }
   if (providerKey === "codex") {
     const result = await runCodexAccountRead(command, env);
     return parseCodexAccountRead(result);

@@ -98,6 +98,22 @@ describe("nativeModeId", () => {
     // 缺 danger-full-access 不算 deepseek 那一套(比如只有前两个同名档位的别的 agent)
     expect(nativeModeId("approval-required", ["read-only", "workspace-write"])).toBeUndefined();
   });
+
+  it("Qoder CLI 的权限档(带 dontAsk 签名,1.1.86 实测):auto 是分类器审批,dontAsk 不映射", () => {
+    const qoder = ["default", "acceptEdits", "auto", "dontAsk", "yolo"];
+    expect(nativeModeId("approval-required", qoder)).toBe("default");
+    expect(nativeModeId("auto-accept-edits", qoder)).toBe("acceptEdits");
+    expect(nativeModeId("smart-approve", qoder)).toBe("auto");
+    expect(nativeModeId("full-access", qoder)).toBe("yolo");
+    expect(runtimeModeOfNative("default", qoder)).toBe("approval-required");
+    expect(runtimeModeOfNative("acceptEdits", qoder)).toBe("auto-accept-edits");
+    expect(runtimeModeOfNative("auto", qoder)).toBe("smart-approve");
+    expect(runtimeModeOfNative("yolo", qoder)).toBe("full-access");
+    // dontAsk 是拒绝而不是询问,不硬套到任何权限档
+    expect(runtimeModeOfNative("dontAsk", qoder)).toBeUndefined();
+    expect(nativeModeId("smart-approve", ["default", "auto", "yolo"])).toBeUndefined();
+    expect(runtimeModeOfNative("auto", ["default", "auto", "yolo"])).toBeUndefined();
+  });
 });
 
 describe("runtimeModeOfNative", () => {

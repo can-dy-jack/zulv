@@ -61,6 +61,18 @@ describe("isolationInfoOf", () => {
       envVar: "VIBE_HOME",
       defaultDir: "~/.vibe",
     });
+    expect(isolationInfoOf("qoder")).toEqual({
+      supported: true,
+      canShareConfig: true,
+      envVar: "QODER_CONFIG_DIR",
+      defaultDir: "~/.qoder",
+    });
+    expect(isolationInfoOf("qoder-cn")).toEqual({
+      supported: true,
+      canShareConfig: true,
+      envVar: "QODERCN_CONFIG_DIR",
+      defaultDir: "~/.qoder-cn",
+    });
     expect(isolationInfoOf("kiro")).toEqual({ supported: false, canShareConfig: false });
     expect(isolationInfoOf(undefined)).toEqual({ supported: false, canShareConfig: false });
   });
@@ -198,6 +210,42 @@ describe("materializeProfile", () => {
       XDG_STATE_HOME: join(dir, "state"),
       XDG_CONFIG_HOME: join(dir, "config"),
     });
+  });
+
+  it("isolates Qoder via QODER_CONFIG_DIR and symlinks only allowlisted config entries", () => {
+    const { home, profilesDir } = tempRoot();
+    const baseQoder = join(home, ".qoder");
+    mkdirSync(join(baseQoder, "agents"), { recursive: true });
+    mkdirSync(join(baseQoder, "skills"), { recursive: true });
+    mkdirSync(join(baseQoder, "projects"), { recursive: true });
+    mkdirSync(join(baseQoder, "plugins"), { recursive: true });
+    writeFileSync(join(baseQoder, "settings.json"), "{}\n");
+    writeFileSync(join(baseQoder, ".auth"), "token");
+
+    const env = materializeProfile(
+      "qoder",
+      { mode: "managed", shareConfig: true },
+      { agentId: "qoder_work", profilesDir, home },
+    );
+    const dir = join(profilesDir, "qoder_work");
+    expect(env).toEqual({ QODER_CONFIG_DIR: dir });
+    expect(lstatSync(join(dir, "settings.json")).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(dir, "agents")).isSymbolicLink()).toBe(true);
+    expect(lstatSync(join(dir, "skills")).isSymbolicLink()).toBe(true);
+    // 凭据、会话和历史绝不软链
+    expect(existsSync(join(dir, ".auth"))).toBe(false);
+    expect(existsSync(join(dir, "projects"))).toBe(false);
+    expect(existsSync(join(dir, "plugins"))).toBe(false);
+  });
+
+  it("isolates Qoder CN via QODERCN_CONFIG_DIR", () => {
+    const { home, profilesDir } = tempRoot();
+    const env = materializeProfile(
+      "qoder-cn",
+      { mode: "managed" },
+      { agentId: "qoder_cn_work", profilesDir, home },
+    );
+    expect(env).toEqual({ QODERCN_CONFIG_DIR: join(profilesDir, "qoder_cn_work") });
   });
 
   it("isolates GitHub Copilot CLI via COPILOT_HOME and GH_CONFIG_DIR", () => {

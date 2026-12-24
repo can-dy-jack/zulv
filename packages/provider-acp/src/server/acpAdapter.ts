@@ -38,6 +38,7 @@ import { acpSlashCommands, type AcpAvailableCommand } from "./acpCommands.ts";
 import {
   autoPermissionOption,
   isFactoryModeSet,
+  isQoderModeSet,
   nativeModeId,
   permissionPaths,
   runtimeModeOfNative,
@@ -564,7 +565,9 @@ export function parseGrokUsage(
 
 /**
  * 回合末 `_meta.quota.model_usage`:按模型拆分的用量(claude-agent-acp 来自 SDK 的 `result.modelUsage`,
- * 算上子 agent、压缩等内部调用,所以可能比回合的 `usage` 大;deepseek-acp 0.14.0 发 codex-acp 同款形状。
+ * 算上子 agent、压缩等内部调用,所以可能比回合的 `usage` 大;deepseek-acp 0.14.0 发 codex-acp 同款形状;
+ * Qoder CLI 1.1.86 实测也是这个结构,但 `token_count` 字段用 snake_case:`input_tokens` / `output_tokens` /
+ * `cache_read_input_tokens` / `cache_creation_input_tokens`,当前后端报的数值全是 0)。
  * 每项的 `token_count` 口径同 `usage`:`inputTokens` 不含缓存,`cachedInputTokens` 是缓存读,
  * 缓存写 Claude 叫 `cachedWriteTokens`、codex / deepseek-acp 叫 `cacheWriteInputTokens`,都认;
  * 思考是输出的子集只展示)。任何一项写坏了整份作废(undefined);全 0 的项丢掉。
@@ -581,11 +584,19 @@ export function parseModelUsage(
     const model = item["model"];
     if (typeof model !== "string" || model === "") return undefined;
     const usage = item["token_count"];
-    const input = count(usage["inputTokens"]);
-    const output = count(usage["outputTokens"]);
-    const cacheRead = optionalCount(usage["cachedInputTokens"] ?? usage["cachedReadTokens"]);
-    const cacheWrite = optionalCount(usage["cachedWriteTokens"] ?? usage["cacheWriteInputTokens"]);
-    const reasoning = optionalCount(usage["reasoningOutputTokens"]);
+    const input = count(usage["inputTokens"] ?? usage["input_tokens"]);
+    const output = count(usage["outputTokens"] ?? usage["output_tokens"]);
+    const cacheRead = optionalCount(
+      usage["cachedInputTokens"] ?? usage["cachedReadTokens"] ?? usage["cache_read_input_tokens"],
+    );
+    const cacheWrite = optionalCount(
+      usage["cachedWriteTokens"] ??
+        usage["cacheWriteInputTokens"] ??
+        usage["cache_creation_input_tokens"],
+    );
+    const reasoning = optionalCount(
+      usage["reasoningOutputTokens"] ?? usage["reasoning_output_tokens"],
+    );
     if (input === undefined || output === undefined) return undefined;
     if (cacheRead === null || cacheWrite === null || reasoning === null) return undefined;
     const tokens = { input, cacheRead, cacheWrite, output, reasoning };
@@ -2441,10 +2452,17 @@ class AcpSession implements ProviderSession {
     return this.axes.planId === null ? "none" : "native";
   }
 
-  /** 会话声明的模式里有没有分类器审批档(Mistral Vibe 的 `smart-approve`；Factory Droid 的 `auto-medium`，0.233.0 实测)。 */
+  /**
+   * 会话声明的模式里有没有分类器审批档(Mistral Vibe 的 `smart-approve`；Factory Droid 的 `auto-medium`，
+   * 0.233.0 实测；Qoder CLI 的 `auto`，1.1.86 实测)。
+   */
   smartApprove(): boolean {
     const ids = this.axes.mode?.ids ?? [];
-    return ids.includes("smart-approve") || (isFactoryModeSet(ids) && ids.includes("auto-medium"));
+    return (
+      ids.includes("smart-approve") ||
+      (isFactoryModeSet(ids) && ids.includes("auto-medium")) ||
+      (isQoderModeSet(ids) && ids.includes("auto"))
+    );
   }
 
   /** 计划档和权限档在同一组里(Claude、Gemini、Droid 等):进计划就离开了权限档。 */

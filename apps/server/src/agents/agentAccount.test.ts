@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
-import { parseCodexAccountRead, parseGithubUser, parseVibeAccount } from "./agentAccount.ts";
+import {
+  parseCodexAccountRead,
+  parseGithubUser,
+  parseQoderStatus,
+  parseVibeAccount,
+} from "./agentAccount.ts";
 
 describe("parseCodexAccountRead", () => {
   it("extracts email and planType for ChatGPT subscription accounts", () => {
@@ -48,6 +53,51 @@ describe("parseGithubUser", () => {
       account: { label: "octocat" },
     });
     expect(parseGithubUser("not json")).toBeNull();
+  });
+});
+
+describe("parseQoderStatus", () => {
+  it("extracts email and username from qodercli status -o json", () => {
+    expect(
+      parseQoderStatus(
+        JSON.stringify({
+          logged_in: true,
+          version: "1.1.86",
+          auth_source: "local",
+          account_type: "user",
+          login_method: "browser",
+          username: "kart jim",
+          email: "jjack_chen3@163.com",
+          avatar_url: "https://qoder.com/users/x/avatar",
+        }),
+      ),
+    ).toEqual({
+      auth: "authenticated",
+      account: { label: "jjack_chen3@163.com", detail: "kart jim" },
+    });
+    expect(parseQoderStatus(JSON.stringify({ logged_in: true, username: "ada" }))).toEqual({
+      auth: "authenticated",
+      account: { label: "ada" },
+    });
+    expect(
+      parseQoderStatus(JSON.stringify({ logged_in: true, email: "a@b.c", account_type: "org" })),
+    ).toEqual({
+      auth: "authenticated",
+      account: { label: "a@b.c", detail: "org" },
+    });
+  });
+
+  it("reports unauthenticated state with the login command", () => {
+    expect(parseQoderStatus('{"logged_in":false,"version":"1.1.86","allow_byok":0}')).toEqual({
+      auth: "unauthenticated",
+      login: "qodercli login",
+    });
+    expect(parseQoderStatus('{"logged_in":false}', "qoderclicn login")).toEqual({
+      auth: "unauthenticated",
+      login: "qoderclicn login",
+    });
+    expect(parseQoderStatus("not json")).toBeNull();
+    expect(parseQoderStatus("{}")).toBeNull();
   });
 });
 

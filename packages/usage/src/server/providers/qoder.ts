@@ -1,3 +1,4 @@
+import { createDecipheriv } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -6,14 +7,15 @@ import type { QuotaProbe, QuotaProbeTarget } from "../probe.ts";
 
 // Qoder 分国内版(Qoder CN,原灵码)和国际版两套完全隔离的账号/额度/API,用量查询也要分开走:
 // - 国际版:CLI 是 `qodercli`(npm @qoder-ai/qodercli),配置目录 `~/.qoder`(QODER_CONFIG_DIR 可覆盖),
-//   登录态在 `{配置目录}/.auth`(JSON,token 形如 dt-/jt-/pt-)。用量接口
+//   登录态在 `{配置目录}/.auth`:旧版是 JSON 文件;1.2.4 起改成目录,`user` 是 AES-128-CBC 加密的
+//   JSON(`machine_id` 的前 16 个字符同时当 key 和 IV),token 形如 dt-/jt-/pt-。用量接口
 //   `GET https://openapi.qoder.sh/api/v2/quota/usage`(备用域 api1/2/3.qoder.sh),
 //   Bearer 认 job token。PAT(`pt-…`,环境变量 QODER_PERSONAL_ACCESS_TOKEN 或控制台建的)不能直接用,
 //   要先 `POST /api/v1/jobToken/exchange` 换成 `jt-…`(24h,jrt- 可刷新)。返回
 //   `{ userType, totalUsagePercentage, expiresAt, userQuota, addOnQuota }`,
 //   每个池 `{ total, used, remaining, percentage, unit: "credits", expiresAt?, detailUrl? }`。
 // - 国内版:CLI 是 `qoderclicn`(npm @qodercn-ai/qoderclicn),配置目录 `~/.qoder-cn`(QODERCN_CONFIG_DIR),
-//   登录态 `{配置目录}/.auth` 里的 OAuth access token(`dt-…`)。用量接口
+//   登录态 `{配置目录}/.auth` 里的 OAuth access token(`dt-…`),格式同国际版。用量接口
 //   `GET https://openapi.qoder.com.cn/sash/api/v2/me/usage`——PAT 对这个接口无效,只认 OAuth token。
 //   返回 `{ qoderUsage: { usageType, isQuotaExceeded, userQuota, addOnQuota,
 //   orgResourcePackage, dedicatedResourcePackages[] } }`(企业版 displayMode 只返外链)。
@@ -128,8 +130,15 @@ function configDirOf(region: Region, env: Env, home = homedir()): string {
 }
 
 function hasAuthFile(region: Region, env: Env, home = homedir()): boolean {
+  const authPath = join(configDirOf(region, env, home), ".auth");
   try {
-    readFileSync(join(configDirOf(region, env, home), ".auth"), "utf8");
+    readFileSync(authPath, "utf8");
+    return true;
+  } catch {
+    // 1.2.4 起 `.auth` 是目录,登录态在 `user` 里
+  }
+  try {
+    readFileSync(join(authPath, "user"));
     return true;
   } catch {
     return false;
@@ -144,6 +153,24 @@ export interface QoderToken {
 
 const TOKEN_KEYS = ["accessToken", "access_token", "token", "securityOauthToken"];
 const TOKEN_PREFIX = /^(dt|jt|pt)-/;
+
+/**
+ * 解密 Qoder CLI 1.2.4 的 `.auth/user`:AES-128-CBC + PKCS7,标准 base64,
+ * key 和 IV 都是 `machine_id` 的前 16 个字符(UTF-8)。
+ */
+export function decryptQoderCredential(encrypted: string, machineId: string): string | null {
+  const key = Buffer.from(machineId.trim().slice(0, 16), "utf8");
+  if (key.length !== 16) return null;
+  try {
+    const decipher = createDecipheriv("aes-128-cbc", key, key);
+    return Buffer.concat([
+      decipher.update(Buffer.from(encrypted.trim(), "base64")),
+      decipher.final(),
+    ]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
 
 /** 从 `.auth` JSON 里捞 token:先认常见字段名,再兜底在浅层里扫描带前缀的字符串值。 */
 export function tokenFromAuthJson(text: string): QoderToken | null {
@@ -172,15 +199,29 @@ export function tokenFromAuthJson(text: string): QoderToken | null {
   return walk(parsed, 0);
 }
 
-/** 读某一边的登录态:配置目录下的 `.auth`;国际版还认环境变量里的 PAT。都没有是 null。 */
-export function qoderTokenOf(region: Region, env: Env, home = homedir()): QoderToken | null {
+function tokenFromAuthPath(authPath: string): QoderToken | null {
   try {
-    const text = readFileSync(join(configDirOf(region, env, home), ".auth"), "utf8");
-    const fromFile = tokenFromAuthJson(text);
-    if (fromFile !== null) return fromFile;
+    const legacy = tokenFromAuthJson(readFileSync(authPath, "utf8"));
+    if (legacy !== null) return legacy;
   } catch {
-    // 文件没有,继续看环境变量
+    // 旧版 JSON 文件没有,看 1.2.4 的 `.auth/` 目录
   }
+  try {
+    const user = readFileSync(join(authPath, "user"), "utf8");
+    const plain = tokenFromAuthJson(user);
+    if (plain !== null) return plain;
+    const machineId = readFileSync(join(authPath, "machine_id"), "utf8");
+    const decrypted = decryptQoderCredential(user, machineId);
+    return decrypted === null ? null : tokenFromAuthJson(decrypted);
+  } catch {
+    return null;
+  }
+}
+
+/** 读某一边的登录态:配置目录下的 `.auth`(旧文件或新目录);国际版还认环境变量里的 PAT。都没有是 null。 */
+export function qoderTokenOf(region: Region, env: Env, home = homedir()): QoderToken | null {
+  const fromFile = tokenFromAuthPath(join(configDirOf(region, env, home), ".auth"));
+  if (fromFile !== null) return fromFile;
   if (region === "global") {
     const pat = env[GLOBAL_PAT_ENV]?.trim();
     if (pat !== undefined && pat !== "" && TOKEN_PREFIX.test(pat)) {
@@ -276,7 +317,7 @@ export function normalizeQoderUsage(region: Region, body: unknown): NormalizedQo
     planType: asString(body["userType"]),
     pools,
     planExpiresAt: epochOf(body["expiresAt"]) ?? userQuota?.expiresAt ?? null,
-    isQuotaExceeded: false,
+    isQuotaExceeded: body["isQuotaExceeded"] === true,
     totalUsagePercentage: asNumber(body["totalUsagePercentage"]),
   };
 }

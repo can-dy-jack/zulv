@@ -15,6 +15,8 @@ export interface ModelRule {
   readonly nameOf?: ModelEnrichment["nameOf"];
   readonly fusionOf?: ModelEnrichment["fusionOf"];
   readonly pricingOf?: ModelEnrichment["pricingOf"];
+  readonly freeOf?: ModelEnrichment["freeOf"];
+  readonly capabilitiesOf?: ModelEnrichment["capabilitiesOf"];
   readonly plans?: ModelEnrichment["plans"];
   readonly requiresPlanOf?: ModelEnrichment["requiresPlanOf"];
   /** 这个模型是否不含在订阅额度里、单独计费(如 grok 2.0 的第三方模型);不是就返回 undefined。 */

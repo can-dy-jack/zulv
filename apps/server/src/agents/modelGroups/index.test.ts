@@ -41,6 +41,11 @@ const kiro: GroupSubject[] = [
   { id: "kiro", command: ["kiro-cli", "acp"] },
   { id: "mine", base: "kiro", command: ["kiro", "acp"] },
 ];
+const qoder: GroupSubject[] = [
+  { id: "qoder", base: "qoder", command: ["qodercli", "--acp"] },
+  { id: "mine", command: ["/home/me/.local/bin/qodercli", "--acp"] },
+  { id: "npxQoder", command: ["npx", "-y", "@qoder-ai/qodercli@1.1.111", "--acp"] },
+];
 const others: GroupSubject[] = [
   { id: "win", command: ["cmd.exe", "/c", "tool"] },
   { id: "codex", command: ["codex"] },
@@ -48,7 +53,7 @@ const others: GroupSubject[] = [
 ];
 
 describe("modelGrouperOf", () => {
-  it("applies to Factory, Devin, opencode, pi, omp, fx, Command Code, Hermes and Kiro agents only", () => {
+  it("applies to Factory, Devin, opencode, pi, omp, fx, Command Code, Hermes, Kiro and Qoder agents only", () => {
     for (const agent of [
       ...factory,
       ...devin,
@@ -59,6 +64,7 @@ describe("modelGrouperOf", () => {
       ...commandCode,
       ...hermes,
       ...kiro,
+      ...qoder,
     ])
       expect(modelGrouperOf(agent)).toBeTypeOf("function");
     for (const agent of [...junie, ...others]) expect(modelGrouperOf(agent)).toBeUndefined();

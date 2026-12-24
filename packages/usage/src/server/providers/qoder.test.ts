@@ -1,9 +1,11 @@
+import { createCipheriv } from "node:crypto";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import {
   createQoderQuotaProbe,
+  decryptQoderCredential,
   isQoderTarget,
   normalizeQoderUsage,
   parseQoderQuota,
@@ -24,7 +26,7 @@ const target = (
   ...(env === undefined ? {} : { env }),
 });
 
-/** 临时 HOME,可以放 `~/.qoder/.auth` 和/或 `~/.qoder-cn/.auth`。 */
+/** 临时 HOME,可以放 `~/.qoder/.auth` 和/或 `~/.qoder-cn/.auth`(旧的 JSON 文件)。 */
 function homeWithAuth(globalAuth: string | null, cnAuth: string | null): string {
   const home = mkdtempSync(join(tmpdir(), "zulv-qoder-quota-"));
   if (globalAuth !== null) {
@@ -36,6 +38,40 @@ function homeWithAuth(globalAuth: string | null, cnAuth: string | null): string 
     writeFileSync(join(home, ".qoder-cn", ".auth"), cnAuth);
   }
   return home;
+}
+
+const ENCRYPTED_KEY = "0123456789abcdef";
+// Qoder CLI 1.2.4 的 credential_storage_encrypt 用 key "0123456789abcdef" 加密
+// {"access_token":"dt-test"} 的固定输出。
+const ENCRYPTED_USER = "gzF4jY4dor66EmQzm+U5tcn6FD0dKfjTI7Em0QiMv/c=";
+
+/** 临时 HOME,使用 Qoder CLI 1.2.4 的 `.auth/` 目录登录态。 */
+function homeWithEncryptedAuth(globalToken: string | null, cnToken: string | null): string {
+  const home = mkdtempSync(join(tmpdir(), "zulv-qoder-quota-"));
+  for (const [dirName, token] of [
+    [".qoder", globalToken],
+    [".qoder-cn", cnToken],
+  ] as const) {
+    if (token === null) continue;
+    const authDir = join(home, dirName, ".auth");
+    mkdirSync(authDir, { recursive: true });
+    writeFileSync(join(authDir, "machine_id"), `${ENCRYPTED_KEY}-machine-id\n`);
+    writeFileSync(
+      join(authDir, "user"),
+      token === "dt-test" ? ENCRYPTED_USER : encryptForTest(token),
+    );
+  }
+  return home;
+}
+
+/** 按 Qoder 1.2.4 的格式加密测试凭据(测试里生成非固定 token 用)。 */
+function encryptForTest(token: string): string {
+  const key = Buffer.from(ENCRYPTED_KEY, "utf8");
+  const cipher = createCipheriv("aes-128-cbc", key, key);
+  return Buffer.concat([
+    cipher.update(JSON.stringify({ access_token: token }), "utf8"),
+    cipher.final(),
+  ]).toString("base64");
 }
 
 /** 简单按 URL 分发的假 fetch。 */
@@ -156,6 +192,17 @@ describe("tokenFromAuthJson", () => {
   });
 });
 
+describe("decryptQoderCredential", () => {
+  it("decrypts Qoder 1.2.4 `.auth/user` with machine_id.slice(0, 16) as key and IV", () => {
+    expect(decryptQoderCredential(ENCRYPTED_USER, `${ENCRYPTED_KEY}-machine-id`)).toBe(
+      '{"access_token":"dt-test"}',
+    );
+    expect(decryptQoderCredential(ENCRYPTED_USER, "short")).toBeNull();
+    expect(decryptQoderCredential("not-base64", ENCRYPTED_KEY)).toBeNull();
+    expect(decryptQoderCredential(ENCRYPTED_USER, "fedcba9876543210")).toBeNull();
+  });
+});
+
 describe("qoderRegionOf / qoderTokenOf", () => {
   it("picks cn when the command says cn, otherwise global unless only the cn auth file exists", () => {
     const home = homeWithAuth('{"accessToken":"dt-g"}', '{"accessToken":"dt-c"}');
@@ -169,6 +216,15 @@ describe("qoderRegionOf / qoderTokenOf", () => {
     );
     const none = homeWithAuth(null, null);
     expect(qoderRegionOf(target("qoder", ["qodercli"]), env, none)).toBe("global");
+  });
+
+  it("reads Qoder 1.2.4 encrypted .auth/ directory logins and uses them for region detection", () => {
+    const home = homeWithEncryptedAuth("dt-test", "dt-cn-test");
+    expect(qoderTokenOf("global", {}, home)).toEqual({ token: "dt-test", kind: "dt" });
+    expect(qoderTokenOf("cn", {}, home)).toEqual({ token: "dt-cn-test", kind: "dt" });
+    expect(qoderRegionOf(target("qoder", ["qodercli", "--acp"]), {}, home)).toBe("global");
+    const cnOnly = homeWithEncryptedAuth(null, "dt-cn-test");
+    expect(qoderRegionOf(target("custom-id", ["some-wrapper"]), {}, cnOnly)).toBe("cn");
   });
 
   it("reads the auth file per region and the PAT env var only for global", () => {
@@ -192,6 +248,10 @@ describe("normalizeQoderUsage", () => {
     expect(usage!.planType).toBe("personal_pro");
     expect(usage!.pools.map((pool) => pool.total)).toEqual([2000, 2200]);
     expect(usage!.planExpiresAt).toBe(1_800_000_000);
+    expect(usage!.isQuotaExceeded).toBe(false);
+    expect(
+      normalizeQoderUsage("global", { ...GLOBAL_USAGE, isQuotaExceeded: true })!.isQuotaExceeded,
+    ).toBe(true);
   });
 
   it("normalizes the cn response including dedicated resource packages", () => {
@@ -289,6 +349,18 @@ describe("createQoderQuotaProbe", () => {
     expect(snapshot.primary?.id).toBe("qoderPlan");
     expect(lastRequest?.url).toBe("https://openapi.qoder.sh/api/v2/quota/usage");
     expect(lastRequest?.method).toBe("GET");
+  });
+
+  it("probes the global usage API with the Qoder 1.2.4 encrypted login", async () => {
+    const home = homeWithEncryptedAuth("dt-test", null);
+    const probe = createQoderQuotaProbe({
+      home,
+      fetchImpl: fakeFetch([{ match: "/api/v2/quota/usage", status: 200, body: GLOBAL_USAGE }]),
+    });
+    const snapshot = await probe.probe(target("qoder", ["qodercli", "--acp"]));
+    expect(snapshot.status).toBe("ok");
+    expect(snapshot.primary?.id).toBe("qoderPlan");
+    expect(lastRequest?.url).toBe("https://openapi.qoder.sh/api/v2/quota/usage");
   });
 
   it("exchanges a pt- PAT for a job token before asking the global API", async () => {

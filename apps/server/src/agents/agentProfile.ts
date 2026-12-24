@@ -57,6 +57,22 @@ const VIBE_ISOLATION: IsolationSpec = {
 };
 
 const ISOLATION_SPECS: Readonly<Record<string, IsolationSpec>> = {
+  qoder: {
+    kind: "dir",
+    envVar: "QODER_CONFIG_DIR",
+    defaultSubpath: [".qoder"],
+    defaultDir: "~/.qoder",
+    // `.auth`、projects/、tasks/、logs/、plugins/ 等留在独立目录里(plugins 带缓存和数据);
+    // settings.json 里只有偏好、信任目录和插件开关,不含凭据
+    sharedEntries: ["settings.json", "agents", "skills", "commands", "hooks"],
+  },
+  "qoder-cn": {
+    kind: "dir",
+    envVar: "QODERCN_CONFIG_DIR",
+    defaultSubpath: [".qoder-cn"],
+    defaultDir: "~/.qoder-cn",
+    sharedEntries: ["settings.json", "agents", "skills", "commands", "hooks"],
+  },
   claude: {
     kind: "dir",
     envVar: "CLAUDE_CONFIG_DIR",

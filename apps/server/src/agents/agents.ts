@@ -23,7 +23,7 @@ import type { ProviderAdapter, ProviderInspection } from "@zulv/provider-core/se
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
 import { writePiMcpExtension } from "@zulv/provider-pi/server/mcpExtension";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
-import type { QuotaProbeTarget } from "@zulv/usage/server";
+import { isQoderTarget, type QuotaProbeTarget } from "@zulv/usage/server";
 import {
   createAcpRegistry,
   parseBinaryTargets,
@@ -65,7 +65,9 @@ import type { ModelCatalog } from "./modelCatalog.ts";
 import { goAllowanceProbeOf, type GoAllowances } from "./goAllowance.ts";
 import { modelCostsProbeOf, type ModelCostInfo } from "./modelCosts.ts";
 import {
+  modelCapabilitiesOf,
   modelExtraCostOf,
+  modelFreeOf,
   modelFusionOf,
   modelGrouperOf,
   modelNamerOf,
@@ -1336,6 +1338,9 @@ export function createAgentRegistry({
    * (一回合两次模型请求:输入 7905+8005、输出 99+75 → {inputTokens: 15910、outputTokens: 174、
    * cachedReadTokens: 15759、thoughtTokens: 99、totalTokens: 16084}),`inputTokens` 含缓存读、
    * `cachedReadTokens` 为 0 时也显式给、`thoughtTokens` 是输出子集,走 `cached-input`;取消的回合是空对象 `{}`。
+   * Qoder CLI(1.1.86 实测;1.2.4 源码同样的响应形状)的 `session/prompt` 响应带 `usage` 和
+   * `_meta.quota.model_usage`(token_count 是 snake_case,输入不含缓存),走 `by-model`;实测后端目前把
+   * 所有 token 都报成 0,全 0 的回合不记,等它开始报数就自动算上。
    * devin 的 `usage` 只是最后一次请求(回合里有工具调用时少算),kiro 不报 token,别的没法登录核对,都不开。
    */
   const turnUsageMode = (
@@ -1345,7 +1350,7 @@ export function createAgentRegistry({
     if (id === "codex" || id === "codex-acp" || id === "omp") return "total";
     if (id === "antigravity" || id === "antigravity-acp") return "total";
     if (id === "claude" || id === "claude-acp") return "by-model";
-    if (deepseekBased(agent)) return "by-model";
+    if (deepseekBased(agent) || qoderBased(agent)) return "by-model";
     if (id === "opencode" || id === "opencode-v2") return "separate-reasoning";
     if (id === "grok" || id === "grok-build") return "grok";
     if (id === "vibe" || id === "mistral-vibe") return "cached-input";
@@ -1383,6 +1388,7 @@ export function createAgentRegistry({
     if (id === "antigravity" || id === "antigravity-acp") return "fork";
     if (vibeBased(agent)) return "fork";
     if (kiroBased(agent)) return "fork";
+    if (qoderBased(agent)) return "fork";
     return opencodeBased(agent) ? "fork" : undefined;
   };
 
@@ -1447,6 +1453,18 @@ export function createAgentRegistry({
     const id = agent.base ?? agent.id;
     return id === "kiro";
   };
+
+  /**
+   * Qoder CLI(Registry 里的 qoder 和命令行实例):1.1.86 实测声明 `sessionCapabilities.fork`,
+   * 发过消息后 `session/fork` 复制出的会话带历史、之后互不影响;没有 rewind 方法(`session/rewind` 返回
+   * Method not found)也没有计划模式或自主续轮的 ACP 信号,所以只开原生整段分支。
+   */
+  const qoderBased = (agent: AgentDef): boolean =>
+    isQoderTarget({
+      agentId: agent.id,
+      provider: agent.base ?? agent.id,
+      command: agent.command,
+    });
 
   function adapterFor(agent: AgentDef): ProviderAdapter {
     const command = launchCommand(agent);
@@ -1550,6 +1568,8 @@ export function createAgentRegistry({
     const nameOf = modelNamerOf(agent);
     const fusionOf = modelFusionOf(agent);
     const pricingOf = modelPricingOf(agent);
+    const freeOf = modelFreeOf(agent);
+    const capabilitiesOf = modelCapabilitiesOf(agent);
     const extraCostOf = modelExtraCostOf(agent);
     const planRules = modelPlanRulesOf(agent);
     if (
@@ -1558,6 +1578,8 @@ export function createAgentRegistry({
       nameOf === undefined &&
       fusionOf === undefined &&
       pricingOf === undefined &&
+      freeOf === undefined &&
+      capabilitiesOf === undefined &&
       extraCostOf === undefined &&
       planRules === undefined
     )
@@ -1569,6 +1591,8 @@ export function createAgentRegistry({
       nameOf,
       fusionOf,
       pricingOf,
+      freeOf,
+      capabilitiesOf,
       extraCostOf,
       plans: planRules?.plans,
       requiresPlanOf: planRules?.requiresPlanOf,

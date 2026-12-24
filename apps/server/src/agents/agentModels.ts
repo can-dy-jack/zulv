@@ -132,7 +132,7 @@ const CAPABILITY_KEYS = [
   "speeds",
 ] as const satisfies ReadonlyArray<keyof ModelCapabilities>;
 
-/** 逐字段合并:agent 上报 > 用过之后学到的 > 模型库(思考强度例外,见下);有字段取自模型库就标成估算。 */
+/** 逐字段合并:agent 上报(含规则从模型元数据补的) > 用过之后学到的 > 模型库(思考强度例外,见下);有字段取自模型库就标成估算。 */
 export function mergeCapabilities(
   reported: ModelCapabilities | undefined,
   learned: ModelCapabilities | undefined,
@@ -231,6 +231,10 @@ export interface ModelEnrichment {
     | undefined;
   /** 从模型本身(例如 description)补全倍率/价格;已有 pricing 或用户手动添加的不覆盖。 */
   readonly pricingOf?: ((model: AgentModel) => ModelPricing | undefined) | undefined;
+  /** 这个模型是否免费(例如 description 里的 `0.00x Credit`);是返回 true,否则返回 undefined。用户手动添加的不算。 */
+  readonly freeOf?: ((model: AgentModel) => boolean | undefined) | undefined;
+  /** 从模型本身(例如 description 里的 `Reasoning` / `Vision`)补全能力;和 agent 上报的逐字段合并(上报优先)。用户手动添加的不算。 */
+  readonly capabilitiesOf?: ((model: AgentModel) => ModelCapabilities | undefined) | undefined;
 }
 
 function enrichModel(
@@ -252,6 +256,7 @@ function enrichModel(
   // 用户手动添加的不算 Fusion 组合:界面里它们总是单独列出
   const fusion = custom ? undefined : (rest.fusion ?? enrichment?.fusionOf?.(model));
   const pricing = custom ? rest.pricing : (rest.pricing ?? enrichment?.pricingOf?.(model));
+  const free = rest.free ?? (custom ? undefined : enrichment?.freeOf?.(model));
   const requiresPlan =
     plan === null || custom ? undefined : enrichment?.requiresPlanOf?.(model, plan);
   const extraCost = custom ? undefined : enrichment?.extraCostOf?.(model);
@@ -261,8 +266,15 @@ function enrichModel(
     description: model.description,
     providers: enrichment.providers,
   });
+  const ruleCapabilities = custom ? undefined : enrichment?.capabilitiesOf?.(model);
+  const reportedWithRule =
+    ruleCapabilities === undefined
+      ? reportedCapabilities
+      : reportedCapabilities === undefined
+        ? ruleCapabilities
+        : { ...ruleCapabilities, ...reportedCapabilities };
   const merged = mergeCapabilities(
-    reportedCapabilities,
+    reportedWithRule,
     learned[model.id],
     entry === null || entry === undefined ? undefined : catalogCapabilities(entry),
   );
@@ -271,6 +283,7 @@ function enrichModel(
     ...(name === undefined ? {} : { name }),
     ...(group === undefined ? {} : { group }),
     ...(fusion === undefined ? {} : { fusion }),
+    ...(free === true ? { free: true } : {}),
     ...(pricing === undefined ? {} : { pricing }),
     ...(requiresPlan === undefined ? {} : { requiresPlan }),
     ...(extraCost === true ? { extraCost: true } : {}),

@@ -505,6 +505,48 @@ describe("parseModelUsage", () => {
       },
     ]);
   });
+  it("reads Qoder CLI's snake_case token_count (1.1.86 实测形状) and drops its all-zero rows", () => {
+    // Qoder 1.1.86 的 session/prompt 响应:_meta.quota.model_usage 的 token_count 是 snake_case;
+    // 实测后端目前把 input/output 都报成 0(还带一条 auto 路由),这类全 0 的项照常丢掉
+    expect(
+      parseModelUsage({
+        quota: {
+          token_count: {
+            input_tokens: 1200,
+            output_tokens: 300,
+            cache_read_input_tokens: 4000,
+            cache_creation_input_tokens: 200,
+          },
+          model_usage: [
+            {
+              model: "qmodel_latest",
+              token_count: {
+                input_tokens: 1200,
+                output_tokens: 300,
+                cache_read_input_tokens: 4000,
+                cache_creation_input_tokens: 200,
+              },
+            },
+            { model: "auto", token_count: { input_tokens: 0, output_tokens: 0 } },
+          ],
+        },
+      }),
+    ).toEqual([
+      {
+        model: "qmodel_latest",
+        tokens: { input: 1200, cacheRead: 4000, cacheWrite: 200, output: 300, reasoning: 0 },
+      },
+    ]);
+    expect(
+      parseModelUsage({
+        quota: {
+          model_usage: [
+            { model: "qmodel_latest", token_count: { input_tokens: 0, output_tokens: 0 } },
+          ],
+        },
+      }),
+    ).toEqual([]);
+  });
   it("reads a real claude-agent-acp turn, where the model's row exceeds the main loop's usage", () => {
     // 实测(第二个回合):`usage` 只有主循环(17398),`model_usage` 还含下一步建议等内部请求(18432)
     expect(

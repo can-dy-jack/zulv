@@ -12,7 +12,7 @@ const isRecord = (value: unknown): value is Json =>
  * auto-accept-edits 对应 `acceptEdits` / `accept-edits`;
  * smart-approve 对应 Mistral Vibe 的 `smart-approve`( agent 自己的分类器审批,zulv 没有分类器,收到了请求照常问);
  * full-access 对应 `bypassPermissions` / `full-access` / `danger-full-access` / `yolo` / `auto-approve`。
- * DeepSeek Harness 的沙箱档位有自己下面的签名表(实测 probe 验证过触发语义)。
+ * DeepSeek Harness 的沙箱档位、Qoder CLI 的权限档有自己下面的签名表(实测 probe 验证过触发语义)。
  */
 const NATIVE_MODES: Record<RuntimeMode, ReadonlyArray<string>> = {
   "approval-required": ["default", "ask"],
@@ -80,6 +80,25 @@ export function isDeepseekModeSet(available: ReadonlyArray<string>): boolean {
   );
 }
 
+/**
+ * Qoder CLI 的权限档(1.1.86 实测):`default` 逐次请求审批,`acceptEdits` 自动批编辑,
+ * `auto` 由 agent 侧的安全分类器审批(就是 smart-approve),`yolo` 完全放行,
+ * `dontAsk` 是拒绝而不是询问,不对应任何 zulv 权限档。以 `dontAsk` 和 `auto` 同时出现当签名
+ * (别的 agent 的通用 `auto` 不能当 smart-approve)。
+ */
+const QODER_SIGNATURE = "dontAsk";
+const QODER_MODES: Record<RuntimeMode, string> = {
+  "approval-required": "default",
+  "auto-accept-edits": "acceptEdits",
+  "smart-approve": "auto",
+  "full-access": "yolo",
+};
+
+/** 对方声明的模式是不是 Qoder CLI 那一套权限档。 */
+export function isQoderModeSet(available: ReadonlyArray<string>): boolean {
+  return available.includes(QODER_SIGNATURE) && available.includes("auto");
+}
+
 /** agent 提供的模式里对应这个权限模式的那个;没有就是 undefined。 */
 export function nativeModeId(
   mode: RuntimeMode,
@@ -91,6 +110,7 @@ export function nativeModeId(
     return FACTORY_MODES[mode];
   if (isDeepseekModeSet(available) && available.includes(DEEPSEEK_MODES[mode]))
     return DEEPSEEK_MODES[mode];
+  if (isQoderModeSet(available) && available.includes(QODER_MODES[mode])) return QODER_MODES[mode];
   return NATIVE_MODES[mode].find((id) => available.includes(id));
 }
 
@@ -114,6 +134,10 @@ export function runtimeModeOfNative(
   if (isDeepseekModeSet(available)) {
     const deepseek = modes.find((mode) => DEEPSEEK_MODES[mode] === modeId);
     if (deepseek !== undefined) return deepseek;
+  }
+  if (isQoderModeSet(available)) {
+    const qoder = modes.find((mode) => QODER_MODES[mode] === modeId);
+    if (qoder !== undefined) return qoder;
   }
   return modes.find((mode) => NATIVE_MODES[mode].includes(modeId));
 }
