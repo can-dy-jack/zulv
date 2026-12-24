@@ -84,9 +84,9 @@ export const en = {
     copied: "Copied",
   },
   usagePage: {
-    title: "Usage",
-    subtitle: "Balances and quotas per provider",
-    balances: "Provider balances",
+    title: "Quotas & balances",
+    subtitle: "What is left on each provider account, and when it resets",
+    balances: "Provider quotas & balances",
     balancesHint: "Balance and quota details for each provider will appear here.",
     pending: "Not connected yet",
     refresh: "Refresh",
@@ -126,8 +126,8 @@ export const en = {
       failed: "Check-in failed.",
     },
     heavy: {
-      title: "Fetch on demand",
-      hint: "These providers have no lightweight usage API, so reading their usage is costly. It is not fetched automatically; it starts only when you click Fetch.",
+      title: "Quotas fetched on demand",
+      hint: "These providers have no lightweight quota API, so reading their quota is costly. It is not fetched automatically; it starts only when you click Fetch.",
       fetch: "Fetch",
       fetching: "Fetching…",
       notFetched: "Not fetched yet",
@@ -209,7 +209,7 @@ export const en = {
   },
   tokensPage: {
     back: "Back",
-    title: "Usage & spend",
+    title: "Usage stats",
     filters: "Filters",
     loading: "Loading…",
     loadFailed: "Failed to load usage",
@@ -554,9 +554,9 @@ export const en = {
     scrollToBottom: "Scroll-to-bottom button",
     scrollToBottomDescription:
       "The button that floats above the composer while you read back through the history; it takes you to the latest reply.",
-    usage: "Usage button",
+    usage: "Quota button",
     usageDescription:
-      "The button at the top right that shows how much of the quota the conversation's agent has left; click it for the details. It looks up usage on its own once the conversation has messages, and not at all when this is off.",
+      "The button at the top right that shows how much of the quota the conversation's agent has left; click it for the details. It looks up the quota on its own once the conversation has messages, and not at all when this is off.",
     details: "Conversation details card",
     detailsDescription:
       "A card at the top right of the timeline with the conversation's branch, to-dos, subagents and background tasks (terminals, browser tabs, local services, processes the agent started). In narrow windows it shrinks to a pill you can click.",
@@ -610,9 +610,8 @@ export const en = {
     showAllProjects: "Show all projects",
     noProjects: "Add a local directory as a project to get started",
     settings: "Settings",
-    usage: "Usage",
-    tokens: "Usage & spend",
-    prompts: "Prompt library",
+    usage: "Quotas & balances",
+    tokens: "Usage stats",
     versions: "Provider versions",
     updatesCount_one: "{{count}} package can be upgraded",
     updatesCount_other: "{{count}} packages can be upgraded",
@@ -782,7 +781,7 @@ export const en = {
       saveMarkdown: "Save as Markdown file",
     },
     usage: {
-      label: "{{name}} usage",
+      label: "{{name}} quota",
     },
     panels: {
       maximize: "Maximize panel",

@@ -78,9 +78,9 @@ export const zhTW = {
     copied: "已複製",
   },
   usagePage: {
-    title: "用量",
-    subtitle: "各供應商的餘額與額度",
-    balances: "供應商餘額",
+    title: "額度與餘額",
+    subtitle: "各供應商帳戶還剩多少、何時重設",
+    balances: "供應商額度與餘額",
     balancesHint: "各個供應商的餘額和額度資訊會顯示在這裡。",
     pending: "尚未接入",
     refresh: "重新整理",
@@ -119,8 +119,8 @@ export const zhTW = {
       failed: "簽到失敗。",
     },
     heavy: {
-      title: "手動取得的用量",
-      hint: "這些供應商沒有輕量的用量介面，取得成本較高，預設不會自動查詢。按「取得」才會開始。",
+      title: "需要手動查詢的額度",
+      hint: "這些供應商沒有輕量的額度介面，查詢成本較高，預設不會自動查詢。按「取得」才會開始。",
       fetch: "取得",
       fetching: "取得中…",
       notFetched: "尚未取得",
@@ -202,7 +202,7 @@ export const zhTW = {
   },
   tokensPage: {
     back: "返回",
-    title: "用量與支出",
+    title: "用量統計",
     filters: "篩選",
     loading: "載入中…",
     loadFailed: "載入失敗",
@@ -530,9 +530,9 @@ export const zhTW = {
     outlineSide_right: "右側",
     scrollToBottom: "回到底部按鈕",
     scrollToBottomDescription: "往上翻看歷史時，輸入框上方浮出的按鈕，點一下回到最新的回覆。",
-    usage: "用量按鈕",
+    usage: "額度按鈕",
     usageDescription:
-      "對話右上角顯示目前對話所用 agent 剩餘額度的按鈕，點開看詳情；對話有內容後會自動查詢用量，關閉後不再查詢。",
+      "對話右上角顯示目前對話所用 agent 剩餘額度的按鈕，點開看詳情；對話有內容後會自動查詢額度，關閉後不再查詢。",
     details: "對話詳情卡片",
     detailsDescription:
       "時間軸右上方彙總目前對話的分支、待辦、子 agent 和背景任務（終端機、瀏覽器、本機服務、agent 啟動的處理程序）；視窗不夠寬時收成小膠囊，點開查看。",
@@ -584,9 +584,8 @@ export const zhTW = {
     showAllProjects: "顯示所有專案",
     noProjects: "請先新增一個本機目錄作為專案",
     settings: "設定",
-    usage: "用量",
-    tokens: "用量與支出",
-    prompts: "提示詞詞庫",
+    usage: "額度與餘額",
+    tokens: "用量統計",
     versions: "供應商版本",
     updatesCount_one: "{{count}} 個套件可以升級",
     updatesCount_other: "{{count}} 個套件可以升級",
@@ -755,7 +754,7 @@ export const zhTW = {
       saveMarkdown: "儲存為 Markdown 檔案",
     },
     usage: {
-      label: "{{name}} 用量",
+      label: "{{name}} 額度",
     },
     panels: {
       maximize: "最大化面板",

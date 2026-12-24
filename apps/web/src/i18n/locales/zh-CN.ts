@@ -81,9 +81,9 @@ export const zhCN = {
     copied: "已复制",
   },
   usagePage: {
-    title: "用量",
-    subtitle: "各提供商的余额与额度",
-    balances: "提供商余额",
+    title: "额度与余额",
+    subtitle: "各提供商账户还剩多少、什么时候重置",
+    balances: "提供商额度与余额",
     balancesHint: "各个提供商的余额和额度信息会显示在这里。",
     pending: "尚未接入",
     refresh: "刷新",
@@ -122,8 +122,8 @@ export const zhCN = {
       failed: "签到失败。",
     },
     heavy: {
-      title: "手动获取的用量",
-      hint: "这些提供商没有轻量的用量接口，取数成本较高，默认不会自动查询。点“获取”才会开始。",
+      title: "需要手动查询的额度",
+      hint: "这些提供商没有轻量的额度接口，查询成本较高，默认不会自动查询。点“获取”才会开始。",
       fetch: "获取",
       fetching: "获取中…",
       notFetched: "尚未获取",
@@ -205,7 +205,7 @@ export const zhCN = {
   },
   tokensPage: {
     back: "返回",
-    title: "用量与支出",
+    title: "用量统计",
     filters: "筛选",
     loading: "加载中…",
     loadFailed: "加载失败",
@@ -533,9 +533,9 @@ export const zhCN = {
     outlineSide_right: "右侧",
     scrollToBottom: "回到底部按钮",
     scrollToBottomDescription: "往上翻看历史时，输入框上方浮出的按钮，点一下回到最新的回复。",
-    usage: "用量按钮",
+    usage: "额度按钮",
     usageDescription:
-      "对话右上角显示当前对话所用 agent 剩余额度的按钮，点开看详情；对话有内容后会自动查询用量，关闭后不再查询。",
+      "对话右上角显示当前对话所用 agent 剩余额度的按钮，点开看详情；对话有内容后会自动查询额度，关闭后不再查询。",
     details: "对话详情卡片",
     detailsDescription:
       "时间线右上方汇总当前对话的分支、待办、子 agent 和后台任务（终端、浏览器、本机服务、agent 启动的进程）；窗口不够宽时收成小胶囊，点开查看。",
@@ -587,9 +587,8 @@ export const zhCN = {
     showAllProjects: "显示全部项目",
     noProjects: "先添加一个本地目录作为项目",
     settings: "设置",
-    usage: "用量",
-    tokens: "用量与支出",
-    prompts: "提示词词库",
+    usage: "额度与余额",
+    tokens: "用量统计",
     versions: "Provider 版本",
     updatesCount_one: "{{count}} 个包可以升级",
     updatesCount_other: "{{count}} 个包可以升级",
@@ -758,7 +757,7 @@ export const zhCN = {
       saveMarkdown: "保存为 Markdown 文件",
     },
     usage: {
-      label: "{{name}} 用量",
+      label: "{{name}} 额度",
     },
     panels: {
       maximize: "最大化面板",
