@@ -166,6 +166,20 @@ describe("choosing a model per thread", () => {
     expect(projection.turnItems.at(-1)!.text).toBe("echo[fake-smart]: hello ");
   });
 
+  it("waits for a model option the agent announces after session/new (kiro-cli cold catalog)", async () => {
+    const core = start();
+    const project = addProject(core.db, tempDir());
+    // session/new 不带 model 配置项,稍后才补;session/set_model 会报错,所以只能等它来了再用 set_config_option
+    const agentId = savedAgent(core, "acp", `${process.execPath} ${FAKE_AGENT} --late-models`);
+
+    const { projection, status } = await reply(
+      core,
+      create(core, project.id, agentId, "fake-smart"),
+    );
+    expect(status).toBe("completed");
+    expect(projection.turnItems.at(-1)!.text).toBe("echo[fake-smart]: hello ");
+  });
+
   it("lists and selects pi models as provider/id", async () => {
     const core = start();
     const project = addProject(core.db, tempDir());

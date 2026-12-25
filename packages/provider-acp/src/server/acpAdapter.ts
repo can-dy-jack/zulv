@@ -221,6 +221,48 @@ interface ToolState {
 /** 会话对象建好之前到的更新是哪个会话的(通知里的 `sessionId`;子 agent 会话的要丢掉)。 */
 const earlySessionOf = new WeakMap<SessionUpdate, string>();
 
+/** 建会话期间到的 `config_option_update`,已经被切模型的响应盖过(是切之前的状态):不再交给会话对象。 */
+const supersededEarly = new WeakSet<SessionUpdate>();
+
+/**
+ * 会话对象建好之前到的通知(命令列表、用量、配置)。`withModel` 要等后到的 model 配置项,所以能等新的一条。
+ */
+class EarlyUpdates {
+  readonly list: SessionUpdate[] = [];
+  private readonly waiters = new Set<() => void>();
+
+  push(update: SessionUpdate): void {
+    this.list.push(update);
+    for (const wake of this.waiters) wake();
+  }
+
+  /** 第一条满足条件的(已经到的也算);`ms` 之内没等到是 undefined。 */
+  find(match: (update: SessionUpdate) => boolean, ms: number): Promise<SessionUpdate | undefined> {
+    const found = this.list.find(match);
+    if (found !== undefined || ms <= 0) return Promise.resolve(found);
+    return new Promise((resolve) => {
+      const done = (update: SessionUpdate | undefined) => {
+        clearTimeout(timer);
+        this.waiters.delete(check);
+        resolve(update);
+      };
+      const check = () => {
+        const last = this.list.at(-1);
+        if (last !== undefined && match(last)) done(last);
+      };
+      const timer = setTimeout(() => done(undefined), ms);
+      this.waiters.add(check);
+    });
+  }
+}
+
+/**
+ * 声明了配置项、但还没给 model 配置项时,等它后补的最长时间。kiro-cli 3.14 的模型列表是开会话后才从服务端拉的:
+ * 没拉到时 `session/new` 只带模式等配置项,约几十毫秒后用 `config_option_update` 补上 model(实测);
+ * 它的 ACP SDK 已经不认 `session/set_model`(报 -32603 PersistenceClassification),不能退回旧方法。
+ */
+const LATE_MODEL_OPTION_MS = 3000;
+
 /** 子 agent 会话的卡片(见 `handleSubagent`);`runId` 是最近一次发卡片的回合。 */
 interface SubagentCard {
   title: string;
@@ -1301,6 +1343,9 @@ async function openBranch(
 /**
  * 会话建好后切到线程选的模型。接回的会话不一定还停在当初选的模型;agent 没说它当前是哪个,
  * 就当作不是,总会切一次(切到同一个模型对 agent 无害)。
+ *
+ * 响应里有配置项却没有 model 配置项(也没有旧的 `models` 状态)时,先等 agent 用 `config_option_update`
+ * 补上(见 `LATE_MODEL_OPTION_MS`),再用 `session/set_config_option` 切;等不到才退回 `session/set_model`。
  */
 async function withModel(
   connection: AcpConnection,
@@ -1309,18 +1354,37 @@ async function withModel(
   setup: SessionSetup | null,
   model: string | undefined,
   discard?: () => Promise<void>,
-  early: SessionUpdate[] = [],
+  early: EarlyUpdates = new EarlyUpdates(),
   /** `early` 里前这么多条是建会话(含 `session/load` 回放历史)期间到的。 */
   earlySetup = 0,
 ): Promise<AcpSession> {
-  const configId = modelOptionOf(setup)?.id;
-  let current = hasModelInfo(setup) ? acpModelCatalog(setup).currentId : null;
   let latest = setup;
+  if (
+    model !== undefined &&
+    !hasModelInfo(setup) &&
+    setup?.models == null &&
+    (setup?.configOptions?.length ?? 0) > 0
+  ) {
+    const late = await early.find(
+      (update) =>
+        update.sessionUpdate === "config_option_update" &&
+        (earlySessionOf.get(update) ?? sessionId) === sessionId &&
+        modelOptionOf({ configOptions: update.configOptions ?? null }) !== undefined,
+      LATE_MODEL_OPTION_MS,
+    );
+    if (late?.configOptions) latest = { ...setup, configOptions: late.configOptions };
+  }
+  const configId = modelOptionOf(latest)?.id;
+  let current = hasModelInfo(latest) ? acpModelCatalog(latest).currentId : null;
   if (model !== undefined && model !== current) {
     const after = await switchModel(connection, sessionId, configId, model);
     // 响应是完整的新 configOptions,但不一定带模型列表:留着旧的,免得丢掉 `_meta` 里的上下文大小
-    if (after?.configOptions)
-      latest = { ...setup, ...after, models: after.models ?? setup?.models ?? null };
+    if (after?.configOptions) {
+      latest = { ...latest, ...after, models: after.models ?? latest?.models ?? null };
+      // 在这之前到的配置是切模型之前的状态,重放会把模型和强度改回去
+      for (const update of early.list)
+        if (update.sessionUpdate === "config_option_update") supersededEarly.add(update);
+    }
     current = model;
   }
   return new AcpSession(
@@ -1331,7 +1395,7 @@ async function withModel(
     current,
     latest,
     discard,
-    early,
+    early.list,
     earlySetup,
   );
 }
@@ -1359,8 +1423,8 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       pickModel,
     }) {
       const connection = new AcpConnection(options.connect(cwd));
-      // 会话对象建好之前到的通知(命令列表、用量)先存着,建好后交给它
-      const early: SessionUpdate[] = [];
+      // 会话对象建好之前到的通知(命令列表、用量、配置)先存着,建好后交给它
+      const early = new EarlyUpdates();
       connection.onNotification((message) => {
         const params = message.params as
           | { sessionId?: unknown; update?: SessionUpdate }
@@ -1412,7 +1476,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
             model,
             undefined,
             early,
-            early.length,
+            early.list.length,
           );
         else {
           const created = await connection.request<SessionSetup & { sessionId: string }>(
@@ -1429,7 +1493,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
               ? () => discardSession(connection, init, created.sessionId)
               : undefined,
             early,
-            early.length,
+            early.list.length,
           );
         }
         // 强度只是尽力而为:agent 不接受就保持它的默认,回合开始前调用方会再试一次并提示
@@ -1810,6 +1874,7 @@ class AcpSession implements ProviderSession {
       // 子 agent 会话的(回放历史时 codex-acp 也会重放它们)不是这个会话的
       const owner = earlySessionOf.get(update);
       if (owner !== undefined && owner !== sessionId) return;
+      if (supersededEarly.has(update)) return;
       // 建会话期间到的文字(`session/load` 回放的历史)不是开场白
       this.replaying = index < earlySetup;
       this.handleUpdate(update);

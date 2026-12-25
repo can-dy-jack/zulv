@@ -16,6 +16,8 @@ import { createInterface } from "node:readline";
 //   mcp-call <工具名> <JSON 参数>       调用任意一个 MCP 工具(手动测内置浏览器之类),图片内容只回报大小
 // 模型:session/new 的响应里带 category 为 model 的配置项(fake-fast 默认、fake-smart),回复前缀里带当前模型(非默认时);
 //   session/set_config_option 切换,收到不认识的值报错;--legacy-models 改用旧的 `models` 状态加 session/set_model;--no-models 什么都不声明。
+//   --late-models 模拟 kiro-cli 3.14 模型列表还没拉到时:session/new 的响应只有别的配置项,50ms 后才用 config_option_update
+//   补上 model 配置项;session/set_model 报 -32603(它的 SDK 不认这个方法)。
 // 思考强度:--effort 时 session/new 的响应里多一个 category 为 thought_level 的配置项(id 为 effort,可选值随模型变:
 //   fake-fast 是 low/high,fake-smart 是 low/medium/high/max;默认 low),回复前缀里带当前强度(非 low 时 `{high}`)。
 // 上下文大小:--context 时 session/new 的响应里多一个 category 为 model_config 的 select(id 为 context_size,200k / 1m,默认 200k)。
@@ -130,6 +132,7 @@ const authStatusFlag = process.argv
 const noInit = process.argv.includes("--no-init");
 const noModels = process.argv.includes("--no-models");
 const legacyModels = process.argv.includes("--legacy-models");
+const lateModels = process.argv.includes("--late-models");
 const MODELS = [
   { value: "fake-fast", name: "Fake Fast", description: "cheap" },
   { value: "fake-smart", name: "Fake Smart" },
@@ -247,6 +250,18 @@ const modelSetup = () =>
             ...(contextFlag ? [contextOption()] : []),
           ],
         };
+/** --late-models 时 session/new 响应里唯一的配置项(和 model 无关,像 kiro 的 memoryReflection)。 */
+const LATE_OTHER_OPTION = {
+  id: "memory",
+  name: "Memory",
+  category: null,
+  type: "select",
+  currentValue: "off",
+  options: [
+    { value: "on", name: "On" },
+    { value: "off", name: "Off" },
+  ],
+};
 const failLoad = process.argv.includes("--fail-load");
 
 const update = (sessionId: string, value: unknown) =>
@@ -1243,8 +1258,21 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     send({
       jsonrpc: "2.0",
       id: request.id,
-      result: { sessionId, ...modelSetup(), ...modeSetup() },
+      result: {
+        sessionId,
+        ...(lateModels ? { configOptions: [LATE_OTHER_OPTION] } : modelSetup()),
+        ...modeSetup(),
+      },
     });
+    if (lateModels)
+      setTimeout(
+        () =>
+          update(sessionId, {
+            sessionUpdate: "config_option_update",
+            configOptions: (modelSetup() as { configOptions?: unknown }).configOptions,
+          }),
+        50,
+      );
     announceCommands(sessionId);
   } else if (request.method === "session/set_mode") {
     const modeId = String(request.params?.modeId);
@@ -1258,6 +1286,16 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       mode = modeId;
       send({ jsonrpc: "2.0", id: request.id, result: {} });
     }
+  } else if (request.method === "session/set_model" && lateModels) {
+    send({
+      jsonrpc: "2.0",
+      id: request.id,
+      error: {
+        code: -32603,
+        message: "Internal error",
+        data: { details: 'Ext method "session/set_model" has no persistence classification.' },
+      },
+    });
   } else if (
     request.method === "session/set_config_option" ||
     request.method === "session/set_model"
