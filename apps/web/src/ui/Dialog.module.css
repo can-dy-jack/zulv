@@ -113,8 +113,8 @@
   overflow: hidden;
 }
 .sheet {
-  width: min(760px, calc(100vw - 48px));
-  max-height: min(720px, calc(100vh - 80px));
+  width: min(820px, calc(100vw - 48px));
+  max-height: min(780px, calc(100vh - 72px));
   overflow: hidden;
 }
 .settings {

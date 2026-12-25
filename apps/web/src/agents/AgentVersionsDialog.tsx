@@ -3,17 +3,23 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowUpCircle,
+  Check,
+  ChevronDown,
   ChevronRight,
   CircleCheck,
   Copy,
   Download,
+  FolderOpen,
   Info,
+  Layers,
   LoaderCircle,
   PackageCheck,
   Plug,
   RefreshCw,
+  Search,
   ShieldCheck,
   SquareTerminal,
+  Terminal,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -21,8 +27,10 @@ import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
+import { Alert } from "../ui/Alert.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Dialog, DialogClose } from "../ui/Dialog.tsx";
+import { Tooltip } from "../ui/Tooltip.tsx";
 import { useCopied } from "../ui/useCopied.ts";
 import {
   loadAgentVersions,
@@ -35,11 +43,18 @@ import {
 import {
   agentLineOutdated,
   canUpgradeVersionEntry,
+  formatDisplayPath,
+  groupSharedVerified,
+  matchesVersionFilter,
+  matchesVersionQuery,
   sortVersionEntries,
   splitVerified,
   upgradeCandidates,
+  versionFilterCounts,
   versionVerdict,
   type UpgradeCandidate,
+  type VerifiedGroup,
+  type VersionFilter,
 } from "./agentVersions.ts";
 import styles from "./AgentVersionsDialog.module.css";
 
@@ -56,7 +71,11 @@ const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 function StatusBadge({ tone, label }: { readonly tone: Tone; readonly label: string }) {
   return (
     <span className={styles.badge} data-tone={tone}>
-      <span className={styles.dot} aria-hidden />
+      {tone === "success" ? (
+        <Check size={12} strokeWidth={2.2} aria-hidden />
+      ) : (
+        <span className={styles.dot} aria-hidden />
+      )}
       {label}
     </span>
   );
@@ -87,7 +106,10 @@ function UpgradeButton({
   );
 }
 
-/** `当前 → 最新`,有新版本时最新版本标成警示色。 */
+/**
+ * 版本展示:已是最新(current === latest)只显示一个干净的等宽版本号,
+ * 有更新或两边不同时显示 `当前 → 最新` 对比,让真正可升级的条目一眼跳出来。
+ */
 function Versions({
   current,
   latest,
@@ -98,64 +120,167 @@ function Versions({
   readonly outdated: boolean;
 }) {
   const { t } = useTranslation();
+  const same = !outdated && current !== null && latest !== null && current === latest;
+  const single = same || (latest === null && !outdated);
+  if (single) {
+    const content = (
+      <span className={styles.versionSingle} data-empty={current === null}>
+        {current ?? "—"}
+      </span>
+    );
+    if (same) {
+      return (
+        <Tooltip
+          side="top"
+          trigger={content}
+        >{`${t("agentVersions.current")}: ${current} · ${t("agentVersions.latest")}: ${latest}`}</Tooltip>
+      );
+    }
+    return content;
+  }
   return (
-    <span
-      className={styles.versions}
-      data-outdated={outdated}
-      title={`${t("agentVersions.current")} → ${t("agentVersions.latest")}`}
+    <Tooltip
+      side="top"
+      trigger={
+        <span className={styles.versions} data-outdated={outdated}>
+          <span className={styles.current} data-empty={current === null}>
+            {current ?? "—"}
+          </span>
+          <ArrowRight size={11} strokeWidth={2} className={styles.arrow} aria-hidden />
+          <span className={styles.next} data-empty={latest === null}>
+            {latest ?? "—"}
+          </span>
+        </span>
+      }
     >
-      <span className={styles.current} data-empty={current === null}>
-        {current ?? "–"}
-      </span>
-      <ArrowRight size={12} strokeWidth={1.75} className={styles.arrow} aria-hidden />
-      <span className={styles.next} data-empty={latest === null}>
-        {latest ?? "–"}
-      </span>
-    </span>
+      {`${t("agentVersions.current")} → ${t("agentVersions.latest")}`}
+    </Tooltip>
   );
 }
 
-function CommandLine({ label, command }: { readonly label: string; readonly command: string }) {
+function DetailRow({
+  icon,
+  label,
+  value,
+  copyLabel,
+}: {
+  readonly icon: "path" | "command";
+  readonly label: string;
+  readonly value: string;
+  readonly copyLabel: string;
+}) {
   const { t } = useTranslation();
   const [copied, copy] = useCopied();
+  const tip = copied ? t("agentVersions.copied") : copyLabel;
   return (
-    <div className={styles.commandLine}>
-      <span className={styles.commandLabel}>{label}</span>
-      <code className={styles.command} title={command}>
-        {command}
+    <div className={styles.detailRow}>
+      <span className={styles.detailLabel}>
+        {icon === "path" ? (
+          <FolderOpen size={12} strokeWidth={1.75} aria-hidden />
+        ) : (
+          <Terminal size={12} strokeWidth={1.75} aria-hidden />
+        )}
+        {label}
+      </span>
+      <code className={`${styles.detailCode} selectable`} title={value}>
+        {value}
       </code>
-      <Button
-        size="xs"
-        variant="ghost"
-        icon
-        aria-label={copied ? t("agentVersions.copied") : t("agentVersions.copyCommand")}
-        title={copied ? t("agentVersions.copied") : t("agentVersions.copyCommand")}
-        onClick={() => copy(command)}
+      <Tooltip
+        side="top"
+        trigger={
+          <Button size="xs" variant="ghost" icon aria-label={tip} onClick={() => copy(value)}>
+            {copied ? <CircleCheck {...ICON} /> : <Copy {...ICON} />}
+          </Button>
+        }
       >
-        {copied ? <CircleCheck {...ICON} /> : <Copy {...ICON} />}
-      </Button>
+        {tip}
+      </Tooltip>
     </div>
   );
 }
 
-/** 一个包一行:是什么、怎么装的、版本、升级按钮或状态;展开显示会跑的命令。 */
-function PackageRow({
-  item,
-  enabled,
-  busy,
-  outcome,
-  onUpgrade,
+function SharedInstancesPill({
+  primaryName,
+  sharedWith,
 }: {
+  readonly primaryName: string;
+  readonly sharedWith: VerifiedGroup["sharedWith"];
+}) {
+  const { t } = useTranslation();
+  if (sharedWith.length === 0) return null;
+  const label =
+    sharedWith.length === 1
+      ? t("agentVersions.sharedWithSingle", { name: sharedWith[0]!.name })
+      : t("agentVersions.sharedWithMany", { count: sharedWith.length + 1 });
+  const names = [primaryName, ...sharedWith.map((item) => item.name)].join("、");
+  return (
+    <Tooltip
+      side="top"
+      trigger={
+        <span className={styles.sharedChip}>
+          <Layers size={11} strokeWidth={1.8} aria-hidden />
+          {label}
+        </span>
+      }
+    >
+      {t("agentVersions.sharedWithHint", { names })}
+    </Tooltip>
+  );
+}
+
+function OutcomeBanner({
+  outcome,
+  errorMessage,
+}: {
+  readonly outcome: Outcome | undefined;
+  readonly errorMessage?: string | undefined;
+}) {
+  if (outcome === undefined && errorMessage === undefined) return null;
+  const tone = outcome !== undefined ? (outcome.kind === "error" ? "danger" : "success") : "danger";
+  const text = outcome !== undefined ? outcome.text : errorMessage!;
+  return (
+    <div
+      className={styles.outcomeBanner}
+      data-tone={tone}
+      role={tone === "danger" ? "alert" : "status"}
+    >
+      {tone === "success" ? (
+        <CircleCheck size={13} strokeWidth={1.9} className={styles.outcomeIcon} aria-hidden />
+      ) : (
+        <AlertCircle size={13} strokeWidth={1.9} className={styles.outcomeIcon} aria-hidden />
+      )}
+      <span className={`${styles.outcomeText} selectable`}>{text}</span>
+    </div>
+  );
+}
+
+interface PackageRowProps {
   readonly item: AgentVersionPackage;
   readonly enabled: boolean;
   readonly busy: boolean;
   readonly outcome: Outcome | undefined;
   readonly onUpgrade: () => void;
-}) {
+  /** 单包 Provider 直接用品牌图标与名称合并成一行,不再重复画卡片头。 */
+  readonly solo?: {
+    readonly agentId: string;
+    readonly iconAgent: Pick<AgentInfo, "id" | "name" | "command"> & { readonly icon?: string };
+    readonly name: string;
+    readonly sharedWith: VerifiedGroup["sharedWith"];
+  };
+}
+
+function PackageRow({ item, enabled, busy, outcome, onUpgrade, solo }: PackageRowProps) {
   const { t } = useTranslation();
   const missing = item.path === null;
   const outdated = item.status === "outdated";
-  let state: { tone: Tone; label: string } | null = null;
+  const autoOpen =
+    !missing &&
+    ((item.method === "manual" && outdated && item.command !== undefined) ||
+      (outcome?.kind === "error" && item.command !== undefined));
+  const [userExpanded, setUserExpanded] = useState<boolean | null>(null);
+  const expanded = userExpanded ?? autoOpen;
+
+  let state: { tone: Tone; label: string };
   if (missing) state = { tone: "neutral", label: t("agentVersions.notInstalled") };
   else if (!enabled) state = { tone: "neutral", label: t("agentVersions.statusDisabled") };
   else if (item.status === "latest")
@@ -164,73 +289,127 @@ function PackageRow({
   else if (item.message !== undefined)
     state = { tone: "danger", label: t("agentVersions.statusFailed") };
   else state = { tone: "neutral", label: t("agentVersions.statusUnknown") };
+
   const showUpgrade = busy || item.canUpgrade;
-  const showCommand =
-    item.command !== undefined && !missing && (outdated || item.method === "manual");
-  const notInUse = item.id === "cli" && !item.inUse;
+  const hasDetails = !missing && (item.path !== null || item.command !== undefined);
+  const notInUse = solo === undefined && item.id === "cli" && !item.inUse;
   const notInUseHint = t("agentVersions.cliNotInUseHint", {
     product: item.product,
     env: item.executableEnv ?? "",
   });
+  const displayPath = item.path === null ? null : formatDisplayPath(item.path);
+  const detailTip = expanded ? t("agentVersions.hideDetails") : t("agentVersions.showDetails");
+
   return (
     <div
       className={styles.packageRow}
       data-package={item.id}
+      data-solo={solo !== undefined || undefined}
+      data-agent-id={solo?.agentId}
       data-outdated={outdated}
       data-dimmed={missing || !enabled}
+      data-expanded={expanded || undefined}
     >
-      <span className={styles.packageIcon} aria-hidden>
-        {item.id === "acp" ? (
-          <Plug size={15} strokeWidth={1.75} />
+      <span className={solo !== undefined ? styles.soloIcon : styles.packageIcon} aria-hidden>
+        {solo !== undefined ? (
+          <ProviderIcon agent={solo.iconAgent} size="md" />
+        ) : item.id === "acp" ? (
+          <Plug size={14} strokeWidth={1.75} />
         ) : (
-          <SquareTerminal size={15} strokeWidth={1.75} />
+          <SquareTerminal size={14} strokeWidth={1.75} />
         )}
       </span>
+
       <div className={styles.packageInfo}>
-        <span className={styles.packageTitle}>
+        <div className={styles.packageTitle}>
           <span className={styles.packageName}>
-            {t(`agentVersions.package.${item.id}`, { product: item.product })}
+            {solo !== undefined
+              ? solo.name
+              : t(`agentVersions.package.${item.id}`, { product: item.product })}
           </span>
           {!missing && (
-            <span
-              className={styles.chip}
-              data-method={item.method}
-              title={t(`agentVersions.methodHint.${item.method}`)}
+            <Tooltip
+              side="top"
+              trigger={
+                <span className={styles.chip} data-method={item.method}>
+                  {t(`agentVersions.method.${item.method}`)}
+                </span>
+              }
             >
-              {t(`agentVersions.method.${item.method}`)}
-            </span>
+              {t(`agentVersions.methodHint.${item.method}`)}
+            </Tooltip>
           )}
-          {item.inUse && !missing && (
+          {solo === undefined && item.inUse && !missing && (
             <span className={styles.chip} data-in-use>
               {t("agentVersions.inUse")}
             </span>
           )}
           {notInUse && !missing && (
-            <span className={styles.hintIcon} title={notInUseHint}>
-              <Info size={13} strokeWidth={1.75} aria-label={notInUseHint} />
-            </span>
+            <Tooltip
+              side="top"
+              trigger={
+                <span className={styles.hintIcon} tabIndex={0} aria-label={notInUseHint}>
+                  <Info size={13} strokeWidth={1.75} aria-hidden />
+                </span>
+              }
+            >
+              {notInUseHint}
+            </Tooltip>
           )}
-        </span>
-        <span className={styles.packageMeta}>
+          {solo !== undefined && (
+            <SharedInstancesPill primaryName={solo.name} sharedWith={solo.sharedWith} />
+          )}
+        </div>
+
+        <div className={styles.packageMeta}>
           <span className={styles.mono}>{item.package}</span>
           {missing ? (
-            <span>{t("agentVersions.missing")}</span>
+            <>
+              <span className={styles.metaSep} aria-hidden>
+                ·
+              </span>
+              <span>{t("agentVersions.missing")}</span>
+            </>
           ) : (
-            <span className={styles.path} title={item.path ?? undefined}>
-              {item.path}
-            </span>
+            displayPath !== null && (
+              <>
+                <span className={styles.metaSep} aria-hidden>
+                  ·
+                </span>
+                <Tooltip
+                  side="bottom"
+                  align="start"
+                  trigger={<span className={styles.path}>{displayPath}</span>}
+                >
+                  <span className={styles.monoTooltip}>{item.path}</span>
+                </Tooltip>
+              </>
+            )
           )}
-        </span>
-        {item.bundled !== undefined && (
-          <span
-            className={styles.bundled}
-            title={t("agentVersions.bundledHint", { product: item.product })}
-          >
-            {t("agentVersions.bundled", { product: item.product, version: item.bundled })}
-          </span>
-        )}
+          {item.bundled !== undefined && (
+            <>
+              <span className={styles.metaSep} aria-hidden>
+                ·
+              </span>
+              <Tooltip
+                side="bottom"
+                trigger={
+                  <span className={styles.bundled}>
+                    {t("agentVersions.bundled", { product: item.product, version: item.bundled })}
+                  </span>
+                }
+              >
+                {t("agentVersions.bundledHint", { product: item.product })}
+              </Tooltip>
+            </>
+          )}
+        </div>
       </div>
-      <Versions current={item.current} latest={item.latest} outdated={outdated} />
+
+      <div className={styles.versionCell}>
+        <Versions current={item.current} latest={item.latest} outdated={outdated} />
+      </div>
+
       <div className={styles.actionCell}>
         {showUpgrade ? (
           <UpgradeButton
@@ -242,34 +421,65 @@ function PackageRow({
           <StatusBadge tone={state.tone} label={state.label} />
         )}
       </div>
-      {(showCommand || outcome !== undefined || item.message !== undefined) && (
+
+      <div className={styles.expandCell}>
+        {hasDetails && (
+          <Tooltip
+            side="top"
+            trigger={
+              <button
+                type="button"
+                className={styles.expandBtn}
+                aria-expanded={expanded}
+                aria-label={detailTip}
+                onClick={() => setUserExpanded((prev) => !(prev ?? autoOpen))}
+              >
+                <ChevronDown
+                  size={14}
+                  strokeWidth={1.9}
+                  className={styles.expandIcon}
+                  aria-hidden
+                />
+              </button>
+            }
+          >
+            {detailTip}
+          </Tooltip>
+        )}
+      </div>
+
+      {(outcome !== undefined || item.message !== undefined || expanded) && (
         <div className={styles.packageExtra}>
-          {showCommand && (
-            <CommandLine
-              label={
-                item.method === "manual"
-                  ? t("agentVersions.suggestionLabel")
-                  : t("agentVersions.commandLabel")
-              }
-              command={item.command!}
-            />
-          )}
-          {item.method === "manual" && outdated && (
-            <p className={styles.extraNote}>{t("agentVersions.methodHint.manual")}</p>
-          )}
-          {outcome !== undefined ? (
-            <p
-              className={styles.extraNote}
-              data-tone={outcome.kind === "error" ? "danger" : "success"}
-            >
-              {outcome.text}
-            </p>
-          ) : (
-            item.message !== undefined && (
-              <p className={styles.extraNote} data-tone="danger">
-                {item.message}
-              </p>
-            )
+          <OutcomeBanner
+            outcome={outcome}
+            errorMessage={outcome === undefined ? item.message : undefined}
+          />
+          {expanded && hasDetails && (
+            <div className={styles.detailsDrawer}>
+              {item.path !== null && (
+                <DetailRow
+                  icon="path"
+                  label={t("agentVersions.pathLabel")}
+                  value={item.path}
+                  copyLabel={t("agentVersions.copyPath")}
+                />
+              )}
+              {item.command !== undefined && (
+                <DetailRow
+                  icon="command"
+                  label={
+                    item.method === "manual"
+                      ? t("agentVersions.suggestionLabel")
+                      : t("agentVersions.commandLabel")
+                  }
+                  value={item.command}
+                  copyLabel={t("agentVersions.copyCommand")}
+                />
+              )}
+              {item.method === "manual" && (
+                <p className={styles.extraNote}>{t("agentVersions.methodHint.manual")}</p>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -277,35 +487,49 @@ function PackageRow({
   );
 }
 
-function VerifiedCard({
-  entry,
+function MultiPackageCard({
+  group,
   agent,
   busyKeys,
   outcomes,
   onUpgrade,
 }: {
-  readonly entry: AgentVersionEntry;
+  readonly group: VerifiedGroup;
   readonly agent: AgentInfo | undefined;
   readonly busyKeys: ReadonlySet<string>;
   readonly outcomes: Readonly<Record<string, Outcome>>;
   readonly onUpgrade: (item: AgentVersionPackage) => void;
 }) {
   const { t } = useTranslation();
-  const iconAgent = agent ?? { id: entry.agentId, name: entry.agentId, command: [entry.agentId] };
+  const { entry, sharedWith } = group;
+  const name = agent?.name ?? entry.agentId;
+  const iconAgent = agent ?? { id: entry.agentId, name, command: [entry.agentId] };
   const enabled = agent?.enabled !== false;
+  const packages = entry.packages ?? [];
+  const outdatedCount = enabled ? packages.filter((item) => item.status === "outdated").length : 0;
+
   return (
     <article
       className={styles.card}
       data-agent-id={entry.agentId}
-      data-outdated={entry.status === "outdated"}
+      data-outdated={outdatedCount > 0}
     >
       <header className={styles.cardHeader}>
-        <ProviderIcon agent={iconAgent} size="lg" />
-        <span className={styles.name}>{agent?.name ?? entry.agentId}</span>
-        {!enabled && <StatusBadge tone="neutral" label={t("agentVersions.statusDisabled")} />}
+        <ProviderIcon agent={iconAgent} size="md" />
+        <span className={styles.name}>{name}</span>
+        <SharedInstancesPill primaryName={name} sharedWith={sharedWith} />
+        <span className={styles.cardHeaderEnd}>
+          {!enabled ? (
+            <StatusBadge tone="neutral" label={t("agentVersions.statusDisabled")} />
+          ) : outdatedCount > 0 ? (
+            <span className={styles.outdatedCount}>
+              {t("agentVersions.unverifiedOutdated", { count: outdatedCount })}
+            </span>
+          ) : null}
+        </span>
       </header>
       <div className={styles.packages}>
-        {(entry.packages ?? []).map((item) => (
+        {packages.map((item) => (
           <PackageRow
             key={item.id}
             item={item}
@@ -356,9 +580,9 @@ function UnverifiedRow({
   )[verdict.kind];
   const isUpgrading = busy || agent?.setup?.installing === true;
   const showUpgrade = isUpgrading || canUpgradeVersionEntry(entry, agent);
+
   let note: string | undefined;
-  if (verdict.kind === "failed") note = entry.message ?? t("agentVersions.loadError");
-  else if (verdict.kind === "not-installed") note = t("agentVersions.notInstalledHint");
+  if (verdict.kind === "not-installed") note = t("agentVersions.notInstalledHint");
   else if (verdict.kind === "disabled") note = t("agentVersions.disabledHint");
   else if (verdict.kind === "unknown")
     note =
@@ -367,20 +591,19 @@ function UnverifiedRow({
         : entry.current === null
           ? t("agentVersions.noCurrent")
           : t("agentVersions.notComparable");
-  else
+  else if (verdict.kind !== "failed")
     note =
       entry.source === "npm"
         ? t("agentVersions.sourceNpm")
         : entry.source === "registry"
           ? t("agentVersions.sourceRegistry")
           : undefined;
-  if (outcome !== undefined) note = outcome.text;
-  const noteTone =
-    outcome?.kind === "error" || (outcome === undefined && verdict.kind === "failed")
-      ? "danger"
-      : outcome?.kind === "notice"
-        ? "success"
-        : undefined;
+
+  const failedMessage =
+    outcome === undefined && verdict.kind === "failed"
+      ? (entry.message ?? t("agentVersions.loadError"))
+      : undefined;
+
   const iconAgent = agent ?? { id: entry.agentId, name: entry.agentId, command: [entry.agentId] };
   return (
     <div
@@ -389,22 +612,27 @@ function UnverifiedRow({
       data-verdict={verdict.kind}
       data-dimmed={verdict.kind === "not-installed" || verdict.kind === "disabled"}
     >
-      <ProviderIcon agent={iconAgent} size="md" />
+      <span className={styles.soloIcon} aria-hidden>
+        <ProviderIcon agent={iconAgent} size="md" />
+      </span>
       <div className={styles.rowInfo}>
         <span className={styles.rowTitle}>
           <span className={styles.rowName}>{agent?.name ?? entry.agentId}</span>
           {agent?.origin !== undefined && (
-            <span
-              className={styles.chip}
-              data-origin={agent.origin}
-              title={t(`agentVersions.origin.${agent.origin}Hint`)}
+            <Tooltip
+              side="top"
+              trigger={
+                <span className={styles.chip} data-origin={agent.origin}>
+                  {t(`agentVersions.origin.${agent.origin}`)}
+                </span>
+              }
             >
-              {t(`agentVersions.origin.${agent.origin}`)}
-            </span>
+              {t(`agentVersions.origin.${agent.origin}Hint`)}
+            </Tooltip>
           )}
         </span>
         {note !== undefined && (
-          <span className={styles.rowNote} data-tone={noteTone} title={note}>
+          <span className={styles.rowNote} title={note}>
             {note}
           </span>
         )}
@@ -442,6 +670,59 @@ function UnverifiedRow({
           <StatusBadge tone={tone} label={badge} />
         )}
       </div>
+      {(outcome !== undefined || failedMessage !== undefined) && (
+        <div className={styles.rowExtra}>
+          <OutcomeBanner outcome={outcome} errorMessage={failedMessage} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 将连续的单包已验证条目合并进同一张分隔列表,多包条目保持独立分组卡片,严格保留原有排序。 */
+type VerifiedBlock =
+  | { readonly kind: "multi"; readonly group: VerifiedGroup }
+  | { readonly kind: "solo-run"; readonly groups: ReadonlyArray<VerifiedGroup> };
+
+function buildVerifiedBlocks(groups: ReadonlyArray<VerifiedGroup>): ReadonlyArray<VerifiedBlock> {
+  const blocks: VerifiedBlock[] = [];
+  let soloRun: VerifiedGroup[] = [];
+  const flushSolo = () => {
+    if (soloRun.length > 0) {
+      blocks.push({ kind: "solo-run", groups: soloRun });
+      soloRun = [];
+    }
+  };
+  for (const group of groups) {
+    const count = group.entry.packages?.length ?? 0;
+    if (count === 1) {
+      soloRun.push(group);
+    } else {
+      flushSolo();
+      blocks.push({ kind: "multi", group });
+    }
+  }
+  flushSolo();
+  return blocks;
+}
+
+function LoadingSkeleton() {
+  return (
+    <div className={styles.skeletonWrap} aria-busy="true">
+      <div className={styles.skeletonBar} />
+      <div className={styles.skeletonCard}>
+        {[0, 1, 2, 3].map((idx) => (
+          <div key={idx} className={styles.skeletonRow}>
+            <div className={styles.skeletonIcon} />
+            <div className={styles.skeletonLines}>
+              <div className={styles.skeletonLinePrimary} />
+              <div className={styles.skeletonLineSecondary} />
+            </div>
+            <div className={styles.skeletonVersion} />
+            <div className={styles.skeletonAction} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -457,7 +738,10 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
   const [error, setError] = useState<string | null>(null);
   const [outcomes, setOutcomes] = useState<Readonly<Record<string, Outcome>>>({});
   const [unverifiedOpen, setUnverifiedOpen] = useState(false);
+  const [filter, setFilter] = useState<VersionFilter>("all");
+  const [query, setQuery] = useState("");
   const requestSeq = useRef(0);
+
   const load = useCallback(
     async (refresh: boolean) => {
       const seq = ++requestSeq.current;
@@ -474,9 +758,12 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
     },
     [t],
   );
+
   useEffect(() => {
     if (!open) return;
     setOutcomes({});
+    setFilter("all");
+    setQuery("");
     void load(false);
   }, [open, load]);
 
@@ -489,12 +776,67 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
     [loaded, agents],
   );
   const { verified, unverified } = useMemo(() => splitVerified(entries), [entries]);
+  const verifiedGroups = useMemo(() => groupSharedVerified(verified, agents), [verified, agents]);
   const candidates = useMemo(() => upgradeCandidates(loaded, agents), [loaded, agents]);
-  const verifiedCandidates = candidates.filter((item) => item.packageId !== null);
-  const unverifiedOutdated = unverified.filter(
-    (entry) => versionVerdict(entry, agents.get(entry.agentId)).kind === "outdated",
-  ).length;
-  const busyKeys = useMemo(() => new Set(running.keys()), [running]);
+  const busyKeys = useMemo(() => {
+    const keys = new Set(running.keys());
+    for (const entry of loaded?.versions ?? [])
+      for (const item of entry.packages ?? []) if (item.upgrading) keys.add(item.key);
+    return keys;
+  }, [running, loaded]);
+
+  // 正在升级或本轮刚操作过的安装保留在「可更新」视图里,防止升级成功瞬间整行消失
+  const stickyKeys = useMemo(() => {
+    const keys = new Set(busyKeys);
+    for (const key of Object.keys(outcomes)) keys.add(key);
+    return keys;
+  }, [busyKeys, outcomes]);
+
+  const counts = useMemo(
+    () => versionFilterCounts(verifiedGroups, unverified, agents, stickyKeys),
+    [verifiedGroups, unverified, agents, stickyKeys],
+  );
+
+  // 如果当前筛选的"其他"分类刷新后归零,自动回到全部
+  useEffect(() => {
+    if (filter === "other" && counts.other === 0) setFilter("all");
+  }, [filter, counts.other]);
+
+  const isFiltering = filter !== "all" || query.trim() !== "";
+
+  const visibleVerified = useMemo(
+    () =>
+      verifiedGroups.filter(
+        (group) =>
+          matchesVersionFilter(group.entry, agents.get(group.entry.agentId), filter, stickyKeys) &&
+          matchesVersionQuery(
+            group.entry,
+            agents.get(group.entry.agentId),
+            query,
+            group.sharedWith,
+          ),
+      ),
+    [verifiedGroups, agents, filter, stickyKeys, query],
+  );
+  const verifiedBlocks = useMemo(() => buildVerifiedBlocks(visibleVerified), [visibleVerified]);
+
+  const visibleUnverified = useMemo(
+    () =>
+      unverified.filter(
+        (entry) =>
+          matchesVersionFilter(entry, agents.get(entry.agentId), filter, stickyKeys) &&
+          matchesVersionQuery(entry, agents.get(entry.agentId), query),
+      ),
+    [unverified, agents, filter, stickyKeys, query],
+  );
+
+  const unverifiedOutdated = useMemo(
+    () =>
+      visibleUnverified.filter(
+        (entry) => versionVerdict(entry, agents.get(entry.agentId)).kind === "outdated",
+      ).length,
+    [visibleUnverified, agents],
+  );
 
   const settle = useCallback((key: string, outcome: Outcome | null) => {
     setOutcomes((prev) => {
@@ -502,6 +844,7 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
       return outcome === null ? rest : { ...rest, [key]: outcome };
     });
   }, []);
+
   const runUpgrade = useCallback(
     async (candidate: UpgradeCandidate) => {
       settle(candidate.key, null);
@@ -525,12 +868,33 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
     },
     [settle, t],
   );
+
+  const remainingCandidates = useMemo(
+    () => candidates.filter((item) => !busyKeys.has(item.key)),
+    [candidates, busyKeys],
+  );
   const upgradeAll = () => {
-    for (const candidate of verifiedCandidates) void runUpgrade(candidate);
+    for (const candidate of remainingCandidates) void runUpgrade(candidate);
   };
 
   const hasEntries = loaded !== null && entries.length > 0;
-  const anyBusy = verifiedCandidates.some((item) => busyKeys.has(item.key));
+  const busyCount = busyKeys.size;
+  const headerTone = busyCount > 0 ? "busy" : candidates.length > 0 ? "attention" : "calm";
+  const showUnverifiedBody = isFiltering || unverifiedOpen;
+
+  const filterOptions: ReadonlyArray<{
+    readonly id: VersionFilter;
+    readonly label: string;
+    readonly count: number;
+  }> = [
+    { id: "all", label: t("agentVersions.filterAll"), count: counts.all },
+    { id: "outdated", label: t("agentVersions.filterOutdated"), count: counts.outdated },
+    { id: "latest", label: t("agentVersions.filterLatest"), count: counts.latest },
+    ...(counts.other > 0
+      ? [{ id: "other" as const, label: t("agentVersions.filterOther"), count: counts.other }]
+      : []),
+  ];
+
   return (
     <Dialog
       open={open}
@@ -540,17 +904,23 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
     >
       <div className={styles.root} data-agent-versions>
         <header className={styles.header}>
-          <span className={styles.headerIcon} aria-hidden>
-            <Download size={16} strokeWidth={1.75} />
+          <span className={styles.headerIcon} data-tone={headerTone} aria-hidden>
+            {busyCount > 0 ? (
+              <LoaderCircle size={16} strokeWidth={1.9} className={styles.spinning} />
+            ) : (
+              <Download size={16} strokeWidth={1.75} />
+            )}
           </span>
           <div className={styles.heading}>
             <h2 className={styles.title}>{t("agentVersions.title")}</h2>
             {hasEntries && (
               <p className={styles.subtitle}>
-                <span data-attention={candidates.length > 0}>
-                  {candidates.length > 0
-                    ? t("agentVersions.summaryUpgradable", { count: candidates.length })
-                    : t("agentVersions.summaryCalm")}
+                <span data-attention={busyCount > 0 || candidates.length > 0}>
+                  {busyCount > 0
+                    ? t("agentVersions.summaryUpgrading", { count: busyCount })
+                    : candidates.length > 0
+                      ? t("agentVersions.summaryUpgradable", { count: candidates.length })
+                      : t("agentVersions.summaryCalm")}
                 </span>
                 <span aria-hidden>·</span>
                 <span>
@@ -560,6 +930,23 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
             )}
           </div>
           <div className={styles.headerActions}>
+            {candidates.length > 1 && (
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={remainingCandidates.length === 0}
+                onClick={upgradeAll}
+              >
+                {remainingCandidates.length === 0 ? (
+                  <LoaderCircle {...ICON} className={styles.spinning} />
+                ) : (
+                  <ArrowUpCircle {...ICON} />
+                )}
+                {remainingCandidates.length === 0
+                  ? t("agentVersions.upgrading")
+                  : t("agentVersions.upgradeAllCount", { count: remainingCandidates.length })}
+              </Button>
+            )}
             <Button
               variant="outline"
               size="sm"
@@ -576,100 +963,251 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
               </Button>
             </DialogClose>
           </div>
+          {loading && hasEntries && <div className={styles.refreshBar} aria-hidden />}
         </header>
-        {error !== null && hasEntries && <p className={styles.banner}>{error}</p>}
+
+        {hasEntries && (
+          <div className={styles.toolbar}>
+            <div
+              className={styles.filters}
+              role="group"
+              aria-label={t("agentVersions.filterLabel")}
+            >
+              {filterOptions.map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={styles.filterPill}
+                  aria-pressed={filter === option.id}
+                  data-filter={option.id}
+                  data-attention={option.id === "outdated" && option.count > 0 ? "true" : undefined}
+                  onClick={() => setFilter(option.id)}
+                >
+                  {option.id === "outdated" && option.count > 0 && (
+                    <span className={styles.filterDot} aria-hidden />
+                  )}
+                  <span>{option.label}</span>
+                  <span className={styles.filterNum}>{option.count}</span>
+                </button>
+              ))}
+            </div>
+            <div className={styles.searchWrap}>
+              <Search size={13} strokeWidth={1.8} className={styles.searchIcon} aria-hidden />
+              <input
+                type="text"
+                className={styles.searchInput}
+                value={query}
+                placeholder={t("agentVersions.searchPlaceholder")}
+                aria-label={t("agentVersions.searchPlaceholder")}
+                spellCheck={false}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && query !== "") {
+                    event.stopPropagation();
+                    setQuery("");
+                  }
+                }}
+              />
+              {query !== "" && (
+                <button
+                  type="button"
+                  className={styles.clearBtn}
+                  aria-label={t("agentVersions.clearSearch")}
+                  onClick={() => setQuery("")}
+                >
+                  <X size={12} strokeWidth={2} aria-hidden />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {hasEntries ? (
           <div className={styles.scroll} data-agent-versions-list>
             <div className={styles.column}>
-              {verified.length > 0 && (
-                <section className={styles.section} data-section="verified">
-                  <div className={styles.sectionHeader}>
-                    <div className={styles.sectionHeading}>
-                      <h3 className={styles.sectionTitle}>
-                        {t("agentVersions.verifiedTitle")}
-                        <span className={styles.verifiedBadge}>
-                          <ShieldCheck size={12} strokeWidth={2} aria-hidden />
-                          {t("agentVersions.verifiedBadge")}
-                        </span>
-                      </h3>
-                      <p className={styles.sectionHint}>{t("agentVersions.verifiedHint")}</p>
-                    </div>
-                    {verifiedCandidates.length > 1 && (
-                      <Button size="sm" variant="outline" disabled={anyBusy} onClick={upgradeAll}>
-                        <ArrowUpCircle {...ICON} />
-                        {t("agentVersions.upgradeAll")}
-                      </Button>
-                    )}
-                  </div>
-                  {verified.map((entry) => (
-                    <VerifiedCard
-                      key={entry.agentId}
-                      entry={entry}
-                      agent={agents.get(entry.agentId)}
-                      busyKeys={busyKeys}
-                      outcomes={outcomes}
-                      onUpgrade={(item) =>
-                        void runUpgrade({
-                          key: item.key,
-                          agentId: entry.agentId,
-                          packageId: item.id,
-                        })
-                      }
-                    />
-                  ))}
-                </section>
+              {error !== null && (
+                <Alert
+                  tone="danger"
+                  title={t("agentVersions.loadError")}
+                  description={error}
+                  action={
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={loading}
+                      onClick={() => void load(true)}
+                    >
+                      {t("agentVersions.retry")}
+                    </Button>
+                  }
+                />
               )}
-              {unverified.length > 0 && (
-                <section
-                  className={styles.section}
-                  data-section="unverified"
-                  data-open={unverifiedOpen}
-                >
-                  <button
-                    type="button"
-                    className={styles.disclosure}
-                    aria-expanded={unverifiedOpen}
-                    onClick={() => setUnverifiedOpen((value) => !value)}
+
+              {visibleVerified.length === 0 && visibleUnverified.length === 0 ? (
+                <div className={styles.emptyFilter}>
+                  <span className={styles.stateIcon} aria-hidden>
+                    <Search size={18} strokeWidth={1.7} />
+                  </span>
+                  <p className={styles.stateText}>{t("agentVersions.noMatches")}</p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setFilter("all");
+                      setQuery("");
+                    }}
                   >
-                    <ChevronRight
-                      size={14}
-                      strokeWidth={2}
-                      className={styles.chevron}
-                      aria-hidden
-                    />
-                    <span className={styles.sectionTitle}>
-                      {t("agentVersions.unverifiedTitle")}
-                    </span>
-                    <span className={styles.count}>{unverified.length}</span>
-                    {unverifiedOutdated > 0 && (
-                      <span className={styles.outdatedCount}>
-                        {t("agentVersions.unverifiedOutdated", { count: unverifiedOutdated })}
-                      </span>
-                    )}
-                  </button>
-                  {unverifiedOpen && (
-                    <>
-                      <p className={styles.sectionHint}>{t("agentVersions.unverifiedHint")}</p>
-                      <div className={styles.rows}>
-                        {unverified.map((entry) => {
-                          const key = `agent:${entry.agentId}`;
-                          return (
-                            <UnverifiedRow
-                              key={entry.agentId}
-                              entry={entry}
-                              agent={agents.get(entry.agentId)}
-                              busy={busyKeys.has(key)}
-                              outcome={outcomes[key]}
-                              onUpgrade={() =>
-                                void runUpgrade({ key, agentId: entry.agentId, packageId: null })
-                              }
-                            />
-                          );
-                        })}
+                    {t("agentVersions.resetFilters")}
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {visibleVerified.length > 0 && (
+                    <section className={styles.section} data-section="verified">
+                      <div className={styles.sectionHeader}>
+                        <div className={styles.sectionHeading}>
+                          <h3 className={styles.sectionTitle}>
+                            {t("agentVersions.verifiedTitle")}
+                            <span className={styles.verifiedBadge}>
+                              <ShieldCheck size={12} strokeWidth={2} aria-hidden />
+                              {t("agentVersions.verifiedBadge")}
+                            </span>
+                          </h3>
+                          <p className={styles.sectionHint}>{t("agentVersions.verifiedHint")}</p>
+                        </div>
                       </div>
-                    </>
+
+                      {verifiedBlocks.map((block) =>
+                        block.kind === "multi" ? (
+                          <MultiPackageCard
+                            key={block.group.entry.agentId}
+                            group={block.group}
+                            agent={agents.get(block.group.entry.agentId)}
+                            busyKeys={busyKeys}
+                            outcomes={outcomes}
+                            onUpgrade={(item) =>
+                              void runUpgrade({
+                                key: item.key,
+                                agentId: block.group.entry.agentId,
+                                packageId: item.id,
+                              })
+                            }
+                          />
+                        ) : (
+                          <div key={block.groups[0]!.entry.agentId} className={styles.soloList}>
+                            {block.groups.map((group) => {
+                              const item = group.entry.packages![0]!;
+                              const agent = agents.get(group.entry.agentId);
+                              const name = agent?.name ?? group.entry.agentId;
+                              const iconAgent = agent ?? {
+                                id: group.entry.agentId,
+                                name,
+                                command: [group.entry.agentId],
+                              };
+                              return (
+                                <PackageRow
+                                  key={group.entry.agentId}
+                                  item={item}
+                                  enabled={agent?.enabled !== false}
+                                  busy={busyKeys.has(item.key) || item.upgrading}
+                                  outcome={outcomes[item.key]}
+                                  onUpgrade={() =>
+                                    void runUpgrade({
+                                      key: item.key,
+                                      agentId: group.entry.agentId,
+                                      packageId: item.id,
+                                    })
+                                  }
+                                  solo={{
+                                    agentId: group.entry.agentId,
+                                    iconAgent,
+                                    name,
+                                    sharedWith: group.sharedWith,
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
+                        ),
+                      )}
+                    </section>
                   )}
-                </section>
+
+                  {visibleUnverified.length > 0 && (
+                    <section
+                      className={styles.section}
+                      data-section="unverified"
+                      data-open={showUnverifiedBody}
+                    >
+                      {isFiltering ? (
+                        <div className={styles.sectionHeader}>
+                          <div className={styles.sectionHeading}>
+                            <h3 className={styles.sectionTitle}>
+                              {t("agentVersions.unverifiedTitle")}
+                              <span className={styles.count}>{visibleUnverified.length}</span>
+                            </h3>
+                            <p className={styles.sectionHint}>
+                              {t("agentVersions.unverifiedHint")}
+                            </p>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className={styles.disclosure}
+                          aria-expanded={unverifiedOpen}
+                          onClick={() => setUnverifiedOpen((value) => !value)}
+                        >
+                          <ChevronRight
+                            size={14}
+                            strokeWidth={2}
+                            className={styles.chevron}
+                            aria-hidden
+                          />
+                          <span className={styles.sectionTitle}>
+                            {t("agentVersions.unverifiedTitle")}
+                          </span>
+                          <span className={styles.count}>{visibleUnverified.length}</span>
+                          {unverifiedOutdated > 0 && (
+                            <span className={styles.outdatedCount}>
+                              {t("agentVersions.unverifiedOutdated", { count: unverifiedOutdated })}
+                            </span>
+                          )}
+                        </button>
+                      )}
+                      {showUnverifiedBody && (
+                        <>
+                          {!isFiltering && (
+                            <p className={styles.sectionHint}>
+                              {t("agentVersions.unverifiedHint")}
+                            </p>
+                          )}
+                          <div className={styles.rows}>
+                            {visibleUnverified.map((entry) => {
+                              const key = `agent:${entry.agentId}`;
+                              return (
+                                <UnverifiedRow
+                                  key={entry.agentId}
+                                  entry={entry}
+                                  agent={agents.get(entry.agentId)}
+                                  busy={busyKeys.has(key)}
+                                  outcome={outcomes[key]}
+                                  onUpgrade={() =>
+                                    void runUpgrade({
+                                      key,
+                                      agentId: entry.agentId,
+                                      packageId: null,
+                                    })
+                                  }
+                                />
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
+                    </section>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -681,16 +1219,18 @@ export function AgentVersionsDialog({ open, onOpenChange }: AgentVersionsDialogP
                   <AlertCircle size={20} strokeWidth={1.6} />
                 </span>
                 <p className={styles.stateText}>{error}</p>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={loading}
+                  onClick={() => void load(true)}
+                >
+                  <RefreshCw {...ICON} />
+                  {t("agentVersions.retry")}
+                </Button>
               </>
             )}
-            {error === null && loaded === null && (
-              <>
-                <span className={styles.stateIcon} aria-hidden>
-                  <LoaderCircle size={20} strokeWidth={1.6} className={styles.spinning} />
-                </span>
-                <p className={styles.stateText}>{t("common.loading")}</p>
-              </>
-            )}
+            {error === null && loaded === null && <LoadingSkeleton />}
             {loaded !== null && (
               <>
                 <span className={styles.stateIcon} aria-hidden>

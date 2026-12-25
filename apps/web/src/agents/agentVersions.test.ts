@@ -3,9 +3,15 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   agentLineOutdated,
   canUpgradeVersionEntry,
+  entryFilterBucket,
+  formatDisplayPath,
+  groupSharedVerified,
+  matchesVersionFilter,
+  matchesVersionQuery,
   sortVersionEntries,
   splitVerified,
   upgradeCandidates,
+  versionFilterCounts,
   versionVerdict,
 } from "./agentVersions.ts";
 const entry = (agentId: string, patch: Partial<AgentVersionEntry> = {}): AgentVersionEntry => ({
@@ -206,5 +212,181 @@ describe("upgradeCandidates", () => {
     ]);
     expect(verified.map((item) => item.agentId)).toEqual(["claude"]);
     expect(unverified.map((item) => item.agentId)).toEqual(["codex"]);
+  });
+});
+
+describe("groupSharedVerified", () => {
+  const pkg = (
+    id: "acp" | "cli",
+    key: string,
+    patch: Partial<NonNullable<AgentVersionEntry["packages"]>[number]> = {},
+  ): NonNullable<AgentVersionEntry["packages"]>[number] => ({
+    id,
+    package: id === "acp" ? "@agentclientprotocol/claude-agent-acp" : "@anthropic-ai/claude-code",
+    product: "Claude Code",
+    path: `/usr/local/bin/${id}`,
+    key,
+    current: "1.0.0",
+    latest: "2.0.0",
+    status: "outdated",
+    method: "npm",
+    canUpgrade: true,
+    upgrading: false,
+    inUse: true,
+    ...patch,
+  });
+
+  it("merges enabled instances sharing the exact same package keys while preserving distinct installs", () => {
+    const agents = new Map([
+      ["claude", { id: "claude", name: "Claude Code", installed: true, enabled: true }],
+      [
+        "claude-work",
+        {
+          id: "claude-work",
+          name: "Claude Work",
+          installed: true,
+          enabled: true,
+          color: "#3b82f6",
+        },
+      ],
+      [
+        "claude-custom",
+        { id: "claude-custom", name: "Claude Custom", installed: true, enabled: true },
+      ],
+      ["claude-off", { id: "claude-off", name: "Claude Off", installed: true, enabled: false }],
+    ]);
+    const entries = [
+      entry("claude", { status: "outdated", packages: [pkg("acp", "k-acp"), pkg("cli", "k-cli")] }),
+      entry("claude-work", {
+        status: "outdated",
+        packages: [pkg("acp", "k-acp"), pkg("cli", "k-cli")],
+      }),
+      entry("claude-custom", {
+        status: "outdated",
+        packages: [pkg("acp", "k-acp"), pkg("cli", "k-cli-other")],
+      }),
+      entry("claude-off", {
+        status: "unknown",
+        packages: [
+          pkg("acp", "k-acp", { status: "unknown" }),
+          pkg("cli", "k-cli", { status: "unknown" }),
+        ],
+      }),
+    ];
+    const groups = groupSharedVerified(entries, agents);
+    expect(groups).toHaveLength(3);
+    expect(groups[0]!.entry.agentId).toBe("claude");
+    expect(groups[0]!.sharedWith).toEqual([
+      { id: "claude-work", name: "Claude Work", color: "#3b82f6" },
+    ]);
+    expect(groups[1]!.entry.agentId).toBe("claude-custom");
+    expect(groups[1]!.sharedWith).toEqual([]);
+    expect(groups[2]!.entry.agentId).toBe("claude-off");
+    expect(groups[2]!.sharedWith).toEqual([]);
+  });
+});
+
+describe("version filtering and search", () => {
+  const pkg = (
+    patch: Partial<NonNullable<AgentVersionEntry["packages"]>[number]> = {},
+  ): NonNullable<AgentVersionEntry["packages"]>[number] => ({
+    id: "cli",
+    package: "kiro-cli",
+    product: "Kiro",
+    path: "/Users/alice/.local/bin/kiro-cli",
+    key: "kiro-key",
+    current: "1.0.0",
+    latest: "1.0.0",
+    status: "latest",
+    method: "native",
+    canUpgrade: false,
+    upgrading: false,
+    inUse: true,
+    ...patch,
+  });
+
+  it("classifies entries into outdated, latest, and other buckets with sticky upgrade keys", () => {
+    const latestEntry = entry("kiro", { status: "latest", packages: [pkg()] });
+    const outdatedEntry = entry("pi", {
+      status: "outdated",
+      packages: [pkg({ key: "pi-key", status: "outdated", latest: "2.0.0", canUpgrade: true })],
+    });
+    const missingEntry = entry("fx", {
+      status: "unknown",
+      packages: [pkg({ key: "fx-key", path: null, status: "unknown", latest: null })],
+    });
+    const failedEntry = entry("grok", {
+      status: "unknown",
+      packages: [pkg({ key: "grok-key", status: "unknown", latest: null, message: "timeout" })],
+    });
+    const on = { installed: true, enabled: true };
+    const off = { installed: true, enabled: false };
+
+    expect(entryFilterBucket(latestEntry, on)).toBe("latest");
+    expect(entryFilterBucket(outdatedEntry, on)).toBe("outdated");
+    expect(entryFilterBucket(missingEntry, on)).toBe("other");
+    expect(entryFilterBucket(failedEntry, on)).toBe("other");
+    expect(entryFilterBucket(outdatedEntry, off)).toBe("other");
+    // 刚升完(在 stickyKeys 里)仍留在 outdated 分组里,避免切换视图时突然消失
+    expect(entryFilterBucket(latestEntry, on, new Set(["kiro-key"]))).toBe("outdated");
+    expect(matchesVersionFilter(latestEntry, on, "outdated", new Set(["kiro-key"]))).toBe(true);
+    expect(matchesVersionFilter(latestEntry, on, "all")).toBe(true);
+  });
+
+  it("matches queries across name, sibling names, package, method, and path", () => {
+    const item = entry("claude", {
+      packages: [
+        pkg({ package: "@anthropic-ai/claude-code", product: "Claude Code", method: "homebrew" }),
+      ],
+    });
+    const agent = { name: "Claude Code" };
+    const siblings = [{ id: "claude-work", name: "Work Account" }];
+    expect(matchesVersionQuery(item, agent, "claude", siblings)).toBe(true);
+    expect(matchesVersionQuery(item, agent, "work account", siblings)).toBe(true);
+    expect(matchesVersionQuery(item, agent, "homebrew", siblings)).toBe(true);
+    expect(matchesVersionQuery(item, agent, "kiro-cli", siblings)).toBe(true);
+    expect(matchesVersionQuery(item, agent, "nonexistent", siblings)).toBe(false);
+  });
+
+  it("counts filter buckets across verified groups and unverified entries", () => {
+    const verifiedGroups = [
+      { entry: entry("kiro", { status: "latest", packages: [pkg()] }), sharedWith: [] },
+      {
+        entry: entry("pi", {
+          status: "outdated",
+          packages: [pkg({ key: "pi", status: "outdated" })],
+        }),
+        sharedWith: [],
+      },
+    ];
+    const unverified = [
+      entry("custom", { status: "unknown", latest: null }),
+      entry("vibe", { status: "outdated" }),
+    ];
+    const agents = new Map([
+      ["kiro", { installed: true, enabled: true }],
+      ["pi", { installed: true, enabled: true }],
+      ["custom", { installed: true, enabled: true }],
+      ["vibe", { installed: true, enabled: true }],
+    ]);
+    expect(versionFilterCounts(verifiedGroups, unverified, agents)).toEqual({
+      all: 4,
+      outdated: 2,
+      latest: 1,
+      other: 1,
+    });
+  });
+});
+
+describe("formatDisplayPath", () => {
+  it("shortens unix and windows home prefixes while leaving system paths intact", () => {
+    expect(formatDisplayPath("/Users/alice/.local/bin/claude")).toBe("~/.local/bin/claude");
+    expect(formatDisplayPath("/home/bob/.nvm/versions/node/v22/bin/pi")).toBe(
+      "~/.nvm/versions/node/v22/bin/pi",
+    );
+    expect(formatDisplayPath("C:\\Users\\alice\\AppData\\npm\\codex.cmd")).toBe(
+      "~\\AppData\\npm\\codex.cmd",
+    );
+    expect(formatDisplayPath("/opt/homebrew/bin/opencode")).toBe("/opt/homebrew/bin/opencode");
   });
 });
