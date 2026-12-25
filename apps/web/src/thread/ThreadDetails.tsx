@@ -1,7 +1,7 @@
 import type { AgentProcess, GitStatus, ThreadPort, ThreadWorktree } from "@zulv/contracts";
 import {
   Bot,
-  ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Circle,
   CircleCheck,
@@ -97,7 +97,7 @@ function useParentWidth(ref: RefObject<HTMLElement | null>): number | null {
 /**
  * 对话详情:时间线右上方汇总当前对话的分支、待办、子 agent 和后台任务。宽度够(`detailsPlacement`)时是
  * 卡片(可收起):浮在内容列右侧留白里,或(偏好选了挤占、留白放不下)占位让内容往左;不够宽或收起时是
- * 右上角的小胶囊,窄的时候点开是浮层。
+ * 右上角的竖排小胶囊(少占横向空间),窄的时候点开是向左展开的浮层。
  */
 export function ThreadDetails(props: ThreadDetailsProps) {
   const { t } = useTranslation();
@@ -203,10 +203,7 @@ export function ThreadDetails(props: ThreadDetailsProps) {
               )}
             </>
           ) : segment.kind === "branch" ? (
-            <>
-              <GitBranch size={12} strokeWidth={1.75} aria-hidden />
-              <span className={styles.segmentBranch}>{segment.branch}</span>
-            </>
+            <GitBranch size={12} strokeWidth={1.75} aria-hidden />
           ) : segment.kind === "plan" ? (
             <>
               <ListChecks size={12} strokeWidth={1.75} aria-hidden />
@@ -227,7 +224,7 @@ export function ThreadDetails(props: ThreadDetailsProps) {
           )}
         </span>
       ))}
-      <ChevronDown size={12} strokeWidth={1.75} className={styles.pillIcon} aria-hidden />
+      <ChevronLeft size={12} strokeWidth={1.75} className={styles.pillIcon} aria-hidden />
     </button>
   );
   return anchor(
@@ -239,7 +236,8 @@ export function ThreadDetails(props: ThreadDetailsProps) {
         } else setPopoverOpen(open);
       }}
       trigger={pill}
-      align="end"
+      side="left"
+      align="start"
       className={styles.popover ?? ""}
     >
       <div className={styles.head}>
