@@ -9,7 +9,12 @@ import type { Db } from "../persistence/db.ts";
 import type { ModelPricing } from "@zulv/usage";
 import { summarizeStoredUsage, storedUsagePatterns } from "./query.ts";
 import { listCreditRates, setCreditRate } from "./creditRates.ts";
-import { recordTurnCredits, type TurnCreditsEvent } from "./credits.ts";
+import {
+  recordSessionCredits,
+  recordTurnCredits,
+  type CreditSession,
+  type TurnCreditsEvent,
+} from "./credits.ts";
 import { recordTurnUsage, type TurnUsageEvent } from "./recorder.ts";
 import { createRunMetrics } from "./runMetrics.ts";
 import { threadStatsOf } from "./threadStats.ts";
@@ -24,9 +29,18 @@ export function createUsage(db: Db, resolvePricing: (model: string) => ModelPric
     metrics: createRunMetrics(db),
     record: (threadId: string, agentId: string, event: TurnUsageEvent): void =>
       recordTurnUsage(db, threadId, agentId, event),
-    /** 回合用掉的点数(`turn.credits`)。 */
-    credits: (threadId: string, agentId: string, provider: string, event: TurnCreditsEvent): void =>
-      recordTurnCredits(db, threadId, agentId, provider, event),
+    /** 回合用掉的点数(`turn.credits`);会话累计口径的要给出是哪个会话,没给就不记。 */
+    credits: (
+      threadId: string,
+      agentId: string,
+      provider: string,
+      event: TurnCreditsEvent,
+      session?: CreditSession,
+    ): void => {
+      if (event.sessionTotal !== true) recordTurnCredits(db, threadId, agentId, provider, event);
+      else if (session !== undefined)
+        recordSessionCredits(db, threadId, agentId, provider, session, event);
+    },
     /** 按点数计费的 Provider 每点折多少美元。 */
     creditRates: (): CreditRateList => listCreditRates(db),
     setCreditRate: (provider: string, usd: number | null): CreditRateList =>

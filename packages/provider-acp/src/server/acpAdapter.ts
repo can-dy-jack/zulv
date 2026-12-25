@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   AcpConnection,
+  AcpRequestError,
   type AcpConnectionStreams,
   type AcpSpawnOptions,
 } from "@zulv/provider-acp/server/connection";
@@ -89,6 +90,7 @@ import {
   parseKiroContextBreakdown,
   parseKiroTurnCredits,
 } from "./acpKiro.ts";
+import { parseQoderSessionCredits } from "./acpQoder.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
@@ -169,6 +171,12 @@ export interface AcpAdapterOptions {
    * credits(3.14.0 实测,见 `parseKiroTurnCredits`)。打开后发成 `turn.credits`。
    */
   readonly kiroCredits?: boolean;
+  /**
+   * Qoder 在每个 `session/prompt` 的响应(出错时在错误的 `data._meta`)里带会话累计的
+   * `_meta.quota.total_credits`(1.2.4 实测,见 `parseQoderSessionCredits`)。打开后发成
+   * `sessionTotal: true` 的 `turn.credits`,由上层按会话做差。
+   */
+  readonly qoderCredits?: boolean;
   /**
    * 原生权限模式切换会写穿 agent 自己的全局配置( fx 0.0.20 实测:`session/set_config_option` 改
    * mode 配置项会改写它全局 settings 里的 permission_mode,终端里直接用也跟着变)。打开后切成功
@@ -736,6 +744,10 @@ const vibeCardError = (update: SessionUpdate): string | undefined => {
   return undefined;
 };
 const INSPECT_TIMEOUT_MS = 15_000;
+
+/** JSON-RPC 错误里 `data._meta`(`AcpRequestError` 带着原样的 `data`);别的错误没有。 */
+const errorMeta = (error: unknown): unknown =>
+  error instanceof AcpRequestError && isRecordValue(error.data) ? error.data["_meta"] : undefined;
 
 /** 没登录:ACP 规定用 -32000(auth_required)回答;连接层把错误拼成 `code: message`,也认文字里明说要认证的。 */
 const isAuthError = (error: unknown): boolean =>
@@ -1515,6 +1527,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.imageFileResults = ephemeral !== true ? options.imageFileResults : undefined;
         session.kiroContext = ephemeral !== true && options.kiroContext === true;
         session.kiroCredits = ephemeral !== true && options.kiroCredits === true;
+        session.qoderCredits = ephemeral !== true && options.qoderCredits === true;
         const contextInspect = options.contextInspect;
         if (contextInspect !== undefined)
           session.inspectContext = () =>
@@ -1781,6 +1794,8 @@ class AcpSession implements ProviderSession {
   kiroContext = false;
   /** 见 `AcpAdapterOptions.kiroCredits`。 */
   kiroCredits = false;
+  /** 见 `AcpAdapterOptions.qoderCredits`。 */
+  qoderCredits = false;
   /** 见 `AcpAdapterOptions.modePersistsGlobally`。 */
   modePersistsGlobally = false;
   /** 见 `AcpAdapterOptions.imageFileResults`。 */
@@ -1990,6 +2005,7 @@ class AcpSession implements ProviderSession {
           this.recordTurnUsage(result);
           // 先于下面的 runId 判断:迟到的响应消耗的也是这个 run 的 token
           this.reportTurnUsage(runId, result);
+          this.reportQoderCredits(runId, result._meta);
           // prompt 的回合早已被 `idle` 交接给 agent 自己的新回合:迟到的响应不收尾别人的 run
           if (this.runId !== runId) return;
           this.mainPromptPending = false;
@@ -1997,6 +2013,7 @@ class AcpSession implements ProviderSession {
           this.finishIfPromptsSettled(runId);
         },
         (error: unknown) => {
+          this.reportQoderCredits(runId, errorMeta(error));
           if (this.runId !== runId) return;
           this.mainPromptPending = false;
           this.finishTurn("failed", error instanceof Error ? error.message : String(error));
@@ -2155,6 +2172,19 @@ class AcpSession implements ProviderSession {
       ...(this.lastCache === undefined ? {} : { cache: this.lastCache }),
     };
     this.emit(this.lastUsage);
+  }
+
+  /** Qoder 的会话累计 credits(见 `AcpAdapterOptions.qoderCredits`);没开或读不出就不发。 */
+  private reportQoderCredits(runId: string, meta: unknown): void {
+    if (!this.qoderCredits) return;
+    const total = parseQoderSessionCredits(meta);
+    if (total === null) return;
+    this.emit({
+      type: "turn.credits",
+      runId,
+      sessionTotal: true,
+      credits: [{ amount: total, unit: "credit", unitPlural: "credits" }],
+    });
   }
 
   private reportTurnUsage(
@@ -2337,12 +2367,14 @@ class AcpSession implements ProviderSession {
         (result) => {
           this.recordTurnUsage(result);
           this.reportTurnUsage(runId, result);
+          this.reportQoderCredits(runId, result._meta);
           if (this.runId !== runId) return;
           this.pendingPromptSteers.delete(input.steerId);
           this.notePromptOutcome(promptOutcomeOf(result.stopReason));
           this.finishIfPromptsSettled(runId);
         },
         (error: unknown) => {
+          this.reportQoderCredits(runId, errorMeta(error));
           if (this.runId !== runId) return;
           this.pendingPromptSteers.delete(input.steerId);
           this.finishTurn("failed", error instanceof Error ? error.message : String(error));

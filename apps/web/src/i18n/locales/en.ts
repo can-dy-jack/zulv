@@ -210,10 +210,10 @@ export const en = {
   creditsPage: {
     title: "Credit billing (estimated)",
     entry: "Credit billing (estimated)",
-    entryHint: "Providers like Kiro that only report credits",
+    entryHint: "Providers like Kiro and Qoder that only report credits",
     back: "Back to usage stats",
     empty:
-      "Complete a turn with a credit-billed provider such as Kiro to see the credits each turn used and their converted cost here.",
+      "Complete a turn with a credit-billed provider such as Kiro or Qoder to see the credits each turn used and their converted cost here.",
     noData: "No credits recorded yet",
     metric: { tokens: "Credits" },
     total: "Total credits",
@@ -237,7 +237,7 @@ export const en = {
     },
     include: {
       label: "Include credits",
-      hint: "Adds turns billed in credits (such as Kiro), converted at the price per credit, to the total cost. Charts and tables do not include them; see the Credit billing page for details.",
+      hint: "Adds turns billed in credits (such as Kiro or Qoder), converted at the price per credit, to the total cost. Charts and tables do not include them; see the Credit billing page for details.",
       line: "Includes ≈ {{amount}} converted from credits ({{turns}} turns)",
       excluded: "Not included: ≈ {{amount}} converted from credits",
     },

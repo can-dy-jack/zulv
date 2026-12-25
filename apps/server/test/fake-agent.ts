@@ -56,6 +56,8 @@ import { createInterface } from "node:readline";
 // 点数:--kiro-credits 时模拟 kiro-cli 3.14.0 实测:每个回合在 prompt 响应之前发 `session_info_update`,
 //   `_meta.kiro` 先是 `kind: "turn_completion"`(promptTurnSummaries 一项,0.1 credits),再是 `kind: "session_usage"`
 //   (会话累计);另外发一条 `replay: true` 的旧回合完成(要被忽略)。
+//   --qoder-credits 时模拟 Qoder CLI 1.2.4 实测:prompt 响应的 `_meta.quota` 带会话累计的 `total_credits`
+//   (每回合涨 0.25)和 `credits_by_model`,token 数全是 0。
 // 上下文构成:--context-markdown 时模拟 Claude Code 的本地命令:收到 "/context" 回一段 Markdown(Tokens 一行加分类表格),
 //   不算回合内容、不涨用量。
 // 命令行参数:--mcp-http 声明支持 HTTP 的 MCP;--no-load 不声明 loadSession;--fail-load 声明了但 session/load 报错;
@@ -186,6 +188,8 @@ const turnUsageDeepseekFlag = process.argv.includes("--turn-usage-deepseek");
 const compactFlag = process.argv.includes("--compact");
 const kiroCreditsFlag = process.argv.includes("--kiro-credits");
 let kiroSessionCredits = 0;
+const qoderCreditsFlag = process.argv.includes("--qoder-credits");
+let qoderSessionCredits = 0;
 let contextSize = "200k";
 let contextUsed = 0;
 let clientCompaction = false;
@@ -371,11 +375,37 @@ const finish = (id: number, stopReason: string) => {
       _meta: { kiro: { kind: "session_usage", credits: [credit(kiroSessionCredits)] } },
     });
   }
+  if (qoderCreditsFlag) qoderSessionCredits += 0.25;
+  const qoderZero = {
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_input_tokens: 0,
+    cache_creation_input_tokens: 0,
+  };
   send({
     jsonrpc: "2.0",
     id,
     result: {
       stopReason,
+      ...(qoderCreditsFlag
+        ? {
+            usage: {
+              inputTokens: 0,
+              outputTokens: 0,
+              totalTokens: 0,
+              cachedReadTokens: 0,
+              cachedWriteTokens: 0,
+            },
+            _meta: {
+              quota: {
+                token_count: qoderZero,
+                model_usage: [{ model: "auto", token_count: qoderZero }],
+                total_credits: qoderSessionCredits,
+                credits_by_model: { auto: qoderSessionCredits },
+              },
+            },
+          }
+        : {}),
       ...(turnUsageModelsFlag
         ? {
             usage: {

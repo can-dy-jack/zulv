@@ -187,6 +187,9 @@ export const fakeAgentAdapter = (command = process.execPath, args: string[] = [F
     ...(args.some((arg) => arg.startsWith("--cursors=")) ? { branching: true } : {}),
     ...(args.includes("--mode-persists") ? { modePersistsGlobally: true } : {}),
     ...(args.includes("--kiro-credits") ? { kiroCredits: true } : {}),
+    ...(args.includes("--qoder-credits")
+      ? { qoderCredits: true, turnUsage: "by-model" as const }
+      : {}),
   });
 
 export const FAKE_PI = fileURLToPath(new URL("./fake-pi.ts", import.meta.url));

@@ -61,7 +61,7 @@ CREATE TABLE IF NOT EXISTS context_breakdowns (
 );
 `;
 
-// 回合用掉的点数(`credits.ts`,Kiro 的 credits 这类 agent 自己的计费单位):每个 run 每种单位一行,
+// 回合用掉的点数(`credits.ts`,Kiro、Qoder 的 credits 这类 agent 自己的计费单位):每个 run 每种单位一行,
 // 一个回合报好几次就累加。和 `usage_records` 一样不随线程删除。`provider` 是预设 id(按它查每点价格),
 // `model_id` 是这个回合用的模型(Kiro 的 `auto` 也是一个),空串 = 不知道;`project_id` 写入时从线程补。
 const CREDITS = `
@@ -77,6 +77,19 @@ CREATE TABLE IF NOT EXISTS run_credits (
 );
 CREATE INDEX IF NOT EXISTS run_credits_thread_idx ON run_credits(thread_id);
 CREATE INDEX IF NOT EXISTS run_credits_time_idx ON run_credits(recorded_at);
+`;
+// 只报会话累计点数的 agent(Qoder)每个会话最近一次报的累计(`credits.ts` 的 `recordSessionCredits`),
+// 下一次报来时做差得出这一回合用掉的。按 (agent, provider 会话 id, 单位) 一行;接回会话(服务端重启后)
+// 也能接着算。很小,不随线程删除。
+const CREDIT_SESSIONS = `
+CREATE TABLE IF NOT EXISTS credit_session_totals (
+  agent_id TEXT NOT NULL,
+  session_id TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  total REAL NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (agent_id, session_id, unit)
+);
 `;
 /** 第一版的表没有 provider / model / project:补列,老行的 provider 先当成 agent id。 */
 const CREDIT_COLUMNS: ReadonlyArray<readonly [string, string]> = [
@@ -146,4 +159,5 @@ export function ensureUsageSchema(db: Db): void {
   db.exec(BREAKDOWNS);
   db.exec(CREDITS);
   addCreditColumns(db);
+  db.exec(CREDIT_SESSIONS);
 }

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
 import { getThread } from "../src/orchestration/projection.ts";
 import { createContextInspector } from "../src/usage/contextInspect.ts";
+import { creditProviderOf } from "../src/usage/creditRates.ts";
 import { recordTurnUsage } from "../src/usage/recorder.ts";
 import { ensureUsageSchema } from "../src/usage/schema.ts";
 import {
@@ -656,5 +657,117 @@ describe("thread stats (fake ACP agent)", () => {
       .prepare("SELECT COUNT(*) AS n FROM context_breakdowns WHERE thread_id = ?")
       .get(threadId) as { n: number };
     expect(left.n).toBe(0);
+  });
+});
+
+describe("turn credits (fake ACP agent, Qoder shape)", () => {
+  it("turns the session total into per-turn credits", async () => {
+    const core = start(["--qoder-credits"]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+    core.sink.dispatch(messageCommand(threadId, "again"));
+    await waitForProjection(core, threadId, (p) => idle(p) && p.runs.length === 2);
+
+    // 会话累计 0.25 → 0.5:新开的会话从 0 算起,每回合 0.25;全 0 的 token 不记
+    const { credits } = core.usage.thread(threadId);
+    expect(Object.keys(credits.byRun)).toHaveLength(2);
+    for (const list of Object.values(credits.byRun))
+      expect(list).toEqual([{ amount: 0.25, unit: "credit", unitPlural: "credits" }]);
+    expect(rows(core)).toEqual([]);
+  });
+});
+
+describe("recordSessionCredits", () => {
+  const setup = () => {
+    const core = startCore({ dbPath: ":memory:", agents: singleAgent(fakeAgentAdapter()) });
+    cores.push(core);
+    const { threadId } = createThread(core);
+    const record = (runId: string, total: number, session: { id: string; fresh: boolean }) =>
+      core.usage.credits(
+        threadId,
+        "fake",
+        "qoder",
+        {
+          type: "turn.credits",
+          runId,
+          sessionTotal: true,
+          credits: [{ amount: total, unit: "credit", unitPlural: "credits" }],
+        },
+        session,
+      );
+    const amounts = () =>
+      Object.fromEntries(
+        (
+          core.db.prepare("SELECT run_id, amount FROM run_credits").all() as Array<{
+            run_id: string;
+            amount: number;
+          }>
+        ).map((row) => [row.run_id, row.amount]),
+      );
+    return { core, record, amounts };
+  };
+
+  it("starts fresh sessions from zero and differences later totals", () => {
+    const { record, amounts } = setup();
+    record("r1", 0.29, { id: "s", fresh: true });
+    record("r2", 0.31, { id: "s", fresh: true });
+    // 同一回合报两次(插话的 prompt)也只算涨的那部分
+    record("r2", 0.35, { id: "s", fresh: true });
+    const result = amounts();
+    expect(result["r1"]).toBeCloseTo(0.29);
+    expect(result["r2"]).toBeCloseTo(0.06);
+  });
+
+  it("only takes a baseline from a resumed session it has not seen, then keeps counting", () => {
+    const { record, amounts } = setup();
+    record("r1", 3, { id: "old", fresh: false });
+    expect(amounts()).toEqual({});
+    record("r2", 3.5, { id: "old", fresh: false });
+    expect(amounts()["r2"]).toBeCloseTo(0.5);
+  });
+
+  it("ignores a late, smaller total without moving the baseline back", () => {
+    const { record, amounts } = setup();
+    record("r1", 1, { id: "s", fresh: true });
+    record("r1", 0.8, { id: "s", fresh: true });
+    record("r2", 1.2, { id: "s", fresh: true });
+    const result = amounts();
+    expect(result["r1"]).toBeCloseTo(1);
+    expect(result["r2"]).toBeCloseTo(0.2);
+  });
+
+  it("skips session totals without a session and has Qoder's default price", () => {
+    const { core, amounts } = setup();
+    core.usage.credits("t", "fake", "qoder", {
+      type: "turn.credits",
+      runId: "r",
+      sessionTotal: true,
+      credits: [{ amount: 1, unit: "credit" }],
+    });
+    expect(amounts()).toEqual({});
+    expect(core.usage.creditRates().rates).toContainEqual({
+      provider: "qoder",
+      usd: 0.01,
+      defaultUsd: 0.01,
+      custom: false,
+    });
+  });
+});
+
+describe("creditProviderOf", () => {
+  it("files Qoder instances under qoder or qoder-cn and others under their base", () => {
+    expect(
+      creditProviderOf({ id: "qoder", base: "qoder", command: ["npx", "@qoder-ai/qodercli"] }),
+    ).toBe("qoder");
+    expect(
+      creditProviderOf({ id: "mine", base: "mine", command: ["/usr/local/bin/qodercli", "--acp"] }),
+    ).toBe("qoder");
+    expect(creditProviderOf({ id: "cn", base: "cn", command: ["qoderclicn", "--acp"] })).toBe(
+      "qoder-cn",
+    );
+    expect(creditProviderOf({ id: "kiro-2", base: "kiro", command: ["kiro-cli", "acp"] })).toBe(
+      "kiro",
+    );
   });
 });

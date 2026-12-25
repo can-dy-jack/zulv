@@ -1567,6 +1567,7 @@ export function createAgentRegistry({
             ...(kiroBased(agent)
               ? { kiroAutopilot: true, kiroContext: true, kiroCredits: true }
               : {}),
+            ...(qoderBased(agent) ? { qoderCredits: true } : {}),
             ...(fxBased(agent) ? { modePersistsGlobally: true } : {}),
             ...(grokBased(agent)
               ? {

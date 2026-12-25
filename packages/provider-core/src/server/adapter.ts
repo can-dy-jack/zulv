@@ -296,11 +296,16 @@ export type AdapterEvent =
   | {
       /**
        * 一个回合消耗的点数(credits 这类 agent 自己的计费单位,不是美元)。只在 agent 真的上报了才发;
-       * 一个回合可能发好几次(每个 prompt 回合一次),上层累加。现在只有 Kiro(`turn_completion` 的
-       * `promptTurnSummaries`)。
+       * 一个回合可能发好几次(每个 prompt 回合一次),上层累加。现在有 Kiro(`turn_completion` 的
+       * `promptTurnSummaries`,回合增量)和 Qoder(`session/prompt` 响应里的会话累计,`sessionTotal`)。
        */
       readonly type: "turn.credits";
       readonly runId: string;
+      /**
+       * true:`amount` 是这个 agent 会话到目前为止的累计,不是这一次的增量;上层按 `nativeSessionId`
+       * 记住上一次的累计、做差后再记(Qoder)。不给就是增量。
+       */
+      readonly sessionTotal?: boolean;
       /** 按单位分开;`unit` 是 agent 给的单数名(`credit`),`unitPlural` 是复数名。 */
       readonly credits: ReadonlyArray<{
         readonly amount: number;

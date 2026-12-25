@@ -13,7 +13,8 @@ import {
   setRunAnchor,
 } from "./providerSessions.ts";
 import type { Ingestor } from "./ingestor.ts";
-import type { TurnCreditsEvent } from "../usage/credits.ts";
+import type { CreditSession, TurnCreditsEvent } from "../usage/credits.ts";
+import { creditProviderOf } from "../usage/creditRates.ts";
 import type { TurnUsageEvent } from "../usage/recorder.ts";
 import type { RunMetrics } from "../usage/runMetrics.ts";
 import { normalizeSlashCommands, saveSlashCommands } from "./slashCommands.ts";
@@ -58,8 +59,14 @@ export interface SessionsOptions {
   /** 用量统计:agent 上报一个回合的 token 时交给它记;不传就不记(测试)。 */
   readonly usage?: {
     record(threadId: string, agentId: string, event: TurnUsageEvent): void;
-    /** agent 报一个回合用掉的点数(`turn.credits`)时交给它记。 */
-    credits?(threadId: string, agentId: string, provider: string, event: TurnCreditsEvent): void;
+    /** agent 报一个回合用掉的点数(`turn.credits`)时交给它记;`session` 给会话累计口径做差用。 */
+    credits?(
+      threadId: string,
+      agentId: string,
+      provider: string,
+      event: TurnCreditsEvent,
+      session?: CreditSession,
+    ): void;
     /** 回合用时和自报金额(`usage/runMetrics.ts`):事件旁路转给它。 */
     readonly metrics?: Pick<RunMetrics, "sessionOpened" | "begin" | "event">;
   };
@@ -177,9 +184,14 @@ export function createSessions({
         return ingestor.context(threadId, agentId, event, session.compaction());
       if (event.type === "turn.usage") return usage?.record(threadId, agentId, event);
       if (event.type === "turn.credits") {
-        // 每点价格按预设(实例的 base)算:几个 Kiro 实例共用一个价格
+        // 每点价格按预设(实例的 base)算:几个 Kiro 实例共用一个价格;Qoder 的命令行实例也归到 qoder
         const def = agents.get(agentId)?.agent;
-        return usage?.credits?.(threadId, agentId, def?.base ?? def?.id ?? agentId, event);
+        const provider =
+          def === undefined ? agentId : creditProviderOf({ ...def, base: def.base ?? def.id });
+        return usage?.credits?.(threadId, agentId, provider, event, {
+          id: session.nativeSessionId,
+          fresh: !session.resumed,
+        });
       }
       if (event.type === "turn.anchor") {
         try {

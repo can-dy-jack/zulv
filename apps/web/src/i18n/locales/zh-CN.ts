@@ -207,10 +207,10 @@ export const zhCN = {
   creditsPage: {
     title: "Credits 计费（估算）",
     entry: "Credits 计费（估算）",
-    entryHint: "Kiro 等只报 credits 的提供商",
+    entryHint: "Kiro、Qoder 等只报 credits 的提供商",
     back: "返回用量统计",
     empty:
-      "用 Kiro 这类按 credits 计费的提供商完成一轮对话后，这里会显示每轮用掉的 credits 和折算金额。",
+      "用 Kiro、Qoder 这类按 credits 计费的提供商完成一轮对话后，这里会显示每轮用掉的 credits 和折算金额。",
     noData: "还没有 credits 记录",
     metric: { tokens: "Credits" },
     total: "总 Credits",
@@ -234,7 +234,7 @@ export const zhCN = {
     },
     include: {
       label: "计入 credits 折算",
-      hint: "把 Kiro 这类按 credits 计费的回合按每 credit 价格折算进总金额。图表和表格不含这部分，明细在「Credits 计费」页。",
+      hint: "把 Kiro、Qoder 这类按 credits 计费的回合按每 credit 价格折算进总金额。图表和表格不含这部分，明细在「Credits 计费」页。",
       line: "含 credits 折算 ≈ {{amount}}（{{turns}} 回合）",
       excluded: "未计入 credits 折算 ≈ {{amount}}",
     },

@@ -18,6 +18,17 @@ interface JsonRpcMessage {
 
 const ERROR_DETAIL_CHARS = 300;
 
+/** agent 回的 JSON-RPC 错误:`message` 是拼好的 `code: message (detail)`,另外原样留着 `code` 和 `data`。 */
+export class AcpRequestError extends Error {
+  readonly code: number;
+  readonly data: unknown;
+  constructor(message: string, code: number, data: unknown) {
+    super(message);
+    this.code = code;
+    this.data = data;
+  }
+}
+
 /**
  * agent 常把真正的原因放在 error.data 里(-32603 的 message 只有 "Internal error"),
  * 取出来接在 message 后面;字符串、{details|message|error|reason} 字段,否则取 JSON 的开头。
@@ -290,8 +301,10 @@ export class AcpConnection {
     if (message.error !== undefined) {
       const detail = errorDetail(message.error.data);
       waiting.reject(
-        new Error(
+        new AcpRequestError(
           `${message.error.code}: ${message.error.message}${detail === "" || message.error.message.includes(detail) ? "" : ` (${detail})`}`,
+          message.error.code,
+          message.error.data,
         ),
       );
     } else {

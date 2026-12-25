@@ -1,13 +1,32 @@
 import type { CreditRate, CreditRateList } from "@zulv/contracts";
 import type { ModelPricing } from "@zulv/usage";
+import { isQoderTarget } from "@zulv/usage/server";
 import type { Db } from "../persistence/db.ts";
 
 /**
  * 按点数计费的 Provider 每点折多少美元的官方价(用户可以改,见 `setCreditRate`)。
  * Kiro:付费套餐都是每月固定点数,Pro $20 / 1,000、Pro+ $40 / 2,000、Pro Max $100 / 5,000、Power $200 / 10,000,
  * 折下来都是每点 $0.02;超出套餐的按 $0.04 另算(kiro.dev/pricing,2026-12 核对)。默认取套餐内的 $0.02。
+ * Qoder(国际版):Lite $10 / 1,000、Pro $20 / 2,000、Pro+ $60 / 6,000、Ultra $200 / 20,000,都是每点 $0.01;
+ * 加购的 Credit Pack $20 / 1,500(约 $0.0133)(docs.qoder.com/account/pricing,2026-12 核对)。默认取套餐内的 $0.01。
+ * Qoder CN(`qoder-cn`)按人民币计价,不给默认价,用户自己填。
  */
-export const DEFAULT_CREDIT_PRICES: Readonly<Record<string, number>> = { kiro: 0.02 };
+export const DEFAULT_CREDIT_PRICES: Readonly<Record<string, number>> = { kiro: 0.02, qoder: 0.01 };
+
+/**
+ * 点数记在哪个 provider 名下(按它查每点价格):一般是预设 / Registry 的 id(`base`,几个实例共用);
+ * Qoder 不管是 Registry 装的还是用户自己填的命令,国际版都归到 `qoder`,国内版(qoderclicn)归到 `qoder-cn`。
+ */
+export function creditProviderOf(agent: {
+  readonly id: string;
+  readonly base: string;
+  readonly command: ReadonlyArray<string>;
+}): string {
+  if (!isQoderTarget({ agentId: agent.id, provider: agent.base, command: agent.command }))
+    return agent.base;
+  const text = `${agent.base} ${agent.command.join(" ")}`.toLowerCase();
+  return /qoderclicn|qodercn|qoder-cn/.test(text) ? "qoder-cn" : "qoder";
+}
 
 const KEY = "credit_rates";
 /** 一点最多折多少美元(防止填错一个数量级把统计弄得没法看)。 */

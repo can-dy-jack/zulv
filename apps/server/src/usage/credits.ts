@@ -12,7 +12,7 @@ export const creditModelKey = (provider: string, model: string): string =>
   `${provider}/${model === "" ? "unknown" : model}`;
 
 /**
- * 记一个回合用掉的点数(`turn.credits`,现在只有 Kiro)。一个回合可能报好几次(每次 prompt 回合一次),
+ * 记一个回合用掉的点数(`turn.credits` 的增量口径,Kiro;会话累计口径的先经 `recordSessionCredits` 做差)。一个回合可能报好几次(每次 prompt 回合一次),
  * 按 (run, 单位) 累加。模型取 run 记下的(用户选的,没选就是会话报的默认模型),项目从线程补。
  * 和 `usage_records` 一样不随线程删除;失败只警告,不影响回合。
  */
@@ -52,6 +52,69 @@ export function recordTurnCredits(
   } catch (error) {
     console.warn("could not record turn credits:", error instanceof Error ? error.message : error);
   }
+}
+
+/** 报点数的那个 agent 会话:`id` 是 provider 自己的会话 id,`fresh` 是这次新开的(不是接回 / 复制来的)。 */
+export interface CreditSession {
+  readonly id: string;
+  readonly fresh: boolean;
+}
+
+/** 浮点误差以下的差当作没花。 */
+const CREDIT_EPSILON = 1e-9;
+
+/**
+ * 会话累计口径的点数(`sessionTotal: true`,Qoder 在每个 prompt 响应里报会话到目前为止的累计):
+ * 和这个会话上一次报的累计(`credit_session_totals`)做差,差才是这一回合用掉的,再交给 `recordTurnCredits`。
+ * 基线:记过的用记下的;没记过时,新开的会话从 0 算起;接回或复制来的会话(包括这个功能上线前开的)
+ * 不知道以前花了多少,这一次只记下基线、不算(和 `runMetrics` 处理自报金额一样,少算一回合也不把历史算进来)。
+ * 累计只增不减:插话的 prompt 和主 prompt 的响应先后不定,比基线小的当作晚到的旧值,不算也不回退基线。
+ */
+export function recordSessionCredits(
+  db: Db,
+  threadId: string,
+  agentId: string,
+  provider: string,
+  session: CreditSession,
+  event: TurnCreditsEvent,
+  now: () => number = Date.now,
+): void {
+  const deltas: Array<TurnCreditsEvent["credits"][number]> = [];
+  try {
+    const read = db.prepare(
+      "SELECT total FROM credit_session_totals WHERE agent_id = ? AND session_id = ? AND unit = ?",
+    );
+    const write = db.prepare(
+      `INSERT INTO credit_session_totals (agent_id, session_id, unit, total, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(agent_id, session_id, unit) DO UPDATE SET
+         total = MAX(total, excluded.total), updated_at = excluded.updated_at`,
+    );
+    for (const credit of event.credits) {
+      if (!Number.isFinite(credit.amount) || credit.amount < 0) continue;
+      const row = read.get(agentId, session.id, credit.unit) as { total: number } | undefined;
+      const previous = row?.total ?? (session.fresh ? 0 : null);
+      write.run(agentId, session.id, credit.unit, credit.amount, now());
+      if (previous === null) continue;
+      const delta = credit.amount - previous;
+      if (delta > CREDIT_EPSILON) deltas.push({ ...credit, amount: delta });
+    }
+  } catch (error) {
+    console.warn(
+      "could not record session credits:",
+      error instanceof Error ? error.message : error,
+    );
+    return;
+  }
+  if (deltas.length > 0)
+    recordTurnCredits(
+      db,
+      threadId,
+      agentId,
+      provider,
+      { type: "turn.credits", runId: event.runId, credits: deltas },
+      now,
+    );
 }
 
 interface StoredCreditRow {
