@@ -797,6 +797,7 @@ export const zhTW = {
     },
     usage: {
       label: "{{name}} 額度",
+      windowExhausted: "方案額度已用完,還可用 {{balance}}",
     },
     panels: {
       maximize: "最大化面板",

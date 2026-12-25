@@ -69,7 +69,11 @@ export function ThreadUsageButton({ agentId, autoFetch, settledRuns }: ThreadUsa
     summary?.kind === "remaining"
       ? `${label} · ${t("usagePage.remainingPercent", { percent: summary.percent })}`
       : summary?.kind === "balance"
-        ? `${label} · ${summary.balance}`
+        ? `${label} · ${
+            summary.windowExhausted === true
+              ? t("thread.usage.windowExhausted", { balance: summary.balance })
+              : summary.balance
+          }`
         : label;
 
   return (

@@ -77,7 +77,7 @@ describe("parseKiroUsage", () => {
     });
   });
 
-  it("parses 3.14 multi-pool bonus credits (holiday and trial) into extra windows and total remaining", () => {
+  it("parses 3.14 multi-pool bonus credits (holiday and trial) into one bonus row each, without a summed credits row", () => {
     const report = parseKiroUsage(
       [
         "Estimated Usage | resets on 2027-01-01 | KIRO PRO+",
@@ -102,7 +102,7 @@ describe("parseKiroUsage", () => {
         used: 0,
         limit: 574,
       },
-      credits: { hasCredits: true, unlimited: false, balance: "10399.5" },
+      credits: null,
       extra: [
         {
           usedPercent: 1,
@@ -112,6 +112,7 @@ describe("parseKiroUsage", () => {
           label: "Kiro holiday credits",
           used: 100.5,
           limit: 10_000,
+          bonus: true,
         },
         {
           usedPercent: 0,
@@ -121,6 +122,7 @@ describe("parseKiroUsage", () => {
           label: "Trial credits",
           used: 0,
           limit: 500,
+          bonus: true,
         },
       ],
     });
@@ -174,11 +176,7 @@ describe("parseKiroAcpUsage", () => {
       used: 11.4,
       limit: 574,
     });
-    expect(report?.credits).toEqual({
-      hasCredits: true,
-      unlimited: false,
-      balance: "10475",
-    });
+    expect(report?.credits).toBeNull();
     expect(report?.extra).toHaveLength(3);
     expect(report?.extra?.[0]).toEqual({
       usedPercent: 0,
@@ -188,11 +186,13 @@ describe("parseKiroAcpUsage", () => {
       label: "Kiro holiday credits",
       used: 0,
       limit: 10_000,
+      bonus: true,
     });
     expect(report?.extra?.[2]).toMatchObject({
       label: "Add-on credits",
       used: 10,
       limit: 100,
+      bonus: true,
       expiresAt: Math.floor(Date.parse("2027-02-01T00:00:00Z") / 1000),
     });
   });
@@ -333,7 +333,7 @@ if (cmd === "acp") {
       planType: "Kiro Pro+",
       email: "me@example.com",
       primary: { usedPercent: 0, used: 0, limit: 574 },
-      credits: { hasCredits: true, unlimited: false, balance: "10500" },
+      credits: null,
     });
     expect(quota.extra?.map((win) => [win.label, win.used, win.limit])).toEqual([
       ["Kiro holiday credits", 0, 10_000],
@@ -368,7 +368,7 @@ if (cmd === "acp") {
       planType: "Kiro Free",
       email: "me@example.com",
       primary: { usedPercent: 3.4, windowDurationMins: null, used: 1.69, limit: 50 },
-      credits: { hasCredits: true, unlimited: false, balance: "10000" },
+      credits: null,
     });
     expect(quota.extra?.map((win) => win.label)).toEqual(["Kiro holiday credits"]);
     const calls = readFileSync(path.join(dir, "args.log"), "utf8")

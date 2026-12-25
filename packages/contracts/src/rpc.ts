@@ -567,6 +567,8 @@ export const QuotaWindow = Schema.Struct({
   unit: Schema.optionalKey(Schema.Literal("usd")),
   /** 已经被限流(用到上限)。 */
   limited: Schema.optionalKey(Schema.Boolean),
+  /** 套餐之外的点数池(Kiro 的赠送点数、加购包):不是限制,是主窗口用完后还能接着用的量,各池可以相加。 */
+  bonus: Schema.optionalKey(Schema.Boolean),
   budget: Schema.optionalKey(QuotaBudgetInfo),
   /** 共用这份额度的模型(显示名;Antigravity 按模型组计额度)。 */
   models: Schema.optionalKey(Schema.Array(Schema.String)),

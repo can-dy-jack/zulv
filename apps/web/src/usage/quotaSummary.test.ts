@@ -56,6 +56,67 @@ describe("quotaSummary", () => {
     ).toEqual({ kind: "balance", balance: "9.85 credits", level: "normal" });
   });
 
+  it("shows the remaining balance instead of 0% once the window is used up", () => {
+    const credits = { hasCredits: true, unlimited: false, balance: "10475" };
+    expect(quotaSummary(snapshot({ primary: win(100), credits }))).toEqual({
+      kind: "balance",
+      balance: "10475",
+      level: "warn",
+      windowExhausted: true,
+    });
+    expect(quotaSummary(snapshot({ primary: win(40, { limited: true }), credits }))?.kind).toBe(
+      "balance",
+    );
+  });
+
+  it("keeps 0% when the balance is empty too", () => {
+    for (const balance of ["0", "$0.00", "¥0.00 / $0.00"]) {
+      expect(
+        quotaSummary(
+          snapshot({ primary: win(100), credits: { hasCredits: true, unlimited: false, balance } }),
+        ),
+      ).toMatchObject({ kind: "remaining", percent: 0 });
+    }
+  });
+
+  it("keeps the percentage while the window still has room", () => {
+    expect(
+      quotaSummary(
+        snapshot({
+          primary: win(99.4),
+          credits: { hasCredits: true, unlimited: false, balance: "500" },
+        }),
+      ),
+    ).toMatchObject({ kind: "remaining", percent: 1 });
+  });
+
+  it("adds up the bonus pools once the plan is used up and ignores them as limits", () => {
+    const pool = (usedAmount: number, limit: number) =>
+      win((usedAmount / limit) * 100, { used: usedAmount, limit, bonus: true });
+    const kiro = snapshot({
+      primary: win(100, { used: 574, limit: 574 }),
+      extra: [pool(662.5, 10_000), pool(0, 500)],
+    });
+    expect(quotaSummary(kiro)).toEqual({
+      kind: "balance",
+      balance: "9837.5",
+      level: "warn",
+      windowExhausted: true,
+    });
+    expect(
+      quotaSummary(snapshot({ primary: win(30, { used: 30, limit: 100 }), extra: [pool(0, 500)] })),
+    ).toMatchObject({ kind: "remaining", percent: 70 });
+    expect(quotaSummary(snapshot({ extra: [pool(100, 500)] }))).toEqual({
+      kind: "balance",
+      balance: "400",
+      level: "normal",
+    });
+    expect(quotaSummary(snapshot({ primary: win(100), extra: [pool(500, 500)] }))).toMatchObject({
+      kind: "remaining",
+      percent: 0,
+    });
+  });
+
   it("has no summary without data or when the lookup did not succeed", () => {
     expect(quotaSummary(null)).toBeNull();
     expect(quotaSummary(snapshot())).toBeNull();

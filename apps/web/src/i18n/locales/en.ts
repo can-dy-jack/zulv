@@ -823,6 +823,7 @@ export const en = {
     },
     usage: {
       label: "{{name}} quota",
+      windowExhausted: "Plan quota used up, {{balance}} still available",
     },
     panels: {
       maximize: "Maximize panel",

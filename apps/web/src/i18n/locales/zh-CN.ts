@@ -800,6 +800,7 @@ export const zhCN = {
     },
     usage: {
       label: "{{name}} 额度",
+      windowExhausted: "套餐额度已用完,还可用 {{balance}}",
     },
     panels: {
       maximize: "最大化面板",

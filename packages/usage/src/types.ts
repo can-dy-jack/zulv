@@ -75,6 +75,8 @@ export interface QuotaWindow {
   /** `used` / `limit` 的单位:usd 是美元;不写是点数。 */
   readonly unit?: "usd";
   readonly limited?: boolean;
+  /** 套餐之外的点数池(Kiro 的赠送点数、加购包):不是限制,是主窗口用完后还能接着用的量,各池可以相加。 */
+  readonly bonus?: boolean;
   readonly budget?: QuotaBudgetInfo;
   /** 共用这份额度的模型(显示名;Antigravity 按模型组计额度)。 */
   readonly models?: ReadonlyArray<string>;

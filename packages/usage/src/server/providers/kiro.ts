@@ -115,18 +115,23 @@ interface KiroCreditPool {
   readonly expiresAt: number | null;
 }
 
-function poolsToFields(
-  pools: ReadonlyArray<KiroCreditPool>,
-  creditPools: ReadonlyArray<KiroCreditPool>,
-): { readonly credits: QuotaCredits | null; readonly extra: ReadonlyArray<QuotaWindow> } {
+/**
+ * 有名字的点数池(赠送、加购)各自一行进 `extra`,标成 `bonus`;只有老版那条没名字的 `Bonus credits`
+ * 没法单列,才汇总进 `credits`。不再把各池的剩余加成一个"附加点数":Kiro 没有这么一个池,和逐池的行重复。
+ */
+function poolsToFields(pools: ReadonlyArray<KiroCreditPool>): {
+  readonly credits: QuotaCredits | null;
+  readonly extra: ReadonlyArray<QuotaWindow>;
+} {
+  const unnamed = pools.filter((pool) => pool.label === null);
   const credits: QuotaCredits | null =
-    creditPools.length === 0
+    unnamed.length === 0
       ? null
       : {
           hasCredits: true,
           unlimited: false,
           balance: formatAmount(
-            creditPools.reduce((sum, pool) => sum + Math.max(0, pool.total - pool.used), 0),
+            unnamed.reduce((sum, pool) => sum + Math.max(0, pool.total - pool.used), 0),
           ),
         };
   const extra: QuotaWindow[] = pools
@@ -139,6 +144,7 @@ function poolsToFields(
       label: pool.label,
       used: pool.used,
       limit: pool.total,
+      bonus: true,
     }));
   return { credits, extra };
 }
@@ -218,7 +224,7 @@ export function parseKiroUsage(raw: string, now: Date = new Date()): KiroUsageRe
     }
   }
 
-  const { credits, extra } = poolsToFields(pools, pools);
+  const { credits, extra } = poolsToFields(pools);
   if (planType === null && primary === null && credits === null) return null;
   return { planType, primary, credits, ...(extra.length > 0 ? { extra } : {}) };
 }
@@ -278,7 +284,7 @@ export function parseKiroAcpUsage(raw: unknown, now: Date = new Date()): KiroUsa
     });
   }
 
-  // 已购买且在有效期内的加购包:单独列在 extra 里(不混进赠送点数合计)
+  // 已购买且在有效期内的加购包:和赠送点数一样单独一行
   const addonPools: KiroCreditPool[] = [];
   const rawAddons = Array.isArray(raw["addOnCredits"]) ? raw["addOnCredits"] : [];
   for (const item of rawAddons) {
@@ -295,7 +301,7 @@ export function parseKiroAcpUsage(raw: unknown, now: Date = new Date()): KiroUsa
     });
   }
 
-  const { credits, extra } = poolsToFields([...bonusPools, ...addonPools], bonusPools);
+  const { credits, extra } = poolsToFields([...bonusPools, ...addonPools]);
   if (planType === null && primary === null && extra.length === 0) return null;
   return { planType, primary, credits, ...(extra.length > 0 ? { extra } : {}) };
 }
