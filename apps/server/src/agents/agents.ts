@@ -75,6 +75,19 @@ import {
   modelPricingOf,
 } from "./modelGroups/index.ts";
 import { CLAUDE_PACKAGES, CODEX_PACKAGES, type UpgradePackageSpec } from "./packageUpgrade.ts";
+import {
+  ANTIGRAVITY_PACKAGES,
+  COMMANDCODE_PACKAGES,
+  DEEPSEEK_PACKAGES,
+  DEVIN_PACKAGES,
+  FX_PACKAGES,
+  GROK_PACKAGES,
+  HERMES_PACKAGES,
+  KIRO_PACKAGES,
+  OMP_PACKAGES,
+  OPENCODE_PACKAGES,
+  PI_PACKAGES,
+} from "./providerPackages.ts";
 import { readBinaryVersion, readDependencyVersion } from "./underlyingVersion.ts";
 import { nowIso, type Db } from "../persistence/db.ts";
 import { getPromptSuggestions } from "../persistence/settings.ts";
@@ -317,6 +330,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     enabledByDefault: true,
     hint: { command: "npm install -g --ignore-scripts @earendil-works/pi-coding-agent" },
     latest: { npm: "@earendil-works/pi-coding-agent" },
+    packages: PI_PACKAGES,
   },
   {
     id: "claude",
@@ -373,6 +387,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     builtin: true,
     enabledByDefault: false,
     hint: { url: "https://omp.sh" },
+    packages: OMP_PACKAGES,
   },
   {
     id: "opencode",
@@ -385,6 +400,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     hint: { command: "npm install -g opencode-ai", url: "https://opencode.ai" },
     // opencode 2.x 发布在 @opencode/cli,1.x 在 opencode-ai(它的 latest 停在 1.x);只在已装的大版本里比
     latest: (current) => ({ npm: majorOf(current) >= 2 ? "@opencode/cli" : "opencode-ai" }),
+    packages: OPENCODE_PACKAGES,
   },
   {
     id: "grok",
@@ -398,6 +414,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     // 不跑安装脚本也能用:它的启动脚本会直接去找对应平台的二进制子包
     install: { package: "@xai-official/grok", version: "1.0.105", bin: "grok" },
     hint: { url: "https://x.ai/cli" },
+    packages: GROK_PACKAGES,
   },
   {
     id: "antigravity",
@@ -441,6 +458,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     },
     hint: { url: "https://antigravity.google/docs/ide/extensions" },
     latest: { registry: "antigravity-acp" },
+    packages: ANTIGRAVITY_PACKAGES,
   },
   {
     id: "kiro",
@@ -481,6 +499,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     },
     hint: { url: "https://kiro.dev/docs/cli/acp/" },
     latest: { registry: "kiro" },
+    packages: KIRO_PACKAGES,
   },
   {
     id: "commandcode",
@@ -493,6 +512,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     // 官方 Registry 还没收录;zulv 能替用户装(版本取发布满一周的稳定版),命令是包里的 `cmd`
     install: { package: "command-code", version: "1.93.6", bin: "cmd" },
     hint: { url: "https://commandcode.ai" },
+    packages: COMMANDCODE_PACKAGES,
   },
   {
     id: "fx",
@@ -503,6 +523,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     enabledByDefault: false,
     // Vercel Labs 的原生二进制(Zig),没有 npm 包;只能用户自己装,登录也在终端里 `fx login`
     hint: { command: "curl -fsSL https://fx.sh/setup.sh | bash", url: "https://fx.sh" },
+    packages: FX_PACKAGES,
   },
   {
     id: "hermes",
@@ -518,6 +539,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       command: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
       url: "https://hermesagent.com",
     },
+    packages: HERMES_PACKAGES,
   },
   {
     id: "devin",
@@ -532,6 +554,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       command: "curl -fsSL https://cli.devin.ai/install.sh | bash",
       url: "https://docs.devin.ai/cli",
     },
+    packages: DEVIN_PACKAGES,
     // 没登录也建得起会话,又没有 auth/status:问 `devin auth status`("Logged in (via Devin)." / "Not logged in.")
     authProbe: {
       args: ["auth", "status"],
@@ -611,6 +634,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
       login: "deepseek-acp --setup",
     },
     latest: { npm: "deepseek-acp" },
+    packages: DEEPSEEK_PACKAGES,
   },
   {
     id: DEMO_AGENT_ID,

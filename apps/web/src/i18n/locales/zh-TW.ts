@@ -64,7 +64,8 @@ export const zhTW = {
       native: "官方安裝腳本裝的，用它內建的 update 指令升級，裝回原來的位置。",
       npm: "npm 全域安裝的，用同一個 Node 的 npm 裝回同一個目錄。",
       homebrew: "Homebrew 裝的，只升級這一個套件。",
-      manual: "zulv 認不出這份是怎麼裝的，不替你升級，請用你安裝它的方式升級。",
+      manual:
+        "zulv 認不出這份是怎麼裝的，或者不替你跑它的升級，請執行建議命令，或用你安裝它的方式升級。",
     },
     inUse: "工作階段在用",
     bundled: "內建 {{product}} {{version}}",

@@ -11,7 +11,8 @@ import {
   type NpmRunner,
 } from "./agentVersions.ts";
 import type { AgentRegistry, LatestResolver, LatestSource, PackageTarget } from "./agents.ts";
-import { CLAUDE_PACKAGES, type UpgradePlan } from "./packageUpgrade.ts";
+import { CLAUDE_PACKAGES, type UpgradePackageSpec, type UpgradePlan } from "./packageUpgrade.ts";
+import { FX_PACKAGES, HERMES_PACKAGES, KIRO_PACKAGES } from "./providerPackages.ts";
 
 const info = (id: string, patch: Partial<AgentInfo> = {}): AgentInfo => ({
   id,
@@ -730,5 +731,117 @@ describe("package upgrades", () => {
       version: "2.1.351",
     });
     expect(plans).toEqual([]);
+  });
+});
+
+describe("package upgrades of providers that are not on npm", () => {
+  const fxSpec = FX_PACKAGES[0]!;
+  const kiroSpec = KIRO_PACKAGES[0]!;
+  const hermesSpec = HERMES_PACKAGES[0]!;
+  /** 一个官方安装器装的单文件二进制(fx、kiro-cli 那样),版本只能问 `--version`。 */
+  function binary(name: string) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "zulv-native-upgrade-")));
+    mkdirSync(join(root, "bin"), { recursive: true });
+    const path = join(root, "bin", name);
+    writeFileSync(path, "", { mode: 0o755 });
+    return path;
+  }
+  function setup(targets: PackageTarget[], agentLatest: LatestSource | null = null) {
+    const { registry } = stub(
+      [info("a", { version: "1.0.0" })],
+      [{ agentId: "a", latest: agentLatest }],
+      { kiro: "3.13.0" },
+    );
+    (registry as { packageTargets: unknown }).packageTargets = () => targets;
+    return registry;
+  }
+  const withLatest = (spec: UpgradePackageSpec, version: string): UpgradePackageSpec => ({
+    ...spec,
+    native: { ...spec.native!, latest: async () => version },
+  });
+
+  it("reads a dev build's version without its commit, and asks the official release line", async () => {
+    const fx = binary("fx");
+    const registry = setup([
+      { spec: withLatest(fxSpec, "0.0.22"), command: fx, managed: false, inUse: true, env: {} },
+    ]);
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({}),
+      binaryVersion: async () => "0.0.21-4a9d0f8 (dev)",
+    });
+    const [entry] = (await versions.list()).versions;
+    expect(entry!.packages).toMatchObject([
+      {
+        method: "native",
+        current: "0.0.21",
+        latest: "0.0.22",
+        status: "outdated",
+        canUpgrade: true,
+        command: `${fx} upgrade --json`,
+      },
+    ]);
+  });
+
+  it("passes on what the tool said when it exits cleanly without upgrading", async () => {
+    const fx = binary("fx");
+    const registry = setup([
+      { spec: withLatest(fxSpec, "0.0.22"), command: fx, managed: false, inUse: true, env: {} },
+    ]);
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({}),
+      binaryVersion: async () => "0.0.21",
+      runPlan: async () => "Another update is already in progress; skipping.",
+    });
+    await expect(versions.upgradePackage("a", "cli")).rejects.toThrow(
+      /still 0\.0\.21\. It said: Another update is already in progress; skipping\./,
+    );
+  });
+
+  it("compares zulv's own copy with the provider's source, not npm", async () => {
+    const kiro = binary("kiro-cli");
+    const urls: string[] = [];
+    const registry = setup(
+      [{ spec: kiroSpec, command: kiro, managed: true, inUse: true, env: {} }],
+      { registry: "kiro" },
+    );
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({}, urls),
+      binaryVersion: async () => "kiro-cli 3.8.2",
+    });
+    const [entry] = (await versions.list()).versions;
+    expect(entry!.packages).toMatchObject([
+      { method: "managed", current: "3.8.2", latest: "3.13.0", status: "outdated" },
+    ]);
+    expect(urls).toEqual([]);
+  });
+
+  it("only suggests a command when zulv will not run it and has nothing to compare with", async () => {
+    const hermes = binary("hermes");
+    const registry = setup([
+      { spec: hermesSpec, command: hermes, managed: false, inUse: true, env: {} },
+    ]);
+    const versions = createAgentVersions({
+      agents: registry,
+      npm: null,
+      fetch: npmFetch({}),
+      binaryVersion: async () => "Hermes Agent v1.0.4 (2026.9.24) · stable",
+    });
+    const [entry] = (await versions.list()).versions;
+    const [item] = entry!.packages!;
+    expect(item).toMatchObject({
+      method: "manual",
+      current: "1.0.4",
+      latest: null,
+      status: "unknown",
+      canUpgrade: false,
+      command: "hermes update",
+    });
+    expect(item!.message).toBeUndefined();
   });
 });

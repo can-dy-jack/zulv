@@ -663,7 +663,10 @@ export const AgentVersionAdapter = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
 });
 export type AgentVersionAdapter = typeof AgentVersionAdapter.Type;
-/** 一键升级核对过的 Provider(目前是 Claude Code 和 Codex)由几个包组成:acp = ACP 适配器,cli = 它背后的命令行程序。 */
+/**
+ * 一键升级核对过的 Provider 由一到两个包组成:acp = ACP 适配器,cli = 命令行程序(Claude Code、Codex 是
+ * 适配器背后的那个;omp、Kiro 这类自己说 ACP 的,agent 启动的就是它)。
+ */
 export const AgentPackageRole = Schema.Literals(["acp", "cli"]);
 export type AgentPackageRole = typeof AgentPackageRole.Type;
 /**
@@ -680,9 +683,9 @@ export const AgentPackageMethod = Schema.Literals([
 export type AgentPackageMethod = typeof AgentPackageMethod.Type;
 export const AgentVersionPackage = Schema.Struct({
   id: AgentPackageRole,
-  /** npm 包名。 */
+  /** npm 包名;不发 npm 的(只有官方安装器,如 kiro-cli、fx)是程序名。 */
   package: Schema.String,
-  /** 背后的产品名(Claude Code、Codex),界面拼 "Codex CLI"、"内置 Codex 0.178.0"。 */
+  /** 产品名(Claude Code、Codex、Kiro),界面拼 "Codex CLI"、"内置 Codex 0.178.0"。 */
   product: Schema.String,
   /** CLI 才有:设了这个环境变量,会话才改用这份 CLI(`CLAUDE_CODE_EXECUTABLE`、`CODEX_PATH`)。 */
   executableEnv: Schema.optionalKey(Schema.String),

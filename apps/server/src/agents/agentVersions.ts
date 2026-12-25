@@ -210,8 +210,8 @@ export interface AgentVersionsOptions {
   /** 查询失败缓存多久(免得断网时每次打开都要等超时)。 */
   readonly failureTtlMs?: number;
   readonly now?: () => number;
-  /** 测试注入:真正跑升级命令(默认 `runUpgradePlan`)。 */
-  readonly runPlan?: (plan: UpgradePlan, env: NodeJS.ProcessEnv) => Promise<void>;
+  /** 测试注入:真正跑升级命令(默认 `runUpgradePlan`),返回输出的最后几行。 */
+  readonly runPlan?: (plan: UpgradePlan, env: NodeJS.ProcessEnv) => Promise<string | void>;
   /** 测试注入:问可执行文件自己的版本(默认 `<命令> --version`)。 */
   readonly binaryVersion?: (command: string) => Promise<string | null>;
 }
@@ -337,25 +337,50 @@ export function createAgentVersions({
       managed: target.managed,
     });
     const fromFiles = installedVersionFromFiles(target.spec, real);
-    const raw = fromFiles ?? (await binaryVersion(target.command).catch(() => null));
-    return { source, real, current: normalizeVersion(raw) };
+    const asked = fromFiles === null ? await binaryVersion(target.command).catch(() => null) : null;
+    const raw = fromFiles ?? (asked === null ? null : (target.spec.parseVersion?.(asked) ?? asked));
+    const current = normalizeVersion(raw);
+    // 自升级只核对过某些版本的(opencode 2.x):别的版本只给建议命令
+    if (source.kind === "native" && target.spec.native?.supports?.(current) === false)
+      return {
+        source:
+          target.spec.suggest === undefined
+            ? { kind: "manual" }
+            : { kind: "manual", suggestion: target.spec.suggest },
+        real,
+        current,
+      };
+    return { source, real, current };
   }
-  /** 和安装方式同一条线上的最新版本:原生安装问官方发布地址,Homebrew 问 brew,其余问 npm。 */
+  /**
+   * 和安装方式同一条线上的最新版本:原生安装问官方发布地址,Homebrew 问 brew,npm 发的问 npm;
+   * 不发 npm 的:zulv 装的跟 Provider 本身的来源(`agents.upgrade` 装的就是它),其余问官方地址。
+   * 没有来源是 null(不算失败)。
+   */
   function packageLatest(
     target: PackageTarget,
     source: InstallSource,
     refresh: boolean,
-  ): Promise<string> {
-    const native = target.spec.native;
-    if (source.kind === "native" && native !== undefined)
-      return cachedLatest(
-        `native:${target.spec.package}`,
-        () => native.latest(target.env),
+    managedSource: LatestSource | null,
+  ): Promise<string | null> {
+    const { spec } = target;
+    const command = target.command ?? "";
+    const official = spec.native?.latest ?? spec.latest;
+    const askOfficial = (latest: NonNullable<typeof official>) =>
+      cachedLatest(
+        // 问工具自己的(grok)按入口分开缓存,问地址的同一个包共用
+        `native:${spec.package}\0${command}`,
+        () => latest({ env: target.env, command }),
         refresh,
       );
+    if (source.kind === "native" && spec.native !== undefined)
+      return askOfficial(spec.native.latest);
     if (source.kind === "homebrew")
       return cachedLatest(`brew:${source.name}`, () => homebrewLatest(source, target.env), refresh);
-    return latestOf({ npm: target.spec.package }, refresh);
+    if (spec.npm !== false) return latestOf({ npm: spec.package }, refresh);
+    if (source.kind === "managed")
+      return managedSource === null ? Promise.resolve(null) : latestOf(managedSource, refresh);
+    return official === undefined ? Promise.resolve(null) : askOfficial(official);
   }
   /** 一份安装的标识:按入口路径(原生安装升级后真实路径会换,入口不变)。 */
   const packageKey = (target: PackageTarget): string =>
@@ -364,6 +389,7 @@ export function createAgentVersions({
     target: PackageTarget,
     info: AgentInfo | undefined,
     refresh: boolean,
+    managedSource: LatestSource | null,
   ): Promise<AgentVersionPackage> {
     const { source, real, current } = await inspectPackage(target);
     const key = packageKey(target);
@@ -374,7 +400,7 @@ export function createAgentVersions({
     // 关着的 Provider 不查最新版本(和别的 Provider 一样)
     if (source !== null && info?.enabled === true && current !== null) {
       try {
-        latest = normalizeVersion(await packageLatest(target, source, refresh));
+        latest = normalizeVersion(await packageLatest(target, source, refresh, managedSource));
         status = statusOf(current, latest);
       } catch (error) {
         message = errorText(error);
@@ -457,17 +483,20 @@ export function createAgentVersions({
       throw new Error(
         "zulv does not know how this copy was installed, so it cannot upgrade it. Upgrade it the way you installed it.",
       );
-    const latest = normalizeVersion(await packageLatest(target, source, true));
+    const latest = normalizeVersion(await packageLatest(target, source, true, null));
     if (current !== null && latest !== null && (compareVersions(current, latest) ?? -1) >= 0)
       return { upgraded: false, version: current };
-    await withLock(plan.lockKey, () => runPlan(plan, target.env));
+    const output = await withLock(plan.lockKey, () => runPlan(plan, target.env));
     const after = (await inspectPackage(target)).current;
-    // 退出码是 0 也不一定真换了(装到了别处、被镜像的最短发布时间挡住):版本没往前走就算失败
+    // 退出码是 0 也不一定真换了(装到了别处、被镜像的最短发布时间挡住、工具说"已是最新"或
+    // "另一个升级在跑"):版本没往前走就算失败,带上它最后说的话
     const moved =
       after !== null && (current === null || (compareVersions(after, current) ?? 0) > 0);
     if (!moved)
       throw new Error(
-        `The upgrade command finished, but ${target.spec.package} is still ${after ?? "unreadable"}.`,
+        `The upgrade command finished, but ${target.spec.package} is still ${after ?? "unreadable"}.${
+          typeof output === "string" && output !== "" ? ` It said: ${output}` : ""
+        }`,
       );
     await refreshUsers(key);
     return { upgraded: true, version: after };
@@ -551,7 +580,9 @@ export function createAgentVersions({
               checkAdapter(),
               packageTargets.length === 0
                 ? undefined
-                : Promise.all(packageTargets.map((target) => packageEntry(target, info, refresh))),
+                : Promise.all(
+                    packageTargets.map((target) => packageEntry(target, info, refresh, source)),
+                  ),
             ]);
             // 任何一个有新版本就算有更新:适配器要升级时,agent 本体的版本不一定变
             const status =

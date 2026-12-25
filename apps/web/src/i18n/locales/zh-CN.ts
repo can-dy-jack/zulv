@@ -67,7 +67,8 @@ export const zhCN = {
       native: "官方安装脚本装的，用它自带的 update 命令升级，装回原来的位置。",
       npm: "npm 全局安装的，用同一个 Node 的 npm 装回同一个目录。",
       homebrew: "Homebrew 装的，只升级这一个包。",
-      manual: "zulv 认不出这份是怎么装的，不替你升级，请用你安装它的方式升级。",
+      manual:
+        "zulv 认不出这份是怎么装的，或者不替你跑它的升级，请运行建议命令，或用你安装它的方式升级。",
     },
     inUse: "会话在用",
     bundled: "内置 {{product}} {{version}}",

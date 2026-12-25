@@ -69,7 +69,7 @@ export const en = {
       npm: "Installed globally with npm; reinstalled into the same folder with the same Node's npm.",
       homebrew: "Installed with Homebrew; only this package is upgraded.",
       manual:
-        "zulv cannot tell how this copy was installed, so it will not upgrade it. Upgrade it the way you installed it.",
+        "zulv cannot tell how this copy was installed, or does not run its upgrade for you. Run the suggested command, or upgrade it the way you installed it.",
     },
     inUse: "Used by sessions",
     bundled: "Bundled {{product}} {{version}}",
