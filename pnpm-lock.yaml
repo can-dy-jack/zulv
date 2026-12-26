@@ -184,6 +184,9 @@ importers:
       katex:
         specifier: 0.16.47
         version: 0.16.47
+      kubai-icons-react:
+        specifier: 0.35.1
+        version: 0.35.1(react@19.3.1)
       lucide-react:
         specifier: 1.82.0
         version: 1.82.0(@types/react@19.3.3)(react@19.3.1)
@@ -3305,6 +3308,14 @@ packages:
 
   khroma@2.1.0:
     resolution: {integrity: sha512-Ls993zuzfayK269Svk9hzpeGUKob/sIgZzyHYdjQoAdQetRKpOLj+k/QQQ/6Qi0Yz65mlROrfd+Ev+1+7dz9Kw==}
+
+  kubai-icons-react@0.35.1:
+    resolution: {integrity: sha512-2hyqt63EfSaaBM45zNOgjH9uSBcgQuxIPijOjE/P5QfgN5c19O7ps/fW01jNavVyhBTQRr9JH16tABzGmeD8Nw==}
+    peerDependencies:
+      react: '>=18'
+
+  kubai-icons@0.35.1:
+    resolution: {integrity: sha512-RQl7gN+xlIO3cUqZK3rSe65TXHHDmRwRC4K+2zt/QZKLL5n8uvQnp0lONV+/6SQJ0LgkDymcmRUz0yOX02WlEQ==}
 
   layout-base@1.0.2:
     resolution: {integrity: sha512-8h2oVEZNktL4BH2JCOI90iD1yXwL6iNW7KcCKT2QZgQJR2vbqDsldCTPRU9NifTCqHZci57XvQQ15YTu+sTYPg==}
@@ -7567,6 +7578,13 @@ snapshots:
       json-buffer: 3.0.1
 
   khroma@2.1.0: {}
+
+  kubai-icons-react@0.35.1(react@19.3.1):
+    dependencies:
+      kubai-icons: 0.35.1
+      react: 19.3.1
+
+  kubai-icons@0.35.1: {}
 
   layout-base@1.0.2: {}
 

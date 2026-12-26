@@ -1,4 +1,5 @@
-import { AlertCircle, Gauge, RefreshCw } from "lucide-react";
+import Gauge from "kubai-icons-react/line/icons/gauge";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useAgents } from "../agents/agents.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -100,7 +101,7 @@ export function ThreadUsageButton({ agentId, autoFetch, settledRuns }: ThreadUsa
                 ) : problem ? (
                   <AlertCircle size={16} strokeWidth={1.75} aria-hidden />
                 ) : (
-                  <Gauge size={16} strokeWidth={1.75} aria-hidden />
+                  <Gauge size={16} strokeWidth={1.75} trigger="auto" />
                 )}
                 {summary !== null && (
                   <span className={styles.summary}>

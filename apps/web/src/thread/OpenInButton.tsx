@@ -1,5 +1,8 @@
 import type { EditorInfo } from "@zulv/contracts";
-import { ChevronDown, Code, Folder, LoaderCircle, SquareTerminal } from "lucide-react";
+import Code from "kubai-icons-react/line/icons/code";
+import Folder from "kubai-icons-react/line/icons/folder";
+import SquareTerminal from "kubai-icons-react/line/icons/square-terminal";
+import { ChevronDown, LoaderCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useCommands } from "../commands/registry.ts";
 import { isMacPlatform, useShortcuts, withShortcutHint } from "../commands/shortcuts.ts";
@@ -27,7 +30,7 @@ function EditorIcon({ editor, size }: { readonly editor: EditorInfo; readonly si
     );
   const Icon =
     editor.kind === "file-manager" ? Folder : editor.kind === "terminal" ? SquareTerminal : Code;
-  return <Icon size={size - 4} className={styles.fallback} strokeWidth={1.75} aria-hidden />;
+  return <Icon size={size - 4} className={styles.fallback} strokeWidth={1.75} trigger="auto" />;
 }
 
 /**
@@ -123,7 +126,7 @@ export function OpenInButton({ threadId }: { readonly threadId: string }) {
               data-open-in-main
             >
               {preferred === undefined ? (
-                <Code size={16} strokeWidth={1.75} aria-hidden />
+                <Code size={16} strokeWidth={1.75} trigger="auto" />
               ) : (
                 <EditorIcon editor={preferred} size={20} />
               )}

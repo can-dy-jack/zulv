@@ -1,4 +1,7 @@
-import { Maximize2, Minimize2, PanelRight, Search } from "lucide-react";
+import Maximize2 from "kubai-icons-react/line/icons/maximize";
+import Minimize2 from "kubai-icons-react/line/icons/minimize";
+import Search from "kubai-icons-react/line/icons/search";
+import { PanelRight } from "lucide-react";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { isMacPlatform, useShortcuts, withShortcutHint } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
@@ -65,7 +68,7 @@ export function ThreadActions({ find, usage, openIn }: ThreadActionsProps) {
           onClick={find.onToggle}
           data-panel-toggle="find"
         >
-          <Search size={16} strokeWidth={1.75} aria-hidden />
+          <Search size={16} strokeWidth={1.75} trigger="auto" />
         </Control>
       )}
       {usage}
@@ -99,9 +102,9 @@ export function PanelControls({
           onClick={maximize.onToggle}
         >
           {maximize.maximized ? (
-            <Minimize2 size={16} strokeWidth={1.75} aria-hidden />
+            <Minimize2 size={16} strokeWidth={1.75} trigger="auto" />
           ) : (
-            <Maximize2 size={16} strokeWidth={1.75} aria-hidden />
+            <Maximize2 size={16} strokeWidth={1.75} trigger="auto" />
           )}
         </Control>
       )}

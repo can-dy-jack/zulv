@@ -1,4 +1,5 @@
-import { Download, LoaderCircle } from "lucide-react";
+import Download from "kubai-icons-react/line/icons/download";
+import { LoaderCircle } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { useConnectionStatus } from "../state/hooks.ts";
@@ -98,7 +99,7 @@ export function UpdatesButton({ onOpen }: { readonly onOpen: () => void }) {
             {upgrading ? (
               <LoaderCircle size={15} strokeWidth={2} className={styles.spinner} />
             ) : (
-              <Download size={15} strokeWidth={2} className={styles.download} />
+              <Download size={15} strokeWidth={2} trigger="auto" />
             )}
           </span>
           {count > 0 && (

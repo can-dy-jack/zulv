@@ -59,27 +59,6 @@
   display: inline-flex;
   overflow: hidden;
 }
-/* 悬停时箭头往下落一下再回来,像在下载 */
-.button:hover .download {
-  animation: updates-drop var(--duration-slow) var(--ease-out-strong);
-}
-@keyframes updates-drop {
-  0% {
-    transform: translateY(0);
-  }
-  45% {
-    transform: translateY(3px);
-    opacity: 0.4;
-  }
-  46% {
-    transform: translateY(-4px);
-  }
-  100% {
-    transform: translateY(0);
-    opacity: 1;
-  }
-}
-
 .spinner {
   animation: updates-spin 0.9s linear infinite;
 }
@@ -121,7 +100,6 @@
   .button:active {
     transform: none;
   }
-  .button:hover .download,
   .count {
     animation: none;
   }

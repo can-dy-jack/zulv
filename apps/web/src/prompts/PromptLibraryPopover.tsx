@@ -3,7 +3,6 @@ import { useNavigate } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowUpRight,
-  BookMarked,
   BookmarkPlus,
   Check,
   ChevronDown,
@@ -17,6 +16,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import BookMarked from "kubai-icons-react/line/icons/book-marked";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   formatShortcut,
@@ -498,7 +498,7 @@ export function PromptLibraryPopover({
           title={triggerTitle}
           data-composer-prompts
         >
-          <BookMarked size={15} strokeWidth={1.75} aria-hidden />
+          <BookMarked size={15} strokeWidth={1.75} trigger="auto" />
         </Button>
       }
     >
@@ -658,7 +658,7 @@ export function PromptLibraryPopover({
         ) : !isSplit ? (
           <div className={styles.emptyState}>
             <div className={styles.emptyBadge} aria-hidden>
-              <BookMarked size={18} strokeWidth={1.6} />
+              <BookMarked size={18} strokeWidth={1.6} trigger="none" />
             </div>
             <div className={styles.emptyTitle}>{t("prompts.empty")}</div>
             <p className={styles.emptyHint}>

@@ -22,21 +22,21 @@ import {
   type Run,
 } from "@zulv/contracts";
 import {
-  ArrowUp,
-  AtSign,
   CircleAlert,
   ClipboardPaste,
   CornerDownRight,
-  Paperclip,
-  ListChecks,
   LoaderCircle,
   Pencil,
-  Plus,
   Slash,
   Square,
   TriangleAlert,
   X,
 } from "lucide-react";
+import ArrowUp from "kubai-icons-react/line/icons/arrow-up";
+import AtSign from "kubai-icons-react/line/icons/at-sign";
+import ListChecks from "kubai-icons-react/line/icons/list-checks";
+import Paperclip from "kubai-icons-react/line/icons/paperclip";
+import Plus from "kubai-icons-react/line/icons/plus";
 import {
   useEffect,
   useId,
@@ -388,7 +388,7 @@ export function Composer({
       : [
           {
             label: t("attach.add"),
-            icon: <Paperclip size={14} strokeWidth={1.75} aria-hidden />,
+            icon: <Paperclip size={14} strokeWidth={1.75} trigger="auto" />,
             disabled: attachBlocked !== undefined || attachmentsFull,
             ...(attachBlocked !== undefined
               ? { description: attachBlocked }
@@ -403,7 +403,7 @@ export function Composer({
       : [
           {
             label: t("composer.addMention"),
-            icon: <AtSign size={14} strokeWidth={1.75} aria-hidden />,
+            icon: <AtSign size={14} strokeWidth={1.75} trigger="auto" />,
             description: t("composer.addMentionDescription"),
             onSelect: () => insertTrigger("mention"),
           },
@@ -419,7 +419,7 @@ export function Composer({
       : [
           {
             label: t("plan.mode"),
-            icon: <ListChecks size={14} strokeWidth={1.75} aria-hidden />,
+            icon: <ListChecks size={14} strokeWidth={1.75} trigger="auto" />,
             // 已经开着(比如刚换了不支持的 Provider)时仍可点,让用户能关掉
             description:
               plan.unsupported && !plan.on ? t("plan.unsupported") : t("plan.description"),
@@ -1128,7 +1128,7 @@ export function Composer({
                       title={t("composer.add")}
                       data-composer-add
                     >
-                      <Plus size={16} strokeWidth={1.75} aria-hidden />
+                      <Plus size={16} strokeWidth={1.75} trigger="auto" />
                     </Button>
                   }
                 />
@@ -1148,7 +1148,7 @@ export function Composer({
                       size={14}
                       strokeWidth={1.75}
                       className={styles.planChipIcon}
-                      aria-hidden
+                      trigger="none"
                     />
                     <X size={14} strokeWidth={2} className={styles.planChipX} aria-hidden />
                   </button>
@@ -1209,7 +1209,7 @@ export function Composer({
                       <Square size={11} strokeWidth={0} fill="currentColor" aria-hidden />
                     )
                   ) : (
-                    <ArrowUp size={16} strokeWidth={2} aria-hidden />
+                    <ArrowUp size={16} strokeWidth={2} trigger="auto" />
                   )}
                 </IconSwap>
               </Button>

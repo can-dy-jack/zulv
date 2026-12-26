@@ -19,17 +19,18 @@ import {
   Pin,
   PinOff,
   RefreshCw,
-  Search,
-  Settings,
-  Gauge,
-  ChartColumn,
   ShieldQuestion,
-  SquarePen,
   Trash2,
   Undo2,
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+// 高频入口用 Kubai 的线性图标(悬停所在按钮时有动画);按图标单独引入,开发时不加载整个库
+import ChartBar from "kubai-icons-react/line/icons/chart-bar";
+import Gauge from "kubai-icons-react/line/icons/gauge";
+import Search from "kubai-icons-react/line/icons/search";
+import Settings from "kubai-icons-react/line/icons/settings";
+import SquarePen from "kubai-icons-react/line/icons/square-pen";
 import { AddProjectDialog } from "./AddProjectDialog.tsx";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { newId, useScopes } from "../state/hooks.ts";
@@ -66,7 +67,8 @@ import { reportFailure } from "../ui/reportFailure.ts";
 import { DecorSlot } from "../theme/decor/DecorSlot.tsx";
 
 /** 三级图标:控件(搜索框、顶栏与底栏按钮)16px,行内操作按钮 14px,标题行和折叠箭头这类辅助图标 12px。 */
-const CONTROL_ICON = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
+/** 控件一级现在都是 Kubai 图标:悬停所在按钮时播放动画,不在按钮里的(搜索框里的放大镜)不动。 */
+const CONTROL_ICON = { size: 16, strokeWidth: 1.75, trigger: "auto" } as const;
 const ACTION_ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 const INLINE_ICON = { size: 12, strokeWidth: 1.75, "aria-hidden": true } as const;
 
@@ -744,7 +746,7 @@ export function Sidebar({
               aria-current={pathname === "/tokens" ? "page" : undefined}
               onClick={() => void navigate({ to: "/tokens" })}
             >
-              <ChartColumn {...CONTROL_ICON} />
+              <ChartBar {...CONTROL_ICON} />
             </Button>
           }
         >

@@ -1,5 +1,7 @@
 import { isScratchProject, type Project } from "@zulv/contracts";
-import { Folder, FolderPlus, Layers } from "lucide-react";
+import Folder from "kubai-icons-react/line/icons/folder";
+import FolderPlus from "kubai-icons-react/line/icons/folder-plus";
+import Layers from "kubai-icons-react/line/icons/layers";
 import { useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { ProjectIcon } from "../icons/ProjectIcon.tsx";
@@ -18,7 +20,7 @@ interface ProjectScopePickerProps {
   readonly onAddProject: (() => void) | undefined;
 }
 
-const ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
+const ICON = { size: 14, strokeWidth: 1.75, trigger: "auto" } as const;
 
 /** 侧栏顶部的项目筛选:选一个项目后侧栏只显示它的线程。 */
 export function ProjectScopePicker({
@@ -82,7 +84,7 @@ export function ProjectScopePicker({
         <Button variant="ghost" icon aria-pressed={scope !== null} aria-label={label} title={label}>
           <span className={styles.filterIcon} data-active={scope !== null || undefined}>
             {scope === null ? (
-              <Folder size={16} strokeWidth={1.75} aria-hidden />
+              <Folder size={16} strokeWidth={1.75} trigger="auto" />
             ) : (
               <ProjectIcon project={scope} size={16} />
             )}

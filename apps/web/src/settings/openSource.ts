@@ -178,6 +178,13 @@ export const OPEN_SOURCE_DEPENDENCIES: ReadonlyArray<OpenSourceDependency> = [
     scopes: ["web"],
   },
   {
+    name: "kubai-icons-react",
+    packages: ["kubai-icons-react"],
+    license: "MIT",
+    url: "https://icons.kubai.design",
+    scopes: ["web"],
+  },
+  {
     name: "lucide-react",
     packages: ["lucide-react"],
     license: "ISC",

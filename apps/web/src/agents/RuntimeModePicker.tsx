@@ -1,20 +1,18 @@
 import { RUNTIME_MODES, type RuntimeMode } from "@zulv/contracts";
-import {
-  ChevronDown,
-  Lock,
-  PenLine,
-  ShieldOff,
-  Sparkles,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+import type { KubaiIconComponent } from "kubai-icons-react";
+import Lock from "kubai-icons-react/line/icons/lock";
+import PenLine from "kubai-icons-react/line/icons/pencil-line";
+import ShieldOff from "kubai-icons-react/line/icons/shield-off";
+import Sparkles from "kubai-icons-react/line/icons/sparkles";
+import Zap from "kubai-icons-react/line/icons/zap";
+import { ChevronDown } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Menu } from "../ui/Menu.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import styles from "./RuntimeModePicker.module.css";
 
-const ICONS: Record<RuntimeMode, LucideIcon> = {
+const ICONS: Record<RuntimeMode, KubaiIconComponent> = {
   "approval-required": Lock,
   "auto-accept-edits": PenLine,
   "smart-approve": Sparkles,
@@ -68,7 +66,7 @@ export function RuntimeModePicker({
         delayDuration={150}
         trigger={
           <span className={styles.direct} tabIndex={0} data-runtime-mode="direct">
-            <Zap size={14} strokeWidth={1.75} aria-hidden />
+            <Zap size={14} strokeWidth={1.75} trigger="none" />
             <span className={styles.label}>{t("permission.direct")}</span>
           </span>
         }
@@ -94,7 +92,7 @@ export function RuntimeModePicker({
             strokeWidth={1.75}
             className={styles.icon}
             data-mode={value}
-            aria-hidden
+            trigger="auto"
           />
           <span className={styles.label}>{t(LABELS[value])}</span>
           <ChevronDown size={13} strokeWidth={1.75} className={styles.chevron} aria-hidden />
@@ -112,7 +110,7 @@ export function RuntimeModePicker({
                 strokeWidth={1.75}
                 className={styles.icon}
                 data-mode={mode}
-                aria-hidden
+                trigger="auto"
               />
             ),
             checked: mode === value,
