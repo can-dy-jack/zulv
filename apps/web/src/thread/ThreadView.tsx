@@ -1216,6 +1216,9 @@ export function ThreadView({
                             }
                             autoCompactPercent={autoCompactPercent}
                             onCompact={compact}
+                            running={activeRun !== undefined}
+                            inspecting={threadStats.inspecting}
+                            onInspect={threadStats.inspect}
                           />
                         )
                       }

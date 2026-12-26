@@ -2145,9 +2145,9 @@ export const zhTW = {
     usage: "已用 {{used}} / {{size}} tokens({{percent}}%)",
     left: "剩 {{percent}}%",
     estimated: "估算值：供應商沒有回報用量，依對話文字估算，實際會更多。",
-    thread: "本對話：{{summary}}",
-    threadTokens: "{{tokens}} tokens",
-    threadHit: "快取命中 {{percent}}",
+    thisThread: "本對話",
+    chipCost: "費用",
+    chipHit: "快取命中",
     category: {
       systemPrompt: "系統提示詞",
       systemTools: "系統工具",

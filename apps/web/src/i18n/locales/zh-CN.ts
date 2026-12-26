@@ -2147,9 +2147,9 @@ export const zhCN = {
     usage: "已用 {{used}} / {{size}} tokens({{percent}}%)",
     left: "剩 {{percent}}%",
     estimated: "估算值：提供商没有报告用量，按对话文字估的，实际会更多。",
-    thread: "本对话：{{summary}}",
-    threadTokens: "{{tokens}} tokens",
-    threadHit: "缓存命中 {{percent}}",
+    thisThread: "本对话",
+    chipCost: "费用",
+    chipHit: "缓存命中",
     category: {
       systemPrompt: "系统提示词",
       systemTools: "系统工具",

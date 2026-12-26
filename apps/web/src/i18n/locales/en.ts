@@ -2249,9 +2249,9 @@ export const en = {
     left: "{{percent}}% left",
     estimated:
       "Estimated: the provider does not report usage, so this is counted from the conversation text; the real number is higher.",
-    thread: "This conversation: {{summary}}",
-    threadTokens: "{{tokens}} tokens",
-    threadHit: "{{percent}} cache hits",
+    thisThread: "This thread",
+    chipCost: "cost",
+    chipHit: "cache hits",
     category: {
       systemPrompt: "System prompt",
       systemTools: "System tools",
