@@ -1,0 +1,152 @@
+/* 应用内提示。位置在这里,堆叠的偏移、缩放、高度和进出场由 Toast.tsx 用 motion 写。 */
+.viewport {
+  position: fixed;
+  /* 盖过对话框(≤58)、浮层(60)和下拉(70) */
+  z-index: 75;
+  width: min(356px, calc(100vw - 2 * var(--space-4)));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* F8 聚焦列表时它高度是 0,全局焦点框会画成一条线;展开本身就是反馈。要比全局 :focus-visible 优先 */
+.viewport:focus-visible {
+  outline: none;
+}
+
+/* 顶部让开标题栏和工具行;连接横幅出现时 --toolbar-height 是 0,仍要让开横幅那么高 */
+.viewport[data-side="top"] {
+  top: calc(max(var(--toolbar-height), 41px) + var(--space-2));
+}
+
+.viewport[data-side="bottom"] {
+  bottom: var(--space-4);
+}
+
+.viewport[data-align="left"] {
+  left: var(--space-4);
+}
+
+.viewport[data-align="center"] {
+  left: 50%;
+  translate: -50% 0;
+}
+
+.viewport[data-align="right"] {
+  right: var(--space-4);
+}
+
+/* 实底而不是毛玻璃:几张叠在一起时毛玻璃会糊成一片 */
+.toast {
+  position: absolute;
+  right: 0;
+  left: 0;
+  border-radius: var(--radius-lg);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  line-height: calc(var(--font-size-sm) + 7px);
+  -webkit-app-region: no-drag;
+}
+
+/* 缩放以远离锚定边的一侧为原点,后面的卡片才能露出边 */
+.toast[data-side="top"] {
+  top: 0;
+  transform-origin: center bottom;
+}
+
+.toast[data-side="bottom"] {
+  bottom: 0;
+  transform-origin: center top;
+}
+
+.toast:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* 展开时补上卡片之间的空隙,指针划过去不会算离开、又收起来 */
+.viewport[data-expanded] .toast::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: 9px;
+}
+
+.viewport[data-expanded] .toast[data-side="top"]::after {
+  bottom: 100%;
+}
+
+.viewport[data-expanded] .toast[data-side="bottom"]::after {
+  top: 100%;
+}
+
+.clip {
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+/* 收起时后面的卡片只露出边 */
+.clip[data-content-hidden] .body {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.icon {
+  flex: none;
+  /* 和标题第一行垂直对齐 */
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.toast[data-tone="success"] .icon {
+  color: var(--success);
+}
+
+.toast[data-tone="warning"] .icon {
+  color: var(--warning);
+}
+
+.toast[data-tone="error"] .icon {
+  color: var(--danger);
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.title {
+  font-weight: 600;
+}
+
+/* 长错误信息在卡片里滚动,保证全文还能选中复制 */
+.description {
+  max-height: calc(6 * (var(--font-size-sm) + 7px));
+  overflow: auto;
+  color: var(--text-2);
+  white-space: pre-wrap;
+}
+
+.action {
+  flex: none;
+  align-self: center;
+}
+
+.close {
+  flex: none;
+  margin: -1px -4px 0 0;
+}

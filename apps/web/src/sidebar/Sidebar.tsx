@@ -62,6 +62,7 @@ import { ProjectIcon } from "../icons/ProjectIcon.tsx";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
+import { reportFailure } from "../ui/reportFailure.ts";
 import { DecorSlot } from "../theme/decor/DecorSlot.tsx";
 
 /** 三级图标:控件(搜索框、顶栏与底栏按钮)16px,行内操作按钮 14px,标题行和折叠箭头这类辅助图标 12px。 */
@@ -128,8 +129,10 @@ function ThreadRow({
   const settled = thread.settledAt !== undefined;
   const toggleLabel = settled ? t("sidebar.unsettle") : t("sidebar.settle");
   const toggle = () =>
-    void (settled ? shell.unsettleThread(thread.id) : shell.settleThread(thread.id)).catch(
-      () => {},
+    reportFailure(
+      settled ? shell.unsettleThread(thread.id) : shell.settleThread(thread.id),
+      `settle:${thread.id}`,
+      t(settled ? "toast.unsettleFailed" : "toast.settleFailed"),
     );
   // 从命令面板、前进后退等地方切到这条线程时,把它滚进可见范围(已经看得见就不动)
   const button = useRef<HTMLButtonElement>(null);

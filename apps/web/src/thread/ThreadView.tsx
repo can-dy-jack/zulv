@@ -91,6 +91,7 @@ import { copyAttachment } from "../composer/attachments.ts";
 import { errorText } from "../i18n/messages.ts";
 import type { MenuItem } from "../ui/Menu.tsx";
 import { saveBlob } from "../ui/saveBlob.ts";
+import { reportFailure } from "../ui/reportFailure.ts";
 import { projectLabel } from "../sidebar/sidebarThreads.ts";
 import { exportFileName, threadToMarkdown } from "./threadMarkdown.ts";
 import { FadeIn } from "../ui/Motion.tsx";
@@ -205,10 +206,18 @@ export function ThreadView({
       (run) => isActiveRunStatus(run.status) || run.status === "queued",
     ) ?? false;
   const toggleSettled = () =>
-    void (settled ? shell.unsettleThread(threadId) : shell.settleThread(threadId)).catch(() => {});
+    reportFailure(
+      settled ? shell.unsettleThread(threadId) : shell.settleThread(threadId),
+      `settle:${threadId}`,
+      t(settled ? "toast.unsettleFailed" : "toast.settleFailed"),
+    );
   const pinned = state.projection?.thread.pinnedAt !== undefined;
   const togglePinned = () =>
-    void (pinned ? shell.unpinThread(threadId) : shell.pinThread(threadId)).catch(() => {});
+    reportFailure(
+      pinned ? shell.unpinThread(threadId) : shell.pinThread(threadId),
+      `pin:${threadId}`,
+      t(pinned ? "toast.unpinFailed" : "toast.pinFailed"),
+    );
   const deletion = useDeleteThread({
     onDelete: (target, discardWorktree) =>
       void thread.send({

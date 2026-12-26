@@ -27,6 +27,7 @@ import { ThemeDecor } from "./theme/decor/ThemeDecor.tsx";
 import { ChannelMarker } from "./layout/ChannelMarker.tsx";
 import { Titlebar } from "./layout/Titlebar.tsx";
 import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
+import { Toaster } from "./ui/Toast.tsx";
 import { ShellLayout } from "./layout/ShellLayout.tsx";
 import { usePanelRef, withUserIntent } from "./ui/Resizable.tsx";
 
@@ -298,6 +299,7 @@ export function App() {
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
       <GalleryHost />
+      <Toaster />
       <BrowserLayer />
       <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
       <AgentVersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} />

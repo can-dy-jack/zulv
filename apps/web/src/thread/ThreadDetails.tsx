@@ -29,6 +29,7 @@ import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { Popover } from "../ui/Popover.tsx";
+import { reportFailure } from "../ui/reportFailure.ts";
 import { useBranchMenuItems, type BranchActions } from "./branchMenu.tsx";
 import { aheadBehindText, branchLabel, changedFiles, OPERATION_KEYS } from "./gitBadge.ts";
 import {
@@ -569,7 +570,11 @@ function DetailsBody({
                     onClick={() => {
                       if (confirmPid !== process.pid) return setConfirmPid(process.pid);
                       setConfirmPid(null);
-                      void onStopProcess(process.pid).catch(() => {});
+                      reportFailure(
+                        onStopProcess(process.pid),
+                        `stop-process:${process.pid}`,
+                        t("toast.stopProcessFailed"),
+                      );
                     }}
                   >
                     {confirmPid === process.pid

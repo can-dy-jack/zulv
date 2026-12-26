@@ -5,6 +5,8 @@ import styles from "./Motion.module.css";
 /** 与 `theme/base.css` 的 `--duration-*` / `--ease` 保持一致(motion 吃数字,读不了 CSS 变量)。 */
 export const MOTION_DURATION = { fast: 0.12, base: 0.18, slow: 0.26 } as const;
 export const MOTION_EASE = [0.2, 0, 0, 1] as const;
+/** 对应 `--ease-out-strong`:滑入、弹出的表面用。 */
+export const MOTION_EASE_OUT_STRONG = [0.32, 0.72, 0, 1] as const;
 export const MOTION_TRANSITION = { duration: MOTION_DURATION.base, ease: MOTION_EASE } as const;
 
 /** 全局只挂一次:按需加载 motion 特性,并遵守系统的"减少动画"(位移/布局动画关掉,只留透明度)。 */

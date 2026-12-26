@@ -7,11 +7,19 @@ import {
 import { NOTIFICATION_KINDS } from "@zulv/notifications/detector";
 import { sendTestNotification } from "@zulv/notifications/notifier";
 import { Bell } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { SettingsRow, SettingsSection } from "../settings/primitives.tsx";
 import { Button } from "../ui/Button.tsx";
+import { Select } from "../ui/Select.tsx";
 import { Switch } from "../ui/Switch.tsx";
+import {
+  parseToastPosition,
+  TOAST_POSITIONS,
+  toastPrefs,
+  useToastPosition,
+} from "../ui/toastPrefs.ts";
+import { toast } from "../ui/toastStore.ts";
 import styles from "./NotificationsPage.module.css";
 import { notificationPreferences, useNotificationPreferences } from "./preferences.ts";
 import { systemNotificationSettingsUrl } from "./systemSettings.ts";
@@ -29,7 +37,56 @@ function useSupport() {
   return { support, request };
 }
 
-/** 设置 → 通知:总开关和预览、事件、提示音、前台规则。偏好只存在这台设备上。 */
+const TEST_TONES = ["success", "info", "warning", "error"] as const;
+
+/** 应用内提示(toast):出现的位置(选完弹一条看看效果)和测试按钮。 */
+function InAppSection() {
+  const { t } = useTranslation();
+  const position = useToastPosition();
+  const sent = useRef(0);
+  // 不给 id:每次都是新的一条,能看到堆叠
+  const sendTest = () => {
+    const tone = TEST_TONES[sent.current++ % TEST_TONES.length]!;
+    toast[tone](t(`notifications.inApp.test.tones.${tone}`), {
+      description: t(
+        tone === "error" ? "notifications.inApp.test.persistent" : "notifications.inApp.test.body",
+      ),
+    });
+  };
+  return (
+    <SettingsSection title={t("notifications.inApp.section")}>
+      <SettingsRow
+        title={t("notifications.inApp.position.title")}
+        description={t("notifications.inApp.position.description")}
+        control={
+          <Select
+            label={t("notifications.inApp.position.title")}
+            value={position}
+            options={TOAST_POSITIONS.map((value) => ({
+              value,
+              label: t(`notifications.inApp.positions.${value}`),
+            }))}
+            onChange={(value) => {
+              toastPrefs.setPosition(parseToastPosition(value));
+              toast(t("notifications.inApp.preview"), { id: "toast-position-preview" });
+            }}
+          />
+        }
+      />
+      <SettingsRow
+        title={t("notifications.inApp.test.title")}
+        description={t("notifications.inApp.test.description")}
+        control={
+          <Button size="sm" onClick={sendTest}>
+            {t("notifications.inApp.test.button")}
+          </Button>
+        }
+      />
+    </SettingsSection>
+  );
+}
+
+/** 设置 → 通知:系统通知(总开关和预览、事件、提示音、前台规则)和应用内提示的位置。偏好只存在这台设备上。 */
 export function NotificationsPage() {
   const { t } = useTranslation();
   const preferences = useNotificationPreferences();
@@ -140,6 +197,7 @@ export function NotificationsPage() {
           </Button>
         )}
       </p>
+      <InAppSection />
     </>
   );
 }
