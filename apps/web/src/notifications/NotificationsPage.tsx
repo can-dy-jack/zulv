@@ -6,12 +6,13 @@ import {
 } from "@zulv/notifications/permission";
 import { NOTIFICATION_KINDS } from "@zulv/notifications/detector";
 import { sendTestNotification } from "@zulv/notifications/notifier";
+import { Bell } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { SettingsRow, SettingsSection } from "../settings/primitives.tsx";
-import { Alert } from "../ui/Alert.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Switch } from "../ui/Switch.tsx";
+import styles from "./NotificationsPage.module.css";
 import { notificationPreferences, useNotificationPreferences } from "./preferences.ts";
 import { systemNotificationSettingsUrl } from "./systemSettings.ts";
 
@@ -28,7 +29,7 @@ function useSupport() {
   return { support, request };
 }
 
-/** 设置 → 通知:总开关、事件、提示音、前台规则。偏好只存在这台设备上。 */
+/** 设置 → 通知:总开关和预览、事件、提示音、前台规则。偏好只存在这台设备上。 */
 export function NotificationsPage() {
   const { t } = useTranslation();
   const preferences = useNotificationPreferences();
@@ -47,36 +48,21 @@ export function NotificationsPage() {
 
   return (
     <>
-      <Alert
-        tone="warning"
-        title={t("notifications.system.title")}
-        description={t("notifications.system.description")}
-        action={
-          systemSettingsUrl !== null && (
-            <Button size="sm" onClick={() => window.open(systemSettingsUrl)}>
-              {t("notifications.system.open")}
-            </Button>
-          )
-        }
-      />
       <SettingsSection>
-        <SettingsRow
-          title={t("notifications.permission.title")}
-          description={
-            support === "granted"
-              ? t("notifications.permission.hint.granted")
-              : t(`notifications.permission.hint.${support}`)
-          }
-          control={
-            support === "default" ? (
-              <Button size="sm" onClick={() => void request()}>
-                {t("notifications.permission.enable")}
-              </Button>
-            ) : (
-              <span>{t(`notifications.permission.state.${support}`)}</span>
-            )
-          }
-        />
+        <div className={styles.preview}>
+          <div className={styles.banner} aria-hidden>
+            <span className={styles.icon}>
+              <Bell size={16} strokeWidth={1.75} />
+            </span>
+            <div className={styles.bannerText}>
+              <div className={styles.bannerTitle}>zulv</div>
+              <div className={styles.bannerBody}>{t("notifications.message.completed")}</div>
+            </div>
+          </div>
+          <Button size="sm" disabled={support !== "granted"} onClick={sendTest}>
+            {t("notifications.test.button")}
+          </Button>
+        </div>
         <SettingsRow
           title={t("notifications.enabled.title")}
           description={t("notifications.enabled.description")}
@@ -88,19 +74,33 @@ export function NotificationsPage() {
             />
           }
         />
+        {support !== "granted" && (
+          <SettingsRow
+            title={t("notifications.permission.title")}
+            description={t(`notifications.permission.hint.${support}`)}
+            control={
+              support === "default" ? (
+                <Button size="sm" onClick={() => void request()}>
+                  {t("notifications.permission.enable")}
+                </Button>
+              ) : (
+                <span>{t(`notifications.permission.state.${support}`)}</span>
+              )
+            }
+          />
+        )}
       </SettingsSection>
       <SettingsSection title={t("notifications.events.section")}>
         {NOTIFICATION_KINDS.map((kind) => (
           <SettingsRow
             key={kind}
-            title={t(`notifications.events.${kind}.title`)}
-            description={t(`notifications.events.${kind}.description`)}
+            title={t(`notifications.events.${kind}`)}
             control={
               <Switch
                 checked={preferences.events[kind]}
                 disabled={!preferences.enabled}
                 onCheckedChange={(on) => notificationPreferences.setEvent(kind, on)}
-                aria-label={t(`notifications.events.${kind}.title`)}
+                aria-label={t(`notifications.events.${kind}`)}
               />
             }
           />
@@ -131,16 +131,15 @@ export function NotificationsPage() {
             />
           }
         />
-        <SettingsRow
-          title={t("notifications.test.title")}
-          description={t("notifications.test.description")}
-          control={
-            <Button size="sm" disabled={support !== "granted"} onClick={sendTest}>
-              {t("notifications.test.button")}
-            </Button>
-          }
-        />
       </SettingsSection>
+      <p className={styles.help}>
+        <span>{t("notifications.system.description")}</span>
+        {systemSettingsUrl !== null && (
+          <Button size="sm" onClick={() => window.open(systemSettingsUrl)}>
+            {t("notifications.system.open")}
+          </Button>
+        )}
+      </p>
     </>
   );
 }

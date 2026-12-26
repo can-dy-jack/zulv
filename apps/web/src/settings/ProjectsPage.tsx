@@ -8,6 +8,7 @@ import { shell } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
+import styles from "./ProjectsPage.module.css";
 
 /** 图标路径输入框:失焦或回车时保存(空串 = 清除,回到自动查找)。 */
 function IconPathInput({ project }: { readonly project: Project }) {
@@ -25,6 +26,8 @@ function IconPathInput({ project }: { readonly project: Project }) {
   return (
     <>
       <input
+        className={styles.iconPath}
+        aria-label={t("projectSettings.icon")}
         key={project.iconPath ?? ""}
         defaultValue={project.iconPath ?? ""}
         placeholder={t("projectSettings.iconPlaceholder")}
@@ -43,7 +46,7 @@ function IconPathInput({ project }: { readonly project: Project }) {
  * 移除项目:只从 zulv 里移除,项目目录不动;它的对话一起删掉。Git 项目让用户选 worktree
  * (包括此前删对话时保留的)一并删除还是留在磁盘上——项目移除后 设置 → Worktree 就管不到它们了。
  */
-function RemoveProjectRow({
+function ProjectHeader({
   project,
   threadCount,
   busy,
@@ -68,21 +71,24 @@ function RemoveProjectRow({
     }
   };
   return (
-    <SettingsRow
-      title={t("projectSettings.remove")}
-      description={busy ? t("projectSettings.removeBusy") : t("projectSettings.removeHint")}
-      control={
-        <Button
-          variant="danger"
-          size="sm"
-          disabled={busy || pending}
-          onClick={() => setConfirming(true)}
-        >
-          {t("projectSettings.removeAction")}
-        </Button>
-      }
-    >
-      {error !== null && <div className="form-error">{error}</div>}
+    <div className={styles.header}>
+      <ProjectIcon project={project} size={28} />
+      <div className={styles.identity}>
+        <div className={styles.name}>{project.name}</div>
+        <div className={styles.path} title={project.rootPath}>
+          {project.rootPath}
+        </div>
+        {busy && <div className={styles.note}>{t("projectSettings.removeBusy")}</div>}
+        {error !== null && <div className="form-error">{error}</div>}
+      </div>
+      <Button
+        variant="danger"
+        size="sm"
+        disabled={busy || pending}
+        onClick={() => setConfirming(true)}
+      >
+        {t("projectSettings.removeAction")}
+      </Button>
       <Dialog
         nested
         open={confirming}
@@ -110,7 +116,7 @@ function RemoveProjectRow({
           <Button onClick={() => setConfirming(false)}>{t("common.cancel")}</Button>
         </div>
       </Dialog>
-    </SettingsRow>
+    </div>
   );
 }
 
@@ -125,15 +131,8 @@ export function ProjectsPage() {
   return (
     <>
       {projects.map((project) => (
-        <SettingsSection key={project.id} title={`${project.name} · ${project.rootPath}`}>
-          <SettingsRow
-            title={t("projectSettings.icon")}
-            description={t("projectSettings.iconHint")}
-            control={<ProjectIcon project={project} size={20} />}
-          >
-            <IconPathInput project={project} />
-          </SettingsRow>
-          <RemoveProjectRow
+        <SettingsSection key={project.id}>
+          <ProjectHeader
             project={project}
             threadCount={
               snapshot.threads.filter((entry) => entry.thread.projectId === project.id).length
@@ -144,6 +143,11 @@ export function ProjectsPage() {
                 entry.latestRun !== null &&
                 isActiveRunStatus(entry.latestRun.status),
             )}
+          />
+          <SettingsRow
+            title={t("projectSettings.icon")}
+            description={t("projectSettings.iconHint")}
+            control={<IconPathInput project={project} />}
           />
         </SettingsSection>
       ))}

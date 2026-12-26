@@ -1,0 +1,34 @@
+.header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
+}
+
+.identity {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 600;
+}
+
+.path,
+.note {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note {
+  white-space: normal;
+}
+
+.iconPath {
+  width: 18rem;
+  max-width: 100%;
+}

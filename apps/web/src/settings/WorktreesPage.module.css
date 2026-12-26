@@ -1,23 +1,77 @@
 .project + .project {
   border-top: 1px solid var(--border-subtle);
 }
+
 .project summary {
-  padding: var(--space-3);
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   cursor: pointer;
-  color: var(--text-2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  list-style: none;
 }
+
+.project summary::-webkit-details-marker {
+  display: none;
+}
+
 .project summary:hover {
   background: var(--bg-hover);
 }
-.project summary strong {
-  font-weight: 500;
-  color: var(--text-1);
-}
-.project summary span {
-  margin-left: var(--space-2);
-  font-size: var(--font-size-sm);
+
+.chevron {
+  flex: none;
   color: var(--text-3);
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.project[open] .chevron {
+  transform: rotate(90deg);
+}
+
+.identity {
+  flex: 1;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 500;
+}
+
+.path,
+.mode {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.body {
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
+}
+
+.body input,
+.body textarea {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-code);
+}
+
+.env {
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid color-mix(in srgb, var(--border-subtle) 80%, transparent);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* 卡片有圆角但不裁剪:首尾两行的 hover 背景自己跟着圆 */
+.project:first-child summary {
+  border-radius: calc(var(--radius-lg) - 1px) calc(var(--radius-lg) - 1px) 0 0;
+}
+
+.project:last-child:not([open]) summary {
+  border-end-start-radius: calc(var(--radius-lg) - 1px);
+  border-end-end-radius: calc(var(--radius-lg) - 1px);
 }

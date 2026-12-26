@@ -71,3 +71,11 @@
   gap: var(--space-2);
   min-width: 0;
 }
+
+/* 行里的报错(输入框下面):跟说明文字同一档字号,不另外撑开间距 */
+.rowText :global(.form-error),
+.rowBody :global(.form-error),
+.control :global(.form-error) {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}

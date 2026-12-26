@@ -1,16 +1,20 @@
 import { isScratchProject, type ManagedWorktree, type Project } from "@zulv/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { ChevronRight } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { useScopes, useServerInfo, useStore } from "../state/hooks.ts";
+import { useConnectionStatus, useScopes, useServerInfo, useStore } from "../state/hooks.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { formatBytes } from "./InstallProgress.tsx";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { connection, shell } from "../state/runtime.ts";
+import { Alert } from "../ui/Alert.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import styles from "./WorktreesPage.module.css";
+import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Select } from "../ui/Select.tsx";
+import { ProjectIcon } from "../icons/ProjectIcon.tsx";
 import { rememberNewThreadProject } from "../new-thread/defaultTarget.ts";
 import { closeSettings } from "./openSettings.ts";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
@@ -93,7 +97,11 @@ function KeptWorktrees() {
     });
   };
 
+  const connected = useConnectionStatus() === "open";
+
   const refresh = useCallback(() => {
+    if (!connected) return;
+    setError(null);
     connection.request("listWorktrees").then(
       (next) => {
         setItems(next);
@@ -106,14 +114,15 @@ function KeptWorktrees() {
       (usage) => setSizes(new Map(usage.map((entry) => [entry.path, entry.bytes]))),
       () => {},
     );
-  }, []);
+  }, [connected]);
   useEffect(refresh, [refresh]);
   useEffect(() => {
+    if (!connected) return;
     connection.request("getServerSettings").then(
       (settings) => setCleanupDays(settings.worktreeCleanupDays),
       () => {},
     );
-  }, []);
+  }, [connected]);
 
   const saveDays = async (days: number) => {
     setError(null);
@@ -167,38 +176,6 @@ function KeptWorktrees() {
 
   return (
     <>
-      <SettingsSection title={t("worktrees.cleanup")}>
-        <SettingsRow
-          title={t("worktrees.autoCleanup")}
-          description={t("worktrees.autoCleanupHint")}
-          control={
-            cleanupDays !== null && (
-              <Select
-                label={t("worktrees.autoCleanup")}
-                value={String(cleanupDays)}
-                options={choices.map((value) => ({
-                  value: String(value),
-                  label: daysLabel(value),
-                }))}
-                onChange={(value) => void saveDays(Number(value))}
-              />
-            )
-          }
-        />
-        <SettingsRow
-          title={t("worktrees.cleanNow")}
-          description={notice ?? t("worktrees.cleanNowHint")}
-          control={
-            <Button
-              size="sm"
-              disabled={cleaning || !items.some((item) => !item.inUse)}
-              onClick={() => setConfirmCleanup(true)}
-            >
-              {cleaning ? t("worktrees.cleaning") : t("worktrees.cleanNowButton")}
-            </Button>
-          }
-        />
-      </SettingsSection>
       <Dialog
         nested
         open={confirmCleanup}
@@ -209,7 +186,7 @@ function KeptWorktrees() {
         <div className="delete-actions">
           <Button onClick={() => setConfirmCleanup(false)}>{t("common.cancel")}</Button>
           <Button variant="danger" onClick={() => void cleanNow()}>
-            {t("worktrees.cleanNowButton")}
+            {t("worktrees.cleanNow")}
           </Button>
         </div>
       </Dialog>
@@ -220,13 +197,40 @@ function KeptWorktrees() {
             : `${t("worktrees.kept")} · ${formatBytes(total)}`
         }
       >
+        <SettingsRow
+          title={t("worktrees.autoCleanup")}
+          description={notice ?? t("worktrees.autoCleanupHint")}
+          control={
+            <>
+              <Button
+                size="sm"
+                disabled={cleaning || !items.some((item) => !item.inUse)}
+                onClick={() => setConfirmCleanup(true)}
+              >
+                {cleaning ? t("worktrees.cleaning") : t("worktrees.cleanNow")}
+              </Button>
+              {cleanupDays !== null && (
+                <Select
+                  label={t("worktrees.autoCleanup")}
+                  value={String(cleanupDays)}
+                  options={choices.map((value) => ({
+                    value: String(value),
+                    label: daysLabel(value),
+                  }))}
+                  onChange={(value) => void saveDays(Number(value))}
+                />
+              )}
+            </>
+          }
+        />
         {items.map((item) => {
           const size = sizes.get(item.path);
           return (
             <SettingsRow
               key={item.path}
-              title={`${item.projectName} · ${item.branch}`}
+              title={item.branch}
               description={[
+                item.projectName,
                 item.changedFiles === 0 && item.commitsAhead === 0
                   ? t("worktrees.clean")
                   : t("worktrees.stats", { files: item.changedFiles, commits: item.commitsAhead }),
@@ -245,7 +249,7 @@ function KeptWorktrees() {
                   ) : (
                     <Button
                       size="sm"
-                      variant={confirming === item.path ? "primary" : "ghost"}
+                      variant={confirming === item.path ? "danger" : "ghost"}
                       onClick={() =>
                         confirming === item.path ? void remove(item) : setConfirming(item.path)
                       }
@@ -261,8 +265,8 @@ function KeptWorktrees() {
         {items.length === 0 && !error && (
           <SettingsRow title={t(loaded ? "worktrees.noneKept" : "common.loading")} />
         )}
-        {error !== null && <div className="form-error">{error}</div>}
       </SettingsSection>
+      {error !== null && <Alert tone="danger" title={error} />}
     </>
   );
 }
@@ -273,6 +277,11 @@ export function WorktreesPage() {
   const info = useServerInfo();
   const { shell: snapshot } = useStore(shell.store);
   const [error, setError] = useState<string | null>(null);
+  const connected = useConnectionStatus() === "open";
+  // 断线时的报错,重连后就过时了
+  useEffect(() => {
+    if (connected) setError(null);
+  }, [connected]);
   if (info === null || !info.scopes.includes("admin")) return null;
 
   const projects = snapshot.projects.filter((p) => p.isGit && !isScratchProject(p));
@@ -291,62 +300,80 @@ export function WorktreesPage() {
 
   return (
     <>
-      {error !== null && <div className="form-error">{error}</div>}
-      <KeptWorktrees />
+      {error !== null && <Alert tone="danger" title={error} />}
       {projects.length > 0 && (
         <SettingsSection title={t("worktrees.projects")}>
           {projects.map((project) => (
-            <details className={styles.project} key={project.id}>
+            <details
+              className={styles.project}
+              key={project.id}
+              // 只有一个项目时直接展开;之后开合由用户决定
+              open={projects.length === 1 ? true : undefined}
+            >
               <summary>
-                <strong>{project.name}</strong>
-                <span title={project.rootPath}>{project.rootPath}</span>
+                <ChevronRight size={14} className={styles.chevron} aria-hidden />
+                <ProjectIcon project={project} size={20} />
+                <div className={styles.identity}>
+                  <div className={styles.name}>{project.name}</div>
+                  <div className={styles.path} title={project.rootPath}>
+                    {project.rootPath}
+                  </div>
+                </div>
+                <span className={styles.mode}>
+                  {project.defaultThreadMode === "worktree"
+                    ? t("worktrees.modeWorktree")
+                    : t("worktrees.modeLocal")}
+                </span>
               </summary>
-              <SettingsRow
-                title={t("worktrees.defaultMode")}
-                description={t("worktrees.defaultModeHint")}
-                control={
-                  <Select
-                    label={t("worktrees.defaultMode")}
-                    value={project.defaultThreadMode ?? "local"}
-                    options={[
-                      { value: "local", label: t("worktrees.modeLocal") },
-                      { value: "worktree", label: t("worktrees.modeWorktree") },
-                    ]}
-                    onChange={(value) => void setMode(project, value)}
+              <div className={styles.body}>
+                <SettingsRow
+                  title={t("worktrees.defaultMode")}
+                  description={t("worktrees.defaultModeHint")}
+                  control={
+                    <SegmentedControl<"local" | "worktree">
+                      label={t("worktrees.defaultMode")}
+                      value={project.defaultThreadMode ?? "local"}
+                      options={[
+                        { value: "local", label: t("worktrees.modeLocal") },
+                        { value: "worktree", label: t("worktrees.modeWorktree") },
+                      ]}
+                      onChange={(value) => void setMode(project, value)}
+                    />
+                  }
+                />
+                <SettingsRow
+                  title={t("worktrees.setupCommand")}
+                  description={t("worktrees.setupCommandHint")}
+                >
+                  <SettingInput
+                    project={project}
+                    field="worktreeSetup"
+                    placeholder={t("worktrees.setupCommandPlaceholder")}
                   />
-                }
-              />
-              <SettingsRow
-                title={t("worktrees.setupCommand")}
-                description={t("worktrees.setupCommandHint")}
-              >
-                <SettingInput
-                  project={project}
-                  field="worktreeSetup"
-                  placeholder={t("worktrees.setupCommandPlaceholder")}
-                />
-              </SettingsRow>
-              <SettingsRow
-                title={t("worktrees.copyFiles")}
-                description={t("worktrees.copyFilesHint")}
-              >
-                <SettingInput
-                  project={project}
-                  field="worktreeCopy"
-                  placeholder={t("worktrees.copyFilesPlaceholder")}
-                  multiline
-                />
-              </SettingsRow>
-              <SettingsRow
-                title={t("worktrees.teardownCommand")}
-                description={t("worktrees.teardownCommandHint")}
-              >
-                <SettingInput
-                  project={project}
-                  field="worktreeTeardown"
-                  placeholder={t("worktrees.teardownCommandPlaceholder")}
-                />
-              </SettingsRow>
+                </SettingsRow>
+                <SettingsRow
+                  title={t("worktrees.copyFiles")}
+                  description={t("worktrees.copyFilesHint")}
+                >
+                  <SettingInput
+                    project={project}
+                    field="worktreeCopy"
+                    placeholder={t("worktrees.copyFilesPlaceholder")}
+                    multiline
+                  />
+                </SettingsRow>
+                <SettingsRow
+                  title={t("worktrees.teardownCommand")}
+                  description={t("worktrees.teardownCommandHint")}
+                >
+                  <SettingInput
+                    project={project}
+                    field="worktreeTeardown"
+                    placeholder={t("worktrees.teardownCommandPlaceholder")}
+                  />
+                </SettingsRow>
+                <div className={styles.env}>{t("worktrees.envHint")}</div>
+              </div>
             </details>
           ))}
         </SettingsSection>
@@ -356,6 +383,7 @@ export function WorktreesPage() {
           <SettingsRow title={t("worktrees.noGitProjects")} />
         </SettingsSection>
       )}
+      <KeptWorktrees />
     </>
   );
 }

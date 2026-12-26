@@ -128,6 +128,7 @@ const GROUPS: ReadonlyArray<GroupDef> = [
   },
   {
     id: "connection",
+    devOnly: true,
     pages: [
       {
         id: "devices",

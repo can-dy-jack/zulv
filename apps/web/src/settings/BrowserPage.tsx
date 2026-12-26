@@ -1,17 +1,15 @@
-import type { BrowserAgentMode, ServerSettings } from "@zulv/contracts";
-import { useEffect, useState } from "react";
+import type { BrowserAgentMode } from "@zulv/contracts";
 import { browserPrefsController, useBrowserPrefs } from "../browser/browserPrefs.ts";
 import { browserMode } from "../browser/driver.ts";
 import type { LinkPreference } from "../browser/linkRouting.ts";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
-import { errorText } from "../i18n/messages.ts";
 import { useScopes } from "../state/hooks.ts";
-import { connection } from "../state/runtime.ts";
 import { Alert } from "../ui/Alert.tsx";
-import { Select } from "../ui/Select.tsx";
+import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import { SettingsRow, SettingsSection } from "./primitives.tsx";
+import { useServerSettings } from "./useServerSettings.ts";
 
 const LINKS: ReadonlyArray<LinkPreference> = ["auto", "internal", "external"];
 const AGENT_MODES: ReadonlyArray<BrowserAgentMode> = ["off", "local", "any"];
@@ -32,13 +30,13 @@ export function BrowserPage() {
       <SettingsSection title={t("browserSettings.section")}>
         <SettingsRow
           title={t("browserSettings.links")}
-          description={t("browserSettings.linksDescription", { mod })}
+          description={t(`browserSettings.linkDescription.${prefs.links}`, { mod })}
           control={
-            <Select
+            <SegmentedControl<LinkPreference>
               label={t("browserSettings.links")}
               value={prefs.links}
               options={LINKS.map((value) => ({ value, label: t(`browserSettings.link.${value}`) }))}
-              onChange={(value) => browserPrefsController.setLinks(value as LinkPreference)}
+              onChange={(value) => browserPrefsController.setLinks(value)}
             />
           }
         />
@@ -72,41 +70,33 @@ export function BrowserPage() {
 
 function AgentSection() {
   const { t } = useTranslation();
-  const [settings, setSettings] = useState<ServerSettings | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    connection
-      .request("getServerSettings")
-      .then(setSettings, (reason: unknown) => setError(errorText(reason)));
-  }, []);
-  const save = async (browserAgent: BrowserAgentMode) => {
-    setError(null);
-    try {
-      setSettings(await connection.request("updateServerSettings", { browserAgent }));
-    } catch (reason) {
-      setError(errorText(reason));
-    }
-  };
+  const { settings, error, save } = useServerSettings();
   return (
-    <SettingsSection title={t("browserSettings.agentSection")}>
-      <SettingsRow
-        title={t("browserSettings.agent")}
-        description={t("browserSettings.agentDescription")}
-        control={
-          settings !== null && (
-            <Select
-              label={t("browserSettings.agent")}
-              value={settings.browserAgent}
-              options={AGENT_MODES.map((value) => ({
-                value,
-                label: t(`browserSettings.agentMode.${value}`),
-              }))}
-              onChange={(value) => void save(value as BrowserAgentMode)}
-            />
-          )
-        }
-      />
-      {error !== null && <div className="form-error">{error}</div>}
-    </SettingsSection>
+    <>
+      <SettingsSection title={t("browserSettings.agentSection")}>
+        <SettingsRow
+          title={t("browserSettings.agent")}
+          description={
+            settings === null
+              ? undefined
+              : t(`browserSettings.agentModeDescription.${settings.browserAgent}`)
+          }
+          control={
+            settings !== null && (
+              <SegmentedControl<BrowserAgentMode>
+                label={t("browserSettings.agent")}
+                value={settings.browserAgent}
+                options={AGENT_MODES.map((value) => ({
+                  value,
+                  label: t(`browserSettings.agentMode.${value}`),
+                }))}
+                onChange={(value) => void save({ browserAgent: value })}
+              />
+            )
+          }
+        />
+      </SettingsSection>
+      {error !== null && <Alert tone="danger" title={error} />}
+    </>
   );
 }

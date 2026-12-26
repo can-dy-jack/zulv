@@ -398,6 +398,7 @@ export const en = {
     retry: "Retry",
     loading: "Loading…",
     revoke: "Revoke",
+    disconnected: "Disconnected from the server. Try again in a moment.",
   },
   gallery: {
     title: "Image viewer",
@@ -586,9 +587,8 @@ export const en = {
       "↵ sends a single line, {{modSend}} sends multiple lines · ⇧↵ for a new line",
     legendModEnter: "{{modSend}} to send · ↵ for a new line",
     enter: "Enter",
-    modEnterMultiline: "{{mod}}+Enter for multiline messages",
-    modEnter: "{{mod}}+Enter always",
-    restoreDefault: "Restore default",
+    modEnterMultiline: "{{mod}}+Enter if multiline",
+    modEnter: "{{mod}}+Enter",
     busySendTitle: "Sending while a turn is running",
     busySendLegendQueue:
       "{{send}} to queue · {{alt}} to send now; providers without support always queue",
@@ -601,23 +601,19 @@ export const en = {
     section: "Conversation view",
     outline: "Message outline",
     outlineDescription:
-      "A short line for each of your messages along the left side: hover to preview one, click to jump to it. Hidden for short conversations and in narrow windows.",
+      "One tick per prompt: hover to preview, click to jump. Hidden under 4 messages or in narrow windows.",
     outlineSide: "Outline position",
-    outlineSideDescription: "Which side of the conversation the outline sits on.",
     outlineSide_left: "Left",
     outlineSide_right: "Right",
     scrollToBottom: "Scroll-to-bottom button",
-    scrollToBottomDescription:
-      "The button that floats above the composer while you read back through the history; it takes you to the latest reply.",
+    scrollToBottomDescription: "Shown above the composer while you scroll through history.",
     usage: "Quota button",
     usageDescription:
-      "The button at the top right that shows how much of the quota the conversation's agent has left; click it for the details. It looks up the quota on its own once the conversation has messages, and not at all when this is off.",
+      "At the top right of a conversation; shows the agent’s remaining quota. Turning it off stops automatic checks.",
     details: "Conversation details card",
     detailsDescription:
-      "A card at the top right of the timeline with the conversation's branch, to-dos, subagents and background tasks (terminals, browser tabs, local services, processes the agent started). In narrow windows it shrinks to a pill you can click.",
+      "Branch, todos, subagents and background tasks. Floating uses the empty space beside the content, and pushes it when there is none.",
     detailsLayout: "Details card position",
-    detailsLayoutDescription:
-      "Floating: the card sits in the empty space beside the conversation without moving it, and switches to pushing when there isn't enough room. Push content: the card takes up the right side and the conversation shifts left to make room.",
     detailsLayout_float: "Floating",
     detailsLayout_push: "Push content",
   },
@@ -1413,32 +1409,40 @@ export const en = {
     closeTab: "Close {{title}}",
   },
   browserSettings: {
-    section: "Built-in Browser",
-    links: "Where links open",
-    linksDescription:
-      "Links in conversations and terminals. Hold {{mod}} while clicking to do the opposite.",
+    section: "Links and preview",
+    links: "Open links in",
     link: {
-      auto: "Local and LAN addresses in the built-in browser, others in the system browser",
-      internal: "Always in the built-in browser",
-      external: "Always in the system browser",
+      auto: "Auto",
+      internal: "Built-in",
+      external: "System",
+    },
+    linkDescription: {
+      auto: "Local and LAN addresses open in the built-in browser, others in your system browser. {{mod}}-click does the opposite.",
+      internal:
+        "Everything opens in the built-in browser. {{mod}}-click to use your system browser.",
+      external:
+        "Everything opens in your system browser. {{mod}}-click to use the built-in browser.",
     },
     autoOpen: "Open new services automatically",
-    autoOpenDescription:
-      "When a thread’s terminal or agent starts a new dev server, open a browser tab right away.",
+    autoOpenDescription: "Opens a browser tab when the terminal or agent starts a dev server.",
     clearData: "Browsing data",
     clearDataDescription:
-      "All threads share one set of cookies and sign-ins in the built-in browser. To clear them, use View → Clear Built-in Browser Data… in the menu.",
-    webVersion: "Previews in the web version",
+      "All threads share cookies and sign-ins. To clear them, choose View → Clear Built-in Browser Data… in the menu.",
+    webVersion: "Web version preview",
     webVersionDescription:
-      "The web version previews addresses on the zulv server (localhost) through ports the server forwards, without screenshots. It does not work when zulv is opened over HTTPS; use the desktop app.",
-    agentSection: "Agents",
-    agent: "Agent browser control",
-    agentDescription:
-      "Whether agents can open pages, read them, click and take screenshots through zulv’s MCP. Limiting them to local addresses keeps prompt injection from steering an agent to sites you are signed in to; your own browsing in tabs is not affected.",
+      "Previews only the server’s localhost through a forwarded port, without screenshots. Unavailable over HTTPS; use the desktop app.",
+    agentSection: "Agent control",
+    agent: "Browser control",
     agentMode: {
-      off: "Not allowed",
-      local: "Local and LAN addresses only (recommended)",
+      off: "Off",
+      local: "Local only",
       any: "Any address",
+    },
+    agentModeDescription: {
+      off: "The agent can’t open or operate web pages.",
+      local:
+        "The agent can only open local and LAN addresses (recommended). Your own browsing isn’t affected.",
+      any: "The agent can open any site. Prompt injection in a page could lead it to sites you’re signed in to.",
     },
   },
   browser: {
@@ -1556,15 +1560,12 @@ export const en = {
       state: {
         unsupported: "Not supported",
         insecure: "Not supported",
-        default: "Not granted",
-        granted: "Granted",
         denied: "Blocked",
       },
       hint: {
         unsupported: "System notifications aren’t supported here.",
         insecure: "System notifications only work when the page is opened over https or localhost.",
         default: "Click “Enable system notifications” and choose Allow in the prompt.",
-        granted: "This device can show system notifications.",
         denied:
           "Allow zulv to send notifications in your browser or system settings, then come back.",
       },
@@ -1572,38 +1573,32 @@ export const en = {
     system: {
       title: "System notification settings",
       description:
-        "If the test notification doesn’t appear, allow zulv in your system’s notification settings and set the alert style to Banners or Alerts; also check that Focus / Do Not Disturb is off. On macOS the development build may be listed as “Electron”.",
+        "Not getting notifications? Allow zulv in your system notification settings and check Focus mode. Development builds appear as “Electron” on macOS.",
       open: "Open system settings",
     },
     enabled: {
       title: "Enable notifications",
       description:
-        "Show a system notification on this device when a reply finishes, a run fails, or approval is needed.",
+        "Alerts you when a reply finishes, a run fails or approval is needed. This device only.",
     },
     events: {
       section: "Notify me about",
-      completed: { title: "Reply finished", description: "When the agent finishes a reply." },
-      failed: { title: "Run failed", description: "When a run stops with an error." },
-      approval: {
-        title: "Approval needed",
-        description: "When the agent is waiting for you to approve an action.",
-      },
+      completed: "Reply finished",
+      failed: "Run failed",
+      approval: "Approval needed",
     },
     behavior: { section: "How to notify" },
     sound: {
       title: "Sound",
-      description:
-        "A finished reply, an approval request and a failed run each have their own chime. zulv plays it itself, so it doesn’t depend on your system’s notification sound settings.",
+      description: "Each event has its own tone, independent of system notification sounds.",
     },
     onlyWhenUnfocused: {
       title: "Only when the window isn’t in front",
       description:
-        "When off, you’ll also be notified about other conversations while the window is in front, but not the one you’re viewing.",
+        "When off, you're also notified in the foreground, except for the conversation you're viewing.",
     },
     test: {
-      title: "Test notification",
-      description: "Send a test notification to check that it arrives.",
-      button: "Send",
+      button: "Send test notification",
       body: "This is a test notification.",
     },
     message: {
@@ -1904,22 +1899,18 @@ export const en = {
   language: {
     section: "Interface language",
     title: "Language",
-    description:
-      "Follows the system language by default; English is used when the system language is not supported.",
+    description: "When following the system, unsupported languages fall back to English.",
     system: "Follow system",
-    systemCurrent: "Follow system (currently: {{name}})",
     dateTime: {
       section: "Date and time",
       timeZone: {
+        search: "Search time zones…",
+        empty: "No matching time zones",
         title: "Time zone",
-        description:
-          "Times in the interface are shown in this time zone. Follows the system by default.",
-        systemCurrent: "Follow system (currently: {{name}})",
       },
       dateStyle: {
         title: "Date format",
-        description: "Follows the conventions of the interface language by default.",
-        auto: "Follow interface language ({{example}})",
+        auto: "Auto ({{example}})",
         long: "Long ({{example}})",
         iso: "Year-month-day ({{example}})",
         ymd: "Year/month/day ({{example}})",
@@ -1928,10 +1919,9 @@ export const en = {
       },
       hourCycle: {
         title: "Time format",
-        description: "Follows the conventions of the interface language by default.",
-        auto: "Follow interface language ({{example}})",
-        h12: "12-hour ({{example}})",
-        h23: "24-hour ({{example}})",
+        auto: "Auto",
+        h12: "12-hour",
+        h23: "24-hour",
       },
     },
   },
@@ -2060,13 +2050,9 @@ export const en = {
   },
   projectSettings: {
     icon: "Icon",
-    iconHint:
-      "Leave empty to detect it (a favicon, an icon declared in index.html, or the icon field of .zulv/project.json in the project). Use an absolute path or one relative to the project; svg, png, ico, jpg or webp, up to 256 KB.",
+    iconHint: "Leave empty to detect. svg, png, ico, jpg or webp, up to 256 KB.",
     iconPlaceholder: "e.g. assets/logo.svg or ~/icons/app.png",
     noProjects: "No projects yet",
-    remove: "Remove project",
-    removeHint:
-      "Remove this project and all of its threads from zulv. The project folder is not deleted.",
     removeBusy:
       "Some threads in this project are running or have queued messages. Stop them before removing it.",
     removeAction: "Remove",
@@ -2080,67 +2066,65 @@ export const en = {
     removeKeep: "Remove, keep worktrees",
   },
   threadSettings: {
+    section: "Runs and archiving",
     autoSettle: "Auto-settle",
     autoSettleHint:
-      "Conversations with no activity for this long move to the sidebar’s Settled section. Ones with a running or queued message, or an open terminal, are left alone. A new message brings a settled conversation back.",
+      "Settles idle conversations. Running ones, those with queued messages or open terminals stay; a new message brings one back.",
     off: "Off",
     days_one: "{{count}} day",
     days_other: "{{count}} days",
     streaming: "Reply streaming",
     streamingHint:
-      "Real time: text appears as it is generated. By paragraph: a paragraph, list item or code block appears once it is complete, which keeps the view steadier and sends less; if the agent pauses, everything written so far is shown.",
+      "Real time shows text as it’s generated. By paragraph is steadier and sends less data.",
     streamingRealtime: "Real time",
     streamingParagraph: "By paragraph",
     autoCompact: "Compact context automatically",
     keepAwake: "Keep the computer awake while agents run",
     keepAwakeHint:
-      "While a turn is running, the computer does not go to sleep when idle; the display still turns off and locks as usual. A turn waiting for approval keeps it awake for up to 30 minutes, and sleep is allowed again 1 minute after the last turn ends. macOS only; closing the lid or choosing Sleep still puts it to sleep.",
+      "macOS only. The display still sleeps; approvals hold it for up to 30 minutes. It still sleeps if you close the lid or choose Sleep.",
     promptSuggestions: "Next-step suggestions",
     promptSuggestionsHint:
-      "After a turn, show the message the provider predicts you will send next in the composer; press Tab or → to fill it in. Only Claude Code gives suggestions, at the cost of one extra cached request per turn. Takes effect for new sessions.",
+      "Prefills your likely next message; accept with Tab or →. Claude Code only, one extra cached request per turn, new sessions only.",
     autoCompactHint:
-      "When context usage reaches this share, providers that cannot compact on their own are compacted once (after the current turn): zulv asks for a summary and continues in a fresh session from it. Claude Code, Codex and pi compact themselves and are not affected.",
+      "For providers that don’t compact themselves: at this level, summarizes after the turn and starts a new session.",
     percent: "{{value}}%",
   },
   worktrees: {
     projects: "Per-project settings",
     defaultMode: "Default workspace mode",
-    defaultModeHint: "Used by ↵ when creating a conversation; ⌘↵ always uses the other mode",
+    defaultModeHint: "Used when you press ↵ on a new conversation; ⌘↵ uses the other.",
     modeLocal: "Project directory",
     modeWorktree: "Dedicated worktree",
     setupCommand: "Setup command",
-    setupCommandHint:
-      "Runs in the worktree when it is first created (e.g. pnpm install). Environment: $ZULV_PROJECT_ROOT (project directory), $ZULV_WORKTREE_PATH (worktree root). Leave empty to skip.",
+    setupCommandHint: "Runs when a worktree is first created. Leave empty to skip.",
     setupCommandPlaceholder: "e.g. pnpm install",
     copyFiles: "Files to copy into a worktree",
     copyFilesHint:
-      "When a worktree is created, these ignored files or folders (such as .env) are copied from the project folder; existing files are not overwritten. One relative path per line; lines starting with # are comments.",
+      "Copies gitignored files such as .env without overwriting. One relative path per line; # starts a comment.",
     copyFilesPlaceholder: ".env\n.env.local",
     teardownCommand: "Command before removal",
-    teardownCommandHint:
-      "Runs inside a worktree right before it is removed (for example to stop a dev server); a failure does not stop the removal. Same environment variables as the setup command, plus $ZULV_WORKTREE_ID and $ZULV_PORT, a port that is stable per worktree (also available to the setup command, so it can go into .env).",
+    teardownCommandHint: "Runs before a worktree is deleted; failures don’t block deletion.",
     teardownCommandPlaceholder: 'e.g. pkill -f "$ZULV_WORKTREE_PATH"',
     noGitProjects: "No Git projects yet",
     kept: "Worktree storage",
     inUse: "In use",
     confirmCleanup:
-      "Delete eligible worktree directories and branches across all projects, including files ignored by Git? This cannot be undone.",
+      "Regardless of idle time, deletes worktrees and branches in all projects that have no conversation, uncommitted changes or unique commits, including ignored files. This can’t be undone.",
     clean: "No changes",
     stats: "{{files}} uncommitted files · {{commits}} commits ahead",
     confirmRemove: "Confirm (changes are lost)",
-    cleanup: "Cleanup",
     autoCleanup: "Auto-remove idle worktrees",
     autoCleanupHint:
-      "Checks hourly. Removes idle worktrees and branches with no conversations, uncommitted changes or unique commits. Git-ignored files are deleted too.",
+      "Checked hourly. Deletes only worktrees and branches with no conversation, uncommitted changes or unique commits, including ignored files.",
     cleanNow: "Clean up now",
-    cleanNowHint: "Apply the same rules across all projects, regardless of idle time.",
-    cleanNowButton: "Clean up",
     cleaning: "Cleaning up…",
     cleanupDone:
       "Removed {{removed}} worktree(s); {{kept}} left because they have changes, unmerged commits or could not be removed.",
     lastUsed: "last used {{time}}",
     newThread: "Start a conversation here",
     noneKept: "No worktrees yet",
+    envHint:
+      "Environment variables for commands: $ZULV_PROJECT_ROOT (project directory), $ZULV_WORKTREE_PATH (worktree root), $ZULV_WORKTREE_ID, $ZULV_PORT (a port per worktree; you can write it to .env).",
   },
   agent: {
     label: "Provider",

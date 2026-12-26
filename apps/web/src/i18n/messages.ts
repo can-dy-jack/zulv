@@ -1,4 +1,4 @@
-import { RpcRequestError } from "@zulv/client-runtime/connection";
+import { ConnectionLost, RpcRequestError } from "@zulv/client-runtime/connection";
 import type { MessageRef } from "@zulv/contracts";
 import { ThemeInputError } from "../theme/derive.ts";
 import { i18n } from "./index.ts";
@@ -33,6 +33,7 @@ export const itemText = (item: { text: string; message?: MessageRef }): string =
 export function errorText(reason: unknown): string {
   if (reason instanceof RpcRequestError && reason.ref !== undefined)
     return serverMessage(reason.ref);
+  if (reason instanceof ConnectionLost) return translate("common.disconnected");
   if (reason instanceof ThemeInputError) return translate(reason.key, reason.params);
   return reason instanceof Error ? reason.message : String(reason);
 }
