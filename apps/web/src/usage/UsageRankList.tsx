@@ -1,9 +1,11 @@
-import type { UsageGroup, UsageTotals } from "@zulv/contracts";
+import type { UsageGroup, UsageModelSource, UsageTotals } from "@zulv/contracts";
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Search, SearchX } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { Tooltip } from "../ui/Tooltip.tsx";
+import { MarkIcon } from "./usageMark.tsx";
 import type { UsageOption } from "./UsageMultiFilter.tsx";
 import { useAmountFormat, useMetricLabel, useUnitText, useUsageSource } from "./usageUnit.tsx";
 import { cacheHitRate, costText, formatPercent, metricValue, type Metric } from "./usageFormat.ts";
@@ -13,20 +15,23 @@ import styles from "./UsageRankList.module.css";
 const PAGE_SIZE = 10;
 type SortKey = "name" | "share" | "turns" | "hit" | "tokens" | "cost";
 type SortDir = "asc" | "desc";
+/** 模型分组带 `sources`:悬停名字能看到合进了哪些。 */
+type RankGroup = UsageGroup & { readonly sources?: ReadonlyArray<UsageModelSource> };
 
 interface Props<T extends string> {
   readonly dimension: T;
   readonly tabs: ReadonlyArray<{ value: T; label: string; count: number }>;
   readonly onDimension: (value: T) => void;
   readonly options: ReadonlyArray<UsageOption>;
-  readonly groups: ReadonlyArray<UsageGroup>;
+  readonly groups: ReadonlyArray<RankGroup>;
+  readonly agentOf: (agentId: string) => UsageOption;
   readonly totals: UsageTotals;
   readonly metric: Metric;
   readonly onPick: (key: string) => void;
 }
 
 interface RankedRow {
-  readonly group: UsageGroup;
+  readonly group: RankGroup;
   readonly key: string;
   readonly label: string;
   readonly icon: ReactNode;
@@ -42,6 +47,7 @@ export function UsageRankList<T extends string>({
   onDimension,
   options,
   groups,
+  agentOf,
   totals,
   metric,
   onPick,
@@ -139,6 +145,30 @@ export function UsageRankList<T extends string>({
       </button>
     );
   };
+  // 每个来源两行:agent 和当前口径的量,下面是原来记的名字(带渠道前缀,可能很长)
+  const sourceList = (sources: ReadonlyArray<UsageModelSource>) => (
+    <span className={styles.sources}>
+      {sources.map((source) => {
+        const agent = agentOf(source.agentId);
+        return (
+          <Fragment key={JSON.stringify([source.agentId, source.model])}>
+            <span className={styles.sourceAgent}>
+              {agent.mark && <MarkIcon mark={agent.mark} size="xs" />}
+              {agent.label}
+            </span>
+            <span className={styles.sourceValue}>
+              {metric === "cost"
+                ? costText(source, locale)
+                : formatAmount(source.totalTokens, locale)}
+            </span>
+            <span className={styles.sourceModel}>
+              {source.model ?? t("tokensPage.unknownModel")}
+            </span>
+          </Fragment>
+        );
+      })}
+    </span>
+  );
   return (
     <div className={styles.root}>
       <div className={styles.header}>
@@ -183,6 +213,13 @@ export function UsageRankList<T extends string>({
           .map(({ key, label, icon, group, value, rate: hit }) => {
             const fraction = total && value !== null ? value / total : null;
             const color = colors[colorIndex.get(key)! % colors.length];
+            // 空 title 盖掉整行的原生提示,免得和下面的明细叠在一起
+            const name = (
+              <span className={styles.name} title={group.sources && ""}>
+                {icon}
+                <span>{label}</span>
+              </span>
+            );
             return (
               <button
                 type="button"
@@ -191,10 +228,13 @@ export function UsageRankList<T extends string>({
                 title={`${t("tokensPage.onlyThis")}: ${label}`}
                 onClick={() => onPick(key)}
               >
-                <span className={styles.name}>
-                  {icon}
-                  <span>{label}</span>
-                </span>
+                {group.sources ? (
+                  <Tooltip trigger={name} align="start">
+                    {sourceList(group.sources)}
+                  </Tooltip>
+                ) : (
+                  name
+                )}
                 <span className={styles.share}>
                   <span className={styles.track}>
                     <span style={{ width: `${(fraction ?? 0) * 100}%`, color }} />

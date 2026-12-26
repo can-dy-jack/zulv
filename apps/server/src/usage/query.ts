@@ -6,6 +6,7 @@ import {
   summarizeUsageCells,
   usageBuckets,
   usageModelKey,
+  usageModelName,
   type ModelPricing,
   type UsageRecord,
 } from "@zulv/usage";
@@ -81,7 +82,7 @@ function readUsage(db: Db, params: UsageSummaryParams) {
       (record) =>
         (agents === null || agents.has(record.agentId)) &&
         (projects === null || projects.has(record.projectId ?? "")) &&
-        (models === null || models.has(usageModelKey(record) ?? "")),
+        (models === null || models.has(usageModelName(record) ?? "")),
     );
 
   const column = (name: string) =>
@@ -97,7 +98,7 @@ function readUsage(db: Db, params: UsageSummaryParams) {
       db.prepare("SELECT DISTINCT model_id FROM usage_records").all() as unknown as Array<{
         model_id: string | null;
       }>
-    ).map((row) => usageModelKey({ modelId: row.model_id }) ?? ""),
+    ).map((row) => usageModelName({ modelId: row.model_id }) ?? ""),
   );
   const span = db
     .prepare("SELECT MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM usage_records")
@@ -131,6 +132,10 @@ const pricingFor = (
   resolvePricing?: (model: string) => ModelPricing | null,
 ) => (params.source === "credits" ? creditPricingResolver(db) : resolvePricing);
 
+/** 点数的模型是 `<provider>/<模型>`,前缀是计费方,不能去掉。 */
+const modelKeyFor = (params: UsageSummaryParams) =>
+  params.source === "credits" ? usageModelKey : usageModelName;
+
 export function summarizeStoredUsage(
   db: Db,
   params: UsageSummaryParams,
@@ -139,9 +144,11 @@ export function summarizeStoredUsage(
   const { records, filters, coverage } = readUsage(db, params);
   resolvePricing = pricingFor(db, params, resolvePricing);
   const { tzOffsetMinutes, to } = params;
+  const modelKeyOf = modelKeyFor(params);
   const { byDay: _byDay, ...summary } = summarizeUsage(records, {
     tzOffsetMinutes,
     resolvePricing,
+    modelKeyOf,
   });
   const from =
     coverage.first === null ? params.from : Math.min(Math.max(params.from, coverage.first), to);
@@ -153,7 +160,12 @@ export function summarizeStoredUsage(
     series: {
       granularity,
       buckets: usageBuckets(from, to, tzOffsetMinutes, granularity),
-      cells: summarizeUsageCells(records, { tzOffsetMinutes, granularity, resolvePricing }),
+      cells: summarizeUsageCells(records, {
+        tzOffsetMinutes,
+        granularity,
+        resolvePricing,
+        modelKeyOf,
+      }),
     },
     ...(params.source === "credits" ? {} : { credits: creditTotalsOf(db, params) }),
   };
@@ -174,6 +186,7 @@ export function storedUsagePatterns(
       to: params.to,
       tzOffsetMinutes: params.tzOffsetMinutes,
       resolvePricing,
+      modelKeyOf: modelKeyFor(params),
     }),
     filters,
     coverage,

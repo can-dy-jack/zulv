@@ -3,6 +3,7 @@ import type {
   ModelPricing,
   UsageDay,
   UsageGroup,
+  UsageModelGroup,
   UsageRecord,
   UsageSummary,
   UsageTotals,
@@ -44,9 +45,23 @@ const empty = (): Bucket => ({ ...emptyTotals(), runs: new Set() });
 
 export const emptyUsageTotals = (): UsageTotals => emptyTotals();
 
-/** 统计里的模型维度的键:规整过的模型名;没记到模型是 null。 */
+/** 规整过的模型名(见 `normalizeModelId`),带渠道前缀;没记到模型是 null。点数按它分组:前缀是计费方。 */
 export const usageModelKey = (record: Pick<UsageRecord, "modelId">): string | null =>
   record.modelId === null || record.modelId.trim() === "" ? null : normalizeModelId(record.modelId);
+
+/** 自动路由、默认这类不是具体模型,去掉前缀会把不同渠道的混成一个。 */
+const UNSPECIFIC_NAMES: ReadonlySet<string> = new Set(["auto", "default"]);
+
+/**
+ * token 用量按模型分组用的名字:再去掉渠道前缀(`opencode-go/x`、`openrouter/google/x` → `x`),
+ * 同一个模型经不同渠道、不同 agent 用的算在一起。带日期的名字是不同版本(价格可能不同),保持分开。
+ */
+export const usageModelName = (record: Pick<UsageRecord, "modelId">): string | null => {
+  const key = usageModelKey(record);
+  if (key === null) return null;
+  const tail = key.slice(key.lastIndexOf("/") + 1);
+  return tail === "" || UNSPECIFIC_NAMES.has(tail) ? key : tail;
+};
 
 const DAY_MS = 86_400_000;
 
@@ -60,6 +75,8 @@ export interface SummarizeUsageOptions {
   /** 给了就把 byDay 补成从 from 到 to 的连续日期(没有用量的日子是 0),图表不用自己补。 */
   readonly fill?: { readonly from: number; readonly to: number };
   readonly resolvePricing?: ((model: string) => ModelPricing | null) | undefined;
+  /** 模型按什么分组:默认 `usageModelName`;点数传 `usageModelKey`,保留前缀。 */
+  readonly modelKeyOf?: ((record: UsageRecord) => string | null) | undefined;
 }
 
 function add(target: Bucket, record: UsageRecord, cost: ReturnType<typeof costOfUsage>) {
@@ -103,10 +120,13 @@ export function summarizeUsage(
   options: SummarizeUsageOptions = {},
 ): UsageSummary {
   const tz = options.tzOffsetMinutes ?? 0;
+  const modelKeyOf = options.modelKeyOf ?? usageModelName;
   const totals = empty();
   const days = new Map<string, Bucket>();
   const agents = new Map<string | null, Bucket>();
   const models = new Map<string | null, Bucket>();
+  // 每个模型分组里再按 (agent, 原来记的名字) 分,界面上能看出合进了哪些
+  const modelSources = new Map<string | null, Map<string | null, Bucket>>();
   const projects = new Map<string | null, Bucket>();
   for (const record of records) {
     const cost = costOfUsage(record, record.modelId, record.costUsd, options.resolvePricing);
@@ -116,7 +136,11 @@ export function summarizeUsage(
     if (day === undefined) days.set(date, (day = empty()));
     add(day, record, cost);
     groupBy(agents, record.agentId, record, cost);
-    groupBy(models, usageModelKey(record), record, cost);
+    const model = modelKeyOf(record);
+    groupBy(models, model, record, cost);
+    let sources = modelSources.get(model);
+    if (sources === undefined) modelSources.set(model, (sources = new Map()));
+    groupBy(sources, JSON.stringify([record.agentId, usageModelKey(record)]), record, cost);
     groupBy(projects, record.projectId, record, cost);
   }
   if (options.fill !== undefined) {
@@ -136,7 +160,13 @@ export function summarizeUsage(
     totals: finish(totals),
     byDay,
     byAgent: toGroups(agents),
-    byModel: toGroups(models),
+    byModel: toGroups(models).map((group): UsageModelGroup => ({
+      ...group,
+      sources: toGroups(modelSources.get(group.key)!).map(({ key, ...source }) => {
+        const [agentId, model] = JSON.parse(key!) as [string, string | null];
+        return { ...source, agentId, model };
+      }),
+    })),
     byProject: toGroups(projects),
   };
 }
@@ -147,6 +177,7 @@ export function summarizePatterns(
   options: SummarizeUsageOptions & { readonly from: number; readonly to: number },
 ) {
   const tz = options.tzOffsetMinutes ?? 0;
+  const modelKeyOf = options.modelKeyOf ?? usageModelName;
   const totals = empty();
   const groups = () => new Map<string | null, Bucket>();
   const days = new Map<string, { total: Bucket; agents: ReturnType<typeof groups> }>();
@@ -171,7 +202,7 @@ export function summarizePatterns(
     add(week[(local.getUTCDay() + 6) % 7]![hour]!, record, cost);
     add(slot.total, record, cost);
     groupBy(slot.agent, record.agentId, record, cost);
-    groupBy(slot.model, usageModelKey(record), record, cost);
+    groupBy(slot.model, modelKeyOf(record), record, cost);
     groupBy(slot.project, record.projectId, record, cost);
   }
   const from = usageDateKey(options.from, tz);

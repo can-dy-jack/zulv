@@ -4,12 +4,15 @@ import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Popover } from "../ui/Popover.tsx";
 import { isSelected, only, toggleSelection, type Selection } from "./usageSelection.ts";
+import type { UsageMark } from "./usageMark.tsx";
 import styles from "./UsageMultiFilter.module.css";
 
 export interface UsageOption {
   readonly value: string;
   readonly label: string;
   readonly icon?: ReactNode;
+  /** 图标的数据:图表按它画图片。模型没有图标。 */
+  readonly mark?: UsageMark;
 }
 
 interface Props {

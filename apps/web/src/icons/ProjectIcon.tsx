@@ -13,7 +13,8 @@ const iconCacheKey = (project: Project): string =>
   `${project.id}\0${project.rootPath}\0${project.iconPath ?? ""}`;
 
 /** 按项目取图标(服务端在项目目录里找);同一个项目只请求一次,失败(如断线)不缓存,下次再试。 */
-function loadProjectIcon(project: Project, key: string): Promise<string | null> {
+export function loadProjectIcon(project: Project): Promise<string | null> {
+  const key = iconCacheKey(project);
   if (resolvedIcons.has(key)) {
     return Promise.resolve(resolvedIcons.get(key) ?? null);
   }
@@ -54,7 +55,7 @@ export function ProjectIcon({ project, size = 14 }: ProjectIconProps) {
   useEffect(() => {
     if (scratch || resolvedIcons.has(key)) return;
     let cancelled = false;
-    void loadProjectIcon(project, key).then((dataUrl) => {
+    void loadProjectIcon(project).then((dataUrl) => {
       if (!cancelled) setLoaded({ key, src: dataUrl });
     });
     return () => {

@@ -140,6 +140,30 @@
   text-align: left;
   font-size: var(--font-size-base);
 }
+/* 模型名悬停的来源明细 */
+.sources {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-4);
+}
+.sourceAgent {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.sourceValue {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sourceModel {
+  grid-column: 1 / -1;
+  padding-left: 17px;
+  color: var(--text-3);
+}
+.sourceModel:not(:last-child) {
+  margin-bottom: 4px;
+}
 .name > span:last-child {
   overflow: hidden;
   text-overflow: ellipsis;

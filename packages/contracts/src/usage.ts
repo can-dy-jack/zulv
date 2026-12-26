@@ -30,6 +30,20 @@ export const UsageGroup = Schema.Struct({
 });
 export type UsageGroup = typeof UsageGroup.Type;
 
+/** 合进同一个模型分组的一项来源:哪个 agent 用的,原来记的名字(带渠道前缀;null = 没记到模型)。 */
+export const UsageModelSource = Schema.Struct({
+  ...UsageTotals.fields,
+  agentId: Schema.String,
+  model: Schema.NullOr(Schema.String),
+});
+export type UsageModelSource = typeof UsageModelSource.Type;
+
+export const UsageModelGroup = Schema.Struct({
+  ...UsageGroup.fields,
+  sources: Schema.Array(UsageModelSource),
+});
+export type UsageModelGroup = typeof UsageModelGroup.Type;
+
 /**
  * 最细的统计格子:一个时间桶里某 agent × 模型 × 项目的用量(界面按任意维度叠加或做透视)。
  * `modelId` / `projectId` 为 "" 表示"未知"。不含回合数:一个回合用了几个模型时回合数不能相加。
@@ -116,7 +130,7 @@ export const UsageSummaryResult = Schema.Struct({
   ...UsageContext.fields,
   series: UsageSeries,
   byAgent: Schema.Array(UsageGroup),
-  byModel: Schema.Array(UsageGroup),
+  byModel: Schema.Array(UsageModelGroup),
   byProject: Schema.Array(UsageGroup),
   credits: Schema.optionalKey(UsageCreditTotals),
 });

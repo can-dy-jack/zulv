@@ -191,6 +191,25 @@
 .calendar[data-compact="true"] .cell[data-level="5"] {
   color: var(--bg-app);
 }
+/* 小时图的 tooltip 是 ECharts 挂出来的 DOM,类名照样生效 */
+.tipLine {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: pre;
+}
+.tipIcon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  object-fit: contain;
+}
+.detailName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .detail {
   display: grid;
   gap: var(--space-1);

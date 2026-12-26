@@ -1,5 +1,5 @@
 import { costOfUsage } from "./pricing.ts";
-import { usageModelKey } from "./summarize.ts";
+import { usageModelName } from "./summarize.ts";
 import type { ModelPricing, UsageRecord } from "./types.ts";
 
 /** 一个回合的用时(`run_metrics` 的一行)。 */
@@ -79,7 +79,7 @@ export function summarizeThread(
     tokens.output += record.output;
     tokens.reasoning += record.reasoning;
     const total = record.input + record.cacheRead + record.cacheWrite + record.output;
-    const key = usageModelKey(record);
+    const key = usageModelName(record);
     models.set(key, (models.get(key) ?? 0) + total);
     const list = recordsByRun.get(record.runId);
     if (list === undefined) recordsByRun.set(record.runId, [record]);

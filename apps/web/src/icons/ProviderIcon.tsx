@@ -30,48 +30,57 @@ interface ProviderIconProps {
   readonly size?: "xs" | "sm" | "md" | "lg" | "xl";
 }
 
-/** Provider 的图标:用户指定的优先(内置品牌或上传的图片);否则认得出的显示品牌图标,认不出的(自定义命令、演示)显示名字首字母。 */
-export function ProviderIcon({ agent, size = "sm" }: ProviderIconProps) {
+/** 这个 Provider 该画哪个图标。画布和图表里不能用下面的组件,按它自己画。 */
+export type ProviderIconSource =
+  | { readonly kind: "upload"; readonly url: string }
+  | { readonly kind: "color"; readonly key: string; readonly url: string }
+  | {
+      readonly kind: "mono";
+      readonly key: string;
+      readonly url: string;
+      readonly color: string | undefined;
+    }
+  | { readonly kind: "letter"; readonly letter: string };
+
+/** 用户指定的优先(内置品牌或上传的图片);否则认得出的用品牌图标(彩色优先),认不出的(自定义命令、演示)用名字首字母。 */
+export function providerIconSource(agent: ProviderIconProps["agent"]): ProviderIconSource {
   const chosen = parseAgentIcon(agent.icon);
-  if (chosen?.kind === "image")
-    return (
-      <span
-        className={styles.upload}
-        data-size={size}
-        style={{ "--icon-url": `url("${chosen.url}")` } as CSSProperties}
-        aria-hidden
-      />
-    );
+  if (chosen?.kind === "image") return { kind: "upload", url: chosen.url };
   const key = chosen?.kind === "brand" ? chosen.key : brandKeyOf(agent);
-  const colorUrl = key === null ? undefined : colorUrlOf(key);
-  if (key !== null && colorUrl !== undefined)
-    return (
-      <span
-        className={styles.brandColor}
-        data-size={size}
-        data-brand={key}
-        style={{ "--icon-url": `url("${colorUrl}")` } as CSSProperties}
-        aria-hidden
-      />
-    );
-  const url = key === null ? undefined : urlOf(key);
-  if (key !== null && url !== undefined) {
-    const color = brandColorOf(key);
-    return (
-      <span
-        className={styles.brand}
-        data-size={size}
-        data-brand={key}
-        style={{ "--icon-url": `url("${url}")`, ...(color ? { color } : {}) } as CSSProperties}
-        aria-hidden
-      />
-    );
+  if (key !== null) {
+    const colorUrl = colorUrlOf(key);
+    if (colorUrl !== undefined) return { kind: "color", key, url: colorUrl };
+    const url = urlOf(key);
+    if (url !== undefined) return { kind: "mono", key, url, color: brandColorOf(key) };
   }
   const first = agent.name.trim().codePointAt(0);
   const letter = first === undefined ? "?" : String.fromCodePoint(first).toUpperCase();
+  return { kind: "letter", letter };
+}
+
+/** Provider 的图标,选哪个见 `providerIconSource`。 */
+export function ProviderIcon({ agent, size = "sm" }: ProviderIconProps) {
+  const source = providerIconSource(agent);
+  if (source.kind === "letter")
+    return (
+      <span className={styles.root} data-size={size} aria-hidden>
+        {source.letter}
+      </span>
+    );
+  const color = source.kind === "mono" ? source.color : undefined;
   return (
-    <span className={styles.root} data-size={size} aria-hidden>
-      {letter}
-    </span>
+    <span
+      className={
+        source.kind === "upload"
+          ? styles.upload
+          : source.kind === "color"
+            ? styles.brandColor
+            : styles.brand
+      }
+      data-size={size}
+      data-brand={source.kind === "upload" ? undefined : source.key}
+      style={{ "--icon-url": `url("${source.url}")`, ...(color ? { color } : {}) } as CSSProperties}
+      aria-hidden
+    />
   );
 }

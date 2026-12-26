@@ -24,9 +24,9 @@ import {
 import { useAgents } from "../agents/agents.ts";
 import { PanelCrash } from "../errors/CrashScreen.tsx";
 import { ErrorBoundary } from "../errors/ErrorBoundary.tsx";
-import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { useTranslation } from "../i18n/index.ts";
 import { ShellLayout } from "../layout/ShellLayout.tsx";
+import { useProjects } from "../state/hooks.ts";
 import { Alert } from "../ui/Alert.tsx";
 import { Button } from "../ui/Button.tsx";
 import { TabList } from "../ui/TabList.tsx";
@@ -43,6 +43,7 @@ import {
   usageRange,
   type UsageRange,
 } from "./usageRange.ts";
+import { MarkIcon, type UsageMark } from "./usageMark.tsx";
 import { only, selectionParam, type Selection } from "./usageSelection.ts";
 import type { Dimension } from "./usageSeries.ts";
 import { useUsageSummary } from "./useUsageSummary.ts";
@@ -93,6 +94,7 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
   };
   const narrow = useSyncExternalStore(subscribeWidth, () => narrowScreen.matches);
   const agentList = useAgents();
+  const projects = useProjects();
   const [anchor, setAnchor] = useState(Date.now);
   const [tab, setTab] = useState<Tab>("chart");
   const patterns = tab === "patterns";
@@ -133,27 +135,37 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
   const { data, loading, error } = useUsageSummary(params, patterns);
   const options = useMemo(() => {
     const agents = new Map(agentList?.agents.map((agent) => [agent.id, agent]));
+    const projectById = new Map(projects.map((project) => [project.id, project]));
+    const marked = (value: string, label: string, mark: UsageMark) => ({
+      value,
+      label,
+      mark,
+      icon: <MarkIcon mark={mark} />,
+    });
     return {
       agent: (data?.filters.agents ?? []).map((value) => {
         const agent = agents.get(value) ?? { id: value, name: value, command: [] };
-        return { value, label: agent.name, icon: <ProviderIcon agent={agent} /> };
+        return marked(value, agent.name, { kind: "agent", agent });
       }),
       model: (data?.filters.models ?? []).map((value) => ({
         value,
         label: value || t("tokensPage.unknownModel"),
       })),
-      project: (data?.filters.projects ?? []).map(({ id, name, removed }) => ({
-        value: id,
-        label: !id
-          ? t("tokensPage.noProject")
-          : name === null
-            ? t("tokensPage.deletedProject")
-            : removed
-              ? t("tokensPage.removedProject", { name })
-              : name,
-      })),
+      project: (data?.filters.projects ?? []).map(({ id, name, removed }) =>
+        marked(
+          id,
+          !id
+            ? t("tokensPage.noProject")
+            : name === null
+              ? t("tokensPage.deletedProject")
+              : removed
+                ? t("tokensPage.removedProject", { name })
+                : name,
+          { kind: "project", project: projectById.get(id) ?? null },
+        ),
+      ),
     } satisfies Record<Dimension, UsageOption[]>;
-  }, [agentList, data, t]);
+  }, [agentList, data, projects, t]);
   const optionOf = useCallback(
     (dimension: Dimension, key: string): UsageOption =>
       options[dimension].find((item) => item.value === key) ?? { value: key, label: key },
@@ -161,6 +173,10 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
   );
   const labelOf = useCallback(
     (dimension: Dimension, key: string) => optionOf(dimension, key).label,
+    [optionOf],
+  );
+  const markOf = useCallback(
+    (dimension: Dimension, key: string) => optionOf(dimension, key).mark,
     [optionOf],
   );
   const first = data?.coverage.first ?? null;
@@ -300,7 +316,13 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
         {hasData ? (
           "days" in data ? (
             <Lazy>
-              <UsagePatterns data={data} params={params} metric={metric} labelOf={labelOf} />
+              <UsagePatterns
+                data={data}
+                params={params}
+                metric={metric}
+                labelOf={labelOf}
+                markOf={markOf}
+              />
             </Lazy>
           ) : tab === "chart" ? (
             <Lazy>
@@ -310,6 +332,7 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
                 dimension={chartDimension}
                 onDimension={setChartDimension}
                 labelOf={labelOf}
+                markOf={markOf}
               />
             </Lazy>
           ) : tab === "table" ? (
@@ -325,6 +348,7 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
                 onDimension={setRankDimension}
                 options={options[rankDimension]}
                 groups={groups[rankDimension] ?? []}
+                agentOf={(id) => optionOf("agent", id)}
                 totals={data.totals}
                 metric={metric}
                 onPick={(key) =>
@@ -347,6 +371,7 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
                   config={pivot}
                   onConfig={setPivot}
                   labelOf={labelOf}
+                  markOf={markOf}
                 />
               </Lazy>
             </section>

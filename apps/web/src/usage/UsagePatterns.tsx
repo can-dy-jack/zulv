@@ -8,6 +8,7 @@ import { FadeIn } from "../ui/Motion.tsx";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import ActivityCalendar, { HeatScale, moveCell } from "./ActivityCalendar.tsx";
 import HourlyChart from "./HourlyChart.tsx";
+import type { UsageMark } from "./usageMark.tsx";
 import { heatLevel, HOURS, WEEK, weekdayMeans } from "./patterns.ts";
 import { formatUsd, type Metric } from "./usageFormat.ts";
 import { useAmountFormat, useMetricLabel, useUnitText } from "./usageUnit.tsx";
@@ -21,6 +22,7 @@ interface Props {
   readonly params: UsageSummaryParams;
   readonly metric: Metric;
   readonly labelOf: (dimension: Dimension, key: string) => string;
+  readonly markOf: (dimension: Dimension, key: string) => UsageMark | undefined;
 }
 
 function WeekGrid({ data, metric }: Pick<Props, "data" | "metric">) {
@@ -135,7 +137,7 @@ function DayHours({
   return <HourlyChart data={data} {...props} />;
 }
 
-export default function UsagePatterns({ data, params, metric, labelOf }: Props) {
+export default function UsagePatterns({ data, params, metric, labelOf, markOf }: Props) {
   const { t } = useTranslation();
   const format = useCalendarFormat();
   const [selected, setSelected] = useState<string | null>(null);
@@ -148,7 +150,7 @@ export default function UsagePatterns({ data, params, metric, labelOf }: Props) 
   const [mode, setMode] = useState<"hourly" | "weekly">("hourly");
   const [dimension, setDimension] = useState<Dimension>("agent");
   const view = selected ? "hourly" : mode;
-  const hourProps = { metric, dimension, labelOf };
+  const hourProps = { metric, dimension, labelOf, markOf };
   const title = t("tokensPage.patterns.distribution");
   return (
     <FadeIn fill>
@@ -158,6 +160,7 @@ export default function UsagePatterns({ data, params, metric, labelOf }: Props) 
           data={data}
           metric={metric}
           labelOf={labelOf}
+          markOf={markOf}
           selected={selected}
           onSelect={setSelected}
         />

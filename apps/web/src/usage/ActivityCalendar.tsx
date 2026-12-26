@@ -8,6 +8,7 @@ import { Tooltip } from "../ui/Tooltip.tsx";
 import { calendarPage, heatLevel, WEEK } from "./patterns.ts";
 import { costText, formatPercent, metricValue, type Metric } from "./usageFormat.ts";
 import { useAmountFormat, useMetricLabel, useUnitText } from "./usageUnit.tsx";
+import { MarkIcon, type UsageMark } from "./usageMark.tsx";
 import type { Dimension } from "./usageSeries.ts";
 import styles from "./UsagePatterns.module.css";
 
@@ -15,6 +16,7 @@ interface Props {
   readonly data: UsagePatternsResult;
   readonly metric: Metric;
   readonly labelOf: (dimension: Dimension, key: string) => string;
+  readonly markOf: (dimension: Dimension, key: string) => UsageMark | undefined;
   readonly selected: string | null;
   readonly onSelect: (date: string | null) => void;
 }
@@ -63,6 +65,7 @@ export default memo(function ActivityCalendar({
   selected,
   onSelect,
   labelOf,
+  markOf,
 }: Props) {
   const { t, i18n } = useTranslation();
   const formatAmount = useAmountFormat();
@@ -220,9 +223,13 @@ export default memo(function ActivityCalendar({
                       )}
                       {day.agents.map((agent) => {
                         const value = metricValue(agent, metric);
+                        const mark = markOf("agent", agent.key ?? "");
                         return (
                           <div key={agent.key}>
-                            <span>{labelOf("agent", agent.key ?? "")}</span>
+                            <span className={styles.detailName}>
+                              {mark && <MarkIcon mark={mark} size="xs" />}
+                              {labelOf("agent", agent.key ?? "")}
+                            </span>
                             <b>
                               {amount && value !== null
                                 ? formatPercent(value / amount, i18n.language)

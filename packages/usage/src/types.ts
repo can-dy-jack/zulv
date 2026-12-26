@@ -225,6 +225,16 @@ export interface UsageGroup extends UsageTotals {
   readonly key: string | null;
 }
 
+/** 合进同一个模型分组的一项来源:哪个 agent 用的,原来记的名字(带渠道前缀;null = 没记到模型)。 */
+export interface UsageModelSource extends UsageTotals {
+  readonly agentId: string;
+  readonly model: string | null;
+}
+
+export interface UsageModelGroup extends UsageGroup {
+  readonly sources: ReadonlyArray<UsageModelSource>;
+}
+
 export interface UsageDay extends UsageTotals {
   /** 客户端时区的日历日 YYYY-MM-DD。 */
   readonly date: string;
@@ -234,7 +244,7 @@ export interface UsageSummary {
   readonly totals: UsageTotals;
   readonly byDay: ReadonlyArray<UsageDay>;
   readonly byAgent: ReadonlyArray<UsageGroup>;
-  readonly byModel: ReadonlyArray<UsageGroup>;
+  readonly byModel: ReadonlyArray<UsageModelGroup>;
   readonly byProject: ReadonlyArray<UsageGroup>;
 }
 

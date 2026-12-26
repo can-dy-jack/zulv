@@ -144,6 +144,35 @@ describe("summarizeUsage", () => {
     expect(summary.byModel).toHaveLength(1);
   });
 
+  it("groups a model used through different channels and agents, and keeps the sources", () => {
+    const use = (runId: string, agentId: string, modelId: string, input: number) =>
+      record({ runId, agentId, modelId, input, output: 0 });
+    const summary = summarizeUsage([
+      use("a", "opencode", "opencode-go/deepseek-v4.1-flash", 30),
+      use("b", "claude", "deepseek-v4.1-flash[1m]", 20),
+      use("c", "vibe", "deepseek-v4-1-flash-1017", 10),
+      // 自动路由不是具体模型,不同渠道的不合
+      use("d", "pi", "openrouter/auto", 2),
+      use("e", "opencode", "kilo/auto", 1),
+    ]);
+    expect(summary.byModel.map((group) => [group.key, group.totalTokens])).toEqual([
+      ["deepseek-v4.1-flash", 50],
+      ["deepseek-v4-1-flash-1017", 10],
+      ["openrouter/auto", 2],
+      ["kilo/auto", 1],
+    ]);
+    expect(
+      summary.byModel[0]?.sources.map(({ agentId, model, totalTokens }) => ({
+        agentId,
+        model,
+        totalTokens,
+      })),
+    ).toEqual([
+      { agentId: "opencode", model: "opencode-go/deepseek-v4.1-flash", totalTokens: 30 },
+      { agentId: "claude", model: "deepseek-v4.1-flash", totalTokens: 20 },
+    ]);
+  });
+
   it("computes the cache hit rate", () => {
     const { totals } = summarizeUsage([record({ input: 100, cacheRead: 300, cacheWrite: 0 })]);
     expect(cacheHitRate(totals)).toBe(0.75);

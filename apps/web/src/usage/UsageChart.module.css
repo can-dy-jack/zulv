@@ -91,7 +91,7 @@
 /* tooltip 是 ECharts 挂出来的 DOM,类名是 CSS Module 的,照样生效 */
 .tip {
   display: grid;
-  grid-template-columns: auto minmax(0, 150px) auto auto;
+  grid-template-columns: 8px minmax(0, 170px) auto auto;
   gap: 5px var(--space-2);
   align-items: center;
   min-width: min(220px, 65cqw);
@@ -124,6 +124,19 @@
 .tipRow span:nth-child(3),
 .tipShare {
   text-align: right;
+}
+.tipLabel {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.tipIcon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  object-fit: contain;
 }
 .tipName {
   overflow: hidden;

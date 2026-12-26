@@ -70,11 +70,12 @@ describe("buildPivotData", () => {
     axis === "project" ? "same name" : key === "" ? "unknown" : key;
 
   it("uses display names, ranked by tokens, and tells apart keys that share a name", () => {
-    const { records, order } = buildPivotData(series, labelOf);
+    const { records, order, keys } = buildPivotData(series, labelOf);
     expect(order.agent).toEqual(["codex", "pi"]);
     expect(order.time).toEqual(["2026-12-08", "2026-12-09"]);
     expect(order.project).toEqual(["same name", "same name (p2)", "same name (p3)"]);
     expect(records.map((record) => record["project"])).toEqual(order.project);
+    expect(order.project.map((name) => keys.project.get(name))).toEqual(["p1", "p2", "p3"]);
   });
 
   it("aggregates a group of records by measure", () => {

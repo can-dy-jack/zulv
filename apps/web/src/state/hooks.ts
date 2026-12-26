@@ -1,10 +1,15 @@
 import type { Store } from "@zulv/client-runtime/store";
 import type { Scope } from "@zulv/contracts";
 import { useMemo, useSyncExternalStore } from "react";
-import { connection } from "./runtime.ts";
+import { connection, shell } from "./runtime.ts";
 
 export function useStore<S>(store: Store<S>): S {
   return useSyncExternalStore(store.subscribe, store.getState);
+}
+
+/** 现有的项目。只订阅项目列表,线程的变化不会引起重渲染。 */
+export function useProjects() {
+  return useSyncExternalStore(shell.store.subscribe, () => shell.store.getState().shell.projects);
 }
 
 export function useConnectionStatus() {

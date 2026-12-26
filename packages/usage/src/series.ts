@@ -1,5 +1,5 @@
 import { costOfUsage } from "./pricing.ts";
-import { usageDateKey, usageModelKey } from "./summarize.ts";
+import { usageDateKey, usageModelName } from "./summarize.ts";
 import type { ModelPricing, UsageRecord, UsageSeries, UsageSeriesCell } from "./types.ts";
 
 export type UsageGranularity = UsageSeries["granularity"];
@@ -95,6 +95,8 @@ export interface SummarizeSeriesOptions {
   readonly tzOffsetMinutes: number;
   readonly granularity: UsageGranularity;
   readonly resolvePricing?: ((model: string) => ModelPricing | null) | undefined;
+  /** 同 `SummarizeUsageOptions.modelKeyOf`。 */
+  readonly modelKeyOf?: ((record: UsageRecord) => string | null) | undefined;
 }
 
 /**
@@ -108,7 +110,7 @@ export function summarizeUsageCells(
   const cells = new Map<string, Mutable<UsageSeriesCell>>();
   for (const record of records) {
     const bucket = usageBucketKey(record.recordedAt, options.tzOffsetMinutes, options.granularity);
-    const modelId = usageModelKey(record) ?? "";
+    const modelId = (options.modelKeyOf ?? usageModelName)(record) ?? "";
     const projectId = record.projectId ?? "";
     const key = JSON.stringify([bucket, record.agentId, modelId, projectId]);
     let cell = cells.get(key);

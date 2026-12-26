@@ -14,6 +14,7 @@ import type { ChartOption } from "../ui/charts/chartCore.ts";
 import { useChartTheme } from "../ui/charts/chartTheme.ts";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import { mixColors, parseColor } from "./canvasColor.ts";
+import { iconElement, legendIcons, useMarkImages } from "./markImages.ts";
 import { formatPercent, formatUsd, metricValue, type Metric } from "./usageFormat.ts";
 import { useAmountFormat, useMetricLabel, useUnitText } from "./usageUnit.tsx";
 import {
@@ -23,6 +24,7 @@ import {
   stackSeries,
   type Dimension,
 } from "./usageSeries.ts";
+import type { UsageMark } from "./usageMark.tsx";
 import { seriesColorIndex, useSeriesColors } from "./useSeriesColors.ts";
 import styles from "./UsageChart.module.css";
 
@@ -72,6 +74,7 @@ interface Props {
   readonly dimension: Dimension;
   readonly onDimension: (dimension: Dimension) => void;
   readonly labelOf: (dimension: Dimension, key: string) => string;
+  readonly markOf: (dimension: Dimension, key: string) => UsageMark | undefined;
 }
 
 function element(tag: string, className?: string, text?: string): HTMLElement {
@@ -88,6 +91,7 @@ export default memo(function UsageChart({
   dimension,
   onDimension,
   labelOf,
+  markOf,
 }: Props) {
   const { t, i18n } = useTranslation();
   const metricLabel = useMetricLabel();
@@ -96,6 +100,7 @@ export default memo(function UsageChart({
   const locale = i18n.language;
   const { tokens, axisLabel, tooltip, base } = useChartTheme();
   const colors = useSeriesColors();
+  const imageOf = useMarkImages();
   const [chartType, setChartType] = useState(loadChartType);
   const changeChartType = (next: ChartType) => {
     setChartType(next);
@@ -157,6 +162,10 @@ export default memo(function UsageChart({
         (nameCounts.get(name) ?? 0) > 1 ? `${name} (${key.slice(0, 8)})` : name,
       ]),
     );
+    const images = new Map(stacks.map((item) => [item.key, imageOf(markOf(dimension, item.key))]));
+    const legend = legendIcons(
+      new Map(plotted.map((item) => [names.get(item.key)!, images.get(item.key)])),
+    );
     const zoom = buckets.length > ZOOM_FROM_BUCKETS;
     const tops = isBar
       ? buckets.map((_, at) => stacks.findLastIndex((item) => item.values[at]! > 0))
@@ -184,9 +193,13 @@ export default memo(function UsageChart({
         const row = element("div", styles.tipRow);
         const dot = element("i");
         dot.style.background = colorOf(key);
+        const label = element("span", styles.tipLabel);
+        const image = images.get(key);
+        if (image !== undefined) label.append(iconElement(image, styles.tipIcon));
+        label.append(element("span", styles.tipName, name));
         row.append(
           dot,
-          element("span", styles.tipName, name),
+          label,
           element("span", undefined, value(amount)),
           element("span", styles.tipShare, formatPercent(amount / total, locale)),
         );
@@ -231,10 +244,12 @@ export default memo(function UsageChart({
         itemHeight: 9,
         itemGap: 18,
         icon: "roundRect",
+        formatter: legend.formatter,
         textStyle: {
           fontFamily: axisLabel.fontFamily,
           fontSize: base.textStyle.fontSize,
           color: tokens["text-2"],
+          rich: legend.rich,
         },
         pageIconColor: tokens["text-2"],
         pageIconInactiveColor: tokens["text-disabled"],

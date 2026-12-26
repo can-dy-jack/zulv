@@ -7,6 +7,7 @@ import { useTheme } from "../theme/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Select } from "../ui/Select.tsx";
 import { mixColors } from "./canvasColor.ts";
+import { useMarkImages } from "./markImages.ts";
 import {
   PIVOT_AXES,
   aggregatePivot,
@@ -18,6 +19,7 @@ import {
 } from "./pivotModel.ts";
 import { formatPercent, formatUsd, type Metric } from "./usageFormat.ts";
 import { useAmountFormat, useMetricLabel, useUsageSource } from "./usageUnit.tsx";
+import type { UsageMark } from "./usageMark.tsx";
 import { PIVOT_MEASURES, type Axis, type Dimension, type PivotMeasure } from "./usageSeries.ts";
 import styles from "./UsagePivot.module.css";
 
@@ -30,13 +32,14 @@ interface Props {
   readonly config: PivotConfig;
   readonly onConfig: (config: PivotConfig) => void;
   readonly labelOf: (dimension: Dimension, key: string) => string;
+  readonly markOf: (dimension: Dimension, key: string) => UsageMark | undefined;
 }
 
 /**
  * 透视表:用 VTable 的 PivotTable(画布渲染,表头冻结、合计、小计、拖动列宽、复制都是它自带的)。
  * 行、列各最多两层维度和度量由上面的下拉选;格子底色随数值深浅。
  */
-export default function UsagePivot({ series, metric, config, onConfig, labelOf }: Props) {
+export default function UsagePivot({ series, metric, config, onConfig, labelOf, markOf }: Props) {
   const { t, i18n } = useTranslation();
   const formatAmount = useAmountFormat();
   const metricLabel = useMetricLabel();
@@ -44,6 +47,7 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
   const credits = useUsageSource() === "credits";
   const locale = i18n.language;
   const { tokens } = useTheme().resolved;
+  const imageOf = useMarkImages();
   const host = useRef<HTMLDivElement>(null);
   const data = useMemo(() => buildPivotData(series, labelOf), [series, labelOf]);
   const { rows, columns, measure } = config;
@@ -63,7 +67,30 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
       sortField: axis,
       sortBy: data.order[axis],
     });
-    const dimension = (axis: Axis) => ({ dimensionKey: axis, title: title(axis) });
+    // 表头上 Provider 和项目的名字前画图标;合计、小计查不到键,不画
+    const headerIcon =
+      (axis: "agent" | "project") =>
+      ({ value }: { value?: unknown }) => {
+        const key = data.keys[axis].get(String(value));
+        if (key === undefined) return undefined;
+        const src = imageOf(markOf(axis, key));
+        return src === undefined
+          ? undefined
+          : {
+              type: "image" as const,
+              src,
+              name: `usage-${axis}-${key}`,
+              width: 14,
+              height: 14,
+              marginRight: 6,
+              positionType: TYPES.IconPosition.contentLeft,
+            };
+      };
+    const dimension = (axis: Axis) => ({
+      dimensionKey: axis,
+      title: title(axis),
+      ...(axis === "agent" || axis === "project" ? { headerIcon: headerIcon(axis) } : {}),
+    });
     const totalLabels = [t("tokensPage.pivot.total"), t("tokensPage.pivot.subtotal")];
     const font = getComputedStyle(document.body).fontFamily;
     const fontSize = parseFloat(getComputedStyle(document.body).getPropertyValue("--font-size-sm"));
@@ -196,7 +223,7 @@ export default function UsagePivot({ series, metric, config, onConfig, labelOf }
       observer.disconnect();
       table.release();
     };
-  }, [data, rows, columns, measure, metric, money, locale, t, tokens]);
+  }, [data, rows, columns, measure, metric, money, locale, t, tokens, imageOf, markOf]);
 
   const slotValue = (slot: PivotSlot): string =>
     ({ row: rows[0], rowSub: rows[1], column: columns[0], columnSub: columns[1] })[slot] ?? NONE;

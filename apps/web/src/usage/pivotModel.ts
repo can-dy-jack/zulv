@@ -77,6 +77,8 @@ export interface PivotData {
   readonly records: PivotRecord[];
   /** 各维度的取值顺序(显示名),VTable 据此排序表头。 */
   readonly order: Record<Axis, string[]>;
+  /** 显示名换回键(表头的图标按键取)。 */
+  readonly keys: Record<Axis, ReadonlyMap<string, string>>;
 }
 
 /**
@@ -89,6 +91,7 @@ export function buildPivotData(
 ): PivotData {
   const names = {} as Record<Axis, Map<string, string>>;
   const order = {} as Record<Axis, string[]>;
+  const keysByName = {} as Record<Axis, Map<string, string>>;
   for (const axis of ["agent", "model", "project", "time"] as const) {
     const map = new Map<string, string>();
     const taken = new Set<string>();
@@ -102,6 +105,7 @@ export function buildPivotData(
     }
     names[axis] = map;
     order[axis] = keys.map((key) => map.get(key)!);
+    keysByName[axis] = new Map(keys.map((key) => [map.get(key)!, key]));
   }
   const records = series.cells.map((cell): PivotRecord => ({
     agent: names.agent.get(axisKey(cell, "agent"))!,
@@ -118,7 +122,7 @@ export function buildPivotData(
     estimatedCostUsd: cell.estimatedCostUsd,
     unpricedTokens: cell.unpricedTokens,
   }));
-  return { records, order };
+  return { records, order, keys: keysByName };
 }
 
 /** VTable 的自定义聚合:把一组记录相加,再按度量取值;没有数据(或金额全是未定价)是 null。 */
