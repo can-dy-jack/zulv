@@ -1519,7 +1519,8 @@ export function createAgentRegistry({
     if (cached?.key === key) return cached.adapter;
     const [file = process.execPath, ...args] = command;
     const spawnEnv = launchEnv(agent);
-    const extraEnv = Object.keys(spawnEnv).length === 0 ? {} : { env: spawnEnv };
+    // 和查找可执行文件、账号探测用同一份环境:只给实例变量的话,子进程按 process.env 的 PATH 找命令
+    const extraEnv = { env: { ...env, ...spawnEnv } };
     const adapter =
       agent.kind === "pi"
         ? createPiAdapter({
@@ -2542,12 +2543,7 @@ export function createAgentRegistry({
         spawnEnv: AgentEnv,
       ) => {
         await createAcpAdapter({
-          connect: (cwd) => ({
-            command,
-            args,
-            cwd,
-            ...(Object.keys(spawnEnv).length === 0 ? {} : { env: spawnEnv }),
-          }),
+          connect: (cwd) => ({ command, args, cwd, env: { ...env, ...spawnEnv } }),
         }).inspect({ cwd: tmpdir(), deep: false });
       };
 

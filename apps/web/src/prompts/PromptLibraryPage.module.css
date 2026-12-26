@@ -308,7 +308,7 @@
 .tagChipCount {
   color: var(--text-3);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
 }
 
 .tagMoreBtn {
@@ -465,7 +465,7 @@
   border-radius: var(--radius-sm);
   background: var(--bg-inset);
   color: var(--text-2);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 1.4;
 }
 
@@ -478,7 +478,7 @@
 .rowTagBadge,
 .rowTagMore {
   color: var(--text-3);
-  font-size: 10px;
+  font-size: var(--font-size-xs);
   line-height: 1.4;
 }
 

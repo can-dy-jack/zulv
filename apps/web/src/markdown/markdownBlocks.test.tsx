@@ -3,9 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 import { MarkdownBlock } from "./Markdown.tsx";
 import { isClosedCodeFence, splitMarkdownBlocks } from "./markdownBlocks.ts";
 
-// 顶层块之间的空白在渲染结果里会合并
+// 顶层块之间的空白在渲染结果里会合并。
+// 图片的 preload 是 React 服务端渲染加的,提到每次渲染输出的最前面,按块渲染时位置就不同;客户端没有,比较时去掉
 const html = (source: string) =>
   renderToStaticMarkup(<MarkdownBlock text={source} live={false} idPrefix="user-content-" />)
+    .replace(/<link rel="preload"[^>]*>/g, "")
     .replace(/>\s+</g, "><")
     .trim();
 
