@@ -13,6 +13,7 @@ import {
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { isLocale, resolveLocale } from "@zulv/shared/i18n";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
 import { createFileLog, logCrashes, teeConsole } from "@zulv/shared/node/fileLog";
@@ -46,6 +47,7 @@ import { CHANNEL_PROFILES, resolveChannel } from "./channel.ts";
 import { desktopPort, portInUseHint } from "./port.ts";
 import { startServer, type ServerHandle } from "./serverProcess.ts";
 import { createTrayController, type TrayController } from "./trayHost.ts";
+import { pruneStaleWebCache } from "./webCache.ts";
 import {
   MIN_WINDOW_SIZE,
   parseWindowState,
@@ -171,6 +173,33 @@ async function launchServer(): Promise<ServerHandle> {
     const hint = portInUseHint(message, port);
     throw hint === null ? error : new Error(`${hint}\n\n${message}`);
   });
+}
+
+/** 等清缓存最多这么久:清一个很大的缓存在慢盘上可能要好几秒,超时就先开窗口,让它在后台清完。 */
+const WEB_CACHE_PRUNE_WAIT_MS = 3000;
+
+/** 网页换了构建就清掉主窗口里旧版本的缓存(见 webCache.ts)。只记日志,不挡启动。 */
+async function pruneWebCache(): Promise<void> {
+  const started = Date.now();
+  try {
+    const result = await pruneStaleWebCache({
+      assetsDir: join(webDist, "assets"),
+      stateFile: join(app.getPath("userData"), "web-cache.json"),
+      clear: async () => {
+        await Promise.all([
+          session.defaultSession.clearCache(),
+          session.defaultSession.clearCodeCaches({}),
+        ]);
+      },
+    });
+    if (result === "cleared")
+      log.write(
+        "info",
+        `cleared the window cache for a new web build (${Date.now() - started} ms)`,
+      );
+  } catch (error) {
+    log.write("warn", "clearing the window cache failed", error);
+  }
 }
 
 function installMenu(): void {
@@ -534,6 +563,8 @@ else
     if (process.platform === "darwin" && !app.isPackaged)
       app.dock?.setIcon(join(assetsDir, profile.icon));
 
+    // 和服务端启动同时进行,窗口加载之前等它做完(最多等 WEB_CACHE_PRUNE_WAIT_MS)
+    const webCachePruned = pruneWebCache();
     let handle: ServerHandle;
     try {
       handle = await launchServer();
@@ -566,6 +597,9 @@ else
       );
       app.exit(1);
     });
+    await Promise.race([webCachePruned, sleep(WEB_CACHE_PRUNE_WAIT_MS)]);
+    // 等的时候用户可能已经退出了
+    if (quitting) return;
     createWindow(handle);
 
     app.on("activate", () => {
