@@ -63,6 +63,7 @@ import { useThreadStats } from "./useThreadStats.ts";
 import { parseCompactCommand } from "../composer/compactCommand.ts";
 import { parsePlanCommand } from "../composer/planCommand.ts";
 import { compactState, latestCompaction } from "../composer/contextUsage.ts";
+import { deriveMascotActivity } from "../composer/mascot/pandaModel.ts";
 import { OpenInButton } from "./OpenInButton.tsx";
 import { PanelControls, ThreadActions, ThreadControls } from "./PanelControls.tsx";
 import { ThreadUsageButton } from "./ThreadUsageButton.tsx";
@@ -200,6 +201,33 @@ export function ThreadView({
   const openGit = useCallback(() => panelActions.current.openGit(), []);
 
   const runningRun = state.projection?.runs.find((run) => isActiveRunStatus(run.status));
+  // 追踪刚结束的这一轮结果,让熊猫在回合完成/失败瞬间短暂欢呼或流汗(打开历史对话不重放)
+  const [recentOutcome, setRecentOutcome] = useState<"completed" | "failed" | null>(null);
+  const prevRunningRunId = useRef<string | null>(null);
+  useEffect(() => {
+    prevRunningRunId.current = null;
+    setRecentOutcome(null);
+  }, [threadId]);
+  useEffect(() => {
+    const activeId = runningRun?.id ?? null;
+    const previousId = prevRunningRunId.current;
+    prevRunningRunId.current = activeId;
+    if (activeId !== null) {
+      setRecentOutcome(null);
+      return;
+    }
+    if (previousId === null) return;
+    const finished = state.projection?.runs.find((run) => run.id === previousId);
+    if (finished === undefined || isCompactRun(finished)) return;
+    if (finished.status !== "completed" && finished.status !== "failed") return;
+    const outcome = finished.status;
+    setRecentOutcome(outcome);
+    const timer = setTimeout(
+      () => setRecentOutcome((current) => (current === outcome ? null : current)),
+      outcome === "completed" ? 2800 : 3500,
+    );
+    return () => clearTimeout(timer);
+  }, [runningRun?.id, state.projection?.runs]);
   const settled = state.projection?.thread.settledAt !== undefined;
   const settleBusy =
     state.projection?.runs.some(
@@ -726,6 +754,20 @@ export function ThreadView({
 
   const activeRun: Run | undefined = projection.runs.find((run) => isActiveRunStatus(run.status));
   const queuedRuns = projection.runs.filter((run) => run.status === "queued");
+  const mascotActivity = deriveMascotActivity({
+    pendingCount: pending.length + (activeRun?.status === "waiting" ? 1 : 0),
+    activeRun: activeRun !== undefined,
+    runningTool:
+      activeRun !== undefined &&
+      projection.turnItems.some(
+        (item) =>
+          item.runId === activeRun.id &&
+          item.status === "running" &&
+          (item.type === "tool_call" || item.type === "assistant_message"),
+      ),
+    commandError: (state.commandError ?? forkError) !== null,
+    recentOutcome,
+  });
   // 列表还没拿到时先不下结论
   const agent = agents === null ? undefined : agentOfThread(agents, projection.thread.agentId);
   const agentMissing = agents !== null && agent === undefined;
@@ -1095,6 +1137,7 @@ export function ThreadView({
                     <Composer
                       draftKey={threadDraftKey(threadId)}
                       activeRun={activeRun}
+                      mascot={{ activity: mascotActivity, ducked: pending.length > 0 }}
                       suggestion={
                         activeRun === undefined && queuedRuns.length === 0
                           ? projection.thread.promptSuggestion

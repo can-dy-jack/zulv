@@ -130,6 +130,18 @@ function ThreadViewSection() {
           </>
         }
       />
+      <SettingsRow
+        title={t("threadView.mascot")}
+        description={t("threadView.mascotDescription")}
+        control={
+          <Switch
+            checked={prefs.mascot}
+            onCheckedChange={(checked) => threadViewPrefsController.setMascot(checked)}
+            aria-label={t("threadView.mascot")}
+            title={t("threadView.mascot")}
+          />
+        }
+      />
     </SettingsSection>
   );
 }

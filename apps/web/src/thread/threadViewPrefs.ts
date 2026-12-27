@@ -32,6 +32,8 @@ export interface ThreadViewPreference {
   readonly usageCollapsed: ReadonlyArray<UsageBlock>;
   /** "待办"计划列表收起了,默认展开。 */
   readonly planCollapsed: boolean;
+  /** 输入框右上角的可拖拽熊猫吉祥物,默认开启。 */
+  readonly mascot: boolean;
 }
 
 export const THREAD_VIEW_PREFERENCE_KEY = "zulv.thread-view";
@@ -46,6 +48,7 @@ export const DEFAULT_THREAD_VIEW_PREFERENCE: ThreadViewPreference = {
   detailsLayout: "float",
   usageCollapsed: [],
   planCollapsed: false,
+  mascot: true,
 };
 
 const pick = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
@@ -63,6 +66,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
     detailsLayout?: unknown;
     usageCollapsed?: unknown;
     planCollapsed?: unknown;
+    mascot?: unknown;
   };
   return {
     outline: pick(raw.outline, DEFAULT_THREAD_VIEW_PREFERENCE.outline),
@@ -76,6 +80,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
       ? USAGE_BLOCKS.filter((block) => (raw.usageCollapsed as unknown[]).includes(block))
       : DEFAULT_THREAD_VIEW_PREFERENCE.usageCollapsed,
     planCollapsed: pick(raw.planCollapsed, DEFAULT_THREAD_VIEW_PREFERENCE.planCollapsed),
+    mascot: pick(raw.mascot, DEFAULT_THREAD_VIEW_PREFERENCE.mascot),
   };
 }
 
@@ -90,6 +95,7 @@ export interface ThreadViewPrefsController {
   setDetailsLayout(value: DetailsLayout): void;
   setUsageBlockOpen(block: UsageBlock, open: boolean): void;
   setPlanCollapsed(value: boolean): void;
+  setMascot(value: boolean): void;
 }
 
 export function createThreadViewPrefsController(env: {
@@ -116,7 +122,8 @@ export function createThreadViewPrefsController(env: {
       next.detailsExpanded === current.detailsExpanded &&
       next.detailsLayout === current.detailsLayout &&
       next.usageCollapsed.join() === current.usageCollapsed.join() &&
-      next.planCollapsed === current.planCollapsed
+      next.planCollapsed === current.planCollapsed &&
+      next.mascot === current.mascot
     )
       return;
     try {
@@ -136,6 +143,7 @@ export function createThreadViewPrefsController(env: {
     setDetailsExpanded: (value) => update({ detailsExpanded: value }),
     setDetailsLayout: (value) => update({ detailsLayout: value }),
     setPlanCollapsed: (value) => update({ planCollapsed: value }),
+    setMascot: (value) => update({ mascot: value }),
     setUsageBlockOpen: (block, open) => {
       const collapsed = store.getState().usageCollapsed;
       update({

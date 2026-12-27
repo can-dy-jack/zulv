@@ -32,6 +32,7 @@ import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
 import { Toaster } from "./ui/Toast.tsx";
 import { ShellLayout } from "./layout/ShellLayout.tsx";
 import { usePanelRef, withUserIntent } from "./ui/Resizable.tsx";
+import { threadViewPrefsController, useThreadViewPrefs } from "./thread/threadViewPrefs.ts";
 
 const THEME_MODES = ["system", "light", "dark"] as const;
 const LANGUAGE_CHOICES = ["system", ...SUPPORTED_LOCALES] as const;
@@ -108,6 +109,7 @@ export function App() {
   const [scopeProjectId, setScopeProjectId] = useProjectScope();
   const scopes = useScopes();
   const nav = useHistoryNav();
+  const { mascot: mascotOn } = useThreadViewPrefs();
   useEffect(() => shell.start(), []);
   useNotifications({
     viewingThreadId: selectedThreadId,
@@ -176,6 +178,13 @@ export function App() {
       run: () => void navigate({ to: "/prompts", search: {} }),
     },
     { id: "toggle-sidebar", title: t("shortcuts.toggle-sidebar"), group: view, run: toggleSidebar },
+    {
+      id: "toggle-mascot",
+      title: t(mascotOn ? "commands.hideMascot" : "commands.showMascot"),
+      group: view,
+      keywords: ["panda", "mascot", "pet", "buddy", "熊猫", "吉祥物", "桌宠"],
+      run: () => threadViewPrefsController.setMascot(!mascotOn),
+    },
     {
       id: "go-back",
       title: t("shortcuts.go-back"),

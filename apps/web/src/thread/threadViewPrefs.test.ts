@@ -29,6 +29,7 @@ describe("parseThreadViewPreference", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
+      mascot: true,
     });
     expect(parseThreadViewPreference(null)).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
     expect(parseThreadViewPreference("yes")).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
@@ -47,6 +48,7 @@ describe("parseThreadViewPreference", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
+      mascot: true,
     });
     expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
       outline: true,
@@ -58,6 +60,7 @@ describe("parseThreadViewPreference", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
+      mascot: true,
     });
     expect(parseThreadViewPreference({ usage: false })).toEqual({
       outline: true,
@@ -69,8 +72,11 @@ describe("parseThreadViewPreference", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
+      mascot: true,
     });
     expect(parseThreadViewPreference({ usage: "no" }).usage).toBe(true);
+    expect(parseThreadViewPreference({ mascot: false }).mascot).toBe(false);
+    expect(parseThreadViewPreference({ mascot: "no" }).mascot).toBe(true);
     expect(parseThreadViewPreference({ details: false, detailsExpanded: false })).toMatchObject({
       details: false,
       detailsExpanded: false,
@@ -104,6 +110,7 @@ describe("threadViewPrefsController", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
+      mascot: true,
     });
     expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
       outline: false,
@@ -115,6 +122,7 @@ describe("threadViewPrefsController", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
+      mascot: true,
     });
 
     controller.setScrollToBottom(false);
@@ -137,6 +145,8 @@ describe("threadViewPrefsController", () => {
     controller.setPlanCollapsed(true);
     expect(createThreadViewPrefsController({ storage }).store.getState().planCollapsed).toBe(true);
     controller.setPlanCollapsed(false);
+    controller.setMascot(false);
+    expect(createThreadViewPrefsController({ storage }).store.getState().mascot).toBe(false);
     const again = createThreadViewPrefsController({ storage });
     expect(again.store.getState()).toEqual({
       outline: false,
@@ -148,6 +158,7 @@ describe("threadViewPrefsController", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
+      mascot: false,
     });
   });
 

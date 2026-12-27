@@ -88,6 +88,9 @@ import styles from "./Composer.module.css";
 import { Button } from "../ui/Button.tsx";
 import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { IconSwap } from "../ui/Motion.tsx";
+import { useThreadViewPrefs } from "../thread/threadViewPrefs.ts";
+import { PandaMascot } from "./mascot/PandaMascot.tsx";
+import type { MascotAgentActivity } from "./mascot/pandaModel.ts";
 
 /** 回退到某条消息重新开始:消息放回输入框,发送时才真正回退(之后的回合丢弃);模型、思考强度照常在底栏改。 */
 export interface ComposerRewinding {
@@ -168,6 +171,12 @@ interface ComposerProps {
     readonly unsupported: boolean;
     readonly onChange: (on: boolean) => void;
   };
+  /** 右上角熊猫吉祥物的业务状态(不传时默认空闲)。 */
+  readonly mascot?: {
+    readonly activity: MascotAgentActivity;
+    /** 输入框上方有审批/提问卡片等浮层时平滑让路。 */
+    readonly ducked?: boolean;
+  };
 }
 
 const MAX_HEIGHT = 220;
@@ -207,10 +216,20 @@ export function Composer({
   plan,
   rewinding = null,
   suggestion,
+  mascot,
 }: ComposerProps) {
   const { t } = useTranslation();
   const sendKey = useSendKey();
   const busySend = useBusySend();
+  const { mascot: showMascot } = useThreadViewPrefs();
+  const [typing, setTyping] = useState(false);
+  const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(typingTimer.current), []);
+  const markTyping = () => {
+    setTyping(true);
+    clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(() => setTyping(false), 1600);
+  };
   const [loaded] = useState(() =>
     draftKey === undefined ? { text: "", pastes: [] } : loadDraft(draftKey),
   );
@@ -757,7 +776,7 @@ export function Composer({
     if (
       target instanceof Element &&
       target.closest(
-        'button, a, input, select, textarea, [role="button"], [data-composer-queue]',
+        'button, a, input, select, textarea, [role="button"], [data-composer-queue], [data-composer-mascot]',
       ) !== null
     )
       return;
@@ -805,6 +824,20 @@ export function Composer({
         </div>
       )}
       <div className={styles.boxWrap}>
+        {showMascot && (
+          <PandaMascot
+            activity={mascot?.activity ?? (commandError !== null ? "error" : "idle")}
+            ducked={
+              trigger !== null ||
+              mascot?.ducked === true ||
+              unconfirmed.length > 0 ||
+              commandError !== null ||
+              queueNotice !== null ||
+              imageError !== null
+            }
+            typing={typing}
+          />
+        )}
         {trigger !== null && (
           <ComposerMenu
             id={menuId}
@@ -1074,6 +1107,7 @@ export function Composer({
               onChange={(event) => {
                 setDraft(event.target.value);
                 composerTrigger.onEdit(event.target.value, event.target.selectionStart);
+                if (event.target.value !== "") markTyping();
               }}
               onSelect={(event) =>
                 composerTrigger.onCaret(

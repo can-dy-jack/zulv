@@ -1,0 +1,689 @@
+/* 熊猫吉祥物锚点:挂在输入框 `.boxWrap` 的右上角,小爪刚好搭在输入框顶边上。
+   只让熊猫本体接收点击,头顶道具区不拦截鼠标。 */
+.anchor {
+  position: absolute;
+  right: 18px;
+  bottom: calc(100% - 3px);
+  z-index: 2;
+  width: 52px;
+  height: 46px;
+  pointer-events: none;
+  transition:
+    opacity var(--duration-base) var(--ease),
+    transform var(--duration-base) var(--ease);
+}
+
+/* `/` 或 `@` 抽屉打开、或输入框上方出现审批卡/错误条时平滑缩到输入框后面让路 */
+.anchor[data-ducked="true"] {
+  z-index: 0;
+  opacity: 0;
+  transform: translateY(18px) scale(0.92);
+}
+
+/* 脱离锚点进入拖拽/归位飞行时挂到 body 顶层的固定容器 */
+.portal {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 60;
+  width: 52px;
+  height: 46px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* 真正响应摸头/拖拽/右键菜单的命中本体 */
+.body {
+  position: relative;
+  width: 52px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: grab;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  transform-origin: 50% 92%;
+  will-change: transform;
+}
+
+.body[data-dragging="true"] {
+  cursor: grabbing;
+  transform-origin: 50% 8%;
+}
+
+.body:focus-visible {
+  outline: none;
+}
+
+.body:focus-visible .svg {
+  filter: drop-shadow(0 0 0 2px var(--accent))
+    drop-shadow(0 2px 6px color-mix(in srgb, black 20%, transparent));
+}
+
+.svg {
+  position: absolute;
+  bottom: -2px;
+  left: 50%;
+  display: block;
+  overflow: visible;
+  transform: translateX(-50%);
+  pointer-events: none;
+  filter: drop-shadow(0 2px 5px color-mix(in srgb, black 18%, transparent));
+  transition: filter var(--duration-fast) var(--ease);
+}
+
+.body:hover .svg {
+  filter: drop-shadow(0 4px 8px color-mix(in srgb, black 24%, transparent));
+}
+
+/* 对话短气泡(摸头/连戳/喂竹子/刚唤醒时轻弹一句,不拦鼠标) */
+.bubble {
+  position: absolute;
+  right: 2px;
+  bottom: calc(100% + 6px);
+  max-width: 160px;
+  padding: 3px var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-overlay);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-1);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 5px);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: bubblePop var(--duration-base) var(--ease-out-strong) both;
+}
+
+.bubble::after {
+  content: "";
+  position: absolute;
+  right: 16px;
+  bottom: -4px;
+  width: 7px;
+  height: 7px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-overlay);
+  transform: rotate(45deg);
+}
+
+/* ==================== SVG 分层微动画 ==================== */
+
+.panda {
+  transform-origin: 48px 98px;
+}
+
+.headGroup {
+  transform-origin: 48px 78px;
+}
+
+.earL {
+  transform-origin: 35px 53px;
+}
+
+.earR {
+  transform-origin: 61px 53px;
+}
+
+.eyeTrack {
+  transform: translate(var(--eye-x, 0px), var(--eye-y, 0px));
+  transition: transform 90ms linear;
+}
+
+.eyesBlink {
+  transform-origin: 48px 64px;
+  animation: blink 4.8s ease-in-out infinite;
+}
+
+.blush {
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+/* 默认呼吸 */
+.svg[data-pose="idle"] .panda {
+  animation: breathe 3.4s ease-in-out infinite;
+}
+
+/* 悬停轻晃双耳 */
+.svg[data-hovered="true"][data-pose="idle"] .earL,
+.svg[data-pose="ear-wiggle"] .earL {
+  animation: earWiggleL 0.65s ease-in-out 2;
+}
+
+.svg[data-hovered="true"][data-pose="idle"] .earR,
+.svg[data-pose="ear-wiggle"] .earR {
+  animation: earWiggleR 0.65s ease-in-out 2;
+}
+
+/* 偷看:缩下去露耳朵和眼睛再探出来 */
+.svg[data-pose="peek"] .panda {
+  animation: peekDown 3.6s ease-in-out both;
+}
+
+/* 吃竹子:小嘴咀嚼 + 捧竹子轻晃 */
+.svg[data-pose="munch"] .panda {
+  animation: breathe 2.2s ease-in-out infinite;
+}
+
+.bambooGroup {
+  transform-origin: 48px 88px;
+  animation: bambooBob 0.55s ease-in-out infinite;
+}
+
+.chewMouth {
+  transform-origin: 48px 77px;
+  animation: chew 0.45s ease-in-out infinite;
+}
+
+/* 打盹:缓慢沉稳呼吸 + zZ 浮起 */
+.svg[data-pose="sleep"] .panda {
+  animation: sleepBreathe 4.2s ease-in-out infinite;
+}
+
+.svg[data-pose="sleep"] .headGroup {
+  transform: translateY(2.2px) rotate(-4deg);
+}
+
+.z1 {
+  animation: floatZ 2.6s ease-in-out infinite;
+}
+
+.z2 {
+  animation: floatZ 2.6s ease-in-out 0.9s infinite;
+}
+
+/* 摸头开心跳 / 欢呼 */
+.svg[data-pose="poke"] .panda {
+  animation: happyBounce 0.55s var(--ease-out-strong) 2;
+}
+
+.svg[data-pose="celebrate"] .panda {
+  animation: happyBounce 0.5s var(--ease-out-strong) infinite;
+}
+
+/* 连戳害羞左右扭动 */
+.svg[data-pose="shy"] .panda {
+  animation: shyWiggle 0.36s ease-in-out infinite;
+}
+
+/* 思考:歪头 + 三个点依次浮起 */
+.svg[data-pose="thinking"] .headGroup {
+  animation: thinkTilt 2.8s ease-in-out infinite;
+}
+
+.dot1 {
+  animation: dotPulse 1.4s ease-in-out infinite;
+}
+
+.dot2 {
+  animation: dotPulse 1.4s ease-in-out 0.22s infinite;
+}
+
+.dot3 {
+  animation: dotPulse 1.4s ease-in-out 0.44s infinite;
+}
+
+/* 工作中:左右小爪轮流打字 + 微微点头 */
+.svg[data-pose="working"] .headGroup {
+  animation: workNod 0.9s ease-in-out infinite;
+}
+
+.pawTypeL {
+  transform-origin: 36px 91px;
+  animation: pawTap 0.32s ease-in-out infinite;
+}
+
+.pawTypeR {
+  transform-origin: 60px 91px;
+  animation: pawTap 0.32s ease-in-out 0.16s infinite;
+}
+
+/* 等审批:醒目摇手 + 感叹号轻弹 */
+.alertBadge {
+  transform-origin: 77px 31px;
+  animation: badgePop 1.1s ease-in-out infinite;
+}
+
+.armLWave {
+  transform-origin: 35px 86px;
+  animation: waveL 0.65s ease-in-out infinite;
+}
+
+.armRWave {
+  transform-origin: 61px 86px;
+  animation: waveR 0.55s ease-in-out infinite;
+}
+
+/* 出错流汗 */
+.svg[data-pose="error"] .headGroup {
+  animation: errorShake 0.45s ease-in-out 2;
+}
+
+.sweatDrop {
+  animation: sweatFall 1.5s ease-in-out infinite;
+}
+
+/* 被拎起来在半空:手脚乱蹬 */
+.armFlailL {
+  transform-origin: 34px 86px;
+  animation: flailL 0.26s ease-in-out infinite;
+}
+
+.armFlailR {
+  transform-origin: 62px 86px;
+  animation: flailR 0.26s ease-in-out infinite;
+}
+
+.legLKick {
+  transform-origin: 37px 96px;
+  animation: kickL 0.28s ease-in-out infinite;
+}
+
+.legRKick {
+  transform-origin: 59px 96px;
+  animation: kickR 0.28s ease-in-out 0.14s infinite;
+}
+
+/* 晃晕蚊香眼 */
+.spiralL {
+  transform-origin: 38.5px 64.5px;
+  animation: spin 1.1s linear infinite;
+}
+
+.spiralR {
+  transform-origin: 57.5px 64.5px;
+  animation: spin 1.1s linear infinite reverse;
+}
+
+/* 竹蜻蜓高速旋转 */
+.copterRotor {
+  transform-origin: 48px 34px;
+  animation: rotorSpin 0.14s linear infinite;
+}
+
+.copterWind {
+  animation: windBlink 0.28s ease-in-out infinite;
+}
+
+/* 开心爱心与星星 */
+.spark1 {
+  transform-origin: 25px 40px;
+  animation: sparkFloat 1.1s ease-out infinite;
+}
+
+.spark2 {
+  transform-origin: 74px 36px;
+  animation: sparkFloat 1.1s ease-out 0.28s infinite;
+}
+
+.spark3 {
+  transform-origin: 17px 54px;
+  animation: sparkFloat 1.1s ease-out 0.52s infinite;
+}
+
+/* ==================== Keyframes ==================== */
+
+@keyframes bubblePop {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes breathe {
+  0%,
+  100% {
+    transform: scaleY(1) translateY(0);
+  }
+  50% {
+    transform: scaleY(1.03) translateY(-0.8px);
+  }
+}
+
+@keyframes sleepBreathe {
+  0%,
+  100% {
+    transform: scale(1, 0.96) translateY(1.5px);
+  }
+  50% {
+    transform: scale(1.03, 1.01) translateY(0.5px);
+  }
+}
+
+@keyframes blink {
+  0%,
+  90%,
+  100% {
+    transform: scaleY(1);
+  }
+  94% {
+    transform: scaleY(0.08);
+  }
+}
+
+@keyframes earWiggleL {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  40% {
+    transform: rotate(-16deg);
+  }
+  70% {
+    transform: rotate(5deg);
+  }
+}
+
+@keyframes earWiggleR {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  40% {
+    transform: rotate(16deg);
+  }
+  70% {
+    transform: rotate(-5deg);
+  }
+}
+
+@keyframes peekDown {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  20%,
+  75% {
+    transform: translateY(16px);
+  }
+}
+
+@keyframes bambooBob {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-1.8px) rotate(4deg);
+  }
+}
+
+@keyframes chew {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.65) translateY(0.8px);
+  }
+}
+
+@keyframes floatZ {
+  0% {
+    opacity: 0;
+    transform: translate(0, 4px) scale(0.8);
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(6px, -11px) scale(1.1);
+  }
+}
+
+@keyframes happyBounce {
+  0%,
+  100% {
+    transform: translateY(0) scale(1, 1);
+  }
+  30% {
+    transform: translateY(-7px) scale(0.95, 1.06);
+  }
+  65% {
+    transform: translateY(0) scale(1.08, 0.92);
+  }
+}
+
+@keyframes shyWiggle {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  25% {
+    transform: rotate(-8deg);
+  }
+  75% {
+    transform: rotate(8deg);
+  }
+}
+
+@keyframes thinkTilt {
+  0%,
+  100% {
+    transform: rotate(-6deg);
+  }
+  50% {
+    transform: rotate(-11deg) translateY(-1px);
+  }
+}
+
+@keyframes dotPulse {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes workNod {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-2deg);
+  }
+  50% {
+    transform: translateY(1.4px) rotate(2deg);
+  }
+}
+
+@keyframes pawTap {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3.5px);
+  }
+}
+
+@keyframes badgePop {
+  0%,
+  100% {
+    transform: scale(1) translateY(0);
+  }
+  40% {
+    transform: scale(1.12) translateY(-2.5px);
+  }
+}
+
+@keyframes waveL {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-18deg);
+  }
+}
+
+@keyframes waveR {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(22deg);
+  }
+}
+
+@keyframes errorShake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-2.5px);
+  }
+  75% {
+    transform: translateX(2.5px);
+  }
+}
+
+@keyframes sweatFall {
+  0% {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+
+@keyframes flailL {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-28deg);
+  }
+}
+
+@keyframes flailR {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(28deg);
+  }
+}
+
+@keyframes kickL {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-22deg);
+  }
+}
+
+@keyframes kickR {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(22deg);
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes rotorSpin {
+  0% {
+    transform: scaleX(1);
+  }
+  50% {
+    transform: scaleX(0.18);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes windBlink {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+
+@keyframes sparkFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(4px) scale(0.6);
+  }
+  35% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.8);
+  }
+}
+
+/* 尊重系统的"减少动态效果"设置:关掉连续循环动画,保留静态表情变化 */
+@media (prefers-reduced-motion: reduce) {
+  .panda,
+  .headGroup,
+  .earL,
+  .earR,
+  .eyesBlink,
+  .bambooGroup,
+  .chewMouth,
+  .z1,
+  .z2,
+  .dot1,
+  .dot2,
+  .dot3,
+  .pawTypeL,
+  .pawTypeR,
+  .alertBadge,
+  .armLWave,
+  .armRWave,
+  .sweatDrop,
+  .armFlailL,
+  .armFlailR,
+  .legLKick,
+  .legRKick,
+  .spiralL,
+  .spiralR,
+  .copterRotor,
+  .copterWind,
+  .spark1,
+  .spark2,
+  .spark3,
+  .bubble {
+    animation: none;
+  }
+
+  .eyeTrack {
+    transform: none;
+  }
+}
