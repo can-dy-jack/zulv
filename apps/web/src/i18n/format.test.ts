@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
-import { DEFAULT_DATE_TIME_PREFERENCES, type DateStylePreference } from "./dateTimeController.ts";
+import {
+  DEFAULT_DATE_TIME_PREFERENCES,
+  type DateStylePreference,
+  type DateTimePreferences,
+} from "./dateTimeController.ts";
 import { createDateTimeFormatters } from "./format.ts";
 
 const now = Date.parse("2026-06-15T12:00:00.000Z");
@@ -154,5 +158,69 @@ describe("date style", () => {
       timeZone: "Asia/Tokyo",
     }).formatDate("2026-06-05T20:00:00.000Z");
     expect(tokyo).toBe("2026-06-06");
+  });
+});
+
+describe("formatTimestamp", () => {
+  // now 是 2026-06-15 12:00 UTC
+  const utc = (locale: string, overrides: Partial<DateTimePreferences> = {}) =>
+    createDateTimeFormatters(locale, {
+      ...DEFAULT_DATE_TIME_PREFERENCES,
+      timeZone: "UTC",
+      ...overrides,
+    }).formatTimestamp;
+
+  it("shows only the time for today", () => {
+    expect(utc("zh-CN")("2026-06-15T00:05:00Z", now)).toBe("00:05");
+    expect(utc("en")("2026-06-15T11:59:00Z", now)).toMatch(/^11:59\sAM$/);
+  });
+
+  it("says yesterday in the language's own words", () => {
+    expect(utc("zh-CN")("2026-06-14T23:59:00Z", now)).toBe("昨天 23:59");
+    expect(utc("zh-TW")("2026-06-14T15:04:00Z", now)).toBe("昨天 下午3:04");
+    expect(utc("en")("2026-06-14T15:04:00Z", now)).toMatch(/^Yesterday, 3:04\sPM$/);
+  });
+
+  it("adds the month and day within the year, and the full date before that", () => {
+    expect(utc("zh-CN")("2026-06-08T15:04:00Z", now)).toBe("6月8日 15:04");
+    expect(utc("en")("2026-06-08T15:04:00Z", now)).toMatch(/^Jun 8, 3:04\sPM$/);
+    expect(utc("zh-CN")("2025-12-31T15:04:00Z", now)).toBe("2025年12月31日 15:04");
+    expect(utc("en")("2025-12-31T15:04:00Z", now)).toMatch(/^Dec 31, 2025, 3:04\sPM$/);
+  });
+
+  it("counts calendar days, not 24-hour spans", () => {
+    const newYear = Date.parse("2026-01-01T00:30:00.000Z");
+    expect(utc("zh-CN")("2025-12-31T23:50:00Z", newYear)).toBe("昨天 23:50");
+    expect(utc("zh-CN")("2025-12-30T23:50:00Z", newYear)).toBe("2025年12月30日 23:50");
+    expect(utc("zh-CN")("2026-06-14T00:01:00Z", now)).toBe("昨天 00:01");
+    expect(utc("zh-CN")("2026-06-13T23:59:00Z", now)).toBe("6月13日 23:59");
+  });
+
+  it("decides today in the chosen time zone", () => {
+    const at = "2026-06-14T23:30:00.000Z";
+    const later = Date.parse("2026-06-15T01:00:00.000Z");
+    expect(utc("zh-CN")(at, later)).toBe("昨天 23:30");
+    expect(utc("zh-CN", { timeZone: "Asia/Shanghai" })(at, later)).toBe("07:30");
+  });
+
+  it("follows the date style and drops the year only within the year", () => {
+    expect(utc("zh-CN", { dateStyle: "iso" })("2026-06-08T15:04:00Z", now)).toBe("06-08 15:04");
+    expect(utc("zh-CN", { dateStyle: "dmy" })("2026-06-08T15:04:00Z", now)).toBe("08/06 15:04");
+    expect(utc("zh-CN", { dateStyle: "mdy" })("2026-06-08T15:04:00Z", now)).toBe("06/08 15:04");
+    expect(utc("zh-CN", { dateStyle: "iso" })("2025-06-08T15:04:00Z", now)).toBe(
+      "2025-06-08 15:04",
+    );
+    expect(utc("en", { dateStyle: "long" })("2026-06-08T15:04:00Z", now)).toMatch(
+      /^June 8, 3:04\sPM$/,
+    );
+  });
+
+  it("uses the chosen hour cycle", () => {
+    expect(utc("zh-CN", { hourCycle: "h12" })("2026-06-14T15:04:00Z", now)).toBe("昨天 下午3:04");
+    expect(utc("en", { hourCycle: "h23" })("2026-06-08T15:04:00Z", now)).toBe("Jun 8, 15:04");
+  });
+
+  it("treats timestamps later than now as today", () => {
+    expect(utc("zh-CN")("2026-06-16T00:01:00Z", now)).toBe("00:01");
   });
 });

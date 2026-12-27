@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { DateStylePreference, DateTimePreferences } from "./dateTimeController.ts";
 import { useDateTimePreferences, useLocale } from "./index.ts";
 
@@ -11,6 +11,11 @@ export interface DateTimeFormatters {
   readonly formatDate: (value: DateInput) => string;
   /** 只有时间,如 `15:04`。 */
   readonly formatTime: (value: DateInput) => string;
+  /**
+   * 消息这类时间点:今天只写时间(`15:04`),昨天 `昨天 15:04`,今年内 `6月10日 15:04`(不写年),
+   * 更早的同 `formatDateTime`。"今天"按所选时区的日历日算,比 `now` 还晚的也当今天。
+   */
+  readonly formatTimestamp: (value: DateInput, now?: number) => string;
   /** 紧凑的相对时间("现在"、"5分钟"、"3h"),一个月以上退回日期。侧栏这种窄位置用,不带"前"字。 */
   readonly formatRelativeTime: (value: DateInput, now?: number) => string;
 }
@@ -58,12 +63,33 @@ function dateTimeSeparator(locale: string): string {
   return separator;
 }
 
-/** 固定的数字日期写法(`DateStylePreference` 里除 auto/long 以外的)。数字一律用拉丁数字。 */
-function numericDate(
-  style: Exclude<DateStylePreference, "auto" | "long">,
-  zone: Intl.DateTimeFormatOptions,
-  date: Date,
-): string {
+/** 固定的数字日期写法(`DateStylePreference` 里除 auto/long 以外的)。 */
+type NumericDateStyle = Exclude<DateStylePreference, "auto" | "long">;
+
+const isNumericStyle = (style: DateStylePreference): style is NumericDateStyle =>
+  style !== "auto" && style !== "long";
+
+const yesterdayCache = new Map<string, string>();
+
+/** 这个语言的"昨天"(`Intl.RelativeTimeFormat` 的说法);放在开头,所以首字母大写(en 是 "Yesterday")。 */
+function yesterdayWord(locale: string): string {
+  let word = yesterdayCache.get(locale);
+  if (word === undefined) {
+    const raw = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-1, "day");
+    word = raw.charAt(0).toLocaleUpperCase(locale) + raw.slice(1);
+    yesterdayCache.set(locale, word);
+  }
+  return word;
+}
+
+interface CalendarDay {
+  readonly year: string;
+  readonly month: string;
+  readonly day: string;
+}
+
+/** 这一刻在所选时区里是哪一天(补零的拉丁数字)。 */
+function calendarDay(zone: Intl.DateTimeFormatOptions, date: Date): CalendarDay {
   const parts = dateFormat("en", {
     ...zone,
     year: "numeric",
@@ -71,16 +97,30 @@ function numericDate(
     day: "2-digit",
   }).formatToParts(date);
   const part = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
-  const [y, m, d] = [part("year"), part("month"), part("day")];
+  return { year: part("year"), month: part("month"), day: part("day") };
+}
+
+/** 日历日的序号(1970-01-01 是 0),两天相减就是差几天,不受夏令时影响。 */
+const dayNumber = ({ year, month, day }: CalendarDay): number =>
+  Date.UTC(Number(year), Number(month) - 1, Number(day)) / 86_400_000;
+
+/**
+ * 固定的数字日期写法,数字一律用拉丁数字。`withYear: false` 是不写年的月日(`06-05`、`05/06`)。
+ */
+function numericDate(
+  style: NumericDateStyle,
+  { year: y, month: m, day: d }: CalendarDay,
+  withYear = true,
+): string {
   switch (style) {
     case "iso":
-      return `${y}-${m}-${d}`;
+      return withYear ? `${y}-${m}-${d}` : `${m}-${d}`;
     case "ymd":
-      return `${y}/${m}/${d}`;
+      return withYear ? `${y}/${m}/${d}` : `${m}/${d}`;
     case "mdy":
-      return `${m}/${d}/${y}`;
+      return withYear ? `${m}/${d}/${y}` : `${m}/${d}`;
     case "dmy":
-      return `${d}/${m}/${y}`;
+      return withYear ? `${d}/${m}/${y}` : `${d}/${m}`;
   }
 }
 
@@ -103,19 +143,42 @@ export function createDateTimeFormatters(
   const formatTime = (value: DateInput): string =>
     dateFormat(locale, { ...zone, ...timeOptions }).format(new Date(value));
   const { dateStyle } = preferences;
-  const formatDate = (value: DateInput): string =>
-    dateStyle === "iso" || dateStyle === "ymd" || dateStyle === "mdy" || dateStyle === "dmy"
-      ? numericDate(dateStyle, zone, new Date(value))
+  const formatDate = (value: DateInput): string => {
+    const date = new Date(value);
+    return isNumericStyle(dateStyle)
+      ? numericDate(dateStyle, calendarDay(zone, date))
       : dateFormat(locale, {
           ...zone,
           dateStyle: dateStyle === "long" ? "long" : "medium",
-        }).format(new Date(value));
+        }).format(date);
+  };
+  // 不写年的月日,跟着日期样式:`6月10日`、`Jun 10`、`June 10`(long)、`06-10`(iso)
+  const formatMonthDay = (date: Date): string =>
+    isNumericStyle(dateStyle)
+      ? numericDate(dateStyle, calendarDay(zone, date), false)
+      : dateFormat(locale, {
+          ...zone,
+          month: dateStyle === "long" ? "long" : "short",
+          day: "numeric",
+        }).format(date);
 
   return {
     formatDate,
     formatTime,
     formatDateTime: (value) =>
       `${formatDate(value)}${dateTimeSeparator(locale)}${formatTime(value)}`,
+    formatTimestamp(value, now = Date.now()) {
+      const date = new Date(value);
+      const time = formatTime(date);
+      const day = calendarDay(zone, date);
+      const today = calendarDay(zone, new Date(now));
+      const daysAgo = dayNumber(today) - dayNumber(day);
+      if (daysAgo <= 0) return time;
+      const separator = dateTimeSeparator(locale);
+      if (daysAgo === 1) return `${yesterdayWord(locale)}${separator}${time}`;
+      const dayText = day.year === today.year ? formatMonthDay(date) : formatDate(date);
+      return `${dayText}${separator}${time}`;
+    },
     formatRelativeTime(value, now = Date.now()) {
       const date = new Date(value);
       const elapsed = Math.max(0, now - date.getTime());
@@ -140,6 +203,26 @@ export function useDateTimeFormat(): DateTimeFormatters {
   const preferences = useDateTimePreferences();
   const { locale } = useLocale();
   return useMemo(() => createDateTimeFormatters(locale, preferences), [locale, preferences]);
+}
+
+/**
+ * 现在的时间,只在所选时区的日期变了(过了零点、换了时区)时才更新,给 `formatTimestamp` 当 `now`:
+ * 页面一直开着,今天的消息过了零点也会从 `15:04` 变成"昨天 15:04";平时不触发重渲染。
+ * 一个页面在上层调一次往下传,别在每条消息里各起一个定时器。
+ */
+export function useToday(): number {
+  const { formatDate } = useDateTimeFormat();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const check = () => {
+      const next = Date.now();
+      setNow((current) => (formatDate(current) === formatDate(next) ? current : next));
+    };
+    check();
+    const timer = setInterval(check, 60_000);
+    return () => clearInterval(timer);
+  }, [formatDate]);
+  return now;
 }
 
 /** 服务端已按客户端时区分好日历日和小时,格式化时不再偏移。星期从周一算起。 */

@@ -472,6 +472,7 @@ button.workLine:focus-visible {
 .turnTime {
   margin-left: auto;
   font-size: var(--font-size-xs);
+  white-space: nowrap;
   opacity: 0;
   transition: opacity var(--duration-base) var(--ease);
 }

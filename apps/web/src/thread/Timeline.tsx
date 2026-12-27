@@ -55,7 +55,7 @@ import {
   type RefObject,
 } from "react";
 import { useTranslation } from "../i18n/index.ts";
-import { useDateTimeFormat } from "../i18n/format.ts";
+import { useDateTimeFormat, useToday } from "../i18n/format.ts";
 import { itemText } from "../i18n/messages.ts";
 import { RichText } from "../markdown/RichText.tsx";
 import styles from "./Timeline.module.css";
@@ -183,6 +183,9 @@ const CreditsContext = createContext<Readonly<Record<string, ReadonlyArray<Credi
 
 /** 线程当前用的 Provider(agent id):run 还在 starting 时,"正在启动 xx"要用它的名字和图标。 */
 const ThreadAgentContext = createContext<string | null>(null);
+
+/** `useToday()`:消息时间按它判断是不是今天 / 昨天,过了零点经 context 穿过 memo 的行更新。 */
+const TodayContext = createContext<number | null>(null);
 
 const ActionsContext = createContext<TimelineActions>({
   toggleRun: () => {},
@@ -337,10 +340,11 @@ function MessageMeta({
   /** 行最右边一直显示的说明(这个回合用掉的 credits)。 */
   readonly trailing?: ReactNode;
 }) {
-  const { formatDateTime, formatTime } = useDateTimeFormat();
+  const { formatDateTime, formatTimestamp } = useDateTimeFormat();
+  const today = useContext(TodayContext) ?? undefined;
   const timeEl = (
     <time className={styles.metaTime} dateTime={at} title={formatDateTime(at)}>
-      {formatTime(at)}
+      {formatTimestamp(at, today)}
     </time>
   );
   return (
@@ -929,7 +933,8 @@ function WorkingHeader({ startedAt }: { readonly startedAt: string | null }) {
 function FoldHeader({ row }: { readonly row: Extract<TimelineRow, { kind: "fold" }> }) {
   const { t } = useTranslation();
   const { toggleRun, onExpand } = useContext(ActionsContext);
-  const { formatDateTime, formatTime } = useDateTimeFormat();
+  const { formatDateTime, formatTimestamp } = useDateTimeFormat();
+  const today = useContext(TodayContext) ?? undefined;
   return (
     <div className={styles.turnHeader}>
       <button
@@ -952,7 +957,7 @@ function FoldHeader({ row }: { readonly row: Extract<TimelineRow, { kind: "fold"
           dateTime={row.startedAt}
           title={formatDateTime(row.startedAt)}
         >
-          {formatTime(row.startedAt)}
+          {formatTimestamp(row.startedAt, today)}
         </time>
       )}
     </div>
@@ -1275,6 +1280,7 @@ export function Timeline({
   creditsByRun = NO_CREDITS,
 }: TimelineProps) {
   const { t } = useTranslation();
+  const today = useToday();
   // 长对话只挂一段连续的 run(见 timelineWindow):往上/往下翻到边上按批扩展,跳到远处整段换掉
   const list = useMemo(() => windowRuns(runs, items, olderRuns), [runs, items, olderRuns]);
   const [runWindow, setRunWindow] = useState<RunWindow | null>(() => initialWindow(list));
@@ -1655,19 +1661,21 @@ export function Timeline({
                       {growth?.direction === "up" && (
                         <HistoryStatus status={growth.status} onRetry={retry} />
                       )}
-                      {turns.map((turn, turnIndex) => (
-                        <TurnBlock
-                          key={turn.key}
-                          turn={turn}
-                          anchored={
-                            !detached &&
-                            turnIndex === turns.length - 1 &&
-                            anchoredTurns.has(turn.key) &&
-                            !lastTurnSettled
-                          }
-                          initialKeys={initialKeys}
-                        />
-                      ))}
+                      <TodayContext.Provider value={today}>
+                        {turns.map((turn, turnIndex) => (
+                          <TurnBlock
+                            key={turn.key}
+                            turn={turn}
+                            anchored={
+                              !detached &&
+                              turnIndex === turns.length - 1 &&
+                              anchoredTurns.has(turn.key) &&
+                              !lastTurnSettled
+                            }
+                            initialKeys={initialKeys}
+                          />
+                        ))}
+                      </TodayContext.Provider>
                       {growth?.direction === "down" && (
                         <HistoryStatus status={growth.status} onRetry={retry} />
                       )}
