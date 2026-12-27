@@ -99,6 +99,11 @@ cpSync(
 // 二进制包按平台分发(@lydell/node-pty-darwin-arm64 这种),pnpm 只装本机那一个:
 // 打本平台的包就从 .pnpm 里拿兄弟目录,换平台打就从 npm 取一份同样的版本放到 dist/.cache(核对过名字和版本才用)。
 const serverRequire = createRequire(join(repoRoot, "apps/server/package.json"));
+// 提示词词云的中文分词(jieba)是个 WASM 文件,编不进 .mjs:和模型快照一样放在 bin.mjs 旁边(见 apps/server/src/usage/promptWords.ts)。
+cpSync(
+  join(dirname(serverRequire.resolve("jieba-wasm/web")), "jieba_rs_wasm_bg.wasm"),
+  join(appDir, "server/jieba_rs_wasm_bg.wasm"),
+);
 const ptyDir = realpathSync(dirname(serverRequire.resolve("@lydell/node-pty/package.json")));
 const ptyMeta = JSON.parse(readFileSync(join(ptyDir, "package.json"), "utf8"));
 const ptyVersion = ptyMeta.version;

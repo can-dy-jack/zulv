@@ -225,6 +225,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   getWorktreeUsage: "read",
   getUsageSummary: "read",
   getUsagePatterns: "read",
+  getPromptWords: "read",
   getCreditRates: "read",
   setCreditRate: "write",
   getThreadStats: "read",
@@ -702,6 +703,8 @@ export async function startWsServer(options: WsServerOptions) {
           return reply<"getUsageSummary">(frame.id, core.usage.summary(frame.params));
         case "getUsagePatterns":
           return reply<"getUsagePatterns">(frame.id, core.usage.patterns(frame.params));
+        case "getPromptWords":
+          return reply<"getPromptWords">(frame.id, core.usage.promptWords(frame.params));
         case "getCreditRates":
           return reply<"getCreditRates">(frame.id, core.usage.creditRates());
         case "setCreditRate":

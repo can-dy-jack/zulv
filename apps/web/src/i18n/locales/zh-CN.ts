@@ -644,6 +644,17 @@ export const zhCN = {
     forward: "前进",
     menu: "菜单",
   },
+  promptCloud: {
+    title: "提示词词云",
+    range: { label: "时间范围", all: "全部", "30": "近 30 天", "7": "近 7 天" },
+    loading: "正在分词…",
+    empty: "这段时间里还没有可统计的提示词。",
+    ranking: "高频词",
+    uses_one: "{{word}}：{{count}} 条提示词用到",
+    uses_other: "{{word}}：{{count}} 条提示词用到",
+    summary:
+      "共 {{prompts}} 条提示词、{{words}} 个不同的词。按用到该词的提示词条数统计，不含代码块、链接和路径。",
+  },
   sidebar: {
     addProject: "添加项目",
     addProjectDescription: "选择本机上的一个目录作为项目，对话会在这个目录里工作。",

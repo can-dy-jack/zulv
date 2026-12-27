@@ -665,6 +665,17 @@ export const en = {
     forward: "Forward",
     menu: "Menu",
   },
+  promptCloud: {
+    title: "Prompt word cloud",
+    range: { label: "Time range", all: "All", "30": "30 days", "7": "7 days" },
+    loading: "Counting words…",
+    empty: "No prompts to count in this period.",
+    ranking: "Top words",
+    uses_one: "{{word}}: used in {{count}} prompt",
+    uses_other: "{{word}}: used in {{count}} prompts",
+    summary:
+      "Prompts: {{prompts}} · distinct words: {{words}}. A word counts once per prompt; code blocks, links and paths are skipped.",
+  },
   sidebar: {
     addProject: "Add project",
     addProjectDescription:

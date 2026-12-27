@@ -641,6 +641,17 @@ export const zhTW = {
     forward: "下一頁",
     menu: "選單",
   },
+  promptCloud: {
+    title: "提示詞詞雲",
+    range: { label: "時間範圍", all: "全部", "30": "近 30 天", "7": "近 7 天" },
+    loading: "正在分詞…",
+    empty: "這段時間裡還沒有可統計的提示詞。",
+    ranking: "高頻詞",
+    uses_one: "{{word}}：{{count}} 條提示詞用到",
+    uses_other: "{{word}}：{{count}} 條提示詞用到",
+    summary:
+      "共 {{prompts}} 條提示詞、{{words}} 個不同的詞。按用到該詞的提示詞條數統計，不含程式碼區塊、連結和路徑。",
+  },
   sidebar: {
     addProject: "新增專案",
     addProjectDescription: "選擇本機上的一個目錄作為專案，對話會在這個目錄中運作。",

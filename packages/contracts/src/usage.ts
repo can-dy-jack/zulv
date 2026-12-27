@@ -294,3 +294,23 @@ export const ThreadStats = Schema.Struct({
   }),
 });
 export type ThreadStats = typeof ThreadStats.Type;
+
+/** 提示词词云:`days` 只统计最近这么多天里发的消息,不给就是全部。 */
+export const PromptWordsParams = Schema.Struct({ days: Schema.optionalKey(Schema.Number) });
+export type PromptWordsParams = typeof PromptWordsParams.Type;
+
+export const PromptWord = Schema.Struct({
+  word: Schema.String,
+  /** 出现过这个词的提示词条数(同一条里出现多次只算一次)。 */
+  count: Count,
+});
+export type PromptWord = typeof PromptWord.Type;
+
+export const PromptWordsResult = Schema.Struct({
+  /** 参与统计的提示词条数。 */
+  prompts: Count,
+  /** 不同的词一共多少个;`words` 只带排在前面的。 */
+  distinct: Count,
+  words: Schema.Array(PromptWord),
+});
+export type PromptWordsResult = typeof PromptWordsResult.Type;

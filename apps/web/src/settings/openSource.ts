@@ -171,6 +171,13 @@ export const OPEN_SOURCE_DEPENDENCIES: ReadonlyArray<OpenSourceDependency> = [
     scopes: ["web"],
   },
   {
+    name: "jieba-wasm",
+    packages: ["jieba-wasm"],
+    license: "MIT",
+    url: "https://github.com/fengkx/jieba-wasm",
+    scopes: ["server"],
+  },
+  {
     name: "katex",
     packages: ["katex"],
     license: "MIT",

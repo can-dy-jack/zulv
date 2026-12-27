@@ -23,6 +23,7 @@
     "@zulv/shared": "workspace:*",
     "@zulv/usage": "workspace:*",
     "effect": "catalog:",
+    "jieba-wasm": "2.4.0",
     "ws": "^8.23.1"
   },
   "devDependencies": {

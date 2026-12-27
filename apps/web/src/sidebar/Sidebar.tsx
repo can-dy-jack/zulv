@@ -295,6 +295,8 @@ interface SidebarProps {
   readonly onOpenUsage: () => void;
   readonly onOpenVersions: () => void;
   readonly onOpenPalette: () => void;
+  /** 隐藏功能:右键"用量统计"按钮打开提示词词云。 */
+  readonly onOpenPromptCloud: () => void;
 }
 
 export function Sidebar({
@@ -309,6 +311,7 @@ export function Sidebar({
   onOpenSettings,
   onOpenUsage,
   onOpenVersions,
+  onOpenPromptCloud,
   onOpenPalette,
 }: SidebarProps) {
   const { t } = useTranslation();
@@ -722,23 +725,28 @@ export function Sidebar({
         >
           {t("sidebar.usage")}
         </Tooltip>
-        <Tooltip
-          side="top"
-          trigger={
-            <Button
-              variant="ghost"
-              size="lg"
-              icon
-              aria-label={t("sidebar.tokens")}
-              aria-current={pathname === "/tokens" ? "page" : undefined}
-              onClick={() => void navigate({ to: "/tokens" })}
+        {/* 隐藏菜单:右键这个按钮(触屏长按)才有。外面套一层是因为 Tooltip 不转发右键事件 */}
+        <ContextMenu items={() => [{ label: t("promptCloud.title"), onSelect: onOpenPromptCloud }]}>
+          <span className={styles.hiddenMenu}>
+            <Tooltip
+              side="top"
+              trigger={
+                <Button
+                  variant="ghost"
+                  size="lg"
+                  icon
+                  aria-label={t("sidebar.tokens")}
+                  aria-current={pathname === "/tokens" ? "page" : undefined}
+                  onClick={() => void navigate({ to: "/tokens" })}
+                >
+                  <ChartBar {...CONTROL_ICON} />
+                </Button>
+              }
             >
-              <ChartBar {...CONTROL_ICON} />
-            </Button>
-          }
-        >
-          {t("sidebar.tokens")}
-        </Tooltip>
+              {t("sidebar.tokens")}
+            </Tooltip>
+          </span>
+        </ContextMenu>
         <DecorSlot slot="sidebar-footer" />
         {canAdmin && <UpdatesButton onOpen={onOpenVersions} />}
       </footer>

@@ -1,5 +1,7 @@
 import type {
   CreditRateList,
+  PromptWordsParams,
+  PromptWordsResult,
   ThreadStats,
   UsageSummaryParams,
   UsageSummaryResult,
@@ -7,6 +9,7 @@ import type {
 } from "@zulv/contracts";
 import type { Db } from "../persistence/db.ts";
 import type { ModelPricing } from "@zulv/usage";
+import { promptWords } from "./promptWords.ts";
 import { summarizeStoredUsage, storedUsagePatterns } from "./query.ts";
 import { listCreditRates, setCreditRate } from "./creditRates.ts";
 import {
@@ -49,6 +52,8 @@ export function createUsage(db: Db, resolvePricing: (model: string) => ModelPric
       summarizeStoredUsage(db, params, resolvePricing),
     patterns: (params: UsageSummaryParams): UsagePatternsResult =>
       storedUsagePatterns(db, params, resolvePricing),
+    /** 提示词词云。 */
+    promptWords: (params: PromptWordsParams): PromptWordsResult => promptWords(db, params.days),
     /** 对话详情里的上下文与用量(上下文构成由 `contextInspect.ts` 另给)。 */
     thread: (threadId: string): Omit<ThreadStats, "breakdown"> =>
       threadStatsOf(db, threadId, resolvePricing),

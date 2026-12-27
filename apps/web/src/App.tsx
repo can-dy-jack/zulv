@@ -16,6 +16,7 @@ import {
   type SettingsPageId,
 } from "./settings/openSettings.ts";
 import { useNotifications } from "./notifications/useNotifications.ts";
+import { PromptCloudDialog } from "./usage/PromptCloudDialog.tsx";
 import { UsageDialog } from "./usage/UsageDialog.tsx";
 import { AgentVersionsDialog } from "./agents/AgentVersionsDialog.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
@@ -82,6 +83,7 @@ export function App() {
   };
   const [usageOpen, setUsageOpen] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [promptCloudOpen, setPromptCloudOpen] = useState(false);
   const fullscreen = useRouterState({
     select: (s) =>
       s.location.pathname === "/tokens" ||
@@ -304,6 +306,7 @@ export function App() {
                 onOpenUsage={() => setUsageOpen(true)}
                 onOpenVersions={() => setVersionsOpen(true)}
                 onOpenPalette={() => setPaletteOpen(true)}
+                onOpenPromptCloud={() => setPromptCloudOpen(true)}
               />
             }
           >
@@ -321,6 +324,7 @@ export function App() {
       <Toaster />
       <BrowserLayer />
       <UsageDialog open={usageOpen} onOpenChange={setUsageOpen} />
+      <PromptCloudDialog open={promptCloudOpen} onOpenChange={setPromptCloudOpen} />
       <AgentVersionsDialog open={versionsOpen} onOpenChange={setVersionsOpen} />
       <SettingsDialog
         open={settingsOpen}

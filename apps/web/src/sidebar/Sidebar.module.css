@@ -568,3 +568,8 @@
   gap: var(--space-1);
   padding: var(--space-1) var(--space-2) var(--space-2);
 }
+
+/* 只为挂右键菜单的包装,不占布局 */
+.hiddenMenu {
+  display: contents;
+}

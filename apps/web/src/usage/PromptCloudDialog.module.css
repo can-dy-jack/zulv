@@ -1,0 +1,125 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-raised);
+}
+
+.header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.title {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+}
+
+.close {
+  margin-left: auto;
+}
+
+.status {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: var(--space-4);
+  color: var(--text-3);
+  text-align: center;
+  font-size: var(--font-size-sm);
+}
+
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.cloud {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  margin: var(--space-3);
+  overflow: hidden;
+}
+
+/* 脱离文档流:画布跟着容器的尺寸走,自己不能反过来把容器撑大 */
+.svg {
+  position: absolute;
+  inset: 0;
+}
+
+.cloudWord {
+  cursor: default;
+  font-weight: 600;
+  transition: opacity var(--duration-fast) var(--ease);
+}
+
+.svg:hover .cloudWord {
+  opacity: 0.45;
+}
+
+.svg .cloudWord:hover {
+  opacity: 1;
+}
+
+.ranking {
+  flex: none;
+  width: 220px;
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  overflow-y: auto;
+  border-left: 1px solid var(--border-subtle);
+  color: var(--text-1);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-2);
+  padding: var(--space-1) 0;
+}
+
+.word {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  color: var(--text-3);
+}
+
+.bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--chart-1);
+}
+
+.footer {
+  flex: none;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-3);
+  font-size: var(--font-size-sm);
+}
+
+@media (width < 640px) {
+  .ranking {
+    display: none;
+  }
+}

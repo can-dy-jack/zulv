@@ -12,6 +12,8 @@ import {
   type TurnItem,
 } from "./ade.ts";
 import {
+  PromptWordsParams,
+  type PromptWordsResult,
   UsageSummaryParams,
   type ContextBreakdown,
   type ThreadStats,
@@ -1250,6 +1252,8 @@ export const ClientFrame = Schema.Union([
   /** 用量与支出统计(token、估算金额);筛选不给就是全选。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getUsageSummary"), params: UsageSummaryParams }),
   Schema.Struct({ id: Id, method: Schema.Literal("getUsagePatterns"), params: UsageSummaryParams }),
+  /** 提示词词云:用户发过的消息里出现的词。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("getPromptWords"), params: PromptWordsParams }),
   /** 按点数计费的 Provider 每点折多少美元(库里出现过的和有官方价的)。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getCreditRates"), params: Schema.Struct({}) }),
   /** 改某个 Provider 的每点价格;`usd` 为 null 是恢复官方价。改的是这台服务端上的统计口径,所以要 write。 */
@@ -2331,6 +2335,7 @@ export interface RpcResults {
   readonly getWorktreeSetup: WorktreeSetupSnapshot | null;
   readonly getUsageSummary: UsageSummaryResult;
   readonly getUsagePatterns: UsagePatternsResult;
+  readonly getPromptWords: PromptWordsResult;
   readonly getCreditRates: CreditRateList;
   readonly setCreditRate: CreditRateList;
   readonly getThreadStats: ThreadStats;
