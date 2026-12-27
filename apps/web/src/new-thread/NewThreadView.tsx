@@ -19,7 +19,7 @@ import { NewThreadHero } from "./NewThreadHero.tsx";
 import { ProviderModelPicker } from "../agents/ProviderModelPicker.tsx";
 import { RuntimeModePicker } from "../agents/RuntimeModePicker.tsx";
 import { parsePlanCommand } from "../composer/planCommand.ts";
-import { useCommands } from "../commands/registry.ts";
+import { listCommands, useCommands } from "../commands/registry.ts";
 import {
   readRemembered,
   rememberContext,
@@ -62,6 +62,12 @@ interface Attempt {
 }
 
 const noop = () => {};
+
+/** 和侧栏、命令面板是同一个"添加项目":同一个目录选择框,加完由 App 切到新项目。 */
+const openAddProject = () =>
+  listCommands()
+    .find((command) => command.id === "add-project")
+    ?.run();
 
 /**
  * 还没有保存的新线程:只存在于页面里,发出第一条消息时才在服务端创建线程(再接着发消息)。
@@ -274,6 +280,7 @@ export function NewThreadView({
               next === null
                 ? onProjectChange(SCRATCH_PROJECT_ID, false)
                 : onProjectChange(next.id, next.isGit && next.defaultThreadMode === "worktree"),
+            onAddProject: scopes.has("admin") ? openAddProject : undefined,
           }}
         />
         <div className="dock">

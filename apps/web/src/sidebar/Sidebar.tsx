@@ -31,13 +31,11 @@ import Gauge from "kubai-icons-react/line/icons/gauge";
 import Search from "kubai-icons-react/line/icons/search";
 import Settings from "kubai-icons-react/line/icons/settings";
 import SquarePen from "kubai-icons-react/line/icons/square-pen";
-import { AddProjectDialog } from "./AddProjectDialog.tsx";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { newId, useScopes } from "../state/hooks.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import styles from "./Sidebar.module.css";
-import { useCommands } from "../commands/registry.ts";
 import { isMacPlatform, useShortcuts, withShortcutHint } from "../commands/shortcuts.ts";
 import { ProjectScopePicker } from "./ProjectScopePicker.tsx";
 import { connection, shell } from "../state/runtime.ts";
@@ -291,7 +289,8 @@ interface SidebarProps {
   readonly onScopeChange: (projectId: string | null) => void;
   readonly onSelect: (threadId: string) => void;
   readonly onNewThread: () => void;
-  readonly onAddProject: (path: string) => Promise<void>;
+  /** 打开"添加项目"对话框。 */
+  readonly onAddProject: () => void;
   readonly onOpenSettings: () => void;
   readonly onOpenUsage: () => void;
   readonly onOpenVersions: () => void;
@@ -318,23 +317,12 @@ export function Sidebar({
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const scopes = useScopes();
-  const [dialog, setDialog] = useState<"add-project" | null>(null);
   const [query, setQuery] = useState("");
   const now = useMinuteClock();
   const agentList = useAgents();
   const { projects, threads } = state.shell;
   const canAdmin = scopes.has("admin");
   const canWrite = scopes.has("write");
-  useCommands([
-    {
-      id: "add-project",
-      title: t("commands.addProject"),
-      group: t("groups.project"),
-      enabled: canAdmin,
-      run: () => setDialog("add-project"),
-    },
-  ]);
-  const closeDialog = (open: boolean) => !open && setDialog(null);
 
   // 右键菜单:改名、置顶、收纳、复制对话、复制路径/分支/ID、删除
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -473,7 +461,6 @@ export function Sidebar({
     restoreFocus,
   });
   const shownError = deletion.error ?? actionError;
-  const openAddProject = () => setDialog("add-project");
 
   const noProject = t("sidebar.noProject");
   const labels = new Map(projects.map((project) => [project.id, projectLabel(project, noProject)]));
@@ -547,7 +534,7 @@ export function Sidebar({
         <div className={styles.empty}>
           {t("sidebar.noProjects")}
           {canAdmin && (
-            <Button size="sm" onClick={openAddProject}>
+            <Button size="sm" onClick={onAddProject}>
               {t("sidebar.addProject")}
             </Button>
           )}
@@ -610,7 +597,7 @@ export function Sidebar({
             projects={projects}
             scope={scope}
             onScopeChange={onScopeChange}
-            onAddProject={canAdmin ? openAddProject : undefined}
+            onAddProject={canAdmin ? onAddProject : undefined}
           />
           {canWrite && (
             <Tooltip
@@ -756,12 +743,6 @@ export function Sidebar({
         {canAdmin && <UpdatesButton onOpen={onOpenVersions} />}
       </footer>
       {deletion.dialog}
-      <AddProjectDialog
-        open={dialog === "add-project"}
-        onOpenChange={closeDialog}
-        projects={projects}
-        onAddProject={onAddProject}
-      />
     </aside>
   );
 }

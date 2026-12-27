@@ -19,6 +19,7 @@ import { useNotifications } from "./notifications/useNotifications.ts";
 import { UsageDialog } from "./usage/UsageDialog.tsx";
 import { AgentVersionsDialog } from "./agents/AgentVersionsDialog.tsx";
 import { SettingsDialog } from "./settings/SettingsDialog.tsx";
+import { AddProjectDialog } from "./sidebar/AddProjectDialog.tsx";
 import { Sidebar } from "./sidebar/Sidebar.tsx";
 import { projectLabel, resolveScope, useProjectScope } from "./sidebar/sidebarThreads.ts";
 import { localeController, useTranslation } from "./i18n/index.ts";
@@ -102,6 +103,7 @@ export function App() {
   }, []);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newThreadOpen, setNewThreadOpen] = useState(false);
+  const [addProjectOpen, setAddProjectOpen] = useState(false);
   const [scopeProjectId, setScopeProjectId] = useProjectScope();
   const scopes = useScopes();
   const nav = useHistoryNav();
@@ -129,6 +131,8 @@ export function App() {
       project.id === (selectedProjectId ?? draftProjectId ?? scope?.id ?? projects[0]?.id),
   );
   const canWrite = scopes.has("write");
+  const canAdmin = scopes.has("admin");
+  const openAddProject = () => setAddProjectOpen(true);
   const labelOf = (projectId: string) => {
     const project = projects.find((candidate) => candidate.id === projectId);
     return project === undefined ? "" : projectLabel(project, noProject);
@@ -142,6 +146,13 @@ export function App() {
   const threadGroup = t("groups.thread");
   useShortcutHost();
   useCommands([
+    {
+      id: "add-project",
+      title: t("commands.addProject"),
+      group: t("groups.project"),
+      enabled: canAdmin,
+      run: openAddProject,
+    },
     { id: "palette", title: t("palette.title"), group: view, hidden: true, run: togglePalette },
     {
       id: "settings",
@@ -278,11 +289,7 @@ export function App() {
                 onScopeChange={setScopeProjectId}
                 onSelect={(threadId) => void selectThread(threadId)}
                 onNewThread={() => setNewThreadOpen(true)}
-                onAddProject={async (path) => {
-                  const project = await shell.addProject(path);
-                  // 添加完直接开一个该项目的空线程;没有写权限就只添加项目
-                  if (canWrite) void startNewThread(project.id, false);
-                }}
+                onAddProject={openAddProject}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onOpenUsage={() => setUsageOpen(true)}
                 onOpenVersions={() => setVersionsOpen(true)}
@@ -318,6 +325,18 @@ export function App() {
         projects={projects}
         preferredProjectId={scope?.id ?? selectedProjectId}
         onCreate={(projectId, worktree) => void startNewThread(projectId, worktree)}
+        onAddProject={canAdmin ? openAddProject : undefined}
+      />
+      {/* 放在这里而不是侧栏里:全屏页面(用量、词库)没有侧栏,⌘N 仍然能添加项目 */}
+      <AddProjectDialog
+        open={addProjectOpen}
+        onOpenChange={setAddProjectOpen}
+        projects={projects}
+        onAddProject={async (path) => {
+          const project = await shell.addProject(path);
+          // 添加完直接开一个该项目的空线程;没有写权限就只添加项目
+          if (canWrite) void startNewThread(project.id, false);
+        }}
       />
     </div>
   );

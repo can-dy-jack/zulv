@@ -1,4 +1,5 @@
 import { isScratchProject, SCRATCH_PROJECT_ID, type Project } from "@zulv/contracts";
+import FolderPlus from "kubai-icons-react/line/icons/folder-plus";
 import { ChevronDown, GitBranch, MessageSquareDashed } from "lucide-react";
 import { Fragment, useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
@@ -18,6 +19,8 @@ interface NewThreadHeroProps {
   readonly switcher?: {
     readonly projects: ReadonlyArray<Project>;
     readonly onChange: (project: Project | null) => void;
+    /** 没有 admin 权限时为 undefined,不显示"添加项目"。 */
+    readonly onAddProject: (() => void) | undefined;
   };
 }
 
@@ -39,7 +42,28 @@ export function NewThreadHero({ projectId, project, worktree, switcher }: NewThr
     setOpen(false);
     switcher?.onChange(next);
   };
+  const onAddProject = switcher?.onAddProject;
   const items: PickerItem[] = [
+    ...(onAddProject === undefined
+      ? []
+      : [
+          {
+            id: "add-project",
+            label: t("sidebar.addProject"),
+            icon: <FolderPlus {...ITEM_ICON} trigger="auto" />,
+            onSelect: () => {
+              setOpen(false);
+              onAddProject();
+            },
+          },
+        ]),
+    {
+      id: SCRATCH_PROJECT_ID,
+      label: noProject,
+      icon: <MessageSquareDashed {...ITEM_ICON} />,
+      selected: scratch,
+      onSelect: () => choose(null),
+    },
     ...(switcher?.projects ?? [])
       .filter((candidate) => !isScratchProject(candidate))
       .map((candidate) => ({
@@ -49,13 +73,6 @@ export function NewThreadHero({ projectId, project, worktree, switcher }: NewThr
         selected: candidate.id === projectId,
         onSelect: () => choose(candidate),
       })),
-    {
-      id: SCRATCH_PROJECT_ID,
-      label: noProject,
-      icon: <MessageSquareDashed {...ITEM_ICON} />,
-      selected: scratch,
-      onSelect: () => choose(null),
-    },
   ];
 
   const icon = scratch ? (

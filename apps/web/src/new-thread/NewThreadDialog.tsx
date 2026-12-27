@@ -1,4 +1,5 @@
 import { isScratchProject, SCRATCH_PROJECT_ID, type Project } from "@zulv/contracts";
+import FolderPlus from "kubai-icons-react/line/icons/folder-plus";
 import { MessageSquareDashed } from "lucide-react";
 import { isMacPlatform } from "../commands/shortcuts.ts";
 import { ProjectIcon } from "../icons/ProjectIcon.tsx";
@@ -9,10 +10,12 @@ interface NewThreadDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly projects: ReadonlyArray<Project>;
-  /** 排在第一位(默认高亮)的项目:侧栏筛选的项目,或者当前线程所在的项目。 */
+  /** 项目里排第一个、默认高亮的那个:侧栏筛选的项目,或者当前线程所在的项目。 */
   readonly preferredProjectId: string | null;
   /** `projectId` 可以是 SCRATCH_PROJECT_ID("无项目")。 */
   readonly onCreate: (projectId: string, worktree: boolean) => void;
+  /** 没有 admin 权限时为 undefined,不显示"添加项目"。 */
+  readonly onAddProject: (() => void) | undefined;
 }
 
 const ICON = { size: 15, strokeWidth: 1.75, "aria-hidden": true } as const;
@@ -24,6 +27,7 @@ export function NewThreadDialog({
   projects,
   preferredProjectId,
   onCreate,
+  onAddProject,
 }: NewThreadDialogProps) {
   const { t } = useTranslation();
   const mac = isMacPlatform();
@@ -62,18 +66,30 @@ export function NewThreadDialog({
     icon: <MessageSquareDashed {...ICON} />,
     onSelect: () => create(SCRATCH_PROJECT_ID, false),
   };
-  // "无项目"排在第一个项目(默认高亮的那个)之后
-  const items = [
-    ...ordered.slice(0, 1).map(projectItem),
-    noProject,
-    ...ordered.slice(1).map(projectItem),
-  ];
+  const addProject: PaletteItem[] =
+    onAddProject === undefined
+      ? []
+      : [
+          {
+            id: "add-project",
+            title: t("sidebar.addProject"),
+            group,
+            icon: <FolderPlus {...ICON} trigger="auto" />,
+            onSelect: () => {
+              onOpenChange(false);
+              onAddProject();
+            },
+          },
+        ];
+  const items = [...addProject, noProject, ...ordered.map(projectItem)];
 
   return (
     <CommandPalette
       open={open}
       onOpenChange={onOpenChange}
       items={items}
+      // 前两项固定是"添加项目"和"无项目",默认高亮仍是当前项目:↵ 直接在里面新建
+      defaultItemId={preferred === undefined ? noProject.id : `project:${preferred.id}`}
       title={t("newThreadDialog.title")}
       placeholder={t("newThreadDialog.placeholder")}
       emptyText={t("newThreadDialog.empty")}

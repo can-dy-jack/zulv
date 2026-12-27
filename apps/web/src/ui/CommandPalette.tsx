@@ -35,6 +35,8 @@ interface CommandPaletteProps {
   readonly placeholder?: string;
   readonly emptyText?: string;
   readonly hints?: ReadonlyArray<PaletteHint>;
+  /** 每次打开时高亮的项;不给就沿用上次高亮的(第一次是第一项)。 */
+  readonly defaultItemId?: string;
 }
 
 const itemValue = (item: PaletteItem) => `${item.id} ${item.title}`;
@@ -47,10 +49,18 @@ export function CommandPalette({
   placeholder,
   emptyText,
   hints,
+  defaultItemId,
 }: CommandPaletteProps) {
   const { t } = useTranslation();
   // 受控的高亮项:⌘↵ 要知道当前高亮的是哪一项
   const [highlighted, setHighlighted] = useState("");
+  // 在渲染阶段改:列表挂载时就得是默认项,晚了 cmdk 会先选中第一项
+  const [wasOpen, setWasOpen] = useState(false);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    const preset = items.find((item) => item.id === defaultItemId);
+    if (open && preset !== undefined) setHighlighted(itemValue(preset));
+  }
   // 保持传入的顺序:分组按第一次出现的先后排
   const grouped = new Map<string, PaletteItem[]>();
   for (const item of items) grouped.set(item.group, [...(grouped.get(item.group) ?? []), item]);
