@@ -2019,7 +2019,8 @@ export const zhTW = {
     streamingParagraph: "按段落",
     autoCompact: "自動壓縮上下文",
     keepAwake: "有 agent 執行時保持電腦喚醒",
-    keepAwakeHint: "僅 macOS。螢幕照常熄滅；等待核准最多保持 30 分鐘。闔蓋或手動睡眠仍會睡眠。",
+    keepAwakeHint:
+      "僅 macOS 和 Windows。螢幕照常熄滅；等待核准最多保持 30 分鐘。闔蓋或手動睡眠仍會睡眠。",
     promptSuggestions: "下一步建議",
     promptSuggestionsHint:
       "回合結束後在輸入框預填下一則訊息，按 Tab 或 → 採用。目前僅 Claude Code，每輪多一次快取請求，對新工作階段生效。",

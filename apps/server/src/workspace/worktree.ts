@@ -1,6 +1,6 @@
 import { defaultWorktreeBranch, type ThreadWorktree } from "@zulv/contracts";
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { restoreWorkspace } from "./checkpoint.ts";
 import { git as runGit, refExists } from "./git.ts";
@@ -181,7 +181,22 @@ export async function removeWorktree(
     });
     if (!result.ok) console.warn(`worktree teardown failed: ${result.tail.slice(-300)}`);
   }
-  if (existsSync(target)) await git(["worktree", "remove", "--force", target], repo);
+  if (existsSync(target)) {
+    const removed = await runGit(["worktree", "remove", "--force", target], repo, {
+      timeoutMs: WORKTREE_TIMEOUT_MS,
+    });
+    // Windows 上进程的当前目录、打开着的文件删不掉:刚关掉的 agent 和终端可能还没完全退出,
+    // git 删到一半就报错(它的登记那时已经删了,再跑一次只会说"不是 worktree")。
+    // 剩下的目录自己删(只会在 root 之内,上面查过),删不掉就隔一会儿再试,还不行就报错
+    if (existsSync(target))
+      await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+        (error: unknown) => {
+          throw new Error(
+            `Could not remove the worktree ${target}: ${removed.stderr.trim() || (error instanceof Error ? error.message : String(error))}`,
+          );
+        },
+      );
+  }
   await git(["worktree", "prune"], repo);
   if (await refExists(repo, `refs/heads/${worktree.branch}`))
     await git(["branch", "-D", worktree.branch], repo);

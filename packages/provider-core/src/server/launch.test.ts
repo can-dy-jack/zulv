@@ -96,6 +96,13 @@ describe("resolveOnPath", () => {
   it("找不到是 null", () => {
     expect(resolveOnPath("nothing-here", { PATH: fakePath([]) }, "linux")).toBeNull();
   });
+
+  it("Windows 上 PATH 里加了引号的目录照样找(cmd.exe 会去掉引号)", () => {
+    const dir = fakePath(["code.cmd"]);
+    expect(resolveOnPath("code", { PATH: `"${dir}"`, PATHEXT: ".CMD" }, "win32")).toBe(
+      join(dir, "code.cmd"),
+    );
+  });
 });
 
 describe("launchSpec 的裸命令名", () => {

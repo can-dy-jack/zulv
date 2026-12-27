@@ -2117,7 +2117,7 @@ export const en = {
     autoCompact: "Compact context automatically",
     keepAwake: "Keep the computer awake while agents run",
     keepAwakeHint:
-      "macOS only. The display still sleeps; approvals hold it for up to 30 minutes. It still sleeps if you close the lid or choose Sleep.",
+      "macOS and Windows only. The display still sleeps; approvals hold it for up to 30 minutes. It still sleeps if you close the lid or choose Sleep.",
     promptSuggestions: "Next-step suggestions",
     promptSuggestionsHint:
       "Prefills your likely next message; accept with Tab or →. Claude Code only, one extra cached request per turn, new sessions only.",

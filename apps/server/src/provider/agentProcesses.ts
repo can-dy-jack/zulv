@@ -138,8 +138,13 @@ export interface AgentProcessesDeps {
 }
 
 const defaultRun = async (command: string, args: ReadonlyArray<string>) =>
-  (await execFileAsync(command, [...args], { timeout: COMMAND_TIMEOUT_MS, maxBuffer: 8 << 20 }))
-    .stdout;
+  (
+    await execFileAsync(command, [...args], {
+      timeout: COMMAND_TIMEOUT_MS,
+      maxBuffer: 8 << 20,
+      windowsHide: true,
+    })
+  ).stdout;
 
 export function createAgentProcesses(deps: AgentProcessesDeps) {
   const platform = deps.platform ?? process.platform;

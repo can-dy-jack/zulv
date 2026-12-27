@@ -83,6 +83,7 @@ function isGitWorkTree(cwd: string): boolean {
       execFileSync("git", ["rev-parse", "--is-inside-work-tree"], {
         cwd,
         stdio: ["ignore", "pipe", "ignore"],
+        windowsHide: true,
       })
         .toString()
         .trim() === "true"
@@ -98,6 +99,7 @@ export function gitPrefix(cwd: string): string {
     return execFileSync("git", ["rev-parse", "--show-prefix"], {
       cwd,
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
     })
       .toString()
       .trim()
@@ -111,7 +113,11 @@ export function gitPrefix(cwd: string): string {
 export function addProject(db: Db, path: string): Project {
   let rootPath: string;
   try {
-    rootPath = realpathSync(expandHome(path));
+    // Windows 的路径不分大小写(`c:\code` 和 `C:\Code` 是同一个目录):用系统的 realpath 拿磁盘上的真实写法,
+    // 和目录选择器(listDirectory)给的一致,免得同一个目录因为大小写不同被加成两个项目
+    rootPath = (process.platform === "win32" ? realpathSync.native : realpathSync)(
+      expandHome(path),
+    );
     if (!statSync(rootPath).isDirectory()) throw new Error("not a directory");
   } catch {
     throw new Error(`Not a directory: ${path}`);

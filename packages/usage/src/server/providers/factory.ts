@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execCommand } from "@zulv/provider-core/server/exec";
 import { mkdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -427,14 +427,13 @@ export function parseFactoryDoctor(stdout: string): FactoryAuthStatus {
 
 function checkAuth(bin: string, env: NodeJS.ProcessEnv): Promise<FactoryAuthStatus> {
   return new Promise((resolve) => {
-    execFile(
+    execCommand(
       bin,
       ["doctor", "--auth", "--json", "--timeout", String(DOCTOR_TIMEOUT_MS)],
       {
         cwd: os.tmpdir(),
         env,
         timeout: DOCTOR_KILL_MS,
-        windowsHide: true,
         maxBuffer: 256 * 1024,
       },
       (_error, stdout) => resolve(parseFactoryDoctor(stdout)),

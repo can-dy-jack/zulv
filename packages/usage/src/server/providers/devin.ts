@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execCommand } from "@zulv/provider-core/server/exec";
 import os from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -273,10 +273,10 @@ function driveDevinTui({
 
 function checkLogin(bin: string, env: NodeJS.ProcessEnv): Promise<"in" | "out" | "unknown"> {
   return new Promise((resolve) => {
-    execFile(
+    execCommand(
       bin,
       ["auth", "status"],
-      { cwd: os.tmpdir(), env, timeout: AUTH_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024 },
+      { cwd: os.tmpdir(), env, timeout: AUTH_TIMEOUT_MS, maxBuffer: 64 * 1024 },
       (error, stdout, stderr) => {
         const text = `${stdout}\n${stderr}`;
         if (/\bnot logged in\b/i.test(text)) return resolve("out");

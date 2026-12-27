@@ -25,3 +25,19 @@ export function shellKeySequence(
   }
   return null;
 }
+
+/**
+ * Windows / Linux 上终端里的复制粘贴(和 Windows Terminal、VS Code 一样):Ctrl+C 有选中的内容就复制、没有才是中断(^C),
+ * Ctrl+V 粘贴(xterm 默认把它当 ^V 发给 shell),Ctrl+Shift+C / Ctrl+Shift+V 是复制 / 粘贴。
+ * macOS 用 ⌘C / ⌘V,本来就能用,不管。返回 null 是不管。纯函数,方便测试。
+ */
+export function clipboardKey(
+  event: KeyLike,
+  context: { readonly mac: boolean; readonly hasSelection: boolean },
+): "copy" | "paste" | null {
+  if (context.mac || !event.ctrlKey || event.metaKey || event.altKey) return null;
+  const key = event.key.toLowerCase();
+  if (key === "c" && (event.shiftKey || context.hasSelection)) return "copy";
+  if (key === "v") return "paste";
+  return null;
+}

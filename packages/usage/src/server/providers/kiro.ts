@@ -1,3 +1,5 @@
+import { launchSpec } from "@zulv/provider-core/server/launch";
+import { killChildTree } from "@zulv/provider-core/server/processGroup";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -353,7 +355,9 @@ function askKiroAcpUsage(
       reject(new Error("Quota probe aborted."));
       return;
     }
-    const child = spawn(bin, ["acp"], {
+    const launch = launchSpec(bin, ["acp"], { env });
+    const child = spawn(launch.command, [...launch.args], {
+      ...(launch.shell === true ? { shell: true } : {}),
       cwd: os.tmpdir(),
       env,
       stdio: ["pipe", "pipe", "pipe"],
@@ -369,7 +373,7 @@ function askKiroAcpUsage(
       settled = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", onAbort);
-      if (child.exitCode === null && child.signalCode === null) child.kill();
+      killChildTree(child);
       fn();
     };
     const onAbort = () => finish(() => reject(new Error("Quota probe aborted.")));
@@ -485,7 +489,9 @@ function run(bin: string, args: ReadonlyArray<string>, options: RunOptions): Pro
       reject(new Error("Quota probe aborted."));
       return;
     }
-    const proc = spawn(bin, args, {
+    const launch = launchSpec(bin, args, { env: options.env });
+    const proc = spawn(launch.command, [...launch.args], {
+      ...(launch.shell === true ? { shell: true } : {}),
       cwd: options.cwd,
       env: options.env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -496,7 +502,7 @@ function run(bin: string, args: ReadonlyArray<string>, options: RunOptions): Pro
     let settled = false;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
     const stop = () => {
-      if (proc.exitCode === null && proc.signalCode === null) proc.kill();
+      killChildTree(proc);
     };
     const finish = (fn: () => void) => {
       if (settled) return;

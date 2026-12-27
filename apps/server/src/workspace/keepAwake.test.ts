@@ -7,6 +7,7 @@ import {
   KEEP_AWAKE_WAITING_LIMIT_MS as LIMIT,
   keepAwakeDecision,
   startKeepAwake,
+  windowsKeepAwakeScript,
   type KeepAwakeHold,
 } from "./keepAwake.ts";
 
@@ -152,5 +153,14 @@ describe("startKeepAwake", () => {
     expect(held()).toBe(0);
     set("running");
     expect(held()).toBe(0);
+  });
+});
+
+describe("windowsKeepAwakeScript", () => {
+  it("holds ES_CONTINUOUS | ES_SYSTEM_REQUIRED until the server exits", () => {
+    const script = windowsKeepAwakeScript(4242);
+    expect(script).toContain("SetThreadExecutionState([uint32]2147483649)");
+    expect(2147483649).toBe(0x80000001);
+    expect(script).toContain("Wait-Process -Id 4242");
   });
 });

@@ -8,9 +8,8 @@ import type {
   AgentVersionSource,
   AgentVersionStatus,
 } from "@zulv/contracts";
-import { execFile } from "node:child_process";
 import { tmpdir } from "node:os";
-import { launchSpec } from "@zulv/provider-core/server/launch";
+import { execCommand } from "@zulv/provider-core/server/exec";
 import type { AgentRegistry, LatestResolver, LatestSource, PackageTarget } from "./agents.ts";
 import {
   detectInstallSource,
@@ -176,17 +175,14 @@ const runNpmWithEnv = (
   env: NodeJS.ProcessEnv,
 ): Promise<string> =>
   new Promise((resolve, reject) => {
-    const npm = launchSpec("npm", args, { env });
-    execFile(
-      npm.command,
-      [...npm.args],
+    execCommand(
+      "npm",
+      args,
       {
-        ...(npm.shell === true ? { shell: true } : {}),
         // 不在项目目录里跑,免得读到项目自己的 .npmrc
         cwd: tmpdir(),
         signal,
         maxBuffer: NPM_MAX_BUFFER,
-        windowsHide: true,
         env: { ...env, npm_config_update_notifier: "false", npm_config_fund: "false" },
       },
       (error, stdout, stderr) => {

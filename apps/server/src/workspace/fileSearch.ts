@@ -49,7 +49,7 @@ function gitFiles(cwd: string): Promise<string[] | null> {
     execFile(
       "git",
       ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-      { cwd, maxBuffer: 64 * 1024 * 1024, timeout: GIT_TIMEOUT_MS },
+      { cwd, maxBuffer: 64 * 1024 * 1024, timeout: GIT_TIMEOUT_MS, windowsHide: true },
       (error, stdout) =>
         resolve(error === null ? stdout.split("\0").filter((path) => path !== "") : null),
     );

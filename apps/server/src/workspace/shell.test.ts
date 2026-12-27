@@ -18,13 +18,33 @@ describe("interactiveShell", () => {
   });
 
   it("Windows 用 PowerShell($SHELL 设了就按它)", () => {
-    expect(interactiveShell("win32", {})).toEqual({
+    const none = () => null;
+    expect(interactiveShell("win32", {}, none)).toEqual({
       command: "powershell.exe",
       args: ["-NoLogo"],
     });
+    const pwsh7 = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
     expect(
-      interactiveShell("win32", { SHELL: "C:\\Program Files\\PowerShell\\7\\pwsh.exe" }),
-    ).toEqual({ command: "C:\\Program Files\\PowerShell\\7\\pwsh.exe", args: [] });
+      interactiveShell("win32", { SHELL: pwsh7 }, (command) => (command === pwsh7 ? pwsh7 : null)),
+    ).toEqual({ command: pwsh7, args: [] });
+  });
+
+  it("Windows 装了 PowerShell 7 就用 pwsh", () => {
+    const pwsh7 = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+    expect(interactiveShell("win32", {}, (command) => (command === "pwsh" ? pwsh7 : null))).toEqual(
+      { command: pwsh7, args: ["-NoLogo"] },
+    );
+  });
+
+  it("Windows 上找不到的 $SHELL(Git Bash 设的 /usr/bin/bash)当没设", () => {
+    const seen: string[] = [];
+    expect(
+      interactiveShell("win32", { SHELL: "/usr/bin/bash" }, (command) => {
+        seen.push(command);
+        return null;
+      }),
+    ).toEqual({ command: "powershell.exe", args: ["-NoLogo"] });
+    expect(seen).toEqual(["/usr/bin/bash", "pwsh"]);
   });
 });
 

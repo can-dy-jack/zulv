@@ -40,12 +40,60 @@ export const caffeinateHold: KeepAwakeHold = (onLost) => {
   let lost = false;
   const child = spawn("/usr/bin/caffeinate", ["-i", "-w", String(process.pid)], {
     stdio: "ignore",
+    windowsHide: true,
   });
   child.unref();
   const gone = (reason: string) => {
     if (released || lost) return;
     lost = true;
     console.warn(`keep-awake: caffeinate ${reason}`);
+    onLost();
+  };
+  child.once("error", (error) => gone(`failed: ${error.message}`));
+  child.once("exit", (code, signal) => gone(`exited (${signal ?? `code ${code}`})`));
+  return () => {
+    released = true;
+    child.kill();
+  };
+};
+
+/**
+ * Windows 上等同 `caffeinate -i -w <pid>` 的 PowerShell 脚本:`SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)`
+ * 只阻止闲置睡眠(屏幕照常熄灭、锁屏),这个状态跟着设置它的线程,进程一退出就自动撤销;
+ * `Wait-Process` 让它在服务端退出时跟着退出。纯函数,方便测试。
+ */
+export function windowsKeepAwakeScript(serverPid: number): string {
+  return [
+    `$api = Add-Type -PassThru -Name Power -Namespace ZulvKeepAwake -MemberDefinition '[DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint esFlags);'`,
+    // 0x80000001 = ES_CONTINUOUS | ES_SYSTEM_REQUIRED;返回 0 是没设上
+    `if ($api::SetThreadExecutionState([uint32]2147483649) -eq 0) { exit 2 }`,
+    `Wait-Process -Id ${Math.trunc(serverPid)} -ErrorAction SilentlyContinue`,
+  ].join("\n");
+}
+
+/** Windows:常驻一个隐藏的 PowerShell 拿着"不许闲置睡眠";放开就结束它。脚本用 `-EncodedCommand` 传,不经过引号转义。 */
+export const windowsAwakeHold: KeepAwakeHold = (onLost) => {
+  let released = false;
+  let lost = false;
+  const encoded = Buffer.from(windowsKeepAwakeScript(process.pid), "utf16le").toString("base64");
+  const child = spawn(
+    "powershell.exe",
+    [
+      "-NoLogo",
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-EncodedCommand",
+      encoded,
+    ],
+    { stdio: "ignore", windowsHide: true },
+  );
+  child.unref();
+  const gone = (reason: string) => {
+    if (released || lost) return;
+    lost = true;
+    console.warn(`keep-awake: powershell ${reason}`);
     onLost();
   };
   child.once("error", (error) => gone(`failed: ${error.message}`));

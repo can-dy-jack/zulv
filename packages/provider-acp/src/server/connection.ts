@@ -148,6 +148,8 @@ export class AcpConnection {
         ...(launch.shell === true ? { shell: true } : {}),
         stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
+        // Windows:桌面版的服务端没有控制台,不加这个每个 agent 都会挂一个黑色的控制台窗口
+        windowsHide: true,
       });
       const onStderr = spec.onStderr;
       // 原样转到本进程的 stderr(和以前继承时一样),需要的话再给调用方看一份;自己留最后一段,进程退出时带进错误信息

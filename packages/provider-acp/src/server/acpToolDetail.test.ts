@@ -23,6 +23,20 @@ describe("acpToolInput", () => {
     expect(acpToolInput({ command: ["git", "status"] })).toBe("git status");
   });
 
+  it("Windows 的 shell:带路径的 powershell.exe -Command、cmd.exe /c 也只取脚本", () => {
+    expect(
+      acpToolInput({
+        command: [
+          "C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+          "-Command",
+          "Get-ChildItem",
+        ],
+      }),
+    ).toBe("Get-ChildItem");
+    expect(acpToolInput({ command: ["pwsh.exe", "-NoProfile", "-c", "ls"] })).toBe("ls");
+    expect(acpToolInput({ command: ["C:\\Windows\\system32\\cmd.exe", "/C", "dir"] })).toBe("dir");
+  });
+
   it("没有命令时是参数的 JSON;空的没有输入", () => {
     expect(acpToolInput({ file_path: "/a.ts" })).toBe('{\n  "file_path": "/a.ts"\n}');
     expect(acpToolInput({})).toBeUndefined();

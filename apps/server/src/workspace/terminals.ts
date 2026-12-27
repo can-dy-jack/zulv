@@ -146,6 +146,16 @@ export function createTerminals(options: TerminalsOptions = {}) {
 
   const killTree = (terminal: Terminal) => {
     if (terminal.exited !== null) return;
+    // Windows 的 pty 不认信号(带信号会抛错):直接 kill,它会结束挂在这个控制台上的所有进程。
+    // 不等 2 秒:删 worktree 前要关掉开在里面的终端,Windows 上进程的当前目录删不掉
+    if (process.platform === "win32") {
+      try {
+        terminal.pty.kill();
+      } catch {
+        // 已经退出
+      }
+      return;
+    }
     try {
       terminal.pty.kill("SIGHUP");
     } catch {
@@ -154,8 +164,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
     setTimeout(() => {
       if (terminal.exited !== null) return;
       try {
-        if (process.platform === "win32") terminal.pty.kill();
-        else process.kill(-terminal.pid, "SIGKILL");
+        process.kill(-terminal.pid, "SIGKILL");
       } catch {
         // 已经退出
       }

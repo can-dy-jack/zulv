@@ -1,3 +1,4 @@
+import { killChildTree } from "@zulv/provider-core/server/processGroup";
 import { spawn } from "node:child_process";
 import { commandShell } from "./shell.ts";
 
@@ -55,6 +56,8 @@ export function runWorktreeSetup(input: {
       },
       ...(shell.shell === true ? { shell: true } : {}),
       stdio: ["ignore", "pipe", "pipe"],
+      // Windows:没有这个,cmd.exe 会在桌面上开一个空的控制台窗口,命令跑多久就挂多久
+      windowsHide: true,
     });
     let output = "";
     const append = (chunk: Buffer) => {
@@ -65,7 +68,8 @@ export function runWorktreeSetup(input: {
     child.stderr.on("data", append);
     const timer = setTimeout(() => {
       output += `\n(timed out after ${Math.round(timeoutMs / 1000)}s)`;
-      child.kill("SIGKILL");
+      // Windows 上命令跑在 cmd.exe 里:只杀 cmd.exe 的话 npm install 之类会留下来,要连子孙一起结束
+      killChildTree(child, "SIGKILL");
     }, timeoutMs);
     timer.unref();
     child.on("error", (error) => {

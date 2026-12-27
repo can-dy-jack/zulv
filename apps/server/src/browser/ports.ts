@@ -98,18 +98,29 @@ export function parseProcNetTcp(
   return result;
 }
 
-/** Windows `netstat -ano` 里 LISTENING 的 TCP 行。 */
+/**
+ * Windows `netstat -ano` 里在监听的 TCP 行(IPv4 和 IPv6 都在 `TCP` 这一栏下)。
+ * 状态那一栏随系统语言翻译(德语 `ABHÖREN`、意大利语 `IN ASCOLTO` 还是两个词),所以不认它:
+ * 监听的 socket 远端是 `0.0.0.0:0` / `[::]:0`,建立的连接远端端口不会是 0;PID 是最后一栏。
+ */
 export function parseNetstat(output: string): ListeningSocket[] {
   const sockets: ListeningSocket[] = [];
   for (const line of output.split(/\r?\n/)) {
     const columns = line.trim().split(/\s+/);
-    if (columns[0] !== "TCP" || columns[3] !== "LISTENING") continue;
+    if (columns[0] !== "TCP" || columns.length < 5) continue;
+    if (splitPort(columns[2] ?? "") !== 0) continue;
     const address = splitHostPort(columns[1] ?? "");
-    const pid = Number(columns[4]);
+    const pid = Number(columns.at(-1));
     if (address !== null)
       sockets.push({ pid: Number.isInteger(pid) ? pid : null, process: null, ...address });
   }
   return sockets;
+}
+
+/** `host:port` 里的端口(可以是 0);认不出返回 null。 */
+function splitPort(name: string): number | null {
+  const match = /:(\d+)$/.exec(name.trim());
+  return match === null ? null : Number(match[1]);
 }
 
 const ANSI =
@@ -229,6 +240,8 @@ const defaultRun = async (command: string, args: ReadonlyArray<string>) =>
     await execFileAsync(command, [...args], {
       timeout: COMMAND_TIMEOUT_MS,
       maxBuffer: 8 * 1024 * 1024,
+      // Windows 每 3 秒跑一次 netstat:不加这个桌面上会一直闪控制台窗口
+      windowsHide: true,
     })
   ).stdout;
 
@@ -314,7 +327,8 @@ export function createPortWatcher(deps: PortWatcherDeps) {
         };
       if (platform === "linux") return { tree, sockets: await linuxSockets(pids) };
       if (platform === "win32")
-        return { tree, sockets: parseNetstat(await run("netstat", ["-ano", "-p", "TCP"])) };
+        // 不加 `-p TCP`:那样只列 IPv4,只监听 `[::1]` 的开发服务器(localhost 解析成 IPv6 时)就漏了
+        return { tree, sockets: parseNetstat(await run("netstat", ["-ano"])) };
     } catch {
       // 命令不存在、超时:只靠终端输出
     }

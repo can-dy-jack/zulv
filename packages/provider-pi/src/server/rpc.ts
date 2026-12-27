@@ -88,6 +88,8 @@ export class PiRpcConnection {
       ...(launch.shell === true ? { shell: true } : {}),
       stdio: ["pipe", "pipe", "inherit"],
       detached: process.platform !== "win32",
+      // Windows:不加这个,pi 会在桌面上挂一个控制台窗口
+      windowsHide: true,
     });
     const decoder = new StringDecoder("utf8");
     const frame = createJsonlFramer();

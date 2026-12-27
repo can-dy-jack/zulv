@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { tempDir } from "../../test/helpers.ts";
 import { pickRemote } from "./git.ts";
-import { explainRemoteFailure, syncRemote } from "./gitRemote.ts";
+import { batchSshEnv, explainRemoteFailure, syncRemote } from "./gitRemote.ts";
 import { getGitStatus } from "./gitStatus.ts";
 
 const sh = (cwd: string, ...args: string[]) =>
@@ -46,6 +46,29 @@ describe("pickRemote", () => {
     expect(pickRemote(["fork"], null)).toBe("fork");
     expect(pickRemote(["x", "y"], null)).toBeNull();
     expect(pickRemote([], null)).toBeNull();
+  });
+});
+
+describe("batchSshEnv", () => {
+  it("adds BatchMode to the default ssh only", async () => {
+    const { repo } = setup();
+    // 测试机自己的 ~/.gitconfig 可能配了 core.sshCommand:读配置时用一个空的全局配置
+    const previous = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = join(tempDir("ade-ssh-home-"), "gitconfig");
+    try {
+      const clean: NodeJS.ProcessEnv = { ...process.env };
+      delete clean.GIT_SSH;
+      delete clean.GIT_SSH_COMMAND;
+      expect(await batchSshEnv(repo, clean)).toEqual({ GIT_SSH_COMMAND: "ssh -o BatchMode=yes" });
+      // 用户指定了怎么连 ssh(Windows 上的系统 OpenSSH、PuTTY 的 plink):不盖掉
+      expect(await batchSshEnv(repo, { ...clean, GIT_SSH: "C:\\PuTTY\\plink.exe" })).toEqual({});
+      expect(await batchSshEnv(repo, { ...clean, GIT_SSH_COMMAND: "ssh -i key" })).toEqual({});
+      sh(repo, "config", "core.sshCommand", "C:/Windows/System32/OpenSSH/ssh.exe");
+      expect(await batchSshEnv(repo, clean)).toEqual({});
+    } finally {
+      if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+      else process.env.GIT_CONFIG_GLOBAL = previous;
+    }
   });
 });
 

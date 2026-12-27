@@ -300,6 +300,7 @@ export function createAgentInstaller({
         env: { ...env, npm_config_update_notifier: "false" },
         stdio: ["ignore", "pipe", "pipe"],
         detached: process.platform !== "win32",
+        windowsHide: true,
       });
       job.child = child;
       const keep = (chunk: Buffer) => {
@@ -394,6 +395,7 @@ export function createAgentInstaller({
           env,
           stdio: ["ignore", "pipe", "pipe"],
           detached: process.platform !== "win32",
+          windowsHide: true,
         },
       );
       job.child = child;

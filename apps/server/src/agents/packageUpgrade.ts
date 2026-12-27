@@ -3,6 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, posix, win32 } from "node:path";
+import { execCommand } from "@zulv/provider-core/server/exec";
 import { launchSpec, resolveOnPath } from "@zulv/provider-core/server/launch";
 import { killProcessGroup } from "@zulv/provider-core/server/processGroup";
 
@@ -144,19 +145,11 @@ export function runCheck(
   args: ReadonlyArray<string>,
   env: NodeJS.ProcessEnv,
 ): Promise<string> {
-  const launch = launchSpec(command, args, { env });
   return new Promise((resolve, reject) => {
-    execFile(
-      launch.command,
-      [...launch.args],
-      {
-        ...(launch.shell === true ? { shell: true } : {}),
-        cwd: tmpdir(),
-        env,
-        timeout: CHECK_TIMEOUT_MS,
-        maxBuffer: MAX_RELEASE_BYTES,
-        windowsHide: true,
-      },
+    execCommand(
+      command,
+      args,
+      { cwd: tmpdir(), env, timeout: CHECK_TIMEOUT_MS, maxBuffer: MAX_RELEASE_BYTES },
       (error, stdout, stderr) => {
         if (error === null) return resolve(stdout);
         const detail = outputTail(stderr || stdout);

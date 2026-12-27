@@ -33,21 +33,31 @@ const EXTENSIONLESS = new Set([
 /** `v1.2.3`、`1.0`:版本号,不是文件。 */
 const VERSION = /^v?\d+(\.\d+)+$/;
 
+/** Windows 的盘符开头(`C:/`、`c:\`):不是网址的协议(没有一个字母的协议)。 */
+const DRIVE = /^[A-Za-z]:[\\/]/;
+
 /**
  * 一段文字(行内代码、链接地址)是不是工作目录里的文件路径(判断规则较宽松):得有 `/`(或带行号);
  * 最后一段要像文件名(有扩展名,或是 Makefile 这类);不是域名、版本号、
  * `...` 省略的路径;`../`、`~/` 和工作目录外的绝对路径不算。工作目录里的绝对路径转成相对的。
+ * Windows 的路径(`C:\repo\src\a.ts:12`、`file:///C:/repo/a.ts`)也认,和工作目录比较时不分大小写。
  */
 export function fileTarget(raw: string, cwd: string): FileTarget | null {
   let text = raw.trim().replaceAll("\\", "/");
   if (text === "" || /[\s`<>"'|*?]/.test(text) || text.length > 1024) return null;
   if (text.startsWith("file://")) text = safeDecode(text.slice("file://".length));
+  // `file:///C:/x` 去掉协议后是 `/C:/x`
+  if (/^\/[A-Za-z]:\//.test(text)) text = text.slice(1);
   const position = POSITION.exec(text);
   const line = position === null ? null : Number(position[1] ?? position[2]);
   let path = position === null ? text : text.slice(0, position.index);
-  if (path.startsWith("/")) {
-    const root = cwd.replace(/\/+$/, "");
-    if (!path.startsWith(`${root}/`)) return null;
+  const drive = DRIVE.test(path);
+  if (path.startsWith("/") || drive) {
+    const root = cwd.replaceAll("\\", "/").replace(/\/+$/, "");
+    const inside = drive
+      ? path.toLowerCase().startsWith(`${root.toLowerCase()}/`)
+      : path.startsWith(`${root}/`);
+    if (!inside) return null;
     path = path.slice(root.length + 1);
   } else if (!path.includes("/") && position === null) return null;
   path = path.replace(/^(\.\/)+/, "");
@@ -70,8 +80,10 @@ export function fileTarget(raw: string, cwd: string): FileTarget | null {
  */
 export function hrefTarget(href: string, cwd: string): FileTarget | null {
   if (href.startsWith("#") || href.startsWith("//")) return null;
-  if (/^[a-z][a-z\d+.-]*:/i.test(href) && !href.startsWith("file://")) return null;
+  if (/^[a-z][a-z\d+.-]*:/i.test(href) && !href.startsWith("file://") && !DRIVE.test(href))
+    return null;
   const decoded = safeDecode(href).replace(/^(\.\/)+/, "");
+  if (DRIVE.test(decoded)) return fileTarget(decoded, cwd);
   if (!decoded.includes("/") && !POSITION.test(decoded))
     return EXTENSION.test(decoded) && !/[\s`<>"'|*?]/.test(decoded)
       ? { path: decoded, line: null }

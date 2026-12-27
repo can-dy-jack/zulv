@@ -2021,7 +2021,8 @@ export const zhCN = {
     streamingParagraph: "按段落",
     autoCompact: "自动压缩上下文",
     keepAwake: "有 agent 运行时保持电脑唤醒",
-    keepAwakeHint: "仅 macOS。屏幕照常熄灭；等待审批最多保持 30 分钟。合盖或手动睡眠仍会睡眠。",
+    keepAwakeHint:
+      "仅 macOS 和 Windows。屏幕照常熄灭；等待审批最多保持 30 分钟。合盖或手动睡眠仍会睡眠。",
     promptSuggestions: "下一步建议",
     promptSuggestionsHint:
       "回合结束后在输入框预填下一条消息，按 Tab 或 → 采用。目前仅 Claude Code，每轮多一次缓存请求，对新会话生效。",

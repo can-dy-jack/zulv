@@ -124,11 +124,41 @@ describe("startServer", () => {
     );
     expect(await handle.exited).toMatchObject({ code: 3 });
   });
+
+  it("on Windows, stops the server by closing the IPC channel (there is no SIGTERM to catch)", async () => {
+    const handle = await startServer({
+      ...node(
+        `process.on("disconnect", () => { console.log("cleaning up"); process.exit(0); }); console.log("open: http://127.0.0.1:1/#token=t"); setInterval(()=>{},1000)`,
+      ),
+      platform: "win32",
+    });
+    handles.push(handle);
+
+    await handle.stop();
+
+    expect(await handle.exited).toEqual({ code: 0, signal: null });
+  });
+
+  it("on Windows, still kills a server that ignores the closed channel", async () => {
+    const handle = await startServer({
+      ...node(
+        `process.on("disconnect", () => {}); console.log("open: http://127.0.0.1:1/#token=t"); setInterval(()=>{},1000)`,
+      ),
+      platform: "win32",
+      killAfterMs: 300,
+    });
+    handles.push(handle);
+
+    await handle.stop();
+
+    // 这里不是真的 Windows:没有 taskkill,退回到直接强杀
+    expect(await handle.exited).toMatchObject({ signal: "SIGKILL" });
+  });
 });
 
 describe("the real server under the shell's settings", () => {
   const serverEntry = join(import.meta.dirname, "../../server/src/bin.ts");
-  const start = (extra: Record<string, string> = {}) => {
+  const start = (extra: Record<string, string> = {}, platform?: NodeJS.Platform) => {
     const home = mkdtempSync(join(tmpdir(), "zulv-desktop-"));
     dirs.push(home);
     return startServer({
@@ -141,6 +171,7 @@ describe("the real server under the shell's settings", () => {
         ZULV_EXIT_WITH_PARENT: "1",
         ...extra,
       },
+      ...(platform === undefined ? {} : { platform }),
     });
   };
 
@@ -181,6 +212,15 @@ describe("the real server under the shell's settings", () => {
     } finally {
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
     }
+  });
+
+  it("shuts down cleanly when the shell closes the IPC channel (how it is stopped on Windows)", async () => {
+    const handle = await start({}, "win32");
+    handles.push(handle);
+
+    await handle.stop();
+
+    expect(await handle.exited).toEqual({ code: 0, signal: null });
   });
 
   it("starts two instances side by side on different ports", async () => {

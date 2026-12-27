@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execCommand } from "@zulv/provider-core/server/exec";
 import os from "node:os";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
@@ -433,14 +433,13 @@ export function parseCommandCodeStatus(stdout: string): CommandCodeStatus {
 
 function checkStatus(bin: string, env: NodeJS.ProcessEnv): Promise<CommandCodeStatus> {
   return new Promise((resolve) => {
-    execFile(
+    execCommand(
       bin,
       ["status", "--json"],
       {
         cwd: os.tmpdir(),
         env,
         timeout: STATUS_TIMEOUT_MS,
-        windowsHide: true,
         maxBuffer: 64 * 1024,
       },
       (_error, stdout) => resolve(parseCommandCodeStatus(stdout)),

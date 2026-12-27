@@ -9,7 +9,10 @@ export function ancestorPids(max = 8): number[] {
     pids.push(pid);
     try {
       pid = Number(
-        execFileSync("ps", ["-o", "ppid=", "-p", String(pid)], { encoding: "utf8" }).trim(),
+        execFileSync("ps", ["-o", "ppid=", "-p", String(pid)], {
+          encoding: "utf8",
+          windowsHide: true,
+        }).trim(),
       );
     } catch {
       break;
@@ -56,7 +59,7 @@ export function descendantPids(root: number): number[] {
   if (process.platform === "win32") return [];
   let table: string;
   try {
-    table = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" });
+    table = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8", windowsHide: true });
   } catch {
     return [];
   }

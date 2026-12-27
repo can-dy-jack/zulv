@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
+import { launchSpec } from "../../../packages/provider-core/src/server/launch.ts";
 
 // 把桌面版打成安装包:构建网页 → 把壳和服务端编成 .mjs → 组装 dist/app → electron-builder。
 // 用法:vp run package [--dir] [--mac|--win|--linux] [--arch=x64|arm64]
@@ -66,7 +67,14 @@ if (
 
 function run(command, args, cwd, env = process.env) {
   console.log(`\n$ ${command} ${args.join(" ")}`);
-  const result = spawnSync(command, args, { cwd, stdio: "inherit", env });
+  // 在 Windows 上打包时 vp / npm 可能是 .cmd 垫片,要经 cmd.exe 起(见 launchSpec)
+  const launch = launchSpec(command, args, { env });
+  const result = spawnSync(launch.command, [...launch.args], {
+    cwd,
+    stdio: "inherit",
+    env,
+    ...(launch.shell === true ? { shell: true } : {}),
+  });
   if (result.status !== 0)
     throw new Error(`${command} ${args.join(" ")} 失败(退出码 ${result.status})`);
 }

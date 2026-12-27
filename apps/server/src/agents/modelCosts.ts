@@ -1,6 +1,8 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
+import { execCommand } from "@zulv/provider-core/server/exec";
 import { launchSpec } from "@zulv/provider-core/server/launch";
+import { killChildTree } from "@zulv/provider-core/server/processGroup";
 import type { ModelPricing, ModelPricingTier } from "@zulv/contracts";
 import { isAgentNamed, type GroupSubject } from "./modelGroups/rule.ts";
 
@@ -289,17 +291,14 @@ const runJson = <T>(
   parse: (raw: string) => T | null,
 ): Promise<T | null> =>
   new Promise((resolve) => {
-    const launch = launchSpec(command, args, { env });
-    execFile(
-      launch.command,
-      [...launch.args],
+    execCommand(
+      command,
+      args,
       {
-        ...(launch.shell === true ? { shell: true } : {}),
         cwd: tmpdir(),
         env: { ...env, NO_COLOR: "1" },
         timeout: TIMEOUT_MS,
         maxBuffer: MAX_OUTPUT_BYTES,
-        windowsHide: true,
       },
       (error, stdout) => resolve(error === null ? parse(stdout) : null),
     );
@@ -341,7 +340,8 @@ const runOmpModels: ModelCostsProbe = (command, env) =>
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      child.kill();
+      // omp 的 rpc 模式不会自己退出:Windows 上经 cmd.exe 起的要连子孙一起结束
+      killChildTree(child);
       resolve(result);
     };
     const timer = setTimeout(() => finish(null), TIMEOUT_MS);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { shellKeySequence } from "./terminalKeys.ts";
+import { clipboardKey, shellKeySequence } from "./terminalKeys.ts";
 
 const key = (
   key: string,
@@ -37,5 +37,28 @@ describe("shellKeySequence", () => {
     expect(
       shellKeySequence(key("ArrowLeft", { altKey: true }), { mac: false, alternateScreen: false }),
     ).toBeNull();
+  });
+});
+
+describe("clipboardKey", () => {
+  const win = { mac: false, hasSelection: false };
+  it("copies with Ctrl+C only when something is selected, otherwise leaves ^C to the shell", () => {
+    expect(clipboardKey(key("c", { ctrlKey: true }), { ...win, hasSelection: true })).toBe("copy");
+    expect(clipboardKey(key("c", { ctrlKey: true }), win)).toBeNull();
+    expect(clipboardKey(key("C", { ctrlKey: true, shiftKey: true }), win)).toBe("copy");
+  });
+
+  it("pastes with Ctrl+V and Ctrl+Shift+V", () => {
+    expect(clipboardKey(key("v", { ctrlKey: true }), win)).toBe("paste");
+    expect(clipboardKey(key("V", { ctrlKey: true, shiftKey: true }), win)).toBe("paste");
+  });
+
+  it("leaves macOS and other chords alone", () => {
+    expect(
+      clipboardKey(key("v", { ctrlKey: true }), { mac: true, hasSelection: false }),
+    ).toBeNull();
+    expect(clipboardKey(key("v", { ctrlKey: true, altKey: true }), win)).toBeNull();
+    expect(clipboardKey(key("x", { ctrlKey: true }), win)).toBeNull();
+    expect(clipboardKey(key("v"), win)).toBeNull();
   });
 });

@@ -385,6 +385,10 @@ importers:
         version: 1.8.0(@types/node@24.12.4)(@vitest/ui@5.1.1(vitest@5.1.1))(jiti@2.7.0)(typescript@7.0.2)
 
   packages/usage:
+    dependencies:
+      '@zulv/provider-core':
+        specifier: workspace:*
+        version: link:../provider-core
     devDependencies:
       '@types/node':
         specifier: 'catalog:'

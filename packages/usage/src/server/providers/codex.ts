@@ -1,3 +1,5 @@
+import { launchSpec } from "@zulv/provider-core/server/launch";
+import { killChildTree } from "@zulv/provider-core/server/processGroup";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import type { AgentQuotaSnapshot, QuotaCredits, QuotaWindow } from "../../types.ts";
@@ -265,9 +267,14 @@ export function createCodexQuotaProbe(options?: CreateCodexQuotaProbeOptions): Q
           readonly rateLimits: RpcResponse | null;
           readonly stderr: string;
         }>((resolve, reject) => {
-          const proc = spawn(bin, args, {
+          const env = { ...process.env, ...target.env };
+          // Windows 上 npm 装的 codex / codex-acp 是 .cmd 垫片,要经 cmd.exe 起(见 launchSpec)
+          const launch = launchSpec(bin, args, { env });
+          const proc = spawn(launch.command, [...launch.args], {
+            ...(launch.shell === true ? { shell: true } : {}),
             stdio: ["pipe", "pipe", "pipe"],
-            env: { ...process.env, ...target.env },
+            env,
+            windowsHide: true,
           });
           child = proc;
 
@@ -422,9 +429,8 @@ export function createCodexQuotaProbe(options?: CreateCodexQuotaProbeOptions): Q
           } catch {
             // ignore
           }
-          if (proc.exitCode === null && proc.signalCode === null) {
-            proc.kill();
-          }
+          // app-server 不会自己退出:Windows 上经 cmd.exe 起的要连子孙一起结束,否则每查一次留一个
+          killChildTree(proc);
         }
       }
     },

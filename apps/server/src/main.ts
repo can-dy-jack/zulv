@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadOrCreateToken } from "./api/auth.ts";
 import { startCore } from "./core.ts";
-import { caffeinateHold } from "./workspace/keepAwake.ts";
+import { caffeinateHold, windowsAwakeHold } from "./workspace/keepAwake.ts";
 import { parseNetworkConfig } from "./api/network.ts";
 import { allowedOriginsFor } from "./api/origin.ts";
 import { defaultEnvFiles, loadEnvFiles } from "@zulv/shared/node/envFile";
@@ -124,10 +124,15 @@ const core = startCore({
   ...(process.env.ZULV_AGENT_HEALTH === "0"
     ? {}
     : { agentHealth: { shouldRun: () => clientCount() > 0 } }),
-  // 有回合在跑时阻止闲置睡眠(设置里可关);只有 macOS 有 caffeinate。ZULV_KEEP_AWAKE=0 关掉(e2e 里要数 agent 子进程)
-  ...(process.platform === "darwin" && process.env.ZULV_KEEP_AWAKE !== "0"
-    ? { keepAwake: caffeinateHold }
-    : {}),
+  // 有回合在跑时阻止闲置睡眠(设置里可关):macOS 用 caffeinate,Windows 用 SetThreadExecutionState,
+  // Linux 没做。ZULV_KEEP_AWAKE=0 关掉(e2e 里要数 agent 子进程)
+  ...(process.env.ZULV_KEEP_AWAKE === "0"
+    ? {}
+    : process.platform === "darwin"
+      ? { keepAwake: caffeinateHold }
+      : process.platform === "win32"
+        ? { keepAwake: windowsAwakeHold }
+        : {}),
 });
 const agentList = core.agents.list();
 console.log(
@@ -160,7 +165,11 @@ const server = await startWsServer({
   if ((error as { code?: string }).code === "EADDRINUSE") {
     console.error(
       `Port ${PORT} on ${HOST} is already in use: another zulv server, or a leftover dev process.\n` +
-        `Find the owner with: lsof -nP -iTCP:${PORT} -sTCP:LISTEN\n` +
+        `Find the owner with: ${
+          process.platform === "win32"
+            ? `netstat -ano | findstr :${PORT}`
+            : `lsof -nP -iTCP:${PORT} -sTCP:LISTEN`
+        }\n` +
         "Set ZULV_PORT to use a different port.",
     );
     await core.close();
@@ -198,6 +207,9 @@ async function shutdown() {
 }
 process.on("SIGINT", () => void shutdown());
 process.on("SIGTERM", () => void shutdown());
+// 桌面壳带着 IPC 通道拉起服务端:通道断了就优雅退出。Windows 上没有能让进程收拾后事的信号
+// (壳那边的 kill() 不管什么信号都是直接结束),壳要退出时就断开通道;壳自己意外没了,通道也会断
+if (process.send !== undefined) process.once("disconnect", () => void shutdown());
 
 // 开发时由 dev-supervisor 拉起:祖先进程没了(被强杀、终端被关)就自己退出,不留孤儿进程占端口。
 if (devMode) onAncestorGone(() => void shutdown());

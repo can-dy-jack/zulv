@@ -8,6 +8,7 @@ import {
 } from "@zulv/contracts";
 import { execFile } from "node:child_process";
 import { existsSync, readdirSync, statSync } from "node:fs";
+import { lstat, readdir } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { promisify } from "node:util";
 import type { Db } from "../persistence/db.ts";
@@ -155,19 +156,68 @@ export async function listManagedWorktrees(db: Db, root: string): Promise<Manage
   return (await collectWorktrees(db, root)).map(({ item }) => item);
 }
 
-/** 每个 worktree 目录占的磁盘(字节);`du` 读不出来(超时、没有这个命令)就是 null。 */
+const USAGE_TIMEOUT_MS = 60_000;
+
+/**
+ * 目录里文件大小的总和(不跟符号链接和 Windows 的目录联接,pnpm 的 node_modules 全是联接);
+ * 超过 `timeoutMs` 还没数完就放弃,返回 null。Windows 没有 `du`,用它。
+ */
+export async function directoryBytes(
+  path: string,
+  timeoutMs = USAGE_TIMEOUT_MS,
+): Promise<number | null> {
+  const deadline = Date.now() + timeoutMs;
+  let total = 0;
+  const pending = [path];
+  while (pending.length > 0) {
+    if (Date.now() > deadline) return null;
+    const dir = pending.pop()!;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    const sizes = await Promise.all(
+      entries.map(async (entry) => {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) {
+          pending.push(full);
+          return 0;
+        }
+        if (!entry.isFile()) return 0;
+        return lstat(full).then(
+          (info) => info.size,
+          () => 0,
+        );
+      }),
+    );
+    for (const size of sizes) total += size;
+  }
+  return total;
+}
+
+/** 一个目录占的磁盘(字节):macOS / Linux 问 `du`,Windows 自己数;读不出来(超时、没有这个命令)就是 null。 */
+async function diskUsage(path: string): Promise<number | null> {
+  if (process.platform === "win32") return directoryBytes(path);
+  const kilobytes = await execFileAsync("du", ["-sk", path], {
+    timeout: USAGE_TIMEOUT_MS,
+    windowsHide: true,
+  }).then(
+    ({ stdout }) => Number.parseInt(stdout, 10),
+    () => Number.NaN,
+  );
+  return Number.isFinite(kilobytes) ? kilobytes * 1024 : null;
+}
+
+/** 每个 worktree 目录占的磁盘(字节);读不出来就是 null。 */
 export async function worktreeUsage(
   db: Db,
   root: string,
 ): Promise<{ path: string; bytes: number | null }[]> {
   const out: { path: string; bytes: number | null }[] = [];
-  for (const { path } of enumerateWorktrees(db, root)) {
-    const kilobytes = await execFileAsync("du", ["-sk", path], { timeout: 60_000 }).then(
-      ({ stdout }) => Number.parseInt(stdout, 10),
-      () => Number.NaN,
-    );
-    out.push({ path, bytes: Number.isFinite(kilobytes) ? kilobytes * 1024 : null });
-  }
+  for (const { path } of enumerateWorktrees(db, root))
+    out.push({ path, bytes: await diskUsage(path) });
   return out;
 }
 

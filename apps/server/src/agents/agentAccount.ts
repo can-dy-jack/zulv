@@ -1,6 +1,8 @@
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
+import { execCommand } from "@zulv/provider-core/server/exec";
 import { launchSpec } from "@zulv/provider-core/server/launch";
+import { killChildTree } from "@zulv/provider-core/server/processGroup";
 import type { AgentAccount } from "@zulv/contracts";
 import {
   isQoderTarget,
@@ -168,7 +170,8 @@ function runCodexAccountRead(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      if (child.exitCode === null && child.signalCode === null) child.kill();
+      // app-server 不会自己退出:Windows 上经 cmd.exe 起的要连子孙一起结束,否则每问一次留一个
+      killChildTree(child);
       resolve(value);
     };
     const timer = setTimeout(() => finish(null), timeoutMs);
@@ -225,18 +228,10 @@ function execText(
   timeoutMs = PROBE_TIMEOUT_MS,
 ): Promise<{ readonly code: number | null; readonly output: string } | null> {
   return new Promise((resolve) => {
-    const launch = launchSpec(file, args, { env });
-    execFile(
-      launch.command,
-      [...launch.args],
-      {
-        ...(launch.shell === true ? { shell: true } : {}),
-        cwd: tmpdir(),
-        env,
-        timeout: timeoutMs,
-        maxBuffer: MAX_OUTPUT_BYTES,
-        windowsHide: true,
-      },
+    execCommand(
+      file,
+      args,
+      { cwd: tmpdir(), env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES },
       (error, stdout, stderr) => {
         if (error !== null && (error as NodeJS.ErrnoException).code === "ENOENT") {
           resolve(null);

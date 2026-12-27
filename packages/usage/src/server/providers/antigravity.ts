@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execCommand } from "@zulv/provider-core/server/exec";
 import os from "node:os";
 import path from "node:path";
 import type { AgentQuotaSnapshot, QuotaWindow, QuotaWindowId } from "../../types.ts";
@@ -298,15 +298,15 @@ function run(
   signal: AbortSignal | undefined,
 ): Promise<RunResult> {
   return new Promise((resolve, reject) => {
-    const child = execFile(
+    // Windows 上 npm 装的命令是 .cmd 垫片:execCommand 经 cmd.exe 起,超时时连子孙一起结束
+    const child = execCommand(
       bin,
-      [...args],
+      args,
       {
         cwd: os.tmpdir(),
         env,
         timeout: timeoutMs,
         maxBuffer: MAX_OUTPUT_CHARS,
-        windowsHide: true,
         ...(signal === undefined ? {} : { signal }),
       },
       (error, stdout, stderr) => {

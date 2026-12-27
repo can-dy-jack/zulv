@@ -73,6 +73,23 @@ describe("parseNetstat", () => {
       { pid: 77, process: null, host: "::1", port: 3000 },
     ]);
   });
+
+  it("does not depend on the translated state column, and skips UDP", () => {
+    // 德语、意大利语的 Windows:状态是 ABHÖREN、IN ASCOLTO(两个词),PID 仍在最后一栏
+    const output = [
+      "Aktive Verbindungen",
+      "",
+      "  Proto  Lokale Adresse         Remoteadresse          Status           PID",
+      "  TCP    0.0.0.0:135            0.0.0.0:0              ABHÖREN         1004",
+      "  TCP    127.0.0.1:3000         0.0.0.0:0              IN ASCOLTO      88",
+      "  TCP    127.0.0.1:3000         127.0.0.1:51000        HERGESTELLT     88",
+      "  UDP    0.0.0.0:5353           *:*                                    900",
+    ].join("\r\n");
+    expect(parseNetstat(output)).toEqual([
+      { pid: 1004, process: null, host: "0.0.0.0", port: 135 },
+      { pid: 88, process: null, host: "127.0.0.1", port: 3000 },
+    ]);
+  });
 });
 
 describe("urlsInOutput", () => {

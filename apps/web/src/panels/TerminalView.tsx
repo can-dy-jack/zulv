@@ -14,7 +14,7 @@ import { connection } from "../state/runtime.ts";
 import { terminalFontSize, useFonts, useTheme } from "../theme/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { ContextMenu } from "../ui/ContextMenu.tsx";
-import { shellKeySequence } from "./terminalKeys.ts";
+import { clipboardKey, shellKeySequence } from "./terminalKeys.ts";
 import { monoFamily, toXtermTheme } from "./terminalTheme.ts";
 import styles from "./TerminalView.module.css";
 
@@ -123,6 +123,17 @@ export default function TerminalView({
       ) {
         event.preventDefault();
         callbacks.current.onSplit(event.shiftKey ? "vertical" : "horizontal");
+        return false;
+      }
+      // Windows / Linux 的复制粘贴:交给浏览器默认的复制粘贴,xterm 接住 copy / paste 事件。
+      // Ctrl+Shift+C 浏览器没有默认动作,自己把选中的内容写进剪贴板
+      const clipboard = clipboardKey(event, { mac, hasSelection: term.hasSelection() });
+      if (clipboard !== null) {
+        if (clipboard === "copy" && event.shiftKey) {
+          event.preventDefault();
+          if (term.hasSelection())
+            void navigator.clipboard?.writeText(term.getSelection()).catch(() => {});
+        }
         return false;
       }
       const action = shellKeySequence(event, {

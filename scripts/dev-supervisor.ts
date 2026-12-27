@@ -1,6 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, realpathSync, watch } from "node:fs";
 import { resolve } from "node:path";
+import { launchSpec } from "../packages/provider-core/src/server/launch.ts";
+import { taskkillTree } from "../packages/provider-core/src/server/processGroup.ts";
 import { descendantPids, isAlive, onAncestorGone } from "../packages/shared/src/node/orphan.ts";
 
 // 开发时的进程守护:文件变化就重启子进程,并保证自己和子进程不会变成孤儿。
@@ -57,11 +59,22 @@ const log = (message: string) => console.log(`[dev] ${message}`);
 // pnpm 的 node_modules/.bin/node 是个 sh 包装脚本:只杀它,真正的 node 会留下来继续占端口。
 // 所以 node 一律用当前运行的这个可执行文件,并且结束子进程时连同它的全部后代一起结束。
 const resolved = command === "node" ? process.execPath : command;
+const windows = process.platform === "win32";
+// Windows 上 `vp` 这类命令是 .cmd 垫片,要经 cmd.exe 起(见 launchSpec)
+const launch = launchSpec(resolved, commandArgs);
+// Windows 没有能让子进程收拾后事的信号(什么信号都是直接结束):node 子进程(服务端)带一条 IPC 通道,
+// 要它退出时断开通道,服务端收到 `disconnect` 就优雅退出(关掉 agent 和终端)。别的子进程只能连子孙一起结束
+const viaIpc = windows && resolved === process.execPath;
 
 /** 本次要结束的进程(子进程及其后代),在发信号前快照:子进程一退出,后代就找不到了。 */
 let tracked: number[] = [];
 
 const signalAll = (signal: NodeJS.Signals) => {
+  // Windows 查不到后代(descendantPids 是空的),按父子关系连子孙一起结束
+  if (windows) {
+    for (const pid of tracked) void taskkillTree(pid);
+    return;
+  }
   for (const pid of tracked) {
     try {
       process.kill(pid, signal);
@@ -78,7 +91,11 @@ async function waitGone(pids: number[]): Promise<void> {
 }
 
 function start(): void {
-  const current = spawn(resolved, commandArgs, { stdio: "inherit" });
+  const current = spawn(launch.command, [...launch.args], {
+    stdio: viaIpc ? ["inherit", "inherit", "inherit", "ipc"] : "inherit",
+    ...(launch.shell === true ? { shell: true } : {}),
+    windowsHide: true,
+  });
   child = current;
   log(`started pid ${current.pid}`);
   current.on("exit", (code, signal) => {
@@ -105,7 +122,8 @@ function start(): void {
 function terminate(current: ChildProcess, signal: NodeJS.Signals): void {
   if (current.pid !== undefined && tracked.length === 0)
     tracked = [current.pid, ...descendantPids(current.pid)];
-  signalAll(signal);
+  if (viaIpc && current.connected) current.disconnect();
+  else signalAll(signal);
   killTimer ??= setTimeout(() => signalAll("SIGKILL"), KILL_AFTER_MS);
 }
 
@@ -144,7 +162,7 @@ for (const dir of dirs) {
 for (const signal of ["SIGTERM", "SIGHUP"] as const) process.on(signal, () => shutdown("SIGTERM"));
 process.on("SIGINT", () => {
   // 第二次 Ctrl-C:不再等优雅退出
-  if (stopping) child?.kill("SIGKILL");
+  if (stopping) signalAll("SIGKILL");
   else shutdown("SIGTERM");
 });
 

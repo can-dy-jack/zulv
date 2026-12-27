@@ -1,3 +1,5 @@
+import { launchSpec } from "@zulv/provider-core/server/launch";
+import { killChildTree } from "@zulv/provider-core/server/processGroup";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -145,10 +147,14 @@ function askJunie(
 ): Promise<JunieUsageReport> {
   return new Promise((resolve, reject) => {
     if (signal?.aborted === true) return reject(new Error("Quota probe aborted."));
-    const child = spawn(bin, args, {
+    // Windows 上 npm 装的 junie 是 .cmd 垫片,要经 cmd.exe 起(见 launchSpec)
+    const launch = launchSpec(bin, args, { env });
+    const child = spawn(launch.command, [...launch.args], {
+      ...(launch.shell === true ? { shell: true } : {}),
       cwd: os.tmpdir(),
       env,
       stdio: ["pipe", "pipe", "ignore"],
+      windowsHide: true,
     });
     let settled = false;
     let buffer = "";
@@ -163,7 +169,7 @@ function askJunie(
       clearTimeout(timer);
       if (graceTimer !== null) clearTimeout(graceTimer);
       signal?.removeEventListener("abort", onAbort);
-      if (child.exitCode === null && child.signalCode === null) child.kill();
+      killChildTree(child);
       fn();
     };
     const onAbort = () => finish(() => reject(new Error("Quota probe aborted.")));

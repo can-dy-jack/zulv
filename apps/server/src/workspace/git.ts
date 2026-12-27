@@ -1,3 +1,4 @@
+import { taskkillTree } from "@zulv/provider-core/server/processGroup";
 import { spawn } from "node:child_process";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -58,16 +59,15 @@ export function run(
       stdio: ["pipe", "pipe", "pipe"],
       // 自成进程组:超时、截断时连 git 起的子进程(钩子、ssh)一起杀,不然它们攥着管道不放
       detached: process.platform !== "win32",
+      // Windows:桌面版的服务端没有控制台,不加这个每跑一次 git 都会闪一个黑色的控制台窗口
+      windowsHide: true,
     });
     // Windows 没有进程组:`child.kill()` 只结束 git 自己,钩子、ssh 还攥着管道(结果永远等不到 close),
     // 所以用 taskkill 按父子关系连子孙一起收。
     const kill = (signal: NodeJS.Signals) => {
       if (child.pid === undefined) return;
       if (process.platform === "win32") {
-        spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
-          stdio: "ignore",
-          windowsHide: true,
-        }).once("error", () => {});
+        void taskkillTree(child.pid);
         return;
       }
       try {

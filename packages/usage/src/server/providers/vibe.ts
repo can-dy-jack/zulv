@@ -1,3 +1,5 @@
+import { launchSpec } from "@zulv/provider-core/server/launch";
+import { killChildTree } from "@zulv/provider-core/server/processGroup";
 import { spawn } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
@@ -95,7 +97,9 @@ export function queryVibeAcp(
   }
   return new Promise((resolve, reject) => {
     if (signal?.aborted === true) return reject(new Error("Quota probe aborted."));
-    const child = spawn(bin, args, {
+    const launch = launchSpec(bin, args, { env });
+    const child = spawn(launch.command, [...launch.args], {
+      ...(launch.shell === true ? { shell: true } : {}),
       cwd: os.tmpdir(),
       env,
       stdio: ["pipe", "pipe", "ignore"],
@@ -119,7 +123,7 @@ export function queryVibeAcp(
       clearTimeout(timer);
       if (graceTimer !== null) clearTimeout(graceTimer);
       signal?.removeEventListener("abort", onAbort);
-      if (child.exitCode === null && child.signalCode === null) child.kill();
+      killChildTree(child);
       fn();
     };
     const onAbort = () => finish(() => reject(new Error("Quota probe aborted.")));

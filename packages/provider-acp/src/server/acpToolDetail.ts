@@ -10,14 +10,21 @@ type Json = Record<string, unknown>;
 const isRecord = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const SHELLS = new Set(["sh", "bash", "zsh", "fish", "pwsh", "powershell", "cmd", "cmd.exe"]);
+const SHELLS = new Set(["sh", "bash", "zsh", "fish", "pwsh", "powershell", "cmd"]);
 
-/** `["bash", "-lc", "ls -la"]` 这种只看最后的脚本;别的 argv 用空格拼起来。 */
+/**
+ * `["bash", "-lc", "ls -la"]` 这种只看最后的脚本;别的 argv 用空格拼起来。
+ * Windows 上是 `C:\WINDOWS\...\powershell.exe -Command <脚本>`、`cmd.exe /c <命令>`:按反斜杠取文件名、去掉 `.exe`。
+ */
 function argvCommand(argv: ReadonlyArray<unknown>): string | undefined {
   const parts = argv.filter((part): part is string => typeof part === "string");
   if (parts.length === 0) return undefined;
-  const shell = parts[0]!.split("/").at(-1)!;
-  if (SHELLS.has(shell) && parts.length >= 3 && /^-\w*c$|^\/c$/i.test(parts.at(-2)!))
+  const shell = parts[0]!
+    .split(/[\\/]/)
+    .at(-1)!
+    .toLowerCase()
+    .replace(/\.exe$/, "");
+  if (SHELLS.has(shell) && parts.length >= 3 && /^-\w*c$|^\/c$|^-command$/i.test(parts.at(-2)!))
     return parts.at(-1);
   return parts.join(" ");
 }

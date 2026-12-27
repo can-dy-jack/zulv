@@ -1,6 +1,6 @@
 import type { BranchList, MergeStrategy } from "@zulv/contracts";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { RpcError } from "../errors.ts";
 import { git, gitOk, withRepoLock, type GitResult } from "./git.ts";
 import { getGitStatus, invalidateGitStatus, resolveBranchRef } from "./gitStatus.ts";
@@ -88,13 +88,16 @@ export async function updateFromBase(
   });
 }
 
-/** `git worktree list` 里检出了 `branch` 的目录;没有人检出它返回 null。 */
+/**
+ * `git worktree list` 里检出了 `branch` 的目录;没有人检出它返回 null。
+ * Windows 上 git 给的是 `C:/x/y`:换成本机的写法,和别处(按目录排队的锁、Git 状态的缓存)用的是同一个键。
+ */
 async function checkedOutAt(repo: string, branch: string): Promise<string | null> {
   const list = await gitOk(["worktree", "list", "--porcelain"], repo);
   for (const block of list.split("\n\n")) {
     const path = /^worktree (.+)$/m.exec(block)?.[1];
     const head = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1];
-    if (path !== undefined && head === branch) return path;
+    if (path !== undefined && head === branch) return resolve(path);
   }
   return null;
 }

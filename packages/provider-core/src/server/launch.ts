@@ -53,7 +53,10 @@ export function resolveOnPath(
   if (isAbsolute(command) || command.includes("/") || (windows && command.includes("\\")))
     return candidates(command).find(isExecutable) ?? null;
   const path = env.PATH ?? env.Path ?? "";
-  for (const dir of path.split(delimiter).filter(Boolean)) {
+  for (const entry of path.split(delimiter)) {
+    // Windows 的 PATH 里允许给带空格的目录加引号(`"C:\Program Files\x";C:\y`),cmd.exe 找命令时会去掉
+    const dir = windows ? entry.replace(/^"(.*)"$/, "$1") : entry;
+    if (dir === "") continue;
     const found = candidates(join(dir, command)).find(isExecutable);
     if (found !== undefined) return found;
   }

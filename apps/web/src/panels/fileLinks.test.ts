@@ -21,6 +21,29 @@ describe("fileTarget", () => {
     expect(fileTarget("file:///work/repo/a/b.md", cwd)).toEqual({ path: "a/b.md", line: null });
   });
 
+  it("Windows 的绝对路径:反斜杠、盘符大小写、file:/// 都认,工作目录外的不算", () => {
+    const win = "C:\\Users\\me\\repo";
+    expect(fileTarget("C:\\Users\\me\\repo\\src\\app.ts:12", win)).toEqual({
+      path: "src/app.ts",
+      line: 12,
+    });
+    expect(fileTarget("c:/users/me/repo/src/app.ts", win)).toEqual({
+      path: "src/app.ts",
+      line: null,
+    });
+    expect(fileTarget("file:///C:/Users/me/repo/a/b.md", win)).toEqual({
+      path: "a/b.md",
+      line: null,
+    });
+    expect(fileTarget("src\\lib\\x.ts", win)).toEqual({ path: "src/lib/x.ts", line: null });
+    expect(fileTarget("D:\\other\\a.ts", win)).toBeNull();
+    expect(fileTarget("C:\\Users\\me\\repo2\\a.ts", win)).toBeNull();
+    expect(hrefTarget("C:\\Users\\me\\repo\\docs\\guide.md", win)).toEqual({
+      path: "docs/guide.md",
+      line: null,
+    });
+  });
+
   it("不像文件的不算", () => {
     for (const text of [
       "app.ts",

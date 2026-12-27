@@ -1,4 +1,5 @@
 import type { EditorInfo } from "@zulv/contracts";
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import { execFile, spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -20,6 +21,10 @@ interface EditorDef {
   readonly kind: EditorInfo["kind"];
   /** PATH 上的命令名,按顺序找第一个。 */
   readonly commands?: ReadonlyArray<string>;
+  /** 只在这些平台上按 `commands` 找(名字太常见、别的平台上是别的东西时用);不写就是都找。 */
+  readonly platforms?: ReadonlyArray<NodeJS.Platform>;
+  /** 交给命令的参数;不写就是只有路径一个参数。 */
+  readonly args?: (path: string) => ReadonlyArray<string>;
   /**
    * macOS 上的 .app(名字不含 .app),按顺序找第一个;找到就用 `open -a` 启动,图标也从这里取。
    * 改过名的应用可以写成对象:`label` 是找到它时显示的名字,`bundleIds` 用来确认是同一个应用
@@ -113,6 +118,15 @@ const EDITORS: ReadonlyArray<EditorDef> = [
   { id: "iterm", label: "iTerm", kind: "terminal", macApps: ["iTerm"] },
   { id: "ghostty", label: "Ghostty", kind: "terminal", macApps: ["Ghostty"] },
   { id: "warp", label: "Warp", kind: "terminal", macApps: ["Warp"] },
+  // Windows Terminal 的 `wt` 是 WindowsApps 里的应用别名;`-d` 指定起始目录
+  {
+    id: "windows-terminal",
+    label: "Windows Terminal",
+    kind: "terminal",
+    commands: ["wt"],
+    platforms: ["win32"],
+    args: (path) => ["-d", path],
+  },
 ];
 
 /** 平台上的文件管理器叫什么(界面按它翻译名字)。 */
@@ -123,7 +137,11 @@ export function fileManagerVariant(platform: NodeJS.Platform): "finder" | "explo
 /** 怎么启动:`open -a <app>`(macOS 应用)、直接跑命令、或平台自带的打开方式。 */
 type Launcher =
   | { readonly kind: "app"; readonly app: string }
-  | { readonly kind: "command"; readonly command: string }
+  | {
+      readonly kind: "command";
+      readonly command: string;
+      readonly args?: (path: string) => ReadonlyArray<string>;
+    }
   | { readonly kind: "system" };
 
 interface Found {
@@ -144,7 +162,7 @@ async function bundleIdOf(appPath: string): Promise<string | null> {
     const { stdout } = await exec(
       "/usr/bin/plutil",
       ["-extract", "CFBundleIdentifier", "raw", "-o", "-", join(appPath, "Contents", "Info.plist")],
-      { timeout: 3000 },
+      { timeout: 3000, windowsHide: true },
     );
     return stdout.trim();
   } catch {
@@ -176,14 +194,17 @@ export function findCommand(
 ): string | null {
   const exts =
     platform === "win32" ? (env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean) : [""];
-  for (const dir of (env.PATH ?? "").split(platform === "win32" ? ";" : delimiter)) {
+  const pathVar = env.PATH ?? env.Path ?? "";
+  for (const entry of pathVar.split(platform === "win32" ? ";" : delimiter)) {
+    const dir = platform === "win32" ? entry.replace(/^"(.*)"$/, "$1") : entry;
     if (dir === "") continue;
     for (const ext of exts) {
       const path = join(dir, name + ext.toLowerCase());
       try {
         if (statSync(path).isFile()) return path;
       } catch {
-        // 没有
+        // Windows 的应用别名(WindowsApps 里的 wt.exe 这种)是特殊的重解析点,stat 跟不过去,但文件在、能启动
+        if (platform === "win32" && existsSync(path)) return path;
       }
     }
   }
@@ -193,7 +214,7 @@ export function findCommand(
 /** Linux 上的 `zed` 也可能是 OpenZFS 的守护进程:问一下版本,得是 Zed 才算。 */
 async function isZedEditor(command: string): Promise<boolean> {
   try {
-    const { stdout } = await exec(command, ["--version"], { timeout: 2000 });
+    const { stdout } = await exec(command, ["--version"], { timeout: 2000, windowsHide: true });
     return stdout.trim().startsWith("Zed");
   } catch {
     return false;
@@ -215,7 +236,7 @@ async function macAppIcon(appPath: string): Promise<string | null> {
     const { stdout } = await exec(
       "/usr/bin/plutil",
       ["-extract", "CFBundleIconFile", "raw", "-o", "-", plist],
-      { timeout: 3000 },
+      { timeout: 3000, windowsHide: true },
     );
     const name = stdout.trim();
     if (name === "") return null;
@@ -230,6 +251,7 @@ async function macAppIcon(appPath: string): Promise<string | null> {
     const out = join(dir, "icon.png");
     await exec("/usr/bin/sips", ["-s", "format", "png", "-Z", "64", icns, "--out", out], {
       timeout: 5000,
+      windowsHide: true,
     });
     return `data:image/png;base64,${(await readFile(out)).toString("base64")}`;
   } catch {
@@ -249,14 +271,19 @@ export interface EditorsOptions {
     command: string,
     args: ReadonlyArray<string>,
     ignoreExitCode?: boolean,
+    shell?: boolean,
   ) => Promise<void>;
 }
 
-/** 起一个和服务端无关的进程(不等它结束、不接它的输出);`open` 这种马上返回的,等它的退出码。 */
+/**
+ * 起一个和服务端无关的进程(不等它结束、不接它的输出);`open` 这种马上返回的,等它的退出码。
+ * `shell`:`command` 是已经转义好的一整行(Windows 的 `.cmd`,见 `launchSpec`),交给 cmd.exe 跑。
+ */
 function spawnDetached(
   command: string,
   args: ReadonlyArray<string>,
   ignoreExitCode = false,
+  shell = false,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const env = { ...process.env };
@@ -264,9 +291,11 @@ function spawnDetached(
     const child = spawn(command, [...args], {
       detached: true,
       stdio: "ignore",
-      shell: false,
+      shell,
       env,
-      windowsHide: true,
+      // 只藏 cmd.exe 的控制台窗口(.cmd 编辑器)。直接起的是图形程序(资源管理器、Windows Terminal……):
+      // windowsHide 会把 SW_HIDE 交给它,窗口第一次显示时照着它藏起来,应用打开了却看不见
+      windowsHide: shell,
     });
     let settled = false;
     const done = (error?: Error) => {
@@ -330,6 +359,7 @@ export function createEditors(options: EditorsOptions = {}) {
           launcher: { kind: "app", app: app.path },
         };
     }
+    if (def.platforms !== undefined && !def.platforms.includes(platform)) return null;
     for (const name of def.commands ?? []) {
       const command = findCommand(name, env, platform);
       if (command === null) continue;
@@ -340,7 +370,14 @@ export function createEditors(options: EditorsOptions = {}) {
         !(await isZedEditor(command))
       )
         continue;
-      return { info: { ...base, icon: null }, launcher: { kind: "command", command } };
+      return {
+        info: { ...base, icon: null },
+        launcher: {
+          kind: "command",
+          command,
+          ...(def.args === undefined ? {} : { args: def.args }),
+        },
+      };
     }
     return null;
   }
@@ -367,13 +404,16 @@ export function createEditors(options: EditorsOptions = {}) {
       const { launcher } = found;
       if (launcher.kind === "app") return launch("/usr/bin/open", ["-a", launcher.app, path]);
       if (launcher.kind === "command") {
-        // Windows 的 .cmd 只能经 cmd.exe 跑:路径里不许有会被它解释的字符
+        const args = launcher.args?.(path) ?? [path];
+        // Windows 的 .cmd(`code.cmd` 这种)只能经 cmd.exe 跑:按 cmd 的规则转义成一整行(见 launchSpec)。
+        // 自己拼 `cmd /c "<命令>" "<路径>"` 的话,两边都带空格时 cmd 会剥掉头尾的引号,命令就断了。
+        // `%` 和换行 cmd 转义不了,不接受
         if (platform === "win32" && /\.(cmd|bat)$/i.test(launcher.command)) {
-          if (/["%^&|<>\r\n]/.test(path))
-            throw new Error("The path contains unsupported characters.");
-          return launch(env.ComSpec ?? "cmd.exe", ["/d", "/c", launcher.command, path]);
+          if (/["%\r\n]/.test(path)) throw new Error("The path contains unsupported characters.");
+          const spec = launchSpec(launcher.command, args, { platform, env });
+          return launch(spec.command, spec.args, false, spec.shell === true);
         }
-        return launch(launcher.command, [path]);
+        return launch(launcher.command, args);
       }
       if (platform === "darwin") return launch("/usr/bin/open", [path]);
       // explorer.exe 打开成功也会以 1 退出
