@@ -5,6 +5,24 @@ import { getGitStatus, invalidateGitStatus, resolveBranchRef } from "./gitStatus
 
 const TIMEOUT_MS = 2 * 60 * 1000;
 
+/** 工作树的根目录;读不出来(目录还不存在、不在仓库里)是 null。 */
+const workingTreeOf = (cwd: string): Promise<string | null> =>
+  git(["rev-parse", "--show-toplevel"], cwd).then(
+    (result) => (result.code === 0 ? result.stdout.trim() : null),
+    () => null,
+  );
+
+/** `others` 里有没有目录和 `cwd` 在同一个工作树(同一仓库的子目录也算):换分支会把那里的文件一起换掉。 */
+export async function sharesWorkingTree(
+  cwd: string,
+  others: ReadonlyArray<string>,
+): Promise<boolean> {
+  if (others.length === 0) return false;
+  const tree = await workingTreeOf(cwd);
+  if (tree === null) return false;
+  return (await Promise.all([...new Set(others)].map(workingTreeOf))).includes(tree);
+}
+
 /**
  * 切换分支(`switch`)或新建并切换(`switch -c`)。只做本地分支和远端分支(`origin/x`,切过去会建一个跟踪它的本地分支);
  * 合并 / 变基进行中拒绝。工作区有没提交的改动时由 git 自己判断:不冲突就带过去,冲突就拒绝并原样转述。

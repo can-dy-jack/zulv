@@ -1,10 +1,10 @@
-import { isValidBranchName, type BranchList, type ManagedWorktree } from "@zulv/contracts";
+import { isValidBranchName, type ManagedWorktree } from "@zulv/contracts";
 import { ChevronDown, Folder, FolderGit2, GitBranch, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
-import { connection } from "../state/runtime.ts";
 import { PickerList } from "../ui/PickerList.tsx";
 import { Popover } from "../ui/Popover.tsx";
+import type { useProjectBranches } from "./useProjectBranches.ts";
 import type { useReusableWorktrees } from "./useReusableWorktrees.ts";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
 import styles from "./WorkspaceBar.module.css";
@@ -16,7 +16,6 @@ export const HEAD_VALUE = "__head__";
 export type WorkspaceMode = "local" | "worktree" | "existing";
 
 interface WorkspaceBarProps {
-  readonly projectId: string;
   /** 能不能在项目目录和 worktree 之间选(只有 Git 项目、且有写权限);不能选就不显示这条。 */
   readonly canChoose: boolean;
   readonly mode: WorkspaceMode;
@@ -25,10 +24,12 @@ interface WorkspaceBarProps {
   readonly existing: ReturnType<typeof useReusableWorktrees>;
   readonly onOpen: () => void;
   readonly inherited: boolean;
+  /** 项目目录的分支:项目目录模式显示和切换当前分支,worktree 模式选基准分支。 */
+  readonly branches: ReturnType<typeof useProjectBranches>;
   /** 选中的已有 worktree 的路径。 */
   readonly reusePath: string;
   readonly onReusePath: (path: string) => void;
-  /** 选中的基准分支;空串是还没选(列表读回来后自动选项目当前的分支)。 */
+  /** 生效的基准分支(没选过就是项目当前的分支);空串是列表还没读回来。 */
   readonly baseBranch: string;
   readonly onBaseBranch: (name: string) => void;
   readonly branchName: string;
@@ -41,18 +42,18 @@ interface WorkspaceBarProps {
 const ICON = { size: 13, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /**
- * 新线程输入框下面的工作区条:在项目目录里直接做,还是开独立 worktree(基于哪个分支切出来、
+ * 新线程输入框下面的工作区条:在项目目录里直接做(显示当前分支,可以当场切换),还是开独立 worktree(基于哪个分支切出来、
  * 也是之后合并回去的目标,新分支叫什么,并行试几个方案),或者接着用一个已有的 worktree。
  * 切换只改页面里的状态,不会重建页面、不丢草稿。
  */
 export function WorkspaceBar({
-  projectId,
   canChoose,
   mode,
   onMode,
   existing,
   onOpen,
   inherited,
+  branches,
   reusePath,
   onReusePath,
   baseBranch,
@@ -63,31 +64,11 @@ export function WorkspaceBar({
   onParallel,
 }: WorkspaceBarProps) {
   const { t } = useTranslation();
-  const [list, setList] = useState<BranchList | null>(null);
-  const [popup, setPopup] = useState<"workspace" | "base" | "options" | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [revision, retry] = useState(0);
-  const worktree = mode !== "local" && !inherited;
-  useEffect(() => {
-    if (!canChoose || !worktree || list !== null) return;
-    setFailed(false);
-    let live = true;
-    connection.request("listBranches", { projectId }).then(
-      (next) => {
-        if (!live) return;
-        setList(next);
-        onBaseBranch(next.current ?? HEAD_VALUE);
-      },
-      () => {
-        if (live) setFailed(true);
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [projectId, canChoose, worktree, list, onBaseBranch, revision]);
+  const [popup, setPopup] = useState<"workspace" | "branch" | "base" | "options" | null>(null);
+  const { list, failed } = branches;
 
   if (!canChoose) return null;
+  const currentBranch = list === null ? null : (list.current ?? t("worktreeOptions.head"));
   const invalid = mode === "worktree" && branchName !== "" && !isValidBranchName(branchName);
   const branchOptions = [
     ...(list?.current === null ? [{ value: HEAD_VALUE, label: t("worktreeOptions.head") }] : []),
@@ -183,9 +164,55 @@ export function WorkspaceBar({
           </div>
         )}
       </Popover>
+      {mode === "local" &&
+        (failed && list === null ? (
+          <button type="button" className={styles.trigger} onClick={branches.reload}>
+            {t("worktreeOptions.currentBranch")} · {t("common.retry")}
+          </button>
+        ) : (
+          <Popover
+            open={popup === "branch"}
+            onOpenChange={(open) => {
+              if (open) branches.reload();
+              setPopup(open ? "branch" : null);
+            }}
+            trigger={
+              <button
+                type="button"
+                className={styles.trigger}
+                title={currentBranch ?? undefined}
+                aria-label={`${t("worktreeOptions.currentBranch")}: ${currentBranch ?? t("common.loading")}`}
+                disabled={list === null || branches.switching}
+              >
+                <GitBranch {...ICON} />
+                <span>
+                  {branches.switching
+                    ? t("worktreeOptions.switching")
+                    : (currentBranch ?? t("common.loading"))}
+                </span>
+                <ChevronDown {...ICON} />
+              </button>
+            }
+          >
+            <PickerList
+              placeholder={t("worktreeOptions.search")}
+              emptyText={t("worktreeOptions.empty")}
+              items={(list?.branches ?? []).map((branch) => ({
+                id: `${branch.kind}:${branch.name}`,
+                label: branch.name,
+                selected: branch.name === list?.current,
+                ...(branch.kind === "remote" ? { detail: t("branchMenu.remote") } : {}),
+                onSelect: () => {
+                  setPopup(null);
+                  if (branch.name !== list?.current) branches.switchTo(branch.name);
+                },
+              }))}
+            />
+          </Popover>
+        ))}
       {(mode === "worktree" || selected) &&
-        (failed && !inherited ? (
-          <button className={styles.trigger} onClick={() => retry((n) => n + 1)}>
+        (failed && list === null && !inherited ? (
+          <button className={styles.trigger} onClick={branches.reload}>
             {label} · {t("common.retry")}
           </button>
         ) : (
@@ -268,6 +295,11 @@ export function WorkspaceBar({
             />
           </div>
         </Popover>
+      )}
+      {mode === "local" && branches.switchError !== null && (
+        <span role="alert" className={styles.switchError}>
+          {branches.switchError}
+        </span>
       )}
       {invalid && popup !== "options" && (
         <span role="alert" className={styles.error}>

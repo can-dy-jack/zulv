@@ -1288,6 +1288,8 @@ export const en = {
     base: "Based on",
     branch: "New branch",
     branchPlaceholder: "Leave empty to name it automatically (zulv/…)",
+    currentBranch: "Current branch",
+    switching: "Switching branches…",
     head: "Current HEAD",
     current: "{{name}} (current)",
     invalid:
@@ -1994,6 +1996,9 @@ export const en = {
     },
   },
   server: {
+    git: {
+      busy: "A conversation is running in this working directory. Stop it before switching branches.",
+    },
     directory: {
       notFound: "Not a directory: {{path}}",
       unreadable: "Cannot read the directory: {{path}}",

@@ -70,6 +70,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "project.busy": () =>
     "Some threads in this project are still running or have queued messages; stop them first.",
   "project.notRemovable": () => '"No project" cannot be removed.',
+  "git.busy": () =>
+    "A conversation is running in this working directory. Stop it before switching branches.",
   "project.iconInvalid": (p) =>
     `Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): ${p.path ?? ""}`,
   "directory.notFound": (p) => `Not a directory: ${p.path ?? ""}`,

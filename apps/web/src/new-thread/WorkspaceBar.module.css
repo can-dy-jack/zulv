@@ -63,6 +63,16 @@
   color: var(--danger);
 }
 
+/* git 的报错是多行的,照原样换行 */
+.switchError {
+  composes: error;
+  max-height: 8lh;
+  overflow: auto;
+  padding-inline: var(--space-2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .note {
   padding-inline: var(--space-2);
   color: var(--text-3);

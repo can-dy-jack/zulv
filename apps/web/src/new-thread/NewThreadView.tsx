@@ -39,6 +39,7 @@ import {
 import { connection, shell } from "../state/runtime.ts";
 import { ThreadHeader } from "../thread/ThreadHeader.tsx";
 import { parallelTitle } from "./parallel.ts";
+import { useProjectBranches } from "./useProjectBranches.ts";
 import { useReusableWorktrees } from "./useReusableWorktrees.ts";
 import { HEAD_VALUE, WorkspaceBar, type WorkspaceMode } from "./WorkspaceBar.tsx";
 
@@ -155,9 +156,11 @@ export function NewThreadView({
   );
   // 并行试几个方案:同一个任务在 N 个独立的 worktree 里各做一遍(只有 worktree 模式)
   const [parallel, setParallel] = useState(1);
-  // worktree 线程的基准分支和分支名(换项目就重来)
+  const branches = useProjectBranches(projectId, canChooseWorkspace);
+  // worktree 线程的基准分支和分支名(换项目就重来);没选过基准就跟着项目当前的分支
   const [chosenBase, setBaseBranch] = useState("");
-  const baseBranch = inheritedBase ?? chosenBase;
+  const currentBase = branches.list === null ? "" : (branches.list.current ?? HEAD_VALUE);
+  const baseBranch = inheritedBase ?? (chosenBase || currentBase);
   const [branchName, setBranchName] = useState("");
   useEffect(() => {
     setBaseBranch("");
@@ -294,13 +297,15 @@ export function NewThreadView({
             disabled={!canWrite}
             disabledReason={t("thread.readOnly")}
             sendBlockedReason={
-              branchInvalid
-                ? t("worktreeOptions.invalid")
-                : mode === "existing" && (!reusing || !worktree)
-                  ? t(existing.loading ? "common.loading" : "worktreeOptions.missing")
-                  : worktree && !baseBranch
-                    ? t("common.loading")
-                    : undefined
+              branches.switching
+                ? t("worktreeOptions.switching")
+                : branchInvalid
+                  ? t("worktreeOptions.invalid")
+                  : mode === "existing" && (!reusing || !worktree)
+                    ? t(existing.loading ? "common.loading" : "worktreeOptions.missing")
+                    : worktree && !baseBranch
+                      ? t("common.loading")
+                      : undefined
             }
             leading={
               <>
@@ -348,13 +353,13 @@ export function NewThreadView({
             onRetry={() => attempt.current !== null && void run(attempt.current)}
           />
           <WorkspaceBar
-            projectId={projectId}
             canChoose={canChooseWorkspace}
             mode={mode}
             onMode={setMode}
             existing={existing}
             onOpen={() => setOpened(true)}
             inherited={inheritedBase !== undefined}
+            branches={branches}
             reusePath={reusePath}
             onReusePath={setReusePath}
             baseBranch={baseBranch}

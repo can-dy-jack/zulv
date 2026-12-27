@@ -1248,6 +1248,8 @@ export const zhTW = {
     base: "基於",
     branch: "新分支",
     branchPlaceholder: "留空自動命名（zulv/…）",
+    currentBranch: "目前分支",
+    switching: "正在切換分支…",
     head: "目前 HEAD",
     current: "{{name}}（目前）",
     invalid: "分支名只能用字母、數字和 . _ / -，不能以 - 或 . 開頭，不能含 ..",
@@ -1915,6 +1917,9 @@ export const zhTW = {
     },
   },
   server: {
+    git: {
+      busy: "這個工作目錄裡還有正在執行的對話，請先停止，再切換分支。",
+    },
     directory: {
       notFound: "{{path}} 不是目錄。",
       unreadable: "無法讀取目錄 {{path}}。",

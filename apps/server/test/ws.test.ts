@@ -754,6 +754,53 @@ describe("ws worktree status and thread deletion", () => {
     ).rejects.toMatchObject({ code: "rejected" });
   });
 
+  it("switches the project's branch unless a conversation is running in that directory", async () => {
+    await setup();
+    const client = await connect();
+    const repo = tempDir("ade-projswitch-repo-");
+    const sh = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+        { cwd: repo, encoding: "utf8" },
+      ).trimEnd();
+    sh("init", "-q", "-b", "main");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh("add", "-A");
+    sh("commit", "-q", "-m", "init");
+    sh("branch", "feature");
+    const { project, threadId: idle } = createThread(core, repo);
+    const switchTo = (branch: string) =>
+      client.request("switchProjectBranch", { projectId: project.id, branch });
+    expect(await switchTo("feature")).toEqual({ branch: "feature" });
+    expect(sh("rev-parse", "--abbrev-ref", "HEAD")).toBe("feature");
+
+    // worktree 线程在跑不挡:它用的是另一个目录
+    const isolated = id("thread");
+    core.sink.dispatch({
+      type: "thread.create",
+      commandId: id("cmd"),
+      threadId: isolated,
+      projectId: project.id,
+      title: "w",
+      worktree: true,
+    });
+    core.sink.dispatch(messageCommand(isolated, "hang"));
+    await waitForProjection(core, isolated, (p) => p.runs[0]?.status === "running");
+    expect(await switchTo("main")).toEqual({ branch: "main" });
+
+    // 项目目录里的线程在跑:新对话页和别的线程的源代码管理都不能换
+    const { threadId: busy } = createThread(core, repo);
+    core.sink.dispatch(messageCommand(busy, "hang"));
+    await waitForProjection(core, busy, (p) => p.runs[0]?.status === "running");
+    const refused = { code: "rejected", message: expect.stringContaining("is running") };
+    await expect(switchTo("feature")).rejects.toMatchObject(refused);
+    await expect(
+      client.request("gitSwitchBranch", { threadId: idle, branch: "feature", create: false }),
+    ).rejects.toMatchObject(refused);
+    expect(sh("rev-parse", "--abbrev-ref", "HEAD")).toBe("main");
+  });
+
   it("copies configured files into a new worktree and can rerun the setup", async () => {
     await setup();
     const client = await connect();

@@ -1250,6 +1250,8 @@ export const zhCN = {
     base: "基于",
     branch: "新分支",
     branchPlaceholder: "留空自动命名（zulv/…）",
+    currentBranch: "当前分支",
+    switching: "正在切换分支…",
     head: "当前 HEAD",
     current: "{{name}}（当前）",
     invalid: "分支名只能用字母、数字和 . _ / -，不能以 - 或 . 开头，不能含 ..",
@@ -1917,6 +1919,9 @@ export const zhCN = {
     },
   },
   server: {
+    git: {
+      busy: "这个工作目录里还有正在运行的对话，请先停止，再切换分支。",
+    },
     directory: {
       notFound: "{{path}} 不是目录。",
       unreadable: "无法读取目录 {{path}}。",

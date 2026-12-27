@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { tempDir } from "../../test/helpers.ts";
-import { deleteBranch, switchBranch } from "./gitBranches.ts";
+import { deleteBranch, sharesWorkingTree, switchBranch } from "./gitBranches.ts";
 
 const sh = (cwd: string, ...args: string[]) =>
   execFileSync(
@@ -20,6 +20,18 @@ function repo() {
   sh(dir, "commit", "-q", "-m", "init");
   return dir;
 }
+
+describe("sharesWorkingTree", () => {
+  it("counts subdirectories of the same repository, not other repositories or worktrees", async () => {
+    const dir = repo();
+    mkdirSync(join(dir, "sub"));
+    const worktree = join(tempDir("ade-switch-wt-"), "wt");
+    sh(dir, "worktree", "add", "-q", "-b", "wt", worktree);
+    expect(await sharesWorkingTree(dir, [join(dir, "sub")])).toBe(true);
+    expect(await sharesWorkingTree(join(dir, "sub"), [dir])).toBe(true);
+    expect(await sharesWorkingTree(dir, [repo(), worktree, join(dir, "missing")])).toBe(false);
+  });
+});
 
 describe("switchBranch", () => {
   it("creates a branch from another one and switches back and forth", async () => {

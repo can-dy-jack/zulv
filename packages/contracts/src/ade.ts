@@ -118,6 +118,7 @@ export const ServerMessageKey = Schema.Literals([
   "project.iconInvalid",
   "project.busy",
   "project.notRemovable",
+  "git.busy",
   "directory.notFound",
   "directory.unreadable",
   "terminal.openFailed",

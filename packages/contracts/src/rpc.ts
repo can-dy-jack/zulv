@@ -1205,6 +1205,15 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("listBranches"),
     params: Schema.Struct({ projectId: Schema.String }),
   }),
+  /** 在项目目录里切换分支(新对话页用,那时还没有线程);规则同 `gitSwitchBranch`。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("switchProjectBranch"),
+    params: Schema.Struct({
+      projectId: Schema.String,
+      branch: Schema.String.check(Schema.isMaxLength(200)),
+    }),
+  }),
   /** worktree 线程:把基准分支合进线程的分支(在 worktree 里做);有冲突就停在合并中。 */
   Schema.Struct({
     id: Id,
@@ -2286,6 +2295,7 @@ export interface RpcResults {
   readonly gitResolveConflict: Record<string, never>;
   readonly gitOperation: { readonly done: boolean };
   readonly gitSwitchBranch: { readonly branch: string };
+  readonly switchProjectBranch: { readonly branch: string };
   readonly gitDeleteBranch: {
     readonly deleted: boolean;
     /** 有没合并的提交,没删。 */

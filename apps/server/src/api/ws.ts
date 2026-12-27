@@ -30,6 +30,7 @@ import {
   getRun,
   getThread,
   getToolDetail,
+  listActiveRuns,
   listThreadItems,
   loadProjection,
   loadRunItems,
@@ -69,7 +70,7 @@ import {
   sanitizeCommitMessage,
 } from "../workspace/commitMessage.ts";
 import { gitBlame, gitLog, gitShow } from "../workspace/gitHistory.ts";
-import { deleteBranch, switchBranch } from "../workspace/gitBranches.ts";
+import { deleteBranch, sharesWorkingTree, switchBranch } from "../workspace/gitBranches.ts";
 import { resolveConflict, runOperation } from "../workspace/gitConflicts.ts";
 import { applyHunk } from "../workspace/gitHunk.ts";
 import { commitChanges, discardChanges, fileDiff, setStaged } from "../workspace/gitOps.ts";
@@ -201,6 +202,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   gitResolveConflict: "write",
   gitOperation: "write",
   gitSwitchBranch: "write",
+  switchProjectBranch: "write",
   gitDeleteBranch: "write",
   gitCommit: "write",
   generateCommitMessage: "write",
@@ -460,6 +462,20 @@ export async function startWsServer(options: WsServerOptions) {
       if (project?.isGit !== true || !existsSync(thread.cwd))
         throw new RpcError("rejected", "This thread has no Git working directory.");
       return { cwd: thread.cwd, thread };
+    };
+    const gitProject = (projectId: string) => {
+      const project = getProject(core.db, projectId);
+      if (project === null) throw new RpcError("not_found", "Unknown project.");
+      if (!project.isGit || !existsSync(project.rootPath))
+        throw new RpcError("rejected", "This project is not a Git repository.");
+      return project;
+    };
+    // agent 正在改文件时换分支会把它脚下的文件换掉:同一工作树里任何一个对话在跑都不行
+    const requireIdleWorkingTree = async (cwd: string) => {
+      const running = listActiveRuns(core.db).flatMap(
+        (run) => getThread(core.db, run.threadId)?.cwd ?? [],
+      );
+      if (await sharesWorkingTree(cwd, running)) throw new RpcError("rejected", ref("git.busy"));
     };
 
     async function handle(frame: ClientFrame, current: Identity): Promise<void> {
@@ -821,13 +837,7 @@ export async function startWsServer(options: WsServerOptions) {
           const { cwd, thread } = gitCwd(frame.params.threadId);
           if (thread.worktree !== undefined)
             throw new RpcError("rejected", "This thread's branch belongs to its worktree.");
-          // agent 正在改文件时换分支会把它脚下的文件换掉
-          if (
-            loadProjection(core.db, thread.id)?.runs.some((run) =>
-              isActiveRunStatus(run.status),
-            ) === true
-          )
-            throw new RpcError("rejected", "Stop the running turn before switching branches.");
+          await requireIdleWorkingTree(cwd);
           const { branch, create, from } = frame.params;
           return reply<"gitSwitchBranch">(
             frame.id,
@@ -927,11 +937,16 @@ export async function startWsServer(options: WsServerOptions) {
           }
         }
         case "listBranches": {
-          const project = getProject(core.db, frame.params.projectId);
-          if (project === null) throw new RpcError("not_found", "Unknown project.");
-          if (!project.isGit || !existsSync(project.rootPath))
-            throw new RpcError("rejected", "This project is not a Git repository.");
+          const project = gitProject(frame.params.projectId);
           return reply<"listBranches">(frame.id, await listBranches(project.rootPath));
+        }
+        case "switchProjectBranch": {
+          const project = gitProject(frame.params.projectId);
+          await requireIdleWorkingTree(project.rootPath);
+          return reply<"switchProjectBranch">(
+            frame.id,
+            await switchBranch(project.rootPath, { branch: frame.params.branch, create: false }),
+          );
         }
         case "updateWorktreeFromBase": {
           const { cwd, thread } = gitCwd(frame.params.threadId);
