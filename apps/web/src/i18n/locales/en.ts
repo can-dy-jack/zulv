@@ -1268,6 +1268,8 @@ export const en = {
     deleteFailed: "These attempts could not be deleted: {{list}}",
   },
   worktreeOptions: {
+    toggle: "Worktree",
+    toggleHint: "Work in a separate worktree and branch without affecting the project directory",
     new: "New worktree",
     options: "Branch name and parallel attempts",
     search: "Search workspaces or branches",

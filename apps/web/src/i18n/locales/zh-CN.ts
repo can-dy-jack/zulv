@@ -1231,6 +1231,8 @@ export const zhCN = {
     deleteFailed: "这些方案没删掉：{{list}}",
   },
   worktreeOptions: {
+    toggle: "Worktree",
+    toggleHint: "在独立的 worktree 和分支里做，不影响项目目录",
     new: "新建 worktree",
     options: "分支名与并行方案",
     search: "搜索工作区或分支",

@@ -39,6 +39,22 @@
 .trigger:focus-visible {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
+
+/* 最右边的 worktree 开关:左边的选项随它变,它自己的位置不动(换行时也贴右) */
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: calc(26px + var(--control-grow));
+  margin-left: auto;
+  padding: 0 var(--space-2);
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.toggle:hover {
+  color: var(--text-1);
+}
 .options,
 .feedback {
   display: grid;
@@ -73,7 +89,9 @@
   overflow-wrap: anywhere;
 }
 
+/* 排在开关后面,单独占一行 */
 .note {
+  flex-basis: 100%;
   padding-inline: var(--space-2);
   color: var(--text-3);
 }

@@ -1,5 +1,5 @@
 import { isValidBranchName, type ManagedWorktree } from "@zulv/contracts";
-import { ChevronDown, Folder, FolderGit2, GitBranch, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, FolderGit2, GitBranch, SlidersHorizontal } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { PickerList } from "../ui/PickerList.tsx";
@@ -7,6 +7,7 @@ import { Popover } from "../ui/Popover.tsx";
 import type { useProjectBranches } from "./useProjectBranches.ts";
 import type { useReusableWorktrees } from "./useReusableWorktrees.ts";
 import { SegmentedControl } from "../ui/SegmentedControl.tsx";
+import { Switch } from "../ui/Switch.tsx";
 import styles from "./WorkspaceBar.module.css";
 
 /** 项目当前是分离 HEAD(没有分支可选)时,"基于"下拉里代表"当前 HEAD"的值。 */
@@ -20,7 +21,7 @@ interface WorkspaceBarProps {
   readonly canChoose: boolean;
   readonly mode: WorkspaceMode;
   readonly onMode: (mode: WorkspaceMode) => void;
-  /** 能接着用的 worktree;为空就不提供"已有 worktree"。 */
+  /** 能接着用的 worktree;为空就只有"新建 worktree"。 */
   readonly existing: ReturnType<typeof useReusableWorktrees>;
   readonly onOpen: () => void;
   readonly inherited: boolean;
@@ -42,9 +43,9 @@ interface WorkspaceBarProps {
 const ICON = { size: 13, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 /**
- * 新线程输入框下面的工作区条:在项目目录里直接做(显示当前分支,可以当场切换),还是开独立 worktree(基于哪个分支切出来、
- * 也是之后合并回去的目标,新分支叫什么,并行试几个方案),或者接着用一个已有的 worktree。
- * 切换只改页面里的状态,不会重建页面、不丢草稿。
+ * 新线程输入框下面的工作区条。最右边是 worktree 开关:关着就在项目目录里做,左边是项目当前的分支(可以当场切换);
+ * 打开后左边换成 worktree 的选项:新建一个(基于哪个分支切出来、也是之后合并回去的目标,新分支叫什么,
+ * 并行试几个方案),或者接着用一个已有的 worktree。切换只改页面里的状态,不会重建页面、不丢草稿。
  */
 export function WorkspaceBar({
   canChoose,
@@ -68,6 +69,7 @@ export function WorkspaceBar({
   const { list, failed } = branches;
 
   if (!canChoose) return null;
+  const worktree = mode !== "local";
   const currentBranch = list === null ? null : (list.current ?? t("worktreeOptions.head"));
   const invalid = mode === "worktree" && branchName !== "" && !isValidBranchName(branchName);
   const branchOptions = [
@@ -89,15 +91,9 @@ export function WorkspaceBar({
         ? [t("worktreeOptions.existingChanges", { files: item.changedFiles })]
         : []),
     ].join(" · ");
-  const local = t("newThreadDialog.modeLocal");
   const fresh = t("worktreeOptions.new");
   const workspace =
-    mode === "local"
-      ? local
-      : mode === "worktree"
-        ? fresh
-        : (selected?.branch ?? t("worktreeOptions.modeExisting"));
-  const WorkspaceIcon = mode === "local" ? Folder : FolderGit2;
+    mode === "existing" ? (selected?.branch ?? t("worktreeOptions.modeExisting")) : fresh;
   const choose = (next: WorkspaceMode, path?: string) => {
     if (path !== undefined) onReusePath(path);
     onMode(next);
@@ -107,63 +103,58 @@ export function WorkspaceBar({
   const base = baseBranch === HEAD_VALUE ? t("worktreeOptions.head") : baseBranch;
   return (
     <div className={styles.root} data-workspace-bar>
-      <Popover
-        open={popup === "workspace"}
-        onOpenChange={(open) => {
-          if (open) {
-            onOpen();
-            existing.reload();
+      {worktree && (
+        <Popover
+          open={popup === "workspace"}
+          onOpenChange={(open) => {
+            if (open) {
+              onOpen();
+              existing.reload();
+            }
+            setPopup(open ? "workspace" : null);
+          }}
+          trigger={
+            <button
+              type="button"
+              className={styles.trigger}
+              title={selected?.path ?? workspace}
+              aria-label={`${t("worktreeOptions.workspace")}: ${workspace}`}
+            >
+              <FolderGit2 {...ICON} />
+              <span>{workspace}</span>
+              <ChevronDown {...ICON} />
+            </button>
           }
-          setPopup(open ? "workspace" : null);
-        }}
-        trigger={
-          <button
-            type="button"
-            className={styles.trigger}
-            title={selected?.path ?? workspace}
-            aria-label={`${t("worktreeOptions.workspace")}: ${workspace}`}
-          >
-            <WorkspaceIcon {...ICON} />
-            <span>{workspace}</span>
-            <ChevronDown {...ICON} />
-          </button>
-        }
-      >
-        <PickerList
-          placeholder={t("worktreeOptions.search")}
-          emptyText={t("worktreeOptions.empty")}
-          items={[
-            {
-              id: "local",
-              label: local,
-              icon: <Folder {...ICON} />,
-              selected: mode === "local",
-              onSelect: () => choose("local"),
-            },
-            {
-              id: "new",
-              label: fresh,
-              icon: <FolderGit2 {...ICON} />,
-              selected: mode === "worktree",
-              onSelect: () => choose("worktree"),
-            },
-            ...existing.items.map((item) => ({
-              id: item.path,
-              label: item.branch,
-              icon: <GitBranch {...ICON} />,
-              selected: item.path === selected?.path,
-              detail: existingLabel(item),
-              onSelect: () => choose("existing", item.path),
-            })),
-          ]}
-        />
-        {existing.loading && <div className={styles.feedback}>{t("common.loading")}</div>}
-        {existing.error && (
-          <div className={styles.feedback}>
-            {existing.error} <button onClick={existing.reload}>{t("common.retry")}</button>
-          </div>
-        )}
-      </Popover>
+        >
+          <PickerList
+            placeholder={t("worktreeOptions.search")}
+            emptyText={t("worktreeOptions.empty")}
+            items={[
+              {
+                id: "new",
+                label: fresh,
+                icon: <FolderGit2 {...ICON} />,
+                selected: mode === "worktree",
+                onSelect: () => choose("worktree"),
+              },
+              ...existing.items.map((item) => ({
+                id: item.path,
+                label: item.branch,
+                icon: <GitBranch {...ICON} />,
+                selected: item.path === selected?.path,
+                detail: existingLabel(item),
+                onSelect: () => choose("existing", item.path),
+              })),
+            ]}
+          />
+          {existing.loading && <div className={styles.feedback}>{t("common.loading")}</div>}
+          {existing.error && (
+            <div className={styles.feedback}>
+              {existing.error} <button onClick={existing.reload}>{t("common.retry")}</button>
+            </div>
+          )}
+        </Popover>
+      )}
       {mode === "local" &&
         (failed && list === null ? (
           <button type="button" className={styles.trigger} onClick={branches.reload}>
@@ -296,6 +287,15 @@ export function WorkspaceBar({
           </div>
         </Popover>
       )}
+      <label className={styles.toggle} title={t("worktreeOptions.toggleHint")}>
+        {t("worktreeOptions.toggle")}
+        <Switch
+          size="sm"
+          checked={worktree}
+          onCheckedChange={(on) => onMode(on ? "worktree" : "local")}
+          aria-label={t("worktreeOptions.toggle")}
+        />
+      </label>
       {mode === "local" && branches.switchError !== null && (
         <span role="alert" className={styles.switchError}>
           {branches.switchError}

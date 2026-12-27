@@ -1229,6 +1229,8 @@ export const zhTW = {
     deleteFailed: "這些方案沒刪掉：{{list}}",
   },
   worktreeOptions: {
+    toggle: "Worktree",
+    toggleHint: "在獨立的 worktree 和分支裡做，不影響專案目錄",
     new: "新增 worktree",
     options: "分支名稱與平行方案",
     search: "搜尋工作區或分支",
