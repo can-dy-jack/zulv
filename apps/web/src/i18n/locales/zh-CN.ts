@@ -616,6 +616,7 @@ export const zhCN = {
     collapseSidebar: "收起侧栏",
     back: "后退",
     forward: "前进",
+    menu: "菜单",
   },
   sidebar: {
     addProject: "添加项目",

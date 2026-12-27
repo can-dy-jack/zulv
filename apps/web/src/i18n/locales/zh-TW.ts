@@ -613,6 +613,7 @@ export const zhTW = {
     collapseSidebar: "收合側邊欄",
     back: "上一頁",
     forward: "下一頁",
+    menu: "選單",
   },
   sidebar: {
     addProject: "新增專案",

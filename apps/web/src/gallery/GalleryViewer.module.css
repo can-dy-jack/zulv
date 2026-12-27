@@ -20,8 +20,9 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  /* 桌面版左上角是红绿灯,让开它 */
-  padding: var(--space-3) var(--space-4) 0 calc(var(--traffic-light-width) + var(--space-4));
+  /* 桌面版左上角是红绿灯(Windows 是应用菜单按钮),右上角(Windows)是系统的窗口按钮,都让开 */
+  padding: var(--space-3) calc(var(--space-4) + var(--window-controls-width)) 0
+    calc(var(--traffic-light-width) + var(--space-4));
 }
 
 .caption {

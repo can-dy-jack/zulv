@@ -9,3 +9,9 @@
   gap: 2px;
   height: max(var(--titlebar-height), 41px);
 }
+
+/* 面板控件贴着窗口右边:Windows 上右上角是系统的窗口按钮,让开它。算在自己的宽度里,
+   下面那块顶栏按 --panel-controls-width 让位时就一起让开了 */
+.root[data-panel-controls] {
+  padding-right: var(--window-controls-width);
+}

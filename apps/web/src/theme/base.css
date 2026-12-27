@@ -43,10 +43,13 @@
   --space-4: 16px;
   --space-5: 24px;
 
-  /* 标题栏:macOS 桌面版用 hiddenInset,内容延伸到标题栏下面,红绿灯浮在左上角。
-     --titlebar-inset 由 public/shell-boot.js 在桌面版设置 data-titlebar="inset" 后生效,其他环境为 0。 */
+  /* 标题栏:桌面版的内容延伸到标题栏下面。macOS(data-titlebar="inset")红绿灯浮在左上角;
+     Windows(data-titlebar="overlay")右上角是系统的窗口按钮,左上角是应用菜单按钮。
+     data-titlebar 由 public/shell-boot.js 设置,其他环境这几个都是 0。
+     --traffic-light-width 是左上角让给窗口自身控件的宽度,--window-controls-width 是右上角的 */
   --titlebar-inset: 0px;
   --traffic-light-width: 0px;
+  --window-controls-width: 0px;
   /* 红绿灯右侧那排控件(收起侧栏、前进后退)的宽度;侧栏收起时主区顶部要给它让位 */
   --titlebar-controls-width: 108px;
 
@@ -126,6 +129,17 @@
 html[data-titlebar="inset"] {
   --titlebar-inset: 40px;
   --traffic-light-width: 76px;
+}
+
+/* Windows 的 Window Controls Overlay:高度和 @zulv/shared/titlebar 的 TITLEBAR_OVERLAY_HEIGHT 一致。
+   右上角按钮的宽度用 Window Controls Overlay 的 env 变量算(跟着页面缩放),取不到时按 Windows 的 3 × 46px。
+   顶上贴着窗口右边的那些行(线程顶栏、面板标签栏、用量页、词库页、图片查看器、连接横幅)用它让位 */
+html[data-titlebar="overlay"] {
+  --titlebar-inset: 40px;
+  --traffic-light-width: 40px;
+  --window-controls-width: calc(
+    100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px))
+  );
 }
 
 /* 顶部有横幅时红绿灯落在横幅里,下面的区域不再各自留标题栏高度 */

@@ -27,6 +27,7 @@ import { themeController } from "./theme/index.ts";
 import { ThemeDecor } from "./theme/decor/ThemeDecor.tsx";
 import { ChannelMarker } from "./layout/ChannelMarker.tsx";
 import { Titlebar } from "./layout/Titlebar.tsx";
+import { WindowMenuButton } from "./layout/WindowMenuButton.tsx";
 import { CommandPalette, type PaletteItem } from "./ui/CommandPalette.tsx";
 import { Toaster } from "./ui/Toast.tsx";
 import { ShellLayout } from "./layout/ShellLayout.tsx";
@@ -305,6 +306,8 @@ export function App() {
       {status === "open" && !fullscreen && (
         <Titlebar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
       )}
+      {/* Windows 桌面版左上角的应用菜单(服务端连不上时也要能点开"打开日志目录") */}
+      <WindowMenuButton />
       <GalleryHost />
       <Toaster />
       <BrowserLayer />

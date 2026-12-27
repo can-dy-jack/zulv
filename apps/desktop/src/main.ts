@@ -24,6 +24,12 @@ import {
   type BrowserOpenDetail,
 } from "@zulv/shared/browser";
 import { MENU_COMMAND_EVENT } from "@zulv/shared/shortcuts";
+import {
+  overlayColors,
+  parseTitlebarAction,
+  TITLEBAR_OVERLAY_HEIGHT,
+  type TitlebarAction,
+} from "@zulv/shared/titlebar";
 import { parseTrayAction, TRAY_STATE_EVENT } from "@zulv/shared/tray";
 import {
   browserUserAgent,
@@ -324,6 +330,39 @@ async function syncLocaleFromPage(contents: WebContents): Promise<void> {
   trayController?.refreshLocale();
 }
 
+/**
+ * Windows 用 Window Controls Overlay:系统标题栏和菜单栏去掉,内容延伸到顶,右上角留系统的最小化 / 最大化 / 关闭,
+ * 标题栏那一行由网页自己画(见 @zulv/shared/titlebar)。按钮的底色透明、符号颜色由网页按主题报上来。
+ */
+const titlebarOverlay = process.platform === "win32";
+
+/** 网页报颜色之前(页面还没加载)的样子:和窗口的 backgroundColor 一样按系统深浅色选。 */
+function initialTitlebarOverlay(): Electron.TitleBarOverlay {
+  const dark = nativeTheme.shouldUseDarkColors;
+  return {
+    ...overlayColors(dark ? "#080c16" : "#e6eaf2", dark ? "#a1a1a8" : "#52525b"),
+    height: TITLEBAR_OVERLAY_HEIGHT,
+  };
+}
+
+/** 网页发来的标题栏动作。页面缩放后 CSS px 不再等于 DIP:高度和菜单位置都乘上缩放倍数。 */
+function applyTitlebarAction(target: BrowserWindow, action: TitlebarAction): void {
+  if (!titlebarOverlay || target.isDestroyed()) return;
+  const zoom = target.webContents.getZoomFactor();
+  if (action.kind === "overlay") {
+    target.setTitleBarOverlay({
+      ...overlayColors(action.background, action.symbol),
+      height: Math.round(TITLEBAR_OVERLAY_HEIGHT * zoom),
+    });
+    return;
+  }
+  Menu.getApplicationMenu()?.popup({
+    window: target,
+    x: Math.round(action.x * zoom),
+    y: Math.round(action.y * zoom),
+  });
+}
+
 const WINDOW_STATE_SAVE_DELAY_MS = 500;
 
 function windowStateFile(): string {
@@ -401,8 +440,14 @@ function createWindow(handle: ServerHandle): void {
     // macOS:内容延伸到标题栏下面,只留红绿灯;网页自己画标题栏并划出拖拽区(见 apps/web 的 base.css)
     ...(process.platform === "darwin"
       ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 16, y: 13 } }
-      : // 别的平台:窗口和任务栏用应用图标(打包后 exe 里也是这张,开发时跑的是 Electron.app 才需要显式给)
-        { icon: join(assetsDir, profile.icon) }),
+      : {
+          // 别的平台:窗口和任务栏用应用图标(打包后 exe 里也是这张,开发时跑的是 Electron.app 才需要显式给)
+          icon: join(assetsDir, profile.icon),
+          // Windows:同样延伸到顶,右上角是系统的窗口按钮(Window Controls Overlay),菜单栏不显示
+          ...(titlebarOverlay
+            ? { titleBarStyle: "hidden" as const, titleBarOverlay: initialTitlebarOverlay() }
+            : {}),
+        }),
     webPreferences: {
       // 页面只通过同源的 WebSocket 和服务端说话,不需要 preload,也不给它任何 Node 能力
       contextIsolation: true,
@@ -413,8 +458,14 @@ function createWindow(handle: ServerHandle): void {
     },
   });
   attachBrowserGuests(window.webContents);
+  const target = window;
   // 只许停在服务端的页面上;内部动作交给主进程,外部链接交给系统浏览器,窗口不会被带到别的网站
   window.webContents.setWindowOpenHandler(({ url }) => {
+    const titlebarAction = parseTitlebarAction(url);
+    if (titlebarAction !== null) {
+      applyTitlebarAction(target, titlebarAction);
+      return { action: "deny" };
+    }
     const trayAction = parseTrayAction(url);
     if (trayAction === "show-icon" || trayAction === "hide-icon") {
       trayController?.setEnabled(trayAction === "show-icon");

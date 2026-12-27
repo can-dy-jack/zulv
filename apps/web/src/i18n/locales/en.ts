@@ -637,6 +637,7 @@ export const en = {
     collapseSidebar: "Collapse sidebar",
     back: "Back",
     forward: "Forward",
+    menu: "Menu",
   },
   sidebar: {
     addProject: "Add project",

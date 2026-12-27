@@ -17,7 +17,7 @@
   display: flex;
   align-items: center;
   min-height: var(--titlebar-inset);
-  padding: 8px 16px 8px calc(16px + var(--traffic-light-width));
+  padding: 8px calc(16px + var(--window-controls-width)) 8px calc(16px + var(--traffic-light-width));
   background: var(--danger-subtle);
   border-bottom: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
   color: var(--danger);

@@ -1,0 +1,18 @@
+/* 左上角红绿灯那块(--traffic-light-width),和标题栏同高;连接横幅出现时工具行的高度是 0,仍按标题栏高度放 */
+.root {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--traffic-light-width);
+  height: var(--titlebar-inset);
+  /* 容器本身不拦截鼠标,空白处交给下面的拖拽区 */
+  pointer-events: none;
+}
+
+.button {
+  pointer-events: auto;
+}
