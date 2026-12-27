@@ -1,4 +1,5 @@
 import type { ContextUsage, ThreadStats, TurnItem } from "@zulv/contracts";
+import { FoldVertical } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { formatTokens } from "../agents/modelInfo.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
@@ -30,12 +31,14 @@ interface ContextMeterProps {
   readonly onInspect: () => void;
 }
 
-const RADIUS = 6;
-const CIRCUMFERENCE = 2 * Math.PI * RADIUS;
+const RING_RADIUS = 5.75;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+const GAUGE_RADIUS = 17;
+const GAUGE_CIRCUMFERENCE = 2 * Math.PI * GAUGE_RADIUS;
 
 /**
- * 输入框底栏的上下文用量:液态玻璃球,液面高度是已用比例,80% 起变黄、90% 起变红;点开是大球、
- * 分类构成(agent 给了才有)、本对话的 token / 费用 / 命中率和"压缩上下文",完整明细在对话详情里。
+ * 输入框底栏的上下文用量:精密进度圆环 + 百分比,80% 起变黄、90% 起变红;点开是紧凑信息卡,
+ * 包含环形读数、分类构成(agent 给了才有)、本对话用量指标、自动压缩状态和"压缩上下文",完整明细在对话详情里。
  */
 export function ContextMeter({
   context,
@@ -69,13 +72,13 @@ export function ContextMeter({
         : t("context.usage", { used, size: formatTokens(size), percent: percent ?? 0 });
   const tokens = stats !== null && stats.tokens.turnsCounted > 0 ? stats.tokens : null;
   const cost = stats?.cost.source == null ? null : stats.cost;
-  const chips = [
+  const metrics = [
     tokens === null ? null : { key: "tokens", value: formatTokens(tokens.total), label: "tokens" },
     cost === null
       ? null
       : {
           key: "cost",
-          value: `${cost.source === "reported" ? "" : "≈ "}${formatUsd(cost.totalUsd, i18n.language)}`,
+          value: `${cost.source === "reported" ? "" : "≈"}${formatUsd(cost.totalUsd, i18n.language)}`,
           label: t("context.chipCost"),
         },
     tokens?.cacheHitRate == null
@@ -85,8 +88,11 @@ export function ContextMeter({
           value: formatPercent(tokens.cacheHitRate, i18n.language),
           label: t("context.chipHit"),
         },
-  ].filter((chip) => chip !== null);
-  const categories = contextView(context, stats?.breakdown.data ?? null, windowSize)?.categories;
+  ].filter((metric) => metric !== null);
+  const view = contextView(context, stats?.breakdown.data ?? null, windowSize);
+  const categories = view?.categories;
+  const reservedShare =
+    view?.reserved != null && size != null && size > 0 ? (view.reserved / size) * 100 : null;
   // 和对话详情同一条规则:看得见、能探、结果过期、没有回合在跑才读一次(服务端还会节流)
   const shouldInspect =
     open && stats?.breakdown.supported === true && stats.breakdown.stale && !running;
@@ -136,13 +142,14 @@ export function ContextMeter({
           <Button
             variant="ghost"
             size="sm"
+            icon={percent === null}
             className={styles.trigger}
             aria-label={t("context.label")}
             title={`${t("context.label")}: ${summary}`}
             data-context-meter
             data-level={level}
           >
-            <Orb percent={percent} />
+            <Ring percent={percent} level={level} size={15} />
             {percent !== null && (
               <span className={styles.triggerPercent}>
                 {estimated ? "≈" : ""}
@@ -153,94 +160,124 @@ export function ContextMeter({
         }
       >
         <div className={styles.body} data-level={level} data-context-popover>
-          <div className={styles.header}>
-            <span className={styles.title}>{t("context.label")}</span>
-            {percent !== null && (
-              <span className={styles.remaining}>
-                {t("context.left", { percent: 100 - percent })}
-              </span>
+          <div className={styles.main}>
+            <div className={styles.header}>
+              <span className={styles.title}>{t("context.label")}</span>
+              {percent !== null && (
+                <span className={styles.remaining} data-level={level}>
+                  {t("context.left", { percent: 100 - percent })}
+                </span>
+              )}
+            </div>
+            <div className={styles.hero}>
+              <GaugeRing percent={percent} level={level} />
+              <div className={styles.heroInfo}>
+                {percent !== null ? (
+                  <>
+                    <div className={styles.percentValue} data-level={level}>
+                      {estimated ? "≈" : ""}
+                      {percent}%
+                    </div>
+                    {used !== null && size !== null && (
+                      <div className={styles.tokenLine}>
+                        <span className={styles.usedValue}>{used}</span>
+                        <span className={styles.sizeValue}> / {formatTokens(size)} tokens</span>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className={styles.unknownSummary}>{summary}</div>
+                )}
+              </div>
+            </div>
+            {estimated && <div className={styles.note}>{t("context.estimated")}</div>}
+            {categories != null && (
+              <div className={styles.breakdown}>
+                <div className={styles.bar} aria-hidden>
+                  {categories.map((category, index) => (
+                    <span
+                      key={`${category.key ?? category.label}-${index}`}
+                      className={styles.segment}
+                      style={{ width: `${category.share * 100}%`, background: category.color }}
+                    />
+                  ))}
+                  {reservedShare !== null && (
+                    <>
+                      <span className={styles.spacer} />
+                      <span className={styles.reserved} style={{ width: `${reservedShare}%` }} />
+                    </>
+                  )}
+                </div>
+                <ul className={styles.legend}>
+                  {categories.map((category, index) => (
+                    <li
+                      key={`${category.key ?? category.label}-${index}`}
+                      style={{ "--swatch": category.color } as CSSProperties}
+                    >
+                      <span className={styles.legendLabel}>
+                        {category.key === null
+                          ? category.label
+                          : t(`context.category.${category.key}`)}
+                      </span>
+                      <span className={styles.legendValue}>{formatTokens(category.tokens)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {metrics.length > 0 && (
+              <div className={styles.metricsSection}>
+                <div className={styles.sectionLabel}>{t("context.thisThread")}</div>
+                <div
+                  className={styles.metrics}
+                  aria-label={t("context.thisThread")}
+                  role="group"
+                  data-thread-usage-summary
+                >
+                  {metrics.map((metric) => (
+                    <div key={metric.key} className={styles.metric} data-kind={metric.key}>
+                      <span className={styles.metricValue}>{metric.value}</span>
+                      <span className={styles.metricLabel}>{metric.label}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </div>
-          <div className={styles.hero}>
-            <Orb percent={percent} large label={percent === null ? "—" : `${percent}%`} />
-            <div className={styles.line}>
-              {used !== null && size !== null ? `${used} / ${formatTokens(size)} tokens` : summary}
-            </div>
-          </div>
-          {estimated && <div className={styles.note}>{t("context.estimated")}</div>}
-          {categories != null && (
-            <>
-              <div className={styles.bar} aria-hidden>
-                {categories.map((category, index) => (
-                  <span
-                    key={`${category.key ?? category.label}-${index}`}
-                    style={{ width: `${category.share * 100}%`, background: category.color }}
-                  />
-                ))}
+          <div className={styles.footer}>
+            <div className={styles.auto} data-auto={autoState}>
+              <span className={styles.dot} aria-hidden />
+              <div className={styles.autoText}>
+                <span>{auto}</span>
+                {lastCompaction !== undefined && lastCompaction.status === "completed" && (
+                  <span className={styles.lastCompaction}>
+                    {t("context.lastCompaction", {
+                      time: formatRelativeTime(lastCompaction.updatedAt),
+                    })}
+                  </span>
+                )}
               </div>
-              <ul className={styles.legend}>
-                {categories.map((category, index) => (
-                  <li
-                    key={`${category.key ?? category.label}-${index}`}
-                    style={{ "--swatch": category.color } as CSSProperties}
-                  >
-                    <span className={styles.legendLabel}>
-                      {category.key === null
-                        ? category.label
-                        : t(`context.category.${category.key}`)}
-                    </span>
-                    <span>{formatTokens(category.tokens)}</span>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {chips.length > 0 && (
-            <div
-              className={styles.chips}
-              title={t("context.thisThread")}
-              aria-label={t("context.thisThread")}
-              role="group"
-              data-thread-usage-summary
-            >
-              {chips.map((chip) => (
-                <span key={chip.key} className={styles.chip} data-kind={chip.key}>
-                  <b>{chip.value}</b>
-                  {chip.label}
-                </span>
-              ))}
             </div>
-          )}
-          <div className={styles.auto} data-auto={autoState}>
-            <span className={styles.dot} aria-hidden />
-            <span>
-              {auto}
-              {lastCompaction !== undefined && lastCompaction.status === "completed" && (
-                <>
-                  {" "}
-                  {t("context.lastCompaction", {
-                    time: formatRelativeTime(lastCompaction.updatedAt),
-                  })}
-                </>
-              )}
-            </span>
+            {canWrite && (
+              <div className={styles.compact}>
+                {busyNote !== null && <span className={styles.note}>{busyNote}</span>}
+                <Button
+                  variant={level === "ok" ? "outline" : "primary"}
+                  size="sm"
+                  className={styles.compactButton}
+                  disabled={disabled}
+                  data-compact-button
+                  onClick={() => {
+                    setOpen(false);
+                    setConfirming(true);
+                  }}
+                >
+                  <FoldVertical size={13} strokeWidth={1.75} aria-hidden />
+                  {t("context.compact")}
+                </Button>
+              </div>
+            )}
           </div>
-          {canWrite && (
-            <div className={styles.compact}>
-              {busyNote !== null && <span className={styles.note}>{busyNote}</span>}
-              <Button
-                variant="primary"
-                disabled={disabled}
-                data-compact-button
-                onClick={() => {
-                  setOpen(false);
-                  setConfirming(true);
-                }}
-              >
-                {t("context.compact")}
-              </Button>
-            </div>
-          )}
         </div>
       </Popover>
       <Dialog
@@ -277,40 +314,40 @@ export function ContextMeter({
   );
 }
 
-/** 液态玻璃球:液面高度是已用比例;`percent` 为 null 是还不知道用量(虚线空球)。颜色跟着外层的 data-level。 */
-function Orb({
+/** 浮层里的 42px 精密进度环;`percent` 为 null 是还不知道用量(虚线)。 */
+function GaugeRing({
   percent,
-  large = false,
-  label,
+  level,
 }: {
   readonly percent: number | null;
-  readonly large?: boolean;
-  readonly label?: string;
+  readonly level: string;
 }) {
   return (
-    <span
-      className={styles.orb}
-      data-large={large || undefined}
-      data-level={contextLevel(percent)}
-      data-unknown={percent === null || undefined}
-      style={{ "--level": percent ?? 0 } as CSSProperties}
-      aria-hidden={label === undefined || undefined}
-    >
+    <svg width={42} height={42} viewBox="0 0 42 42" className={styles.gauge} aria-hidden>
+      <circle cx="21" cy="21" r={GAUGE_RADIUS} className={styles.gaugeDisc} />
+      <circle
+        cx="21"
+        cy="21"
+        r={GAUGE_RADIUS}
+        className={styles.gaugeTrack}
+        data-unknown={percent === null || undefined}
+      />
       {percent !== null && percent > 0 && (
-        <>
-          <span className={styles.wave} data-back />
-          <span className={styles.wave} />
-          <span className={styles.bubble} />
-          <span className={styles.bubble} />
-        </>
+        <circle
+          cx="21"
+          cy="21"
+          r={GAUGE_RADIUS}
+          className={styles.gaugeProgress}
+          data-level={level}
+          strokeDasharray={`${(percent / 100) * GAUGE_CIRCUMFERENCE} ${GAUGE_CIRCUMFERENCE}`}
+          transform="rotate(-90 21 21)"
+        />
       )}
-      <span className={styles.gloss} />
-      {label !== undefined && <span className={styles.orbLabel}>{label}</span>}
-    </span>
+    </svg>
   );
 }
 
-/** 16px 的圆环;`percent` 为 null 是还不知道用量(虚线)。 */
+/** 精密小圆环(输入框底栏 15px / 对话详情收起胶囊 12px);`percent` 为 null 是还不知道用量(虚线)。 */
 export function Ring({
   percent,
   level,
@@ -325,7 +362,7 @@ export function Ring({
       <circle
         cx="8"
         cy="8"
-        r={RADIUS}
+        r={RING_RADIUS}
         className={styles.track}
         data-unknown={percent === null || undefined}
       />
@@ -333,10 +370,10 @@ export function Ring({
         <circle
           cx="8"
           cy="8"
-          r={RADIUS}
+          r={RING_RADIUS}
           className={styles.progress}
           data-level={level}
-          strokeDasharray={`${(percent / 100) * CIRCUMFERENCE} ${CIRCUMFERENCE}`}
+          strokeDasharray={`${(percent / 100) * RING_CIRCUMFERENCE} ${RING_CIRCUMFERENCE}`}
           transform="rotate(-90 8 8)"
         />
       )}
