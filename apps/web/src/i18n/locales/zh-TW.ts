@@ -1395,6 +1395,7 @@ export const zhTW = {
     invalid: "這個路徑不是工作目錄裡的檔案",
     binary: "這是二進位檔案，無法預覽",
     truncated: "檔案太大，只顯示了前 1 MB",
+    imageTooLarge: "圖片超過 10 MB，無法預覽",
     open: "在右側面板開啟 {{path}}",
     toggleSpecTasks: "切換任務清單 / 原始檔案檢視",
   },

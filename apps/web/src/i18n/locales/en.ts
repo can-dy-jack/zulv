@@ -1443,6 +1443,7 @@ export const en = {
     invalid: "This path is not a file in the working directory.",
     binary: "This is a binary file and can't be previewed.",
     truncated: "The file is large; showing only the first 1 MB.",
+    imageTooLarge: "The image is larger than 10 MB and can't be previewed.",
     open: "Open {{path}} in the side panel",
     toggleSpecTasks: "Toggle task list / raw file view",
   },

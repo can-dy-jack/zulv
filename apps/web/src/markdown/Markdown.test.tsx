@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 import { Markdown } from "./Markdown.tsx";
+import { FileLinkContext } from "../panels/fileLinks.ts";
 
 const render = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
 
@@ -267,6 +268,34 @@ describe("Markdown", () => {
     expect(html).toContain("data-gallery");
     expect(html).toContain('role="button"');
     expect(html).toContain('tabindex="0"');
+  });
+
+  it("turns local files and images into side panel links", () => {
+    const html = renderToStaticMarkup(
+      <FileLinkContext.Provider value={{ cwd: "/repo", open: () => {} }}>
+        <Markdown
+          text={[
+            "[shot.png](file:///home/u/my%20shots/shot.png)",
+            "![diagram](docs/a.png)",
+            "![](/repo/b.png)",
+            "[secret](file:///home/u/.ssh/config)",
+          ].join("\n\n")}
+        />
+      </FileLinkContext.Provider>,
+    );
+    expect(html).toContain('data-file-link="/home/u/my shots/shot.png"');
+    expect(html).toContain('data-file-link="docs/a.png"');
+    expect(html).toContain('data-file-link="b.png"');
+    expect(html).toContain("<span>secret</span>");
+    expect(html).not.toContain("<img");
+    expect(html).not.toContain("file://");
+  });
+
+  it("never writes a local address into the page without a side panel", () => {
+    const html = render("[a](file:///home/u/a.ts) ![b](file:///home/u/b.png)");
+    expect(html).not.toContain("file://");
+    expect(html).not.toContain("<a");
+    expect(html).not.toContain("<img");
   });
 
   it("falls back to the alt placeholder for dangerous image urls", () => {

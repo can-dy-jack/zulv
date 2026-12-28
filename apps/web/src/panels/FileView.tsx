@@ -3,6 +3,7 @@ import { RpcRequestError } from "@zulv/client-runtime/connection";
 import { isSpecTasksPath } from "@zulv/shared/specs";
 import { ListChecks, RefreshCw, UserRound } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { GalleryImage } from "../gallery/GalleryImage.tsx";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { SpecTaskList } from "../specs/SpecTaskList.tsx";
@@ -98,11 +99,16 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
     setBand({ top: marker.offsetTop, height: marker.offsetHeight });
   }, [rendered, line, openedAt]);
 
+  // 工作目录外的是绝对路径,太长:顶栏只写文件名,完整路径在悬停提示里
+  const fullPath = file?.path ?? path;
+  const name = fullPath.split("/").at(-1)!;
+  const shownPath = fullPath.startsWith("/") || /^[A-Za-z]:/.test(fullPath) ? name : fullPath;
+
   return (
     <div className={styles.root} data-file-view>
       <div className={styles.head}>
-        <span className={styles.path} title={path}>
-          {file?.path ?? path}
+        <span className={styles.path} title={fullPath}>
+          {shownPath}
           {line !== null && <span className={styles.line}>:{line}</span>}
         </span>
         {isSpecTasks && (
@@ -118,17 +124,19 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
             <ListChecks size={13} strokeWidth={1.75} aria-hidden />
           </Button>
         )}
-        <Button
-          variant="ghost"
-          size="xs"
-          icon
-          aria-label={t("fileView.blame")}
-          title={t("fileView.blame")}
-          aria-pressed={blameOn}
-          onClick={() => setBlameOn((current) => !current)}
-        >
-          <UserRound size={13} strokeWidth={1.75} aria-hidden />
-        </Button>
+        {file?.binary !== true && (
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-label={t("fileView.blame")}
+            title={t("fileView.blame")}
+            aria-pressed={blameOn}
+            onClick={() => setBlameOn((current) => !current)}
+          >
+            <UserRound size={13} strokeWidth={1.75} aria-hidden />
+          </Button>
+        )}
         <Button
           variant="ghost"
           size="xs"
@@ -156,8 +164,17 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
         <p className={styles.message} role="alert">
           {loaded.message}
         </p>
+      ) : loaded.file.image !== undefined ? (
+        <div className={styles.image}>
+          <GalleryImage
+            src={`data:${loaded.file.image.mimeType};base64,${loaded.file.image.data}`}
+            alt={name}
+          />
+        </div>
       ) : loaded.file.binary ? (
-        <p className={styles.message}>{t("fileView.binary")}</p>
+        <p className={styles.message}>
+          {t(loaded.file.truncated ? "fileView.imageTooLarge" : "fileView.binary")}
+        </p>
       ) : isSpecTasks && specTasksView ? (
         <div className={styles.specTasksWrap}>
           <SpecTaskList content={loaded.file.content} />

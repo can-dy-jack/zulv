@@ -1716,6 +1716,7 @@ export const ClientFrame = Schema.Union([
   /**
    * 右侧面板看工作目录里的一个文件:`path` 相对线程的工作目录(还没建好的 worktree 退回项目目录);
    * 解开符号链接后不在里面的拒绝(invalid),不存在是 not_found。最多给 1 MiB,二进制不给内容。
+   * 图片(按文件头认)整张给在 `image` 里;工作目录外只给这个对话里出现过绝对路径的图片。
    */
   Schema.Struct({
     id: Id,
@@ -2206,6 +2207,8 @@ export interface WorkspaceFile {
   readonly truncated: boolean;
   /** 二进制文件:`content` 是空串。 */
   readonly binary: boolean;
+  /** 图片(PNG/JPEG/GIF/WebP)的整张内容,`data` 是 base64;超过上限时没有它,`truncated` 为 true。 */
+  readonly image?: { readonly mimeType: string; readonly data: string };
 }
 
 /** 对话内查找的命中:每条有命中的条目一项,按时间线顺序;总数到上限为止(`truncated`)。 */

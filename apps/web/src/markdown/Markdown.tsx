@@ -6,13 +6,15 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import { memo, useEffect, useId, useMemo, useState, type ComponentProps } from "react";
-import ReactMarkdown, { type Components, type Options } from "react-markdown";
+import { memo, useContext, useEffect, useId, useMemo, useState, type ComponentProps } from "react";
+import ReactMarkdown, { defaultUrlTransform, type Components, type Options } from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
 import { CodeBlock } from "./extensions/CodeBlock.tsx";
 import { FootnoteRef } from "./extensions/FootnotePreview.tsx";
 import { useTranslation } from "../i18n/index.ts";
+import { FileLink } from "../panels/FileLink.tsx";
+import { FileLinkContext, hrefTarget, isLocalUrl } from "../panels/fileLinks.ts";
 import { GalleryImage } from "../gallery/GalleryImage.tsx";
 import { MATH_HINT, normalizeMathDelimiters } from "./plugins/mathDelimiters.ts";
 import { splitMarkdownBlocks } from "./markdownBlocks.ts";
@@ -117,10 +119,14 @@ function Blockquote({
   );
 }
 
+/** 默认只放行 http(s)、mailto 等协议;本地文件的地址留给链接和图片组件处理。 */
+const urlTransform = (url: string) => (isLocalUrl(url) ? url : defaultUrlTransform(url));
+
 /**
  * 对话里的图片:CSP 的 img-src 只放行 'self' / data: / https / 本地 http,react-markdown 的
  * url 转换再把 javascript: 这类危险协议清成空串。加载懒加载、不发 referrer(避免泄漏页面地址);
  * 地址为空或加载失败时退回 alt 文案占位。点击在画廊里放大查看(gallery/)。
+ * 本地文件(相对路径、绝对路径、`file://`)浏览器读不到,显示成链接,点开在右侧面板预览。
  */
 function MarkdownImage({
   src,
@@ -130,7 +136,11 @@ function MarkdownImage({
   readonly alt: string | undefined;
 }) {
   const [failed, setFailed] = useState(false);
-  if (typeof src !== "string" || src === "" || failed)
+  const links = useContext(FileLinkContext);
+  const target = links === null || !src ? null : hrefTarget(src, links.cwd);
+  if (target !== null)
+    return <FileLink target={target}>{alt || target.path.split("/").at(-1)}</FileLink>;
+  if (typeof src !== "string" || src === "" || isLocalUrl(src) || failed)
     return <span className="md-image-alt">{alt ?? ""}</span>;
   return (
     <GalleryImage
@@ -184,6 +194,7 @@ export const MarkdownBlock = memo(function MarkdownBlock({
     <MarkdownBlockContext.Provider value={context}>
       <TooltipProvider>
         <ReactMarkdown
+          urlTransform={urlTransform}
           remarkPlugins={remark}
           rehypePlugins={rehype}
           components={components}

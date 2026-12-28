@@ -18,6 +18,11 @@ export const FileLinkContext = createContext<{
 /** `:12`、`:12:5`、`#L12`、`#L12-L20`、`#L12C3`(行号在第一组)。 */
 const POSITION = /(?::(\d+)(?::\d+)?|#L(\d+)(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/;
 const EXTENSION = /\.[A-Za-z0-9_+-]{1,12}$/;
+/** 能在文件标签页里当图片看的;工作目录外只认这些。 */
+const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+/** 本地文件的地址(`file://`、盘符开头);不能原样写进页面。 */
+const LOCAL_URL = /^(file:\/\/|[A-Za-z]:(\/|\\|%5C))/i;
+export const isLocalUrl = (url: string): boolean => LOCAL_URL.test(url);
 /** 没有扩展名但一看就是文件的名字。 */
 const EXTENSIONLESS = new Set([
   "Dockerfile",
@@ -40,6 +45,7 @@ const DRIVE = /^[A-Za-z]:[\\/]/;
  * 一段文字(行内代码、链接地址)是不是工作目录里的文件路径(判断规则较宽松):得有 `/`(或带行号);
  * 最后一段要像文件名(有扩展名,或是 Makefile 这类);不是域名、版本号、
  * `...` 省略的路径;`../`、`~/` 和工作目录外的绝对路径不算。工作目录里的绝对路径转成相对的。
+ * 例外:工作目录外的图片(绝对路径)也算,原样带着绝对路径,服务端只放行对话里出现过的。
  * Windows 的路径(`C:\repo\src\a.ts:12`、`file:///C:/repo/a.ts`)也认,和工作目录比较时不分大小写。
  */
 export function fileTarget(raw: string, cwd: string): FileTarget | null {
@@ -57,7 +63,10 @@ export function fileTarget(raw: string, cwd: string): FileTarget | null {
     const inside = drive
       ? path.toLowerCase().startsWith(`${root.toLowerCase()}/`)
       : path.startsWith(`${root}/`);
-    if (!inside) return null;
+    if (!inside)
+      return IMAGE.test(path) && !path.startsWith("//") && !path.includes("/../")
+        ? { path, line: null }
+        : null;
     path = path.slice(root.length + 1);
   } else if (!path.includes("/") && position === null) return null;
   path = path.replace(/^(\.\/)+/, "");
@@ -75,13 +84,16 @@ export function fileTarget(raw: string, cwd: string): FileTarget | null {
 }
 
 /**
- * Markdown 链接的地址:相对路径(或 `file://`)才可能是文件;`http:`、`mailto:`、`#锚点`、`//host` 不是。
+ * Markdown 链接(和图片)的地址:相对路径、绝对路径(或 `file://`)才可能是文件;`http:`、`mailto:`、`#锚点`、`//host` 不是。
  * 写成链接就是在指一个文件,所以光秃秃的文件名(`[README](README.md)`)也算。
  */
 export function hrefTarget(href: string, cwd: string): FileTarget | null {
   if (href.startsWith("#") || href.startsWith("//")) return null;
   if (/^[a-z][a-z\d+.-]*:/i.test(href) && !href.startsWith("file://") && !DRIVE.test(href))
     return null;
+  // 链接地址是 URL 编码过的:绝对路径交给 fileTarget 在检查空白之后再解码,带空格的文件名才认得出
+  if (href.startsWith("file://")) return fileTarget(href, cwd);
+  if (href.startsWith("/")) return fileTarget(`file://${href}`, cwd);
   const decoded = safeDecode(href).replace(/^(\.\/)+/, "");
   if (DRIVE.test(decoded)) return fileTarget(decoded, cwd);
   if (!decoded.includes("/") && !POSITION.test(decoded))

@@ -1,6 +1,6 @@
 import { useContext, type ComponentProps, type ReactNode } from "react";
 import { FileLink } from "../../panels/FileLink.tsx";
-import { FileLinkContext, fileTarget, hrefTarget } from "../../panels/fileLinks.ts";
+import { FileLinkContext, fileTarget, hrefTarget, isLocalUrl } from "../../panels/fileLinks.ts";
 import { ExternalAnchor } from "./MarkdownLink.tsx";
 
 type AnchorProps = Omit<ComponentProps<"a">, "href"> & {
@@ -12,7 +12,15 @@ type AnchorProps = Omit<ComponentProps<"a">, "href"> & {
 export function MarkdownAnchor({ node: _node, href, children, ...props }: AnchorProps) {
   const links = useContext(FileLinkContext);
   const target = links === null || href === undefined ? null : hrefTarget(href, links.cwd);
-  if (target !== null) return <FileLink target={target}>{children}</FileLink>;
+  if (target !== null)
+    return (
+      <FileLink target={target}>
+        {/* 链接里套着本地图片时只留替代文字,别在按钮里再套按钮 */}
+        <FileLinkContext.Provider value={null}>{children}</FileLinkContext.Provider>
+      </FileLink>
+    );
+  // 打不开的本地地址不留成链接
+  if (href !== undefined && isLocalUrl(href)) return <span>{children}</span>;
   return (
     <ExternalAnchor href={href} {...props}>
       {children}

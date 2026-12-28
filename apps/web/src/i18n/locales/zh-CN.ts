@@ -1397,6 +1397,7 @@ export const zhCN = {
     invalid: "这个路径不是工作目录里的文件",
     binary: "这是二进制文件，不能预览",
     truncated: "文件太大，只显示了前 1 MB",
+    imageTooLarge: "图片超过 10 MB，不能预览",
     open: "在右侧面板打开 {{path}}",
     toggleSpecTasks: "切换任务清单 / 原始文件视图",
   },

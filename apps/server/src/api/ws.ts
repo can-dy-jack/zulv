@@ -36,7 +36,7 @@ import {
   loadRunItems,
 } from "../orchestration/projection.ts";
 import { searchThread } from "../threads/search.ts";
-import { readWorkspaceFile } from "../workspace/fileRead.ts";
+import { mentionsPath, readWorkspaceFile } from "../workspace/fileRead.ts";
 import { workspaceSearchCwd } from "../workspace/fileSearch.ts";
 import {
   addProject,
@@ -1586,7 +1586,9 @@ export async function startWsServer(options: WsServerOptions) {
           if (base === null) throw new RpcError("not_found", "File not found.");
           return reply<"readWorkspaceFile">(
             frame.id,
-            await readWorkspaceFile(base, frame.params.path),
+            await readWorkspaceFile(base, frame.params.path, (path) =>
+              mentionsPath(listThreadItems(core.db, thread.id), path),
+            ),
           );
         }
         case "searchWorkspaceFiles": {

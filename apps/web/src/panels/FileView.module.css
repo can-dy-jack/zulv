@@ -39,6 +39,22 @@
   line-height: calc(var(--font-size-sm) + 6px);
 }
 
+.image {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-3);
+}
+
+.image img {
+  max-width: 100%;
+  height: auto;
+}
+
 .specTasksWrap {
   flex: 1;
   min-height: 0;

@@ -1,8 +1,17 @@
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 import { tempDir } from "../../test/helpers.ts";
-import { MAX_READ_BYTES, readWorkspaceFile } from "./fileRead.ts";
+import type { TurnItem } from "@zulv/contracts";
+import {
+  MAX_PREVIEW_IMAGE_BYTES,
+  MAX_READ_BYTES,
+  mentionsPath,
+  readWorkspaceFile,
+} from "./fileRead.ts";
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
+const item = (type: TurnItem["type"], text: string) => ({ type, text }) as TurnItem;
 
 describe("readWorkspaceFile", () => {
   it("读工作目录里的文件:相对路径或里面的绝对路径都行", async () => {
@@ -52,5 +61,59 @@ describe("readWorkspaceFile", () => {
     expect(big).toMatchObject({ truncated: true, size: MAX_READ_BYTES + 10 });
     expect(big.content).toHaveLength(MAX_READ_BYTES);
     expect(await readWorkspaceFile(root, "img.bin")).toMatchObject({ binary: true, content: "" });
+  });
+
+  it("图片整张给,太大的不给", async () => {
+    const root = tempDir("ade-read-");
+    writeFileSync(join(root, "a.png"), PNG);
+    writeFileSync(
+      join(root, "big.png"),
+      Buffer.concat([PNG, Buffer.alloc(MAX_PREVIEW_IMAGE_BYTES)]),
+    );
+
+    expect(await readWorkspaceFile(root, "a.png")).toMatchObject({
+      path: "a.png",
+      binary: true,
+      truncated: false,
+      image: { mimeType: "image/png", data: PNG.toString("base64") },
+    });
+    const big = await readWorkspaceFile(root, "big.png");
+    expect(big).toMatchObject({ truncated: true });
+    expect(big.image).toBeUndefined();
+  });
+
+  it("工作目录外只给认可过的图片:认扩展名没用,要看文件头", async () => {
+    const outside = tempDir("ade-read-out-");
+    writeFileSync(join(outside, "shot.png"), PNG);
+    writeFileSync(join(outside, "fake.png"), "token=secret");
+    const root = tempDir("ade-read-");
+    symlinkSync(join(outside, "shot.png"), join(root, "link.png"));
+    const shot = join(outside, "shot.png");
+
+    expect(await readWorkspaceFile(root, shot, () => true)).toMatchObject({
+      path: realpathSync(shot),
+      image: { mimeType: "image/png" },
+    });
+    for (const attempt of [
+      () => readWorkspaceFile(root, shot, () => false),
+      () => readWorkspaceFile(root, join(outside, "fake.png"), () => true),
+      // 相对路径绕出去的不算
+      () => readWorkspaceFile(root, "link.png", () => true),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ code: "invalid" });
+  });
+});
+
+describe("mentionsPath", () => {
+  it("agent 写过的才算,链接里编码过的也认", () => {
+    const items = [
+      item("user_message", "看看 /home/u/mine.png"),
+      item("assistant_message", "[图](file:///home/u/%E6%88%AA%20%E5%9B%BE.png) 100%"),
+      item("tool_call", "Read /home/u/b.png"),
+    ];
+    expect(mentionsPath(items, "/home/u/截 图.png")).toBe(true);
+    expect(mentionsPath(items, "/home/u/b.png")).toBe(true);
+    expect(mentionsPath(items, "/home/u/mine.png")).toBe(false);
+    expect(mentionsPath(items, "/home/u/other.png")).toBe(false);
   });
 });
