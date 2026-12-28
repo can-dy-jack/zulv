@@ -20,6 +20,34 @@
   transform: translateY(18px) scale(0.92);
 }
 
+/* 抱着侧栏的新建按钮:按钮中心对着怀里那一块(和 pandaModel 的 `perchPoint` 一致)。
+   只让按钮那一小块接收指针,别挡住旁边的项目筛选和搜索。 */
+.anchor[data-perch] {
+  top: calc(50% - 38.5px);
+  right: auto;
+  bottom: auto;
+  left: calc(50% - 26px);
+}
+
+.body[data-perched] {
+  pointer-events: none;
+}
+
+.body[data-perched] .svg {
+  width: 58px;
+  height: 65px;
+}
+
+.hugHit {
+  position: absolute;
+  top: 15px;
+  left: 9px;
+  width: 34px;
+  height: 38px;
+  cursor: grab;
+  pointer-events: auto;
+}
+
 /* 脱离锚点进入拖拽/归位飞行时挂到 body 顶层的固定容器 */
 .portal {
   position: fixed;
@@ -109,6 +137,29 @@
   border-bottom: 1px solid var(--border);
   background: var(--bg-overlay);
   transform: rotate(45deg);
+}
+
+/* 靠左停时气泡往右展开;抱按钮时在顶栏,气泡放到下面 */
+.body[data-bubble-start] .bubble {
+  right: auto;
+  left: 2px;
+}
+
+.body[data-bubble-start] .bubble::after {
+  right: auto;
+  left: 16px;
+}
+
+.body[data-perched] .bubble {
+  top: calc(100% + 10px);
+  right: 8px;
+  bottom: auto;
+}
+
+.body[data-perched] .bubble::after {
+  top: -4px;
+  bottom: auto;
+  transform: rotate(225deg);
 }
 
 /* ==================== SVG 分层微动画 ==================== */
@@ -286,6 +337,33 @@
 .legRKick {
   transform-origin: 59px 96px;
   animation: kickR 0.28s ease-in-out 0.14s infinite;
+}
+
+/* 爬行:对角的两条腿同步迈,身子跟着一拱一拱 */
+.crawlBody {
+  transform-origin: 46px 96px;
+  animation: crawlWaddle 0.7s ease-in-out infinite;
+}
+
+.crawlHead {
+  transform-origin: 66px 82px;
+  animation: crawlNod 0.7s ease-in-out infinite;
+}
+
+.crawlLegA,
+.crawlLegB {
+  transform-box: fill-box;
+  transform-origin: 50% 15%;
+  animation: crawlStep 0.7s ease-in-out infinite;
+}
+
+.crawlLegB {
+  animation-delay: -0.35s;
+}
+
+/* 抱着按钮时轻轻蹭 */
+.svg[data-pose="hug"] .panda {
+  animation: hugSway 2.6s ease-in-out infinite;
 }
 
 /* 晃晕蚊香眼 */
@@ -648,6 +726,52 @@
   }
 }
 
+@keyframes crawlWaddle {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  25% {
+    transform: translateY(-1.6px) rotate(-2.5deg);
+  }
+  75% {
+    transform: translateY(-1.6px) rotate(2.5deg);
+  }
+}
+
+@keyframes crawlNod {
+  0%,
+  50%,
+  100% {
+    transform: translateY(0);
+  }
+  25%,
+  75% {
+    transform: translateY(1.6px);
+  }
+}
+
+@keyframes crawlStep {
+  0%,
+  100% {
+    transform: rotate(-24deg);
+  }
+  50% {
+    transform: rotate(24deg) translateY(-2px);
+  }
+}
+
+@keyframes hugSway {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(3deg);
+  }
+}
+
 /* 尊重系统的"减少动态效果"设置:关掉连续循环动画,保留静态表情变化 */
 @media (prefers-reduced-motion: reduce) {
   .panda,
@@ -679,6 +803,10 @@
   .spark1,
   .spark2,
   .spark3,
+  .crawlBody,
+  .crawlHead,
+  .crawlLegA,
+  .crawlLegB,
   .bubble {
     animation: none;
   }

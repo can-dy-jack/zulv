@@ -630,11 +630,15 @@ export const en = {
     detailsLayout_push: "Push content",
     mascot: "Panda mascot",
     mascotDescription:
-      "A little panda perched on the top right of the composer: click to pet, drag to toss, and watch it react while the agent works.",
+      "A little panda perched on the composer: click to pet, drag it along the top edge or onto the sidebar's new chat button, and watch it react while the agent works.",
   },
   mascot: {
     label: "zulv panda mascot",
-    tooltip: "Click to pet · Drag to toss · Right-click for menu",
+    tooltip: "Click to pet · Drag to move · Right-click for menu",
+    hugTooltip: "Not letting go. Drag me away to start a new chat",
+    hug1: "Nope, mine!",
+    hug2: "Play with me first!",
+    hug3: "Drag me off first",
     poke1: "Hehe~",
     poke2: "Nice pats!",
     poke3: "Got bamboo?",

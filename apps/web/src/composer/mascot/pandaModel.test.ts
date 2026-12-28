@@ -7,7 +7,11 @@ import {
   deriveMascotActivity,
   dragTiltFromVelocity,
   evalLandingTransform,
-  HOP_DX_THRESHOLD,
+  CRAWL_DX_THRESHOLD,
+  ledgePoint,
+  parseMascotSpot,
+  perchPoint,
+  resolveDrop,
   PARACHUTE_DY_THRESHOLD,
   pickNextIdleAction,
   pickReturnMode,
@@ -33,13 +37,13 @@ describe("pickReturnMode", () => {
     );
   });
 
-  it("同高度水平偏远时蹦跳回去", () => {
-    expect(pickReturnMode({ x: anchor.x - HOP_DX_THRESHOLD - 10, y: anchor.y }, anchor)).toBe(
-      "hop",
+  it("同高度水平偏远时爬回去", () => {
+    expect(pickReturnMode({ x: anchor.x - CRAWL_DX_THRESHOLD - 10, y: anchor.y }, anchor)).toBe(
+      "crawl",
     );
-    expect(pickReturnMode({ x: anchor.x + HOP_DX_THRESHOLD + 10, y: anchor.y - 10 }, anchor)).toBe(
-      "hop",
-    );
+    expect(
+      pickReturnMode({ x: anchor.x + CRAWL_DX_THRESHOLD + 10, y: anchor.y - 10 }, anchor),
+    ).toBe("crawl");
   });
 
   it("离锚点很近时弹簧回位", () => {
@@ -53,7 +57,7 @@ describe("flight physics", () => {
   it.each([
     ["parachute", { x: 320, y: 180 }],
     ["copter", { x: 480, y: 740 }],
-    ["hop", { x: 160, y: 495 }],
+    ["crawl", { x: 160, y: 495 }],
     ["spring", { x: 425, y: 488 }],
   ] as const)("%s 归位最终精确落回锚点", (expectedMode, start) => {
     let state = beginFlight(start, anchor, { x: 60, y: -40 });
@@ -64,14 +68,67 @@ describe("flight physics", () => {
     expect(state.tilt).toBe(0);
   });
 
-  it("hop 过程中会产生向上的弧线跃起", () => {
-    let state = beginFlight({ x: 200, y: anchor.y }, anchor, { x: 0, y: 0 });
-    let minY = anchor.y;
-    for (let i = 0; i < 120 && !state.done; i++) {
+  it("爬行贴着落脚点的高度匀速过去,不往上跳", () => {
+    let state = beginFlight({ x: 100, y: anchor.y - 20 }, anchor, { x: 0, y: 0 });
+    let minY = state.pos.y;
+    let lastX = state.pos.x;
+    for (let i = 0; i < 600 && !state.done; i++) {
       state = stepFlight(state, anchor, 1 / 60);
       minY = Math.min(minY, state.pos.y);
+      expect(state.pos.x).toBeGreaterThanOrEqual(lastX);
+      lastX = state.pos.x;
+      // 半秒时只爬了一小段
+      if (i === 29) expect(state.pos.x).toBeLessThan(160);
     }
-    expect(minY).toBeLessThan(anchor.y - 15);
+    expect(minY).toBe(anchor.y - 20);
+    expect(state.pos).toEqual(anchor);
+  });
+});
+
+describe("落脚点", () => {
+  const ledge = { left: 100, top: 600, width: 700, height: 120 };
+  const button = { left: 250, top: 40, width: 28, height: 28 };
+  const home = ledgePoint(ledge, null);
+
+  it("默认在输入框右上角,ratio 从左端到右端", () => {
+    expect(home).toEqual({ x: 800 - 18 - 52, y: 600 + 3 - 46 });
+    expect(ledgePoint(ledge, 0).x).toBe(100);
+    expect(ledgePoint(ledge, 1).x).toBe(800 - 52);
+  });
+
+  it("顶边这一段哪儿松手就停哪儿,超出两端按端点算", () => {
+    expect(resolveDrop({ x: 424, y: home.y - 30 }, { ledge, button })).toEqual({
+      kind: "composer",
+      ratio: 0.5,
+    });
+    expect(resolveDrop({ x: 80, y: home.y }, { ledge, button })).toEqual({
+      kind: "composer",
+      ratio: 0,
+    });
+  });
+
+  it("别处松手哪儿也落不上", () => {
+    expect(resolveDrop({ x: 424, y: 200 }, { ledge, button })).toBeNull();
+    expect(
+      resolveDrop({ x: 424, y: home.y + COPTER_DY_THRESHOLD + 1 }, { ledge, button }),
+    ).toBeNull();
+    expect(resolveDrop({ x: 900, y: home.y }, { ledge, button })).toBeNull();
+    expect(resolveDrop({ x: 424, y: home.y }, { ledge: null, button: null })).toBeNull();
+  });
+
+  it("拖到新建按钮附近就抱住", () => {
+    expect(resolveDrop(perchPoint(button), { ledge, button })).toEqual({ kind: "new-thread" });
+    expect(resolveDrop({ x: 270, y: 50 }, { ledge, button })).toEqual({ kind: "new-thread" });
+  });
+
+  it("存坏的落脚点回默认", () => {
+    expect(parseMascotSpot(undefined)).toEqual({ kind: "composer", ratio: null });
+    expect(parseMascotSpot({ kind: "composer", ratio: "x" })).toEqual({
+      kind: "composer",
+      ratio: null,
+    });
+    expect(parseMascotSpot({ kind: "composer", ratio: 7 })).toEqual({ kind: "composer", ratio: 1 });
+    expect(parseMascotSpot({ kind: "new-thread" })).toEqual({ kind: "new-thread" });
   });
 });
 

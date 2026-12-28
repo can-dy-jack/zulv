@@ -14,8 +14,16 @@ export type MascotAgentActivity =
   | "celebrate"
   | "error";
 
-/** 松手后回到输入框右上角锚点的归位方式。 */
-export type ReturnMode = "parachute" | "copter" | "hop" | "spring";
+/** 松手后飞向落脚点的方式。 */
+export type ReturnMode = "parachute" | "copter" | "crawl" | "spring";
+
+/**
+ * 熊猫待着的地方:输入框顶边(`ratio` 是从左到右的位置 0–1,null 是默认的右上角),
+ * 或者抱着侧栏的"新建对话"按钮。
+ */
+export type MascotSpot =
+  | { readonly kind: "composer"; readonly ratio: number | null }
+  | { readonly kind: "new-thread" };
 
 /** 闲置时随机轮换的微动作。 */
 export type IdleMicroAction = "none" | "munch" | "peek" | "ear-wiggle";
@@ -42,9 +50,10 @@ export type PandaPose =
   | "dizzy"
   | "parachute"
   | "copter"
-  | "hop"
+  | "crawl"
   | "spring"
-  | "land";
+  | "land"
+  | "hug";
 
 export interface Point {
   readonly x: number;
@@ -63,7 +72,6 @@ export interface FlightState {
   readonly vel: Point;
   readonly elapsed: number;
   readonly duration: number;
-  readonly hops: number;
   readonly tilt: number;
   readonly scaleX: number;
   readonly scaleY: number;
@@ -82,8 +90,21 @@ export const DRAG_THRESHOLD_PX = 5;
 export const PARACHUTE_DY_THRESHOLD = -44;
 /** 低于锚点多少像素松手时弹出竹蜻蜓飞回。 */
 export const COPTER_DY_THRESHOLD = 36;
-/** 近似同高度但横向偏离超过多少像素时蹦跳回去。 */
-export const HOP_DX_THRESHOLD = 56;
+/** 近似同高度但横向偏离超过多少像素时爬回去。 */
+export const CRAWL_DX_THRESHOLD = 56;
+/** 爬行速度(像素/秒);路太远时加快,最多爬 `CRAWL_MAX_SECONDS`。 */
+export const CRAWL_SPEED = 90;
+export const CRAWL_MAX_SECONDS = 4.5;
+/** 熊猫命中框的尺寸。 */
+export const MASCOT_SIZE: Size = { width: 52, height: 46 };
+/** 脚底压进输入框顶边的像素,和 `.anchor` 的 `bottom` 一致。 */
+const LEDGE_OVERLAP = 3;
+/** 默认位置离输入框右边的距离,和 `.anchor` 的 `right` 一致。 */
+const HOME_RIGHT = 18;
+/** 抱按钮时按钮中心在命中框里的纵坐标,和 `.anchor[data-perch]` 的 `top` 一致。 */
+const PERCH_CENTER_Y = 38.5;
+/** 松手时离按钮这么近就算抱上了。 */
+const PERCH_REACH = 22;
 /** 落地弹性形变的时长(毫秒)。 */
 export const LANDING_DURATION_MS = 320;
 /** 触发"被戳害羞"所需的短时间连点次数与窗口(毫秒)。 */
@@ -91,6 +112,13 @@ export const POKE_COMBO_COUNT = 4;
 export const POKE_COMBO_WINDOW_MS = 2400;
 /** 无任何操作多久后打盹(毫秒)。 */
 export const SLEEP_IDLE_MS = 45_000;
+
+export interface Box {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -106,13 +134,64 @@ export function clampToViewport(pos: Point, mascot: Size, viewport: Size, margin
   };
 }
 
-/** 根据释放点相对锚点的位移决定归位演出:上方降落伞、下方竹蜻蜓、远处横跳、近处回弹。 */
+/** 解析存过的落脚点;坏数据回默认位置。 */
+export function parseMascotSpot(value: unknown): MascotSpot {
+  const raw = (typeof value === "object" && value !== null ? value : {}) as {
+    kind?: unknown;
+    ratio?: unknown;
+  };
+  if (raw.kind === "new-thread") return { kind: "new-thread" };
+  const ratio =
+    typeof raw.ratio === "number" && Number.isFinite(raw.ratio) ? clamp(raw.ratio, 0, 1) : null;
+  return { kind: "composer", ratio };
+}
+
+/** 停在输入框顶边时命中框的左上角。 */
+export function ledgePoint(ledge: Box, ratio: number | null): Point {
+  const span = ledge.width - MASCOT_SIZE.width;
+  return {
+    x: ledge.left + (ratio === null ? span - HOME_RIGHT : span * ratio),
+    y: ledge.top + LEDGE_OVERLAP - MASCOT_SIZE.height,
+  };
+}
+
+/** 抱着按钮时命中框的左上角。 */
+export function perchPoint(button: Box): Point {
+  return {
+    x: button.left + button.width / 2 - MASCOT_SIZE.width / 2,
+    y: button.top + button.height / 2 - PERCH_CENTER_Y,
+  };
+}
+
+/** 在 `pos` 松手能落在哪;null 表示哪儿也没落上,要回默认位置。 */
+export function resolveDrop(
+  pos: Point,
+  targets: { readonly ledge: Box | null; readonly button: Box | null },
+): MascotSpot | null {
+  const center = { x: pos.x + MASCOT_SIZE.width / 2, y: pos.y + MASCOT_SIZE.height / 2 };
+  const { button, ledge } = targets;
+  if (
+    button !== null &&
+    center.x >= button.left - PERCH_REACH &&
+    center.x <= button.left + button.width + PERCH_REACH &&
+    center.y >= button.top - PERCH_REACH &&
+    center.y <= button.top + button.height + PERCH_REACH
+  )
+    return { kind: "new-thread" };
+  if (ledge === null || center.x < ledge.left || center.x > ledge.left + ledge.width) return null;
+  const dy = pos.y - ledgePoint(ledge, 0).y;
+  if (dy < PARACHUTE_DY_THRESHOLD || dy > COPTER_DY_THRESHOLD) return null;
+  const span = Math.max(1, ledge.width - MASCOT_SIZE.width);
+  return { kind: "composer", ratio: clamp((pos.x - ledge.left) / span, 0, 1) };
+}
+
+/** 根据释放点相对落脚点的位移决定演出:上方降落伞、下方竹蜻蜓、远处横爬、近处回弹。 */
 export function pickReturnMode(pos: Point, anchor: Point): ReturnMode {
   const dx = pos.x - anchor.x;
   const dy = pos.y - anchor.y;
   if (dy < PARACHUTE_DY_THRESHOLD) return "parachute";
   if (dy > COPTER_DY_THRESHOLD) return "copter";
-  if (Math.abs(dx) > HOP_DX_THRESHOLD) return "hop";
+  if (Math.abs(dx) > CRAWL_DX_THRESHOLD) return "crawl";
   return "spring";
 }
 
@@ -125,8 +204,8 @@ export function dragTiltFromVelocity(vx: number): number {
 export function beginFlight(pos: Point, anchor: Point, vel: Point): FlightState {
   const mode = pickReturnMode(pos, anchor);
   const dist = Math.hypot(pos.x - anchor.x, pos.y - anchor.y);
-  const hops = mode === "hop" ? clamp(Math.round(dist / 78), 2, 4) : 0;
-  const duration = mode === "hop" ? hops * 0.24 : 0;
+  const duration =
+    mode === "crawl" ? clamp(Math.abs(anchor.x - pos.x) / CRAWL_SPEED, 0.5, CRAWL_MAX_SECONDS) : 0;
   return {
     mode,
     start: pos,
@@ -137,7 +216,6 @@ export function beginFlight(pos: Point, anchor: Point, vel: Point): FlightState 
     },
     elapsed: 0,
     duration,
-    hops,
     tilt: 0,
     scaleX: 1,
     scaleY: 1,
@@ -222,10 +300,15 @@ export function stepFlight(state: FlightState, anchor: Point, rawDt: number): Fl
     };
   }
 
-  if (state.mode === "hop") {
-    const duration = Math.max(0.36, state.duration);
-    const progress = clamp(elapsed / duration, 0, 1);
-    if (progress >= 1) {
+  if (state.mode === "crawl") {
+    const dx = anchor.x - state.pos.x;
+    const speed = Math.abs(anchor.x - state.start.x) / Math.max(0.1, state.duration);
+    const step = Math.min(Math.abs(dx), speed * dt);
+    const nextX = state.pos.x + Math.sign(dx) * step;
+    // 先很快落到落脚点的高度,然后贴着这条线爬
+    const nextY = state.pos.y + (anchor.y - state.pos.y) * Math.min(1, 10 * dt);
+    const arrived = Math.abs(anchor.x - nextX) <= 1.5 && Math.abs(anchor.y - nextY) <= 1.5;
+    if (arrived || elapsed > state.duration + 1) {
       return {
         ...state,
         pos: anchor,
@@ -237,22 +320,14 @@ export function stepFlight(state: FlightState, anchor: Point, rawDt: number): Fl
         done: true,
       };
     }
-    const baseX = state.start.x + (anchor.x - state.start.x) * progress;
-    const baseY = state.start.y + (anchor.y - state.start.y) * progress;
-    const phase = progress * Math.PI * state.hops;
-    const arc = Math.abs(Math.sin(phase));
-    const dir = anchor.x >= state.start.x ? 1 : -1;
-    // 每跳到最高点微微拉长,落谷瞬间微微压扁
-    const scaleX = 1.1 - arc * 0.16;
-    const scaleY = 0.9 + arc * 0.16;
     return {
       ...state,
-      pos: { x: baseX, y: baseY - arc * 26 },
+      pos: { x: nextX, y: nextY },
       vel: { x: 0, y: 0 },
       elapsed,
-      tilt: dir * Math.cos(phase) * 9,
-      scaleX,
-      scaleY,
+      tilt: 0,
+      scaleX: 1,
+      scaleY: 1,
       done: false,
     };
   }
@@ -368,6 +443,8 @@ export function resolvePandaPose(input: {
   readonly shakeDizzy: boolean;
   readonly flightMode: ReturnMode | null;
   readonly landing: boolean;
+  /** 正抱着按钮。 */
+  readonly hugging?: boolean;
   readonly reaction: ReactionKind | null;
   readonly activity: MascotAgentActivity;
   readonly sleeping: boolean;
@@ -377,6 +454,7 @@ export function resolvePandaPose(input: {
   if (input.dragging) return input.shakeDizzy ? "dizzy" : "grabbed";
   if (input.flightMode !== null) return input.flightMode;
   if (input.landing) return "land";
+  if (input.hugging === true) return "hug";
   // 2. 主动交互反应(摸头、连戳害羞、打招呼、晃晕余韵、喂竹子)
   if (input.reaction !== null) return input.reaction;
   // 3. 对话/Agent 实时状态

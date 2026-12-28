@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { createStore, type Store } from "@zulv/client-runtime/store";
+import { parseMascotSpot, type MascotSpot } from "../composer/mascot/pandaModel.ts";
 
 export type OutlineSide = "left" | "right";
 export const OUTLINE_SIDES: ReadonlyArray<OutlineSide> = ["left", "right"];
@@ -34,6 +35,8 @@ export interface ThreadViewPreference {
   readonly planCollapsed: boolean;
   /** 输入框右上角的可拖拽熊猫吉祥物,默认开启。 */
   readonly mascot: boolean;
+  /** 熊猫被拖到哪儿待着了;藏起来时回默认位置。 */
+  readonly mascotSpot: MascotSpot;
 }
 
 export const THREAD_VIEW_PREFERENCE_KEY = "zulv.thread-view";
@@ -49,6 +52,7 @@ export const DEFAULT_THREAD_VIEW_PREFERENCE: ThreadViewPreference = {
   usageCollapsed: [],
   planCollapsed: false,
   mascot: true,
+  mascotSpot: { kind: "composer", ratio: null },
 };
 
 const pick = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
@@ -67,6 +71,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
     usageCollapsed?: unknown;
     planCollapsed?: unknown;
     mascot?: unknown;
+    mascotSpot?: unknown;
   };
   return {
     outline: pick(raw.outline, DEFAULT_THREAD_VIEW_PREFERENCE.outline),
@@ -81,6 +86,7 @@ export function parseThreadViewPreference(value: unknown): ThreadViewPreference 
       : DEFAULT_THREAD_VIEW_PREFERENCE.usageCollapsed,
     planCollapsed: pick(raw.planCollapsed, DEFAULT_THREAD_VIEW_PREFERENCE.planCollapsed),
     mascot: pick(raw.mascot, DEFAULT_THREAD_VIEW_PREFERENCE.mascot),
+    mascotSpot: parseMascotSpot(raw.mascotSpot),
   };
 }
 
@@ -96,6 +102,7 @@ export interface ThreadViewPrefsController {
   setUsageBlockOpen(block: UsageBlock, open: boolean): void;
   setPlanCollapsed(value: boolean): void;
   setMascot(value: boolean): void;
+  setMascotSpot(value: MascotSpot): void;
 }
 
 export function createThreadViewPrefsController(env: {
@@ -123,7 +130,8 @@ export function createThreadViewPrefsController(env: {
       next.detailsLayout === current.detailsLayout &&
       next.usageCollapsed.join() === current.usageCollapsed.join() &&
       next.planCollapsed === current.planCollapsed &&
-      next.mascot === current.mascot
+      next.mascot === current.mascot &&
+      JSON.stringify(next.mascotSpot) === JSON.stringify(current.mascotSpot)
     )
       return;
     try {
@@ -143,7 +151,13 @@ export function createThreadViewPrefsController(env: {
     setDetailsExpanded: (value) => update({ detailsExpanded: value }),
     setDetailsLayout: (value) => update({ detailsLayout: value }),
     setPlanCollapsed: (value) => update({ planCollapsed: value }),
-    setMascot: (value) => update({ mascot: value }),
+    setMascot: (value) =>
+      update(
+        value
+          ? { mascot: true }
+          : { mascot: false, mascotSpot: DEFAULT_THREAD_VIEW_PREFERENCE.mascotSpot },
+      ),
+    setMascotSpot: (value) => update({ mascotSpot: value }),
     setUsageBlockOpen: (block, open) => {
       const collapsed = store.getState().usageCollapsed;
       update({

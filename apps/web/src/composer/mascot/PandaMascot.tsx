@@ -10,7 +10,10 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "../../i18n/index.ts";
-import { threadViewPrefsController } from "../../thread/threadViewPrefs.ts";
+import {
+  DEFAULT_THREAD_VIEW_PREFERENCE,
+  threadViewPrefsController,
+} from "../../thread/threadViewPrefs.ts";
 import { ContextMenu } from "../../ui/ContextMenu.tsx";
 import type { MenuItem } from "../../ui/Menu.tsx";
 import { toast } from "../../ui/toastStore.ts";
@@ -23,14 +26,19 @@ import {
   dragTiltFromVelocity,
   evalLandingTransform,
   LANDING_DURATION_MS,
+  ledgePoint,
+  MASCOT_SIZE,
+  perchPoint,
   pickNextIdleAction,
   recordPokeCombo,
+  resolveDrop,
   resolvePandaPose,
   SLEEP_IDLE_MS,
   stepFlight,
   type FlightState,
   type IdleMicroAction,
   type MascotAgentActivity,
+  type MascotSpot,
   type Point,
   type ReactionKind,
   type ReturnMode,
@@ -38,6 +46,10 @@ import {
 import styles from "./PandaMascot.module.css";
 
 export interface PandaMascotProps {
+  /** 熊猫现在待的地方;渲染它的那一处传进来(输入框或侧栏的新建按钮)。 */
+  readonly spot: MascotSpot;
+  /** 被拎走 / 放下时通知宿主(抱着按钮时,拎走了按钮要露出来)。 */
+  readonly onDetachedChange?: (detached: boolean) => void;
   /** 对话/Agent 当前的实时状态(思考、工具调用、等审批、完成、出错、空闲)。 */
   readonly activity: MascotAgentActivity;
   /** `/` / `@` 抽屉或输入框上方卡片打开时平滑缩回让路。 */
@@ -46,10 +58,10 @@ export interface PandaMascotProps {
   readonly typing: boolean;
 }
 
-const MASCOT_SIZE = { width: 52, height: 46 } as const;
 const MENU_ICON = { size: 14, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 const POKE_LINES = ["mascot.poke1", "mascot.poke2", "mascot.poke3"] as const;
+const HUG_LINES = ["mascot.hug1", "mascot.hug2", "mascot.hug3"] as const;
 const IDLE_DURATIONS: Record<Exclude<IdleMicroAction, "none">, number> = {
   munch: 4200,
   "ear-wiggle": 1400,
@@ -64,17 +76,52 @@ function prefersReducedMotion(): boolean {
   );
 }
 
+/** 输入框的顶边就是可以停靠的那一段。 */
+function ledgeBox(): DOMRect | null {
+  const rect = document.querySelector("[data-mascot-ledge]")?.getBoundingClientRect();
+  return rect === undefined || rect.width === 0 ? null : rect;
+}
+
+/** 侧栏的"新建对话"按钮;侧栏收起(inert)时抱不到。 */
+function perchBox(): DOMRect | null {
+  const button = document.querySelector('[data-mascot-perch="new-thread"]');
+  if (button === null || button.closest("[inert]") !== null) return null;
+  const rect = button.getBoundingClientRect();
+  return rect.width === 0 ? null : rect;
+}
+
+function spotPoint(spot: MascotSpot): Point | null {
+  if (spot.kind === "new-thread") {
+    const button = perchBox();
+    return button === null ? null : perchPoint(button);
+  }
+  const ledge = ledgeBox();
+  return ledge === null ? null : ledgePoint(ledge, spot.ratio);
+}
+
+/** 飞到另一处宿主时,新挂载的那只接着演落地。 */
+let pendingArrival: { readonly dizzy: boolean; readonly squash: boolean } | null = null;
+
 /**
- * 停靠在输入框右上角的 zulv 熊猫吉祥物。
+ * zulv 熊猫吉祥物。
  *
- * - 平时挂在 `.boxWrap` 右上角,小爪搭在输入框顶边;
+ * - 默认挂在 `.boxWrap` 右上角,小爪搭在输入框顶边;拖到顶边的任意位置就待在那儿;
+ * - 拖到侧栏"新建对话"按钮上会抱住不放,这时按钮点不了(快捷键和命令面板不受影响);
+ * - 其他地方松手都回默认位置;
  * - 被拎起拖拽或松手归位飞行时通过 Portal 切到 `document.body` 顶层 `fixed`,
  *   避免被 `.root` 的 `container-type` 或 `.thread` 的 `overflow: hidden` 裁切;
- * - 松手按落点分支演出:高处撑小降落伞飘落、低处顶竹蜻蜓飞回、左右远处蹦跳回来、近处弹性回位,落地附带 Q 弹挤压;
+ * - 回去时按落点分支演出:高处撑小降落伞飘落、低处顶竹蜻蜓飞回、左右远处爬回来、近处弹性回位,落地附带 Q 弹挤压;
  * - 高频位置与瞳孔跟随全部直接写 DOM style / CSS 变量,不触发 React 重渲染。
  */
-export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
+export function PandaMascot({
+  spot,
+  activity,
+  ducked,
+  typing,
+  onDetachedChange,
+}: PandaMascotProps) {
   const { t } = useTranslation();
+  const perched = spot.kind === "new-thread";
   const anchorRef = useRef<HTMLDivElement>(null);
   const portalRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -84,6 +131,7 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
   const [dragging, setDragging] = useState(false);
   const [shakeDizzy, setShakeDizzy] = useState(false);
   const [flightMode, setFlightMode] = useState<ReturnMode | null>(null);
+  const [facingLeft, setFacingLeft] = useState(false);
   const [landing, setLanding] = useState(false);
   const [reaction, setReaction] = useState<ReactionKind | null>(null);
   const [bubble, setBubble] = useState<string | null>(null);
@@ -131,11 +179,10 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
     [showBubble],
   );
 
-  const getAnchorPoint = useCallback((): Point => {
-    const rect = anchorRef.current?.getBoundingClientRect();
-    if (rect === undefined) return portalPosRef.current;
-    return { x: rect.left, y: rect.top };
-  }, []);
+  useEffect(() => {
+    onDetachedChange?.(detached);
+    return () => onDetachedChange?.(false);
+  }, [detached, onDetachedChange]);
 
   // 每次进入 detached(Portal 刚挂载到 body),立即同步坐标,避免首帧闪在左上角 (0, 0)
   useLayoutEffect(() => {
@@ -216,6 +263,7 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
     clearTimeout(sleepTimer.current);
 
     if (
+      perched ||
       detached ||
       ducked ||
       dragging ||
@@ -272,7 +320,18 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
       clearTimeout(sleepTimer.current);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [activity, detached, dragging, ducked, flightMode, landing, reaction, sleeping, typing]);
+  }, [
+    activity,
+    detached,
+    dragging,
+    ducked,
+    flightMode,
+    landing,
+    perched,
+    reaction,
+    sleeping,
+    typing,
+  ]);
 
   /** 落地瞬间的 Q 弹挤压动画。 */
   const playLanding = useCallback(
@@ -305,38 +364,63 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
     [cancelAnimationLoop, t, triggerReaction],
   );
 
-  /** 松手后执行归位飞行(降落伞 / 竹蜻蜓 / 蹦跳 / 弹簧)。 */
-  const startReturnFlight = useCallback(
-    (startPos: Point, releaseVel: Point, wasDizzy: boolean) => {
+  /** 到了目的地:记下落脚点;换了宿主就由那边新挂载的熊猫接着演。 */
+  const arrive = useCallback(
+    (target: MascotSpot, wasDizzy: boolean, squash: boolean) => {
+      flightRef.current = null;
+      setFlightMode(null);
+      if (bodyRef.current !== null) bodyRef.current.style.transform = "";
+      const moves = (target.kind === "new-thread") !== perched;
+      if (moves) pendingArrival = { dizzy: wasDizzy, squash };
+      threadViewPrefsController.setMascotSpot(target);
+      setDetached(false);
+      if (moves) return;
+      if (squash) playLanding(wasDizzy);
+      else if (wasDizzy) triggerReaction("dizzy", 1650, t("mascot.dizzy"));
+    },
+    [perched, playLanding, t, triggerReaction],
+  );
+
+  useEffect(() => {
+    // 推迟一拍再取走:StrictMode 会把挂载时的 effect 跑两遍,直接取走的话动画会被第一遍的清理停掉
+    const timer = setTimeout(() => {
+      const arrival = pendingArrival;
+      if (arrival === null) return;
+      pendingArrival = null;
+      if (arrival.squash) playLanding(arrival.dizzy);
+      else if (arrival.dizzy) triggerReaction("dizzy", 1650, t("mascot.dizzy"));
+    });
+    return () => clearTimeout(timer);
+  }, []);
+
+  /** 松手后飞向落脚点(降落伞 / 竹蜻蜓 / 爬行 / 弹簧)。 */
+  const startFlight = useCallback(
+    (startPos: Point, releaseVel: Point, wasDizzy: boolean, target: MascotSpot) => {
       cancelAnimationLoop();
-      const anchor = getAnchorPoint();
-      if (prefersReducedMotion()) {
-        flightRef.current = null;
-        setFlightMode(null);
-        setDetached(false);
-        if (bodyRef.current !== null) bodyRef.current.style.transform = "";
-        if (wasDizzy) triggerReaction("dizzy", 1400, t("mascot.dizzy"));
+      const goal = spotPoint(target);
+      // 目标不在页面上(比如这页没有输入框):直接算到了
+      if (goal === null || prefersReducedMotion()) {
+        arrive(target, wasDizzy, false);
         return;
       }
-      const initial = beginFlight(startPos, anchor, releaseVel);
+      const initial = beginFlight(startPos, goal, releaseVel);
       if (initial.done) {
-        flightRef.current = null;
-        setFlightMode(null);
-        setDetached(false);
-        playLanding(wasDizzy);
+        arrive(target, wasDizzy, true);
         return;
       }
       flightRef.current = initial;
+      setFacingLeft(goal.x < startPos.x);
       setFlightMode(initial.mode);
       let prevTime = performance.now();
+      let lastGoal = goal;
 
       const step = (now: number) => {
         const dt = (now - prevTime) / 1000;
         prevTime = now;
         const current = flightRef.current;
         if (current === null) return;
-        const liveAnchor = getAnchorPoint();
-        const next = stepFlight(current, liveAnchor, dt);
+        lastGoal = spotPoint(target) ?? lastGoal;
+        const next = stepFlight(current, lastGoal, dt);
         flightRef.current = next;
         portalPosRef.current = next.pos;
 
@@ -349,11 +433,8 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
 
         if (next.done) {
           rafRef.current = null;
-          flightRef.current = null;
-          setFlightMode(null);
-          setDetached(false);
-          if (bodyRef.current !== null) bodyRef.current.style.transform = "";
-          playLanding(wasDizzy);
+          // 爬回来的不弹一下
+          arrive(target, wasDizzy, next.mode !== "crawl");
         } else {
           rafRef.current = requestAnimationFrame(step);
         }
@@ -361,11 +442,17 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
 
       rafRef.current = requestAnimationFrame(step);
     },
-    [cancelAnimationLoop, getAnchorPoint, playLanding, t, triggerReaction],
+    [arrive, cancelAnimationLoop],
   );
 
   /** 单击摸头(连续戳会害羞)。 */
   const handlePoke = useCallback(() => {
+    if (perched) {
+      const line = HUG_LINES[pokeIndexRef.current % HUG_LINES.length]!;
+      pokeIndexRef.current += 1;
+      triggerReaction("poke", 1600, t(line));
+      return;
+    }
     const now = performance.now();
     const { nextHistory, shy } = recordPokeCombo(pokeHistoryRef.current, now);
     pokeHistoryRef.current = nextHistory;
@@ -377,7 +464,7 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
     const key = POKE_LINES[pokeIndexRef.current % POKE_LINES.length]!;
     pokeIndexRef.current += 1;
     triggerReaction("poke", 1250, t(key));
-  }, [t, triggerReaction]);
+  }, [perched, t, triggerReaction]);
 
   /** 按下拖拽(支持在飞行途中一把接住再次拖动)。 */
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -516,7 +603,13 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
       shakeDizzyRef.current = false;
       setShakeDizzy(false);
       setDragging(false);
-      startReturnFlight(pos, { x: vx, y: vy }, wasDizzy);
+      const target = resolveDrop(pos, { ledge: ledgeBox(), button: perchBox() });
+      startFlight(
+        pos,
+        { x: vx, y: vy },
+        wasDizzy,
+        target ?? DEFAULT_THREAD_VIEW_PREFERENCE.mascotSpot,
+      );
     };
 
     dragCleanupRef.current?.();
@@ -533,7 +626,7 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
     handlePoke();
   };
 
-  const contextItems = (): ReadonlyArray<MenuItem> => [
+  const allItems = (): ReadonlyArray<MenuItem> => [
     {
       label: t("mascot.menu.pet"),
       icon: <Heart {...MENU_ICON} />,
@@ -571,7 +664,15 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
     },
   ];
 
+  // 抱着按钮时腾不出爪子吃竹子和打盹,只留摸头和隐藏
+  const contextItems = (): ReadonlyArray<MenuItem> => {
+    const items = allItems();
+    return perched ? [items[0]!, items.at(-1)!] : items;
+  };
+
+  const hugging = perched && !detached;
   const pose = resolvePandaPose({
+    hugging,
     dragging,
     shakeDizzy,
     flightMode,
@@ -592,8 +693,13 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
         data-composer-mascot
         data-dragging={dragging || undefined}
         data-pose={pose}
+        data-perched={hugging || undefined}
+        data-bubble-start={
+          (!detached && spot.kind === "composer" && spot.ratio !== null && spot.ratio < 0.5) ||
+          undefined
+        }
         aria-label={t("mascot.label")}
-        title={dragging ? undefined : t("mascot.tooltip")}
+        title={dragging ? undefined : t(perched ? "mascot.hugTooltip" : "mascot.tooltip")}
         onPointerDown={onPointerDown}
         onPointerEnter={() => setHovered(true)}
         onPointerLeave={() => setHovered(false)}
@@ -609,7 +715,8 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
             {bubble}
           </span>
         )}
-        <PandaArt pose={pose} hovered={hovered} />
+        {hugging && <span className={styles.hugHit} />}
+        <PandaArt pose={pose} hovered={hovered} facingLeft={facingLeft} />
       </div>
     </ContextMenu>
   );
@@ -620,6 +727,12 @@ export function PandaMascot({ activity, ducked, typing }: PandaMascotProps) {
         ref={anchorRef}
         className={styles.anchor}
         data-ducked={ducked && !detached ? "true" : undefined}
+        data-perch={perched || undefined}
+        style={
+          spot.kind === "composer" && spot.ratio !== null
+            ? { left: `calc((100% - ${MASCOT_SIZE.width}px) * ${spot.ratio})`, right: "auto" }
+            : undefined
+        }
       >
         {!detached && body}
       </div>

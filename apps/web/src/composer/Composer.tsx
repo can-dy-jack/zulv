@@ -221,7 +221,7 @@ export function Composer({
   const { t } = useTranslation();
   const sendKey = useSendKey();
   const busySend = useBusySend();
-  const { mascot: showMascot } = useThreadViewPrefs();
+  const { mascot: showMascot, mascotSpot } = useThreadViewPrefs();
   const [typing, setTyping] = useState(false);
   const typingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(typingTimer.current), []);
@@ -823,9 +823,10 @@ export function Composer({
           <span className={styles.errorText}>{imageError}</span>
         </div>
       )}
-      <div className={styles.boxWrap}>
-        {showMascot && (
+      <div className={styles.boxWrap} data-mascot-ledge>
+        {showMascot && mascotSpot.kind === "composer" && (
           <PandaMascot
+            spot={mascotSpot}
             activity={mascot?.activity ?? (commandError !== null ? "error" : "idle")}
             ducked={
               trigger !== null ||

@@ -61,6 +61,8 @@ import { ProjectIcon } from "../icons/ProjectIcon.tsx";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { Button } from "../ui/Button.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
+import { PandaMascot } from "../composer/mascot/PandaMascot.tsx";
+import { useThreadViewPrefs } from "../thread/threadViewPrefs.ts";
 import { reportFailure } from "../ui/reportFailure.ts";
 import { DecorSlot } from "../theme/decor/DecorSlot.tsx";
 
@@ -317,6 +319,9 @@ export function Sidebar({
   const { t } = useTranslation();
   const mac = isMacPlatform();
   const { bindings: shortcuts } = useShortcuts();
+  const { mascot: mascotOn, mascotSpot } = useThreadViewPrefs();
+  // 熊猫被从按钮上拎走了(拖拽或飞行中)
+  const [pandaAway, setPandaAway] = useState(false);
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const scopes = useScopes();
@@ -547,6 +552,7 @@ export function Sidebar({
   })();
 
   const newThreadLabel = t("sidebar.newThread");
+  const hugged = mascotOn && mascotSpot.kind === "new-thread";
   const paletteTooltip = withShortcutHint(t("sidebar.commandPalette"), shortcuts.palette, mac);
 
   return (
@@ -603,16 +609,35 @@ export function Sidebar({
             onAddProject={canAdmin ? onAddProject : undefined}
           />
           {canWrite && (
-            <Tooltip
-              align="end"
-              trigger={
-                <Button variant="ghost" icon aria-label={newThreadLabel} onClick={onNewThread}>
-                  <SquarePen {...CONTROL_ICON} />
-                </Button>
-              }
-            >
-              {withShortcutHint(newThreadLabel, shortcuts["new-thread"], mac)}
-            </Tooltip>
+            <span className={styles.newThread}>
+              <Tooltip
+                align="end"
+                trigger={
+                  <Button
+                    variant="ghost"
+                    icon
+                    aria-label={newThreadLabel}
+                    data-mascot-perch="new-thread"
+                    className={hugged && !pandaAway ? styles.hugged : undefined}
+                    disabled={hugged && !pandaAway}
+                    onClick={onNewThread}
+                  >
+                    <SquarePen {...CONTROL_ICON} />
+                  </Button>
+                }
+              >
+                {withShortcutHint(newThreadLabel, shortcuts["new-thread"], mac)}
+              </Tooltip>
+              {hugged && (
+                <PandaMascot
+                  spot={mascotSpot}
+                  activity="idle"
+                  ducked={false}
+                  typing={false}
+                  onDetachedChange={setPandaAway}
+                />
+              )}
+            </span>
           )}
         </div>
         <DecorSlot slot="sidebar-header" />

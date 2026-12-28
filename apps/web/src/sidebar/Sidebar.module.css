@@ -41,6 +41,16 @@
   align-items: center;
 }
 
+/* 熊猫抱住"新建对话"按钮时以这里为定位基准,按钮本身让位给熊猫怀里画的那一块 */
+.newThread {
+  position: relative;
+  display: inline-flex;
+}
+
+.hugged {
+  visibility: hidden;
+}
+
 /* 搜索框是一行无边框的菜单行:静止时图标与右侧控件同色、占位文字弱化,悬停与聚焦用行悬停底色,聚焦再加一圈内缩的强调色细环 */
 .search {
   display: flex;

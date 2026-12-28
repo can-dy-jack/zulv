@@ -6,6 +6,8 @@ interface PandaArtProps {
   readonly pose: PandaPose;
   /** 是否处于悬停(用于轻晃耳朵)。 */
   readonly hovered: boolean;
+  /** 爬行时朝左。 */
+  readonly facingLeft?: boolean;
 }
 
 // 熊猫本身的固有毛色(黑白)与少量点缀(脸颊腮红、翠竹、爪垫);
@@ -32,7 +34,7 @@ const EYE_PATCH_PATH =
  * 瞳孔偏移通过父元素上的 `--eye-x` / `--eye-y` CSS 变量驱动(零 React 重渲染),
  * 表情、四肢与道具随 `pose` 切换。
  */
-export function PandaArt({ pose, hovered }: PandaArtProps) {
+export function PandaArt({ pose, hovered, facingLeft = false }: PandaArtProps) {
   const uid = useId();
   const outlineMaskId = `${uid}-head`;
   const happyEyes =
@@ -52,24 +54,37 @@ export function PandaArt({ pose, hovered }: PandaArtProps) {
   const showParachute = pose === "parachute";
   const showCopter = pose === "copter";
   const showLegsAir =
-    pose === "grabbed" ||
-    pose === "dizzy" ||
-    pose === "parachute" ||
-    pose === "copter" ||
-    pose === "hop";
+    pose === "grabbed" || pose === "dizzy" || pose === "parachute" || pose === "copter";
   const showWaveArm =
     pose === "wave" || pose === "celebrate" || pose === "waiting" || pose === "poke";
   const showThinkingArm = pose === "thinking";
   const showTypingArms = pose === "working";
   const showGrabbedArms = pose === "grabbed" || pose === "dizzy";
   const showParachuteArms = pose === "parachute";
+  const hugging = pose === "hug";
   const showDefaultPaws =
+    !hugging &&
     !showBamboo &&
     !showWaveArm &&
     !showThinkingArm &&
     !showTypingArms &&
     !showGrabbedArms &&
     !showParachuteArms;
+
+  if (pose === "crawl") {
+    return (
+      <svg
+        className={styles.svg}
+        viewBox="0 0 96 108"
+        width={68}
+        height={76.5}
+        data-pose={pose}
+        aria-hidden="true"
+      >
+        <CrawlingPanda facingLeft={facingLeft} />
+      </svg>
+    );
+  }
 
   return (
     <svg
@@ -223,7 +238,7 @@ export function PandaArt({ pose, hovered }: PandaArtProps) {
           <ellipse cx="48" cy="91.5" rx="16.5" ry="11.5" />
           <circle cx="35.5" cy="99" r="5.6" />
           <circle cx="60.5" cy="99" r="5.6" />
-          <g className={styles.headGroup}>
+          <g className={styles.headGroup} transform={hugging ? "translate(0 -5)" : undefined}>
             <circle className={styles.earL} cx="31.5" cy="49.5" r="7.8" />
             <circle className={styles.earR} cx="64.5" cy="49.5" r="7.8" />
             <use href={`#${outlineMaskId}`} />
@@ -330,7 +345,8 @@ export function PandaArt({ pose, hovered }: PandaArtProps) {
         </g>
 
         {/* --- 头部(耳朵、圆脸、眼圈、眼珠、鼻子、嘴、小眼镜) --- */}
-        <g className={styles.headGroup}>
+        {/* 抱着按钮时整个头往上让,怀里露出按钮 */}
+        <g className={styles.headGroup} transform={hugging ? "translate(0 -5)" : undefined}>
           {/* 双耳 */}
           <g className={styles.earL}>
             <circle cx="31.5" cy="49.5" r="7.8" fill={FUR_INK} />
@@ -525,6 +541,39 @@ export function PandaArt({ pose, hovered }: PandaArtProps) {
           </g>
         )}
 
+        {hugging && (
+          <g>
+            {/* 怀里的"新建对话"按钮(真按钮藏在下面) */}
+            <rect
+              x="35"
+              y="79"
+              width="26"
+              height="26"
+              rx="7"
+              fill="var(--bg-overlay)"
+              stroke="var(--border-strong)"
+              strokeWidth="1.4"
+            />
+            <g
+              fill="none"
+              stroke="var(--text-1)"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M47 85 H43.5 Q41 85 41 87.5 V97.5 Q41 100 43.5 100 H53.5 Q56 100 56 97.5 V94" />
+              <path d="M53.8 83.6 L57.4 87.2 L49.8 94.8 L45.6 95.6 L46.4 91.4 Z" />
+            </g>
+            {/* 两只前爪扒着两边,两只后爪勾住底下两个角 */}
+            <g fill={FUR_INK} stroke={FUR_WHITE} strokeWidth="2.4" paintOrder="stroke">
+              <ellipse cx="33.5" cy="87" rx="6.6" ry="4.4" transform="rotate(24 33.5 87)" />
+              <ellipse cx="62.5" cy="87" rx="6.6" ry="4.4" transform="rotate(-24 62.5 87)" />
+              <ellipse cx="36" cy="104" rx="6.4" ry="4.4" transform="rotate(24 36 104)" />
+              <ellipse cx="60" cy="104" rx="6.4" ry="4.4" transform="rotate(-24 60 104)" />
+            </g>
+          </g>
+        )}
+
         {showBamboo && (
           <g className={styles.bambooGroup}>
             {/* 翠绿小竹段 + 两片嫩竹叶 */}
@@ -686,5 +735,83 @@ export function PandaArt({ pose, hovered }: PandaArtProps) {
         )}
       </g>
     </svg>
+  );
+}
+
+/** 侧面的四脚爬行姿态(默认头朝右):和坐姿同一套毛色,对角腿交替迈步。 */
+function CrawlingPanda({ facingLeft }: { readonly facingLeft: boolean }) {
+  const leg = (x: number, className: string | undefined) => (
+    <g className={className}>
+      <rect x={x} y="89" width="9.5" height="16" rx="4.7" fill={FUR_INK} />
+    </g>
+  );
+  return (
+    <g transform={facingLeft ? "translate(96 0) scale(-1 1)" : undefined}>
+      <g className={styles.crawlBody}>
+        {/* 白色贴纸外描边 */}
+        <g fill={FUR_WHITE} stroke={FUR_WHITE} strokeWidth="5.2">
+          <ellipse cx="44" cy="87" rx="23" ry="13" />
+          <circle cx="21" cy="82" r="4.5" />
+        </g>
+        {/* 远侧的两条腿 */}
+        {leg(32, styles.crawlLegB)}
+        {leg(58, styles.crawlLegA)}
+        <circle cx="21" cy="82" r="4.5" fill={FUR_WHITE} stroke={FUR_INK} strokeWidth="1.6" />
+        <ellipse
+          cx="44"
+          cy="87"
+          rx="23"
+          ry="13"
+          fill={FUR_WHITE}
+          stroke={FUR_INK}
+          strokeWidth="1.9"
+        />
+        {/* 肩背的黑带连到前腿 */}
+        <path
+          d="M48 74.6 C54 74 61 76.5 64 80 L62 96 C57 99 51 98 50 95 C53 89 52 81 48 74.6 Z"
+          fill={FUR_INK}
+        />
+        {/* 近侧的两条腿 */}
+        {leg(24, styles.crawlLegA)}
+        {leg(50, styles.crawlLegB)}
+      </g>
+      <g className={styles.crawlHead}>
+        <g fill={FUR_WHITE} stroke={FUR_WHITE} strokeWidth="5.2">
+          <circle cx="68" cy="80" r="14.5" />
+          <circle cx="61" cy="67" r="6" />
+          <circle cx="76" cy="68" r="6" />
+        </g>
+        <circle cx="61" cy="67" r="6" fill={FUR_INK} />
+        <circle cx="76" cy="68" r="6" fill={FUR_INK} />
+        <circle cx="68" cy="80" r="14.5" fill={FUR_WHITE} stroke={FUR_INK} strokeWidth="2" />
+        <ellipse
+          cx="66.5"
+          cy="79"
+          rx="3.8"
+          ry="5.2"
+          transform="rotate(30 66.5 79)"
+          fill={FUR_INK}
+        />
+        <ellipse
+          cx="77"
+          cy="78.5"
+          rx="3.3"
+          ry="4.8"
+          transform="rotate(-28 77 78.5)"
+          fill={FUR_INK}
+        />
+        <circle cx="67.4" cy="78" r="1.7" fill={FUR_WHITE} />
+        <circle cx="76.6" cy="77.6" r="1.6" fill={FUR_WHITE} />
+        <ellipse cx="73.5" cy="85" rx="3" ry="2.2" fill={FUR_INK} />
+        <path
+          d="M73.5 87 Q71.8 90 69.6 88.4 M73.5 87 Q75.2 90 77.4 88.4"
+          fill="none"
+          stroke={FUR_INK}
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
+        <ellipse cx="62" cy="86.5" rx="3" ry="1.8" fill={BLUSH} opacity="0.5" />
+      </g>
+    </g>
   );
 }

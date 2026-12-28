@@ -30,6 +30,7 @@ describe("parseThreadViewPreference", () => {
       usageCollapsed: [],
       planCollapsed: false,
       mascot: true,
+      mascotSpot: { kind: "composer", ratio: null },
     });
     expect(parseThreadViewPreference(null)).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
     expect(parseThreadViewPreference("yes")).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
@@ -49,6 +50,7 @@ describe("parseThreadViewPreference", () => {
       usageCollapsed: [],
       planCollapsed: false,
       mascot: true,
+      mascotSpot: { kind: "composer", ratio: null },
     });
     expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
       outline: true,
@@ -61,6 +63,7 @@ describe("parseThreadViewPreference", () => {
       usageCollapsed: [],
       planCollapsed: false,
       mascot: true,
+      mascotSpot: { kind: "composer", ratio: null },
     });
     expect(parseThreadViewPreference({ usage: false })).toEqual({
       outline: true,
@@ -73,6 +76,7 @@ describe("parseThreadViewPreference", () => {
       usageCollapsed: [],
       planCollapsed: false,
       mascot: true,
+      mascotSpot: { kind: "composer", ratio: null },
     });
     expect(parseThreadViewPreference({ usage: "no" }).usage).toBe(true);
     expect(parseThreadViewPreference({ mascot: false }).mascot).toBe(false);
@@ -111,6 +115,7 @@ describe("threadViewPrefsController", () => {
       usageCollapsed: [],
       planCollapsed: false,
       mascot: true,
+      mascotSpot: { kind: "composer", ratio: null },
     });
     expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
       outline: false,
@@ -123,6 +128,7 @@ describe("threadViewPrefsController", () => {
       usageCollapsed: [],
       planCollapsed: false,
       mascot: true,
+      mascotSpot: { kind: "composer", ratio: null },
     });
 
     controller.setScrollToBottom(false);
@@ -145,6 +151,11 @@ describe("threadViewPrefsController", () => {
     controller.setPlanCollapsed(true);
     expect(createThreadViewPrefsController({ storage }).store.getState().planCollapsed).toBe(true);
     controller.setPlanCollapsed(false);
+    controller.setMascotSpot({ kind: "new-thread" });
+    expect(createThreadViewPrefsController({ storage }).store.getState().mascotSpot).toEqual({
+      kind: "new-thread",
+    });
+    // 藏起来时回默认位置,按钮不会一直被占着
     controller.setMascot(false);
     expect(createThreadViewPrefsController({ storage }).store.getState().mascot).toBe(false);
     const again = createThreadViewPrefsController({ storage });
@@ -159,6 +170,7 @@ describe("threadViewPrefsController", () => {
       usageCollapsed: [],
       planCollapsed: false,
       mascot: false,
+      mascotSpot: { kind: "composer", ratio: null },
     });
   });
 
