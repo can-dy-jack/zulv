@@ -88,7 +88,7 @@ describe("buildOutline", () => {
         attachments: 0,
         at: now,
         reply: "完成 改了 两处",
-        running: false,
+        status: "completed",
         responder: {
           agentId: "claude",
           modelId: "opus",
@@ -104,7 +104,7 @@ describe("buildOutline", () => {
         attachments: 0,
         at: now,
         reply: "",
-        running: false,
+        status: "completed",
         responder: null,
         changes: null,
       },
@@ -186,7 +186,7 @@ describe("buildOutline", () => {
       ],
       checkpoints: [],
     });
-    expect(entry).toMatchObject({ label: "", attachments: 1, reply: "", running: true });
+    expect(entry).toMatchObject({ label: "", attachments: 1, reply: "", status: "running" });
   });
 
   it("压缩的 run 不算", () => {

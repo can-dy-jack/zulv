@@ -1,11 +1,11 @@
 import {
-  isActiveRunStatus,
   isCompactRun,
   type AgentInfo,
   type AgentList,
   type Checkpoint,
   type Run,
   type RunDigest,
+  type RunStatus,
   type TurnItem,
 } from "@zulv/contracts";
 import { thinkingLevelLabel } from "../agents/modelInfo.ts";
@@ -32,7 +32,8 @@ export interface OutlineEntry {
   readonly at: string;
   /** 这一轮最后一条回复的纯文本;还没有时为 ""。 */
   readonly reply: string;
-  readonly running: boolean;
+  /** 这一轮 run 的状态;找不到 run 时为 null。 */
+  readonly status: RunStatus | null;
   /** 这一轮实际用的 Provider、模型和思考强度;还没开始或旧记录没有时为 null。 */
   readonly responder: RunResponder | null;
   readonly changes: {
@@ -163,7 +164,7 @@ export function buildOutline(input: {
       attachments: item.attachments?.length ?? 0,
       at: item.updatedAt,
       reply: reply === undefined ? "" : plainPreview(reply, REPLY_MAX),
-      running: run !== undefined && isActiveRunStatus(run.status),
+      status: run?.status ?? null,
       responder: run === undefined ? null : responderOf(run),
       changes:
         checkpoint === undefined || checkpoint.files.length === 0

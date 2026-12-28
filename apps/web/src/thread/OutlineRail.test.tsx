@@ -37,7 +37,7 @@ const baseEntry: OutlineEntry = {
   attachments: 0,
   at: "2026-12-19T01:59:00.000Z",
   reply: "已经修好并补上测试。",
-  running: false,
+  status: "completed",
   responder: {
     agentId: "claude",
     modelId: "claude-opus-4-6",
@@ -56,6 +56,21 @@ describe("OutlinePreview", () => {
     expect(html).toContain("Claude Code");
     expect(html).toContain("Claude Opus 4.6");
     expect(html).toContain("data-outline-thinking");
+    expect(html).toContain('data-outline-status="completed"');
+  });
+
+  it("停止和失败的回合标出状态,没有 responder 时状态照样显示", () => {
+    for (const status of ["interrupted", "failed"] as const) {
+      const html = renderToStaticMarkup(
+        <OutlinePreview
+          entry={{ ...baseEntry, status, responder: null }}
+          position={1}
+          total={4}
+          agents={agents}
+        />,
+      );
+      expect(html).toContain(`data-outline-status="${status}"`);
+    }
   });
 
   it("没有思考强度或未记录 responder 时按需省略对应元素", () => {

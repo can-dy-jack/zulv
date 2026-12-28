@@ -940,7 +940,6 @@ export const zhTW = {
       attachments_one: "{{count}} 個附件",
       attachments_other: "{{count}} 個附件",
       empty: "（無內容）",
-      working: "正在處理…",
     },
   },
   rewind: {

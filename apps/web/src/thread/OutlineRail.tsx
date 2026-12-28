@@ -1,5 +1,15 @@
-import type { AgentList } from "@zulv/contracts";
-import { Brain, FileDiff } from "lucide-react";
+import type { AgentList, RunStatus } from "@zulv/contracts";
+import {
+  Brain,
+  CircleAlert,
+  CircleCheck,
+  CircleDashed,
+  CircleSlash,
+  CircleStop,
+  Clock,
+  FileDiff,
+  ShieldQuestion,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -81,6 +91,30 @@ function useVisibleTurns(
   return visible;
 }
 
+const STATUS_ICONS = {
+  queued: Clock,
+  starting: CircleDashed,
+  running: CircleDashed,
+  waiting: ShieldQuestion,
+  completed: CircleCheck,
+  failed: CircleAlert,
+  interrupted: CircleStop,
+  cancelled: CircleSlash,
+} as const satisfies Record<RunStatus, unknown>;
+
+/** 预览卡头部右侧:这一轮的状态。 */
+function OutlineStatus({ status }: { readonly status: RunStatus }) {
+  const { t } = useTranslation();
+  const Icon = STATUS_ICONS[status];
+  return (
+    <span className={styles.previewStatus} data-outline-status={status}>
+      <Icon size={12} strokeWidth={1.75} aria-hidden />
+      {/* 和时间线里的提示用同一个说法 */}
+      {status === "interrupted" ? t("timeline.stopped") : t(`status.run.${status}`)}
+    </span>
+  );
+}
+
 export function OutlinePreview({
   entry,
   position,
@@ -104,38 +138,39 @@ export function OutlinePreview({
         : t("timeline.outline.empty");
   return (
     <>
-      {responder !== null && (
-        <div className={styles.previewResponder} data-outline-responder>
-          <ProviderIcon agent={responder.agent} size="md" />
-          <div className={styles.responderText}>
-            <span className={styles.responderAgent}>
-              {responder.instanceColor !== undefined && (
-                <span
-                  className={styles.responderDot}
-                  style={{ "--chip-color": responder.instanceColor } as CSSProperties}
-                  aria-hidden
-                />
-              )}
-              {responder.agentLabel}
-            </span>
-            <span className={styles.responderModel}>{responder.modelLabel}</span>
-          </div>
-          {responder.levelLabel !== null && (
-            <span className={styles.responderLevel} data-outline-thinking>
-              <Brain size={11} strokeWidth={1.75} aria-hidden />
-              {responder.levelLabel}
-            </span>
+      {(responder !== null || entry.status !== null) && (
+        <div className={styles.previewHeader}>
+          {responder !== null && (
+            <div className={styles.previewResponder} data-outline-responder>
+              <ProviderIcon agent={responder.agent} size="md" />
+              <div className={styles.responderText}>
+                <span className={styles.responderAgent}>
+                  {responder.instanceColor !== undefined && (
+                    <span
+                      className={styles.responderDot}
+                      style={{ "--chip-color": responder.instanceColor } as CSSProperties}
+                      aria-hidden
+                    />
+                  )}
+                  {responder.agentLabel}
+                </span>
+                <span className={styles.responderDetail}>
+                  <span className={styles.responderModel}>{responder.modelLabel}</span>
+                  {responder.levelLabel !== null && (
+                    <span className={styles.responderLevel} data-outline-thinking>
+                      <Brain size={11} strokeWidth={1.75} aria-hidden />
+                      {responder.levelLabel}
+                    </span>
+                  )}
+                </span>
+              </div>
+            </div>
           )}
+          {entry.status !== null && <OutlineStatus status={entry.status} />}
         </div>
       )}
       <div className={styles.previewTitle}>{title}</div>
-      {entry.reply !== "" ? (
-        <div className={styles.previewReply}>{entry.reply}</div>
-      ) : (
-        entry.running && (
-          <div className={styles.previewWorking}>{t("timeline.outline.working")}</div>
-        )
-      )}
+      {entry.reply !== "" && <div className={styles.previewReply}>{entry.reply}</div>}
       {entry.changes !== null && (
         <div className={styles.previewChanges}>
           <FileDiff size={12} strokeWidth={1.75} aria-hidden />

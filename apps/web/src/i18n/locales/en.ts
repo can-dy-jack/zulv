@@ -967,7 +967,6 @@ export const en = {
       attachments_one: "{{count}} attachment",
       attachments_other: "{{count}} attachments",
       empty: "(No content)",
-      working: "Working…",
     },
   },
   rewind: {

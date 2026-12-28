@@ -944,7 +944,6 @@ export const zhCN = {
       attachments_one: "{{count}} 个附件",
       attachments_other: "{{count}} 个附件",
       empty: "（无内容）",
-      working: "正在处理…",
     },
   },
   rewind: {

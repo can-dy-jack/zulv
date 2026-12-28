@@ -158,11 +158,6 @@
   -webkit-line-clamp: 3;
 }
 
-.previewWorking {
-  margin-top: var(--space-1);
-  color: var(--text-3);
-}
-
 .previewChanges {
   display: flex;
   align-items: center;
@@ -174,8 +169,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 头部:提供商图标 + 提供商名/模型名两行,思考强度靠右,下面一条细分隔线和正文隔开 */
-.previewResponder {
+/* 头部:提供商图标 + 两行(提供商名;模型名和思考强度),这一轮的状态靠右,下面一条细分隔线和正文隔开 */
+.previewHeader {
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -185,6 +180,14 @@
   border-bottom: 1px solid var(--border-subtle);
   font-size: var(--font-size-xs);
   line-height: calc(var(--font-size-xs) + 4px);
+}
+
+.previewResponder {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
 }
 
 .responderText {
@@ -213,6 +216,13 @@
   white-space: nowrap;
 }
 
+.responderDetail {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
 .responderModel {
   overflow: hidden;
   color: var(--text-3);
@@ -225,11 +235,35 @@
   flex: none;
   align-items: center;
   gap: 3px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--bg-hover);
-  color: var(--text-2);
+  color: var(--text-3);
   white-space: nowrap;
+}
+
+.previewStatus {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.previewStatus[data-outline-status="completed"] svg {
+  color: var(--success);
+}
+
+.previewStatus[data-outline-status="running"],
+.previewStatus[data-outline-status="starting"] {
+  color: var(--text-1);
+}
+
+.previewStatus[data-outline-status="waiting"] {
+  color: var(--warning);
+}
+
+.previewStatus[data-outline-status="failed"] {
+  color: var(--danger);
 }
 
 .rail[data-side="right"] .preview {
