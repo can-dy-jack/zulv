@@ -78,11 +78,14 @@ describe("plan mode (fake ACP agent)", () => {
     );
     expect(projection.thread.runtimeMode).toBe("auto-accept-edits");
     expect(notices(projection)).toContain("session.planExitedMode");
+    // 批准后线程的开关关了,这一轮仍记着是在计划模式里开始的
+    expect(projection.runs[0]!.planMode).toBe(true);
 
     // 下一回合在 agent 自己的 acceptEdits 里继续,不会被切回 plan
     core.sink.dispatch(messageCommand(threadId, "go"));
     projection = await waitForProjection(core, threadId, settled(2));
     expect(replies(projection).at(-1)).toContain("echo<mode:acceptEdits>:");
+    expect(projection.runs[1]!.planMode).toBeUndefined();
   });
 
   it("rejecting the plan keeps planning", async () => {
@@ -114,6 +117,7 @@ describe("plan mode (fake ACP agent)", () => {
     projection = await waitForProjection(core, threadId, settled(2));
     expect(replies(projection).at(-1)).toContain("echo<mode:bypassPermissions>:");
     expect(projection.thread.planMode).toBe(false);
+    expect(projection.runs.map((run) => run.planMode)).toEqual([true, undefined]);
   });
 
   it("turns plan mode off with a notice when the provider has none", async () => {
@@ -128,6 +132,7 @@ describe("plan mode (fake ACP agent)", () => {
     );
     expect(notices(projection)).toContain("run.planModeUnsupported");
     expect(projection.runs[0]).toMatchObject({ status: "completed" });
+    expect(projection.runs[0]!.planMode).toBeUndefined();
   });
 
   it("keeps one checklist per turn, replaced as the agent updates it", async () => {

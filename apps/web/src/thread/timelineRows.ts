@@ -25,6 +25,8 @@ export type TimelineRow =
       readonly rewindable: boolean;
       /** 回合进行中插进来的消息(不是这一轮开头那条)。 */
       readonly steered: boolean;
+      /** 这一轮开头那条消息,并且这一轮是在计划模式里跑的。 */
+      readonly planMode: boolean;
     }
   | { readonly kind: "working"; readonly key: string; readonly startedAt: string | null }
   | {
@@ -512,6 +514,7 @@ export function buildTimelineRows(input: TimelineRowsInput): TimelineRow[] {
                 item,
                 rewindable: item.id === run?.userItemId && !compact,
                 steered: run !== undefined && item.id !== run.userItemId && !compact,
+                planMode: item.id === run?.userItemId && run.planMode === true,
               });
               break;
             }

@@ -244,6 +244,19 @@
   font-size: var(--font-size-xs);
 }
 
+/* 计划模式里发的消息:气泡上方一个带底色的小标签,几轮之后也认得出哪一问是做计划的 */
+.userPlan {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-active);
+  color: var(--text-2);
+  font-size: var(--font-size-xs);
+}
+
 /* 视觉样式(7 套风格、媒体/裸图/跳转闪动)都在 userBubble.module.css,和设置页缩略预览共用;
    这里只留时间线列内的宽度上限和图文混排时的文字内边距。 */
 .userBubble {

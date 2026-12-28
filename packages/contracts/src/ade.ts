@@ -331,6 +331,8 @@ export const Run = Schema.Struct({
   defaultModelId: Schema.optionalKey(Id),
   /** 这个 run 开始时会话实际用的思考强度(agent 报告的当前档,不论是不是线程选的);agent 没有这个概念或没说就没有。 */
   thinkingLevel: Schema.optionalKey(Id),
+  /** 这个 run 是在计划模式里开始的(会话确实切进去了;回合中途再开关不改它)。时间线据此给那条消息打标签。 */
+  planMode: Schema.optionalKey(Schema.Literal(true)),
   /** 回退(thread.rewind)后重新开始的 run:编辑过的消息,或原样重发(重新生成、重试)。 */
   rewind: Schema.optionalKey(Schema.Literals(["edit", "regenerate"])),
   /** agent 自己发起的回合(例如 Codex 的 goal 续轮):没有用户消息,`userItemId` 指向开头那条说明性的 notice。 */

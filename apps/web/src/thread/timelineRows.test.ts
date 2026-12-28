@@ -715,6 +715,16 @@ describe("回合中插话", () => {
     ]);
   });
 
+  it("计划模式的回合只给开头那条消息打标签", () => {
+    const users = rows(steeredTurn(), [run({ planMode: true })]).filter(
+      (row) => row.kind === "user",
+    );
+    expect(users.map((row) => [row.item.id, row.planMode])).toEqual([
+      ["u1", true],
+      ["u2", false],
+    ]);
+  });
+
   it("收起时留着插话前面那条回复", () => {
     expect(shape(rows(steeredTurn(), [run()]))).toEqual([
       "user(u1)",

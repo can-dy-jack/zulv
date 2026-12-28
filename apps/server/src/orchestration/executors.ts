@@ -299,6 +299,8 @@ export function createExecutors({
       learnPlanModeSupport(db, ensured.agentId, planSupport);
       // smart-approve 同理,只学习、不提示(界面按学到的结果决定提供不提供这一档)
       learnSmartApproveSupport(db, ensured.agentId, ensured.session.smartApprove?.() ?? false);
+      // 这个回合是不是真的在计划模式里跑(记到 run 上)
+      let planning = false;
       if (thread.planMode === true && planSupport === "none") {
         settingNotices.push(ref("run.planModeUnsupported"));
         sink.writeIfThread(thread.id, (current) =>
@@ -318,6 +320,7 @@ export function createExecutors({
       } else if (thread.planMode !== undefined && ensured.session.setPlanMode !== undefined) {
         try {
           await ensured.session.setPlanMode(thread.planMode);
+          planning = thread.planMode;
         } catch (error) {
           settingNotices.push(
             ref("run.planModeFailed", { on: String(thread.planMode), detail: message(error) }),
@@ -400,6 +403,7 @@ export function createExecutors({
                     ...(state.thinking?.current == null || state.thinking.current === ""
                       ? {}
                       : { thinkingLevel: state.thinking.current }),
+                    ...(!compacting && planning ? { planMode: true as const } : {}),
                     ...(!compacting && canSteer(ensured.session)
                       ? { steerable: true as const }
                       : {}),

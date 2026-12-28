@@ -369,10 +369,12 @@ const UserRow = memo(function UserRow({
   item,
   rewindable,
   steered,
+  planMode,
 }: {
   readonly item: TurnItem;
   readonly rewindable: boolean;
   readonly steered: boolean;
+  readonly planMode: boolean;
 }) {
   const { t } = useTranslation();
   const bubbleStyle = useBubbleStyle();
@@ -409,6 +411,12 @@ const UserRow = memo(function UserRow({
         <span className={styles.userSteered} data-steered-label>
           <CornerDownRight size={12} strokeWidth={1.75} aria-hidden />
           {t("timeline.steered")}
+        </span>
+      )}
+      {planMode && (
+        <span className={styles.userPlan} data-plan-label>
+          <ListChecks size={12} strokeWidth={1.75} aria-hidden />
+          {t("plan.mode")}
         </span>
       )}
       <div
@@ -1079,7 +1087,14 @@ function ProposedPlanRow({ item }: { readonly item: TurnItem }) {
 function RowContent({ row }: { readonly row: TimelineRow }) {
   switch (row.kind) {
     case "user":
-      return <UserRow item={row.item} rewindable={row.rewindable} steered={row.steered} />;
+      return (
+        <UserRow
+          item={row.item}
+          rewindable={row.rewindable}
+          steered={row.steered}
+          planMode={row.planMode}
+        />
+      );
     case "assistant":
       return (
         <AssistantRow
