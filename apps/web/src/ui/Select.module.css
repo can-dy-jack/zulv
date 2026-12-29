@@ -18,9 +18,21 @@
   border-color: var(--border-strong);
 }
 
+.trigger:disabled {
+  color: var(--text-3);
+  cursor: not-allowed;
+}
+
 .trigger:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+
+/* 图标外面这层 span 默认走行框,图标会贴着顶上、比文字高;改成 grid 让它和图标一样大再居中 */
+.chevron {
+  display: grid;
+  flex-shrink: 0;
+  color: var(--text-3);
 }
 
 .content {

@@ -125,7 +125,13 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: var(--space-1) 10px 10px var(--space-2);
+  /* 左、右、下同样的留白 */
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+
+/* 底栏的按钮和发送按钮一样高:悬停底色上下不显得挤,也一起对齐到同一条下边距 */
+.bar button {
+  --size: calc(28px + var(--control-grow));
 }
 
 .lead {

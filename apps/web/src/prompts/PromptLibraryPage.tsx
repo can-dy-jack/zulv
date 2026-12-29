@@ -3,7 +3,6 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowUpDown,
-  BookMarked,
   Check,
   Code2,
   Copy,
@@ -14,6 +13,7 @@ import {
   Hash,
   Inbox,
   Layers,
+  MessageSquareText,
   MoreHorizontal,
   Pencil,
   Pin,
@@ -1340,7 +1340,7 @@ export function PromptLibraryPage() {
           )}
           <div className={styles.emptyCard}>
             <div className={styles.emptyIconBox} aria-hidden>
-              <BookMarked size={24} strokeWidth={1.5} />
+              <MessageSquareText size={24} strokeWidth={1.5} />
             </div>
             <h1 className={styles.emptyTitle}>
               {library.loading && !library.loaded ? t("prompts.loading") : t("prompts.empty")}

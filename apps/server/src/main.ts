@@ -80,10 +80,13 @@ const SHUTDOWN_DEADLINE_MS = 8000;
 const builtWeb = self.ZULV_WEB_DIST ?? fileURLToPath(new URL("../../web/dist", import.meta.url));
 const webDist = existsSync(join(builtWeb, "index.html")) ? builtWeb : undefined;
 
-// demo 用的是测试夹具 test/fake-agent.ts,打包版里没有它:只在开发时开。ZULV_DEMO_AGENT=1/0 强制开关,不设时跟随 --dev。
-const demoAgent =
-  process.env.ZULV_DEMO_AGENT === undefined ? devMode : process.env.ZULV_DEMO_AGENT === "1";
+// demo 用的是测试夹具 test/fake-agent.ts,打包版里没有它。ZULV_DEMO_AGENT=1/0 强制开关,不设时开发渠道且夹具在就开
+// (--dev 启动的服务端,以及从源码跑的桌面版,后者不带 --dev)。
 const fakeAgent = fileURLToPath(new URL("../test/fake-agent.ts", import.meta.url));
+const demoAgent =
+  process.env.ZULV_DEMO_AGENT === undefined
+    ? channel === "dev" && existsSync(fakeAgent)
+    : process.env.ZULV_DEMO_AGENT === "1";
 let clientCount = (): number => 0;
 const modelsCache = join(home, "cache", "models.json.gz");
 const models = loadModelBook({ cachePath: modelsCache });
@@ -96,14 +99,14 @@ const core = startCore({
   agents: (db) =>
     createAgentRegistry({
       db,
-      // demo:报用量、可以选上下文大小,不能自己压缩(演示兜底压缩);提示词带 subagent / bgproc 演示对话详情
+      // demo:模型是 zulv-mercury-1 / zulv-venus-1(可选强度、上下文、fast),报用量,不能自己压缩(演示兜底压缩);提示词带 subagent / bgproc 演示对话详情
       ...(demoAgent
         ? {
             fakeAgentCommand: [
               process.execPath,
               fakeAgent,
               "--usage",
-              "--context",
+              "--zulv-models",
               "--commands",
               "--subagents",
             ],

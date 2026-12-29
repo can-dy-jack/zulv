@@ -2568,6 +2568,8 @@ export const zhTW = {
     confirmRemove: "確認刪除",
     default: "預設",
     demoHint: "內建的示範供應商，不消耗額度",
+    simulatedBadge: "模擬",
+    simulatedHint: "模擬的供應商，僅用於測試。不會呼叫任何模型，回覆和用量都是假的。",
     available: "可用",
     notFound: "找不到指令 {{command}}",
     statusFailed: "啟動失敗",

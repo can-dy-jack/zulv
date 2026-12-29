@@ -21,6 +21,9 @@ import { createInterface } from "node:readline";
 // 思考强度:--effort 时 session/new 的响应里多一个 category 为 thought_level 的配置项(id 为 effort,可选值随模型变:
 //   fake-fast 是 low/high,fake-smart 是 low/medium/high/max;默认 low),回复前缀里带当前强度(非 low 时 `{high}`)。
 // 上下文大小:--context 时 session/new 的响应里多一个 category 为 model_config 的 select(id 为 context_size,200k / 1m,默认 200k)。
+// demo 模型:--zulv-models(dev 的 demo Provider 用)时模型换成 zulv-mercury-1(默认)和 zulv-venus-1,隐含 --effort 和
+//   --context:强度 low/medium/high(默认 medium),上下文 256k/512k/1m(默认 256k),另有 category 为 speed 的
+//   Standard / Fast 配置项,开着 fast 时回复前缀里带 `<fast>`。
 // 回传图片:提示词里有 draw 时,回复文字中间夹一张 PNG(image 块),前后的文字各自成段。
 // 图片:--images 时 initialize 声明 promptCapabilities.image,回复前缀里带收到的图片数(`<img:2>`);不带该参数就不声明。
 // 权限模式:--modes 时 session/new 的响应里带 `modes`(default 默认、acceptEdits、bypassPermissions),session/set_mode 切换,
@@ -135,10 +138,16 @@ const noInit = process.argv.includes("--no-init");
 const noModels = process.argv.includes("--no-models");
 const legacyModels = process.argv.includes("--legacy-models");
 const lateModels = process.argv.includes("--late-models");
-const MODELS = [
-  { value: "fake-fast", name: "Fake Fast", description: "cheap" },
-  { value: "fake-smart", name: "Fake Smart" },
-];
+const zulvFlag = process.argv.includes("--zulv-models");
+const MODELS: Array<{ value: string; name: string; description?: string }> = zulvFlag
+  ? [
+      { value: "zulv-mercury-1", name: "zulv-mercury-1" },
+      { value: "zulv-venus-1", name: "zulv-venus-1" },
+    ]
+  : [
+      { value: "fake-fast", name: "Fake Fast", description: "cheap" },
+      { value: "fake-smart", name: "Fake Smart" },
+    ];
 const planFlag = process.argv.includes("--plan");
 const planEntriesFlag = process.argv.includes("--plan-entries");
 const subagentsFlag = process.argv.includes("--subagents");
@@ -175,8 +184,8 @@ const modeSetup = () =>
         },
       }
     : {};
-const effortFlag = process.argv.includes("--effort");
-const contextFlag = process.argv.includes("--context");
+const effortFlag = zulvFlag || process.argv.includes("--effort");
+const contextFlag = zulvFlag || process.argv.includes("--context");
 const usageFlag = process.argv.includes("--usage");
 const turnUsageFlag = process.argv.includes("--turn-usage");
 const turnUsageModelsFlag = process.argv.includes("--turn-usage-models");
@@ -190,41 +199,59 @@ const kiroCreditsFlag = process.argv.includes("--kiro-credits");
 let kiroSessionCredits = 0;
 const qoderCreditsFlag = process.argv.includes("--qoder-credits");
 let qoderSessionCredits = 0;
-let contextSize = "200k";
+const CONTEXT_SIZES: Record<string, number> = zulvFlag
+  ? { "256k": 256_000, "512k": 512_000, "1m": 1_000_000 }
+  : { "200k": 200_000, "1m": 1_000_000 };
+let contextSize = Object.keys(CONTEXT_SIZES)[0]!;
 let contextUsed = 0;
 let clientCompaction = false;
-const contextTokens = () => (contextSize === "1m" ? 1_000_000 : 200_000);
+const contextTokens = () => CONTEXT_SIZES[contextSize]!;
 const contextOption = () => ({
   id: "context_size",
   name: "Context Size",
   category: "model_config",
   type: "select",
   currentValue: contextSize,
+  options: Object.keys(CONTEXT_SIZES).map((value) => ({ value, name: value.toUpperCase() })),
+});
+let speed = "standard";
+const speedOption = () => ({
+  id: "speed",
+  name: "Speed",
+  category: "speed",
+  type: "select",
+  currentValue: speed,
   options: [
-    { value: "200k", name: "200K" },
-    { value: "1m", name: "1M" },
+    { value: "standard", name: "Standard" },
+    { value: "fast", name: "Fast" },
   ],
 });
 const PNG_BASE64 = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4,
 ]).toString("base64");
 const ultracodeFlag = process.argv.includes("--ultracode");
-const EFFORTS: Record<string, string[]> = {
-  "fake-fast": ["low", "high"],
-  "fake-smart": ultracodeFlag
-    ? ["low", "medium", "high", "xhigh", "max"]
-    : ["low", "medium", "high", "max"],
-};
+const EFFORTS: Record<string, string[]> = zulvFlag
+  ? Object.fromEntries(MODELS.map(({ value }) => [value, ["low", "medium", "high"]]))
+  : {
+      "fake-fast": ["low", "high"],
+      "fake-smart": ultracodeFlag
+        ? ["low", "medium", "high", "xhigh", "max"]
+        : ["low", "medium", "high", "max"],
+    };
+const DEFAULT_EFFORT = zulvFlag ? "medium" : "low";
 let ultracodeOn = false;
 let model = MODELS[0]!.value;
-let effort = "low";
+let effort = DEFAULT_EFFORT;
 const effortOption = () => ({
   id: "effort",
   name: "Effort",
   category: "thought_level",
   type: "select",
   currentValue: effort,
-  options: (EFFORTS[model] ?? []).map((value) => ({ value, name: value.toUpperCase() })),
+  options: (EFFORTS[model] ?? []).map((value) => ({
+    value,
+    name: zulvFlag ? value[0]!.toUpperCase() + value.slice(1) : value.toUpperCase(),
+  })),
 });
 const modelSetup = () =>
   noModels
@@ -252,6 +279,7 @@ const modelSetup = () =>
             },
             ...(effortFlag ? [effortOption()] : []),
             ...(contextFlag ? [contextOption()] : []),
+            ...(zulvFlag ? [speedOption()] : []),
           ],
         };
 /** --late-models 时 session/new 响应里唯一的配置项(和 model 无关,像 kiro 的 memoryReflection)。 */
@@ -911,7 +939,7 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
     return finish(id, "end_turn");
   }
 
-  const tag = `${model === MODELS[0]!.value ? "" : `[${model}]`}${effortFlag && effort !== "low" ? `{${effort}}` : ""}${modesFlag && mode !== "default" ? `<mode:${mode}>` : ""}${ultracodeOn ? "<ultracode>" : ""}`;
+  const tag = `${model === MODELS[0]!.value ? "" : `[${model}]`}${effortFlag && effort !== DEFAULT_EFFORT ? `{${effort}}` : ""}${speed === "fast" ? "<fast>" : ""}${modesFlag && mode !== "default" ? `<mode:${mode}>` : ""}${ultracodeOn ? "<ultracode>" : ""}`;
   if (lower.includes("draw")) {
     message(sessionId, "here ");
     update(sessionId, {
@@ -1245,7 +1273,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       resumed = true;
       // 真实 agent 会先把历史当作通知回放;客户端必须忽略它们
       message(String(request.params?.sessionId), "OLD HISTORY ");
-      send({ jsonrpc: "2.0", id: request.id, result: null });
+      // demo 接回后照样给出配置项,否则界面上的强度、上下文、fast 就设不了了
+      send({ jsonrpc: "2.0", id: request.id, result: zulvFlag ? modelSetup() : null });
       announceCommands(String(request.params?.sessionId));
       if (usageFlag) reportUsage(String(request.params?.sessionId));
     }
@@ -1332,7 +1361,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   ) {
     const value = String(request.params?.value ?? request.params?.modelId);
     if (request.params?.configId === "context_size") {
-      if (value !== "200k" && value !== "1m")
+      if (!(value in CONTEXT_SIZES))
         send({
           jsonrpc: "2.0",
           id: request.id,
@@ -1342,6 +1371,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         contextSize = value;
         send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
       }
+    } else if (request.params?.configId === "speed" && zulvFlag) {
+      speed = value === "fast" ? "fast" : "standard";
+      send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
     } else if (request.params?.configId === "effort") {
       if (!(EFFORTS[model] ?? []).includes(value))
         send({
@@ -1366,7 +1398,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     } else {
       model = value;
       ultracodeOn = false;
-      if (!(EFFORTS[model] ?? []).includes(effort)) effort = "low";
+      if (!(EFFORTS[model] ?? []).includes(effort)) effort = DEFAULT_EFFORT;
       send({ jsonrpc: "2.0", id: request.id, result: modelSetup() });
     }
   } else if (request.method === "session/delete") {

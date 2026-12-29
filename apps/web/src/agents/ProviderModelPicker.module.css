@@ -63,6 +63,12 @@ button.trigger {
   white-space: nowrap;
 }
 
+/* 强度、上下文、速度这些后缀之间用中点分开;右边距和按钮的 gap(6px)一样,点的两侧对称 */
+.triggerLevel::before {
+  content: "·";
+  margin-right: 6px;
+}
+
 @container composer-bar (max-width: 400px) {
   .triggerAccount,
   .triggerLevel {

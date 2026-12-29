@@ -164,7 +164,7 @@
   }
 }
 
-/* 上下文大小:排在强度下面,只占自己的高度 */
+/* 速度档列表:排在强度下面,只占自己的高度 */
 .subHeader {
   border-top: 1px solid var(--border-subtle);
 }
@@ -173,7 +173,7 @@
   flex: none;
 }
 
-/* Ultracode:一行标签加一个开关,和强度、上下文大小一样只占自己的高度 */
+/* Ultracode、快速开关、上下文大小:一行标签加一个控件,只占自己的高度 */
 .switchRow {
   display: flex;
   flex: none;
@@ -190,5 +190,13 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-1);
+  font-size: var(--font-size-sm);
+}
+
+/* 这一列窄:下拉收成和行高相称的小号,别把标题挤没 */
+.switchRow .contextSelect {
+  flex-shrink: 0;
+  min-width: 92px;
+  height: calc(24px + var(--control-grow));
   font-size: var(--font-size-sm);
 }

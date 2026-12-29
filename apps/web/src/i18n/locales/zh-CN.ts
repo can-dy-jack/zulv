@@ -2570,6 +2570,8 @@ export const zhCN = {
     confirmRemove: "确认删除",
     default: "默认",
     demoHint: "内置的演示提供商，不消耗额度",
+    simulatedBadge: "模拟",
+    simulatedHint: "模拟的供应商，仅用于测试。不会调用任何模型，回复和用量都是假的。",
     available: "可用",
     notFound: "找不到命令 {{command}}",
     statusFailed: "启动失败",

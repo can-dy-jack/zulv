@@ -58,6 +58,16 @@
   white-space: nowrap;
 }
 
+.simulatedBadge {
+  flex-shrink: 0;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warning-subtle);
+  color: var(--warning);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+
 .renameBtn {
   display: inline-flex;
   flex: none;

@@ -1,5 +1,6 @@
 import type { ModelEnrichment } from "../agentModels.ts";
 import { commandCodeRule } from "./commandcode.ts";
+import { demoRule } from "./demo.ts";
 import { devinRule } from "./devin.ts";
 import { factoryRule } from "./factory.ts";
 import { fxRule } from "./fx.ts";
@@ -29,6 +30,7 @@ const RULES: ReadonlyArray<ModelRule> = [
   hermesRule,
   kiroRule,
   qoderRule,
+  demoRule,
 ];
 
 /** 这个 Provider 的显示名规则;没有规则就是 undefined(用 agent 报的名字)。 */

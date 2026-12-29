@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   ArrowRight,
-  BookMarked,
   Command,
   CornerDownLeft,
   CornerDownRight,
@@ -20,6 +19,7 @@ import {
   Settings,
   SquarePen,
   Terminal,
+  TextCursorInput,
   WrapText,
   X,
 } from "lucide-react";
@@ -104,7 +104,7 @@ function iconForShortcut(id: string): ReactNode {
     case "new-thread":
       return <SquarePen {...props} />;
     case "focus-composer":
-      return <MessageSquareText {...props} />;
+      return <TextCursorInput {...props} />;
     case "find-in-thread":
       return <Search {...props} />;
     case "toggle-model-picker":
@@ -112,7 +112,7 @@ function iconForShortcut(id: string): ReactNode {
     case "toggle-plan-mode":
       return <ListTodo {...props} />;
     case "toggle-prompt-library":
-      return <BookMarked {...props} />;
+      return <MessageSquareText {...props} />;
     case "send-message":
       return <CornerDownLeft {...props} />;
     case "alt-send-message":

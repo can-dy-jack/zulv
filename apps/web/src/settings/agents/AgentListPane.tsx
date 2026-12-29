@@ -13,6 +13,7 @@ import { Switch } from "../../ui/Switch.tsx";
 import {
   filterProviders,
   formatAgentAccount,
+  isSimulatedAgent,
   providerCounts,
   type ProviderFilterMode,
 } from "./agentFilters.ts";
@@ -91,6 +92,11 @@ function ListRow({ agent, isDefault, selected, sortable, hasUpgrade, onSelect }:
       <span className={styles.listText}>
         <span className={styles.listName}>
           <span className={styles.listNameText}>{agent.name}</span>
+          {isSimulatedAgent(agent) && (
+            <span className={styles.badge} title={t("agents.simulatedHint")}>
+              {t("agents.simulatedBadge")}
+            </span>
+          )}
           {isDefault && <span className={styles.badge}>{t("agents.default")}</span>}
         </span>
         <span className={styles.listStatus} title={statusTitle}>

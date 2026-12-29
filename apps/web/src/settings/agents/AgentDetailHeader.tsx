@@ -30,7 +30,12 @@ import { Switch } from "../../ui/Switch.tsx";
 import { TabList } from "../../ui/TabList.tsx";
 import { IconPicker } from "../IconPicker.tsx";
 import styles from "./AgentDetailHeader.module.css";
-import { availableTabsForAgent, formatAgentAccount, type AgentDetailTab } from "./agentFilters.ts";
+import {
+  availableTabsForAgent,
+  formatAgentAccount,
+  isSimulatedAgent,
+  type AgentDetailTab,
+} from "./agentFilters.ts";
 import { useAgentStatus } from "./AgentListPane.tsx";
 
 interface AgentDetailHeaderProps {
@@ -238,6 +243,11 @@ export function AgentDetailHeader({
             ) : (
               <div className={styles.nameRow}>
                 <span className={styles.name}>{agent.name}</span>
+                {isSimulatedAgent(agent) && (
+                  <span className={styles.simulatedBadge} title={t("agents.simulatedHint")}>
+                    {t("agents.simulatedBadge")}
+                  </span>
+                )}
                 {canRename && (
                   <button
                     type="button"

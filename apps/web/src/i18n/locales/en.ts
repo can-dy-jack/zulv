@@ -2686,6 +2686,9 @@ export const en = {
     confirmRemove: "Confirm delete",
     default: "Default",
     demoHint: "Built-in demo provider; costs nothing",
+    simulatedBadge: "Simulated",
+    simulatedHint:
+      "Simulated provider for testing only. It calls no model; replies and usage are fake.",
     available: "Available",
     notFound: "Command not found: {{command}}",
     statusFailed: "Failed to start",

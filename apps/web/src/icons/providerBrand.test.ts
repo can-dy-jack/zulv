@@ -10,6 +10,7 @@ describe("provider brand", () => {
     expect(brandKeyOf(agent("omp", "omp", ["omp", "acp"]))).toBe("omp");
     expect(brandKeyOf(agent("opencode", "opencode", ["opencode", "acp"]))).toBe("opencode");
     expect(brandKeyOf(agent("fx", "fx", ["fx", "acp"]))).toBe("fx");
+    expect(brandKeyOf(agent("demo", "Mu"))).toBe("mu");
     expect(brandKeyOf(agent("hermes", "Hermes", ["hermes", "acp"]))).toBe("hermes");
     expect(brandKeyOf(agent("devin", "Devin", ["devin", "acp"]))).toBe("devin");
     expect(brandKeyOf(agent("deepseek", "DeepSeek Harness", ["deepseek-acp"]))).toBe("deepseek");
@@ -36,7 +37,6 @@ describe("provider brand", () => {
     expect(brandKeyOf(agent("u6", "tool", ["tool", "--session-dir", "/tmp/pi"]))).toBeNull();
     expect(brandKeyOf(agent("u7", "tool", ["/Users/pi/bin/tool"]))).toBeNull();
     expect(brandKeyOf(agent("u10", "My Command", ["/usr/local/bin/my-code"]))).toBeNull();
-    expect(brandKeyOf(agent("demo", "Demo"))).toBeNull();
   });
 
   it("knows the colour of brands that have one", () => {

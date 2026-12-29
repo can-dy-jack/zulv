@@ -2,6 +2,7 @@ import type { AgentModel } from "@zulv/contracts";
 import { Check } from "lucide-react";
 import type { KeyboardEvent } from "react";
 import { useTranslation } from "../i18n/index.ts";
+import { Select } from "../ui/Select.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import { DEFAULT_EFFORT_VARIANT } from "./effort/effortPreferences.ts";
@@ -57,9 +58,10 @@ interface ThinkingColumnProps {
   readonly scaleModels?: ReadonlyArray<AgentModel> | undefined;
 }
 
-/** ↑↓ 在上下文选项间移动,← 回到模型列表(未被滑块消费时)。 */
+/** ↑↓ 在列里的选项间移动,← 回到模型列表(未被滑块消费时)。 */
 function moveBetweenLevels(event: KeyboardEvent<HTMLElement>, onLeave: () => void) {
-  if (event.defaultPrevented) return;
+  // 下拉弹层挂在 body 上,按键照样会顺着 React 树冒上来:那是下拉自己的事
+  if (event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
   if (event.key === "ArrowLeft") {
     event.preventDefault();
     event.stopPropagation();
@@ -301,7 +303,7 @@ function SpeedGroup({
   );
 }
 
-/** 上下文大小(例如 Claude 的 200K / 1M):和强度一样只属于选中的模型,选一档就生效。 */
+/** 上下文大小(例如 Claude 的 200K / 1M):和强度一样只属于选中的模型。一行标题加下拉,选一档就生效。 */
 function ContextGroup({
   model,
   value,
@@ -318,39 +320,29 @@ function ContextGroup({
   if (sizes.length === 0) return null;
   const current = value !== null && sizes.includes(value) ? value : null;
   return (
-    <>
-      <div className={`${styles.header} ${styles.subHeader}`}>
-        <span className={styles.heading}>{t("contextWindow.pick")}</span>
-      </div>
-      <div
-        role="radiogroup"
-        aria-label={t("contextWindow.pick")}
-        className={`${styles.list} ${styles.contextList}`}
-        data-context-windows
-      >
-        <Row
-          label={t("contextWindow.default")}
-          hint={t("contextWindow.defaultDetail")}
-          selected={current === null}
-          tabStop={current === null}
-          disabled={disabled}
-          onPick={() => current !== null && onPick(null)}
-        />
-        {sizes.map((size) => (
-          <Row
-            key={size}
-            label={formatTokens(size)}
-            hint={undefined}
-            selected={size === current}
-            tabStop={size === current}
-            disabled={disabled}
-            onPick={() => size !== current && onPick(size)}
-          />
-        ))}
-      </div>
-    </>
+    <div
+      className={styles.switchRow}
+      data-context-windows
+      title={current === null ? t("contextWindow.defaultDetail") : undefined}
+    >
+      <span className={styles.switchText}>{t("contextWindow.pick")}</span>
+      <Select
+        className={styles.contextSelect}
+        label={t("contextWindow.pick")}
+        value={current === null ? DEFAULT_SIZE : String(current)}
+        disabled={disabled}
+        options={[
+          { value: DEFAULT_SIZE, label: t("contextWindow.default") },
+          ...sizes.map((size) => ({ value: String(size), label: formatTokens(size) })),
+        ]}
+        onChange={(next) => onPick(next === DEFAULT_SIZE ? null : Number(next))}
+      />
+    </div>
   );
 }
+
+/** 下拉里代表"默认"的值(Radix 不让用空串)。 */
+const DEFAULT_SIZE = "default";
 
 function Row({
   label,

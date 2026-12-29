@@ -17,6 +17,7 @@ const BRANDS: ReadonlyArray<Brand> = [
   { key: "opencode", words: ["opencode"] },
   { key: "pi", words: ["pi"] },
   { key: "omp", words: ["omp"] },
+  { key: "mu", words: ["mu"] },
   { key: "grok", words: ["grok"] },
   { key: "kiro", words: ["kiro"], color: "#9046ff" },
   { key: "muse", words: ["muse"], color: "#0081fb" },
@@ -91,7 +92,7 @@ function wordsOf(agent: BrandAgent): Set<string> {
   return words;
 }
 
-/** 这个 agent 用哪个品牌图标;认不出来(自定义命令、demo)返回 null,界面退回首字母。 */
+/** 这个 agent 用哪个品牌图标;认不出来(自定义命令)返回 null,界面退回首字母。 */
 export function brandKeyOf(agent: BrandAgent): string | null {
   const words = wordsOf(agent);
   return BRANDS.find((brand) => brand.words.some((word) => words.has(word)))?.key ?? null;

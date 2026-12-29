@@ -95,6 +95,8 @@ import { getPromptSuggestions } from "../persistence/settings.ts";
 
 /** 内置 agent 的固定 id;其中 demo 不依赖任何外部命令。 */
 export const DEMO_AGENT_ID = "demo";
+/** demo 不做健康检查,版本号写在这里。 */
+const DEMO_AGENT_VERSION = "0.1.0";
 
 /** 查最新版本去哪里问:npm 包的 `latest` 标签,或 ACP Registry 里的条目。 */
 export type LatestSource = { readonly npm: string } | { readonly registry: string };
@@ -639,7 +641,7 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
   },
   {
     id: DEMO_AGENT_ID,
-    name: "Demo",
+    name: "Mu",
     kind: "acp",
     command: [],
     builtin: true,
@@ -1583,7 +1585,7 @@ export function createAgentRegistry({
     const base = {
       auth: last?.auth ?? ("unknown" as const),
       ...(last?.account === undefined ? {} : { account: last.account }),
-      version: last?.version ?? null,
+      version: isDemo(agent) ? DEMO_AGENT_VERSION : (last?.version ?? null),
       checkedAt: last?.checkedAt ?? null,
     };
     if (!isEnabled(agent.id)) return { ...base, status: "disabled" };

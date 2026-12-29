@@ -33,6 +33,9 @@
   align-items: center;
   gap: var(--space-1);
   padding: 2px var(--space-2) var(--space-1);
+  /* 熊猫抱着新建按钮时画布比按钮宽,右边的透明留白会超出侧栏,撑出横向滚动。
+     用 clip 而不是 hidden:不产生滚动容器,纵向照样能伸出这一行(耳朵在上,气泡在下) */
+  overflow-x: clip;
 }
 
 .headerActions {

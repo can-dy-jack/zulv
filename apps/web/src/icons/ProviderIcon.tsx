@@ -42,7 +42,7 @@ export type ProviderIconSource =
     }
   | { readonly kind: "letter"; readonly letter: string };
 
-/** 用户指定的优先(内置品牌或上传的图片);否则认得出的用品牌图标(彩色优先),认不出的(自定义命令、演示)用名字首字母。 */
+/** 用户指定的优先(内置品牌或上传的图片);否则认得出的用品牌图标(彩色优先),认不出的(自定义命令)用名字首字母。 */
 export function providerIconSource(agent: ProviderIconProps["agent"]): ProviderIconSource {
   const chosen = parseAgentIcon(agent.icon);
   if (chosen?.kind === "image") return { kind: "upload", url: chosen.url };

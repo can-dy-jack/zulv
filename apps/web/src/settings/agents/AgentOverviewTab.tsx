@@ -11,7 +11,7 @@ import { AgentAuthSection } from "../AgentAuthSection.tsx";
 import { InstallRow } from "../InstallRow.tsx";
 import { ProfileEditor } from "../ProfileEditor.tsx";
 import { SettingsRow } from "../primitives.tsx";
-import { formatAgentAccount } from "./agentFilters.ts";
+import { formatAgentAccount, isSimulatedAgent } from "./agentFilters.ts";
 import styles from "./AgentOverviewTab.module.css";
 
 function ProfileSection({ agent }: { readonly agent: AgentInfo }) {
@@ -158,6 +158,9 @@ export function AgentOverviewTab({ agent, checking, onRefresh }: AgentOverviewTa
           </div>
         </div>
 
+        {isSimulatedAgent(agent) && (
+          <div className={styles.metricNote}>{t("agents.simulatedHint")}</div>
+        )}
         {agent.message !== undefined && agent.installed && agent.enabled && (
           <div className={styles.metricNote}>{agent.message}</div>
         )}

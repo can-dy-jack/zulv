@@ -165,7 +165,7 @@ describe("ThinkingColumn", () => {
     expect(html).toMatch(/role="switch"[^>]*disabled|disabled[^>]*role="switch"/);
   });
 
-  it("adds the context sizes below the effort slider only when the model offers two or more", () => {
+  it("adds a context size dropdown below the effort slider only when the model offers two or more", () => {
     const sized: AgentModel = {
       id: "m",
       name: "M",
@@ -177,8 +177,9 @@ describe("ThinkingColumn", () => {
       context: { value: 1_000_000, onPick: () => {} },
     });
     expect(html).toContain("data-context-windows");
-    expect(html).toContain(">1M<");
-    expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
+    expect(html).toMatch(/role="combobox"[^>]*aria-label="Context size"/);
+    // 档位收在下拉里,不在列里铺开
+    expect(html).not.toContain('role="radio"');
     const single = { ...sized, capabilities: { contextWindows: [200_000] } };
     expect(render({ model: single, context: { value: null, onPick: () => {} } })).not.toContain(
       "data-context-windows",

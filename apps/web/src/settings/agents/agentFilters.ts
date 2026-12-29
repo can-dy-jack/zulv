@@ -82,6 +82,9 @@ export function envEquals(
   return true;
 }
 
+/** 内置的模拟供应商(测试用),界面上要标出来。 */
+export const isSimulatedAgent = (agent: AgentInfo): boolean => agent.id === "demo" && agent.builtin;
+
 export function availableTabsForAgent(
   agent: AgentInfo,
   supportsQuota = false,

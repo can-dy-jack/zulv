@@ -7,15 +7,25 @@ interface SelectProps {
   readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>;
   readonly onChange: (value: string) => void;
   readonly label: string;
+  /** 追加在触发器上的类(窄处要收窄时用)。 */
+  readonly className?: string | undefined;
+  readonly disabled?: boolean | undefined;
 }
 
 /** 下拉选择。弹层带 no-drag(会盖在标题栏拖拽区上),层级高于对话框。 */
-export function Select({ value, options, onChange, label }: SelectProps) {
+export function Select({ value, options, onChange, label, className, disabled }: SelectProps) {
   return (
-    <SelectPrimitive.Root value={value} onValueChange={onChange}>
-      <SelectPrimitive.Trigger className={styles.trigger} aria-label={label}>
+    <SelectPrimitive.Root
+      value={value}
+      onValueChange={onChange}
+      {...(disabled === undefined ? {} : { disabled })}
+    >
+      <SelectPrimitive.Trigger
+        className={className === undefined ? styles.trigger : `${styles.trigger} ${className}`}
+        aria-label={label}
+      >
         <SelectPrimitive.Value />
-        <SelectPrimitive.Icon>
+        <SelectPrimitive.Icon className={styles.chevron}>
           <ChevronDown size={14} strokeWidth={1.75} aria-hidden />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
