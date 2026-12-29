@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
   ArrowLeft,
   ArrowUpDown,
+  ChevronRight,
   Check,
   Code2,
   Copy,
@@ -88,17 +89,27 @@ type PendingAction =
 
 const MONO_STORAGE_KEY = "zulv.prompts.mono";
 const DEFAULT_VISIBLE_TAGS = 8;
+const GROUPS_COLLAPSED_KEY = "zulv.prompts.groupsCollapsed";
+const TAGS_COLLAPSED_KEY = "zulv.prompts.tagsCollapsed";
 const narrowMedia = matchMedia("(width < 720px)");
 function subscribeNarrow(notify: () => void) {
   narrowMedia.addEventListener("change", notify);
   return () => narrowMedia.removeEventListener("change", notify);
 }
 
-function readMonoPref(): boolean {
+function readFlag(key: string): boolean {
   try {
-    return localStorage.getItem(MONO_STORAGE_KEY) === "1";
+    return localStorage.getItem(key) === "1";
   } catch {
     return false;
+  }
+}
+
+function writeFlag(key: string, value: boolean): void {
+  try {
+    localStorage.setItem(key, value ? "1" : "0");
+  } catch {
+    // 忽略存储限制
   }
 }
 
@@ -136,7 +147,9 @@ export function PromptLibraryPage() {
   const [sortMode, setSortMode] = useState<PromptSortMode>("default");
   const [selection, setSelection] = useState<Selection>(null);
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
-  const [mono, setMono] = useState<boolean>(readMonoPref);
+  const [mono, setMono] = useState(() => readFlag(MONO_STORAGE_KEY));
+  const [groupsCollapsed, setGroupsCollapsed] = useState(() => readFlag(GROUPS_COLLAPSED_KEY));
+  const [tagsCollapsed, setTagsCollapsed] = useState(() => readFlag(TAGS_COLLAPSED_KEY));
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -288,13 +301,19 @@ export function PromptLibraryPage() {
   function toggleMono() {
     setMono((prev) => {
       const next = !prev;
-      try {
-        localStorage.setItem(MONO_STORAGE_KEY, next ? "1" : "0");
-      } catch {
-        // 忽略存储限制
-      }
+      writeFlag(MONO_STORAGE_KEY, next);
       return next;
     });
+  }
+
+  function toggleGroupsCollapsed() {
+    writeFlag(GROUPS_COLLAPSED_KEY, !groupsCollapsed);
+    setGroupsCollapsed(!groupsCollapsed);
+  }
+
+  function toggleTagsCollapsed() {
+    writeFlag(TAGS_COLLAPSED_KEY, !tagsCollapsed);
+    setTagsCollapsed(!tagsCollapsed);
   }
 
   function toggleTagFilter(tag: string) {
@@ -836,182 +855,203 @@ export function PromptLibraryPage() {
           )}
         </label>
 
-        {/* 分组导航：数据多时按文件夹式分组快速切换 */}
-        <nav className={styles.navSection} aria-label={t("prompts.groupsHeading")}>
-          <button
-            type="button"
-            className={styles.navItem}
-            aria-current={filterMode === "all" && groupFilter === null ? "true" : undefined}
-            onClick={() => {
-              setFilterMode("all");
-              setGroupFilter(null);
-            }}
-          >
-            <Layers size={13} strokeWidth={1.75} className={styles.navIcon} aria-hidden />
-            <span className={styles.navLabel}>{t("prompts.filterAll")}</span>
-            <span className={styles.navCount}>{library.items.length}</span>
-          </button>
-
-          <button
-            type="button"
-            className={styles.navItem}
-            aria-current={filterMode === "pinned" && groupFilter === null ? "true" : undefined}
-            onClick={() => {
-              setFilterMode("pinned");
-              setGroupFilter(null);
-            }}
-          >
-            <Pin size={13} strokeWidth={1.75} className={styles.navIcon} aria-hidden />
-            <span className={styles.navLabel}>{t("prompts.filterPinned")}</span>
-            <span className={styles.navCount}>{pinnedCount}</span>
-          </button>
-
-          {groups.length > 0 && ungroupedCount > 0 && (
+        <div className={styles.filters}>
+          {/* 分组导航：数据多时按文件夹式分组快速切换 */}
+          <nav className={styles.navSection} aria-label={t("prompts.groupsHeading")}>
             <button
               type="button"
               className={styles.navItem}
-              aria-current={groupFilter === "" ? "true" : undefined}
+              aria-current={filterMode === "all" && groupFilter === null ? "true" : undefined}
               onClick={() => {
                 setFilterMode("all");
-                setGroupFilter("");
+                setGroupFilter(null);
               }}
             >
-              <Inbox size={13} strokeWidth={1.75} className={styles.navIcon} aria-hidden />
-              <span className={styles.navLabel}>{t("prompts.ungrouped")}</span>
-              <span className={styles.navCount}>{ungroupedCount}</span>
+              <Layers size={13} strokeWidth={1.75} className={styles.navIcon} aria-hidden />
+              <span className={styles.navLabel}>{t("prompts.filterAll")}</span>
+              <span className={styles.navCount}>{library.items.length}</span>
             </button>
-          )}
 
-          {groups.length > 0 && (
-            <div className={styles.groupListWrap}>
-              <div className={styles.sectionLabel}>{t("prompts.groupsHeading")}</div>
-              <div className={styles.groupList}>
-                {groups.map((group) => {
-                  const active = groupFilter === group.name;
-                  return (
-                    <ContextMenu
-                      key={group.name}
-                      items={() => groupContextMenu(group.name)}
-                      disabled={!canWrite}
-                    >
-                      <div
-                        className={styles.groupNavRow}
-                        data-active={active || undefined}
-                        data-editable={canWrite || undefined}
+            <button
+              type="button"
+              className={styles.navItem}
+              aria-current={filterMode === "pinned" && groupFilter === null ? "true" : undefined}
+              onClick={() => {
+                setFilterMode("pinned");
+                setGroupFilter(null);
+              }}
+            >
+              <Pin size={13} strokeWidth={1.75} className={styles.navIcon} aria-hidden />
+              <span className={styles.navLabel}>{t("prompts.filterPinned")}</span>
+              <span className={styles.navCount}>{pinnedCount}</span>
+            </button>
+
+            {groups.length > 0 && ungroupedCount > 0 && (
+              <button
+                type="button"
+                className={styles.navItem}
+                aria-current={groupFilter === "" ? "true" : undefined}
+                onClick={() => {
+                  setFilterMode("all");
+                  setGroupFilter("");
+                }}
+              >
+                <Inbox size={13} strokeWidth={1.75} className={styles.navIcon} aria-hidden />
+                <span className={styles.navLabel}>{t("prompts.ungrouped")}</span>
+                <span className={styles.navCount}>{ungroupedCount}</span>
+              </button>
+            )}
+
+            {groups.length > 0 && (
+              <div className={styles.groupListWrap}>
+                <button
+                  type="button"
+                  className={styles.sectionToggle}
+                  aria-expanded={!groupsCollapsed}
+                  data-prompt-groups-toggle
+                  onClick={toggleGroupsCollapsed}
+                >
+                  <ChevronRight size={11} strokeWidth={2} className={styles.chevron} aria-hidden />
+                  {t("prompts.groupsHeading")}
+                </button>
+                <div className={styles.groupList} hidden={groupsCollapsed}>
+                  {groups.map((group) => {
+                    const active = groupFilter === group.name;
+                    return (
+                      <ContextMenu
+                        key={group.name}
+                        items={() => groupContextMenu(group.name)}
+                        disabled={!canWrite}
                       >
-                        <button
-                          type="button"
-                          className={styles.navItem}
-                          aria-current={active ? "true" : undefined}
-                          data-prompt-group-nav={group.name}
-                          onClick={() => {
-                            setFilterMode("all");
-                            setGroupFilter(group.name);
-                          }}
+                        <div
+                          className={styles.groupNavRow}
+                          data-active={active || undefined}
+                          data-editable={canWrite || undefined}
                         >
-                          {active ? (
-                            <FolderOpen
-                              size={13}
-                              strokeWidth={1.75}
-                              className={styles.navIcon}
-                              aria-hidden
-                            />
-                          ) : (
-                            <Folder
-                              size={13}
-                              strokeWidth={1.75}
-                              className={styles.navIcon}
-                              aria-hidden
+                          <button
+                            type="button"
+                            className={styles.navItem}
+                            aria-current={active ? "true" : undefined}
+                            data-prompt-group-nav={group.name}
+                            onClick={() => {
+                              setFilterMode("all");
+                              setGroupFilter(group.name);
+                            }}
+                          >
+                            {active ? (
+                              <FolderOpen
+                                size={13}
+                                strokeWidth={1.75}
+                                className={styles.navIcon}
+                                aria-hidden
+                              />
+                            ) : (
+                              <Folder
+                                size={13}
+                                strokeWidth={1.75}
+                                className={styles.navIcon}
+                                aria-hidden
+                              />
+                            )}
+                            <span className={styles.navLabel}>{group.name}</span>
+                            <span className={styles.navCount}>{group.count}</span>
+                          </button>
+                          {canWrite && (
+                            <Menu
+                              align="end"
+                              items={groupContextMenu(group.name)}
+                              trigger={
+                                <Button
+                                  variant="ghost"
+                                  size="xs"
+                                  icon
+                                  className={styles.groupMoreBtn}
+                                  aria-label={group.name}
+                                >
+                                  <MoreHorizontal size={12} strokeWidth={1.75} aria-hidden />
+                                </Button>
+                              }
                             />
                           )}
-                          <span className={styles.navLabel}>{group.name}</span>
-                          <span className={styles.navCount}>{group.count}</span>
-                        </button>
-                        {canWrite && (
-                          <Menu
-                            align="end"
-                            items={groupContextMenu(group.name)}
-                            trigger={
-                              <Button
-                                variant="ghost"
-                                size="xs"
-                                icon
-                                className={styles.groupMoreBtn}
-                                aria-label={group.name}
-                              >
-                                <MoreHorizontal size={12} strokeWidth={1.75} aria-hidden />
-                              </Button>
-                            }
-                          />
-                        )}
-                      </div>
-                    </ContextMenu>
+                        </div>
+                      </ContextMenu>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </nav>
+
+          {/* 标签过滤区：多选叠加快速锁定目标提示词 */}
+          {availableTags.length > 0 && (
+            <div className={styles.tagFilterSection}>
+              <div className={styles.sectionHead}>
+                <button
+                  type="button"
+                  className={styles.sectionToggle}
+                  aria-expanded={!tagsCollapsed}
+                  data-prompt-tags-toggle
+                  onClick={toggleTagsCollapsed}
+                >
+                  <ChevronRight size={11} strokeWidth={2} className={styles.chevron} aria-hidden />
+                  <Tag size={11} strokeWidth={1.75} aria-hidden />
+                  {t("prompts.tagsHeading")}
+                  {tagsCollapsed && selectedTags.length > 0 && (
+                    <span className={styles.navCount}>{selectedTags.length}</span>
+                  )}
+                </button>
+                {selectedTags.length > 0 && (
+                  <button
+                    type="button"
+                    className={styles.clearInlineBtn}
+                    onClick={() => setSelectedTags([])}
+                  >
+                    {t("prompts.clearFilters")}
+                  </button>
+                )}
+              </div>
+              <div className={styles.tagCloud} hidden={tagsCollapsed}>
+                {visibleTags.map((tag) => {
+                  const active = selectedTags.some(
+                    (selected) => selected.toLowerCase() === tag.name.toLowerCase(),
+                  );
+                  return (
+                    <button
+                      key={tag.name}
+                      type="button"
+                      className={styles.tagChip}
+                      aria-pressed={active}
+                      data-prompt-tag-filter={tag.name}
+                      onClick={() => toggleTagFilter(tag.name)}
+                    >
+                      <Hash size={10} strokeWidth={2} aria-hidden />
+                      <span>{tag.name}</span>
+                      {tag.count > 0 && <span className={styles.tagChipCount}>{tag.count}</span>}
+                    </button>
                   );
                 })}
+                {hiddenTagCount > 0 && (
+                  <button
+                    type="button"
+                    className={styles.tagMoreBtn}
+                    onClick={() => setTagsExpanded(true)}
+                  >
+                    {t("prompts.moreTags", { count: hiddenTagCount })}
+                  </button>
+                )}
+                {tagsExpanded && availableTags.length > DEFAULT_VISIBLE_TAGS && (
+                  <button
+                    type="button"
+                    className={styles.tagMoreBtn}
+                    onClick={() => setTagsExpanded(false)}
+                  >
+                    {t("prompts.collapseTags")}
+                  </button>
+                )}
               </div>
             </div>
           )}
-        </nav>
-
-        {/* 标签过滤区：多选叠加快速锁定目标提示词 */}
-        {availableTags.length > 0 && (
-          <div className={styles.tagFilterSection}>
-            <div className={styles.sectionHead}>
-              <span className={styles.sectionLabel}>
-                <Tag size={11} strokeWidth={1.75} aria-hidden />
-                {t("prompts.tagsHeading")}
-              </span>
-              {selectedTags.length > 0 && (
-                <button
-                  type="button"
-                  className={styles.clearInlineBtn}
-                  onClick={() => setSelectedTags([])}
-                >
-                  {t("prompts.clearFilters")}
-                </button>
-              )}
-            </div>
-            <div className={styles.tagCloud}>
-              {visibleTags.map((tag) => {
-                const active = selectedTags.some(
-                  (selected) => selected.toLowerCase() === tag.name.toLowerCase(),
-                );
-                return (
-                  <button
-                    key={tag.name}
-                    type="button"
-                    className={styles.tagChip}
-                    aria-pressed={active}
-                    data-prompt-tag-filter={tag.name}
-                    onClick={() => toggleTagFilter(tag.name)}
-                  >
-                    <Hash size={10} strokeWidth={2} aria-hidden />
-                    <span>{tag.name}</span>
-                    {tag.count > 0 && <span className={styles.tagChipCount}>{tag.count}</span>}
-                  </button>
-                );
-              })}
-              {hiddenTagCount > 0 && (
-                <button
-                  type="button"
-                  className={styles.tagMoreBtn}
-                  onClick={() => setTagsExpanded(true)}
-                >
-                  {t("prompts.moreTags", { count: hiddenTagCount })}
-                </button>
-              )}
-              {tagsExpanded && availableTags.length > DEFAULT_VISIBLE_TAGS && (
-                <button
-                  type="button"
-                  className={styles.tagMoreBtn}
-                  onClick={() => setTagsExpanded(false)}
-                >
-                  {t("prompts.collapseTags")}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
+        </div>
 
         <div className={styles.listToolbar}>
           <span className={styles.listToolbarLabel}>

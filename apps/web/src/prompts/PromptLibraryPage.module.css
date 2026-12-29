@@ -52,13 +52,29 @@
   line-height: 1.4;
 }
 
+/* 窗口装不下时压缩分组和标签区，提示词列表保住最小高度 */
 .sidebarControls {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  min-height: 0;
   flex-direction: column;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-2) var(--space-1);
   border-bottom: 1px solid color-mix(in srgb, var(--border-subtle) 75%, transparent);
+}
+
+.filters {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.filters > * {
+  flex: none;
 }
 
 .searchWrap {
@@ -231,15 +247,34 @@
   gap: var(--space-1);
 }
 
-.sectionLabel {
+.sectionToggle {
   display: inline-flex;
+  align-self: flex-start;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
+  padding: 2px 6px 2px 3px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--text-3);
   font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.sectionToggle:hover {
+  background: var(--bg-sidebar-hover);
+  color: var(--text-1);
+}
+
+.chevron {
+  flex: none;
+  transition: transform var(--duration-fast) var(--ease);
+}
+
+.sectionToggle[aria-expanded="true"] .chevron {
+  transform: rotate(90deg);
 }
 
 .clearInlineBtn {
@@ -269,7 +304,15 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  max-height: 128px;
   padding: 0 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.groupList[hidden],
+.tagCloud[hidden] {
+  display: none;
 }
 
 .tagChip,
@@ -356,7 +399,7 @@
   flex: 1;
   flex-direction: column;
   gap: 2px;
-  min-height: 0;
+  min-height: min(220px, 40%);
   padding: var(--space-2);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -938,6 +981,7 @@
   .row,
   .rowPinAction,
   .navItem,
+  .chevron,
   .groupMoreBtn,
   .tagChip,
   .tagMoreBtn,
