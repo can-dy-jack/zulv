@@ -119,6 +119,11 @@ describe("Markdown", () => {
     expect(render("see[^1]\n\n[^1]: the note")).not.toContain("md-external");
   });
 
+  it("marks the favicon so links starting with formatting are not treated as image links", () => {
+    const html = render("[`code` docs](https://example.com)");
+    expect(html).toMatch(/<a [^>]*><img [^>]*data-link-icon/);
+  });
+
   it("renders links whose text differs from the address with a tooltip trigger", () => {
     const html = render("[docs](https://example.com/a?b=1) and <https://example.com>");
     expect(html).toContain('data-state="closed"');

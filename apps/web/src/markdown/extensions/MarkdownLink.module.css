@@ -20,22 +20,25 @@
   overflow-wrap: anywhere;
 }
 
-/* inline-block 且不设 user-select: none,避免三击选中整段文字时在链接处中断 */
-.favicon {
+/* inline-block 且不设 user-select: none,避免三击选中整段文字时在链接处中断。
+   选择器带上 .link 和 img,权重要压过 styles.css 的 `.markdown img`(正文图片的边框、圆角和居中对齐) */
+.link img.favicon {
   display: inline-block;
   width: 14px;
   height: 14px;
   margin-inline-end: 0.25em;
+  border: 0;
   border-radius: 3px;
   vertical-align: -0.15em;
 }
 
 /* 加载完成前不占排版宽度,避免 Google 不可达或超时期间出现空白占位或裂图框 */
-.faviconPending {
+.link img.faviconPending {
   display: inline-block;
   width: 1px;
   height: 1px;
   margin-inline-end: -1px;
+  border: 0;
   opacity: 0;
   pointer-events: none;
   vertical-align: -0.15em;
@@ -50,8 +53,8 @@
 }
 
 /* 链接里只有图片(如徽章)时不显示前置 favicon */
-.link:has(> img) .favicon,
-.link:has(> img) .faviconPending,
-.link:has(> img) .brandIcon {
+.link:has(> img:not(:where([data-link-icon]))) .favicon,
+.link:has(> img:not(:where([data-link-icon]))) .faviconPending,
+.link:has(> img:not(:where([data-link-icon]))) .brandIcon {
   display: none;
 }

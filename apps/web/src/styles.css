@@ -455,14 +455,16 @@
 }
 
 /* 正文链接:默认无下划线,悬停/键盘聚焦时文字对比度提升(浅色变深、深色提亮),
-   下划线用 inline background-size 从左往右滑出,多行折行也能逐行贴合;排除图片徽章与脚注 */
+   下划线用 inline background-size 从左往右滑出,多行折行也能逐行贴合;排除图片徽章与脚注。
+   链接自己的 favicon 也是 img(data-link-icon),不算图片徽章 */
 .markdown a {
   color: var(--link);
   text-decoration: none;
   transition: color var(--duration-fast) var(--ease);
 }
 
-.markdown a:not([data-footnote-ref], [data-footnote-backref], :has(> img)) {
+.markdown
+  a:not([data-footnote-ref], [data-footnote-backref], :has(> img:not(:where([data-link-icon])))) {
   padding-bottom: 1px;
   background-image: linear-gradient(currentColor, currentColor);
   background-repeat: no-repeat;
@@ -479,7 +481,10 @@
 }
 
 .markdown
-  a:not([data-footnote-ref], [data-footnote-backref], :has(> img)):is(:hover, :focus-visible) {
+  a:not([data-footnote-ref], [data-footnote-backref], :has(> img:not(:where([data-link-icon])))):is(
+    :hover,
+    :focus-visible
+  ) {
   background-size: 100% 1px;
 }
 
@@ -505,7 +510,7 @@
   transform: translate(1px, -1px);
 }
 
-.markdown a:has(> img) > .md-external {
+.markdown a:has(> img:not(:where([data-link-icon]))) > .md-external {
   display: none;
 }
 

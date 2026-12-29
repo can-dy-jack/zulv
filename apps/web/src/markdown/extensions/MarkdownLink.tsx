@@ -55,6 +55,7 @@ const LinkFavicon = memo(function LinkFavicon({ host }: { readonly host: string 
       src={src}
       alt=""
       aria-hidden
+      data-link-icon
       draggable={false}
       className={status === "loaded" ? styles.favicon : styles.faviconPending}
       onLoad={(event) => {
