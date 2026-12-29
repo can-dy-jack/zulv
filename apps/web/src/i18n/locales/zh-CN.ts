@@ -1400,6 +1400,10 @@ export const zhCN = {
     imageTooLarge: "图片超过 10 MB，不能预览",
     open: "在右侧面板打开 {{path}}",
     toggleSpecTasks: "切换任务清单 / 原始文件视图",
+    togglePreview: "切换页面预览 / 源码",
+    previewBlocked: "已拦截页面引用的外部资源",
+    previewAllowNetwork: "允许联网",
+    previewUnavailable: "这个页面不能预览（太大，或指向了点开头的文件）",
   },
   rightPanel: {
     tabs: "右侧面板",

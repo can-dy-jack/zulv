@@ -37,6 +37,7 @@ import {
 } from "../orchestration/projection.ts";
 import { searchThread } from "../threads/search.ts";
 import { mentionsPath, readWorkspaceFile } from "../workspace/fileRead.ts";
+import { createHtmlPreviews } from "../workspace/htmlPreview.ts";
 import { workspaceSearchCwd } from "../workspace/fileSearch.ts";
 import {
   addProject,
@@ -183,6 +184,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listWorkspaceDirectory: "write",
   // 能读到工作目录里所有文件(含被 .gitignore 的,比如 .env),所以和发消息同级,只读连接不给
   readWorkspaceFile: "write",
+  openHtmlPreview: "write",
   getWorktreeDiff: "read",
   previewRewind: "read",
   getWorktreeStatus: "read",
@@ -375,6 +377,7 @@ export async function startWsServer(options: WsServerOptions) {
   const maxBuffered = options.maxBufferedBytes ?? MAX_BUFFERED_BYTES;
   const subscriptions = createSubscriptions(core.db, core.bus);
   const projectIcons = createProjectIcons();
+  const htmlPreviews = createHtmlPreviews();
   const mode: ServerMode = options.mode ?? "prod";
 
   const http: Server = createServer((request, response) => {
@@ -406,6 +409,7 @@ export async function startWsServer(options: WsServerOptions) {
       response.end();
       return;
     }
+    if (htmlPreviews.serve(request, response)) return;
     if (options.webDist !== undefined && serveStatic(options.webDist, request, response)) return;
     response.statusCode = 404;
     response.setHeader("Content-Type", "text/plain; charset=utf-8");
@@ -1589,6 +1593,16 @@ export async function startWsServer(options: WsServerOptions) {
             await readWorkspaceFile(base, frame.params.path, (path) =>
               mentionsPath(listThreadItems(core.db, thread.id), path),
             ),
+          );
+        }
+        case "openHtmlPreview": {
+          const thread = getThread(core.db, frame.params.threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          const base = workspaceSearchCwd(core.db, thread.projectId, thread.id);
+          if (base === null) throw new RpcError("not_found", "File not found.");
+          return reply<"openHtmlPreview">(
+            frame.id,
+            await htmlPreviews.open(base, frame.params.path, frame.params.network),
           );
         }
         case "searchWorkspaceFiles": {

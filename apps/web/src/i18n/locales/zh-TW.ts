@@ -1398,6 +1398,10 @@ export const zhTW = {
     imageTooLarge: "圖片超過 10 MB，無法預覽",
     open: "在右側面板開啟 {{path}}",
     toggleSpecTasks: "切換任務清單 / 原始檔案檢視",
+    togglePreview: "切換頁面預覽 / 原始碼",
+    previewBlocked: "已攔截頁面引用的外部資源",
+    previewAllowNetwork: "允許連網",
+    previewUnavailable: "這個頁面無法預覽（太大，或指向了點開頭的檔案）",
   },
   rightPanel: {
     tabs: "右側面板",

@@ -1,7 +1,7 @@
 import type { BlameInfo, WorkspaceFile } from "@zulv/contracts";
 import { RpcRequestError } from "@zulv/client-runtime/connection";
 import { isSpecTasksPath } from "@zulv/shared/specs";
-import { ListChecks, RefreshCw, UserRound } from "lucide-react";
+import { Eye, ListChecks, RefreshCw, UserRound } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { GalleryImage } from "../gallery/GalleryImage.tsx";
 import { useTranslation } from "../i18n/index.ts";
@@ -12,6 +12,7 @@ import { Button } from "../ui/Button.tsx";
 import { CopyIcon } from "../ui/CopyIcon.tsx";
 import { useCopied } from "../ui/useCopied.ts";
 import { renderFile } from "./fileRender.ts";
+import { HtmlPreview } from "./HtmlPreview.tsx";
 import styles from "./FileView.module.css";
 
 type Loaded =
@@ -29,7 +30,8 @@ interface FileViewProps {
 
 /**
  * 右侧面板里的文件(只读):顶栏是路径 + 刷新 + 复制路径,下面是带行号、语法高亮的内容,
- * 打开时跳到指定的行并把那一行标出来。懒加载(带着 highlight.js)。
+ * 打开时跳到指定的行并把那一行标出来。HTML 文件不带行号打开时先显示预览,可以切回源码。
+ * 懒加载(带着 highlight.js)。
  */
 export default function FileView({ threadId, path, line, openedAt }: FileViewProps) {
   const { t } = useTranslation();
@@ -37,6 +39,14 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
   const [reload, setReload] = useState(0);
   const [copied, copy] = useCopied();
   const [specTasksView, setSpecTasksView] = useState(true);
+  // HTML:不带行号默认预览;手动切换只对这一次打开有效,联网许可对这个文件有效
+  const fileKey = `${threadId}\n${path}`;
+  const openKey = `${fileKey}\n${openedAt}`;
+  const [previewChoice, setPreviewChoice] = useState<{ key: string; on: boolean } | null>(null);
+  const [networkFor, setNetworkFor] = useState<string | null>(null);
+  const isHtml = /\.html?$/i.test(path);
+  const preview = isHtml && (previewChoice?.key === openKey ? previewChoice.on : line === null);
+  const network = networkFor === fileKey;
   useEffect(() => {
     let live = true;
     setLoaded({ status: "loading" });
@@ -97,7 +107,7 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
     if (marker === null) return setBand(null);
     element.scrollTop = Math.max(0, marker.offsetTop - element.clientHeight / 3);
     setBand({ top: marker.offsetTop, height: marker.offsetHeight });
-  }, [rendered, line, openedAt]);
+  }, [rendered, line, openedAt, preview]);
 
   // 工作目录外的是绝对路径,太长:顶栏只写文件名,完整路径在悬停提示里
   const fullPath = file?.path ?? path;
@@ -124,7 +134,20 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
             <ListChecks size={13} strokeWidth={1.75} aria-hidden />
           </Button>
         )}
-        {file?.binary !== true && (
+        {isHtml && (
+          <Button
+            variant="ghost"
+            size="xs"
+            icon
+            aria-label={t("fileView.togglePreview")}
+            title={t("fileView.togglePreview")}
+            aria-pressed={preview}
+            onClick={() => setPreviewChoice({ key: openKey, on: !preview })}
+          >
+            <Eye size={13} strokeWidth={1.75} aria-hidden />
+          </Button>
+        )}
+        {!preview && file?.binary !== true && (
           <Button
             variant="ghost"
             size="xs"
@@ -158,7 +181,15 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
           <CopyIcon copied={copied} size={13} />
         </Button>
       </div>
-      {loaded.status === "loading" ? (
+      {preview ? (
+        <HtmlPreview
+          key={`${fileKey}\n${reload}\n${network}`}
+          threadId={threadId}
+          path={path}
+          network={network}
+          onAllowNetwork={() => setNetworkFor(fileKey)}
+        />
+      ) : loaded.status === "loading" ? (
         <p className={styles.message}>{t("fileView.loading")}</p>
       ) : loaded.status === "error" ? (
         <p className={styles.message} role="alert">

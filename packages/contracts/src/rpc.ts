@@ -1727,6 +1727,19 @@ export const ClientFrame = Schema.Union([
     }),
   }),
   /**
+   * 预览工作目录里的 `.html` / `.htm`:返回同源的预览地址(放进沙箱 iframe)。页面只能读它所在目录及以下的文件,
+   * `network` 为 true 才许加载 https 资源;`external` 表示 HTML 里引用了外部地址。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("openHtmlPreview"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      path: Schema.String.check(Schema.isMaxLength(4096)),
+      network: Schema.Boolean,
+    }),
+  }),
+  /**
    * 源代码管理里"文件"区:列工作目录里某个目录的直接子项(`path` 相对工作目录,"" 是根)。
    * 和 `searchWorkspaceFiles` 查同一份索引(不读磁盘目录),所以看不到被忽略的文件和空目录;
    * `refresh` 丢掉索引缓存重新建。目录在前,按名字自然排序。
@@ -2278,6 +2291,7 @@ export interface RpcResults {
   readonly searchThread: ThreadSearchResult;
   readonly listSlashCommands: ReadonlyArray<SlashCommand>;
   readonly readWorkspaceFile: WorkspaceFile;
+  readonly openHtmlPreview: { readonly url: string; readonly external: boolean };
   readonly searchWorkspaceFiles: {
     readonly entries: ReadonlyArray<WorkspaceEntry>;
     /** 结果或目录太多,没列全(再多打几个字缩小范围)。 */

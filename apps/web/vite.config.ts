@@ -22,6 +22,7 @@ export default defineConfig({
     // 页面和 /ws 同源;Vite 把 WebSocket 原样转发给 server,Origin 头不改写,server 照常校验。
     proxy: {
       "/ws": { target: SERVER_URL, ws: true },
+      "/html-preview/": { target: SERVER_URL },
     },
   },
 });

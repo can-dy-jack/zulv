@@ -1446,6 +1446,10 @@ export const en = {
     imageTooLarge: "The image is larger than 10 MB and can't be previewed.",
     open: "Open {{path}} in the side panel",
     toggleSpecTasks: "Toggle task list / raw file view",
+    togglePreview: "Toggle page preview / source",
+    previewBlocked: "External resources on this page were blocked.",
+    previewAllowNetwork: "Allow network",
+    previewUnavailable: "This page can't be previewed (too large, or it points to a dot file).",
   },
   rightPanel: {
     tabs: "Right panel",
