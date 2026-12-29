@@ -10,25 +10,36 @@ function num(record: Json, key: string): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** `_meta.kiro` 里的总占用百分比(0–100,相对模型窗口)。Kiro 不发 `usage_update`,上下文用量只有这个。 */
+export function parseKiroContextPercent(meta: unknown): number | null {
+  if (!isRecord(meta)) return null;
+  const kiro = meta["kiro"];
+  if (!isRecord(kiro)) return null;
+  const contextUsage = isRecord(kiro["contextUsage"]) ? kiro["contextUsage"] : kiro;
+  const percent = num(contextUsage, "usagePercentage");
+  return percent !== null && percent >= 0 ? percent : null;
+}
+
 /**
- * 解析 Kiro `session_info_update` 里 `_meta.kiro.breakdown` 的上下文构成(3.13.0 实测):
+ * 解析 Kiro `session_info_update` 里 `_meta.kiro.breakdown` 的上下文构成(3.14.0 实测):
  *
  * ```json
  * {
  *   "contextFiles":  { "tokens": 0, "percent": 0, "items": [] },
- *   "tools":         { "tokens": 6287, "percent": 0.6,
- *                      "builtin": { "tokens": 6287, "percent": 0.6 },
+ *   "tools":         { "tokens": 10948, "percent": 1.1,
+ *                      "builtin": { "tokens": 10948, "percent": 1.1 },
  *                      "mcp":     { "tokens": 0, "percent": 0 } },
  *   "memory":        { "tokens": 0, "percent": 0 },
- *   "kiroResponses": { "tokens": 0, "percent": 0 },
- *   "yourPrompts":   { "tokens": 4531, "percent": 0.5 },
+ *   "kiroResponses": { "tokens": 1, "percent": 0.1 },
+ *   "yourPrompts":   { "tokens": 7, "percent": 0.6 },
  *   "sessionFiles":  { "tokens": 0, "percent": 0, "items": [] }
  * }
  * ```
  *
- * 同时 `_meta.kiro.contextUsage` 带 `usagePercentage` 和 `summarizationThreshold`。
- * 认不出就返回 null。映射到 zulv 的分类:kiro 的分类和 zulv 的不完全一一对应,
- * 装不下的保留原文标签、key 为 null。
+ * 只有 `percent`(相对模型窗口,各项之和对得上总占用)可信:第一次模型请求之后 `tokens` 会对不上
+ * (上面的 `yourPrompts` 实际占 0.6% ≈ 6000 token)。窗口大小这里不知道,所以每项带上 `percent`、
+ * `size` 为 null,由服务端按窗口换算成 token。认不出就返回 null。
+ * 映射到 zulv 的分类:装不下的保留原文标签、key 为 null。
  */
 export function parseKiroContextBreakdown(meta: unknown): ContextBreakdownInfo | null {
   if (!isRecord(meta)) return null;
@@ -37,83 +48,40 @@ export function parseKiroContextBreakdown(meta: unknown): ContextBreakdownInfo |
   const breakdown = kiro["breakdown"];
   if (!isRecord(breakdown)) return null;
 
-  const categories: Array<{
-    key: ContextBreakdownInfo["categories"][number]["key"];
-    label: string;
-    tokens: number;
-  }> = [];
-  let used = 0;
+  const categories: Array<ContextBreakdownInfo["categories"][number]> = [];
 
   const addCategory = (
     key: ContextBreakdownInfo["categories"][number]["key"],
     label: string,
-    tokens: number,
+    ...entries: unknown[]
   ) => {
-    if (tokens <= 0) return;
-    categories.push({ key, label, tokens });
-    used += tokens;
+    let tokens = 0;
+    let percent = 0;
+    for (const entry of entries) {
+      if (!isRecord(entry)) continue;
+      tokens += num(entry, "tokens") ?? 0;
+      percent += num(entry, "percent") ?? 0;
+    }
+    if (percent > 0) categories.push({ key, label, tokens, percent });
   };
 
-  // tools:builtin → systemTools,tools.mcp → mcpTools
+  // tools:builtin → systemTools,tools.mcp → mcpTools;没有细分时整个归到 systemTools
   const tools = breakdown["tools"];
   if (isRecord(tools)) {
-    const builtin = isRecord(tools["builtin"]) ? num(tools["builtin"], "tokens") : null;
-    const mcp = isRecord(tools["mcp"]) ? num(tools["mcp"], "tokens") : null;
-    const total = num(tools, "tokens");
-    // 有细分用细分,没有细分用总数归到 systemTools
-    if (builtin !== null || mcp !== null) {
-      if (builtin !== null) addCategory("systemTools", "Tools", builtin);
-      if (mcp !== null) addCategory("mcpTools", "MCP Tools", mcp);
-    } else if (total !== null) {
-      addCategory("systemTools", "Tools", total);
-    }
+    if (isRecord(tools["builtin"]) || isRecord(tools["mcp"])) {
+      addCategory("systemTools", "Tools", tools["builtin"]);
+      addCategory("mcpTools", "MCP Tools", tools["mcp"]);
+    } else addCategory("systemTools", "Tools", tools);
   }
-
-  // memory → memoryFiles
-  const memory = breakdown["memory"];
-  if (isRecord(memory)) {
-    const tokens = num(memory, "tokens");
-    if (tokens !== null) addCategory("memoryFiles", "Memory", tokens);
-  }
-
-  // yourPrompts + kiroResponses → messages
-  const prompts = isRecord(breakdown["yourPrompts"])
-    ? num(breakdown["yourPrompts"], "tokens")
-    : null;
-  const responses = isRecord(breakdown["kiroResponses"])
-    ? num(breakdown["kiroResponses"], "tokens")
-    : null;
-  const messages = (prompts ?? 0) + (responses ?? 0);
-  if (messages > 0) addCategory("messages", "Messages", messages);
-
+  addCategory("memoryFiles", "Memory", breakdown["memory"]);
+  addCategory("messages", "Messages", breakdown["yourPrompts"], breakdown["kiroResponses"]);
   // contextFiles / sessionFiles:zulv 没有对应分类,保留原文标签
-  const contextFiles = isRecord(breakdown["contextFiles"])
-    ? num(breakdown["contextFiles"], "tokens")
-    : null;
-  if (contextFiles !== null) addCategory(null, "Context Files", contextFiles);
-
-  const sessionFiles = isRecord(breakdown["sessionFiles"])
-    ? num(breakdown["sessionFiles"], "tokens")
-    : null;
-  if (sessionFiles !== null) addCategory(null, "Session Files", sessionFiles);
+  addCategory(null, "Context Files", breakdown["contextFiles"]);
+  addCategory(null, "Session Files", breakdown["sessionFiles"]);
 
   if (categories.length === 0) return null;
-
-  // 上下文总量:Kiro 给的是百分比(usagePercentage),没有绝对 token 数。
-  // 用已用 token 除以百分比反推总量;算不出来就是 null。
-  const contextUsage = isRecord(kiro["contextUsage"]) ? kiro["contextUsage"] : null;
-  const usagePercentage =
-    contextUsage !== null ? num(contextUsage, "usagePercentage") : num(kiro, "usagePercentage");
-  const size =
-    usagePercentage !== null && usagePercentage > 0
-      ? Math.round((used / usagePercentage) * 100)
-      : null;
-
-  return {
-    categories,
-    used,
-    size,
-  };
+  const used = categories.reduce((sum, category) => sum + category.tokens, 0);
+  return { categories, used, size: null };
 }
 
 /**

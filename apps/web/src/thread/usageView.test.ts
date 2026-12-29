@@ -100,6 +100,14 @@ describe("contextView", () => {
   });
 });
 
+describe("contextView window", () => {
+  it("draws the bar against the window in the header, not the one measured with it", () => {
+    const view = contextView(context(), { ...breakdown(), size: 100_000 }, null);
+    expect(view?.size).toBe(200_000);
+    expect(view?.categories?.[0]?.share).toBe(0.01);
+  });
+});
+
 describe("segments", () => {
   it("leaves out empty token parts", () => {
     expect(tokenSegments(stats().tokens)).toEqual([

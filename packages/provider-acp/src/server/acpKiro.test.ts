@@ -3,6 +3,7 @@ import {
   KIRO_AUTOPILOT_CONFIG_ID,
   kiroAutopilotValue,
   parseKiroContextBreakdown,
+  parseKiroContextPercent,
   parseKiroTurnCredits,
 } from "./acpKiro.ts";
 
@@ -60,152 +61,59 @@ describe("parseKiroTurnCredits", () => {
 });
 
 describe("parseKiroContextBreakdown", () => {
-  it("parses the full breakdown from real Kiro 3.13.0 output", () => {
-    const meta = {
-      kiro: {
-        contextUsage: { usagePercentage: 1.1, summarizationThreshold: 80 },
-        breakdown: {
-          contextFiles: { tokens: 0, percent: 0, items: [] },
-          tools: {
-            tokens: 6287,
-            percent: 0.6,
-            builtin: { tokens: 6287, percent: 0.6 },
-            mcp: { tokens: 0, percent: 0 },
-          },
-          memory: { tokens: 0, percent: 0 },
-          kiroResponses: { tokens: 0, percent: 0 },
-          yourPrompts: { tokens: 4531, percent: 0.5 },
-          sessionFiles: { tokens: 0, percent: 0, items: [] },
-        },
-        kind: "context_usage",
-        usagePercentage: 1.1,
-        summarizationThreshold: 80,
-      },
-    };
-    const result = parseKiroContextBreakdown(meta);
-    expect(result).not.toBeNull();
-    expect(result!.used).toBe(6287 + 4531);
-    // tools.builtin → systemTools, yourPrompts → messages
-    const keys = result!.categories.map((c) => c.key);
-    expect(keys).toContain("systemTools");
-    expect(keys).toContain("messages");
-    // 0-token 的分类不出现
-    expect(keys).not.toContain("mcpTools");
-    expect(keys).not.toContain("memoryFiles");
-    // size 从 usagePercentage 反推:10818 / 1.1 * 100 ≈ 983454
-    expect(result!.size).toBeGreaterThan(0);
+  const entry = (tokens: number, percent: number) => ({ tokens, percent });
+  const parse = (breakdown: unknown) => parseKiroContextBreakdown({ kiro: { breakdown } });
+
+  // 3.14.0 实测:第一次模型请求之后 tokens 对不上,只有 percent 加起来等于总占用
+  it("keeps each category's share of the window", () => {
+    const result = parse({
+      contextFiles: entry(0, 0),
+      tools: { ...entry(10948, 1.1), builtin: entry(10948, 1.1), mcp: entry(0, 0) },
+      memory: entry(0, 0),
+      kiroResponses: entry(1, 0.1),
+      yourPrompts: entry(7, 0.6),
+      sessionFiles: entry(0, 0),
+    });
+    expect(result?.size).toBeNull();
+    expect(result?.categories.map((c) => [c.key, c.tokens])).toEqual([
+      ["systemTools", 10948],
+      ["messages", 8],
+    ]);
+    expect(result?.categories[0]?.percent).toBe(1.1);
+    expect(result?.categories[1]?.percent).toBeCloseTo(0.7);
   });
 
-  it("skips zero-token categories", () => {
-    const meta = {
-      kiro: {
-        breakdown: {
-          tools: { tokens: 0, percent: 0, builtin: { tokens: 0 }, mcp: { tokens: 0 } },
-          memory: { tokens: 0 },
-          yourPrompts: { tokens: 0 },
-          kiroResponses: { tokens: 0 },
-        },
-      },
-    };
-    expect(parseKiroContextBreakdown(meta)).toBeNull();
+  it("maps memory, unsplit tools and the file categories", () => {
+    const result = parse({
+      tools: entry(5000, 1),
+      memory: entry(2000, 0.5),
+      contextFiles: entry(1000, 0.2),
+      sessionFiles: entry(2000, 0.4),
+    });
+    expect(result?.categories.map((c) => [c.key, c.label])).toEqual([
+      ["systemTools", "Tools"],
+      ["memoryFiles", "Memory"],
+      [null, "Context Files"],
+      [null, "Session Files"],
+    ]);
   });
 
-  it("returns null for missing or malformed meta", () => {
+  it("returns null for empty, missing or malformed meta", () => {
+    expect(parse({ memory: entry(0, 0) })).toBeNull();
+    expect(parse("not-an-object")).toBeNull();
     expect(parseKiroContextBreakdown(null)).toBeNull();
-    expect(parseKiroContextBreakdown({})).toBeNull();
     expect(parseKiroContextBreakdown({ kiro: {} })).toBeNull();
-    expect(parseKiroContextBreakdown({ kiro: { breakdown: "not-an-object" } })).toBeNull();
   });
+});
 
-  it("handles tools without builtin/mcp split", () => {
-    const meta = {
-      kiro: {
-        breakdown: {
-          tools: { tokens: 5000, percent: 1 },
-          yourPrompts: { tokens: 3000 },
-        },
-      },
-    };
-    const result = parseKiroContextBreakdown(meta);
-    expect(result).not.toBeNull();
-    expect(result!.used).toBe(8000);
-    const toolsCat = result!.categories.find((c) => c.key === "systemTools");
-    expect(toolsCat?.tokens).toBe(5000);
-  });
-
-  it("maps memory to memoryFiles", () => {
-    const meta = {
-      kiro: {
-        breakdown: {
-          memory: { tokens: 2000, percent: 0.5 },
-        },
-      },
-    };
-    const result = parseKiroContextBreakdown(meta);
-    expect(result).not.toBeNull();
-    const memCat = result!.categories.find((c) => c.key === "memoryFiles");
-    expect(memCat?.tokens).toBe(2000);
-    expect(memCat?.label).toBe("Memory");
-  });
-
-  it("combines yourPrompts and kiroResponses into messages", () => {
-    const meta = {
-      kiro: {
-        breakdown: {
-          yourPrompts: { tokens: 3000 },
-          kiroResponses: { tokens: 5000 },
-        },
-      },
-    };
-    const result = parseKiroContextBreakdown(meta);
-    expect(result).not.toBeNull();
-    const msgCat = result!.categories.find((c) => c.key === "messages");
-    expect(msgCat?.tokens).toBe(8000);
-  });
-
-  it("keeps unmapped categories with null key and original label", () => {
-    const meta = {
-      kiro: {
-        breakdown: {
-          contextFiles: { tokens: 1000 },
-          sessionFiles: { tokens: 2000 },
-        },
-      },
-    };
-    const result = parseKiroContextBreakdown(meta);
-    expect(result).not.toBeNull();
-    const nullKeyCats = result!.categories.filter((c) => c.key === null);
-    expect(nullKeyCats).toHaveLength(2);
-    expect(nullKeyCats.map((c) => c.label)).toContain("Context Files");
-    expect(nullKeyCats.map((c) => c.label)).toContain("Session Files");
-  });
-
-  it("derives size from usagePercentage when available", () => {
-    const meta = {
-      kiro: {
-        contextUsage: { usagePercentage: 50 },
-        breakdown: {
-          yourPrompts: { tokens: 1000 },
-        },
-      },
-    };
-    const result = parseKiroContextBreakdown(meta);
-    expect(result).not.toBeNull();
-    // 1000 / 50 * 100 = 2000
-    expect(result!.size).toBe(2000);
-  });
-
-  it("size is null when usagePercentage is missing", () => {
-    const meta = {
-      kiro: {
-        breakdown: {
-          yourPrompts: { tokens: 1000 },
-        },
-      },
-    };
-    const result = parseKiroContextBreakdown(meta);
-    expect(result).not.toBeNull();
-    expect(result!.size).toBeNull();
+describe("parseKiroContextPercent", () => {
+  it("reads the overall usage percentage", () => {
+    expect(parseKiroContextPercent({ kiro: { contextUsage: { usagePercentage: 1.77 } } })).toBe(
+      1.77,
+    );
+    expect(parseKiroContextPercent({ kiro: { usagePercentage: 0 } })).toBe(0);
+    expect(parseKiroContextPercent({ kiro: { kind: "turn_end" } })).toBeNull();
+    expect(parseKiroContextPercent(undefined)).toBeNull();
   });
 });
 

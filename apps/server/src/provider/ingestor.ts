@@ -814,6 +814,20 @@ export function createIngestor({
       });
     },
 
+    /** 只报百分比的 agent(Kiro):按窗口大小换算;窗口不知道就当没报。 */
+    contextPercent(
+      threadId: string,
+      agentId: string,
+      percent: number,
+      support: CompactionSupport,
+    ): void {
+      const thread = getThread(db, threadId);
+      if (thread === null) return;
+      const size = thread.contextWindow ?? contextWindowOf(agentId, thread.modelId ?? null);
+      if (size === null) return;
+      this.context(threadId, agentId, { used: (percent / 100) * size, size }, support);
+    },
+
     /** 会话重开了(兜底压缩、换了 agent):之前谁报过用量不再作数。 */
     forgetContext(threadId: string): void {
       const entry = contexts.get(threadId);
@@ -825,6 +839,7 @@ export function createIngestor({
       // 用量不属于回合,走 `context()`(由会话层转过来);命令列表由会话层自己记
       if (
         event.type === "context.updated" ||
+        event.type === "context.percent" ||
         event.type === "commands.updated" ||
         event.type === "promptSuggestion.updated" ||
         event.type === "title.updated" ||

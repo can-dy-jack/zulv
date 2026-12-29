@@ -88,6 +88,7 @@ import {
   KIRO_AUTOPILOT_CONFIG_ID,
   kiroAutopilotValue,
   parseKiroContextBreakdown,
+  parseKiroContextPercent,
   parseKiroTurnCredits,
 } from "./acpKiro.ts";
 import { parseQoderSessionCredits } from "./acpQoder.ts";
@@ -3127,6 +3128,8 @@ class AcpSession implements ProviderSession {
         const fxRecovery = parseFxRecovery(update._meta);
         if (fxRecovery !== null) this.onFxRecovery(fxRecovery);
         if (this.kiroContext) {
+          const percent = parseKiroContextPercent(update._meta);
+          if (percent !== null) this.emit({ type: "context.percent", percent });
           const breakdown = parseKiroContextBreakdown(update._meta);
           if (breakdown !== null) this.kiroContextCache = breakdown;
         }

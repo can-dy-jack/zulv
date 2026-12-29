@@ -80,6 +80,23 @@ export function createContextInspector({
     }
   }
 
+  /** 按百分比报的构成(Kiro)换算成 token;窗口大小不知道就当没读到。 */
+  function resolvePercents(
+    threadId: string,
+    info: ContextBreakdownInfo,
+  ): ContextBreakdownInfo | null {
+    if (!info.categories.some((category) => category.percent !== undefined)) return info;
+    const size = getThread(db, threadId)?.context?.size ?? null;
+    if (size === null) return null;
+    const categories = info.categories.map(({ percent = 0, key, label }) => ({
+      key,
+      label,
+      tokens: Math.round((percent / 100) * size),
+    }));
+    const used = categories.reduce((sum, category) => sum + category.tokens, 0);
+    return { ...info, categories, used, size };
+  }
+
   const cachedOf = (threadId: string): Cached | undefined => {
     const entry = stored(threadId);
     return entry?.data != null && entry.data.agentId !== agentOf(threadId) ? undefined : entry;
@@ -91,7 +108,8 @@ export function createContextInspector({
     key: string,
   ): Promise<ContextBreakdown | null> {
     const agentId = agentOf(threadId);
-    const result = await inspect().catch(() => null);
+    const reported = await inspect().catch(() => null);
+    const result = reported === null ? null : resolvePercents(threadId, reported);
     const data: ContextBreakdown | null =
       result === null ? null : { ...result, measuredAt: now(), agentId };
     // 读不出来时保留上一次的结果(只更新时间,免得马上又探)

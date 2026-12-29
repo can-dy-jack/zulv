@@ -227,6 +227,14 @@ export type AdapterEvent =
     }
   | {
       /**
+       * 只知道上下文占了窗口的百分之几(0–100)的 agent(Kiro);token 数由服务端按窗口大小换算。
+       * 不属于某个回合。
+       */
+      readonly type: "context.percent";
+      readonly percent: number;
+    }
+  | {
+      /**
        * agent 预测的用户下一条消息(整份替换);`null` = 没有或被撤回(用户发了新 prompt、agent 又开始干活)。
        * 不属于某个回合:一轮结束后才来。
        */
@@ -507,6 +515,11 @@ export interface ContextBreakdownInfo {
       | null;
     readonly label: string;
     readonly tokens: number;
+    /**
+     * 占模型窗口的百分比(0–100)。给了它的(Kiro),`tokens` 不作数:服务端按窗口换算,
+     * 换算前 `size` / `used` 也不作数。
+     */
+    readonly percent?: number;
   }>;
   readonly used: number;
   readonly size: number | null;

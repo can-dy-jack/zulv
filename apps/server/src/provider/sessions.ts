@@ -182,6 +182,8 @@ export function createSessions({
       }
       if (event.type === "context.updated")
         return ingestor.context(threadId, agentId, event, session.compaction());
+      if (event.type === "context.percent")
+        return ingestor.contextPercent(threadId, agentId, event.percent, session.compaction());
       if (event.type === "turn.usage") return usage?.record(threadId, agentId, event);
       if (event.type === "turn.credits") {
         // 每点价格按预设(实例的 base)算:几个 Kiro 实例共用一个价格;Qoder 的命令行实例也归到 qoder

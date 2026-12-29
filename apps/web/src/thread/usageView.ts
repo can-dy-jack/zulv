@@ -73,7 +73,8 @@ export function contextView(
   const size = context?.size ?? exact?.size ?? windowSize;
   const percent =
     size === null || size <= 0 ? null : Math.min(100, Math.max(0, Math.round((used / size) * 100)));
-  const scale = exact?.size ?? size ?? exact?.used ?? 0;
+  // 和右上角、"剩余"用同一个窗口大小,条的长度才对得上
+  const scale = size ?? exact?.used ?? 0;
   const inContext = exact?.categories.filter((category) => category.key !== "deferredTools") ?? [];
   const deferred = exact?.categories
     .filter((category) => category.key === "deferredTools")
@@ -82,7 +83,7 @@ export function contextView(
     used,
     size,
     percent,
-    estimated: context?.estimated === true && exact === null,
+    estimated: context?.estimated === true,
     categories:
       exact === null || inContext.length === 0
         ? null
