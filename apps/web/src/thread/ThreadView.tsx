@@ -4,7 +4,6 @@ import {
   isActiveRunStatus,
   isCompactRun,
   isScratchProject,
-  type Attachment,
   type Command,
   type RuntimeMode,
   type RuntimeAnswer,
@@ -89,6 +88,7 @@ import {
   type TimelineRewind,
 } from "./Timeline.tsx";
 import { RewindBar } from "./RewindBar.tsx";
+import { useRewindSession } from "./rewindSession.ts";
 import { copyAttachment } from "../composer/attachments.ts";
 import { errorText } from "../i18n/messages.ts";
 import type { MenuItem } from "../ui/Menu.tsx";
@@ -280,14 +280,7 @@ export function ThreadView({
   const projectionRef = useRef(state.projection);
   projectionRef.current = state.projection;
   // 正在"回退并重写"的那条用户消息:它放在底部输入框里,发送时才真正回退
-  const [rewinding, setRewinding] = useState<{
-    readonly nonce: string;
-    readonly runId: string;
-    readonly text: string;
-    readonly attachments: ReadonlyArray<Attachment>;
-    readonly restoreFiles: boolean;
-  } | null>(null);
-  useEffect(() => setRewinding(null), [threadId]);
+  const [rewinding, setRewinding, beginRewind] = useRewindSession(threadId);
   const rewindRun = useCallback(
     (runId: string, input: { readonly message?: EditedMessage; readonly restoreFiles: boolean }) =>
       void thread.send({
@@ -655,9 +648,15 @@ export function ThreadView({
         : settleBusy
           ? t("rewind.busy")
           : null;
+  // 记着的回退状态可能过时了:现在不能回退,或那一轮已经不在了。连上、读到对话之前不下结论
+  const rewindStale =
+    rewinding !== null &&
+    canWrite &&
+    projection !== null &&
+    (rewindBlocked !== null || !projection.runs.some((run) => run.id === rewinding.runId));
   useEffect(() => {
-    if (rewindBlocked !== null) setRewinding(null);
-  }, [rewindBlocked]);
+    if (rewindStale) setRewinding(null);
+  }, [rewindStale, setRewinding]);
   const sharedDirectory = projection?.thread.worktree === undefined;
   const rewind = useMemo<TimelineRewind | null>(
     () =>
@@ -682,12 +681,10 @@ export function ThreadView({
                 .request("previewRewind", { threadId, fromRunId: runId })
                 .then((result) => result.files),
             beginEdit: (item) =>
-              setRewinding({
-                nonce: newId(),
+              beginRewind(newId(), {
                 runId: item.runId,
                 text: item.text,
                 attachments: item.attachments ?? [],
-                restoreFiles: false,
               }),
             rewind: rewindRun,
             fork: (point, message) => void forkThread(point, message),
@@ -1310,8 +1307,6 @@ export function ThreadView({
                           ? null
                           : {
                               nonce: rewinding.nonce,
-                              text: rewinding.text,
-                              attachments: rewinding.attachments,
                               banner: (
                                 <RewindBar
                                   key={rewinding.nonce}

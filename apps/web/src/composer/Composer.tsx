@@ -1,4 +1,5 @@
-import { loadDraft, usePersistedDraft } from "./composerDrafts.ts";
+import { loadDraft, rewindDraftKey, usePersistedDraft } from "./composerDrafts.ts";
+import { patchFile, updateFiles, useComposerFiles } from "./composerFiles.ts";
 import {
   expandOne,
   expandPastes,
@@ -14,7 +15,6 @@ import {
 import { appendToDraft, useComposerInsert } from "./composerInsert.ts";
 import {
   isCompactRun,
-  isInlineImage,
   MAX_ATTACHMENTS,
   MAX_IMAGES,
   type Attachment,
@@ -58,14 +58,7 @@ import { insertPromptAtCursor } from "../prompts/promptLibrary.ts";
 import { AttachmentThumbs } from "./AttachmentThumbs.tsx";
 import { FileTypeIcon } from "./FileTypeIcon.tsx";
 import { QueuedMessageEditor, type QueuedDraft } from "./QueuedMessageEditor.tsx";
-import {
-  attachmentDataUrl,
-  formatFileSize,
-  isImageFile,
-  pickFiles,
-  readPreview,
-  uploadFile,
-} from "./attachments.ts";
+import { formatFileSize, isImageFile, pickFiles, readPreview, uploadFile } from "./attachments.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
 import { altSendLabel, isAltSendEvent, shouldSteer, useBusySend } from "./busySend.ts";
 import {
@@ -94,10 +87,11 @@ import type { MascotAgentActivity } from "./mascot/pandaModel.ts";
 
 /** 回退到某条消息重新开始:消息放回输入框,发送时才真正回退(之后的回合丢弃);模型、思考强度照常在底栏改。 */
 export interface ComposerRewinding {
-  /** 每次开始回退换一个:变了就重新把消息放进输入框。 */
+  /**
+   * 每次开始回退换一个:输入框换到 `rewindDraftKey(draftKey, nonce)` 这份草稿
+   * (开始时由调用方把那条消息放进去)。
+   */
   readonly nonce: string;
-  readonly text: string;
-  readonly attachments: ReadonlyArray<Attachment>;
   /** 输入框顶部的说明(丢几轮、要不要还原文件)。 */
   readonly banner: ReactNode;
   readonly onCancel: () => void;
@@ -122,8 +116,8 @@ interface ComposerProps {
   readonly disabledReason?: string;
   /** 工作区还未就绪时仍可编辑草稿，只阻止发送。 */
   readonly sendBlockedReason?: string | undefined;
-  /** 草稿的存放位置(`composerDrafts.ts`):切线程、刷新后还在;不传就不记。 */
-  readonly draftKey?: string;
+  /** 草稿的存放位置(`composerDrafts.ts`):文字和附件切线程、刷新后还在。 */
+  readonly draftKey: string;
   /** `steer`:回合进行中,要插进这一轮(而不是排队)。 */
   readonly onSend: (
     text: string,
@@ -183,17 +177,6 @@ const MAX_HEIGHT = 220;
 /** `/model` 打开的就是这条命令(模型选择器自己注册的)。 */
 const MODEL_PICKER_COMMAND = "toggle-model-picker";
 
-/** 输入框里的一个附件:图片有缩略图,文件显示图标、名字和大小。 */
-interface ComposerImage {
-  readonly key: string;
-  readonly name: string;
-  readonly image: boolean;
-  readonly size: number;
-  readonly preview: string | null;
-  readonly status: "uploading" | "ready" | "failed";
-  readonly attachment?: Attachment;
-}
-
 export function Composer({
   activeRun,
   queuedRuns,
@@ -230,18 +213,29 @@ export function Composer({
     clearTimeout(typingTimer.current);
     typingTimer.current = setTimeout(() => setTyping(false), 1600);
   };
-  const [loaded] = useState(() =>
-    draftKey === undefined ? { text: "", pastes: [] } : loadDraft(draftKey),
-  );
-  const [draft, setDraft] = useState(loaded.text);
-  // 长粘贴收成草稿里的占位符,原文在这里,发送时换回去(见 pastedText.ts)
-  const [pastes, setPastes] = useState<ReadonlyArray<Paste>>(loaded.pastes);
-  // 回退期间输入框里是那条消息,不能当草稿存下来
-  usePersistedDraft(rewinding === null ? draftKey : undefined, draft, pastes);
+  // 回退期间换一份草稿,原来的文字和附件原样留着
+  const slot = rewinding === null ? draftKey : rewindDraftKey(draftKey, rewinding.nonce);
+  const [content, setContent] = useState(() => ({ slot, ...loadDraft(slot) }));
+  if (content.slot !== slot) setContent({ slot, ...loadDraft(slot) });
+  // 长粘贴收成草稿里的占位符,原文在 pastes 里,发送时换回去(见 pastedText.ts)
+  const { text: draft, pastes } = content;
+  const setDraft = (next: string | ((current: string) => string)) =>
+    setContent((current) => ({
+      ...current,
+      text: typeof next === "function" ? next(current.text) : next,
+    }));
+  const setPastes = (
+    next: ReadonlyArray<Paste> | ((current: ReadonlyArray<Paste>) => ReadonlyArray<Paste>),
+  ) =>
+    setContent((current) => ({
+      ...current,
+      pastes: typeof next === "function" ? next(current.pastes) : next,
+    }));
+  usePersistedDraft(content.slot, draft, pastes);
   const composerTrigger = useComposerTrigger();
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
-  const [images, setImages] = useState<ComposerImage[]>([]);
+  const images = useComposerFiles(slot);
   const [imageError, setImageError] = useState<string | null>(null);
   // 正在原地编辑的排队消息:草稿放在这里,这条消息开始了(或被取消)时还能把改过的文字救回输入框
   const [editing, setEditing] = useState<
@@ -256,43 +250,14 @@ export function Composer({
     setDraft((current) => appendToDraft(current, editing.text));
     setQueueNotice(t("composer.queuedLeftWhileEditing"));
   }, [editingGone, editing, t]);
-  // 开始回退:原来的草稿和图片先收着,把那条消息放进输入框;结束(发送、取消)后原样放回
-  const stash = useRef<{
-    draft: string;
-    pastes: ReadonlyArray<Paste>;
-    images: ComposerImage[];
-  } | null>(null);
   const rewindNonce = rewinding?.nonce;
+  const shownNonce = useRef(rewindNonce);
   useEffect(() => {
-    if (rewinding === null) {
-      if (stash.current === null) return;
-      setDraft(stash.current.draft);
-      setPastes(stash.current.pastes);
-      setImages(stash.current.images);
-      stash.current = null;
-      composerTrigger.reset("", 0);
-      return;
-    }
-    stash.current ??= { draft, pastes, images };
-    setDraft(rewinding.text);
-    setPastes([]);
+    if (shownNonce.current === rewindNonce) return;
+    shownNonce.current = rewindNonce;
     setImageError(null);
-    const restored = rewinding.attachments.map<ComposerImage>((attachment) => ({
-      key: crypto.randomUUID(),
-      name: attachment.name,
-      image: isInlineImage(attachment),
-      size: attachment.size,
-      preview: null,
-      status: "ready",
-      attachment,
-    }));
-    setImages(restored);
-    for (const image of restored)
-      if (image.image)
-        void attachmentDataUrl(image.attachment!.id).then((preview) => {
-          if (preview !== null) patchImage(image.key, { preview });
-        });
-    composerTrigger.reset(rewinding.text, rewinding.text.length);
+    if (rewindNonce === undefined) return composerTrigger.reset("", 0);
+    composerTrigger.reset(draft, draft.length);
     placeCaret();
     // 只在开始 / 结束回退时跑
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -508,7 +473,7 @@ export function Composer({
     setDraft("");
     setPastes([]);
     composerTrigger.reset("", 0);
-    setImages([]);
+    updateFiles(slot, () => []);
     setImageError(null);
     setQueueNotice(null);
   }
@@ -544,12 +509,6 @@ export function Composer({
     requestAnimationFrame(() => textarea.current?.focus());
   }
 
-  function patchImage(key: string, patch: Partial<ComposerImage>) {
-    setImages((current) =>
-      current.map((image) => (image.key === key ? { ...image, ...patch } : image)),
-    );
-  }
-
   function addFiles(files: ReadonlyArray<File>) {
     if (attachGate === undefined || disabled) return;
     if (attachGate.blocked !== undefined) return setImageError(attachGate.blocked);
@@ -572,7 +531,7 @@ export function Composer({
     for (const file of accepted) {
       const key = crypto.randomUUID();
       const image = isImageFile(file);
-      setImages((current) => [
+      updateFiles(slot, (current) => [
         ...current,
         {
           key,
@@ -585,12 +544,12 @@ export function Composer({
       ]);
       if (image)
         void readPreview(file).then(
-          (preview) => patchImage(key, { preview }),
+          (preview) => patchFile(slot, key, { preview }),
           () => {},
         );
       uploadFile(file).then(
-        (attachment) => patchImage(key, { status: "ready", attachment }),
-        () => patchImage(key, { status: "failed" }),
+        (attachment) => patchFile(slot, key, { status: "ready", attachment }),
+        () => patchFile(slot, key, { status: "failed" }),
       );
     }
   }
@@ -1040,7 +999,7 @@ export function Composer({
                     aria-label={t("attach.remove")}
                     title={t("attach.remove")}
                     onClick={() =>
-                      setImages((current) => current.filter((x) => x.key !== image.key))
+                      updateFiles(slot, (current) => current.filter((x) => x.key !== image.key))
                     }
                   >
                     <X size={12} strokeWidth={2} aria-hidden />

@@ -9,6 +9,8 @@ const SAVE_DELAY_MS = 300;
 
 export const NEW_THREAD_DRAFT_KEY = "new";
 export const threadDraftKey = (threadId: string): string => `thread:${threadId}`;
+/** "回退并重写"时改到一半的消息单独一份,原来的草稿不动。 */
+export const rewindDraftKey = (key: string, nonce: string): string => `${key}:rewind:${nonce}`;
 
 export interface StoredDraft {
   readonly text: string;
@@ -91,28 +93,24 @@ export function saveDraft(key: string, text: string, pastes: ReadonlyArray<Paste
   }
 }
 
-/** 输入框里调用:草稿变了稍等一下就存;卸载(切线程)和关页面时立刻存。`key` 不传就不记。 */
-export function usePersistedDraft(
-  key: string | undefined,
-  draft: string,
-  pastes: ReadonlyArray<Paste>,
-): void {
+/** 输入框里调用:草稿变了稍等一下就存;换草稿、卸载(切线程)和关页面时立刻存。 */
+export function usePersistedDraft(key: string, draft: string, pastes: ReadonlyArray<Paste>): void {
+  // 在 effect 里更新:换 `key` 时下面的清理先跑,拿到的还是旧草稿那一份
   const latest = useRef({ key, draft, pastes });
-  latest.current = { key, draft, pastes };
   useEffect(() => {
-    if (key === undefined) return;
+    latest.current = { key, draft, pastes };
     const timer = setTimeout(() => saveDraft(key, draft, pastes), SAVE_DELAY_MS);
     return () => clearTimeout(timer);
   }, [key, draft, pastes]);
   useEffect(() => {
     const flush = () => {
       const { key: current, draft: text, pastes: held } = latest.current;
-      if (current !== undefined) saveDraft(current, text, held);
+      saveDraft(current, text, held);
     };
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, []);
+  }, [key]);
 }

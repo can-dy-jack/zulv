@@ -23,11 +23,12 @@ import { nowIso, type Db } from "../persistence/db.ts";
 
 // 附件的存储:图片本体在 `<root>/<id>`,其它文件在 `<root>/<id>/<文件名>`(保留扩展名,agent 靠它认类型),
 // 元数据在 attachments 表。上传是分块的(WebSocket 单帧上限 1MB),块边收边追加到 `<root>/.partial/<uploadId>`,
-// 最后一块到了才校验、挪到正式位置。第一次随消息发出时才记下属于哪个线程;一直没被用上的(上传了又放弃)过一天就清掉。
+// 最后一块到了才校验、挪到正式位置。第一次随消息发出时才记下属于哪个线程;一直没被用上的(上传了又放弃)过 7 天就清掉。
 
 const MAX_PENDING_UPLOADS = 16;
 const PENDING_TTL_MS = 10 * 60 * 1000;
-const ORPHAN_AGE_MS = 24 * 60 * 60 * 1000;
+/** 输入框草稿里的附件还没发出去,留久一点。 */
+const ORPHAN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_NAME_LENGTH = 120;
 /** 文件名落盘时的字节上限(文件系统一般是 255 字节,中文名很容易超)。 */
 const MAX_NAME_BYTES = 200;
@@ -331,7 +332,7 @@ export function createAttachmentStore({
       remove(ofThread(threadId).map((attachment) => attachment.id));
     },
 
-    /** 上传了却一直没被消息用上的(放弃发送):超过一天就清掉;上次没传完留下的半截也清掉。 */
+    /** 上传了却一直没被消息用上的(放弃发送):超过 7 天就清掉;上次没传完留下的半截也清掉。 */
     sweepOrphans(): void {
       const cutoff = new Date(now() - ORPHAN_AGE_MS).toISOString();
       const rows = db

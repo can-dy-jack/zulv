@@ -181,7 +181,7 @@ describe("attachment store", () => {
     const unused = store.upload(chunk(PNG))!;
     const used = store.upload(chunk(PNG, { uploadId: "u2" }))!;
     db.prepare("UPDATE attachments SET thread_id = 't' WHERE id = ?").run(used.id);
-    clock += 25 * 60 * 60 * 1000;
+    clock += 8 * 24 * 60 * 60 * 1000;
     store.sweepOrphans();
     expect(store.get(unused.id)).toBeNull();
     expect(existsSync(join(root, unused.id))).toBe(false);

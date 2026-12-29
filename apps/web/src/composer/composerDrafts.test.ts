@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { MAX_REMEMBERED_DRAFTS, parseDrafts, withDraft } from "./composerDrafts.ts";
+import { MAX_REMEMBERED_DRAFTS, parseDrafts, rewindDraftKey, withDraft } from "./composerDrafts.ts";
 import { MAX_PERSISTED_PASTE_CHARS } from "./pastedText.ts";
 
 describe("parseDrafts", () => {
@@ -59,5 +59,12 @@ describe("drafts with collapsed pastes", () => {
       k: { text: "see [P #1]", at: 1, pastes: [paste, { id: 2, token: "[gone]", text: "x" }] },
     });
     expect(parsed.k?.pastes).toEqual([paste]);
+  });
+});
+
+describe("rewindDraftKey", () => {
+  it("gives each rewind its own slot next to the normal draft", () => {
+    expect(rewindDraftKey("thread:a", "1")).not.toBe(rewindDraftKey("thread:a", "2"));
+    expect(rewindDraftKey("thread:a", "1")).not.toBe("thread:a");
   });
 });
