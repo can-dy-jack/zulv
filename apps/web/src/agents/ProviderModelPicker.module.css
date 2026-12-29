@@ -1,6 +1,14 @@
 /* 在 Button(sm,12px)里,按钮的 line-height 是 1:配合 overflow: hidden 会把 g/p/y 的下缘裁掉,
    这里显式给回正常行高(24px 的按钮装得下) */
+/* 底栏放不下时模型按钮可以缩窄(Button 默认不缩),最窄留下图标和箭头 */
+button.trigger {
+  flex-shrink: 1;
+  min-width: calc(56px + var(--control-grow));
+  overflow: hidden;
+}
+
 .triggerLabel {
+  min-width: 0;
   max-width: 220px;
   overflow: hidden;
   line-height: 1.5;
@@ -10,6 +18,7 @@
 
 .triggerAccount {
   display: inline-flex;
+  min-width: 0;
   align-items: center;
   gap: var(--space-1);
   max-width: 132px;
@@ -43,11 +52,22 @@
     color var(--duration-fast) var(--ease);
 }
 
+/* 后缀比模型名先缩 */
 .triggerLevel {
-  flex-shrink: 0;
+  flex-shrink: 100;
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-3);
   line-height: 1.5;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+@container composer-bar (max-width: 400px) {
+  .triggerAccount,
+  .triggerLevel {
+    display: none;
+  }
 }
 
 button[data-state="open"] .triggerChevron {

@@ -352,6 +352,7 @@ export function ProviderModelPicker({
             variant="ghost"
             size="sm"
             disabled={disabled || agents === null}
+            className={styles.trigger}
             aria-label={t("model.pick")}
             title={triggerTitle === "" ? t("model.pick") : `${triggerTitle} · ${t("model.pick")}`}
             data-model-picker

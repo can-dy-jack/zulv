@@ -2,6 +2,13 @@
   white-space: nowrap;
 }
 
+/* 输入框底栏窄了只留图标(悬停仍有说明),把地方让给模型名 */
+@container composer-bar (max-width: 480px) {
+  .label {
+    display: none;
+  }
+}
+
 .chevron {
   color: var(--text-3);
 }

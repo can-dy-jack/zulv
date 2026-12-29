@@ -65,7 +65,12 @@ export function RuntimeModePicker({
         side="top"
         delayDuration={150}
         trigger={
-          <span className={styles.direct} tabIndex={0} data-runtime-mode="direct">
+          <span
+            className={styles.direct}
+            tabIndex={0}
+            data-runtime-mode="direct"
+            aria-label={t("permission.direct")}
+          >
             <Zap size={14} strokeWidth={1.75} trigger="none" />
             <span className={styles.label}>{t("permission.direct")}</span>
           </span>
@@ -84,7 +89,7 @@ export function RuntimeModePicker({
           size="sm"
           disabled={disabled}
           aria-label={t("permission.pick")}
-          title={t("permission.pick")}
+          title={`${t(LABELS[value])} · ${t("permission.pick")}`}
           data-runtime-mode={value}
         >
           <Icon
