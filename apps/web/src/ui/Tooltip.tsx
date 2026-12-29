@@ -21,6 +21,9 @@ interface TooltipProps {
   readonly sideOffset?: number;
   readonly delayDuration?: number;
   readonly disabled?: boolean;
+  /** 受控开关(和 `onOpenChange` 一起给);`disabled` 时不看它。 */
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
 }
 
 /** 悬停提示。内容带 no-drag:它可能盖在标题栏拖拽区上。 */
@@ -32,10 +35,13 @@ export function Tooltip({
   sideOffset = 4,
   delayDuration,
   disabled = false,
+  open,
+  onOpenChange,
 }: TooltipProps) {
   return (
     <TooltipPrimitive.Root
-      {...(disabled ? { open: false } : {})}
+      {...(disabled ? { open: false } : open === undefined ? {} : { open })}
+      {...(onOpenChange === undefined ? {} : { onOpenChange })}
       {...(delayDuration === undefined ? {} : { delayDuration })}
     >
       <TooltipPrimitive.Trigger asChild>{trigger}</TooltipPrimitive.Trigger>

@@ -5,6 +5,7 @@ import { formatTokens } from "../agents/modelInfo.ts";
 import { useDateTimeFormat } from "../i18n/format.ts";
 import { i18n, useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
+import { TruncatedText } from "../ui/TruncatedText.tsx";
 import { formatPercent, formatUsd } from "../usage/usageFormat.ts";
 import { contextLevel } from "../composer/contextUsage.ts";
 import {
@@ -146,11 +147,14 @@ export function ThreadUsage({
                     key={`${category.key ?? category.label}-${index}`}
                     style={swatch(category.color)}
                   >
-                    <span className={styles.legendLabel}>
-                      {category.key === null
-                        ? category.label
-                        : t(`context.category.${category.key}`)}
-                    </span>
+                    <TruncatedText
+                      className={styles.legendLabel}
+                      text={
+                        category.key === null
+                          ? category.label
+                          : t(`context.category.${category.key}`)
+                      }
+                    />
                     <span className={styles.numeric}>{formatTokens(category.tokens)}</span>
                   </li>
                 ))}
@@ -248,9 +252,10 @@ export function ThreadUsage({
                   <ul className={styles.models}>
                     {tokens.byModel.map((entry) => (
                       <li key={entry.model ?? ""}>
-                        <span className={styles.legendLabel} title={entry.model ?? undefined}>
-                          {entry.model ?? t("thread.details.usage.unknownModel")}
-                        </span>
+                        <TruncatedText
+                          className={styles.legendLabel}
+                          text={entry.model ?? t("thread.details.usage.unknownModel")}
+                        />
                         <span className={styles.numeric}>{formatTokens(entry.total)}</span>
                       </li>
                     ))}

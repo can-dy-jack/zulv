@@ -7,6 +7,7 @@ import { i18n, useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { Popover } from "../ui/Popover.tsx";
+import { TruncatedText } from "../ui/TruncatedText.tsx";
 import { contextView } from "../thread/usageView.ts";
 import { formatPercent, formatUsd } from "../usage/usageFormat.ts";
 import { contextLevel, contextPercent, type compactState } from "./contextUsage.ts";
@@ -214,11 +215,14 @@ export function ContextMeter({
                       key={`${category.key ?? category.label}-${index}`}
                       style={{ "--swatch": category.color } as CSSProperties}
                     >
-                      <span className={styles.legendLabel}>
-                        {category.key === null
-                          ? category.label
-                          : t(`context.category.${category.key}`)}
-                      </span>
+                      <TruncatedText
+                        className={styles.legendLabel}
+                        text={
+                          category.key === null
+                            ? category.label
+                            : t(`context.category.${category.key}`)
+                        }
+                      />
                       <span className={styles.legendValue}>{formatTokens(category.tokens)}</span>
                     </li>
                   ))}
