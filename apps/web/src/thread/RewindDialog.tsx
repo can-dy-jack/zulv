@@ -1,26 +1,26 @@
-import type { CheckpointFile } from "@zulv/contracts";
-import { useEffect, useState } from "react";
+import type { RestorePreview } from "@zulv/contracts";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
 import { Switch } from "../ui/Switch.tsx";
 import styles from "./RewindDialog.module.css";
 
-/** 还原文件会动到的文件:`undefined` 还在查,`null` 不能还原(不是 Git 项目、没有检查点)。 */
-export type RestorePreview = ReadonlyArray<CheckpointFile> | null | undefined;
+/** 还原文件的预览:`undefined` 还在查,`null` 不能还原(不是 Git 项目、没有检查点)。 */
+export type RestorePreviewState = RestorePreview | null | undefined;
 
 /** 回到某一轮时,勾选"还原文件"会动哪些文件。打开时查一次。 */
 export function useRestorePreview(
-  load: () => Promise<ReadonlyArray<CheckpointFile> | null>,
+  load: () => Promise<RestorePreview | null>,
   enabled: boolean,
-): RestorePreview {
-  const [preview, setPreview] = useState<RestorePreview>(undefined);
+): RestorePreviewState {
+  const [preview, setPreview] = useState<RestorePreviewState>(undefined);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     setPreview(undefined);
     load().then(
-      (files) => live && setPreview(files),
+      (result) => live && setPreview(result),
       () => live && setPreview(null),
     );
     return () => {
@@ -32,56 +32,102 @@ export function useRestorePreview(
   return preview;
 }
 
-/** 有可还原的文件才出现:开关(默认关)+ 可以展开的文件列表;直接在项目目录里工作的线程多一句提醒。 */
-export function RestoreFilesOption({
-  preview,
-  checked,
-  onCheckedChange,
-  sharedDirectory,
+/** 一行说明,带可以展开的文件列表。 */
+function FileList({
+  label,
+  children,
 }: {
-  readonly preview: RestorePreview;
-  readonly checked: boolean;
-  readonly onCheckedChange: (checked: boolean) => void;
-  readonly sharedDirectory: boolean;
+  readonly label: ReactNode;
+  readonly children: ReactNode;
 }) {
   const { t } = useTranslation();
-  const [showFiles, setShowFiles] = useState(false);
-  if (preview === undefined) return <p className={styles.hint}>{t("rewind.checking")}</p>;
-  if (preview === null || preview.length === 0) return null;
-  const label = t("rewind.restoreFiles", { count: preview.length });
+  const [open, setOpen] = useState(false);
   return (
-    <div className={styles.restore}>
+    <>
       <div className={styles.restoreRow}>
-        <Switch size="sm" checked={checked} onCheckedChange={onCheckedChange} aria-label={label} />
-        <span className={styles.restoreLabel} onClick={() => onCheckedChange(!checked)}>
-          {label}
-        </span>
+        {label}
         <Button
           variant="ghost"
           size="xs"
           className={styles.toggleFiles}
-          aria-expanded={showFiles}
-          onClick={() => setShowFiles(!showFiles)}
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
         >
-          {showFiles ? t("rewind.hideFiles") : t("rewind.showFiles")}
+          {open ? t("rewind.hideFiles") : t("rewind.showFiles")}
         </Button>
       </div>
-      {showFiles && (
-        <ul className={styles.files}>
-          {preview.map((file) => (
+      {open && <ul className={styles.files}>{children}</ul>}
+    </>
+  );
+}
+
+/** 能还原的文件(开关,默认关)和会跳过的文件(带原因);两者都没有时不出现。 */
+export function RestoreFilesOption({
+  preview,
+  checked,
+  onCheckedChange,
+}: {
+  readonly preview: RestorePreviewState;
+  readonly checked: boolean;
+  readonly onCheckedChange: (checked: boolean) => void;
+}) {
+  const { t } = useTranslation();
+  if (preview === undefined) return <p className={styles.hint}>{t("rewind.checking")}</p>;
+  if (preview === null) return null;
+  const { files, skipped, incomplete, busy } = preview;
+  if (files.length === 0 && skipped.length === 0 && !incomplete) return null;
+  const label = t("rewind.restoreFiles", { count: files.length });
+  return (
+    <div className={styles.restore}>
+      {files.length > 0 && (
+        <FileList
+          label={
+            <>
+              <Switch
+                size="sm"
+                checked={checked && !busy}
+                disabled={busy}
+                onCheckedChange={onCheckedChange}
+                aria-label={label}
+              />
+              <span
+                className={styles.restoreLabel}
+                onClick={() => !busy && onCheckedChange(!checked)}
+              >
+                {label}
+              </span>
+            </>
+          }
+        >
+          {files.map((file) => (
             <li key={file.path} className={styles.file}>
               <span className={styles.path}>{file.path}</span>
               <span className={styles.add}>+{file.additions}</span>
               <span className={styles.del}>−{file.deletions}</span>
             </li>
           ))}
-        </ul>
+        </FileList>
       )}
-      {checked && (
-        <p className={styles.hint}>
-          {sharedDirectory ? t("rewind.sharedDirectory") : t("rewind.restoreHint")}
-        </p>
+      {files.length > 0 && (busy || checked) && (
+        <p className={styles.hint}>{busy ? t("rewind.directoryBusy") : t("rewind.restoreHint")}</p>
       )}
+      {skipped.length > 0 && (
+        <FileList
+          label={
+            <span className={styles.restoreLabelStatic}>
+              {t("rewind.skipped", { count: skipped.length })}
+            </span>
+          }
+        >
+          {skipped.map((file) => (
+            <li key={file.path} className={styles.file}>
+              <span className={styles.path}>{file.path}</span>
+              <span className={styles.reason}>{t(`rewind.skipReason.${file.reason}`)}</span>
+            </li>
+          ))}
+        </FileList>
+      )}
+      {incomplete && <p className={styles.hint}>{t("rewind.incomplete")}</p>}
     </div>
   );
 }
@@ -93,15 +139,13 @@ export function RewindDialog({
   kind,
   laterTurns,
   preview,
-  sharedDirectory,
   onConfirm,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly kind: "regenerate" | "retry";
   readonly laterTurns: number;
-  readonly preview: RestorePreview;
-  readonly sharedDirectory: boolean;
+  readonly preview: RestorePreviewState;
   readonly onConfirm: (restoreFiles: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -120,12 +164,7 @@ export function RewindDialog({
           : t("rewind.regenerateDescription")
       }
     >
-      <RestoreFilesOption
-        preview={preview}
-        checked={restore}
-        onCheckedChange={setRestore}
-        sharedDirectory={sharedDirectory}
-      />
+      <RestoreFilesOption preview={preview} checked={restore} onCheckedChange={setRestore} />
       <div className={styles.actions}>
         <Button onClick={() => onOpenChange(false)}>{t("common.cancel")}</Button>
         <Button

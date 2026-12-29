@@ -1,14 +1,16 @@
-import type { CheckpointFile } from "@zulv/contracts";
+import type { CheckpointFile, RestorePreview } from "@zulv/contracts";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { nowIso, type Db } from "../persistence/db.ts";
 import type { CheckpointService } from "../orchestration/executors.ts";
-import { getRun, getThread } from "../orchestration/projection.ts";
+import { getRun, getThread, listActiveRuns } from "../orchestration/projection.ts";
 import { getProject } from "./projects.ts";
 import type { Sink } from "../orchestration/sink.ts";
+import { applyRestore, planRestore, readTurnSnapshots, restoreStats } from "./checkpointRestore.ts";
 import { git, gitOk, refExists } from "./git.ts";
+import { sharesWorkingTree } from "./gitBranches.ts";
 import { worktreeBaseRefOf } from "./worktree.ts";
 
 /** 碰整个工作区的命令(add、read-tree、checkout-index)在大仓库里可能很慢,不用默认的 30 秒。 */
@@ -104,21 +106,6 @@ function parseNameStatus(output: string): WorkspaceChange[] {
   return changes;
 }
 
-/** 还原到 `targetRef` 会动到的文件(增删行数是"现在 → 目标"的)。 */
-export async function previewWorkspaceRestore(
-  cwd: string,
-  targetRef: string,
-): Promise<CheckpointFile[]> {
-  return compareWorkspace(cwd, async (snapshot) =>
-    parseNumstat(
-      await gitOk(
-        ["diff", "--numstat", "-z", "--no-renames", "--relative", snapshot, targetRef, "--", "."],
-        cwd,
-      ),
-    ),
-  );
-}
-
 /**
  * 把工作区(cwd 这棵子树)还原成 `targetRef` 里的样子:目标里有的文件写回目标的内容,之后新建的删掉。
  * 只动和目标不同的文件(被 .gitignore 的不动);用临时 index 写文件,不碰用户的暂存区,也不产生提交。
@@ -183,7 +170,13 @@ export async function captureRef(cwd: string, ref: string): Promise<void> {
     const tree = (await gitOk(["write-tree"], cwd, { env, timeoutMs: LONG_TIMEOUT_MS })).trim();
     const commit = (
       await gitOk(
-        ["commit-tree", tree, ...(hasHead ? ["-p", "HEAD"] : []), "-m", "ade checkpoint"],
+        [
+          "commit-tree",
+          tree,
+          ...(hasHead ? ["-p", "HEAD"] : []),
+          "-m",
+          `ade checkpoint ${Date.now()}`,
+        ],
         cwd,
         { env, timeoutMs: LONG_TIMEOUT_MS },
       )
@@ -246,8 +239,10 @@ export function createCheckpointService({
     threadId: string;
     path?: string | undefined;
   }): Promise<{ patch: string; truncated: boolean } | null>;
-  /** 把工作区还原到第 `ordinal` 轮开始前的检查点会动哪些文件;没有那个检查点(或不是 Git 项目)时为 null。 */
-  previewRestore(threadId: string, ordinal: number): Promise<CheckpointFile[] | null>;
+  /** 回退到第 `ordinal` 轮时能还原、要跳过哪些文件;没有那个检查点(或不是 Git 项目)时为 null。 */
+  previewRestore(threadId: string, ordinal: number): Promise<RestorePreview | null>;
+  /** 有没有别的对话正在这个线程的工作树里运行(这时不能还原)。 */
+  isWorkingTreeBusy(threadId: string): Promise<boolean>;
   /** 两个 worktree 线程当前工作区(含未提交)之间的 diff:`otherThreadId` 相对 `threadId` 多改了什么。 */
   diffWorktrees(input: {
     threadId: string;
@@ -309,14 +304,66 @@ export function createCheckpointService({
     }
   }
 
+  const isWorkingTreeBusy = async (threadId: string) => {
+    const cwd = gitRoot(threadId);
+    if (cwd === null) return false;
+    const running = listActiveRuns(db).flatMap((run) =>
+      run.threadId === threadId ? [] : (getThread(db, run.threadId)?.cwd ?? []),
+    );
+    return sharesWorkingTree(cwd, running);
+  };
+
+  /** `current` 是当前工作区的快照 ref,按它判断哪些文件能还原。 */
+  async function restorePlan(threadId: string, cwd: string, ordinal: number, current: string) {
+    const thread = getThread(db, threadId)!;
+    const snapshots = await readTurnSnapshots(cwd);
+    const sameTree = new Map<string, boolean>();
+    const others = [];
+    for (const [otherId, turns] of snapshots) {
+      const other = otherId === threadId ? null : getThread(db, otherId);
+      if (other === null) continue;
+      let shares = sameTree.get(other.cwd);
+      if (shares === undefined) {
+        shares = await sharesWorkingTree(cwd, [other.cwd]);
+        sameTree.set(other.cwd, shares);
+      }
+      if (shares) others.push(...turns);
+    }
+    return planRestore(cwd, {
+      current,
+      turns: (snapshots.get(threadId) ?? []).filter((turn) => turn.ordinal >= ordinal),
+      others,
+      // 分支线程直接用项目目录时,复制来的回合改的是原对话的文件
+      inheritedBefore: thread.worktree === undefined ? Date.parse(thread.createdAt) : undefined,
+    });
+  }
+
   return {
-    async restoreBaseline(threadId, ordinal) {
+    isWorkingTreeBusy,
+
+    async restoreFiles(threadId, ordinal) {
       const cwd = gitRoot(threadId);
       if (cwd === null) throw new Error("This project is not a Git repository.");
-      const baseline = checkpointRef(threadId, ordinal, "baseline");
-      if (!(await refExists(cwd, baseline)))
+      if (!(await refExists(cwd, checkpointRef(threadId, ordinal, "baseline"))))
         throw new Error("There is no checkpoint for this turn.");
-      await restoreWorkspace(cwd, baseline);
+      if (await isWorkingTreeBusy(threadId))
+        throw new Error("Another conversation is running in this working directory.");
+      // 先备份整个工作区,再按这份备份判断和还原;不在 prune 的范围里,删线程时才清
+      const backup = `refs/ade/checkpoints/${threadId}/restore-${Date.now()}`;
+      await captureRef(cwd, backup);
+      let kept = false;
+      try {
+        const plan = await restorePlan(threadId, cwd, ordinal, backup);
+        kept = plan.restore.length > 0;
+        await applyRestore(cwd, plan);
+        return {
+          restored: plan.restore.length,
+          skipped: plan.skipped.length,
+          backup: kept ? backup : null,
+        };
+      } finally {
+        if (!kept) await git(["update-ref", "-d", backup], cwd).catch(() => {});
+      }
     },
 
     async prune(threadId, fromOrdinal) {
@@ -334,7 +381,15 @@ export function createCheckpointService({
       if (cwd === null || !existsSync(cwd)) return null;
       const baseline = checkpointRef(threadId, ordinal, "baseline");
       if (!(await refExists(cwd, baseline))) return null;
-      return previewWorkspaceRestore(cwd, baseline);
+      return compareWorkspace(cwd, async (current) => {
+        const plan = await restorePlan(threadId, cwd, ordinal, current);
+        return {
+          files: await restoreStats(cwd, current, plan, parseNumstat),
+          skipped: plan.skipped,
+          incomplete: plan.incomplete,
+          busy: await isWorkingTreeBusy(threadId),
+        };
+      });
     },
 
     async captureBaseline({ threadId, runOrdinal, cwd }) {

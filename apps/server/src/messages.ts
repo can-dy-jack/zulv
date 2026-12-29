@@ -27,6 +27,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "This provider has no plan mode, so plan mode was turned off for this conversation.",
   "run.attachmentMissing": (p) => `The attachment is gone: ${p.name ?? ""}`,
   "run.restoreFailed": (p) => `Could not restore the files to that turn: ${p.detail ?? ""}`,
+  "run.filesRestored": (p) =>
+    `Files restored: ${p.count ?? 0}, skipped: ${p.skipped ?? 0}. A snapshot from before the restore was kept; recover a file with: git restore --source=${p.backup ?? ""} -- <path>`,
   "run.speedFailed": (p) =>
     `The provider did not accept the speed "${p.speed ?? ""}"; continuing with its own setting: ${p.detail ?? ""}`,
   "run.ultracodeFailed": (p) =>
@@ -72,6 +74,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "project.notRemovable": () => '"No project" cannot be removed.',
   "git.busy": () =>
     "A conversation is running in this working directory. Stop it before switching branches.",
+  "git.busyRestore": () =>
+    "Another conversation is running in this working directory. Stop it before restoring files.",
   "project.iconInvalid": (p) =>
     `Not a usable icon (svg, png, ico, jpg or webp, up to 256 KB): ${p.path ?? ""}`,
   "directory.notFound": (p) => `Not a directory: ${p.path ?? ""}`,

@@ -958,10 +958,18 @@ export const zhTW = {
     laterTurns_other: "之後的 {{count}} 輪對話會被捨棄。",
     restoreFiles_one: "同時還原檔案變更（{{count}} 個檔案）",
     restoreFiles_other: "同時還原檔案變更（{{count}} 個檔案）",
-    restoreHint: "把這些檔案還原到這一輪開始前的樣子。",
+    restoreHint: "只還原本對話改過、之後沒在別處變過的檔案。還原前會備份整個工作目錄。",
     showFiles: "查看檔案",
     hideFiles: "收合檔案",
-    sharedDirectory: "這個對話直接在專案目錄裡工作，還原會覆蓋這些檔案裡你自己的變更。",
+    skipped_one: "{{count}} 個檔案不會還原",
+    skipped_other: "{{count}} 個檔案不會還原",
+    skipReason: {
+      changed: "之後在本對話之外改過",
+      parallel: "另一個對話同時改過",
+      inherited: "原對話改的",
+    },
+    incomplete: "有的輪次沒有記錄到變更，那部分不會還原。",
+    directoryBusy: "同一工作目錄裡有其他對話在執行，現在不能還原。",
     checking: "正在檢查檔案變更…",
     banner: "從這則訊息重新開始：改好後傳送，可以換模型和思考強度。",
     sendInNewThread: "在新對話中傳送",
@@ -1973,6 +1981,7 @@ export const zhTW = {
   },
   server: {
     git: {
+      busyRestore: "同一工作目錄裡有其他對話在執行，停止後才能還原檔案。",
       busy: "這個工作目錄裡還有正在執行的對話，請先停止，再切換分支。",
     },
     directory: {
@@ -1989,6 +1998,8 @@ export const zhTW = {
       agentDisabled:
         "對話使用的供應商「{{agent}}」已在設定中關閉。開啟它，或將這個對話換到其他供應商。",
       attachmentMissing: "附件已經不存在：{{name}}",
+      filesRestored:
+        "已還原 {{count}} 個檔案，略過 {{skipped}} 個。還原前的內容已備份，找回某個檔案：git restore --source={{backup}} -- <路徑>",
       restoreFailed: "無法把檔案還原到那一輪：{{detail}}",
       contextWindowFailed: "供應商不接受上下文大小 {{size}}，繼續使用它自己的設定：{{detail}}",
       speedFailed: "供應商不接受速度檔「{{speed}}」，繼續使用它自己的設定：{{detail}}",

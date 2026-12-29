@@ -4,7 +4,7 @@ import {
   type Checkpoint,
   type CreditAmount,
   type ThreadSearchResult,
-  type CheckpointFile,
+  type RestorePreview,
   type Run,
   type RunDigest,
   type ThreadFork,
@@ -80,7 +80,7 @@ import { FileLink } from "../panels/FileLink.tsx";
 import { createPromptItem } from "../prompts/promptStore.ts";
 import { useScopes } from "../state/hooks.ts";
 import { FileLinkContext, mentionSegments, toolTarget } from "../panels/fileLinks.ts";
-import { RewindDialog, type RestorePreview } from "./RewindDialog.tsx";
+import { RewindDialog, type RestorePreviewState } from "./RewindDialog.tsx";
 import { OutlineRail } from "./OutlineRail.tsx";
 import { useThreadViewPrefs } from "./threadViewPrefs.ts";
 import { buildOutline, OUTLINE_MIN_ENTRIES } from "./outline.ts";
@@ -148,12 +148,10 @@ export interface EditedMessage {
 export interface TimelineRewind {
   /** 现在不能回退的原因(只读、有回合在跑、Provider 不可用);null = 可以。 */
   readonly blocked: string | null;
-  /** 线程直接在项目目录里工作(不是 worktree):还原文件会动到用户自己的改动。 */
-  readonly sharedDirectory: boolean;
   /** 回到这一轮会丢掉之后的几轮(不含这一轮)。 */
   readonly laterTurns: (runId: string) => number;
   /** 勾选"还原文件"会动哪些文件;不能还原时为 null。 */
-  readonly preview: (runId: string) => Promise<ReadonlyArray<CheckpointFile> | null>;
+  readonly preview: (runId: string) => Promise<RestorePreview | null>;
   /** 编辑一条用户消息:把它放回底部输入框,发送时才从这一轮重新开始。 */
   readonly beginEdit: (item: TurnItem) => void;
   /** 从这一轮重新开始;`message` 是编辑后的消息,不给就原样重发。 */
@@ -206,9 +204,10 @@ function RewindButton({
   const { t } = useTranslation();
   const rewind = useContext(RewindContext);
   const [checking, setChecking] = useState(false);
-  const [confirm, setConfirm] = useState<{ preview: RestorePreview; laterTurns: number } | null>(
-    null,
-  );
+  const [confirm, setConfirm] = useState<{
+    preview: RestorePreviewState;
+    laterTurns: number;
+  } | null>(null);
   if (rewind === null) return null;
   const label = kind === "retry" ? t("timeline.retry") : t("timeline.regenerate");
   const begin = async () => {
@@ -216,7 +215,7 @@ function RewindButton({
     setChecking(true);
     const preview = await rewind.preview(runId).catch(() => null);
     setChecking(false);
-    if (laterTurns === 0 && (preview === null || preview.length === 0))
+    if (laterTurns === 0 && (preview === null || preview.files.length === 0))
       rewind.rewind(runId, { restoreFiles: false });
     else setConfirm({ preview, laterTurns });
   };
@@ -253,7 +252,6 @@ function RewindButton({
         kind={kind}
         laterTurns={confirm?.laterTurns ?? 0}
         preview={confirm?.preview ?? null}
-        sharedDirectory={rewind.sharedDirectory}
         onConfirm={(restoreFiles) => rewind.rewind(runId, { restoreFiles })}
       />
     </>

@@ -20,8 +20,20 @@
   user-select: none;
 }
 
+.restoreLabelStatic {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--font-size-sm);
+}
+
 .toggleFiles {
   flex: none;
+}
+
+.reason {
+  flex: none;
+  color: var(--text-3);
 }
 
 .files {

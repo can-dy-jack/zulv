@@ -644,6 +644,13 @@ export async function startWsServer(options: WsServerOptions) {
                   );
                 })
               : undefined;
+          // 别的对话正在同一工作树里改文件时不能还原
+          if (
+            command.type === "thread.rewind" &&
+            command.restoreFiles === true &&
+            (await core.checkpoints.isWorkingTreeBusy(command.threadId))
+          )
+            throw new RpcError("rejected", ref("git.busyRestore"));
           return reply<"dispatchCommand">(
             frame.id,
             core.sink.dispatch(command, reusedWorktree === undefined ? {} : { reusedWorktree }),
@@ -1635,10 +1642,10 @@ export async function startWsServer(options: WsServerOptions) {
           if (run === null || run.threadId !== frame.params.threadId)
             throw new RpcError("not_found", "Unknown run.");
           // 算不出来(检查点坏了、目录没了)就当作不能还原,不让确认框报错
-          const files = await core.checkpoints
+          const preview = await core.checkpoints
             .previewRestore(run.threadId, run.ordinal)
             .catch(() => null);
-          return reply<"previewRewind">(frame.id, { files });
+          return reply<"previewRewind">(frame.id, { preview });
         }
         case "readWorkspaceFile": {
           const thread = getThread(core.db, frame.params.threadId);

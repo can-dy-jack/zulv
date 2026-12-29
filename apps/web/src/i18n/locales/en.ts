@@ -985,11 +985,20 @@ export const en = {
     laterTurns_other: "The {{count}} turns after it will be discarded.",
     restoreFiles_one: "Also restore the file changes ({{count}} file)",
     restoreFiles_other: "Also restore the file changes ({{count}} files)",
-    restoreHint: "Puts these files back the way they were before this turn.",
+    restoreHint:
+      "Only restores files this conversation changed that nothing else touched since. The whole working directory is backed up first.",
     showFiles: "Show files",
     hideFiles: "Hide files",
-    sharedDirectory:
-      "This conversation works directly in the project directory; restoring overwrites your own changes to these files.",
+    skipped_one: "{{count}} file will not be restored",
+    skipped_other: "{{count}} files will not be restored",
+    skipReason: {
+      changed: "changed outside this conversation",
+      parallel: "another conversation edited it too",
+      inherited: "changed by the original conversation",
+    },
+    incomplete: "Some turns have no record of their changes; those are not restored.",
+    directoryBusy:
+      "Another conversation is running in this working directory, so files cannot be restored now.",
     checking: "Checking file changes…",
     banner:
       "Restart from this message: edit it, change the model or thinking effort if you like, then send.",
@@ -2053,6 +2062,8 @@ export const en = {
   },
   server: {
     git: {
+      busyRestore:
+        "Another conversation is running in this working directory. Stop it before restoring files.",
       busy: "A conversation is running in this working directory. Stop it before switching branches.",
     },
     directory: {
@@ -2070,6 +2081,8 @@ export const en = {
       agentDisabled:
         'The provider "{{agent}}" for this conversation is turned off in settings. Turn it on, or switch this conversation to another provider.',
       attachmentMissing: "The attachment is gone: {{name}}",
+      filesRestored:
+        "Files restored: {{count}}, skipped: {{skipped}}. The previous content was backed up; recover a file with: git restore --source={{backup}} -- <path>",
       restoreFailed: "Could not restore the files to that turn: {{detail}}",
       contextWindowFailed:
         "The provider did not accept the context size {{size}}; continuing with its own setting: {{detail}}",

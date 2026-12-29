@@ -2,6 +2,7 @@ import * as Schema from "effect/Schema";
 import {
   Attachment,
   type CheckpointFile,
+  type RestorePreview,
   Command,
   MessageParams,
   Project,
@@ -1805,7 +1806,7 @@ export const ClientFrame = Schema.Union([
       path: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(4096))),
     }),
   }),
-  /** 回退到某一轮时,勾选"还原文件"会改动哪些文件(和那一轮开始前的检查点比);不能还原时 files 为 null。 */
+  /** 回退到某一轮时,勾选"还原文件"能还原、要跳过哪些文件;不能还原时 preview 为 null。 */
   Schema.Struct({
     id: Id,
     method: Schema.Literal("previewRewind"),
@@ -2322,7 +2323,7 @@ export interface RpcResults {
   };
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeDiff: TurnDiff | null;
-  readonly previewRewind: { readonly files: ReadonlyArray<CheckpointFile> | null };
+  readonly previewRewind: { readonly preview: RestorePreview | null };
   /** 线程没有 worktree 时为 null。 */
   readonly getWorktreeStatus: WorktreeStatus | null;
   /** 不是 Git 项目、工作目录还没建好、或读不出来时为 null。 */

@@ -93,6 +93,7 @@ export const ServerMessageKey = Schema.Literals([
   "run.planModeUnsupported",
   "run.attachmentMissing",
   "run.restoreFailed",
+  "run.filesRestored",
   "run.agentInitiated",
   "run.ultracodeFailed",
   "run.outputLimit",
@@ -119,6 +120,7 @@ export const ServerMessageKey = Schema.Literals([
   "project.busy",
   "project.notRemovable",
   "git.busy",
+  "git.busyRestore",
   "directory.notFound",
   "directory.unreadable",
   "terminal.openFailed",
@@ -539,6 +541,22 @@ export const CheckpointFile = Schema.Struct({
 });
 export type CheckpointFile = typeof CheckpointFile.Type;
 
+/**
+ * 回退时一个文件不还原的原因:本对话改过之后又在对话之外变过;另一个对话同时改过;
+ * 分支出来的线程和原对话共用目录时,复制来的回合改的文件。
+ */
+export type RestoreSkipReason = "changed" | "parallel" | "inherited";
+
+export interface RestorePreview {
+  /** 会还原的文件,增删行数是"现在 → 还原后"。 */
+  readonly files: ReadonlyArray<CheckpointFile>;
+  readonly skipped: ReadonlyArray<{ readonly path: string; readonly reason: RestoreSkipReason }>;
+  /** 有回合没记录到改动,那部分不会还原。 */
+  readonly incomplete: boolean;
+  /** 别的对话正在同一工作目录里运行,现在不能还原。 */
+  readonly busy: boolean;
+}
+
 export const Checkpoint = Schema.Struct({
   runId: Id,
   threadId: Id,
@@ -831,7 +849,7 @@ export const Command = Schema.Union([
   /**
    * 回退到某一轮重新开始:丢掉 `fromRunId` 及其之后的所有 run,用这一轮的消息(给了 `text`/`attachments` 就换成它们)
    * 立刻开始一个新 run。agent 的原生会话一并作废,新会话通过 context handoff 拿到之前的对话。
-   * 线程里有进行中或排队中的 run 时被拒绝。`restoreFiles`:同时把工作区还原到这一轮开始前的检查点(仅 Git 项目)。
+   * 线程里有进行中或排队中的 run 时被拒绝。`restoreFiles`:同时撤销本对话从这一轮起改过的文件(仅 Git 项目,之后又被别处改过的跳过)。
    */
   Schema.Struct({
     type: Schema.Literal("thread.rewind"),

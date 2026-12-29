@@ -59,8 +59,14 @@ import type { RunMetrics } from "../usage/runMetrics.ts";
 export interface CheckpointService {
   captureBaseline(input: { threadId: string; runOrdinal: number; cwd: string }): Promise<void>;
   captureFinal(runId: string): Promise<void>;
-  /** 把线程的工作区还原到第 `ordinal` 轮开始前的检查点;不是 Git 项目或没有那个检查点时抛错。 */
-  restoreBaseline(threadId: string, ordinal: number): Promise<void>;
+  /**
+   * 撤销本线程第 `ordinal` 轮起改过的文件(只动能确认是它改的);不是 Git 项目、没有那个检查点、
+   * 或同一工作树里有别的对话在跑时抛错。`backup`:还原前的工作区快照 ref,没动文件是 null。
+   */
+  restoreFiles(
+    threadId: string,
+    ordinal: number,
+  ): Promise<{ restored: number; skipped: number; backup: string | null }>;
   /** 删掉序号 ≥ `fromOrdinal` 的检查点 ref。 */
   prune(threadId: string, fromOrdinal: number): Promise<void>;
   /** 分支线程:从源线程复制检查点 ref(按 run 序号对应)。 */
@@ -660,14 +666,16 @@ export function createExecutors({
     // 其余几步幂等,重启后重放也安全
     "thread.rewind": async (
       {
+        runId,
         fromRunOrdinal,
         restoreFiles,
       }: { runId: string; fromRunOrdinal: number; restoreFiles: boolean },
       row,
     ) => {
+      let outcome: { restored: number; skipped: number; backup: string | null } | null = null;
       if (restoreFiles) {
         if (checkpoints === undefined) throw new Error("Checkpoints are not available.");
-        await checkpoints.restoreBaseline(row.thread_id, fromRunOrdinal);
+        outcome = await checkpoints.restoreFiles(row.thread_id, fromRunOrdinal);
       }
       await checkpoints?.prune(row.thread_id, fromRunOrdinal).catch((error: unknown) => {
         console.warn("pruning checkpoints failed", error);
@@ -675,6 +683,16 @@ export function createExecutors({
       // 会话记录在回退的事务里已经删了;活着的进程也关掉(ensure 也会发现它过期,这里只是早点释放)
       await sessions.closeThread(row.thread_id);
       ingestor.forgetContext(row.thread_id);
+      if (outcome !== null && outcome.backup !== null)
+        ingestor.notice(
+          row.thread_id,
+          runId,
+          ref("run.filesRestored", {
+            count: String(outcome.restored),
+            skipped: String(outcome.skipped),
+            backup: outcome.backup,
+          }),
+        );
     },
 
     // 分支线程:复制检查点 ref。worktree 在第一次用到时才建(prepareThreadCwd 按复制过来的检查点还原文件)

@@ -962,10 +962,18 @@ export const zhCN = {
     laterTurns_other: "之后的 {{count}} 轮对话会被丢弃。",
     restoreFiles_one: "同时还原文件改动（{{count}} 个文件）",
     restoreFiles_other: "同时还原文件改动（{{count}} 个文件）",
-    restoreHint: "把这些文件还原到这一轮开始前的样子。",
+    restoreHint: "只还原本对话改过、之后没在别处变过的文件。还原前会备份整个工作目录。",
     showFiles: "查看文件",
     hideFiles: "收起文件",
-    sharedDirectory: "这个对话直接在项目目录里工作，还原会覆盖这些文件里你自己的改动。",
+    skipped_one: "{{count}} 个文件不会还原",
+    skipped_other: "{{count}} 个文件不会还原",
+    skipReason: {
+      changed: "之后在本对话之外改过",
+      parallel: "另一个对话同时改过",
+      inherited: "原对话改的",
+    },
+    incomplete: "有的轮次没有记录到改动，那部分不会还原。",
+    directoryBusy: "同一工作目录里有其他对话在运行，现在不能还原。",
     checking: "正在检查文件改动…",
     banner: "从这条消息重新开始：改好后发送，可以换模型和思考强度。",
     sendInNewThread: "在新对话中发送",
@@ -1975,6 +1983,7 @@ export const zhCN = {
   },
   server: {
     git: {
+      busyRestore: "同一工作目录里有其他对话在运行，停止后才能还原文件。",
       busy: "这个工作目录里还有正在运行的对话，请先停止，再切换分支。",
     },
     directory: {
@@ -1991,6 +2000,8 @@ export const zhCN = {
       agentDisabled:
         '对话用的提供商"{{agent}}" 已在设置里关闭。打开它，或者把这个对话换到别的提供商。',
       attachmentMissing: "附件已经不存在：{{name}}",
+      filesRestored:
+        "已还原 {{count}} 个文件，跳过 {{skipped}} 个。还原前的内容已备份，找回某个文件：git restore --source={{backup}} -- <路径>",
       restoreFailed: "没能把文件还原到那一轮：{{detail}}",
       contextWindowFailed: "提供商不接受上下文大小 {{size}}，继续使用它自己的设置：{{detail}}",
       speedFailed: "提供商不接受速度档“{{speed}}”，继续使用它自己的设置：{{detail}}",

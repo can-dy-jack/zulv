@@ -6,10 +6,10 @@ import {
   captureRef,
   copyCheckpointRefs,
   parseNumstat,
-  previewWorkspaceRestore,
   pruneCheckpointRefs,
   restoreWorkspace,
 } from "../src/workspace/checkpoint.ts";
+import { planRestore } from "../src/workspace/checkpointRestore.ts";
 import { startCore, type Core } from "../src/core.ts";
 import {
   count,
@@ -205,9 +205,6 @@ describe("restoring the workspace from a checkpoint", () => {
     writeFileSync(join(repo, "existing.txt"), "outside\n");
     sh(repo, "add", "existing.txt");
 
-    expect(
-      (await previewWorkspaceRestore(cwd, "refs/ade/test/target")).map((f) => f.path).sort(),
-    ).toEqual(["a.txt", "new.txt"]);
     expect((await restoreWorkspace(cwd, "refs/ade/test/target")).sort()).toEqual([
       "a.txt",
       "new.txt",
@@ -221,6 +218,58 @@ describe("restoring the workspace from a checkpoint", () => {
     rmSync(join(cwd, "a.txt"));
     await restoreWorkspace(cwd, "refs/ade/test/target");
     expect(readFileSync(join(cwd, "a.txt"), "utf8")).toBe("a\n");
+  });
+
+  it("skips files another conversation changed during an overlapping turn, or changed between turns", async () => {
+    const repo = makeRepo();
+    const write = (name: string, text: string) => writeFileSync(join(repo, name), text);
+    const capture = async (name: string, at: number) => {
+      await captureRef(repo, `refs/ade/test/${name}`);
+      return { sha: sh(repo, "rev-parse", `refs/ade/test/${name}`), at };
+    };
+
+    // 本对话两轮:第 1 轮改 a、shared,第 2 轮又改 a;两轮之间别处改过 a
+    const base1 = await capture("base1", 100);
+    write("a.txt", "1\n");
+    write("shared.txt", "1\n");
+    write("b.txt", "1\n");
+    const otherBase = await capture("other-base", 150);
+    write("shared.txt", "other\n");
+    const otherFinal = await capture("other-final", 160);
+    const final1 = await capture("final1", 200);
+    write("a.txt", "outside\n");
+    const base2 = await capture("base2", 300);
+    write("a.txt", "2\n");
+    const final2 = await capture("final2", 400);
+    const current = await capture("current", 500);
+
+    const turns = [
+      { ordinal: 1, baseline: base1, final: final1 },
+      { ordinal: 2, baseline: base2, final: final2 },
+    ];
+    const plan = await planRestore(repo, {
+      current: current.sha,
+      turns,
+      // 复制过去的检查点(同一对提交)不算另一个对话的改动
+      others: [{ ordinal: 1, baseline: otherBase, final: otherFinal }, ...turns],
+    });
+    expect(plan.restore).toEqual([{ path: "b.txt", source: base1.sha, remove: true }]);
+    expect(plan.skipped).toEqual([
+      { path: "a.txt", reason: "changed" },
+      { path: "shared.txt", reason: "parallel" },
+    ]);
+
+    const inherited = await planRestore(repo, {
+      current: current.sha,
+      turns,
+      others: [],
+      inheritedBefore: 250,
+    });
+    expect(inherited.skipped.map((file) => file.reason)).toEqual([
+      "inherited",
+      "inherited",
+      "inherited",
+    ]);
   });
 
   it("copies and prunes checkpoint refs by turn number", async () => {

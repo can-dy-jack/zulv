@@ -657,13 +657,11 @@ export function ThreadView({
   useEffect(() => {
     if (rewindStale) setRewinding(null);
   }, [rewindStale, setRewinding]);
-  const sharedDirectory = projection?.thread.worktree === undefined;
   const rewind = useMemo<TimelineRewind | null>(
     () =>
       canWrite
         ? {
             blocked: rewindBlocked,
-            sharedDirectory,
             laterTurns: (runId) => {
               const runs = projectionRef.current?.runs ?? [];
               const target = runs.find((run) => run.id === runId);
@@ -679,7 +677,7 @@ export function ThreadView({
             preview: (runId) =>
               connection
                 .request("previewRewind", { threadId, fromRunId: runId })
-                .then((result) => result.files),
+                .then((result) => result.preview),
             beginEdit: (item) =>
               beginRewind(newId(), {
                 runId: item.runId,
@@ -690,7 +688,7 @@ export function ThreadView({
             fork: (point, message) => void forkThread(point, message),
           }
         : null,
-    [canWrite, rewindBlocked, sharedDirectory, threadId, rewindRun, forkThread],
+    [canWrite, rewindBlocked, threadId, rewindRun, forkThread],
   );
   // "按计划实施":计划模式开着、最近一轮(不算取消的)是正常结束的回复回合、没有回合在跑或排队
   const latestRun = projection?.runs
@@ -1311,7 +1309,6 @@ export function ThreadView({
                                 <RewindBar
                                   key={rewinding.nonce}
                                   laterTurns={rewind.laterTurns(rewinding.runId)}
-                                  sharedDirectory={rewind.sharedDirectory}
                                   loadPreview={() => rewind.preview(rewinding.runId)}
                                   restoreFiles={rewinding.restoreFiles}
                                   onRestoreFilesChange={(restoreFiles) =>
