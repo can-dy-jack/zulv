@@ -392,6 +392,7 @@ export const zhCN = {
     close: "关闭提示",
     pinFailed: "置顶失败",
     unpinFailed: "取消置顶失败",
+    continueInTerminalFailed: "没能在终端中继续",
     settleFailed: "收纳失败",
     unsettleFailed: "取消收纳失败",
     stopProcessFailed: "停止进程失败",
@@ -860,6 +861,8 @@ export const zhCN = {
       newThreadInWorktree: "在此 worktree 中新建对话",
       copyBranch: "复制分支名",
       copyThreadId: "复制对话 ID",
+      continueInTerminal: "在终端中继续",
+      continueInTerminalBusy: "有运行中或排队中的消息时不能切到终端",
       pin: "置顶对话",
       unpin: "取消置顶",
       copyMarkdown: "复制为 Markdown",
@@ -2031,6 +2034,10 @@ export const zhCN = {
     },
     terminal: {
       openFailed: "无法打开终端：{{detail}}",
+    },
+    terminalResume: {
+      busy: "这个对话还在运行或有排队的消息；等它结束或先停止。",
+      noSession: "还没有可以接回的会话；先在这里发一条消息。",
     },
     editor: {
       notLocal: "只有在运行 zulv 服务端的这台电脑上的浏览器里才能打开应用。",

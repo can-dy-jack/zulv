@@ -77,6 +77,9 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "directory.notFound": (p) => `Not a directory: ${p.path ?? ""}`,
   "directory.unreadable": (p) => `Cannot read the directory: ${p.path ?? ""}`,
   "terminal.openFailed": (p) => `Cannot open the terminal: ${p.detail ?? ""}`,
+  "terminalResume.busy": () =>
+    "This conversation is still running or has queued messages; wait or stop them first.",
+  "terminalResume.noSession": () => "There is no session to resume yet; send a message here first.",
   "editor.notLocal": () =>
     "Apps can only be opened from a browser on the computer that runs the zulv server.",
   "editor.unavailable": (p) =>

@@ -389,6 +389,7 @@ export const zhTW = {
     close: "關閉提示",
     pinFailed: "置頂失敗",
     unpinFailed: "取消置頂失敗",
+    continueInTerminalFailed: "沒能在終端機中繼續",
     settleFailed: "收納失敗",
     unsettleFailed: "取消收納失敗",
     stopProcessFailed: "停止處理程序失敗",
@@ -857,6 +858,8 @@ export const zhTW = {
       newThreadInWorktree: "在此 worktree 中新增對話",
       copyBranch: "複製分支名稱",
       copyThreadId: "複製對話 ID",
+      continueInTerminal: "在終端機中繼續",
+      continueInTerminalBusy: "有執行中或排隊中的訊息時不能切到終端機",
       pin: "置頂對話",
       unpin: "取消置頂",
       copyMarkdown: "複製為 Markdown",
@@ -2029,6 +2032,10 @@ export const zhTW = {
     },
     terminal: {
       openFailed: "無法開啟終端機：{{detail}}",
+    },
+    terminalResume: {
+      busy: "這個對話還在執行或有排隊中的訊息；等它結束或先停止。",
+      noSession: "還沒有可以接回的工作階段；先在這裡傳一則訊息。",
     },
     editor: {
       notLocal: "只有在執行 zulv 伺服器的這台電腦上的瀏覽器裡才能開啟應用程式。",

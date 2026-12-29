@@ -1300,6 +1300,20 @@ export const ClientFrame = Schema.Union([
       rows: TerminalSize,
     }),
   }),
+  /**
+   * 关掉 zulv 的 agent 会话,新开一个终端并填好 agent 接回这个会话的命令(不带回车)。
+   * `terminalId` 要是没用过的;有进行中或排队的回合时拒绝。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("continueInTerminal"),
+    params: Schema.Struct({
+      threadId: Schema.String,
+      terminalId: TerminalId,
+      cols: TerminalSize,
+      rows: TerminalSize,
+    }),
+  }),
   Schema.Struct({
     id: Id,
     method: Schema.Literal("terminalInput"),
@@ -1819,6 +1833,8 @@ export const ProviderCapabilities = Schema.Struct({
   planMode: Schema.optionalKey(Schema.Literals(["native", "none"])),
   /** agent 是否声明了 smart-approve 原生模式(分类器审批,如 Mistral Vibe);界面据此决定提供不提供这一档。用过之后才知道。 */
   smartApprove: Schema.optionalKey(Schema.Boolean),
+  /** 能在 agent 自己的终端界面里接着这个对话(`continueInTerminal`)。 */
+  terminalResume: Schema.optionalKey(Schema.Boolean),
 });
 export type ProviderCapabilities = typeof ProviderCapabilities.Type;
 
@@ -2372,6 +2388,7 @@ export interface RpcResults {
   };
   readonly removeWorktree: Record<string, never>;
   readonly openTerminal: TerminalInfo;
+  readonly continueInTerminal: TerminalInfo;
   readonly terminalInput: Record<string, never>;
   readonly terminalResize: Record<string, never>;
   readonly closeTerminal: Record<string, never>;

@@ -406,6 +406,7 @@ export const en = {
     close: "Dismiss notification",
     pinFailed: "Couldn’t pin the conversation",
     unpinFailed: "Couldn’t unpin the conversation",
+    continueInTerminalFailed: "Couldn’t continue in a terminal",
     settleFailed: "Couldn’t settle the conversation",
     unsettleFailed: "Couldn’t unsettle the conversation",
     stopProcessFailed: "Couldn’t stop the process",
@@ -884,6 +885,8 @@ export const en = {
       newThreadInWorktree: "Start a conversation in this worktree",
       copyBranch: "Copy branch name",
       copyThreadId: "Copy conversation ID",
+      continueInTerminal: "Continue in terminal",
+      continueInTerminalBusy: "Wait for running and queued messages to finish",
       pin: "Pin conversation",
       unpin: "Unpin",
       copyMarkdown: "Copy as Markdown",
@@ -2122,6 +2125,10 @@ export const en = {
     },
     terminal: {
       openFailed: "Cannot open the terminal: {{detail}}",
+    },
+    terminalResume: {
+      busy: "This conversation is still running or has queued messages; wait or stop them first.",
+      noSession: "There is no session to resume yet; send a message here first.",
     },
     editor: {
       notLocal: "Apps can only be opened from a browser on the computer that runs the zulv server.",

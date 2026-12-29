@@ -32,9 +32,12 @@ import {
   getToolDetail,
   listActiveRuns,
   listThreadItems,
+  listThreadRuns,
   loadProjection,
   loadRunItems,
 } from "../orchestration/projection.ts";
+import { getPendingBranch, getProviderSession } from "../provider/providerSessions.ts";
+import { supportsTerminalResume, terminalResumeCommand } from "../provider/terminalResume.ts";
 import { searchThread } from "../threads/search.ts";
 import { mentionsPath, readWorkspaceFile } from "../workspace/fileRead.ts";
 import { createHtmlPreviews } from "../workspace/htmlPreview.ts";
@@ -242,6 +245,7 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   // 目录由服务端决定,不能借它指定任意路径,所以 write 就够(addProject 需要 admin)
   openScratchProject: "write",
   openTerminal: "terminal",
+  continueInTerminal: "terminal",
   terminalInput: "terminal",
   terminalResize: "terminal",
   closeTerminal: "terminal",
@@ -1089,6 +1093,56 @@ export async function startWsServer(options: WsServerOptions) {
               }),
             );
           }
+        }
+        case "continueInTerminal": {
+          const { threadId, terminalId, cols, rows } = frame.params;
+          const thread = getThread(core.db, threadId);
+          if (thread === null) throw new RpcError("not_found", "Unknown thread.");
+          await ensureThreadCwd(core.db, thread);
+          const agentId = thread.agentId ?? core.agents.defaultId();
+          const agent = core.agents.get(agentId)?.agent;
+          const spec = core.agents.launchSpec(agentId);
+          if (agent === undefined || spec === null || !supportsTerminalResume(agent))
+            throw new RpcError("rejected", "This provider cannot continue in a terminal.");
+          if (
+            listThreadRuns(core.db, threadId).some(
+              (run) => run.status === "queued" || isActiveRunStatus(run.status),
+            )
+          )
+            throw new RpcError("rejected", ref("terminalResume.busy"));
+          // 有待做的原生分支(回退 / 分支之后还没发过消息):记着的会话不是这个对话现在的样子
+          const sessionId =
+            getPendingBranch(core.db, threadId, agentId) === null
+              ? getProviderSession(core.db, threadId, agentId)
+              : null;
+          const command =
+            sessionId === null ? null : terminalResumeCommand(agent, spec.command, sessionId);
+          if (command === null) throw new RpcError("rejected", ref("terminalResume.noSession"));
+          if (core.terminals.get(threadId, terminalId)?.exited === null)
+            throw new RpcError("invalid", "That terminal is already in use.");
+          // 先关会话:agent 进程活着时占着会话,终端里接不回
+          await core.sessions.closeThread(threadId);
+          let terminal;
+          try {
+            terminal = core.terminals.open({
+              threadId,
+              terminalId,
+              cwd: thread.cwd,
+              cols,
+              rows,
+              env: spec.env,
+            });
+          } catch (error) {
+            throw new RpcError(
+              "rejected",
+              ref("terminal.openFailed", {
+                detail: error instanceof Error ? error.message : String(error),
+              }),
+            );
+          }
+          // 先回复:客户端接上终端、报了大小之后才打字
+          void core.terminals.typeWhenReady(threadId, command, terminalId);
+          return reply<"continueInTerminal">(frame.id, terminal);
         }
         case "terminalInput":
           if (frame.params.data.length > MAX_TERMINAL_INPUT)

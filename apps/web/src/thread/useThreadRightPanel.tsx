@@ -52,6 +52,7 @@ import {
   setOpen,
   splitTerminal,
   terminalNumber,
+  terminalSurfaceId,
   terminalsOf,
   toggleOpen,
   toggleTerminal,
@@ -343,6 +344,19 @@ export function useThreadRightPanel({
         setState((current) => toggleTerminal(current, newTerminalId()));
     },
     newTerminal: () => add("terminal"),
+    /** 服务端关掉 agent 会话、新开一个填好接回命令的终端,然后把它显示出来。 */
+    continueInTerminal: async () => {
+      // 先问服务端:别的设备开的终端也要避开
+      const live = await connection.request("listTerminals", { threadId });
+      const terminalId = nextTerminalId(
+        stateRef.current,
+        live.map((terminal) => terminal.terminalId),
+      );
+      await connection.request("continueInTerminal", { threadId, terminalId, cols: 80, rows: 24 });
+      setState((current) =>
+        activate(adoptTerminals(current, [terminalId]), terminalSurfaceId(terminalId)),
+      );
+    },
     /** 新开一个浏览器标签页;不给地址是新标签页(对话和终端里的本机链接用的是带地址的)。 */
     openBrowser: (url = "") => openBrowser(url),
     openGit: () => add("git"),

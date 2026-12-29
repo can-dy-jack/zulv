@@ -14,6 +14,13 @@ const KILL_AFTER_MS = 2000;
 /** 多久看一次各终端的前台进程(给标签页显示正在跑的命令名)。 */
 const ACTIVITY_POLL_MS = 1000;
 const MAX_LABEL = 128;
+/**
+ * 预填命令前等终端就绪:客户端报过实际大小(先打字后改大小,shell 重画会留下半行残影),
+ * 并且输出安静了 `READY_QUIET_MS`;等不到最多 `READY_TIMEOUT_MS`。
+ */
+const READY_POLL_MS = 50;
+const READY_QUIET_MS = 300;
+const READY_TIMEOUT_MS = 5000;
 /** 这些在前台就当作"空闲的 shell":标签页显示"终端 N"。 */
 const SHELLS = new Set([
   "sh",
@@ -67,6 +74,8 @@ interface Terminal {
   readonly pid: number;
   cols: number;
   rows: number;
+  /** 客户端报过一次实际大小了。 */
+  sized: boolean;
   exited: Exited | null;
   /** 最近输出,分块存放,超过两倍上限时才从前面裁。 */
   chunks: string[];
@@ -239,6 +248,8 @@ export function createTerminals(options: TerminalsOptions = {}) {
       cwd: string;
       cols: number;
       rows: number;
+      /** 只给这个终端加的环境变量。 */
+      env?: NodeJS.ProcessEnv;
     }): TerminalInfo {
       const terminalId = input.terminalId ?? DEFAULT_TERMINAL_ID;
       const existing = find(input.threadId, terminalId);
@@ -260,6 +271,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
         env: {
           ...process.env,
           ...options.env,
+          ...input.env,
           TERM: "xterm-256color",
           COLORTERM: "truecolor",
         } as Record<string, string>,
@@ -272,6 +284,7 @@ export function createTerminals(options: TerminalsOptions = {}) {
         pid: child.pid,
         cols: input.cols,
         rows: input.rows,
+        sized: false,
         exited: null,
         chunks: [],
         length: 0,
@@ -301,12 +314,34 @@ export function createTerminals(options: TerminalsOptions = {}) {
       if (terminal === undefined || terminal.exited !== null) return;
       terminal.pty.write(data);
     },
+    /** 等终端就绪再写(见 `READY_POLL_MS` 处);要不要带回车由 `data` 决定。 */
+    async typeWhenReady(threadId: string, data: string, terminalId?: string): Promise<void> {
+      const terminal = find(threadId, terminalId);
+      if (terminal === undefined) return;
+      const started = Date.now();
+      let seen = "";
+      let quietSince = started;
+      while (Date.now() - started < READY_TIMEOUT_MS) {
+        await new Promise((resolve) => setTimeout(resolve, READY_POLL_MS));
+        // 这期间终端被关掉或退出了
+        if (find(threadId, terminalId) !== terminal || terminal.exited !== null) return;
+        const produced = terminal.baseOffset + terminal.length;
+        const state = `${produced}:${terminal.sized}`;
+        if (state !== seen) {
+          seen = state;
+          quietSince = Date.now();
+        } else if (terminal.sized && produced > 0 && Date.now() - quietSince >= READY_QUIET_MS)
+          break;
+      }
+      this.write(threadId, data, terminalId);
+    },
     resize(threadId: string, cols: number, rows: number, terminalId?: string): void {
       const terminal = find(threadId, terminalId);
       if (terminal === undefined || terminal.exited !== null) return;
       terminal.pty.resize(cols, rows);
       terminal.cols = cols;
       terminal.rows = rows;
+      terminal.sized = true;
     },
     /**
      * 订阅输出:游标合法就只补发 afterOffset 之后的,否则(第一次、游标太旧或比现在还新)发快照。

@@ -49,6 +49,7 @@ import {
   profileViewOf,
   removeManagedProfileDir,
 } from "./agentProfile.ts";
+import { supportsTerminalResume } from "../provider/terminalResume.ts";
 import { credentialVerdict, type CredentialCheck } from "./agentCredentials.ts";
 import { compareVersions, resolveNpmLatest } from "./agentVersions.ts";
 import {
@@ -1671,6 +1672,7 @@ export function createAgentRegistry({
     return {
       approvals,
       ...(known === undefined ? {} : { planMode: known }),
+      ...(supportsTerminalResume(agent) ? { terminalResume: true } : {}),
       ...(smartApprove === undefined ? {} : { smartApprove }),
     };
   };

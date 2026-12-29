@@ -67,7 +67,7 @@ export const count = (db: DatabaseSync, table: string): number =>
 
 /** 只有一个 agent 的注册表(id 就是适配器的 id),给 startCore 的 `agents` 用。 */
 export const singleAgent =
-  (adapter: ProviderAdapter, id = adapter.id) =>
+  (adapter: ProviderAdapter, id = adapter.id, base?: string) =>
   (db: Db): AgentRegistry => {
     const agent = {
       id,
@@ -75,6 +75,7 @@ export const singleAgent =
       kind: "acp" as const,
       command: [],
       builtin: true,
+      ...(base === undefined ? {} : { base }),
       source: "builtin" as const,
       env: {},
       enabledByDefault: true,
@@ -144,7 +145,10 @@ export const singleAgent =
       save: () => {
         throw new Error("Not supported in tests.");
       },
-      launchSpec: () => null,
+      launchSpec: () =>
+        base === undefined
+          ? null
+          : { kind: "acp" as const, command: "echo", args: [], env: {}, key: id },
       searchRegistry: () => Promise.reject(new Error("Not supported in tests.")),
       prepareRegistryAgent: () => Promise.reject(new Error("Not supported in tests.")),
       registryInstallProgress: () => null,

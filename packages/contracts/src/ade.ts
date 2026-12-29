@@ -122,6 +122,8 @@ export const ServerMessageKey = Schema.Literals([
   "directory.notFound",
   "directory.unreadable",
   "terminal.openFailed",
+  "terminalResume.busy",
+  "terminalResume.noSession",
   "editor.notLocal",
   "editor.unavailable",
   "editor.openFailed",

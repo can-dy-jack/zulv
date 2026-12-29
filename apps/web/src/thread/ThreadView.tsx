@@ -31,6 +31,7 @@ import {
   Hash,
   Pin,
   PinOff,
+  SquareTerminal,
   Trash2,
   Undo2,
 } from "lucide-react";
@@ -846,6 +847,23 @@ export function ThreadView({
       ...(!settled && settleBusy ? { hint: t("thread.header.settleBusy") } : {}),
       onSelect: toggleSettled,
     },
+    // 接着在 agent 自己的终端界面里聊:要能开终端,agent 也要支持
+    ...(agent?.capabilities.terminalResume === true && scopes.has("terminal")
+      ? [
+          {
+            label: t("thread.header.continueInTerminal"),
+            icon: <SquareTerminal size={14} strokeWidth={1.75} aria-hidden />,
+            disabled: settleBusy || projection.runs.length === 0,
+            ...(settleBusy ? { hint: t("thread.header.continueInTerminalBusy") } : {}),
+            onSelect: () =>
+              reportFailure(
+                rightPanel.actions.continueInTerminal(),
+                `terminal-resume:${threadId}`,
+                t("toast.continueInTerminalFailed"),
+              ),
+          },
+        ]
+      : []),
     {
       label: t("thread.header.copyMarkdown"),
       icon: <ClipboardCopy size={14} strokeWidth={1.75} aria-hidden />,

@@ -11,6 +11,7 @@ import { applyEvent, loadProjection } from "../src/orchestration/projection.ts";
 import { invalidateGitStatus } from "../src/workspace/gitStatus.ts";
 import { addProject, updateProject } from "../src/workspace/projects.ts";
 import { ensureWorktree } from "../src/workspace/worktree.ts";
+import { getProviderSession } from "../src/provider/providerSessions.ts";
 import { getSlashCommands, saveSlashCommands } from "../src/provider/slashCommands.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import {
@@ -1704,4 +1705,34 @@ describe("ws ports", () => {
     },
     20_000,
   );
+});
+
+describe("continue in terminal", () => {
+  it("releases the agent session and types the resume command into a new terminal", async () => {
+    await setup({ agents: singleAgent(fakeAgentAdapter(), "kiro-work", "kiro") });
+    const client = await connect();
+    const { threadId } = createThread(core);
+    const params = { threadId, terminalId: "term-1", cols: 80, rows: 24 };
+    await expect(client.request("continueInTerminal", params)).rejects.toMatchObject({
+      code: "rejected",
+    });
+
+    await dispatch(client, messageCommand(threadId));
+    await waitForProjection(core, threadId, ended);
+    expect(core.sessions.get(threadId)).toBeDefined();
+    const sessionId = getProviderSession(core.db, threadId, "kiro-work")!;
+
+    await client.request("continueInTerminal", params);
+    expect(core.sessions.get(threadId)).toBeUndefined();
+    await client.request("terminalResize", { threadId, terminalId: "term-1", cols: 100, rows: 30 });
+    const output = () => core.terminals.live(threadId)[0]?.output ?? "";
+    // 只填好命令,不回车:假的启动程序是 echo,跑了的话输出里会多一行
+    await expect.poll(output, { timeout: 8000 }).toContain(`echo chat --resume-id ${sessionId}`);
+    expect(output()).not.toContain(`\nchat --resume-id`);
+
+    // 已经在用的终端不能再往里打字
+    await expect(client.request("continueInTerminal", params)).rejects.toMatchObject({
+      code: "invalid",
+    });
+  });
 });
