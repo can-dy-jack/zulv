@@ -19,7 +19,6 @@ import { Menu, type MenuItem } from "../ui/Menu.tsx";
 import { Tooltip } from "../ui/Tooltip.tsx";
 import {
   closeTargets,
-  type AddableSurfaceKind,
   type RightPanelState,
   type Surface,
   type SurfaceKind,
@@ -30,7 +29,7 @@ export type TabBadge = "agent" | "agent-active";
 
 /** 能打开的面板种类;`unavailable` 是不能用的原因(置灰并在提示里说)。 */
 export interface SurfaceOption {
-  readonly kind: AddableSurfaceKind;
+  readonly kind: SurfaceKind;
   readonly unavailable: string | null;
 }
 
@@ -46,7 +45,7 @@ interface RightPanelProps {
   /** 关掉这些标签页(终端会先问一下、再结束进程,由调用方处理)。 */
   readonly onClose: (ids: ReadonlyArray<string>) => void;
   readonly onMove: (fromId: string, toId: string) => void;
-  readonly onAdd: (kind: AddableSurfaceKind) => void;
+  readonly onAdd: (kind: SurfaceKind) => void;
   readonly renderSurface: (surface: Surface) => ReactNode;
 }
 
@@ -59,10 +58,11 @@ const ICONS: Record<SurfaceKind, (size: number) => ReactNode> = {
 };
 
 /** 空列表和"+"菜单里每种面板的单键快捷键。 */
-const KEYS: Record<AddableSurfaceKind, string> = {
+const KEYS: Record<SurfaceKind, string> = {
   terminal: "T",
   diff: "D",
   git: "G",
+  file: "F",
   browser: "B",
 };
 
@@ -326,7 +326,7 @@ function EmptyState({
   onAdd,
 }: {
   readonly options: ReadonlyArray<SurfaceOption>;
-  readonly onAdd: (kind: AddableSurfaceKind) => void;
+  readonly onAdd: (kind: SurfaceKind) => void;
 }) {
   const { t } = useTranslation();
   const [highlight, setHighlight] = useState(0);

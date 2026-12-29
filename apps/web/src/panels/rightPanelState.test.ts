@@ -14,6 +14,7 @@ import {
   nextTerminalId,
   openDiff,
   openFile,
+  openFileTree,
   openGit,
   parseRightPanelState,
   removeTerminal,
@@ -50,6 +51,16 @@ describe("right panel", () => {
       openedAt: 2,
     });
     expect(openFile({ ...state, open: false }, { path: "c.ts", line: null }, 3).open).toBe(true);
+  });
+
+  it("shows the file tree in the same tab, both as a new tab and from an open file", () => {
+    const tree = openFileTree(EMPTY_RIGHT_PANEL);
+    expect(ids(tree)).toEqual(["file"]);
+    expect(tree.surfaces[0]).toMatchObject({ path: null, line: null });
+    const back = openFileTree(openFile(tree, { path: "a.ts", line: 3 }, 1));
+    expect(ids(back)).toEqual(["file"]);
+    expect(back.surfaces[0]).toMatchObject({ path: null, line: null });
+    expect(parseRightPanelState(back).surfaces).toEqual(back.surfaces);
   });
 
   it("restores a file tab from storage, dropping bad paths and lines", () => {

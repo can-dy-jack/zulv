@@ -1,7 +1,7 @@
 /**
  * 线程右侧面板:一个开关、一排标签页,每个标签页是一种"面板"——
- * 终端(可以开多个,每个标签页里最多左右/上下分成 4 格)、diff(只有一个)、源代码管理(只有一个)、文件(只有一个,从对话里的
- * 文件链接打开,不能从"+"新建)、浏览器(可以开多个,桌面版才有;网页本身由 `browser/browserStore.ts` 持有)。
+ * 终端(可以开多个,每个标签页里最多左右/上下分成 4 格)、diff(只有一个)、源代码管理(只有一个)、文件(只有一个,
+ * 先是文件树,点开文件或对话里的文件链接后看内容)、浏览器(可以开多个,桌面版才有;网页本身由 `browser/browserStore.ts` 持有)。
  * 这里只放纯状态和它的变换(有测试),渲染在 `RightPanel.tsx`,接线在 `thread/ThreadView.tsx`。
  * 状态按线程记在 localStorage(`zulv.right-panel`),刷新后标签页还在;终端进程在服务端,接回即可。
  */
@@ -31,8 +31,8 @@ export type Surface =
   | {
       readonly kind: "file";
       readonly id: "file";
-      /** 相对线程的工作目录。 */
-      readonly path: string;
+      /** 相对线程的工作目录;null 是在看文件树。 */
+      readonly path: string | null;
       /** 要跳到的行(从 1 开始);null 是从头看。 */
       readonly line: number | null;
       /** 每次打开都变:再点一次同一个文件同一行也会重新跳过去。不存。 */
@@ -51,9 +51,6 @@ export type Surface =
 export type BrowserOwner = "user" | "agent";
 
 export type SurfaceKind = Surface["kind"];
-/** 能从"+"菜单和空列表里新建的面板(文件只能从对话里的链接打开)。 */
-export type AddableSurfaceKind = Exclude<SurfaceKind, "file">;
-
 export interface RightPanelState {
   readonly open: boolean;
   /** null:面板开着但还没有标签页,显示"打开一个面板"的列表。 */
@@ -227,7 +224,7 @@ export function openGit(state: RightPanelState): RightPanelState {
 /** 文件只有一个标签页(照 diff):已有就换成这个文件并切过去,没有就加在最后。 */
 export function openFile(
   state: RightPanelState,
-  target: { readonly path: string; readonly line: number | null },
+  target: { readonly path: string | null; readonly line: number | null },
   openedAt: number,
 ): RightPanelState {
   const surface: Surface = {
@@ -243,6 +240,10 @@ export function openFile(
     : [...state.surfaces, surface];
   return { ...state, open: true, activeId: "file", surfaces };
 }
+
+/** 文件标签页切到文件树(没有这个标签页就新开)。 */
+export const openFileTree = (state: RightPanelState): RightPanelState =>
+  openFile(state, { path: null, line: null }, 0);
 
 export function setDiffScope(state: RightPanelState, scope: DiffScope): RightPanelState {
   return {
@@ -418,12 +419,15 @@ function parseSurface(value: unknown): Surface | null {
   if (raw["kind"] === "file") {
     const path = raw["path"];
     const line = raw["line"];
-    if (!isString(path) || path === "" || path.length > 4096) return null;
+    if (path !== null && (!isString(path) || path === "" || path.length > 4096)) return null;
     return {
       kind: "file",
       id: "file",
       path,
-      line: typeof line === "number" && Number.isInteger(line) && line > 0 ? line : null,
+      line:
+        path !== null && typeof line === "number" && Number.isInteger(line) && line > 0
+          ? line
+          : null,
       openedAt: 0,
     };
   }

@@ -875,6 +875,7 @@ export const zhCN = {
       terminalUnavailable: "当前连接没有终端权限",
       diffNotGit: "只有 Git 项目才有 diff",
       gitNotGit: "只有 Git 项目才有源代码管理",
+      filesReadOnly: "当前连接是只读的，不能浏览文件",
       diffNoChanges: "还没有文件改动",
       browserHttps:
         "通过 HTTPS 访问 zulv 时用不了内置浏览器（预览的转发端口是 http，会被浏览器拦下），请用桌面版",
@@ -1133,11 +1134,6 @@ export const zhCN = {
     history: "提交历史",
     noCommits: "还没有提交",
     loadMore: "加载更多",
-    files: "文件",
-    filesEmpty: "这个目录里没有文件",
-    filesTruncated: "目录太大，只列出了一部分，可以用输入框里的 @ 搜索。",
-    filesRefresh: "刷新文件列表",
-    fileChanged: "里面有改动",
     conflict: {
       ours: "我方",
       theirs: "对方",
@@ -1387,7 +1383,14 @@ export const zhCN = {
       files: "文件",
     },
   },
+  fileTree: {
+    refresh: "刷新文件列表",
+    empty: "这个目录里没有文件",
+    truncated: "目录太大，只列出了一部分，可以用输入框里的 @ 搜索。",
+    changed: "里面有改动",
+  },
   fileView: {
+    backToTree: "返回文件树",
     blame: "显示每一行是谁改的",
     notCommitted: "还没提交",
     refresh: "重新读取",

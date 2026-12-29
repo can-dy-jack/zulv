@@ -1,7 +1,7 @@
 import type { BlameInfo, WorkspaceFile } from "@zulv/contracts";
 import { RpcRequestError } from "@zulv/client-runtime/connection";
 import { isSpecTasksPath } from "@zulv/shared/specs";
-import { Eye, ListChecks, RefreshCw, UserRound } from "lucide-react";
+import { Eye, ListChecks, ListTree, RefreshCw, UserRound } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { GalleryImage } from "../gallery/GalleryImage.tsx";
 import { useTranslation } from "../i18n/index.ts";
@@ -26,14 +26,16 @@ interface FileViewProps {
   readonly line: number | null;
   /** 每次从对话里打开都变:同一个文件同一行再点一次也重新跳过去。 */
   readonly openedAt: number;
+  /** 回到文件树。 */
+  readonly onBack: () => void;
 }
 
 /**
- * 右侧面板里的文件(只读):顶栏是路径 + 刷新 + 复制路径,下面是带行号、语法高亮的内容,
+ * 右侧面板里的文件(只读):顶栏是回到文件树 + 路径 + 刷新 + 复制路径,下面是带行号、语法高亮的内容,
  * 打开时跳到指定的行并把那一行标出来。HTML 文件不带行号打开时先显示预览,可以切回源码。
  * 懒加载(带着 highlight.js)。
  */
-export default function FileView({ threadId, path, line, openedAt }: FileViewProps) {
+export default function FileView({ threadId, path, line, openedAt, onBack }: FileViewProps) {
   const { t } = useTranslation();
   const [loaded, setLoaded] = useState<Loaded>({ status: "loading" });
   const [reload, setReload] = useState(0);
@@ -117,6 +119,16 @@ export default function FileView({ threadId, path, line, openedAt }: FileViewPro
   return (
     <div className={styles.root} data-file-view>
       <div className={styles.head}>
+        <Button
+          variant="ghost"
+          size="xs"
+          icon
+          aria-label={t("fileView.backToTree")}
+          title={t("fileView.backToTree")}
+          onClick={onBack}
+        >
+          <ListTree size={13} strokeWidth={1.75} aria-hidden />
+        </Button>
         <span className={styles.path} title={fullPath}>
           {shownPath}
           {line !== null && <span className={styles.line}>:{line}</span>}

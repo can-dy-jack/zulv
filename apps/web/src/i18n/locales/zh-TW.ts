@@ -872,6 +872,7 @@ export const zhTW = {
       terminalUnavailable: "目前連線沒有終端機權限",
       diffNotGit: "只有 Git 專案才有 diff",
       gitNotGit: "只有 Git 專案才有原始碼控制",
+      filesReadOnly: "目前連線是唯讀的，無法瀏覽檔案",
       diffNoChanges: "還沒有檔案變更",
       browserHttps:
         "透過 HTTPS 存取 zulv 時無法使用內建瀏覽器（預覽的轉送連接埠是 http，會被瀏覽器擋下），請用桌面版",
@@ -1129,11 +1130,6 @@ export const zhTW = {
     history: "提交歷史",
     noCommits: "還沒有提交",
     loadMore: "載入更多",
-    files: "檔案",
-    filesEmpty: "這個目錄裡沒有檔案",
-    filesTruncated: "目錄太大，只列出了一部分，可以用輸入框裡的 @ 搜尋。",
-    filesRefresh: "重新整理檔案列表",
-    fileChanged: "裡面有改動",
     conflict: {
       ours: "我方",
       theirs: "對方",
@@ -1385,7 +1381,14 @@ export const zhTW = {
       files: "檔案",
     },
   },
+  fileTree: {
+    refresh: "重新整理檔案列表",
+    empty: "這個目錄裡沒有檔案",
+    truncated: "目錄太大，只列出了一部分，可以用輸入框裡的 @ 搜尋。",
+    changed: "裡面有改動",
+  },
   fileView: {
+    backToTree: "返回檔案樹",
     blame: "顯示每一行是誰改的",
     notCommitted: "還沒提交",
     refresh: "重新讀取",

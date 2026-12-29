@@ -899,6 +899,7 @@ export const en = {
       terminalUnavailable: "This connection has no terminal access",
       diffNotGit: "Diff is only available for Git projects",
       gitNotGit: "Source control is only available for Git projects",
+      filesReadOnly: "This connection is read-only, so it cannot browse files",
       diffNoChanges: "No file changes yet",
       browserHttps:
         "The built-in browser is unavailable when zulv is opened over HTTPS (previews are forwarded over plain http and the browser blocks them). Use the desktop app.",
@@ -1160,12 +1161,6 @@ export const en = {
     history: "History",
     noCommits: "No commits yet",
     loadMore: "Load more",
-    files: "Files",
-    filesEmpty: "No files in this directory",
-    filesTruncated:
-      "This directory is large; only part of it is listed. Use @ in the composer to search.",
-    filesRefresh: "Refresh file list",
-    fileChanged: "Contains changes",
     conflict: {
       ours: "Ours",
       theirs: "Theirs",
@@ -1433,7 +1428,15 @@ export const en = {
       files: "Files",
     },
   },
+  fileTree: {
+    refresh: "Refresh file list",
+    empty: "No files in this directory",
+    truncated:
+      "This directory is large; only part of it is listed. Use @ in the composer to search.",
+    changed: "Contains changes",
+  },
   fileView: {
+    backToTree: "Back to file tree",
     blame: "Show who changed each line",
     notCommitted: "Not committed yet",
     refresh: "Reload",

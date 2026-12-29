@@ -26,6 +26,7 @@ import { portOpenIn } from "../browser/threadPorts.ts";
 import { useThreadPorts } from "../browser/useThreadPorts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { DiffPanel } from "../panels/DiffPanel.tsx";
+import { FileTree } from "../panels/FileTree.tsx";
 import { GitPanel } from "../panels/GitPanel.tsx";
 import { RightPanel, type SurfaceOption, type TabBadge } from "../panels/RightPanel.tsx";
 import {
@@ -42,6 +43,7 @@ import {
   nextTerminalId,
   openDiff,
   openFile,
+  openFileTree,
   openGit,
   removeTerminal,
   saveRightPanel,
@@ -53,7 +55,7 @@ import {
   terminalsOf,
   toggleOpen,
   toggleTerminal,
-  type AddableSurfaceKind,
+  type SurfaceKind,
   type DiffScope,
   type RightPanelState,
   type SplitDirection,
@@ -220,13 +222,11 @@ export function useThreadRightPanel({
   const titleOf = (surface: Surface) =>
     surface.kind === "terminal"
       ? titleOfTerminal(surface.activeTerminalId)
-      : surface.kind === "file"
+      : surface.kind === "file" && surface.path !== null
         ? surface.path.slice(surface.path.lastIndexOf("/") + 1)
         : surface.kind === "browser"
           ? titleOfBrowser(surface.id, surface.url)
-          : surface.kind === "git"
-            ? t("rightPanel.surface.git")
-            : t("rightPanel.surface.diff");
+          : t(`rightPanel.surface.${surface.kind}`);
   const faviconOf = (surface: Surface) =>
     surface.kind === "browser" ? (browserStore.view(threadId, surface.id)?.favicon ?? null) : null;
   const badgeOf = (surface: Surface): TabBadge | null => {
@@ -240,6 +240,8 @@ export function useThreadRightPanel({
   const terminalUnavailable = canTerminal ? null : t("thread.panels.terminalUnavailable");
   const diffUnavailable = isGit ? null : t("thread.panels.diffNotGit");
   const gitUnavailable = isGit ? null : t("thread.panels.gitNotGit");
+  // 列目录、读文件都要 write 权限
+  const filesUnavailable = canWrite ? null : t("thread.panels.filesReadOnly");
   // 桌面版用 webview;网页版用服务端转发的预览(要能发消息的权限,页面不能是 https)
   const mode = browserMode();
   const browserUnavailable =
@@ -252,6 +254,7 @@ export function useThreadRightPanel({
     { kind: "terminal", unavailable: terminalUnavailable },
     { kind: "diff", unavailable: diffUnavailable },
     { kind: "git", unavailable: gitUnavailable },
+    { kind: "file", unavailable: filesUnavailable },
     { kind: "browser", unavailable: browserUnavailable },
   ];
   const defaultDiffScope: DiffScope =
@@ -312,12 +315,14 @@ export function useThreadRightPanel({
     },
   });
 
-  const add = (kind: AddableSurfaceKind) => {
+  const add = (kind: SurfaceKind) => {
     if (kind === "terminal") {
       if (terminalUnavailable === null)
         setState((current) => addTerminal(current, newTerminalId()));
     } else if (kind === "browser") openBrowser("");
-    else if (kind === "git") {
+    else if (kind === "file") {
+      if (filesUnavailable === null) setState(openFileTree);
+    } else if (kind === "git") {
       if (gitUnavailable === null) setState(openGit);
     } else if (diffUnavailable === null) setState((current) => openDiff(current, defaultDiffScope));
   };
@@ -391,11 +396,6 @@ export function useThreadRightPanel({
         canWrite={canWrite}
         worktree={worktree}
         projectId={projection?.thread.projectId ?? ""}
-        onOpenFile={
-          projection === undefined
-            ? undefined
-            : (path) => setState((current) => openFile(current, { path, line: null }, Date.now()))
-        }
       />
     ) : surface.kind === "browser" ? (
       <BrowserSurface
@@ -408,14 +408,32 @@ export function useThreadRightPanel({
         onNavigate={(url) => setState((current) => setBrowserUrl(current, surface.id, url))}
       />
     ) : surface.kind === "file" ? (
-      <Suspense fallback={null}>
-        <FileView
-          threadId={threadId}
-          path={surface.path}
-          line={surface.line}
-          openedAt={surface.openedAt}
-        />
-      </Suspense>
+      surface.path === null ? (
+        projection === null ? (
+          <div className="empty">{t("common.loading")}</div>
+        ) : (
+          <FileTree
+            key={threadId}
+            threadId={threadId}
+            projectId={projection.thread.projectId}
+            status={gitStatus}
+            revision={finishedRuns}
+            onOpenFile={(path) =>
+              setState((current) => openFile(current, { path, line: null }, Date.now()))
+            }
+          />
+        )
+      ) : (
+        <Suspense fallback={null}>
+          <FileView
+            threadId={threadId}
+            path={surface.path}
+            line={surface.line}
+            openedAt={surface.openedAt}
+            onBack={() => setState(openFileTree)}
+          />
+        </Suspense>
+      )
     ) : (
       <TerminalSurface
         key={surface.id}
