@@ -2,6 +2,7 @@ import { sniffImageType, type TurnItem, type WorkspaceFile } from "@zulv/contrac
 import { open, realpath, stat, type FileHandle } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { RpcError } from "../errors.ts";
+import { sniffVideoType } from "./mediaPreview.ts";
 
 /** 一次最多读这么多(1 MiB);更大的只给开头,标成 truncated。 */
 export const MAX_READ_BYTES = 1024 * 1024;
@@ -35,13 +36,14 @@ function safeDecode(value: string): string {
 /**
  * 读工作目录里的一个文件给右侧面板看:`path` 相对 `base`(也可以是 `base` 里的绝对路径),
  * 解开符号链接后必须还在 `base` 里面,否则拒绝(不能借它读工作目录外的文件)。
- * 唯一的例外是图片:绝对路径且 `allowedOutside` 认可(对话里出现过)的,工作目录外也给,
- * 按文件头认是不是图片,不看扩展名。
+ * 唯一的例外是图片和视频:绝对路径且 `allowedOutside` 认可(对话里出现过)的,工作目录外也给,
+ * 按文件头认是不是图片 / 视频,不看扩展名。视频不读内容,交给 `videoUrl` 换一个能分段取的地址。
  */
 export async function readWorkspaceFile(
   base: string,
   path: string,
   allowedOutside?: (path: string) => boolean,
+  videoUrl?: (real: string, mimeType: string) => string,
 ): Promise<WorkspaceFile> {
   const root = await realpath(base);
   const requested = path.replaceAll("\\", "/");
@@ -82,6 +84,15 @@ export async function readWorkspaceFile(
             }),
       };
     }
+    const videoType = videoUrl === undefined ? null : sniffVideoType(head);
+    if (videoType !== null)
+      return {
+        ...file,
+        content: "",
+        truncated: false,
+        binary: true,
+        video: { mimeType: videoType, url: videoUrl!(real, videoType) },
+      };
     if (!inside) throw outsideError();
     const binary = head.includes(0);
     const buffer = binary ? head : await readHead(handle, Math.min(info.size, MAX_READ_BYTES));

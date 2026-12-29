@@ -18,8 +18,8 @@ export const FileLinkContext = createContext<{
 /** `:12`、`:12:5`、`#L12`、`#L12-L20`、`#L12C3`(行号在第一组)。 */
 const POSITION = /(?::(\d+)(?::\d+)?|#L(\d+)(?:C\d+)?(?:-L?\d+(?:C\d+)?)?)$/;
 const EXTENSION = /\.[A-Za-z0-9_+-]{1,12}$/;
-/** 能在文件标签页里当图片看的;工作目录外只认这些。 */
-const IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+/** 能在文件标签页里看的图片和视频;工作目录外只认这些。 */
+const MEDIA = /\.(png|jpe?g|gif|webp|mp4|webm)$/i;
 /** 本地文件的地址(`file://`、盘符开头);不能原样写进页面。 */
 const LOCAL_URL = /^(file:\/\/|[A-Za-z]:(\/|\\|%5C))/i;
 export const isLocalUrl = (url: string): boolean => LOCAL_URL.test(url);
@@ -45,7 +45,7 @@ const DRIVE = /^[A-Za-z]:[\\/]/;
  * 一段文字(行内代码、链接地址)是不是工作目录里的文件路径(判断规则较宽松):得有 `/`(或带行号);
  * 最后一段要像文件名(有扩展名,或是 Makefile 这类);不是域名、版本号、
  * `...` 省略的路径;`../`、`~/` 和工作目录外的绝对路径不算。工作目录里的绝对路径转成相对的。
- * 例外:工作目录外的图片(绝对路径)也算,原样带着绝对路径,服务端只放行对话里出现过的。
+ * 例外:工作目录外的图片和视频(绝对路径)也算,原样带着绝对路径,服务端只放行对话里出现过的。
  * Windows 的路径(`C:\repo\src\a.ts:12`、`file:///C:/repo/a.ts`)也认,和工作目录比较时不分大小写。
  */
 export function fileTarget(raw: string, cwd: string): FileTarget | null {
@@ -64,7 +64,7 @@ export function fileTarget(raw: string, cwd: string): FileTarget | null {
       ? path.toLowerCase().startsWith(`${root.toLowerCase()}/`)
       : path.startsWith(`${root}/`);
     if (!inside)
-      return IMAGE.test(path) && !path.startsWith("//") && !path.includes("/../")
+      return MEDIA.test(path) && !path.startsWith("//") && !path.includes("/../")
         ? { path, line: null }
         : null;
     path = path.slice(root.length + 1);

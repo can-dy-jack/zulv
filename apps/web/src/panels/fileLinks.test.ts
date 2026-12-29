@@ -21,6 +21,12 @@ describe("fileTarget", () => {
     expect(fileTarget("file:///work/repo/a/b.md", cwd)).toEqual({ path: "a/b.md", line: null });
   });
 
+  it("工作目录外的只认图片和视频", () => {
+    for (const path of ["/tmp/a.png", "/tmp/a.mp4", "/tmp/a.webm"])
+      expect(fileTarget(path, cwd)).toEqual({ path, line: null });
+    expect(fileTarget("/tmp/a.mov", cwd)).toBeNull();
+  });
+
   it("Windows 的绝对路径:反斜杠、盘符大小写、file:/// 都认,工作目录外的不算", () => {
     const win = "C:\\Users\\me\\repo";
     expect(fileTarget("C:\\Users\\me\\repo\\src\\app.ts:12", win)).toEqual({

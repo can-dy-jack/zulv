@@ -88,6 +88,8 @@ export default function FileView({ threadId, path, line, openedAt, onBack }: Fil
       live = false;
     };
   }, [blameOn, threadId, path, reload]);
+  // 视频放不出来(编码浏览器不支持、临时地址失效)时记下是哪个地址
+  const [failedVideo, setFailedVideo] = useState<string | null>(null);
   const file = loaded.status === "ready" ? loaded.file : null;
   const isSpecTasks = file !== null && isSpecTasksPath(file.path);
   const rendered = useMemo(
@@ -214,6 +216,25 @@ export default function FileView({ threadId, path, line, openedAt, onBack }: Fil
             alt={name}
           />
         </div>
+      ) : loaded.file.video !== undefined ? (
+        <>
+          {failedVideo === loaded.file.video.url && (
+            <p className={styles.notice} role="alert">
+              {t("fileView.videoUnplayable")}
+            </p>
+          )}
+          <div className={styles.video}>
+            <video
+              src={loaded.file.video.url}
+              controls
+              playsInline
+              preload="metadata"
+              aria-label={name}
+              onError={() => setFailedVideo(file?.video?.url ?? null)}
+              onLoadedMetadata={() => setFailedVideo(null)}
+            />
+          </div>
+        </>
       ) : loaded.file.binary ? (
         <p className={styles.message}>
           {t(loaded.file.truncated ? "fileView.imageTooLarge" : "fileView.binary")}

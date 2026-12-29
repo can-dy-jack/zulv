@@ -104,6 +104,30 @@ describe("readWorkspaceFile", () => {
   });
 });
 
+describe("readWorkspaceFile 的视频", () => {
+  const MP4 = Buffer.from("\0\0\0\x18ftypisom", "latin1");
+  const url = (real: string, type: string) => `${type}:${real}`;
+
+  it("不读内容,给播放地址;工作目录外同样要认可过、按文件头认", async () => {
+    const outside = tempDir("ade-read-out-");
+    writeFileSync(join(outside, "a.mp4"), MP4);
+    writeFileSync(join(outside, "fake.mp4"), "token=secret");
+    const root = tempDir("ade-read-");
+    const clip = join(outside, "a.mp4");
+
+    expect(await readWorkspaceFile(root, clip, () => true, url)).toMatchObject({
+      binary: true,
+      content: "",
+      video: { mimeType: "video/mp4", url: `video/mp4:${realpathSync(clip)}` },
+    });
+    for (const attempt of [
+      () => readWorkspaceFile(root, clip, () => false, url),
+      () => readWorkspaceFile(root, join(outside, "fake.mp4"), () => true, url),
+    ])
+      await expect(attempt()).rejects.toMatchObject({ code: "invalid" });
+  });
+});
+
 describe("mentionsPath", () => {
   it("agent 写过的才算,链接里编码过的也认", () => {
     const items = [

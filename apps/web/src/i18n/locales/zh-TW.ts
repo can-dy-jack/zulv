@@ -1402,6 +1402,7 @@ export const zhTW = {
     binary: "這是二進位檔案，無法預覽",
     truncated: "檔案太大，只顯示了前 1 MB",
     imageTooLarge: "圖片超過 10 MB，無法預覽",
+    videoUnplayable: "影片無法播放。可以重新整理再試，也可能是瀏覽器不支援它的編碼",
     open: "在右側面板開啟 {{path}}",
     toggleSpecTasks: "切換任務清單 / 原始檔案檢視",
     togglePreview: "切換頁面預覽 / 原始碼",

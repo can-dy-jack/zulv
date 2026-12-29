@@ -41,6 +41,7 @@ import { supportsTerminalResume, terminalResumeCommand } from "../provider/termi
 import { searchThread } from "../threads/search.ts";
 import { mentionsPath, readWorkspaceFile } from "../workspace/fileRead.ts";
 import { createHtmlPreviews } from "../workspace/htmlPreview.ts";
+import { createMediaPreviews } from "../workspace/mediaPreview.ts";
 import { workspaceSearchCwd } from "../workspace/fileSearch.ts";
 import {
   addProject,
@@ -382,6 +383,7 @@ export async function startWsServer(options: WsServerOptions) {
   const subscriptions = createSubscriptions(core.db, core.bus);
   const projectIcons = createProjectIcons();
   const htmlPreviews = createHtmlPreviews();
+  const mediaPreviews = createMediaPreviews();
   const mode: ServerMode = options.mode ?? "prod";
 
   const http: Server = createServer((request, response) => {
@@ -414,6 +416,7 @@ export async function startWsServer(options: WsServerOptions) {
       return;
     }
     if (htmlPreviews.serve(request, response)) return;
+    if (mediaPreviews.serve(request, response)) return;
     if (options.webDist !== undefined && serveStatic(options.webDist, request, response)) return;
     response.statusCode = 404;
     response.setHeader("Content-Type", "text/plain; charset=utf-8");
@@ -1644,8 +1647,11 @@ export async function startWsServer(options: WsServerOptions) {
           if (base === null) throw new RpcError("not_found", "File not found.");
           return reply<"readWorkspaceFile">(
             frame.id,
-            await readWorkspaceFile(base, frame.params.path, (path) =>
-              mentionsPath(listThreadItems(core.db, thread.id), path),
+            await readWorkspaceFile(
+              base,
+              frame.params.path,
+              (path) => mentionsPath(listThreadItems(core.db, thread.id), path),
+              (real, mimeType) => mediaPreviews.register(real, mimeType),
             ),
           );
         }

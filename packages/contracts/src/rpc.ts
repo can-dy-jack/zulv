@@ -2238,6 +2238,8 @@ export interface WorkspaceFile {
   readonly binary: boolean;
   /** 图片(PNG/JPEG/GIF/WebP)的整张内容,`data` 是 base64;超过上限时没有它,`truncated` 为 true。 */
   readonly image?: { readonly mimeType: string; readonly data: string };
+  /** 视频(MP4/WebM):`url` 是同源的临时播放地址,支持 Range。 */
+  readonly video?: { readonly mimeType: string; readonly url: string };
 }
 
 /** 对话内查找的命中:每条有命中的条目一项,按时间线顺序;总数到上限为止(`truncated`)。 */

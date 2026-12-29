@@ -1450,6 +1450,8 @@ export const en = {
     binary: "This is a binary file and can't be previewed.",
     truncated: "The file is large; showing only the first 1 MB.",
     imageTooLarge: "The image is larger than 10 MB and can't be previewed.",
+    videoUnplayable:
+      "The video can't be played. Try refreshing; the browser may not support its codec.",
     open: "Open {{path}} in the side panel",
     toggleSpecTasks: "Toggle task list / raw file view",
     togglePreview: "Toggle page preview / source",

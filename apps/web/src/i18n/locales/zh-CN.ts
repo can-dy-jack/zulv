@@ -1404,6 +1404,7 @@ export const zhCN = {
     binary: "这是二进制文件，不能预览",
     truncated: "文件太大，只显示了前 1 MB",
     imageTooLarge: "图片超过 10 MB，不能预览",
+    videoUnplayable: "视频放不出来。可以刷新重试，也可能是浏览器不支持它的编码",
     open: "在右侧面板打开 {{path}}",
     toggleSpecTasks: "切换任务清单 / 原始文件视图",
     togglePreview: "切换页面预览 / 源码",

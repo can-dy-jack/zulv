@@ -23,6 +23,7 @@ export default defineConfig({
     proxy: {
       "/ws": { target: SERVER_URL, ws: true },
       "/html-preview/": { target: SERVER_URL },
+      "/media-preview/": { target: SERVER_URL },
     },
   },
 });
