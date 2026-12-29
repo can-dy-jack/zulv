@@ -35,8 +35,10 @@
   font-size: var(--font-size-base);
 }
 
-/* 侧栏样式在 Sidebar.module.css。侧栏收起后,标题栏控件浮在主区左上角:顶部内容要给它们(和红绿灯)让位 */
-.app-root[data-sidebar="collapsed"] .thread-header {
+/* 侧栏样式在 Sidebar.module.css。侧栏收起后,标题栏控件浮在主区左上角:顶部内容要给它们(和红绿灯)让位。
+   右侧面板最大化时,左上角那块顶栏是面板的标签栏 */
+.app-root[data-sidebar="collapsed"] .thread-header,
+.app-root[data-sidebar="collapsed"] .thread-workspace[data-maximized] [data-panel-bar] {
   padding-left: calc(var(--traffic-light-width) + var(--titlebar-controls-width));
 }
 
@@ -46,7 +48,8 @@
     transition: flex-grow var(--duration-slow) var(--ease-out-strong);
   }
 
-  .app-root[data-sidebar-animating] .thread-header {
+  .app-root[data-sidebar-animating] .thread-header,
+  .app-root[data-sidebar-animating] [data-panel-bar] {
     transition: padding-left var(--duration-slow) var(--ease-out-strong);
   }
 }

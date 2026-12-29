@@ -962,7 +962,7 @@ export function ThreadView({
   return (
     <FileLinkContext.Provider value={fileLinks}>
       <BrowserLinkContext.Provider value={browserLinks}>
-        <div className="thread-workspace fill">
+        <div className="thread-workspace fill" data-maximized={maximizedNow || undefined}>
           <PanelControls
             panelOpen={panelOpen}
             onTogglePanel={rightPanel.actions.toggle}

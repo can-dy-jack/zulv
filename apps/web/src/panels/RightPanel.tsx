@@ -96,7 +96,7 @@ export function RightPanel({
   }));
   return (
     <section className={styles.root} data-right-panel>
-      <div className={styles.bar} data-reserve-controls>
+      <div className={styles.bar} data-reserve-controls data-panel-bar>
         <TabStrip
           state={state}
           titleOf={titleOf}
