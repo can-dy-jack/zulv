@@ -23,6 +23,8 @@ interface AddProjectDialogProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly projects: ReadonlyArray<Project>;
   readonly onAddProject: (path: string) => Promise<void>;
+  /** 打开在另一个对话框之上（如设置页内）时传 true。 */
+  readonly nested?: boolean;
 }
 
 export function AddProjectDialog({
@@ -30,10 +32,12 @@ export function AddProjectDialog({
   onOpenChange,
   projects,
   onAddProject,
+  nested = false,
 }: AddProjectDialogProps) {
   const { t } = useTranslation();
   return (
     <Dialog
+      nested={nested}
       open={open}
       onOpenChange={onOpenChange}
       title={t("sidebar.addProject")}
