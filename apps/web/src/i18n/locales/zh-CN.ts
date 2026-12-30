@@ -2813,10 +2813,13 @@ export const zhCN = {
     skillsPending:
       "技能经 zulv 的 skill 工具交给 agent（需要 agent 接上 zulv 的 MCP 服务）；按各 agent 原生方式加载的后续版本支持。",
     hooksPending:
-      "zulv 执行 SessionStart、UserPromptSubmit 和 Stop；PreToolUse 和 PostToolUse 还不会执行，后续版本支持。",
-    failClosed: "Hook 失败时拒绝消息",
+      "SessionStart、UserPromptSubmit 和 Stop 由 zulv 执行，所有 Provider 都生效；PreToolUse 和 PostToolUse 只在已接入的 Provider 上生效：{{providers}}。",
+    failClosed: "Hook 失败时拒绝",
     failClosedHint:
-      "默认 hook 失败（出错、超时、输出不合格）时照常发送。打开后，这个插件的 UserPromptSubmit 失败就不发这条消息。",
+      "默认 hook 失败（出错、超时、输出不合格）时照常放行。打开后，这个插件的 UserPromptSubmit 失败就不发这条消息，PreToolUse 失败就不执行这次工具调用。",
+    autoApprove: "允许这个插件批准工具调用",
+    autoApproveHint:
+      "它的 PreToolUse 回答 allow 时，工具不再问你就执行。等于让插件替你批准任何操作，不信任就别打开。拒绝总是生效。",
     hookRuns: "最近的 hook 运行",
     hookRunsEmpty: "还没有运行过。",
     hookRunsLoad: "查看运行记录",

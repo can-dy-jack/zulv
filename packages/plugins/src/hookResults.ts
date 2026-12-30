@@ -5,6 +5,7 @@ import { isRecord } from "./spec.ts";
 export type HookDecision =
   | { readonly kind: "context"; readonly context: string }
   | { readonly kind: "deny"; readonly reason: string }
+  | { readonly kind: "allow" }
   | { readonly kind: "continue"; readonly reason: string };
 
 export type HookOutputResult =
@@ -21,12 +22,9 @@ const exactly = (value: Record<string, unknown>, keys: ReadonlyArray<string>): b
 
 /**
  * 校验退出码 0 的处理器的标准输出(§7.3.3):空白是不表态;否则必须正好是一个符合这个事件输出形状的
- * JSON 对象,`{}` 也不合格。这里只实现 zulv 自己执行的三个事件。
+ * JSON 对象,`{}` 也不合格。
  */
-export function parseHookOutput(
-  event: Extract<HookEvent, "SessionStart" | "UserPromptSubmit" | "Stop">,
-  stdout: string,
-): HookOutputResult {
+export function parseHookOutput(event: HookEvent, stdout: string): HookOutputResult {
   if (stdout.trim() === "") return { ok: true, decision: null };
   let value: unknown;
   try {
@@ -60,6 +58,19 @@ export function parseHookOutput(
       )
         return { ok: true, decision: { kind: "continue", reason: value.reason } };
       break;
+    case "PreToolUse":
+      if (exactly(value, ["decision"]) && value.decision === "allow")
+        return { ok: true, decision: { kind: "allow" } };
+      if (
+        exactly(value, ["decision", "reason"]) &&
+        value.decision === "deny" &&
+        nonempty(value.reason)
+      )
+        return { ok: true, decision: { kind: "deny", reason: value.reason } };
+      break;
+    case "PostToolUse":
+      if (context !== null) return { ok: true, decision: context };
+      break;
   }
   return { ok: false, error: `the output does not match the ${event} result shape` };
 }
@@ -70,6 +81,8 @@ export interface HandlerOutcome {
   readonly decision: HookDecision | null;
   readonly failed: boolean;
   readonly failClosed: boolean;
+  /** 管理员给这个插件打开了"允许自动放行"(design.md §2.4);没打开时它的 allow 不算数。 */
+  readonly allowAutoApprove?: boolean;
 }
 
 /** 合并后的结果。拒绝时不带上下文(§7.3.5:被拒的请求返回的上下文不能交给任何 agent)。 */
@@ -83,6 +96,8 @@ export type MergedHooks =
       readonly kind: "continue";
       readonly reasons: ReadonlyArray<{ plugin: string; reason: string }>;
     }
+  /** PreToolUse:没有拒绝,有打开了自动放行的插件放行。 */
+  | { readonly kind: "allow"; readonly plugins: ReadonlyArray<string> }
   | {
       readonly kind: "proceed";
       readonly contexts: ReadonlyArray<{ plugin: string; context: string }>;
@@ -90,14 +105,15 @@ export type MergedHooks =
 
 /**
  * 合并一个事件所有处理器的结果(§2.1、§7.3):任一拒绝即拒绝(开了"失败即拒绝"的插件失败也算,
- * 只对 UserPromptSubmit);任一 continue 就续轮并带上所有理由;否则带上所有上下文。
+ * 对 UserPromptSubmit 和 PreToolUse);PreToolUse 有打开了自动放行的插件 allow 就放行;
+ * 任一 continue 就续轮并带上所有理由;否则带上所有上下文。
  */
 export function mergeHookOutcomes(
-  event: Extract<HookEvent, "SessionStart" | "UserPromptSubmit" | "Stop">,
+  event: HookEvent,
   outcomes: ReadonlyArray<HandlerOutcome>,
   failureReason: (plugin: string) => string,
 ): MergedHooks {
-  if (event === "UserPromptSubmit") {
+  if (event === "UserPromptSubmit" || event === "PreToolUse") {
     const denied = outcomes.flatMap((outcome) =>
       outcome.decision?.kind === "deny"
         ? [{ plugin: outcome.plugin, reason: outcome.decision.reason }]
@@ -112,6 +128,16 @@ export function mergeHookOutcomes(
           : [],
     );
     if (denied.length > 0) return { kind: "deny", reasons: denied };
+  }
+  if (event === "PreToolUse") {
+    const allowed = outcomes.flatMap((outcome) =>
+      outcome.decision?.kind === "allow" && outcome.allowAutoApprove === true
+        ? [outcome.plugin]
+        : [],
+    );
+    return allowed.length > 0
+      ? { kind: "allow", plugins: allowed }
+      : { kind: "proceed", contexts: [] };
   }
   if (event === "Stop") {
     const reasons = outcomes.flatMap((outcome) =>

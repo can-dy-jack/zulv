@@ -2810,10 +2810,13 @@ export const zhTW = {
     skillsPending:
       "技能經 zulv 的 skill 工具交給 agent（需要 agent 接上 zulv 的 MCP 服務）；按各 agent 原生方式載入的後續版本支援。",
     hooksPending:
-      "zulv 執行 SessionStart、UserPromptSubmit 和 Stop；PreToolUse 和 PostToolUse 還不會執行，後續版本支援。",
-    failClosed: "Hook 失敗時拒絕訊息",
+      "SessionStart、UserPromptSubmit 和 Stop 由 zulv 執行，所有 Provider 都生效；PreToolUse 和 PostToolUse 只在已接入的 Provider 上生效：{{providers}}。",
+    failClosed: "Hook 失敗時拒絕",
     failClosedHint:
-      "預設 hook 失敗（出錯、逾時、輸出不合格）時照常傳送。開啟後，這個外掛的 UserPromptSubmit 失敗就不傳送這則訊息。",
+      "預設 hook 失敗（出錯、逾時、輸出不合格）時照常放行。開啟後，這個外掛的 UserPromptSubmit 失敗就不傳送這則訊息，PreToolUse 失敗就不執行這次工具呼叫。",
+    autoApprove: "允許這個外掛核准工具呼叫",
+    autoApproveHint:
+      "它的 PreToolUse 回答 allow 時，工具不再詢問你就執行。等於讓外掛替你核准任何操作，不信任就別開啟。拒絕總是生效。",
     hookRuns: "最近的 hook 執行",
     hookRunsEmpty: "還沒有執行過。",
     hookRunsLoad: "查看執行紀錄",

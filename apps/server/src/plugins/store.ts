@@ -10,6 +10,8 @@ export interface PluginRow {
   readonly enabled: boolean;
   /** hook 失败时拒绝(默认失败放行)。 */
   readonly failClosed: boolean;
+  /** PreToolUse 的 allow 生效(默认不生效,design.md §2.4)。 */
+  readonly allowAutoApprove: boolean;
   readonly status: PluginStatus;
   readonly installedAt: string;
   readonly updatedAt: string;
@@ -22,6 +24,7 @@ interface RawRow {
   content_hash: string;
   enabled: number;
   fail_closed: number;
+  allow_auto_approve: number;
   status: string;
   installed_at: string;
   updated_at: string;
@@ -34,6 +37,7 @@ const toRow = (raw: RawRow): PluginRow => ({
   contentHash: raw.content_hash,
   enabled: raw.enabled === 1,
   failClosed: raw.fail_closed === 1,
+  allowAutoApprove: raw.allow_auto_approve === 1,
   status: raw.status === "tampered" || raw.status === "missing" ? raw.status : "ok",
   installedAt: raw.installed_at,
   updatedAt: raw.updated_at,
@@ -91,6 +95,14 @@ export function setPluginEnabled(db: Db, name: string, enabled: boolean, now: st
 export function setPluginFailClosed(db: Db, name: string, failClosed: boolean, now: string): void {
   db.prepare("UPDATE plugins SET fail_closed = ?, updated_at = ? WHERE name = ?").run(
     failClosed ? 1 : 0,
+    now,
+    name,
+  );
+}
+
+export function setPluginAutoApprove(db: Db, name: string, allow: boolean, now: string): void {
+  db.prepare("UPDATE plugins SET allow_auto_approve = ?, updated_at = ? WHERE name = ?").run(
+    allow ? 1 : 0,
     now,
     name,
   );

@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -37,7 +37,9 @@ import {
   type PluginMcpServer,
 } from "@zulv/plugins";
 import type { HookInvocation } from "./runner.ts";
-import type { McpServerConfig } from "@zulv/provider-core/server/adapter";
+import type { McpServerConfig, SessionExtras } from "@zulv/provider-core/server/adapter";
+import { HOOK_TOKEN_ENV, HOOK_URL_ENV, shellQuote, writeBridge } from "./bridge.ts";
+import { deliveryFor, type BridgeFormatId } from "./deliver.ts";
 import { launchSpec } from "@zulv/provider-core/server/launch";
 import { RpcError } from "../errors.ts";
 import { ref } from "../messages.ts";
@@ -59,6 +61,7 @@ import {
   listHookRuns,
   recordHookRun,
   setPluginEnabled,
+  setPluginAutoApprove,
   setPluginFailClosed,
   setPluginStatus,
   setProjectOverride,
@@ -86,6 +89,14 @@ export interface PluginsOptions {
   /** 起 stdio 服务的启动脚本用哪个 Node(桌面版是 `ELECTRON_RUN_AS_NODE` 的 Electron)。 */
   readonly execPath?: string;
   readonly electron?: boolean;
+}
+
+/** 一个桥接令牌属于谁。 */
+export interface HookSession {
+  readonly threadId: string;
+  readonly projectId: string | null;
+  readonly agentId: string;
+  readonly format: BridgeFormatId;
 }
 
 interface Pending {
@@ -127,6 +138,9 @@ export function createPlugins(options: PluginsOptions) {
   const execPath = options.execPath ?? process.execPath;
   const electron = options.electron ?? process.versions.electron !== undefined;
   const previews = new Map<string, Pending>();
+  /** 桥接的令牌(进程内,不落库;会话关闭、服务端重启就失效)。 */
+  const hookTokens = new Map<string, HookSession>();
+  let baseUrl: string | null = null;
   /** 已核对过内容的副本:目录 → 文件指纹。指纹没变就不用重新读内容。 */
   const verified = new Map<string, string>();
   const loaded = new Map<string, LoadedPlugin | null>();
@@ -272,6 +286,7 @@ export function createPlugins(options: PluginsOptions) {
       contentHash: row.contentHash,
       enabled: row.enabled,
       failClosed: row.failClosed,
+      autoApprove: row.allowAutoApprove,
       projects: listProjectOverrides(db, row.name),
       status: row.status,
       installedAt: row.installedAt,
@@ -302,6 +317,7 @@ export function createPlugins(options: PluginsOptions) {
     contentHash: "",
     enabled: true,
     failClosed: false,
+    autoApprove: false,
     projects: [],
     status: "ok",
     installedAt: "",
@@ -537,6 +553,76 @@ export function createPlugins(options: PluginsOptions) {
       return info(name);
     },
 
+    setAutoApprove(name: string, allow: boolean): PluginInfo {
+      requireRow(name);
+      setPluginAutoApprove(db, name, allow, nowIso());
+      return info(name);
+    },
+
+    /** ws 服务器监听之后告诉它回环地址(桥接 POST 到 `<地址>/plugin-hooks`)。 */
+    setBaseUrl(url: string | null): void {
+      baseUrl = url;
+    },
+
+    /** 桥接的令牌 → 它属于哪个会话;无效是 null。 */
+    resolveHookToken(token: string): HookSession | null {
+      return hookTokens.get(token) ?? null;
+    },
+
+    /** 线程的 agent 会话结束了:它的桥接令牌作废。 */
+    revokeThread(threadId: string): void {
+      for (const [token, who] of hookTokens)
+        if (who.threadId === threadId) hookTokens.delete(token);
+    },
+
+    /** 这个 Provider 预设的技能是不是按它自己的方式加载(这时不给它 `skill` 工具)。 */
+    nativeSkills(preset: string): boolean {
+      return deliveryFor(preset)?.nativeSkills === true;
+    },
+
+    /**
+     * 开会话时按 agent 投递技能和工具 hooks(`deliver.ts`);没有要投的是 undefined。
+     * `toolHooks`:有没有 PreToolUse / PostToolUse 处理器(由 hook 编排那边判断)。
+     */
+    sessionExtras(input: {
+      readonly threadId: string;
+      readonly projectId: string | null;
+      readonly agentId: string;
+      readonly preset: string;
+      readonly toolHooks: boolean;
+    }): SessionExtras | undefined {
+      const delivery = deliveryFor(input.preset);
+      if (delivery === undefined) return undefined;
+      const active = activePlugins(input.projectId);
+      if (active.length === 0) return undefined;
+      const toolHooks = input.toolHooks && delivery.format !== undefined && baseUrl !== null;
+      const bridge = writeBridge(binRoot);
+      return delivery.extras({
+        plugins: active.map(({ row, plugin }) => ({
+          name: row.name,
+          hash: row.contentHash,
+          plugin,
+        })),
+        toolHooks,
+        hookEnv: () => {
+          const token = randomBytes(32).toString("hex");
+          hookTokens.set(token, {
+            threadId: input.threadId,
+            projectId: input.projectId,
+            agentId: input.agentId,
+            format: delivery.format!,
+          });
+          return {
+            [HOOK_URL_ENV]: `${baseUrl}/plugin-hooks`,
+            [HOOK_TOKEN_ENV]: token,
+            ...(electron ? { ELECTRON_RUN_AS_NODE: "1" } : {}),
+          };
+        },
+        bridgeCommand: `${shellQuote(execPath)} ${shellQuote(bridge)}`,
+        stagedRoot: join(options.root, "staged"),
+      });
+    },
+
     hookRuns(name: string): PluginHookRun[] {
       requireRow(name);
       return listHookRuns(db, name).map(({ plugin: _plugin, ...run }) => run);
@@ -555,7 +641,9 @@ export function createPlugins(options: PluginsOptions) {
     hooksFor(
       projectId: string | null,
       event: HookEvent,
-    ): Array<HookInvocation & { readonly failClosed: boolean }> {
+    ): Array<
+      HookInvocation & { readonly failClosed: boolean; readonly allowAutoApprove: boolean }
+    > {
       return activePlugins(projectId).flatMap(({ row, plugin }) => {
         const handlers = plugin.hooks.filter((hook) => hook.event === event);
         if (handlers.length === 0) return [];
@@ -568,6 +656,7 @@ export function createPlugins(options: PluginsOptions) {
           command: hook.command,
           args: hook.args,
           failClosed: row.failClosed,
+          allowAutoApprove: row.allowAutoApprove,
         }));
       });
     },

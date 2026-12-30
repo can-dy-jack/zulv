@@ -559,7 +559,10 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
       ephemeral,
       mcpServers,
       branch,
+      extras: extrasOf,
     }) {
+      // 会话额外的参数和环境变量(插件的技能、hook 扩展);一次性会话不带
+      const extras = ephemeral === true ? undefined : extrasOf?.();
       const from = ephemeral === true ? undefined : branch?.from;
       const before = ephemeral === true ? undefined : branch?.before;
       // 一次性会话不接 MCP;接回的会话每次重起进程都重新注册(注册不落盘)
@@ -568,7 +571,15 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
           ? mcpServers({ stdio: true, http: true, sse: false })
           : [];
       const launch = (sessionId: string, forkFrom?: string) => {
-        const base = options.spawn(cwd, sessionId, ephemeral === true, forkFrom);
+        const spawned = options.spawn(cwd, sessionId, ephemeral === true, forkFrom);
+        const base =
+          extras === undefined
+            ? spawned
+            : {
+                ...spawned,
+                args: [...(spawned.args ?? []), ...(extras.args ?? [])],
+                env: { ...spawned.env, ...extras.env },
+              };
         return new PiRpcConnection(
           mcp.length === 0
             ? base

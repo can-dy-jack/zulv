@@ -2942,10 +2942,13 @@ export const en = {
     skillsPending:
       "Agents get skills through zulv's skill tool (when they are connected to zulv's MCP server); loading them the agent's own way comes in a later version.",
     hooksPending:
-      "zulv runs SessionStart, UserPromptSubmit and Stop. PreToolUse and PostToolUse do not run yet; a later version adds them.",
-    failClosed: "Block messages when a hook fails",
+      "zulv runs SessionStart, UserPromptSubmit and Stop for every provider. PreToolUse and PostToolUse run in providers zulv has connected them to: {{providers}}.",
+    failClosed: "Block when a hook fails",
     failClosedHint:
-      "By default a message is still sent when a hook fails (errors, times out or prints invalid output). Turn this on to block the message when this plugin's UserPromptSubmit hook fails.",
+      "By default a hook that fails (errors, times out or prints invalid output) lets things through. Turn this on to block the message when this plugin's UserPromptSubmit hook fails, and the tool call when its PreToolUse hook fails.",
+    autoApprove: "Let this plugin approve tool calls",
+    autoApproveHint:
+      "When its PreToolUse hook answers allow, the tool runs without asking you. This lets the plugin approve anything on your behalf; leave it off unless you trust it. Denials always apply.",
     hookRuns: "Recent hook runs",
     hookRunsEmpty: "No runs yet.",
     hookRunsLoad: "Show runs",

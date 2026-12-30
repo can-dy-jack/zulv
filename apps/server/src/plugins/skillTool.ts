@@ -22,8 +22,8 @@ export interface SkillEntry {
 }
 
 export interface SkillToolDeps {
-  /** 这个项目里开着的插件带的技能(核对过副本)。 */
-  list(projectId: string): ReadonlyArray<SkillEntry>;
+  /** 这个项目里开着的插件带的技能(核对过副本);`threadId` 的 agent 自己加载技能时是空的。 */
+  list(projectId: string, threadId?: string): ReadonlyArray<SkillEntry>;
   /** 读 SKILL.md 全文;读不了是 null。 */
   read(entry: SkillEntry): string | null;
 }
@@ -77,7 +77,7 @@ export function findSkill(
 
 export function skillTools(deps: SkillToolDeps): Tool[] {
   const listFor = (principal: McpPrincipal) =>
-    principal.projectId === undefined ? [] : deps.list(principal.projectId);
+    principal.projectId === undefined ? [] : deps.list(principal.projectId, principal.threadId);
   return [
     {
       name: "skill",

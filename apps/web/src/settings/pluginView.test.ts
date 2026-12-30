@@ -24,6 +24,7 @@ const plugin = (over: Partial<PluginInfo>): PluginInfo => ({
   contentHash: "h",
   enabled: true,
   failClosed: false,
+  autoApprove: false,
   projects: [],
   status: "ok",
   installedAt: "",

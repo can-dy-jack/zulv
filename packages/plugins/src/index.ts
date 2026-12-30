@@ -6,3 +6,5 @@ export * from "./skills.ts";
 export * from "./names.ts";
 export * from "./summary.ts";
 export * from "./hookResults.ts";
+export * from "./toolHooks.ts";
+export { claudeFormat } from "./bridgeFormats/claude.ts";

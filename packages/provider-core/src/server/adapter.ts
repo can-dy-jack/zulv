@@ -548,6 +548,18 @@ export type McpServerConfig =
       readonly env: ReadonlyArray<{ readonly name: string; readonly value: string }>;
     };
 
+/**
+ * 给一个会话额外带上的东西(插件的技能和 hooks 按各 agent 的方式投递时用):追加的环境变量和启动参数、
+ * ACP 的 `_meta`(`session/new` / `load` / `resume` / `fork` 都带)和 `additionalDirectories`。
+ * 一次性会话、读模型和命令列表的临时会话不带。
+ */
+export interface SessionExtras {
+  readonly env?: Readonly<Record<string, string>>;
+  readonly args?: ReadonlyArray<string>;
+  readonly meta?: Readonly<Record<string, unknown>>;
+  readonly additionalDirectories?: ReadonlyArray<string>;
+}
+
 /** 这个 agent 收哪些 MCP 传输方式。 */
 export interface McpTransports {
   readonly stdio: boolean;
@@ -664,6 +676,8 @@ export interface OpenSessionInput {
    * 并告诉它这个 agent 收哪些传输方式,调用方据此不白白签发用不上的凭据(agent 不收 HTTP 就不签 zulv 的令牌)。
    */
   readonly mcpServers?: (transports: McpTransports) => ReadonlyArray<McpServerConfig>;
+  /** 会话额外带上的东西(见 `SessionExtras`);开会话时调用一次,一次性会话不调。 */
+  readonly extras?: () => SessionExtras;
   readonly threadId: string;
   readonly cwd: string;
   /**

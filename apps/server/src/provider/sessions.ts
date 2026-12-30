@@ -23,6 +23,7 @@ import type {
   McpServerConfig,
   McpTransports,
   ProviderSession,
+  SessionExtras,
   SlashCommandInfo,
 } from "@zulv/provider-core/server/adapter";
 import { learnModelCapabilities } from "../agents/agentModels.ts";
@@ -58,6 +59,14 @@ export interface SessionsOptions {
   /** 插件带的 MCP 服务(按项目的启用范围);不传就没有。每开一个会话读一次,改动从下个会话起生效。 */
   readonly plugins?: {
     serversFor(projectId: string | null): McpServerConfig[];
+    /** 按 agent 投递的技能和工具 hooks(`plugins/deliver.ts`);没有就是 undefined。 */
+    extrasFor?(
+      threadId: string,
+      projectId: string | null,
+      agentId: string,
+    ): SessionExtras | undefined;
+    /** 会话结束:桥接令牌作废。 */
+    revokeThread?(threadId: string): void;
   };
   readonly agents: AgentResolver;
   readonly ingestor: Ingestor;
@@ -97,6 +106,11 @@ export function createSessions({
   const watchdogs = new Map<string, ReturnType<typeof setTimeout>>();
   /** 活着的会话是用哪个 agent 开的:线程中途换了 agent,下一回合要丢掉旧会话。 */
   const agentOfSession = new WeakMap<ProviderSession, string>();
+  /** 会话结束(或没开成):zulv 的 MCP 令牌和插件桥接的令牌都作废。 */
+  const revoke = (threadId: string) => {
+    mcp?.revokeThread(threadId);
+    plugins?.revokeThread?.(threadId);
+  };
   /** 插件的服务出错(读不了存放区之类)不能挡住开会话:只记日志,这次不带插件。 */
   const pluginServers = (projectId: string | null): McpServerConfig[] => {
     if (plugins === undefined) return [];
@@ -148,6 +162,18 @@ export function createSessions({
         // 分支到新对话:记的是源线程的会话,要复制而不是接回
         ...(stored === null || branch?.from !== undefined ? {} : { resume: stored }),
         ...(branch === null ? {} : { branch }),
+        ...(plugins?.extrasFor === undefined
+          ? {}
+          : {
+              extras: () => {
+                try {
+                  return plugins.extrasFor!(threadId, projectId ?? null, agentId) ?? {};
+                } catch (error) {
+                  console.warn("could not prepare plugin skills and hooks", error);
+                  return {};
+                }
+              },
+            }),
         ...(mcp === undefined && plugins === undefined
           ? {}
           : {
@@ -161,7 +187,7 @@ export function createSessions({
             }),
       });
     } catch (error) {
-      mcp?.revokeThread(threadId);
+      revoke(threadId);
       throw error;
     }
     if (branch !== null && session.resumed)
@@ -254,7 +280,7 @@ export function createSessions({
     session.onClosed(() => {
       if (sessions.get(threadId) === session) {
         sessions.delete(threadId);
-        mcp?.revokeThread(threadId);
+        revoke(threadId);
       }
       clearWatchdog(threadId);
     });
@@ -268,7 +294,7 @@ export function createSessions({
     clearWatchdog(threadId);
     const session = sessions.get(threadId);
     sessions.delete(threadId);
-    mcp?.revokeThread(threadId);
+    revoke(threadId);
     await session?.close();
   }
 
@@ -346,7 +372,7 @@ export function createSessions({
     async closeAll(): Promise<void> {
       for (const threadId of [...watchdogs.keys()]) clearWatchdog(threadId);
       const all = [...sessions.values()];
-      for (const threadId of sessions.keys()) mcp?.revokeThread(threadId);
+      for (const threadId of sessions.keys()) revoke(threadId);
       sessions.clear();
       await Promise.allSettled(all.map((session) => session.close()));
     },

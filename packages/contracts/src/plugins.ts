@@ -113,6 +113,8 @@ export interface PluginInfo extends PluginContents {
   readonly enabled: boolean;
   /** hook 失败时拒绝这条消息(默认失败放行,规范默认)。 */
   readonly failClosed: boolean;
+  /** 这个插件 PreToolUse 返回的 allow 生效(跳过权限确认);默认不生效。 */
+  readonly autoApprove: boolean;
   readonly projects: ReadonlyArray<PluginProjectOverride>;
   readonly status: PluginStatus;
   readonly installedAt: string;

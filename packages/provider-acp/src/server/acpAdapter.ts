@@ -19,6 +19,7 @@ import {
   type ProviderInspection,
   type ProviderSession,
   type RuntimeMode,
+  type SessionExtras,
   type SessionModelState,
   type SlashCommandInfo,
   type ThinkingLevelInfo,
@@ -1256,6 +1257,29 @@ async function initialize(
   });
 }
 
+/** `session/new` 之类请求里额外带的 `_meta` 和 `additionalDirectories`。 */
+type SessionParams = { readonly _meta?: unknown; readonly additionalDirectories?: string[] };
+
+const acpSessionParams = (extras: SessionExtras | undefined): SessionParams => ({
+  ...(extras?.meta === undefined ? {} : { _meta: extras.meta }),
+  ...(extras?.additionalDirectories === undefined || extras.additionalDirectories.length === 0
+    ? {}
+    : { additionalDirectories: [...extras.additionalDirectories] }),
+});
+
+/** 会话额外的环境变量和参数加到要起的命令上(回放用的现成流不动)。 */
+function withSpawnExtras(
+  target: AcpSpawnOptions | AcpConnectionStreams,
+  extras: SessionExtras | undefined,
+): AcpSpawnOptions | AcpConnectionStreams {
+  if (extras === undefined || !("command" in target)) return target;
+  return {
+    ...target,
+    args: [...(target.args ?? []), ...(extras.args ?? [])],
+    env: { ...target.env, ...extras.env },
+  };
+}
+
 interface Resumed {
   /** `session/resume` / `session/load` 的响应;agent 没带内容时为 null。 */
   readonly setup: SessionSetup | null;
@@ -1272,6 +1296,7 @@ async function tryResume(
   sessionId: string,
   cwd: string,
   mcpServers: ReadonlyArray<unknown>,
+  extra: SessionParams,
   /**
    * 能原生分支的:优先 `session/load`。Claude 只在报过东西之后才给下一个 prompt 游标,接回却不回放时
    * 接回后的第一个回合没有锚点,回退到它只能退回文字交接。
@@ -1293,6 +1318,7 @@ async function tryResume(
       sessionId,
       cwd,
       mcpServers,
+      ...extra,
     });
     return { setup };
   } catch {
@@ -1315,11 +1341,17 @@ async function openBranch(
   resume: string | undefined,
   cwd: string,
   mcpServers: ReadonlyArray<unknown>,
+  extra: SessionParams,
 ): Promise<{ readonly sessionId: string; readonly setup: SessionSetup | null } | null> {
   const capabilities = init?.agentCapabilities;
   const canLoad = capabilities?.loadSession === true;
   const load = (sessionId: string) =>
-    connection.request<SessionSetup | null>("session/load", { sessionId, cwd, mcpServers });
+    connection.request<SessionSetup | null>("session/load", {
+      sessionId,
+      cwd,
+      mcpServers,
+      ...extra,
+    });
   const fork = async (sessionId: string) => {
     if (capabilities?.sessionCapabilities?.fork === undefined) return null;
     try {
@@ -1329,6 +1361,7 @@ async function openBranch(
           sessionId,
           cwd,
           mcpServers,
+          ...extra,
           ...(branch.before === undefined ? {} : { cursorId: branch.before }),
         },
       );
@@ -1440,8 +1473,11 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       planMode,
       ephemeral,
       pickModel,
+      extras: extrasOf,
     }) {
-      const connection = new AcpConnection(options.connect(cwd));
+      const extras = ephemeral === true ? undefined : extrasOf?.();
+      const connection = new AcpConnection(withSpawnExtras(options.connect(cwd), extras));
+      const sessionParams = acpSessionParams(extras);
       // 会话对象建好之前到的通知(命令列表、用量、配置)先存着,建好后交给它
       const early = new EarlyUpdates();
       connection.onNotification((message) => {
@@ -1479,11 +1515,12 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         // 要分支的:做不到就开新会话,不能接回原会话(它还带着要丢掉的回合)
         const reopened =
           branching && branch !== undefined
-            ? await openBranch(connection, init, branch, resume, cwd, mcp)
+            ? await openBranch(connection, init, branch, resume, cwd, mcp, sessionParams)
             : resume === undefined || ephemeral === true
               ? null
-              : await tryResume(connection, init, resume, cwd, mcp, cursors).then((resumed) =>
-                  resumed === null ? null : { sessionId: resume, setup: resumed.setup },
+              : await tryResume(connection, init, resume, cwd, mcp, sessionParams, cursors).then(
+                  (resumed) =>
+                    resumed === null ? null : { sessionId: resume, setup: resumed.setup },
                 );
         let session: AcpSession;
         if (reopened !== null)
@@ -1500,7 +1537,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         else {
           const created = await connection.request<SessionSetup & { sessionId: string }>(
             "session/new",
-            { cwd, mcpServers: mcp },
+            { cwd, mcpServers: mcp, ...sessionParams },
           );
           session = await withModel(
             connection,

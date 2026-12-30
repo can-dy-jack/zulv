@@ -209,8 +209,15 @@ export function startCore(options: CoreOptions) {
     agents,
     checkpoints,
     browser: { hosts: browserHosts, ports, policy: () => getBrowserAgent(db) },
+    // 按 agent 自己的方式加载技能的(Claude 等),不再给它 skill 工具
     skills: {
-      list: (projectId) => plugins.skillsFor(projectId),
+      list: (projectId, threadId) => {
+        const thread = threadId === undefined ? null : getThread(db, threadId);
+        const def =
+          thread === null ? undefined : agents.get(thread.agentId ?? agents.defaultId())?.agent;
+        if (def !== undefined && plugins.nativeSkills(def.base ?? def.id)) return [];
+        return plugins.skillsFor(projectId);
+      },
       read: (skill) => plugins.readSkill(skill),
     },
   });
@@ -220,7 +227,22 @@ export function startCore(options: CoreOptions) {
     agents,
     ingestor,
     mcp,
-    plugins,
+    plugins: {
+      serversFor: (projectId) => plugins.serversFor(projectId),
+      extrasFor: (threadId, projectId, agentId) => {
+        const def = agents.get(agentId)?.agent;
+        return def === undefined
+          ? undefined
+          : plugins.sessionExtras({
+              threadId,
+              projectId,
+              agentId,
+              preset: def.base ?? def.id,
+              toolHooks: hookEvents.hasToolHooks(projectId),
+            });
+      },
+      revokeThread: (threadId) => plugins.revokeThread(threadId),
+    },
     usage,
     ...(options.interruptWatchdogMs === undefined
       ? {}
@@ -425,6 +447,7 @@ export function startCore(options: CoreOptions) {
     listSlashCommands,
     mcp,
     plugins,
+    hookEvents,
     terminals,
     ports,
     agentProcesses,

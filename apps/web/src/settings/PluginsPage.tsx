@@ -142,6 +142,11 @@ export function PluginsPage() {
             onEnabledChange={(enabled) =>
               act(() => connection.request("setPluginEnabled", { name: plugin.name, enabled }))
             }
+            onAutoApproveChange={(autoApprove) =>
+              act(() =>
+                connection.request("setPluginAutoApprove", { name: plugin.name, autoApprove }),
+              )
+            }
             onFailClosedChange={(failClosed) =>
               act(() =>
                 connection.request("setPluginFailClosed", { name: plugin.name, failClosed }),
@@ -221,6 +226,9 @@ export function PluginsPage() {
   );
 }
 
+/** PreToolUse / PostToolUse 已经接入的 Provider(和服务端 `plugins/deliver.ts` 一致,实测过的才写)。 */
+const TOOL_HOOK_PROVIDERS = "Claude Code";
+
 const ORIGIN_LABEL = {
   builtin: "plugins.builtin",
   manual: "plugins.manual",
@@ -254,6 +262,7 @@ interface PluginCardProps {
   readonly onToggle: () => void;
   readonly onEnabledChange: (enabled: boolean) => void;
   readonly onFailClosedChange: (failClosed: boolean) => void;
+  readonly onAutoApproveChange: (autoApprove: boolean) => void;
   readonly onProjectChange: (projectId: string, mode: ProjectMode) => void;
   readonly onConfigure: (server: PluginServerInfo) => void;
   readonly onUpdate: () => void;
@@ -267,6 +276,7 @@ function PluginCard({
   onToggle,
   onEnabledChange,
   onFailClosedChange,
+  onAutoApproveChange,
   onProjectChange,
   onConfigure,
   onUpdate,
@@ -348,7 +358,10 @@ function PluginCard({
             </Section>
           )}
           {plugin.hooks.length > 0 && (
-            <Section title={t("plugins.components.hooks")} note={t("plugins.hooksPending")}>
+            <Section
+              title={t("plugins.components.hooks")}
+              note={t("plugins.hooksPending", { providers: TOOL_HOOK_PROVIDERS })}
+            >
               {plugin.hooks.map((hook, index) => (
                 <div key={`${hook.event}-${index}`} className={styles.item}>
                   <code className={styles.itemName}>{hook.event}</code>
@@ -373,6 +386,20 @@ function PluginCard({
                     checked={plugin.failClosed}
                     aria-label={t("plugins.failClosed")}
                     onCheckedChange={onFailClosedChange}
+                  />
+                </div>
+              )}
+              {!broken && plugin.hooks.some((hook) => hook.event === "PreToolUse") && (
+                <div className={styles.item}>
+                  <div className={styles.itemText}>
+                    <span>{t("plugins.autoApprove")}</span>
+                    <span className={styles.meta}>{t("plugins.autoApproveHint")}</span>
+                  </div>
+                  <Switch
+                    size="sm"
+                    checked={plugin.autoApprove}
+                    aria-label={t("plugins.autoApprove")}
+                    onCheckedChange={onAutoApproveChange}
                   />
                 </div>
               )}
@@ -880,7 +907,9 @@ function PreviewBody({ preview }: { readonly preview: PluginPreview }) {
         </Section>
       )}
       {contents.hooks.length > 0 && (
-        <p className={styles.sectionNote}>{t("plugins.hooksPending")}</p>
+        <p className={styles.sectionNote}>
+          {t("plugins.hooksPending", { providers: TOOL_HOOK_PROVIDERS })}
+        </p>
       )}
       {contents.issues.length > 0 && (
         <Section title={t("plugins.components.issues")}>

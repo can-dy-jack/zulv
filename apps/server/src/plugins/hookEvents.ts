@@ -1,8 +1,12 @@
 import {
   mergeHookOutcomes,
   parseHookOutput,
+  toolHookInput,
   type HandlerOutcome,
+  type HookEvent,
   type MergedHooks,
+  type ToolHookCall,
+  type ToolHookVerdict,
 } from "@zulv/plugins";
 import { nowIso } from "../persistence/db.ts";
 import type { HookRunRow } from "./store.ts";
@@ -11,8 +15,6 @@ import { runHookProcess, type HookInvocation } from "./runner.ts";
 // zulv 自己执行的三个事件(design.md §2.1):SessionStart、UserPromptSubmit、Stop。
 // 对所有 agent 一样;PreToolUse / PostToolUse 由 agent 里的桥接触发(后面的阶段)。
 
-type ZulvEvent = "SessionStart" | "UserPromptSubmit" | "Stop";
-
 /** 连续续轮最多几次(design.md §2.1)。 */
 export const MAX_CONTINUATIONS = 3;
 
@@ -20,8 +22,10 @@ export interface HookEventsDeps {
   readonly plugins: {
     hooksFor(
       projectId: string | null,
-      event: ZulvEvent,
-    ): ReadonlyArray<HookInvocation & { readonly failClosed: boolean }>;
+      event: HookEvent,
+    ): ReadonlyArray<
+      HookInvocation & { readonly failClosed: boolean; readonly allowAutoApprove: boolean }
+    >;
     recordHookRun(run: HookRunRow): void;
   };
   readonly timeoutMs?: number;
@@ -65,7 +69,7 @@ export function createHookEvents({ plugins, timeoutMs }: HookEventsDeps) {
   const waiting = new Map<string, () => void>();
 
   /** 跑一个事件的全部处理器(并发),逐个记录,合并结果。 */
-  async function invoke(event: ZulvEvent, target: HookTarget, extra: Record<string, unknown>) {
+  async function invoke(event: HookEvent, target: HookTarget, extra: Record<string, unknown>) {
     const handlers = plugins.hooksFor(target.projectId, event);
     if (handlers.length === 0) return null;
     const input = {
@@ -101,7 +105,13 @@ export function createHookEvents({ plugins, timeoutMs }: HookEventsDeps) {
         });
         if (error !== undefined)
           console.warn(`plugin ${handler.plugin}: ${event} hook failed: ${error}`);
-        return { plugin: handler.plugin, decision, failed, failClosed: handler.failClosed };
+        return {
+          plugin: handler.plugin,
+          decision,
+          failed,
+          failClosed: handler.failClosed,
+          allowAutoApprove: handler.allowAutoApprove,
+        };
       }),
     );
     return mergeHookOutcomes(event, outcomes, (plugin) => `the ${plugin} hook failed`);
@@ -183,6 +193,35 @@ export function createHookEvents({ plugins, timeoutMs }: HookEventsDeps) {
       return result === "cancelled" ? { kind: "cancelled" } : result;
     },
 
+    /** 这个项目里有没有 PreToolUse / PostToolUse 处理器(要不要给 agent 接桥接)。 */
+    hasToolHooks(projectId: string | null): boolean {
+      return (
+        plugins.hooksFor(projectId, "PreToolUse").length > 0 ||
+        plugins.hooksFor(projectId, "PostToolUse").length > 0
+      );
+    },
+
+    /** 桥接交过来的一次工具调用:跑处理器、合并成给 agent 的结论(§7.3.6 / §7.3.7)。 */
+    async toolHook(target: HookTarget, call: ToolHookCall): Promise<ToolHookVerdict> {
+      const {
+        hook_event_name: _event,
+        session_id: _session,
+        cwd: _cwd,
+        ...extra
+      } = toolHookInput(call);
+      const merged = await invoke(call.event, target, extra);
+      if (merged === null) return { kind: "none" };
+      if (merged.kind === "deny")
+        return { kind: "deny", reason: merged.reasons.map((item) => item.reason).join("\n") };
+      if (merged.kind === "allow") return { kind: "allow" };
+      if (merged.kind === "proceed" && call.event === "PostToolUse" && merged.contexts.length > 0)
+        return {
+          kind: "context",
+          context: merged.contexts.map((item) => item.context).join("\n\n"),
+        };
+      return { kind: "none" };
+    },
+
     /** 回合正常结束后:跑 Stop,有处理器要续轮就返回所有理由。 */
     async stop(
       runId: string,
@@ -206,4 +245,6 @@ export type HookEvents = ReturnType<typeof createHookEvents>;
 const decisionText = (decision: NonNullable<HandlerOutcome["decision"]>): string =>
   decision.kind === "context"
     ? `context: ${decision.context.slice(0, 200)}`
-    : `${decision.kind}: ${decision.reason.slice(0, 200)}`;
+    : decision.kind === "allow"
+      ? "allow"
+      : `${decision.kind}: ${decision.reason.slice(0, 200)}`;

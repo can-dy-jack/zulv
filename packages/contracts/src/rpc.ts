@@ -1007,6 +1007,12 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("setPluginFailClosed"),
     params: Schema.Struct({ name: Schema.String, failClosed: Schema.Boolean }),
   }),
+  /** 插件的 PreToolUse 返回 allow 时是否跳过权限确认(默认不跳过)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setPluginAutoApprove"),
+    params: Schema.Struct({ name: Schema.String, autoApprove: Schema.Boolean }),
+  }),
   /** 插件最近的 hook 运行记录(新的在前)。 */
   Schema.Struct({
     id: Id,
@@ -2397,6 +2403,7 @@ export interface RpcResults {
   readonly setPluginEnabled: PluginInfo;
   readonly setPluginProject: PluginInfo;
   readonly setPluginFailClosed: PluginInfo;
+  readonly setPluginAutoApprove: PluginInfo;
   readonly listPluginHookRuns: { readonly runs: ReadonlyArray<PluginHookRun> };
   readonly getPluginServerConfig: PluginServerConfig;
   readonly setPluginServerConfig: PluginInfo;
