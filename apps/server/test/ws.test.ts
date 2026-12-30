@@ -45,6 +45,8 @@ async function setup(
   const { agents, titleGenerator, ...serverOptions } = options;
   core = startCore({
     dbPath: ":memory:",
+    // 每个测试一个附件目录:共用默认的临时目录时,别的测试文件起服务端的启动清理会删掉这里上传到一半的块
+    attachmentsRoot: tempDir("ade-ws-att-"),
     agents: agents ?? singleAgent(fakeAgentAdapter()),
     ...(titleGenerator === undefined ? {} : { titleGenerator }),
     worktreeRoot: tempDir("ade-wt-root-"),
