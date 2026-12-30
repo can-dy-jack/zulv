@@ -227,7 +227,7 @@ export function PluginsPage() {
 }
 
 /** PreToolUse / PostToolUse 已经接入的 Provider(和服务端 `plugins/deliver.ts` 一致,实测过的才写)。 */
-const TOOL_HOOK_PROVIDERS = "Claude Code, Codex, pi, Qoder";
+const TOOL_HOOK_PROVIDERS = "Claude Code, Codex, pi, Qoder, omp";
 
 const ORIGIN_LABEL = {
   builtin: "plugins.builtin",

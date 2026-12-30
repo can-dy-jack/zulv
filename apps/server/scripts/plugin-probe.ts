@@ -108,6 +108,8 @@ if (command !== "")
     command,
     name: command.split(" ")[0]!,
   }).id;
+// 新的数据目录里,不是默认开着的预设(omp 这些)要先打开
+core.agents.setEnabled(agentId, true);
 const added = addProject(core.db, project);
 const threadId = randomUUID();
 core.sink.dispatch({

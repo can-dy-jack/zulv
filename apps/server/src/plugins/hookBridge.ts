@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { claudeFormat, codexFormat, piFormat, type BridgeFormat } from "@zulv/plugins";
+import { claudeFormat, codexFormat, ompFormat, piFormat, type BridgeFormat } from "@zulv/plugins";
 import type { BridgeFormatId } from "./deliver.ts";
 import type { HookEvents, HookTarget } from "./hookEvents.ts";
 import type { HookSession } from "./index.ts";
@@ -11,6 +11,7 @@ const FORMATS: Record<BridgeFormatId, BridgeFormat> = {
   claude: claudeFormat,
   codex: codexFormat,
   pi: piFormat,
+  omp: ompFormat,
 };
 
 /** 工具结果可能很大(读了个大文件);超过就当作没法处理、不表态。 */

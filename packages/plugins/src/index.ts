@@ -10,3 +10,4 @@ export * from "./toolHooks.ts";
 export { claudeFormat } from "./bridgeFormats/claude.ts";
 export { codexFormat } from "./bridgeFormats/codex.ts";
 export { piFormat } from "./bridgeFormats/pi.ts";
+export { ompFormat } from "./bridgeFormats/omp.ts";

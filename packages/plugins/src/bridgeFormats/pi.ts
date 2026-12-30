@@ -109,40 +109,51 @@ export function piResult(
   }
 }
 
-export const piFormat: BridgeFormat = {
-  parse(native) {
-    if (!isRecord(native)) return null;
-    const hook = native.hook;
-    const toolName = native.toolName;
-    if ((hook !== "tool_call" && hook !== "tool_result") || typeof toolName !== "string")
-      return null;
-    const cwd = stringField(native, "cwd") ?? "";
-    const profile = piProfile(toolName, native.input, cwd);
-    const post = hook === "tool_result";
-    const result = post ? piResult(profile, native.result) : undefined;
-    const call: ToolHookCall = {
-      event: post ? "PostToolUse" : "PreToolUse",
-      nativeEvent: hook,
-      sessionId: stringField(native, "sessionId") ?? "",
-      cwd,
-      toolUseId: stringField(native, "toolCallId") ?? "",
-      toolName,
-      toolInput: native.input,
-      ...(post ? { toolResult: native.result } : {}),
-      ...(profile === undefined
-        ? {}
-        : post
-          ? result === undefined
-            ? {}
-            : { profile: { ...profile, result } }
-          : { profile }),
-    };
-    return call;
-  },
+/**
+ * pi 系(pi 和 omp)扩展交过来的事件:形状一样,工具的画像各家自己给。
+ */
+export function extensionFormat(
+  profileOf: (toolName: string, input: unknown, cwd: string) => ToolProfile | undefined,
+): BridgeFormat {
+  return {
+    parse(native) {
+      if (!isRecord(native)) return null;
+      const hook = native.hook;
+      const toolName = native.toolName;
+      if ((hook !== "tool_call" && hook !== "tool_result") || typeof toolName !== "string")
+        return null;
+      const cwd = stringField(native, "cwd") ?? "";
+      const profile = profileOf(toolName, native.input, cwd);
+      const post = hook === "tool_result";
+      const result = post ? piResult(profile, native.result) : undefined;
+      const call: ToolHookCall = {
+        event: post ? "PostToolUse" : "PreToolUse",
+        nativeEvent: hook,
+        sessionId: stringField(native, "sessionId") ?? "",
+        cwd,
+        toolUseId: stringField(native, "toolCallId") ?? "",
+        toolName,
+        toolInput: native.input,
+        ...(post ? { toolResult: native.result } : {}),
+        ...(profile === undefined
+          ? {}
+          : post
+            ? result === undefined
+              ? {}
+              : { profile: { ...profile, result } }
+            : { profile }),
+      };
+      return call;
+    },
 
-  render(call, verdict) {
-    if (call.event === "PreToolUse")
-      return verdict.kind === "deny" ? JSON.stringify({ block: true, reason: verdict.reason }) : "";
-    return verdict.kind === "context" ? JSON.stringify({ appendText: verdict.context }) : "";
-  },
-};
+    render(call, verdict) {
+      if (call.event === "PreToolUse")
+        return verdict.kind === "deny"
+          ? JSON.stringify({ block: true, reason: verdict.reason })
+          : "";
+      return verdict.kind === "context" ? JSON.stringify({ appendText: verdict.context }) : "";
+    },
+  };
+}
+
+export const piFormat: BridgeFormat = extensionFormat(piProfile);
