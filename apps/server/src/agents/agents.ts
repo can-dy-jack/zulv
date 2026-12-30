@@ -1544,6 +1544,11 @@ export function createAgentRegistry({
             // 实测 probe 出现过下一条 prompt 无限期挂起(0.14.0 实测 1 次、6 次未复现,属上游竞态),
             // 而 zulv 的排队消息会在回合结束瞬间立即发出、正中竞态窗口,上游修复前不对它声明
             promptSuggestions: () => !deepseekBased(agent) && getPromptSuggestions(db),
+            // 插件的 SSE 服务:Codex、opencode 2 和 DeepSeek 收到会让整个 session/new 失败(源码核对),
+            // opencode 1.x 本来能用,按 opencode 一起关掉,免得按版本猜
+            ...(codexBased(agent) || opencodeBased(agent) || deepseekBased(agent)
+              ? { mcpSse: false }
+              : {}),
             ...(turnUsageMode(agent) === undefined ? {} : { turnUsage: turnUsageMode(agent)! }),
             ...(contextInspectOf(agent) === undefined
               ? {}

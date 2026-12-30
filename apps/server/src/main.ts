@@ -96,6 +96,7 @@ const core = startCore({
   worktreeRoot: join(home, "worktrees"),
   scratchRoot: join(home, "scratch"),
   attachmentsRoot: join(home, "attachments"),
+  pluginsRoot: join(home, "plugins"),
   agents: (db) =>
     createAgentRegistry({
       db,

@@ -6,6 +6,7 @@ export type SettingsPageId =
   | "browser"
   | "devices"
   | "agents"
+  | "plugins"
   | "projects"
   | "threads"
   | "worktrees"

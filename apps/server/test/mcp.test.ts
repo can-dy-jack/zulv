@@ -6,6 +6,8 @@ import { addProject } from "../src/workspace/projects.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import { updateServerSettings } from "../src/persistence/settings.ts";
 import { TestClient } from "./wsClient.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   FAKE_AGENT,
   FAKE_PI,
@@ -24,9 +26,10 @@ let core: Core;
 let server: WsServer;
 let owner: string;
 
-async function setup(agentArgs: string[] = ["--mcp-http"]) {
+async function setup(agentArgs: string[] = ["--mcp-http"], pluginsRoot?: string) {
   core = startCore({
     dbPath: ":memory:",
+    ...(pluginsRoot === undefined ? {} : { pluginsRoot }),
     agents: singleAgent(fakeAgentAdapter(process.execPath, [FAKE_AGENT, ...agentArgs])),
   });
   owner = loadOrCreateToken(core.db);
@@ -348,6 +351,30 @@ describe("MCP for agents", () => {
     expect(await ask(threadId, "mcp-send")).toContain('lacks the \\"write\\" scope');
   });
 
+  it("passes plugin MCP servers after zulv's, by the transports the agent takes", async () => {
+    await setup(["--mcp-http"], tempDir());
+    core.plugins.saveManual({
+      serverName: "local-tool",
+      server: { type: "stdio", command: process.execPath, args: ["-e", "0"] },
+      env: [],
+      headers: [],
+    });
+    core.plugins.saveManual({
+      serverName: "events",
+      server: { type: "sse", url: "https://events.example.com/sse" },
+      env: [],
+      headers: [],
+    });
+    const { threadId, project, cwd } = createThread(core);
+    // 没声明 SSE:SSE 的不传
+    expect(await ask(threadId, "mcp-list")).toContain("MCP>zulv:http,local_tool:stdio<MCP");
+    // 在这个项目里关掉:下一个会话起不再带
+    core.plugins.setProject("mcp.local-tool", project.id, false);
+    const next = createThread(core, cwd);
+    expect(next.project.id).toBe(project.id);
+    expect(await ask(next.threadId, "mcp-list")).toContain("MCP>zulv:http<MCP");
+  });
+
   it("passes nothing to an agent that does not declare HTTP MCP support", async () => {
     await setup([]);
     const { threadId } = createThread(core);
@@ -432,6 +459,49 @@ describe("MCP for agents", () => {
       await core.sessions.closeThread(second.threadId);
       expect(core.mcp.agentTokenCount()).toBe(0);
     });
+  });
+});
+
+describe("MCP endpoint: plugin skills", () => {
+  it("lists the project's skills in the skill tool and returns a skill with its directory", async () => {
+    await setup(["--mcp-http"], tempDir());
+    const src = tempDir("ade-plugin-");
+    writeFileSync(
+      join(src, "plugin.json"),
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        name: "acme",
+      }),
+    );
+    mkdirSync(join(src, "skills/deploy"), { recursive: true });
+    writeFileSync(
+      join(src, "skills/deploy/SKILL.md"),
+      "---\nname: deploy\ndescription: Ship the app to staging.\n---\nRun scripts/ship.sh.\n",
+    );
+    const { threadId, project } = createThread(core);
+    const token = core.mcp.serversFor(threadId, project.id)[0]!.headers[0]!.value.slice(7);
+    const list = async () =>
+      (await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, token)).json.result
+        .tools as Array<{
+        name: string;
+        description: string;
+      }>;
+    expect((await list()).some((tool) => tool.name === "skill")).toBe(false);
+
+    core.plugins.install((await core.plugins.preview({ kind: "directory", path: src })).previewId);
+    const tool = (await list()).find((item) => item.name === "skill");
+    expect(tool?.description).toContain("- deploy: Ship the app to staging.");
+    const result = await call("skill", { name: "deploy" }, token);
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Skill: acme:deploy");
+    expect(result.text).toMatch(
+      /Base directory for this skill: .*\/store\/acme\/[0-9a-f]+\/skills\/deploy/,
+    );
+    expect(result.text).toContain("Run scripts/ship.sh.");
+    expect((await call("skill", { name: "nope" }, token)).isError).toBe(true);
+    // 在这个项目里关掉:工具也不出现了
+    core.plugins.setProject("acme", project.id, false);
+    expect((await list()).some((item) => item.name === "skill")).toBe(false);
   });
 });
 

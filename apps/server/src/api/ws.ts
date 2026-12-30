@@ -18,6 +18,7 @@ import type { AddressInfo } from "node:net";
 import { extname, resolve, sep } from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { serveMcp } from "./mcp.ts";
+import { serveHookBridge } from "../plugins/hookBridge.ts";
 import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
 import { PreviewError } from "../browser/forward.ts";
 import type { Core } from "../core.ts";
@@ -173,6 +174,21 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   recordPromptUse: "write",
   renamePromptGroup: "write",
   clearPromptGroup: "write",
+  // 装插件等于在服务端那台电脑上装软件:全部要 admin(连列表也是,里面有它会执行的命令)
+  listPlugins: "admin",
+  previewPlugin: "admin",
+  previewPluginUpdate: "admin",
+  installPlugin: "admin",
+  discardPluginPreview: "admin",
+  removePlugin: "admin",
+  setPluginEnabled: "admin",
+  setPluginProject: "admin",
+  setPluginFailClosed: "admin",
+  setPluginAutoApprove: "admin",
+  listPluginHookRuns: "admin",
+  getPluginServerConfig: "admin",
+  setPluginServerConfig: "admin",
+  saveManualMcpServer: "admin",
   subscribeShell: "read",
   subscribeThread: "read",
   getTurnDiff: "read",
@@ -387,6 +403,18 @@ export async function startWsServer(options: WsServerOptions) {
   const mode: ServerMode = options.mode ?? "prod";
 
   const http: Server = createServer((request, response) => {
+    if ((request.url ?? "").split("?")[0] === "/plugin-hooks") {
+      serveHookBridge(request, response, {
+        resolve: (token) => core.plugins.resolveHookToken(token),
+        hooks: core.hookEvents,
+        cwdOf: (threadId) => getThread(core.db, threadId)?.cwd ?? null,
+      }).catch((error: unknown) => {
+        console.error("plugin hook request failed", error);
+        if (!response.headersSent) response.writeHead(500);
+        response.end();
+      });
+      return;
+    }
     if ((request.url ?? "").split("?")[0] === "/mcp") {
       serveMcp(request, response, {
         mcp: core.mcp,
@@ -568,6 +596,70 @@ export async function startWsServer(options: WsServerOptions) {
           if (frame.params.keepAwake !== undefined) core.keepAwake.refresh();
           return reply<"updateServerSettings">(frame.id, settings);
         }
+        case "listPlugins":
+          return reply<"listPlugins">(frame.id, core.plugins.list());
+        case "previewPlugin":
+          return reply<"previewPlugin">(frame.id, await core.plugins.preview(frame.params.source));
+        case "previewPluginUpdate":
+          return reply<"previewPluginUpdate">(
+            frame.id,
+            await core.plugins.previewUpdate(frame.params.name),
+          );
+        case "installPlugin":
+          return reply<"installPlugin">(frame.id, core.plugins.install(frame.params.previewId));
+        case "discardPluginPreview":
+          core.plugins.discardPreview(frame.params.previewId);
+          return reply<"discardPluginPreview">(frame.id, {});
+        case "removePlugin":
+          core.plugins.remove(frame.params.name, frame.params.deleteData);
+          return reply<"removePlugin">(frame.id, {});
+        case "setPluginEnabled":
+          return reply<"setPluginEnabled">(
+            frame.id,
+            core.plugins.setEnabled(frame.params.name, frame.params.enabled),
+          );
+        case "setPluginProject":
+          if (getProject(core.db, frame.params.projectId) === null)
+            throw new RpcError("not_found", ref("project.missing"));
+          return reply<"setPluginProject">(
+            frame.id,
+            core.plugins.setProject(
+              frame.params.name,
+              frame.params.projectId,
+              frame.params.enabled,
+            ),
+          );
+        case "setPluginFailClosed":
+          return reply<"setPluginFailClosed">(
+            frame.id,
+            core.plugins.setFailClosed(frame.params.name, frame.params.failClosed),
+          );
+        case "setPluginAutoApprove":
+          return reply<"setPluginAutoApprove">(
+            frame.id,
+            core.plugins.setAutoApprove(frame.params.name, frame.params.autoApprove),
+          );
+        case "listPluginHookRuns":
+          return reply<"listPluginHookRuns">(frame.id, {
+            runs: core.plugins.hookRuns(frame.params.name),
+          });
+        case "getPluginServerConfig":
+          return reply<"getPluginServerConfig">(
+            frame.id,
+            core.plugins.getServerConfig(frame.params.name, frame.params.server),
+          );
+        case "setPluginServerConfig":
+          return reply<"setPluginServerConfig">(
+            frame.id,
+            core.plugins.setServerConfig(
+              frame.params.name,
+              frame.params.server,
+              frame.params.env,
+              frame.params.headers,
+            ),
+          );
+        case "saveManualMcpServer":
+          return reply<"saveManualMcpServer">(frame.id, core.plugins.saveManual(frame.params));
         case "listPrompts":
           return reply<"listPrompts">(frame.id, listPrompts(core.db));
         case "createPrompt":
@@ -1772,6 +1864,7 @@ export async function startWsServer(options: WsServerOptions) {
   });
   // agent 在本机运行,用回环地址连回来
   core.mcp.setBaseUrl(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
+  core.plugins.setBaseUrl(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
   core.previews.setHost(options.host ?? "127.0.0.1");
 
   return {
@@ -1781,6 +1874,7 @@ export async function startWsServer(options: WsServerOptions) {
     /** 停止接受新连接并断开现有连接。 */
     async close(): Promise<void> {
       core.mcp.setBaseUrl(null);
+      core.plugins.setBaseUrl(null);
       for (const client of wss.clients) client.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

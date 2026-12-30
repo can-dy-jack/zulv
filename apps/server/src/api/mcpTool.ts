@@ -24,7 +24,8 @@ export class ToolContent {
 
 export interface Tool {
   readonly name: string;
-  readonly description: string;
+  /** 函数:按调用方现写(例如列出这个项目里能用的技能)。 */
+  readonly description: string | ((principal: McpPrincipal) => string);
   readonly scope: Scope;
   readonly inputSchema: Record<string, unknown>;
   /** 除了权限范围之外,这个调用方能不能看到(用)这个工具;不写就是能。 */

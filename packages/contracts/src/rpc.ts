@@ -23,6 +23,16 @@ import {
   type CreditRateList,
 } from "./usage.ts";
 import type { PromptItem } from "./prompts.ts";
+import {
+  ManualMcpServer,
+  PluginKeyValue,
+  PluginSource,
+  type PluginHookRun,
+  type PluginInfo,
+  type PluginList,
+  type PluginPreview,
+  type PluginServerConfig,
+} from "./plugins.ts";
 
 // /ws 通道:一条 WebSocket,JSON 文本帧。见 docs/ADE-MVP.md 第 4 节。
 //
@@ -955,6 +965,100 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("clearPromptGroup"),
     params: Schema.Struct({ name: Schema.String }),
+  }),
+  /** 插件(都要 admin):列表含内置的 zulv。改动从下次开启 agent 会话起生效。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("listPlugins") }),
+  /** 读来源、校验,列出会执行的命令和会连接的地址;返回的 previewId 交给 installPlugin。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("previewPlugin"),
+    params: Schema.Struct({ source: PluginSource }),
+  }),
+  /** 按记下的来源重新读一遍已装的插件(更新);之后同样用 installPlugin 确认。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("previewPluginUpdate"),
+    params: Schema.Struct({ name: Schema.String }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("installPlugin"),
+    params: Schema.Struct({ previewId: Schema.String }),
+  }),
+  /** 预览不装了:丢掉暂存的副本。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("discardPluginPreview"),
+    params: Schema.Struct({ previewId: Schema.String }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("removePlugin"),
+    params: Schema.Struct({ name: Schema.String, deleteData: Schema.Boolean }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setPluginEnabled"),
+    params: Schema.Struct({ name: Schema.String, enabled: Schema.Boolean }),
+  }),
+  /** hook 失败时是否拒绝这条消息(默认放行)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setPluginFailClosed"),
+    params: Schema.Struct({ name: Schema.String, failClosed: Schema.Boolean }),
+  }),
+  /** 插件的 PreToolUse 返回 allow 时是否跳过权限确认(默认不跳过)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setPluginAutoApprove"),
+    params: Schema.Struct({ name: Schema.String, autoApprove: Schema.Boolean }),
+  }),
+  /** 插件最近的 hook 运行记录(新的在前)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("listPluginHookRuns"),
+    params: Schema.Struct({ name: Schema.String }),
+  }),
+  /** 项目覆盖:`enabled` 为 null 是跟随全局开关。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setPluginProject"),
+    params: Schema.Struct({
+      name: Schema.String,
+      projectId: Schema.String,
+      enabled: Schema.NullOr(Schema.Boolean),
+    }),
+  }),
+  /** 用户给某个 MCP 服务补的环境变量和请求头(值是明文,可能是密钥)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getPluginServerConfig"),
+    params: Schema.Struct({ name: Schema.String, server: Schema.String }),
+  }),
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setPluginServerConfig"),
+    params: Schema.Struct({
+      name: Schema.String,
+      server: Schema.String,
+      env: Schema.Array(PluginKeyValue).check(Schema.isMaxLength(100)),
+      headers: Schema.Array(PluginKeyValue).check(Schema.isMaxLength(100)),
+    }),
+  }),
+  /**
+   * 手动添加(`name` 不给)或修改(`name` 是已有的手动服务)一个 MCP 服务。`serverName` 是交给 agent 的名字,
+   * `env` / `headers` 存成这个服务的用户配置。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("saveManualMcpServer"),
+    params: Schema.Struct({
+      name: Schema.optionalKey(Schema.String),
+      serverName: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(32)),
+      server: ManualMcpServer,
+      env: Schema.Array(PluginKeyValue).check(Schema.isMaxLength(100)),
+      headers: Schema.Array(PluginKeyValue).check(Schema.isMaxLength(100)),
+    }),
   }),
   /** 确保"无项目"(scratch 项目)存在并返回它;幂等。 */
   Schema.Struct({ id: Id, method: Schema.Literal("openScratchProject") }),
@@ -2290,6 +2394,20 @@ export interface RpcResults {
   readonly recordPromptUse: PromptItem | null;
   readonly renamePromptGroup: { readonly updated: number };
   readonly clearPromptGroup: { readonly updated: number };
+  readonly listPlugins: PluginList;
+  readonly previewPlugin: PluginPreview;
+  readonly previewPluginUpdate: PluginPreview;
+  readonly installPlugin: PluginInfo;
+  readonly discardPluginPreview: Record<string, never>;
+  readonly removePlugin: Record<string, never>;
+  readonly setPluginEnabled: PluginInfo;
+  readonly setPluginProject: PluginInfo;
+  readonly setPluginFailClosed: PluginInfo;
+  readonly setPluginAutoApprove: PluginInfo;
+  readonly listPluginHookRuns: { readonly runs: ReadonlyArray<PluginHookRun> };
+  readonly getPluginServerConfig: PluginServerConfig;
+  readonly setPluginServerConfig: PluginInfo;
+  readonly saveManualMcpServer: PluginInfo;
   readonly listDirectory: DirectoryListing;
   readonly getProjectIcon: { readonly dataUrl: string | null };
   readonly dispatchCommand: { readonly sequence: number };

@@ -1,5 +1,6 @@
 import { DatabaseSync } from "node:sqlite";
 import { ensurePromptsSchema } from "../prompts/schema.ts";
+import { ensurePluginsSchema } from "../plugins/schema.ts";
 import { ensureUsageSchema } from "../usage/schema.ts";
 
 export type Db = DatabaseSync;
@@ -208,6 +209,7 @@ export function openDatabase(path: string): Db {
   migrateProviderSessions(db);
   ensureUsageSchema(db);
   ensurePromptsSchema(db);
+  ensurePluginsSchema(db);
   keepBuiltinAgentsInUse(db);
   db.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('schema_version', ?)").run(
     SCHEMA_VERSION,
