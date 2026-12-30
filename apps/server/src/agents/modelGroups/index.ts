@@ -86,3 +86,11 @@ export function modelCapabilitiesOf(agent: GroupSubject): ModelEnrichment["capab
   return RULES.find((rule) => rule.capabilitiesOf !== undefined && rule.matches(agent))
     ?.capabilitiesOf;
 }
+
+/** 这个 Provider 的思考强度排序规则;没有规则就是 undefined(按 agent 报的顺序)。 */
+export function modelThinkingLevelsOrderOf(
+  agent: GroupSubject,
+): ModelEnrichment["orderThinkingLevels"] {
+  return RULES.find((rule) => rule.orderThinkingLevels !== undefined && rule.matches(agent))
+    ?.orderThinkingLevels;
+}

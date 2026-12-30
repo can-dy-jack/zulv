@@ -150,10 +150,12 @@ describe("imagesBlocked", () => {
 describe("thinking levels", () => {
   it("offers nothing when the model only has off, or when it is unknown", () => {
     expect(thinkingSupport(model({ thinkingLevels: [{ id: "off" }] }))).toBe("none");
+    expect(thinkingSupport(model({ thinkingLevels: [{ id: "none" }] }))).toBe("none");
     expect(thinkingSupport(model({ reasoning: false }))).toBe("none");
     expect(thinkingSupport(model())).toBe("unknown");
     expect(thinkingSupport(undefined)).toBe("unknown");
     expect(selectableThinkingLevels(model({ thinkingLevels: [{ id: "off" }] }))).toEqual([]);
+    expect(selectableThinkingLevels(model({ thinkingLevels: [{ id: "none" }] }))).toEqual([]);
     const some = model({ thinkingLevels: [{ id: "off" }, { id: "low" }] });
     expect(thinkingSupport(some)).toBe("levels");
     expect(selectableThinkingLevels(some).map((level) => level.id)).toEqual(["off", "low"]);
@@ -170,6 +172,7 @@ describe("thinking levels", () => {
   it("translates known levels and falls back to the agent's name, then the id", () => {
     const t = (key: string) => `<${key}>`;
     expect(thinkingLevelLabel({ id: "high" }, t)).toBe("<thinking.level.high>");
+    expect(thinkingLevelLabel({ id: "none", name: "None" }, t)).toBe("<thinking.level.off>");
     expect(thinkingLevelLabel({ id: "ultra", name: "Ultra" }, t)).toBe("Ultra");
     expect(thinkingLevelLabel({ id: "ultra" }, t)).toBe("ultra");
   });

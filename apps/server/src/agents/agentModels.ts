@@ -235,6 +235,10 @@ export interface ModelEnrichment {
   readonly freeOf?: ((model: AgentModel) => boolean | undefined) | undefined;
   /** 从模型本身(例如 description 里的 `Reasoning` / `Vision`)补全能力;和 agent 上报的逐字段合并(上报优先)。用户手动添加的不算。 */
   readonly capabilitiesOf?: ((model: AgentModel) => ModelCapabilities | undefined) | undefined;
+  /** 思考强度档位怎么排(agent 报的不是从低到高时用);不传就按 agent 报的顺序。 */
+  readonly orderThinkingLevels?:
+    | ((levels: ReadonlyArray<ThinkingLevel>) => ThinkingLevel[])
+    | undefined;
 }
 
 function enrichModel(
@@ -278,6 +282,15 @@ function enrichModel(
     learned[model.id],
     entry === null || entry === undefined ? undefined : catalogCapabilities(entry),
   );
+  const levels = merged.capabilities?.thinkingLevels;
+  const order = enrichment?.orderThinkingLevels;
+  const ordered =
+    order === undefined || levels === undefined
+      ? merged
+      : {
+          ...merged,
+          capabilities: { ...merged.capabilities, thinkingLevels: order(levels) },
+        };
   return {
     ...rest,
     ...(name === undefined ? {} : { name }),
@@ -287,7 +300,7 @@ function enrichModel(
     ...(pricing === undefined ? {} : { pricing }),
     ...(requiresPlan === undefined ? {} : { requiresPlan }),
     ...(extraCost === true ? { extraCost: true } : {}),
-    ...merged,
+    ...ordered,
   };
 }
 

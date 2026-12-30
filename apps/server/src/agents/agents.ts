@@ -75,6 +75,7 @@ import {
   modelNamerOf,
   modelPlanRulesOf,
   modelPricingOf,
+  modelThinkingLevelsOrderOf,
 } from "./modelGroups/index.ts";
 import { CLAUDE_PACKAGES, CODEX_PACKAGES, type UpgradePackageSpec } from "./packageUpgrade.ts";
 import {
@@ -1647,6 +1648,7 @@ export function createAgentRegistry({
     const freeOf = modelFreeOf(agent);
     const capabilitiesOf = modelCapabilitiesOf(agent);
     const extraCostOf = modelExtraCostOf(agent);
+    const orderThinkingLevels = modelThinkingLevelsOrderOf(agent);
     const planRules = modelPlanRulesOf(agent);
     if (
       modelCatalog === undefined &&
@@ -1657,6 +1659,7 @@ export function createAgentRegistry({
       freeOf === undefined &&
       capabilitiesOf === undefined &&
       extraCostOf === undefined &&
+      orderThinkingLevels === undefined &&
       planRules === undefined
     )
       return undefined;
@@ -1670,6 +1673,7 @@ export function createAgentRegistry({
       freeOf,
       capabilitiesOf,
       extraCostOf,
+      orderThinkingLevels,
       plans: planRules?.plans,
       requiresPlanOf: planRules?.requiresPlanOf,
     };

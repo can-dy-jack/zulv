@@ -1,17 +1,25 @@
 import { describe, expect, it } from "vite-plus/test";
 import {
   getAgentModelState,
+  learnModelCapabilities,
   pickerModels,
   saveFetchedModels,
   updateAgentModels,
 } from "../agentModels.ts";
 import { openDatabase } from "../../persistence/db.ts";
-import { modelCapabilitiesOf, modelFreeOf, modelGrouperOf, modelPricingOf } from "./index.ts";
+import {
+  modelCapabilitiesOf,
+  modelFreeOf,
+  modelGrouperOf,
+  modelPricingOf,
+  modelThinkingLevelsOrderOf,
+} from "./index.ts";
 import {
   qoderModelCapabilities,
   qoderModelFree,
   qoderModelGroup,
   qoderModelPricing,
+  qoderThinkingLevels,
 } from "./qoder.ts";
 
 describe("qoderModelGroup", () => {
@@ -79,6 +87,37 @@ describe("qoderModelCapabilities", () => {
     });
     expect(qoderModelCapabilities({ description: "New · 0.10x Credit" })).toBeUndefined();
     expect(qoderModelCapabilities({})).toBeUndefined();
+  });
+});
+
+describe("qoderThinkingLevels", () => {
+  it("sorts the alphabetically reported levels from low to high, with none as off", () => {
+    const reported = [
+      { id: "xhigh", name: "Extra High" },
+      { id: "high", name: "High" },
+      { id: "low", name: "Low" },
+      { id: "max", name: "Max" },
+      { id: "medium", name: "Medium" },
+      { id: "none", name: "None" },
+    ];
+    expect(qoderThinkingLevels(reported).map((level) => level.id)).toEqual([
+      "none",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max",
+    ]);
+  });
+
+  it("keeps unknown levels in their reported order at the end", () => {
+    const reported = [{ id: "high" }, { id: "weird" }, { id: "none" }, { id: "other" }];
+    expect(qoderThinkingLevels(reported).map((level) => level.id)).toEqual([
+      "none",
+      "high",
+      "weird",
+      "other",
+    ]);
   });
 });
 
@@ -170,6 +209,31 @@ describe("qoder model rules end to end", () => {
     expect(state.custom[0]?.free).toBeUndefined();
     expect(state.custom[0]?.pricing).toBeUndefined();
     expect(state.custom[0]?.capabilities).toBeUndefined();
+    db.close();
+  });
+
+  it("orders the levels learned from a session on read", () => {
+    const db = openDatabase(":memory:");
+    saveFetchedModels(db, "qoder", {
+      currentId: "jmodel",
+      models: [{ id: "jmodel", name: "Step-5" }],
+    });
+    learnModelCapabilities(db, "qoder", "jmodel", {
+      thinkingLevels: [
+        { id: "xhigh", name: "Extra High" },
+        { id: "high", name: "High" },
+        { id: "max", name: "Max" },
+        { id: "low", name: "Low" },
+        { id: "medium", name: "Medium" },
+        { id: "none", name: "None" },
+      ],
+    });
+    const state = getAgentModelState(db, "qoder", {
+      orderThinkingLevels: modelThinkingLevelsOrderOf(agent),
+    });
+    expect(
+      state.fetched?.models[0]?.capabilities?.thinkingLevels?.map((level) => level.id),
+    ).toEqual(["none", "low", "medium", "high", "xhigh", "max"]);
     db.close();
   });
 });

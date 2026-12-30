@@ -17,6 +17,8 @@ export interface ModelRule {
   readonly pricingOf?: ModelEnrichment["pricingOf"];
   readonly freeOf?: ModelEnrichment["freeOf"];
   readonly capabilitiesOf?: ModelEnrichment["capabilitiesOf"];
+  /** 这个 Provider 的思考强度档位怎么排(agent 报的不是从低到高时用);不返回 undefined,原样保留。 */
+  readonly orderThinkingLevels?: ModelEnrichment["orderThinkingLevels"];
   readonly plans?: ModelEnrichment["plans"];
   readonly requiresPlanOf?: ModelEnrichment["requiresPlanOf"];
   /** 这个模型是否不含在订阅额度里、单独计费(如 grok 2.0 的第三方模型);不是就返回 undefined。 */

@@ -89,10 +89,13 @@ export function supportsImageOutput(model: AgentModel | undefined): Tri {
   return output === undefined ? "unknown" : output.includes("image") ? "yes" : "no";
 }
 
+/** 这一档是不是"关":Qoder 用 `none` 报不思考,和 `off` 同一档。 */
+const isOffLevel = (id: string | undefined): boolean => id === "off" || id === "none";
+
 /** 能选的思考强度:只有"关"(或不知道)就没得选,返回空列表。 */
 export function selectableThinkingLevels(model: AgentModel | undefined): ThinkingLevel[] {
   const levels = model?.capabilities?.thinkingLevels ?? [];
-  return levels.length === 1 && levels[0]?.id === "off" ? [] : [...levels];
+  return levels.length === 1 && isOffLevel(levels[0]?.id) ? [] : [...levels];
 }
 
 /** 思考强度的支持情况:有可选的档、确定没有,或不知道。 */
@@ -104,6 +107,7 @@ export function thinkingSupport(model: AgentModel | undefined): "levels" | "none
 
 const LEVEL_KEYS = {
   off: "thinking.level.off",
+  none: "thinking.level.off",
   minimal: "thinking.level.minimal",
   low: "thinking.level.low",
   medium: "thinking.level.medium",

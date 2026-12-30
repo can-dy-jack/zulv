@@ -1,4 +1,4 @@
-import type { AgentModel, ModelCapabilities, ModelPricing } from "@zulv/contracts";
+import type { AgentModel, ModelCapabilities, ModelPricing, ThinkingLevel } from "@zulv/contracts";
 import { isQoderTarget } from "@zulv/usage/server";
 import { deriveMultiplierTier } from "../modelCosts.ts";
 import type { ModelRule } from "./rule.ts";
@@ -68,6 +68,31 @@ export function qoderModelCapabilities(
   };
 }
 
+// Qoder 的思考强度按显示名字母序上报(1.2.4 实测:Extra High → High → Low → Max → Medium → None),
+// 界面假定从低到高,所以按这个顺序重排;`none` 是"关"(和 `off` 同一档)。id 原样保留,发给 Qoder 的还是它自己报的。
+const QODER_THINKING_RANK: Readonly<Record<string, number>> = {
+  none: 0,
+  off: 0,
+  minimal: 1,
+  low: 2,
+  medium: 3,
+  high: 4,
+  xhigh: 5,
+  max: 6,
+};
+
+/** 把 Qoder 报的思考强度排成从低到高;不认识的 id 保持原来的相对顺序、排在最后。 */
+export function qoderThinkingLevels(levels: ReadonlyArray<ThinkingLevel>): ThinkingLevel[] {
+  return levels
+    .map((level, index) => ({ level, index }))
+    .sort(
+      (a, b) =>
+        (QODER_THINKING_RANK[a.level.id] ?? Infinity) -
+          (QODER_THINKING_RANK[b.level.id] ?? Infinity) || a.index - b.index,
+    )
+    .map(({ level }) => level);
+}
+
 export const qoderRule: ModelRule = {
   matches: (agent) =>
     isQoderTarget({
@@ -79,4 +104,5 @@ export const qoderRule: ModelRule = {
   pricingOf: qoderModelPricing,
   freeOf: qoderModelFree,
   capabilitiesOf: qoderModelCapabilities,
+  orderThinkingLevels: qoderThinkingLevels,
 };
