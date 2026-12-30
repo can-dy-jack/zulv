@@ -227,9 +227,10 @@ export function PluginsPage() {
 }
 
 /** PreToolUse / PostToolUse 已经接入的 Provider(和服务端 `plugins/deliver.ts` 一致,实测过的才写)。 */
-const TOOL_HOOK_PROVIDERS = "Claude Code, Codex, pi, Qoder, omp, opencode 2, DeepSeek";
+const TOOL_HOOK_PROVIDERS =
+  "Claude Code, Codex, pi, Qoder, omp, opencode 2, DeepSeek, Factory Droid";
 /** 按 agent 自己的方式加载技能的 Provider(`deliver.ts` 里 `nativeSkills` 的那些),其余的走 zulv 的 skill 工具。 */
-const NATIVE_SKILL_PROVIDERS = TOOL_HOOK_PROVIDERS;
+const NATIVE_SKILL_PROVIDERS = "Claude Code, Codex, pi, Qoder, omp, opencode 2, DeepSeek";
 
 const ORIGIN_LABEL = {
   builtin: "plugins.builtin",

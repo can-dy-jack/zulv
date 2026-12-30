@@ -211,17 +211,22 @@ export function creditPricingResolver(db: Db): (model: string) => ModelPricing |
   };
 }
 
-/** 主页面要的:同样的时间、Agent、项目筛选下点数那部分的合计和折算金额。 */
+/**
+ * 主页面要的:同样的时间、Agent、项目筛选下点数那部分的合计和折算金额。同时报了 token 的回合(droid)
+ * 主页面已经按 token 算过钱,这里不再算一遍。
+ */
 export function creditTotalsOf(db: Db, params: UsageSummaryParams): UsageCreditTotals {
   const available = db.prepare("SELECT 1 FROM run_credits LIMIT 1").get() !== undefined;
   if (!available) return { available, credits: 0, costUsd: 0, turns: 0 };
   // 模型筛选是 token 那边的模型,和点数的 `<provider>/<模型>` 对不上:选了模型就按选中的过滤(通常一条也不剩)
   const { records } = readCreditUsage(db, params);
   const resolve = creditPricingResolver(db);
+  const hasTokens = db.prepare("SELECT 1 FROM usage_records WHERE run_id = ? LIMIT 1");
   let credits = 0;
   let costUsd = 0;
   const runs = new Set<string>();
   for (const record of records) {
+    if (hasTokens.get(record.runId) !== undefined) continue;
     credits += record.input;
     runs.add(record.runId);
     const pricing = record.modelId === null ? null : resolve(record.modelId);

@@ -635,6 +635,8 @@ export function createPlugins(options: PluginsOptions) {
           };
         },
         bridgeCommand: `${shellQuote(execPath)} ${shellQuote(bridge)}`,
+        execPath,
+        bridgeScript: bridge,
         piExtension: () => writePiHookExtension(binRoot),
         opencodePlugin: () => writeOpencodePlugin(binRoot),
         deepseekPlugin: () => writeDeepseekPlugin(binRoot),

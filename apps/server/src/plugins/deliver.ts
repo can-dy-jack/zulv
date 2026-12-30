@@ -12,7 +12,8 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { SessionExtras } from "@zulv/provider-core/server/adapter";
-import { OPENCODE_V1_PLUGIN_SOURCE } from "./bridge.ts";
+import { isFactoryTarget } from "@zulv/usage/server";
+import { OPENCODE_V1_PLUGIN_SOURCE, shellQuote } from "./bridge.ts";
 import type { CodexLaunch, CodexTrust } from "./codexTrust.ts";
 import type { LoadedPlugin } from "./loader.ts";
 
@@ -20,7 +21,15 @@ import type { LoadedPlugin } from "./loader.ts";
 // 所有 agent 都走 ACP 的 mcpServers(或 pi 的扩展)。一个 agent 一段,按 Provider 预设(实例的 base)认。
 
 /** 原生格式的 id(`@zulv/plugins` 的 `bridgeFormats/`)。 */
-export type BridgeFormatId = "claude" | "codex" | "pi" | "omp" | "opencode" | "kilo" | "deepseek";
+export type BridgeFormatId =
+  | "claude"
+  | "codex"
+  | "pi"
+  | "omp"
+  | "opencode"
+  | "kilo"
+  | "deepseek"
+  | "droid";
 
 export interface DeliveryInput {
   /** 这个项目里开着的插件。 */
@@ -34,6 +43,9 @@ export interface DeliveryInput {
   readonly hookEnv: () => Readonly<Record<string, string>>;
   /** 起桥接的命令行(一行 shell:Node 加脚本路径)。 */
   readonly bridgeCommand: string;
+  /** 起桥接的 Node 程序和脚本路径(droid 的 `--settings` 命令要按自己的平台拼引号)。 */
+  readonly execPath: string;
+  readonly bridgeScript: string;
   /** pi 的 hook 扩展文件(`-e` 加载)。 */
   readonly piExtension: () => string;
   /** opencode 2.x 的 hook 插件目录。 */
@@ -274,6 +286,68 @@ const qoder: AgentDelivery = {
   },
 };
 
+/** cmd.exe 里一个参数(Windows 的 droid 用 cmd.exe 跑 hook,POSIX 的单引号不认)。 */
+const cmdQuote = (text: string): string =>
+  /^[A-Za-z0-9_./:@=-]+$/.test(text) ? text : `"${text.replaceAll('"', '""')}"`;
+
+/** hooks 的投递在 1.42.0 上核对过;更老的和读不出版本的都不接,免得给不认识的进程塞配置。 */
+function droidHooksSupported(version: string | null): boolean {
+  const match = /^v?(\d+)\.(\d+)/.exec(version ?? "");
+  if (match === null) return false;
+  const major = Number(match[1]);
+  return major > 1 || (major === 1 && Number(match[2]) >= 42);
+}
+
+/**
+ * droid 每次会话的 `--settings` 运行时配置文件(Runtime 级,优先于项目 `.factory/` 的开关,项目关不掉)。
+ * 内容只有桥接的 hooks,按内容哈希命名,内容变了换新文件,还开着的会话不受影响。
+ */
+function droidHookSettings(input: DeliveryInput): string {
+  const command =
+    process.platform === "win32"
+      ? `${cmdQuote(input.execPath)} ${cmdQuote(input.bridgeScript)}`
+      : `${shellQuote(input.execPath)} ${shellQuote(input.bridgeScript)}`;
+  const hooks = {
+    hooks: {
+      PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command, timeout: 75 }] }],
+      PostToolUse: [{ matcher: "*", hooks: [{ type: "command", command, timeout: 75 }] }],
+    },
+  };
+  const dir = join(input.stagedRoot, "droid");
+  const file = join(
+    dir,
+    `hook-settings-${createHash("sha256").update(JSON.stringify(hooks)).digest("hex").slice(0, 16)}.json`,
+  );
+  if (!existsSync(file)) {
+    mkdirSync(dir, { recursive: true });
+    const temp = `${file}.${process.pid}.tmp`;
+    writeFileSync(temp, `${JSON.stringify(hooks, null, 2)}\n`);
+    try {
+      renameSync(temp, file);
+    } catch {
+      // 并发起的会话先建好了
+      rmSync(temp, { recursive: true, force: true });
+    }
+  }
+  return file;
+}
+
+/**
+ * Factory Droid:技能没有原生的加载通道(它自己的插件体系不经 ACP 传),走 zulv 的 `skill` MCP 工具;
+ * 工具 hooks 写进每次会话的 `--settings` 配置文件(1.42.0 实测:匹配 `*` 的 PreToolUse / PostToolUse 都
+ * 触发,`permissionDecision: "deny"` 拦下调用、PostToolUse 的 `additionalContext` 进模型、失败的调用不发
+ * PostToolUse、hook 进程继承会话的环境变量,子 agent 里的调用也在同一个文件上)。
+ */
+const droid: AgentDelivery = {
+  nativeSkills: false,
+  format: "droid",
+  async extras(input) {
+    if (!input.toolHooks) return undefined;
+    if (!droidHooksSupported(input.version ?? (await versionOf(input.launch())))) return undefined;
+    return { args: ["--settings", droidHookSettings(input)], env: input.hookEnv() };
+  },
+};
+
 /** 命令行实例(没有预设)按程序名认是哪个 agent;认不出就用预设名。 */
 const COMMAND_PRESETS: Readonly<Record<string, string>> = {
   "claude-agent-acp": "claude",
@@ -298,6 +372,10 @@ const isQoder = (preset: string, command: ReadonlyArray<string>): boolean => {
   const first = command[0]?.split(/[\\/]/).pop()?.toLowerCase() ?? "";
   return /^qodercli(cn)?(\.exe|\.js)?$/.test(first);
 };
+
+/** Factory Droid 的内置预设、Registry 条目或命令行实例(和用量那边的 `isFactoryTarget` 同一个认法,npx 起的也认)。 */
+const isDroid = (preset: string, command: ReadonlyArray<string>): boolean =>
+  isFactoryTarget({ agentId: preset, provider: preset, command });
 
 /**
  * pi:每个技能一个 `--skill <副本里的技能目录>`;工具 hooks 用 zulv 的扩展(`-e`,`tool_call` 拦、`tool_result`
@@ -526,6 +604,7 @@ export function deliveryFor(
   command: ReadonlyArray<string> = [],
 ): AgentDelivery | undefined {
   if (isQoder(preset, command)) return qoder;
+  if (isDroid(preset, command)) return droid;
   switch (presetOf(preset, command)) {
     case "claude":
     case "claude-acp":

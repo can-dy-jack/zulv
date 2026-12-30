@@ -21,9 +21,10 @@ import type {
 } from "@zulv/contracts";
 import type { ProviderAdapter, ProviderInspection } from "@zulv/provider-core/server/adapter";
 import { createAcpAdapter } from "@zulv/provider-acp/server/acpAdapter";
+import { droidSessionsDir } from "@zulv/provider-acp/server/acpDroidUsage";
 import { writePiMcpExtension } from "@zulv/provider-pi/server/mcpExtension";
 import { createPiAdapter } from "@zulv/provider-pi/server/piAdapter";
-import { isQoderTarget, type QuotaProbeTarget } from "@zulv/usage/server";
+import { isFactoryTarget, isQoderTarget, type QuotaProbeTarget } from "@zulv/usage/server";
 import {
   createAcpRegistry,
   parseBinaryTargets,
@@ -81,6 +82,7 @@ import {
   COMMANDCODE_PACKAGES,
   DEEPSEEK_PACKAGES,
   DEVIN_PACKAGES,
+  DROID_PACKAGES,
   FX_PACKAGES,
   GROK_PACKAGES,
   HERMES_PACKAGES,
@@ -638,6 +640,24 @@ const PRESETS: ReadonlyArray<AgentPreset> = [
     },
     latest: { npm: "deepseek-acp" },
     packages: DEEPSEEK_PACKAGES,
+  },
+  {
+    id: "droid",
+    name: "Factory Droid",
+    kind: "acp",
+    // Factory 的官方 CLI 自己就说 ACP(exec 子命令);@factory/cli 带各平台的二进制子包,zulv 能替用户装,
+    // 本机 PATH 上已有的 droid 优先。PATH 上的可能很老(0.233.0 没有 MCP、fork 和回合用量),升级走它自己的
+    // `droid update` 或 npm
+    command: ["droid", "exec", "--output-format", "acp-daemon"],
+    registryIds: ["factory-droid"],
+    builtin: true,
+    enabledByDefault: false,
+    // 用量(读它自己的会话设置文件)、原生 fork、并发 prompt 插话、--settings 的工具 hooks、终端 --resume
+    // 都在 1.42.0 上核对,以它为最低版本
+    install: { package: "@factory/cli", version: "1.42.0", bin: "droid" },
+    hint: { url: "https://docs.factory.ai/cli/getting-started/overview" },
+    latest: { npm: "@factory/cli" },
+    packages: DROID_PACKAGES,
   },
   {
     id: DEMO_AGENT_ID,
@@ -1423,6 +1443,8 @@ export function createAgentRegistry({
     if (vibeBased(agent)) return "fork";
     if (kiroBased(agent)) return "fork";
     if (qoderBased(agent)) return "fork";
+    // 老版本(0.233.0)不声明 `sessionCapabilities.fork`,适配器退回文字交接
+    if (droidBased(agent)) return "fork";
     return opencodeBased(agent) ? "fork" : undefined;
   };
 
@@ -1500,6 +1522,14 @@ export function createAgentRegistry({
       command: agent.command,
     });
 
+  /** Factory Droid(内置预设、Registry 里的 factory-droid、用户自己填的 droid 命令行实例)。 */
+  const droidBased = (agent: AgentDef): boolean =>
+    isFactoryTarget({
+      agentId: agent.id,
+      provider: agent.base ?? agent.id,
+      command: agent.command,
+    });
+
   function adapterFor(agent: AgentDef): ProviderAdapter {
     const command = launchCommand(agent);
     const key = `${agent.kind}\0${command.join("\0")}\0${envKey(launchEnv(agent))}`;
@@ -1562,6 +1592,9 @@ export function createAgentRegistry({
               ? { kiroAutopilot: true, kiroContext: true, kiroCredits: true }
               : {}),
             ...(qoderBased(agent) ? { qoderCredits: true } : {}),
+            ...(droidBased(agent)
+              ? { droidSessionsDir: droidSessionsDir({ ...env, ...spawnEnv }) }
+              : {}),
             ...(fxBased(agent) ? { modePersistsGlobally: true } : {}),
             ...(grokBased(agent)
               ? {
