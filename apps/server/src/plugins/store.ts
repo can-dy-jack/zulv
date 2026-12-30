@@ -8,6 +8,8 @@ export interface PluginRow {
   readonly revision: string | null;
   readonly contentHash: string;
   readonly enabled: boolean;
+  /** hook 失败时拒绝(默认失败放行)。 */
+  readonly failClosed: boolean;
   readonly status: PluginStatus;
   readonly installedAt: string;
   readonly updatedAt: string;
@@ -19,6 +21,7 @@ interface RawRow {
   commit_sha: string | null;
   content_hash: string;
   enabled: number;
+  fail_closed: number;
   status: string;
   installed_at: string;
   updated_at: string;
@@ -30,6 +33,7 @@ const toRow = (raw: RawRow): PluginRow => ({
   revision: raw.commit_sha,
   contentHash: raw.content_hash,
   enabled: raw.enabled === 1,
+  failClosed: raw.fail_closed === 1,
   status: raw.status === "tampered" || raw.status === "missing" ? raw.status : "ok",
   installedAt: raw.installed_at,
   updatedAt: raw.updated_at,
@@ -73,6 +77,7 @@ export function deletePluginRows(db: Db, name: string): void {
   db.prepare("DELETE FROM plugins WHERE name = ?").run(name);
   db.prepare("DELETE FROM plugin_projects WHERE plugin_name = ?").run(name);
   db.prepare("DELETE FROM plugin_server_config WHERE plugin_name = ?").run(name);
+  db.prepare("DELETE FROM plugin_hook_runs WHERE plugin_name = ?").run(name);
 }
 
 export function setPluginEnabled(db: Db, name: string, enabled: boolean, now: string): void {
@@ -81,6 +86,66 @@ export function setPluginEnabled(db: Db, name: string, enabled: boolean, now: st
     now,
     name,
   );
+}
+
+export function setPluginFailClosed(db: Db, name: string, failClosed: boolean, now: string): void {
+  db.prepare("UPDATE plugins SET fail_closed = ?, updated_at = ? WHERE name = ?").run(
+    failClosed ? 1 : 0,
+    now,
+    name,
+  );
+}
+
+/** 每个插件留多少条 hook 运行记录。 */
+export const MAX_HOOK_RUNS = 50;
+
+export interface HookRunRow {
+  readonly plugin: string;
+  readonly event: string;
+  readonly agentId: string | null;
+  readonly threadId: string | null;
+  readonly ms: number;
+  /** `ok`:成功(含不表态);`decision`:给了决定;`failed`:失败。 */
+  readonly outcome: "ok" | "decision" | "failed";
+  readonly detail: string | null;
+  readonly at: string;
+}
+
+export function recordHookRun(db: Db, row: HookRunRow): void {
+  db.prepare(
+    `INSERT INTO plugin_hook_runs (plugin_name, event, agent_id, thread_id, ms, outcome, detail, at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(row.plugin, row.event, row.agentId, row.threadId, row.ms, row.outcome, row.detail, row.at);
+  db.prepare(
+    `DELETE FROM plugin_hook_runs WHERE plugin_name = ? AND id NOT IN
+       (SELECT id FROM plugin_hook_runs WHERE plugin_name = ? ORDER BY id DESC LIMIT ?)`,
+  ).run(row.plugin, row.plugin, MAX_HOOK_RUNS);
+}
+
+export function listHookRuns(db: Db, name: string): HookRunRow[] {
+  return (
+    db
+      .prepare("SELECT * FROM plugin_hook_runs WHERE plugin_name = ? ORDER BY id DESC LIMIT ?")
+      .all(name, MAX_HOOK_RUNS) as Array<{
+      plugin_name: string;
+      event: string;
+      agent_id: string | null;
+      thread_id: string | null;
+      ms: number;
+      outcome: string;
+      detail: string | null;
+      at: string;
+    }>
+  ).map((raw) => ({
+    plugin: raw.plugin_name,
+    event: raw.event,
+    agentId: raw.agent_id,
+    threadId: raw.thread_id,
+    ms: raw.ms,
+    outcome: raw.outcome === "decision" || raw.outcome === "failed" ? raw.outcome : "ok",
+    detail: raw.detail,
+    at: raw.at,
+  }));
 }
 
 export function setPluginStatus(db: Db, name: string, status: PluginStatus): void {

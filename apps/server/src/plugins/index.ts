@@ -14,6 +14,7 @@ import {
   MANUAL_SERVER_NAME,
   type ManualMcpServer,
   type PluginContents,
+  type PluginHookRun,
   type PluginInfo,
   type PluginKeyValue,
   type PluginList,
@@ -32,8 +33,10 @@ import {
   pluginTitle,
   schemaUrl,
   uniqueNames,
+  type HookEvent,
   type PluginMcpServer,
 } from "@zulv/plugins";
+import type { HookInvocation } from "./runner.ts";
 import type { McpServerConfig } from "@zulv/provider-core/server/adapter";
 import { launchSpec } from "@zulv/provider-core/server/launch";
 import { RpcError } from "../errors.ts";
@@ -53,10 +56,14 @@ import {
   listProjectOverrides,
   listServerConfigs,
   putServerConfig,
+  listHookRuns,
+  recordHookRun,
   setPluginEnabled,
+  setPluginFailClosed,
   setPluginStatus,
   setProjectOverride,
   upsertPluginRow,
+  type HookRunRow,
   type PluginRow,
   type ServerConfigRow,
 } from "./store.ts";
@@ -264,6 +271,7 @@ export function createPlugins(options: PluginsOptions) {
       ...(row.revision === null ? {} : { revision: row.revision }),
       contentHash: row.contentHash,
       enabled: row.enabled,
+      failClosed: row.failClosed,
       projects: listProjectOverrides(db, row.name),
       status: row.status,
       installedAt: row.installedAt,
@@ -293,6 +301,7 @@ export function createPlugins(options: PluginsOptions) {
     origin: { kind: "builtin" },
     contentHash: "",
     enabled: true,
+    failClosed: false,
     projects: [],
     status: "ok",
     installedAt: "",
@@ -520,6 +529,47 @@ export function createPlugins(options: PluginsOptions) {
       requireRow(name);
       setPluginEnabled(db, name, enabled, nowIso());
       return info(name);
+    },
+
+    setFailClosed(name: string, failClosed: boolean): PluginInfo {
+      requireRow(name);
+      setPluginFailClosed(db, name, failClosed, nowIso());
+      return info(name);
+    },
+
+    hookRuns(name: string): PluginHookRun[] {
+      requireRow(name);
+      return listHookRuns(db, name).map(({ plugin: _plugin, ...run }) => run);
+    },
+
+    /** 记一次 hook 调用;记不下(关服务时库已关)不要紧。 */
+    recordHookRun(run: HookRunRow): void {
+      try {
+        recordHookRun(db, run);
+      } catch {
+        // 只是记录
+      }
+    },
+
+    /** 这个项目里开着的插件对某个事件的处理器(按插件名排序),带上插件根、数据目录和"失败即拒绝"。 */
+    hooksFor(
+      projectId: string | null,
+      event: HookEvent,
+    ): Array<HookInvocation & { readonly failClosed: boolean }> {
+      return activePlugins(projectId).flatMap(({ row, plugin }) => {
+        const handlers = plugin.hooks.filter((hook) => hook.event === event);
+        if (handlers.length === 0) return [];
+        const data = dataDir(row.name);
+        mkdirSync(data, { recursive: true });
+        return handlers.map((hook) => ({
+          plugin: row.name,
+          root: plugin.root,
+          data,
+          command: hook.command,
+          args: hook.args,
+          failClosed: row.failClosed,
+        }));
+      });
     },
 
     setProject(name: string, projectId: string, enabled: boolean | null): PluginInfo {

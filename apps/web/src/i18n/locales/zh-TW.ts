@@ -1990,6 +1990,11 @@ export const zhTW = {
       nameTaken: "名稱 “{{name}}” 已經被另一個 MCP 服務使用。",
       notManual: "只有在設定裡手動新增的 MCP 服務能在這裡編輯。",
       unknownServer: "這個外掛裡沒有名為 “{{server}}” 的 MCP 服務。",
+      promptDenied: "外掛的 hook（{{plugin}}）攔下了這則訊息，沒有傳送：{{reason}}",
+      hookFailed: "外掛 {{plugin}} 的 hook 失敗了，它設定為失敗時拒絕訊息。",
+      stopContinued: "外掛的 hook（{{plugins}}）讓 agent 繼續：\n{{reasons}}",
+      stopLimit: "外掛的 hook 又要求繼續，但 zulv 連續繼續 {{limit}} 次後就停下。",
+      stopQueued: "外掛的 hook 要求繼續，但你排隊的訊息優先。",
     },
     git: {
       busyRestore: "同一工作目錄裡有其他對話在執行，停止後才能還原檔案。",
@@ -2804,7 +2809,16 @@ export const zhTW = {
     transport: { stdio: "本機指令", "streamable-http": "HTTP", sse: "SSE（舊）" },
     skillsPending:
       "技能經 zulv 的 skill 工具交給 agent（需要 agent 接上 zulv 的 MCP 服務）；按各 agent 原生方式載入的後續版本支援。",
-    hooksPending: "Hooks 還不會執行，後續版本支援。",
+    hooksPending:
+      "zulv 執行 SessionStart、UserPromptSubmit 和 Stop；PreToolUse 和 PostToolUse 還不會執行，後續版本支援。",
+    failClosed: "Hook 失敗時拒絕訊息",
+    failClosedHint:
+      "預設 hook 失敗（出錯、逾時、輸出不合格）時照常傳送。開啟後，這個外掛的 UserPromptSubmit 失敗就不傳送這則訊息。",
+    hookRuns: "最近的 hook 執行",
+    hookRunsEmpty: "還沒有執行過。",
+    hookRunsLoad: "查看執行紀錄",
+    hookOutcome: { ok: "無意見", decision: "有結果", failed: "失敗" },
+    hookMs: "{{ms}} 毫秒",
     configured: "已補充：{{names}}",
     declared: "外掛自己設定了：{{names}}",
     configure: "設定",

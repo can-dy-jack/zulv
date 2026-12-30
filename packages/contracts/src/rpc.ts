@@ -27,6 +27,7 @@ import {
   ManualMcpServer,
   PluginKeyValue,
   PluginSource,
+  type PluginHookRun,
   type PluginInfo,
   type PluginList,
   type PluginPreview,
@@ -999,6 +1000,18 @@ export const ClientFrame = Schema.Union([
     id: Id,
     method: Schema.Literal("setPluginEnabled"),
     params: Schema.Struct({ name: Schema.String, enabled: Schema.Boolean }),
+  }),
+  /** hook 失败时是否拒绝这条消息(默认放行)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("setPluginFailClosed"),
+    params: Schema.Struct({ name: Schema.String, failClosed: Schema.Boolean }),
+  }),
+  /** 插件最近的 hook 运行记录(新的在前)。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("listPluginHookRuns"),
+    params: Schema.Struct({ name: Schema.String }),
   }),
   /** 项目覆盖:`enabled` 为 null 是跟随全局开关。 */
   Schema.Struct({
@@ -2383,6 +2396,8 @@ export interface RpcResults {
   readonly removePlugin: Record<string, never>;
   readonly setPluginEnabled: PluginInfo;
   readonly setPluginProject: PluginInfo;
+  readonly setPluginFailClosed: PluginInfo;
+  readonly listPluginHookRuns: { readonly runs: ReadonlyArray<PluginHookRun> };
   readonly getPluginServerConfig: PluginServerConfig;
   readonly setPluginServerConfig: PluginInfo;
   readonly saveManualMcpServer: PluginInfo;

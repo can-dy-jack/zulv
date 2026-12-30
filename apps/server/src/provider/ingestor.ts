@@ -21,6 +21,7 @@ import { isProvisionalTitle, sanitizeTitle } from "../threads/threadTitle.ts";
 import {
   autoCompactionAfter,
   promoteNextQueued,
+  startContinuation,
   refineTitleAfterFirstRun,
   startCompaction,
 } from "../orchestration/decide.ts";
@@ -72,7 +73,29 @@ export interface IngestorOptions {
     runOrdinal: number;
     cwd: string;
   }) => Promise<void>;
+  /**
+   * 回合正常结束后先跑插件的 Stop hook(design.md §2.1):返回 null 表示这个 run 不用等(没有处理器、
+   * 不是用户或续轮的回合);否则 run 保持运行中,等它给出结果再收尾,要续轮就在同一个事务里开下一个 run。
+   */
+  readonly afterTurn?: (
+    threadId: string,
+    run: Run,
+    agentId: string | undefined,
+  ) => Promise<AfterTurn> | null;
 }
+
+/** Stop hook 的结果:续轮(`prompt` 发给 agent,`message` 写成新 run 开头的说明),或不续。 */
+export type AfterTurn =
+  | {
+      readonly kind: "continue";
+      readonly prompt: string;
+      readonly message: MessageRef;
+      readonly depth: number;
+    }
+  | { readonly kind: "none" };
+
+/** 连续续轮的上限(design.md §2.1)。 */
+const MAX_HOOK_CONTINUATIONS = 3;
 
 /** 回合开始时,会话的情况。 */
 export interface RunSession {
@@ -189,6 +212,7 @@ export function createIngestor({
   contextWindowOf = () => null,
   contextMs = 3000,
   captureBaseline,
+  afterTurn,
 }: IngestorOptions) {
   const runs = new Map<string, RunState>();
   const contexts = new Map<string, ContextState>();
@@ -336,15 +360,58 @@ export function createIngestor({
     state.timer = setTimeout(() => flush(state), ms);
   }
 
+  /** 回合因为输出长度或请求次数的上限停下:写一条说明。 */
+  function addLimitNotice(state: RunState, limit: "output" | "requests"): void {
+    settleText(state, "");
+    const message = ref(limit === "output" ? "run.outputLimit" : "run.requestLimit");
+    upsert(state, `limit:${state.nextOrdinal}`, {
+      type: "notice",
+      status: "completed",
+      text: messageText(message),
+      message,
+      tool: null,
+    });
+  }
+
   function finish(
     threadId: string,
     runId: string,
     status: TerminalStatus,
-    options: { error: string | null; errorItemText?: string; errorItemMessage?: MessageRef },
+    options: {
+      error: string | null;
+      errorItemText?: string;
+      errorItemMessage?: MessageRef;
+      after?: AfterTurn;
+    },
   ): void {
     const state = ensureState(threadId, runId);
     if (state.timer !== null) clearTimeout(state.timer);
     state.timer = null;
+    // Stop hook 要续轮:用户点了停止就不续;有排队的消息(更新的用户指令)或连续续轮到了上限也不续,写一条说明
+    let continuation = options.after?.kind === "continue" ? options.after : undefined;
+    if (continuation !== undefined) {
+      const current = loadProjection(db, threadId);
+      const run = current?.runs.find((item) => item.id === runId);
+      const skip =
+        run === undefined || run.stopRequested
+          ? null
+          : current!.runs.some((item) => item.status === "queued")
+            ? ref("plugin.stopQueued")
+            : continuation.depth > MAX_HOOK_CONTINUATIONS
+              ? ref("plugin.stopLimit", { limit: String(MAX_HOOK_CONTINUATIONS) })
+              : undefined;
+      if (skip !== undefined) {
+        continuation = undefined;
+        if (skip !== null)
+          upsert(state, `hook-stop:${state.nextOrdinal}`, {
+            type: "notice",
+            status: "completed",
+            text: messageText(skip),
+            message: skip,
+            tool: null,
+          });
+      }
+    }
     // 用量先落库:自动压缩要看最新的
     flushContext(threadId);
     sink.writeIfRunActive(threadId, runId, (run) => {
@@ -412,27 +479,46 @@ export function createIngestor({
         events.push({ type: "thread.contextChanged", threadId, occurredAt: at, payload: next });
         if (projection !== null) projection = { ...projection, thread: next };
       }
+      // 续轮的 run 先以 queued 建出来(排在这个 run 结束之前),通知就不为这个 run 弹"完成"
+      const continued =
+        continuation === undefined || projection === null || status !== "completed"
+          ? null
+          : startContinuation(projection, {
+              runId: randomUUID(),
+              prompt: continuation.prompt,
+              depth: continuation.depth,
+              message: continuation.message,
+              text: messageText(continuation.message),
+              now: at,
+              ordinalFloor: state.nextOrdinal,
+            });
+      if (continued !== null) events.push(continued.created);
       events.push({
         type: "run.updated",
         threadId,
         occurredAt: at,
         payload: { ...run, status, completedAt: at, error: options.error },
       });
-      // 达到阈值:先自动压缩(排队的消息等它结束);否则队列里的下一条在同一个事务里接着开始
+      // 达到阈值:先自动压缩(排队的消息等它结束);否则队列里的下一条在同一个事务里接着开始。
+      // 续轮优先(队列这时是空的),压缩等续轮结束后再判断
       const auto =
-        projection !== null && autoCompactionAfter(projection, run, status, autoCompactPercent());
+        continued === null &&
+        projection !== null &&
+        autoCompactionAfter(projection, run, status, autoCompactPercent());
       const next =
-        projection === null
-          ? null
-          : auto
-            ? startCompaction(projection, {
-                runId: randomUUID(),
-                itemId: randomUUID(),
-                trigger: "auto",
-                now: at,
-                ordinalFloor: state.nextOrdinal,
-              })
-            : promoteNextQueued(projection, runId, at, state.nextOrdinal);
+        continued !== null
+          ? { events: continued.events, effects: continued.effects }
+          : projection === null
+            ? null
+            : auto
+              ? startCompaction(projection, {
+                  runId: randomUUID(),
+                  itemId: randomUUID(),
+                  trigger: "auto",
+                  now: at,
+                  ordinalFloor: state.nextOrdinal,
+                })
+              : promoteNextQueued(projection, runId, at, state.nextOrdinal);
       events.push(...(next?.events ?? []));
       // 第一个回合结束:第一条消息信息量太低或上次起标题失败的,用有了回复的对话补起一次标题
       const refine =
@@ -1149,18 +1235,36 @@ export function createIngestor({
           flush(state, true);
           return;
         }
-        case "turn.terminal":
-          if (event.status === "completed" && event.limit !== undefined) {
-            settleText(state, "");
-            const message = ref(event.limit === "output" ? "run.outputLimit" : "run.requestLimit");
-            upsert(state, `limit:${state.nextOrdinal}`, {
-              type: "notice",
-              status: "completed",
-              text: messageText(message),
-              message,
-              tool: null,
-            });
+        case "turn.terminal": {
+          // 正常结束、有 Stop hook:等它跑完再收尾(这期间 run 还在运行中,用户点停止由 hook 那边接住)
+          if (event.status === "completed" && afterTurn !== undefined) {
+            const run = getRun(db, event.runId);
+            const pending =
+              run === null || !isActiveRunStatus(run.status)
+                ? null
+                : afterTurn(threadId, run, state.session?.agentId);
+            if (pending !== null) {
+              settleText(state, "");
+              flush(state, true);
+              const limit = event.limit;
+              void pending
+                .catch((error: unknown): AfterTurn => {
+                  console.warn("Stop hooks failed", error);
+                  return { kind: "none" };
+                })
+                .then((after) => {
+                  if (limit !== undefined) addLimitNotice(state, limit);
+                  finish(threadId, event.runId, "completed", { error: null, after });
+                })
+                // 关服务时库可能已经关了:run 留在运行中,重启对账会收尾
+                .catch((error: unknown) =>
+                  console.warn("could not finish the run after Stop hooks", error),
+                );
+              return;
+            }
           }
+          if (event.status === "completed" && event.limit !== undefined)
+            addLimitNotice(state, event.limit);
           finish(threadId, event.runId, event.status, {
             error: event.error,
             ...(event.status === "failed" && event.error !== null
@@ -1168,6 +1272,7 @@ export function createIngestor({
               : {}),
           });
           return;
+        }
       }
     },
 

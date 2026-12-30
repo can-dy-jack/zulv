@@ -182,6 +182,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   removePlugin: "admin",
   setPluginEnabled: "admin",
   setPluginProject: "admin",
+  setPluginFailClosed: "admin",
+  listPluginHookRuns: "admin",
   getPluginServerConfig: "admin",
   setPluginServerConfig: "admin",
   saveManualMcpServer: "admin",
@@ -613,6 +615,15 @@ export async function startWsServer(options: WsServerOptions) {
               frame.params.enabled,
             ),
           );
+        case "setPluginFailClosed":
+          return reply<"setPluginFailClosed">(
+            frame.id,
+            core.plugins.setFailClosed(frame.params.name, frame.params.failClosed),
+          );
+        case "listPluginHookRuns":
+          return reply<"listPluginHookRuns">(frame.id, {
+            runs: core.plugins.hookRuns(frame.params.name),
+          });
         case "getPluginServerConfig":
           return reply<"getPluginServerConfig">(
             frame.id,

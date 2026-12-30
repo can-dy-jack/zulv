@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentModelState, SlashCommand } from "@zulv/contracts";
+import { isCompactRun, type AgentModelState, type SlashCommand } from "@zulv/contracts";
 import { createAttachmentStore } from "./threads/attachments.ts";
 import { createAgentAuth } from "./agents/agentAuth.ts";
 import { createAgentQuotas } from "./agents/agentQuotas.ts";
@@ -44,6 +44,9 @@ import { getProject } from "./workspace/projects.ts";
 import { getThread, listActiveRuns, listSteeringRuns } from "./orchestration/projection.ts";
 import { createMcp } from "./api/mcp.ts";
 import { createPlugins } from "./plugins/index.ts";
+import { createHookEvents } from "./plugins/hookEvents.ts";
+import { continuationPrompt } from "@zulv/plugins";
+import type { AfterTurn } from "./provider/ingestor.ts";
 import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
@@ -75,6 +78,8 @@ export interface CoreOptions {
   readonly attachmentsRoot?: string;
   /** 插件的存放根目录(副本、数据、启动脚本)。 */
   readonly pluginsRoot?: string;
+  /** 插件 hook 的超时(默认 60 秒);测试里调短。 */
+  readonly hookTimeoutMs?: number;
   readonly terminals?: TerminalsOptions;
   /** "在编辑器中打开":测试里替换掉真正的探测和启动。 */
   readonly editors?: EditorsOptions;
@@ -138,6 +143,37 @@ export function startCore(options: CoreOptions) {
     refineTitle: options.titleGenerator !== undefined,
     contextWindowOf: (agentId, modelId) => agents.contextWindow(agentId, modelId),
     captureBaseline: (input) => (options.checkpoints ?? checkpoints).captureBaseline(input),
+    // 插件的 Stop hook:用户或续轮的回合正常结束后跑,要续轮就接着开下一个 run
+    afterTurn: (threadId, run, agentId) => {
+      if (isCompactRun(run) || run.origin === "agent") return null;
+      const thread = getThread(db, threadId);
+      if (thread === null || !hookEvents.hasStopHooks(thread.projectId)) return null;
+      return hookEvents
+        .stop(
+          run.id,
+          {
+            projectId: thread.projectId,
+            threadId,
+            agentId: agentId ?? thread.agentId ?? agents.defaultId(),
+            sessionId: sessions.get(threadId)?.nativeSessionId ?? threadId,
+            cwd: thread.cwd,
+          },
+          run.origin === "hook",
+        )
+        .then((outcome): AfterTurn => {
+          if (outcome.kind !== "continue") return { kind: "none" };
+          const names = [...new Set(outcome.reasons.map((item) => item.plugin))];
+          return {
+            kind: "continue",
+            prompt: continuationPrompt(outcome.reasons),
+            message: ref("plugin.stopContinued", {
+              plugins: names.join(", "),
+              reasons: outcome.reasons.map((item) => `- ${item.reason.trim()}`).join("\n"),
+            }),
+            depth: (run.hookDepth ?? 0) + 1,
+          };
+        });
+    },
     ...(options.flushMs === undefined ? {} : { flushMs: options.flushMs }),
   });
   // 内置浏览器的"检测到的服务":线程的终端和 agent 起的进程在监听的端口(有订阅时才查)
@@ -163,6 +199,10 @@ export function startCore(options: CoreOptions) {
     root: options.pluginsRoot ?? join(tmpdir(), `zulv-plugins-${process.pid}-${randomUUID()}`),
   });
   if (options.pluginsRoot !== undefined) plugins.sweep();
+  const hookEvents = createHookEvents({
+    plugins,
+    ...(options.hookTimeoutMs === undefined ? {} : { timeoutMs: options.hookTimeoutMs }),
+  });
   const mcp = createMcp({
     db,
     sink,
@@ -226,6 +266,7 @@ export function startCore(options: CoreOptions) {
       : { titleAgentGraceMs: options.titleAgentGraceMs }),
     checkpoints: options.checkpoints ?? checkpoints,
     runMetrics: usage.metrics,
+    hooks: hookEvents,
   });
   const worker = startWorker(db, bus, executors, {
     onPermanentFailure: createFailureHandler(ingestor, sink, db),

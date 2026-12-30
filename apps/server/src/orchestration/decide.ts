@@ -20,10 +20,12 @@ import {
   type DomainEvent,
   type EffectRequest,
   type EffectType,
+  type MessageParams,
   type Project,
   type Run,
   type RuntimeAnswer,
   type RuntimeQuestion,
+  type ServerMessageKey,
   type Thread,
   type ThreadProjection,
   type ThreadWorktree,
@@ -156,6 +158,72 @@ export function promoteNextQueued(
       },
     ],
     effects: [{ type: "provider-turn.start", runId: next.id }],
+  };
+}
+
+/**
+ * Stop hook 要求续轮(design.md §2.1):在结束当前 run 的同一个事务里开一个新 run。先以 queued 建出来、
+ * 再改成 starting,这样通知检测把它当成"马上接着跑",不为刚结束的那个 run 弹完成通知。
+ * `created` 要排在结束当前 run 的事件之前,`events` 排在之后。调用方保证队列里没有用户的消息。
+ */
+export function startContinuation(
+  state: ThreadProjection,
+  input: {
+    readonly runId: string;
+    readonly prompt: string;
+    readonly depth: number;
+    readonly message: { readonly key: ServerMessageKey; readonly params?: MessageParams };
+    readonly text: string;
+    readonly now: string;
+    readonly ordinalFloor?: number;
+  },
+): { created: DomainEvent; events: DomainEvent[]; effects: EffectRequest[] } {
+  const run: Run = {
+    id: input.runId,
+    threadId: state.thread.id,
+    ordinal: state.runs.length + 1,
+    status: "queued",
+    userItemId: `${input.runId}:hook`,
+    stopRequested: false,
+    startedAt: null,
+    completedAt: null,
+    error: null,
+    origin: "hook",
+    hookPrompt: input.prompt,
+    hookDepth: input.depth,
+  };
+  const ordinal = Math.max(
+    Math.max(0, ...state.turnItems.map((item) => item.ordinal)) + 1,
+    input.ordinalFloor ?? 1,
+  );
+  return {
+    created: { type: "run.created", threadId: run.threadId, occurredAt: input.now, payload: run },
+    events: [
+      {
+        type: "turn-item.updated",
+        threadId: run.threadId,
+        occurredAt: input.now,
+        payload: {
+          id: run.userItemId,
+          threadId: run.threadId,
+          runId: run.id,
+          ordinal,
+          type: "notice",
+          status: "completed",
+          text: input.text,
+          message: input.message,
+          tool: null,
+          updatedAt: input.now,
+        },
+      },
+      {
+        type: "run.updated",
+        threadId: run.threadId,
+        occurredAt: input.now,
+        payload: { ...run, status: "starting" },
+      },
+    ],
+    effects: [{ type: "provider-turn.start", runId: run.id }],
   };
 }
 

@@ -111,10 +111,24 @@ export interface PluginInfo extends PluginContents {
   readonly contentHash: string;
   /** 全局开关;项目可以单独覆盖(`projects`)。 */
   readonly enabled: boolean;
+  /** hook 失败时拒绝这条消息(默认失败放行,规范默认)。 */
+  readonly failClosed: boolean;
   readonly projects: ReadonlyArray<PluginProjectOverride>;
   readonly status: PluginStatus;
   readonly installedAt: string;
   readonly updatedAt: string;
+}
+
+/** 一次 hook 调用的记录(每个插件只留最近几十条)。 */
+export interface PluginHookRun {
+  readonly event: string;
+  readonly agentId: string | null;
+  readonly threadId: string | null;
+  readonly ms: number;
+  /** `ok`:成功但不表态;`decision`:给了决定(补充上下文、拒绝、续轮);`failed`:失败(原因在 `detail`)。 */
+  readonly outcome: "ok" | "decision" | "failed";
+  readonly detail: string | null;
+  readonly at: string;
 }
 
 export interface PluginList {

@@ -100,6 +100,16 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "plugin.nameTaken": (p) => `The name "${p.name ?? ""}" is already used by another MCP server.`,
   "plugin.notManual": () => "Only MCP servers added in settings can be edited here.",
   "plugin.unknownServer": (p) => `This plugin has no MCP server named "${p.server ?? ""}".`,
+  "plugin.promptDenied": (p) =>
+    `A plugin hook (${p.plugin ?? ""}) blocked this message, so it was not sent: ${p.reason ?? ""}`,
+  "plugin.hookFailed": (p) =>
+    `The hook of the plugin ${p.plugin ?? ""} failed, and the plugin is set to block messages when that happens.`,
+  "plugin.stopContinued": (p) =>
+    `Plugin hooks (${p.plugins ?? ""}) asked the agent to keep going:\n${p.reasons ?? ""}`,
+  "plugin.stopLimit": (p) =>
+    `Plugin hooks asked the agent to keep going again, but zulv stops after ${p.limit ?? ""} continuations in a row.`,
+  "plugin.stopQueued": () =>
+    "Plugin hooks asked the agent to keep going, but a message you queued goes first.",
 };
 
 export const messageText = (ref: MessageRef): string => ENGLISH[ref.key](ref.params ?? {});

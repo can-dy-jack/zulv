@@ -1992,6 +1992,11 @@ export const zhCN = {
       nameTaken: "名字 “{{name}}” 已经被另一个 MCP 服务用了。",
       notManual: "只有在设置里手动添加的 MCP 服务能在这里编辑。",
       unknownServer: "这个插件里没有名为 “{{server}}” 的 MCP 服务。",
+      promptDenied: "插件的 hook（{{plugin}}）拦下了这条消息，没有发出：{{reason}}",
+      hookFailed: "插件 {{plugin}} 的 hook 失败了，它设置为失败时拒绝消息。",
+      stopContinued: "插件的 hook（{{plugins}}）让 agent 继续：\n{{reasons}}",
+      stopLimit: "插件的 hook 又要求继续，但 zulv 连续继续 {{limit}} 次后就停下。",
+      stopQueued: "插件的 hook 要求继续，但你排队的消息优先。",
     },
     git: {
       busyRestore: "同一工作目录里有其他对话在运行，停止后才能还原文件。",
@@ -2807,7 +2812,16 @@ export const zhCN = {
     transport: { stdio: "本地命令", "streamable-http": "HTTP", sse: "SSE（旧）" },
     skillsPending:
       "技能经 zulv 的 skill 工具交给 agent（需要 agent 接上 zulv 的 MCP 服务）；按各 agent 原生方式加载的后续版本支持。",
-    hooksPending: "Hooks 还不会执行，后续版本支持。",
+    hooksPending:
+      "zulv 执行 SessionStart、UserPromptSubmit 和 Stop；PreToolUse 和 PostToolUse 还不会执行，后续版本支持。",
+    failClosed: "Hook 失败时拒绝消息",
+    failClosedHint:
+      "默认 hook 失败（出错、超时、输出不合格）时照常发送。打开后，这个插件的 UserPromptSubmit 失败就不发这条消息。",
+    hookRuns: "最近的 hook 运行",
+    hookRunsEmpty: "还没有运行过。",
+    hookRunsLoad: "查看运行记录",
+    hookOutcome: { ok: "无意见", decision: "有结果", failed: "失败" },
+    hookMs: "{{ms}} 毫秒",
     configured: "已补充：{{names}}",
     declared: "插件自己设置了：{{names}}",
     configure: "配置",

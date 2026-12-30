@@ -23,6 +23,7 @@ const plugin = (over: Partial<PluginInfo>): PluginInfo => ({
   origin: { kind: "directory", path: "/p" },
   contentHash: "h",
   enabled: true,
+  failClosed: false,
   projects: [],
   status: "ok",
   installedAt: "",

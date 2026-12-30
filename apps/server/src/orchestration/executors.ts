@@ -54,6 +54,8 @@ import type { Executors } from "./worker.ts";
 import { steerTarget } from "./decide.ts";
 import type { ProviderSession } from "@zulv/provider-core/server/adapter";
 import type { RunMetrics } from "../usage/runMetrics.ts";
+import { withHookContext } from "@zulv/plugins";
+import type { HookEvents } from "../plugins/hookEvents.ts";
 
 /** 检查点服务的接缝(M10 实现)。 */
 export interface CheckpointService {
@@ -106,6 +108,11 @@ export interface ExecutorDeps {
   readonly runMetrics?: Pick<RunMetrics, "begin" | "answered">;
   /** 插话等 agent 回话最多等多久(默认 15 秒),到点当作没送进去。 */
   readonly steerTimeoutMs?: number;
+  /** 插件的 SessionStart / UserPromptSubmit hook(`plugins/hookEvents.ts`);不传就不跑。 */
+  readonly hooks?: Pick<
+    HookEvents,
+    "sessionCreated" | "hasPromptHooks" | "cancel" | "beforePrompt"
+  >;
 }
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -156,6 +163,7 @@ export function createExecutors({
   checkpoints,
   runMetrics,
   steerTimeoutMs = 15_000,
+  hooks,
 }: ExecutorDeps): Executors {
   /** 消息的附件:图片读出本体随 prompt 发,文件只取路径;有一个取不到就返回它。 */
   const loadAttachments = (
@@ -225,6 +233,8 @@ export function createExecutors({
         );
         return;
       }
+      // 新开的会话(不是接回的):发第一条消息之前跑插件的 SessionStart
+      if (ensured.created && !ensured.resumed) hooks?.sessionCreated(ensured.session);
       // 开会话时 agent 可能自己换了模型或强度(omp 进计划模式),线程已经跟上(`ingestor.modelChanged`):按最新的来
       const wanted = getThread(db, thread.id) ?? thread;
       // 线程中途换过模型:活着的会话要先切过去,这个回合才用新模型(刚开的会话已经在用它,这里什么都不做)
@@ -499,6 +509,39 @@ export function createExecutors({
         return;
       }
       const images = [...(handoff === null ? [] : historyImages), ...loaded.images];
+      // 插件的 hook:新会话先 SessionStart,再 UserPromptSubmit(Stop 续轮不跑);拒绝就不发,上下文接在消息后面
+      let hookContexts: ReadonlyArray<{ plugin: string; context: string }> = [];
+      if (!compacting && hooks !== undefined) {
+        const outcome = await hooks.beforePrompt(
+          runId,
+          {
+            projectId: thread.projectId,
+            threadId: thread.id,
+            agentId: ensured.agentId,
+            sessionId: ensured.session.nativeSessionId,
+            cwd: thread.cwd,
+          },
+          ensured.session,
+          run.origin === "hook" ? "" : userItem.text,
+          run.origin !== "hook",
+        );
+        if (outcome.kind === "cancelled" || getRun(db, runId)?.status !== "running") {
+          ingestor.finishRun(thread.id, runId, "interrupted", null);
+          return;
+        }
+        if (outcome.kind === "deny") {
+          ingestor.finishRun(
+            thread.id,
+            runId,
+            "failed",
+            outcome.failed
+              ? ref("plugin.hookFailed", { plugin: outcome.plugin })
+              : ref("plugin.promptDenied", { plugin: outcome.plugin, reason: outcome.reason }),
+          );
+          return;
+        }
+        hookContexts = outcome.contexts;
+      }
       // 能原生分支的 agent:记下这个回合开始前会话看过到哪,锚点等它报上来(回退 / 分支时用)
       if (!compacting && agents.get(ensured.agentId)?.adapter.capabilities.branching === true)
         beginRunAnchor(db, {
@@ -519,7 +562,12 @@ export function createExecutors({
         } else {
           const text = compacting
             ? compactPrompt(run.compactInstructions)
-            : withAttachedFiles(userItem.text, loaded.files);
+            : withHookContext(
+                run.origin === "hook"
+                  ? (run.hookPrompt ?? "")
+                  : withAttachedFiles(userItem.text, loaded.files),
+                hookContexts,
+              );
           ensured.session.startTurn({
             runId,
             text: handoff === null ? text : withHandoff(handoff, text),
@@ -540,7 +588,10 @@ export function createExecutors({
       const target = projection === null ? undefined : steerTarget(projection);
       const session = sessions.get(queued.threadId);
       let accepted = false;
-      if (target !== undefined && session !== undefined && canSteer(session)) {
+      // 有 UserPromptSubmit hook:插话要先过 hook,改走排队(轮到它时在 provider-turn.start 里跑)
+      const hooked =
+        hooks?.hasPromptHooks(getThread(db, queued.threadId)?.projectId ?? null) === true;
+      if (!hooked && target !== undefined && session !== undefined && canSteer(session)) {
         const loaded = loadAttachments(queued.queuedAttachments ?? []);
         if (!("missing" in loaded))
           accepted = await withTimeout(
@@ -560,6 +611,8 @@ export function createExecutors({
       const run = getRun(db, runId);
       if (run === null || run.status === "completed" || run.status === "failed") return;
       if (run.status === "interrupted") return;
+      // 还在等插件的 hook(消息还没发出,或回合已经结束在跑 Stop):由 hook 那边收尾,不去打断 agent
+      if (hooks?.cancel(runId) === true) return;
       sessions.interrupt(run.threadId, runId);
     },
 

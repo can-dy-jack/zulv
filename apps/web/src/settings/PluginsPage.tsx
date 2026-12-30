@@ -1,6 +1,7 @@
 import {
   isScratchProject,
   type ManualMcpServer,
+  type PluginHookRun,
   type PluginInfo,
   type PluginPreview,
   type PluginServerInfo,
@@ -19,6 +20,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useDateTimeFormat } from "../i18n/format.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { errorText } from "../i18n/messages.ts";
 import { useStore } from "../state/hooks.ts";
@@ -140,6 +142,11 @@ export function PluginsPage() {
             onEnabledChange={(enabled) =>
               act(() => connection.request("setPluginEnabled", { name: plugin.name, enabled }))
             }
+            onFailClosedChange={(failClosed) =>
+              act(() =>
+                connection.request("setPluginFailClosed", { name: plugin.name, failClosed }),
+              )
+            }
             onProjectChange={(projectId, mode) =>
               act(() =>
                 connection.request("setPluginProject", {
@@ -246,6 +253,7 @@ interface PluginCardProps {
   readonly expanded: boolean;
   readonly onToggle: () => void;
   readonly onEnabledChange: (enabled: boolean) => void;
+  readonly onFailClosedChange: (failClosed: boolean) => void;
   readonly onProjectChange: (projectId: string, mode: ProjectMode) => void;
   readonly onConfigure: (server: PluginServerInfo) => void;
   readonly onUpdate: () => void;
@@ -258,6 +266,7 @@ function PluginCard({
   expanded,
   onToggle,
   onEnabledChange,
+  onFailClosedChange,
   onProjectChange,
   onConfigure,
   onUpdate,
@@ -353,6 +362,21 @@ function PluginCard({
                   </code>
                 </div>
               ))}
+              {!broken && (
+                <div className={styles.item}>
+                  <div className={styles.itemText}>
+                    <span>{t("plugins.failClosed")}</span>
+                    <span className={styles.meta}>{t("plugins.failClosedHint")}</span>
+                  </div>
+                  <Switch
+                    size="sm"
+                    checked={plugin.failClosed}
+                    aria-label={t("plugins.failClosed")}
+                    onCheckedChange={onFailClosedChange}
+                  />
+                </div>
+              )}
+              <HookRuns name={plugin.name} />
             </Section>
           )}
           {plugin.issues.length > 0 && (
@@ -391,6 +415,67 @@ function PluginCard({
         </div>
       )}
     </li>
+  );
+}
+
+/** 插件最近的 hook 运行记录:点开才读。 */
+function HookRuns({ name }: { readonly name: string }) {
+  const { t } = useTranslation();
+  const { formatDateTime } = useDateTimeFormat();
+  const [runs, setRuns] = useState<ReadonlyArray<PluginHookRun> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = () =>
+    connection.request("listPluginHookRuns", { name }).then(
+      (result) => {
+        setRuns(result.runs);
+        setError(null);
+      },
+      (reason: unknown) => setError(errorText(reason)),
+    );
+  if (runs === null)
+    return (
+      <div>
+        <Button size="xs" variant="ghost" onClick={() => void load()}>
+          {t("plugins.hookRunsLoad")}
+        </Button>
+        {error !== null && <p className="form-error">{error}</p>}
+      </div>
+    );
+  return (
+    <div className={styles.section}>
+      <div className={styles.itemLine}>
+        <h4 className={styles.sectionTitle}>{t("plugins.hookRuns")}</h4>
+        <Button
+          size="xs"
+          variant="ghost"
+          icon
+          aria-label={t("plugins.hookRunsLoad")}
+          onClick={() => void load()}
+        >
+          <RefreshCw size={12} strokeWidth={1.75} aria-hidden />
+        </Button>
+      </div>
+      {runs.length === 0 ? (
+        <span className={styles.meta}>{t("plugins.hookRunsEmpty")}</span>
+      ) : (
+        runs.map((run, index) => (
+          <div key={`${run.at}-${index}`} className={styles.item}>
+            <code className={styles.itemName}>{run.event}</code>
+            <div className={styles.itemText}>
+              <div className={styles.itemLine}>
+                <span className={run.outcome === "failed" ? styles.chipDanger : styles.chip}>
+                  {t(`plugins.hookOutcome.${run.outcome}`)}
+                </span>
+                <span className={styles.meta}>
+                  {formatDateTime(run.at)} · {t("plugins.hookMs", { ms: run.ms })}
+                </span>
+              </div>
+              {run.detail !== null && <code className={styles.itemDetail}>{run.detail}</code>}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 

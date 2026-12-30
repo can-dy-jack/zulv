@@ -2071,6 +2071,15 @@ export const en = {
       nameTaken: 'The name "{{name}}" is already used by another MCP server.',
       notManual: "Only MCP servers added in settings can be edited here.",
       unknownServer: 'This plugin has no MCP server named "{{server}}".',
+      promptDenied:
+        "A plugin hook ({{plugin}}) blocked this message, so it was not sent: {{reason}}",
+      hookFailed:
+        "The hook of the plugin {{plugin}} failed, and the plugin is set to block messages when that happens.",
+      stopContinued: "Plugin hooks ({{plugins}}) asked the agent to keep going:\n{{reasons}}",
+      stopLimit:
+        "Plugin hooks asked the agent to keep going again, but zulv stops after {{limit}} continuations in a row.",
+      stopQueued:
+        "Plugin hooks asked the agent to keep going, but a message you queued goes first.",
     },
     git: {
       busyRestore:
@@ -2932,7 +2941,16 @@ export const en = {
     transport: { stdio: "Local command", "streamable-http": "HTTP", sse: "SSE (legacy)" },
     skillsPending:
       "Agents get skills through zulv's skill tool (when they are connected to zulv's MCP server); loading them the agent's own way comes in a later version.",
-    hooksPending: "Hooks do not run yet; a later version adds this.",
+    hooksPending:
+      "zulv runs SessionStart, UserPromptSubmit and Stop. PreToolUse and PostToolUse do not run yet; a later version adds them.",
+    failClosed: "Block messages when a hook fails",
+    failClosedHint:
+      "By default a message is still sent when a hook fails (errors, times out or prints invalid output). Turn this on to block the message when this plugin's UserPromptSubmit hook fails.",
+    hookRuns: "Recent hook runs",
+    hookRunsEmpty: "No runs yet.",
+    hookRunsLoad: "Show runs",
+    hookOutcome: { ok: "No opinion", decision: "Result", failed: "Failed" },
+    hookMs: "{{ms}} ms",
     configured: "Added: {{names}}",
     declared: "Set by the plugin: {{names}}",
     configure: "Configure",

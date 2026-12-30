@@ -139,6 +139,11 @@ export const ServerMessageKey = Schema.Literals([
   "plugin.nameTaken",
   "plugin.notManual",
   "plugin.unknownServer",
+  "plugin.promptDenied",
+  "plugin.hookFailed",
+  "plugin.stopContinued",
+  "plugin.stopLimit",
+  "plugin.stopQueued",
 ]);
 export type ServerMessageKey = typeof ServerMessageKey.Type;
 
@@ -347,8 +352,15 @@ export const Run = Schema.Struct({
   planMode: Schema.optionalKey(Schema.Literal(true)),
   /** 回退(thread.rewind)后重新开始的 run:编辑过的消息,或原样重发(重新生成、重试)。 */
   rewind: Schema.optionalKey(Schema.Literals(["edit", "regenerate"])),
-  /** agent 自己发起的回合(例如 Codex 的 goal 续轮):没有用户消息,`userItemId` 指向开头那条说明性的 notice。 */
-  origin: Schema.optionalKey(Schema.Literal("agent")),
+  /**
+   * 不是用户消息开始的回合,`userItemId` 都指向开头那条说明性的 notice。`agent`:agent 自己发起(例如 Codex 的
+   * goal 续轮);`hook`:插件的 Stop hook 要求续轮,发给 agent 的内容在 `hookPrompt`。
+   */
+  origin: Schema.optionalKey(Schema.Literals(["agent", "hook"])),
+  /** Stop hook 续轮发给 agent 的内容(各插件给的理由)。 */
+  hookPrompt: Schema.optionalKey(Schema.String),
+  /** 连续第几次 Stop hook 续轮(从 1 起)。 */
+  hookDepth: Schema.optionalKey(Schema.Number),
   /** 这个回合的会话支持回合中途插话(run 开始运行时写上;压缩 run 没有)。 */
   steerable: Schema.optionalKey(Schema.Literal(true)),
   /** 排队中的消息正在插进当前回合、agent 还没确认送达;没送进去就照常排队。 */
