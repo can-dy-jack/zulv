@@ -1,6 +1,6 @@
 import type { CreditRate, CreditRateList } from "@zulv/contracts";
 import type { ModelPricing } from "@zulv/usage";
-import { isQoderTarget } from "@zulv/usage/server";
+import { isFactoryTarget, isQoderTarget } from "@zulv/usage/server";
 import type { Db } from "../persistence/db.ts";
 
 /**
@@ -15,15 +15,17 @@ export const DEFAULT_CREDIT_PRICES: Readonly<Record<string, number>> = { kiro: 0
 
 /**
  * 点数记在哪个 provider 名下(按它查每点价格):一般是预设 / Registry 的 id(`base`,几个实例共用);
- * Qoder 不管是 Registry 装的还是用户自己填的命令,国际版都归到 `qoder`,国内版(qoderclicn)归到 `qoder-cn`。
+ * Qoder 不管是 Registry 装的还是用户自己填的命令,国际版都归到 `qoder`,国内版(qoderclicn)归到 `qoder-cn`;
+ * droid 不管怎么装的都归到 `factory-droid`。Factory 没有公开的每点美元价,不给默认价。
  */
 export function creditProviderOf(agent: {
   readonly id: string;
   readonly base: string;
   readonly command: ReadonlyArray<string>;
 }): string {
-  if (!isQoderTarget({ agentId: agent.id, provider: agent.base, command: agent.command }))
-    return agent.base;
+  const target = { agentId: agent.id, provider: agent.base, command: agent.command };
+  if (isFactoryTarget(target)) return "factory-droid";
+  if (!isQoderTarget(target)) return agent.base;
   const text = `${agent.base} ${agent.command.join(" ")}`.toLowerCase();
   return /qoderclicn|qodercn|qoder-cn/.test(text) ? "qoder-cn" : "qoder";
 }

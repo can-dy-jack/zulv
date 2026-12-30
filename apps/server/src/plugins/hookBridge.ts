@@ -3,6 +3,7 @@ import {
   claudeFormat,
   codexFormat,
   deepseekFormat,
+  droidFormat,
   kiloFormat,
   ompFormat,
   opencodeFormat,
@@ -24,6 +25,7 @@ const FORMATS: Record<BridgeFormatId, BridgeFormat> = {
   opencode: opencodeFormat,
   kilo: kiloFormat,
   deepseek: deepseekFormat,
+  droid: droidFormat,
 };
 
 /** 工具结果可能很大(读了个大文件);超过就当作没法处理、不表态。 */

@@ -1218,7 +1218,9 @@ export async function startWsServer(options: WsServerOptions) {
               ? getProviderSession(core.db, threadId, agentId)
               : null;
           const command =
-            sessionId === null ? null : terminalResumeCommand(agent, spec.command, sessionId);
+            sessionId === null
+              ? null
+              : terminalResumeCommand(agent, [spec.command, ...spec.args], sessionId);
           if (command === null) throw new RpcError("rejected", ref("terminalResume.noSession"));
           if (core.terminals.get(threadId, terminalId)?.exited === null)
             throw new RpcError("invalid", "That terminal is already in use.");

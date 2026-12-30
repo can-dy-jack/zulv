@@ -37,6 +37,7 @@ import {
   type AutonomousState,
 } from "./acpAutonomous.ts";
 import { acpSlashCommands, type AcpAvailableCommand } from "./acpCommands.ts";
+import { createDroidUsageTracker, type DroidUsageTracker } from "./acpDroidUsage.ts";
 import {
   autoPermissionOption,
   isFactoryModeSet,
@@ -115,6 +116,11 @@ export interface AcpAdapterOptions {
    * `cached-input`:读回合合计 `usage`,但 `inputTokens` 含缓存读、要减掉(vibe-acp 和 fx,见 `parseCachedInputUsage`)。
    */
   readonly turnUsage?: "total" | "by-model" | "separate-reasoning" | "grok" | "cached-input";
+  /**
+   * Factory Droid 在协议上不报用量,从它自己的会话记录里读(见 `acpDroidUsage.ts`):给出 droid 放会话记录的
+   * 目录,回合收尾时把新增部分发成按模型的 `turn.usage` 和 `turn.credits`。
+   */
+  readonly droidSessionsDir?: string;
   /**
    * 能报上下文构成的 agent 才打开(`ProviderSession.inspectContext`):空闲时发本地命令 `/context`(agent 自己算、
    * 不调模型),`claude-markdown` 解析 Claude Code 回的 Markdown(`parseContextMarkdown`),
@@ -401,9 +407,10 @@ interface InitializeResult {
       /** `session/options`:不建会话就能拿到配置项(模型、强度……;codex-acp 有)。 */
       readonly options?: unknown;
     };
-    /** Qoder:原生 prompt queueing,回合运行中并发发 `session/prompt` 插话。 */
+    /** Qoder 和 Factory Droid:原生 prompt 排队,回合运行中并发发 `session/prompt` 插话。 */
     readonly _meta?: {
       readonly qoder?: { readonly promptQueueing?: unknown } | null;
+      readonly factory?: { readonly promptWhileRunning?: unknown } | null;
     } | null;
   };
   /** 预标准的插话扩展(`_session/steering`)写在顶层 `_meta.steering.supported`。 */
@@ -1560,10 +1567,18 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
         session.acceptsImages = init?.agentCapabilities?.promptCapabilities?.image === true;
         session.steeringSupported = ephemeral !== true && init?._meta?.steering?.supported === true;
         session.promptQueueingSupported =
-          ephemeral !== true && init?.agentCapabilities?._meta?.qoder?.promptQueueing === true;
+          ephemeral !== true &&
+          (init?.agentCapabilities?._meta?.qoder?.promptQueueing === true ||
+            init?.agentCapabilities?._meta?.factory?.promptWhileRunning === true);
         session.titleSupported =
           ephemeral !== true && init?.agentCapabilities?.sessionCapabilities?.title != null;
         session.turnUsage = options.turnUsage;
+        if (ephemeral !== true && options.droidSessionsDir !== undefined)
+          session.droidUsage = createDroidUsageTracker(
+            options.droidSessionsDir,
+            session.nativeSessionId,
+            reopened === null || branch?.from !== undefined,
+          );
         session.quietTurns = ephemeral !== true && options.quietTurns === true;
         session.vibeCompaction = ephemeral !== true && options.vibeCompaction === true;
         session.kiroAutopilot = ephemeral !== true && options.kiroAutopilot === true;
@@ -1814,11 +1829,11 @@ class AcpSession implements ProviderSession {
   acceptsImages = false;
   /** agent 在 `initialize` 里声明了 `_session/steering`(回合中途插话)。 */
   steeringSupported = false;
-  /** Qoder 在 `agentCapabilities._meta.qoder.promptQueueing` 声明了原生 prompt 排队。 */
+  /** agent 声明了原生 prompt 排队(Qoder 的 `promptQueueing`、droid 的 `promptWhileRunning`)。 */
   promptQueueingSupported = false;
   /** 主 prompt 还没返回;Qoder prompt queueing 要等它和所有插话 prompt 都回来才收尾。 */
   private mainPromptPending = false;
-  /** Qoder prompt queueing 发出去、还没返回的插话 prompt(steerId)。 */
+  /** 用原生 prompt 排队发出去、还没返回的插话 prompt(steerId)。 */
   private readonly pendingPromptSteers = new Set<string>();
   /** 本回合 prompt 的结局;主 prompt 和插话 prompt 都回来后按它收尾。 */
   private promptOutcome: PromptOutcome | null = null;
@@ -1828,6 +1843,8 @@ class AcpSession implements ProviderSession {
   private sentTitle: string | null = null;
   /** 回合末 `usage` 要不要、怎么发成 `turn.usage`(见 `AcpAdapterOptions.turnUsage`)。 */
   turnUsage: AcpAdapterOptions["turnUsage"];
+  /** 见 `AcpAdapterOptions.droidSessionsDir`。 */
+  droidUsage: DroidUsageTracker | null = null;
   /** 见 `AcpAdapterOptions.quietTurns`。 */
   quietTurns = false;
   /** 见 `AcpAdapterOptions.vibeCompaction`。 */
@@ -2218,6 +2235,26 @@ class AcpSession implements ProviderSession {
     this.emit(this.lastUsage);
   }
 
+  /** 一个 run 只发一次:用量表按 (run, 模型) 只认第一次写入。 */
+  private reportDroidUsage(runId: string): void {
+    const delta = this.droidUsage?.take();
+    if (delta === undefined || delta === null || delta.size === 0) return;
+    const rows = [...delta];
+    this.emit({
+      type: "turn.usage",
+      runId,
+      byModel: true,
+      parts: rows.map(([model, { tokens }]) => ({ tokens, ...(model === "" ? {} : { model }) })),
+    });
+    const credits = rows.reduce((sum, [, row]) => sum + row.credits, 0);
+    if (credits > 0)
+      this.emit({
+        type: "turn.credits",
+        runId,
+        credits: [{ amount: credits, unit: "credit", unitPlural: "credits" }],
+      });
+  }
+
   /** Qoder 的会话累计 credits(见 `AcpAdapterOptions.qoderCredits`);没开或读不出就不发。 */
   private reportQoderCredits(runId: string, meta: unknown): void {
     if (!this.qoderCredits) return;
@@ -2370,7 +2407,7 @@ class AcpSession implements ProviderSession {
   /**
    * 发 `_session/steering`(预标准扩展,claude-agent-acp、codex-acp 等实现):`injected` 才算送进了回合。
    * 带 `idleBehavior: "promptRequired"`:回合刚好结束时 agent 不消费这条消息,也不自己另开回合,由我们照常排队。
-   * Qoder 没有这个扩展,而是原生 prompt queueing:回合中直接并发发一条 `session/prompt`,它在下一个工具结果
+   * Qoder 和 droid 没有这个扩展,而是原生 prompt 排队:回合中直接并发发一条 `session/prompt`,它在下一个工具结果
    * 处把消息并进当前回合(没有工具结果时作为下一轮),响应要等那条 prompt 跑完才回来,所以先按已收下处理,
    * 整轮等所有 prompt 都返回再收尾。
    */
@@ -2912,6 +2949,7 @@ class AcpSession implements ProviderSession {
       });
     }
     this.vibeOpenCompactions.clear();
+    this.reportDroidUsage(runId);
     this.runId = null;
     this.mainPromptPending = false;
     this.pendingPromptSteers.clear();

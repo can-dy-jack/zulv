@@ -10,13 +10,14 @@ import { connection } from "../state/runtime.ts";
 import { Button } from "../ui/Button.tsx";
 import styles from "./CreditRates.module.css";
 
-/** 每 credit 价格的显示:最多 4 位小数(官方价是 $0.02)。 */
+/** 每 credit 价格的显示:最多 4 位小数(官方价是 $0.02),更小的(Factory 一点远不到一分钱)按有效数字。 */
 const formatRate = (usd: number, locale: string) =>
   new Intl.NumberFormat(locale, {
     style: "currency",
     currency: "USD",
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
+    ...(usd > 0 && usd < 0.0001
+      ? { maximumSignificantDigits: 2 }
+      : { minimumFractionDigits: 2, maximumFractionDigits: 4 }),
   }).format(usd);
 
 /**

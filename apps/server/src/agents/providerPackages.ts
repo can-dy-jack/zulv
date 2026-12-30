@@ -354,6 +354,21 @@ export const DEEPSEEK_PACKAGES: ReadonlyArray<UpgradePackageSpec> = [
   },
 ];
 
+/**
+ * Factory Droid 的官方 CLI(@factory/cli,平台二进制是可选依赖)。它自己带自动更新(会换掉正在用的程序),
+ * 不替它跑,只建议 `droid update`;npm 装的经 npm 升级。
+ */
+export const DROID_PACKAGES: ReadonlyArray<UpgradePackageSpec> = [
+  {
+    id: "cli",
+    package: "@factory/cli",
+    product: "Factory Droid",
+    locate: "launch",
+    npmArgs: ["--include=optional"],
+    suggest: "droid update",
+  },
+];
+
 // ---------- 只给建议命令的 ----------
 
 /**
