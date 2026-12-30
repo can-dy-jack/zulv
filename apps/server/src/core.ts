@@ -241,6 +241,7 @@ export function startCore(options: CoreOptions) {
               command: def.command,
               toolHooks: hookEvents.hasToolHooks(projectId),
               launch: () => agents.launchSpec(agentId),
+              version: agents.list().agents.find((agent) => agent.id === agentId)?.version ?? null,
             });
       },
       revokeThread: (threadId) => plugins.revokeThread(threadId),

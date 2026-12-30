@@ -110,6 +110,8 @@ if (command !== "")
   }).id;
 // 新的数据目录里,不是默认开着的预设(omp 这些)要先打开
 core.agents.setEnabled(agentId, true);
+// 读一次版本(有的 agent 按版本决定怎么接插件,比如 opencode 1.x / 2.x)
+await core.agents.refresh(agentId).catch(() => {});
 const added = addProject(core.db, project);
 const threadId = randomUUID();
 core.sink.dispatch({
@@ -212,8 +214,11 @@ try {
     ({ core, server } = await boot());
     console.log("\n(restarted zulv; the next turn resumes the agent session)");
     await ask(
-      "deny after restart",
-      "Now run exactly this shell command with your Bash tool: echo zulv-forbidden again . Report what happened and quote any reason.",
+      "after restart",
+      option(
+        "--restart-prompt",
+        "Now run exactly this shell command with your Bash tool: echo zulv-forbidden again . Report what happened and quote any reason.",
+      ),
     );
   }
   console.log("\n=== hook log");

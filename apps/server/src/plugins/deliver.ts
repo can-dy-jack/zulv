@@ -1,4 +1,6 @@
+import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { launchSpec } from "@zulv/provider-core/server/launch";
 import {
   cpSync,
   existsSync,
@@ -17,7 +19,7 @@ import type { LoadedPlugin } from "./loader.ts";
 // 所有 agent 都走 ACP 的 mcpServers(或 pi 的扩展)。一个 agent 一段,按 Provider 预设(实例的 base)认。
 
 /** 原生格式的 id(`@zulv/plugins` 的 `bridgeFormats/`)。 */
-export type BridgeFormatId = "claude" | "codex" | "pi" | "omp";
+export type BridgeFormatId = "claude" | "codex" | "pi" | "omp" | "opencode";
 
 export interface DeliveryInput {
   /** 这个项目里开着的插件。 */
@@ -33,6 +35,10 @@ export interface DeliveryInput {
   readonly bridgeCommand: string;
   /** pi 的 hook 扩展文件(`-e` 加载)。 */
   readonly piExtension: () => string;
+  /** opencode 2.x 的 hook 插件目录。 */
+  readonly opencodePlugin: () => string;
+  /** agent 自己报的版本(健康检查时记下的);不知道是 null。 */
+  readonly version: string | null;
   /** 生成物的存放根目录(`<插件根>/staged`)。 */
   readonly stagedRoot: string;
   /** 这个 agent 的启动命令(Codex 要用同一个 codex-acp 问信任哈希)。 */
@@ -323,6 +329,79 @@ function ompTimeoutOverlay(stagedRoot: string): string {
   return file;
 }
 
+const versions = new Map<string, Promise<string | null>>();
+
+/**
+ * 健康检查还没读到版本时(服务端刚重启、接回的对话先开了会话),问一下程序自己:`<命令> --version`,
+ * 按启动命令缓存。读不出来是 null。
+ */
+function versionOf(launch: CodexLaunch | null): Promise<string | null> {
+  if (launch === null) return Promise.resolve(null);
+  let pending = versions.get(launch.key);
+  if (pending === undefined) {
+    const env = { ...process.env, ...launch.env };
+    const spec = launchSpec(launch.command, ["--version"], { env });
+    pending = new Promise((resolve) => {
+      execFile(
+        spec.command,
+        [...spec.args],
+        { env, timeout: 15_000, shell: spec.shell === true, windowsHide: true },
+        (error, stdout) =>
+          resolve(error === null ? (/\d+\.\d+[^\s]*/.exec(stdout)?.[0] ?? null) : null),
+      );
+    });
+    versions.set(launch.key, pending);
+  }
+  return pending;
+}
+
+/** 用户自己设的 `OPENCODE_CONFIG_CONTENT`:我们的 `skills` / `plugins` 接在它后面(2.x 合并时数组相加)。 */
+export function mergeOpencodeConfig(
+  user: string | undefined,
+  extra: { readonly skills: ReadonlyArray<string>; readonly plugins: ReadonlyArray<string> },
+): Record<string, unknown> {
+  let base: Record<string, unknown> = {};
+  if (user !== undefined && user.trim() !== "")
+    try {
+      const parsed = JSON.parse(user) as unknown;
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
+        base = parsed as Record<string, unknown>;
+    } catch {
+      // 不是 JSON 的值 opencode 自己也读不了
+    }
+  const list = (value: unknown) => (Array.isArray(value) ? value : []);
+  return {
+    ...base,
+    ...(extra.skills.length === 0 ? {} : { skills: [...list(base.skills), ...extra.skills] }),
+    ...(extra.plugins.length === 0 ? {} : { plugins: [...list(base.plugins), ...extra.plugins] }),
+  };
+}
+
+/**
+ * opencode 2.x:技能和 hook 插件都写进 `OPENCODE_CONFIG_CONTENT`(会和用户、项目的配置合并;不用
+ * `OPENCODE_CONFIG_DIR`,它会替换整个全局配置目录)。1.x 的配置格式不同(而且本机没装,没实测),不接。
+ */
+const opencode: AgentDelivery = {
+  nativeSkills: true,
+  format: "opencode",
+  async extras(input) {
+    const major = Number.parseInt(input.version ?? (await versionOf(input.launch())) ?? "", 10);
+    if (!(major >= 2)) return undefined;
+    const skills = input.plugins.flatMap(({ plugin }) =>
+      plugin.skills.map((skill) => join(plugin.root, "skills", skill.name)),
+    );
+    const plugins = input.toolHooks ? [input.opencodePlugin()] : [];
+    if (skills.length === 0 && plugins.length === 0) return undefined;
+    const user = input.launch()?.env.OPENCODE_CONFIG_CONTENT ?? process.env.OPENCODE_CONFIG_CONTENT;
+    return {
+      env: {
+        ...(input.toolHooks ? input.hookEnv() : {}),
+        OPENCODE_CONFIG_CONTENT: JSON.stringify(mergeOpencodeConfig(user, { skills, plugins })),
+      },
+    };
+  },
+};
+
 /** 这个 Provider 预设(实例的 base,没有就是自己的 id)怎么接插件;没写的只有 MCP、`skill` 工具和三个 zulv 事件。 */
 export function deliveryFor(
   preset: string,
@@ -340,6 +419,9 @@ export function deliveryFor(
       return pi;
     case "omp":
       return omp;
+    case "opencode":
+    case "opencode-v2":
+      return opencode;
     default:
       return undefined;
   }

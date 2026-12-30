@@ -43,6 +43,7 @@ import {
   HOOK_URL_ENV,
   shellQuote,
   writeBridge,
+  writeOpencodePlugin,
   writePiHookExtension,
 } from "./bridge.ts";
 import { deliveryFor, type BridgeFormatId } from "./deliver.ts";
@@ -602,6 +603,8 @@ export function createPlugins(options: PluginsOptions) {
       readonly toolHooks: boolean;
       /** 这个 agent 的启动命令(Codex 问信任哈希用);不给就没有 Codex 的 hooks。 */
       readonly launch?: () => CodexLaunch | null;
+      /** agent 自己报的版本(opencode 1.x / 2.x 的格式不同)。 */
+      readonly version?: string | null;
     }): Promise<SessionExtras | undefined> {
       const delivery = deliveryFor(input.preset, input.command ?? []);
       if (delivery === undefined) return undefined;
@@ -632,6 +635,8 @@ export function createPlugins(options: PluginsOptions) {
         },
         bridgeCommand: `${shellQuote(execPath)} ${shellQuote(bridge)}`,
         piExtension: () => writePiHookExtension(binRoot),
+        opencodePlugin: () => writeOpencodePlugin(binRoot),
+        version: input.version ?? null,
         stagedRoot: join(options.root, "staged"),
         launch: input.launch ?? (() => null),
         codexTrust,
