@@ -64,7 +64,7 @@ export interface SessionsOptions {
       threadId: string,
       projectId: string | null,
       agentId: string,
-    ): SessionExtras | undefined;
+    ): Promise<SessionExtras | undefined>;
     /** 会话结束:桥接令牌作废。 */
     revokeThread?(threadId: string): void;
   };
@@ -165,14 +165,14 @@ export function createSessions({
         ...(plugins?.extrasFor === undefined
           ? {}
           : {
-              extras: () => {
-                try {
-                  return plugins.extrasFor!(threadId, projectId ?? null, agentId) ?? {};
-                } catch (error) {
-                  console.warn("could not prepare plugin skills and hooks", error);
-                  return {};
-                }
-              },
+              extras: () =>
+                plugins.extrasFor!(threadId, projectId ?? null, agentId).then(
+                  (extras) => extras ?? {},
+                  (error: unknown) => {
+                    console.warn("could not prepare plugin skills and hooks", error);
+                    return {};
+                  },
+                ),
             }),
         ...(mcp === undefined && plugins === undefined
           ? {}

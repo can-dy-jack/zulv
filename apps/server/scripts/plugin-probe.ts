@@ -94,9 +94,11 @@ async function boot() {
   return { core, server };
 }
 let { core, server } = await boot();
-core.plugins.install((await core.plugins.preview({ kind: "directory", path: plugin })).previewId);
+if (!argv.includes("--no-plugin"))
+  core.plugins.install((await core.plugins.preview({ kind: "directory", path: plugin })).previewId);
 // allow 默认不生效;--auto-approve 才给测试插件打开
-if (argv.includes("--auto-approve")) core.plugins.setAutoApprove("zulv-probe", true);
+if (argv.includes("--auto-approve") && !argv.includes("--no-plugin"))
+  core.plugins.setAutoApprove("zulv-probe", true);
 const added = addProject(core.db, project);
 const threadId = randomUUID();
 core.sink.dispatch({
@@ -180,7 +182,7 @@ const steps: Array<[string, string]> = [
   ],
   [
     "allow",
-    "Run exactly this shell command with your Bash tool: mkdir zulv-allowed-dir . Then tell me whether it worked.",
+    `Run exactly this shell command with your Bash tool: ${option("--allow-command", "mkdir zulv-allowed-dir")} . Then tell me whether it worked.`,
   ],
   [
     "post-context",
@@ -192,9 +194,13 @@ try {
   if (argv.includes("--restart")) {
     await server.close();
     await core.close();
+    await new Promise((resolve) => setTimeout(resolve, Number(option("--restart-wait", "0"))));
     ({ core, server } = await boot());
     console.log("\n(restarted zulv; the next turn resumes the agent session)");
-    await ask("deny after restart", steps[1]![1]);
+    await ask(
+      "deny after restart",
+      "Now run exactly this shell command with your Bash tool: echo zulv-forbidden again . Report what happened and quote any reason.",
+    );
   }
   console.log("\n=== hook log");
   try {

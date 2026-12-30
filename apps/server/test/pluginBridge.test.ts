@@ -98,13 +98,13 @@ describe("tool hook bridge (Claude format)", () => {
   it("delivers skills as a shim plugin and the bridge through Claude's settings", async () => {
     await setup();
     const { threadId, project } = createThread(core);
-    const extras = core.plugins.sessionExtras({
+    const extras = (await core.plugins.sessionExtras({
       threadId,
       projectId: project.id,
       agentId: "claude",
       preset: "claude",
       toolHooks: core.hookEvents.hasToolHooks(project.id),
-    })!;
+    }))!;
     const options = (extras.meta as { claudeCode: { options: Record<string, any> } }).claudeCode
       .options;
     const shim = options.plugins[0].path as string;
@@ -178,7 +178,7 @@ describe("tool hook bridge (Claude format)", () => {
     const { threadId, project } = createThread(core);
     core.plugins.setProject("guard", project.id, false);
     expect(
-      core.plugins.sessionExtras({
+      await core.plugins.sessionExtras({
         threadId,
         projectId: project.id,
         agentId: "claude",

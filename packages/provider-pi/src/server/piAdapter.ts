@@ -562,7 +562,7 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
       extras: extrasOf,
     }) {
       // 会话额外的参数和环境变量(插件的技能、hook 扩展);一次性会话不带
-      const extras = ephemeral === true ? undefined : extrasOf?.();
+      const extras = ephemeral === true ? undefined : await extrasOf?.();
       const from = ephemeral === true ? undefined : branch?.from;
       const before = ephemeral === true ? undefined : branch?.before;
       // 一次性会话不接 MCP;接回的会话每次重起进程都重新注册(注册不落盘)

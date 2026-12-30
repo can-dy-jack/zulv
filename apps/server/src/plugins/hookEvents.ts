@@ -67,6 +67,18 @@ export function createHookEvents({ plugins, timeoutMs }: HookEventsDeps) {
   const pendingStart = new WeakSet<object>();
   /** 正在等 hook 的 run → 取消它(用户点了停止)。 */
   const waiting = new Map<string, () => void>();
+  /**
+   * PreToolUse 放行过的调用 → 时间。Codex 只在要弹确认时问(PermissionRequest,没有调用 id),
+   * 按线程、工具名和画像(没有画像就是去掉说明的原生输入)对上;10 分钟后作废。
+   */
+  const allowed = new Map<string, number>();
+  const ALLOW_TTL_MS = 10 * 60_000;
+  const allowKey = (target: HookTarget, call: ToolHookCall): string => {
+    const input = isRecordValue(call.toolInput)
+      ? Object.fromEntries(Object.entries(call.toolInput).filter(([key]) => key !== "description"))
+      : call.toolInput;
+    return `${target.threadId}\0${call.toolName}\0${JSON.stringify(call.profile?.input ?? input)}`;
+  };
 
   /** 跑一个事件的全部处理器(并发),逐个记录,合并结果。 */
   async function invoke(event: HookEvent, target: HookTarget, extra: Record<string, unknown>) {
@@ -203,6 +215,13 @@ export function createHookEvents({ plugins, timeoutMs }: HookEventsDeps) {
 
     /** 桥接交过来的一次工具调用:跑处理器、合并成给 agent 的结论(§7.3.6 / §7.3.7)。 */
     async toolHook(target: HookTarget, call: ToolHookCall): Promise<ToolHookVerdict> {
+      if (call.permissionOnly === true) {
+        const key = allowKey(target, call);
+        const at = allowed.get(key);
+        if (at === undefined || Date.now() - at > ALLOW_TTL_MS) return { kind: "none" };
+        allowed.delete(key);
+        return { kind: "allow" };
+      }
       const {
         hook_event_name: _event,
         session_id: _session,
@@ -213,7 +232,12 @@ export function createHookEvents({ plugins, timeoutMs }: HookEventsDeps) {
       if (merged === null) return { kind: "none" };
       if (merged.kind === "deny")
         return { kind: "deny", reason: merged.reasons.map((item) => item.reason).join("\n") };
-      if (merged.kind === "allow") return { kind: "allow" };
+      if (merged.kind === "allow") {
+        const now = Date.now();
+        for (const [key, at] of allowed) if (now - at > ALLOW_TTL_MS) allowed.delete(key);
+        allowed.set(allowKey(target, call), now);
+        return { kind: "allow" };
+      }
       if (merged.kind === "proceed" && call.event === "PostToolUse" && merged.contexts.length > 0)
         return {
           kind: "context",
@@ -241,6 +265,9 @@ export function createHookEvents({ plugins, timeoutMs }: HookEventsDeps) {
 }
 
 export type HookEvents = ReturnType<typeof createHookEvents>;
+
+const isRecordValue = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 const decisionText = (decision: NonNullable<HandlerOutcome["decision"]>): string =>
   decision.kind === "context"

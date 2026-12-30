@@ -677,7 +677,7 @@ export interface OpenSessionInput {
    */
   readonly mcpServers?: (transports: McpTransports) => ReadonlyArray<McpServerConfig>;
   /** 会话额外带上的东西(见 `SessionExtras`);开会话时调用一次,一次性会话不调。 */
-  readonly extras?: () => SessionExtras;
+  readonly extras?: () => Promise<SessionExtras>;
   readonly threadId: string;
   readonly cwd: string;
   /**

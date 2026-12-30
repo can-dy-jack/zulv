@@ -232,13 +232,14 @@ export function startCore(options: CoreOptions) {
       extrasFor: (threadId, projectId, agentId) => {
         const def = agents.get(agentId)?.agent;
         return def === undefined
-          ? undefined
+          ? Promise.resolve(undefined)
           : plugins.sessionExtras({
               threadId,
               projectId,
               agentId,
               preset: def.base ?? def.id,
               toolHooks: hookEvents.hasToolHooks(projectId),
+              launch: () => agents.launchSpec(agentId),
             });
       },
       revokeThread: (threadId) => plugins.revokeThread(threadId),

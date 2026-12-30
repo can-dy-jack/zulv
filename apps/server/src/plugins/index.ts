@@ -40,6 +40,7 @@ import type { HookInvocation } from "./runner.ts";
 import type { McpServerConfig, SessionExtras } from "@zulv/provider-core/server/adapter";
 import { HOOK_TOKEN_ENV, HOOK_URL_ENV, shellQuote, writeBridge } from "./bridge.ts";
 import { deliveryFor, type BridgeFormatId } from "./deliver.ts";
+import { createCodexTrust, type CodexLaunch } from "./codexTrust.ts";
 import { launchSpec } from "@zulv/provider-core/server/launch";
 import { RpcError } from "../errors.ts";
 import { ref } from "../messages.ts";
@@ -141,6 +142,7 @@ export function createPlugins(options: PluginsOptions) {
   /** 桥接的令牌(进程内,不落库;会话关闭、服务端重启就失效)。 */
   const hookTokens = new Map<string, HookSession>();
   let baseUrl: string | null = null;
+  const codexTrust = createCodexTrust(join(options.root, "staged", "codex-hook-trust.json"));
   /** 已核对过内容的副本:目录 → 文件指纹。指纹没变就不用重新读内容。 */
   const verified = new Map<string, string>();
   const loaded = new Map<string, LoadedPlugin | null>();
@@ -584,13 +586,15 @@ export function createPlugins(options: PluginsOptions) {
      * 开会话时按 agent 投递技能和工具 hooks(`deliver.ts`);没有要投的是 undefined。
      * `toolHooks`:有没有 PreToolUse / PostToolUse 处理器(由 hook 编排那边判断)。
      */
-    sessionExtras(input: {
+    async sessionExtras(input: {
       readonly threadId: string;
       readonly projectId: string | null;
       readonly agentId: string;
       readonly preset: string;
       readonly toolHooks: boolean;
-    }): SessionExtras | undefined {
+      /** 这个 agent 的启动命令(Codex 问信任哈希用);不给就没有 Codex 的 hooks。 */
+      readonly launch?: () => CodexLaunch | null;
+    }): Promise<SessionExtras | undefined> {
       const delivery = deliveryFor(input.preset);
       if (delivery === undefined) return undefined;
       const active = activePlugins(input.projectId);
@@ -620,6 +624,8 @@ export function createPlugins(options: PluginsOptions) {
         },
         bridgeCommand: `${shellQuote(execPath)} ${shellQuote(bridge)}`,
         stagedRoot: join(options.root, "staged"),
+        launch: input.launch ?? (() => null),
+        codexTrust,
       });
     },
 

@@ -1,13 +1,23 @@
-import { existsSync, mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import type { SessionExtras } from "@zulv/provider-core/server/adapter";
+import type { CodexLaunch, CodexTrust } from "./codexTrust.ts";
 import type { LoadedPlugin } from "./loader.ts";
 
 // 按 agent 把插件的技能和 PreToolUse / PostToolUse 交给它(design.md §2、agents.md)。MCP 不在这里:
 // 所有 agent 都走 ACP 的 mcpServers(或 pi 的扩展)。一个 agent 一段,按 Provider 预设(实例的 base)认。
 
 /** 原生格式的 id(`@zulv/plugins` 的 `bridgeFormats/`)。 */
-export type BridgeFormatId = "claude";
+export type BridgeFormatId = "claude" | "codex";
 
 export interface DeliveryInput {
   /** 这个项目里开着的插件。 */
@@ -23,6 +33,9 @@ export interface DeliveryInput {
   readonly bridgeCommand: string;
   /** 生成物的存放根目录(`<插件根>/staged`)。 */
   readonly stagedRoot: string;
+  /** 这个 agent 的启动命令(Codex 要用同一个 codex-acp 问信任哈希)。 */
+  readonly launch: () => CodexLaunch | null;
+  readonly codexTrust: CodexTrust;
 }
 
 export interface AgentDelivery {
@@ -30,7 +43,7 @@ export interface AgentDelivery {
   readonly nativeSkills: boolean;
   /** 桥接交过来的输入是哪种原生格式。 */
   readonly format?: BridgeFormatId;
-  readonly extras: (input: DeliveryInput) => SessionExtras | undefined;
+  readonly extras: (input: DeliveryInput) => Promise<SessionExtras | undefined>;
 }
 
 /** Claude 插件名:小写字母数字和 `-`。 */
@@ -88,7 +101,7 @@ function claudeSkillShim(
 const claude: AgentDelivery = {
   nativeSkills: true,
   format: "claude",
-  extras(input) {
+  async extras(input) {
     const shims = input.plugins
       .filter(({ plugin }) => plugin.skills.length > 0)
       .map(({ name, hash, plugin }) => ({
@@ -115,12 +128,80 @@ const claude: AgentDelivery = {
   },
 };
 
+/**
+ * Codex 的技能:复制(不能链接:链出去的技能 codex-acp 不列)到 `<staged>/codex/<哈希>/.agents/skills/<技能>/`,
+ * 经 ACP 的 `additionalDirectories` 传(codex-acp 把每个目录的 `.agents/skills` 当技能根)。这个目录会被 Codex
+ * 当成可写、受信任的工作区,所以只放副本。按插件集合的内容命名,接回会话时路径不变。同名技能先到的留着。
+ */
+function codexSkillRoot(stagedRoot: string, plugins: DeliveryInput["plugins"]): string | null {
+  const withSkills = plugins.filter(({ plugin }) => plugin.skills.length > 0);
+  if (withSkills.length === 0) return null;
+  const hash = createHash("sha256")
+    .update(JSON.stringify(withSkills.map(({ name, hash }) => [name, hash])))
+    .digest("hex")
+    .slice(0, 16);
+  const dir = join(stagedRoot, "codex", hash);
+  if (existsSync(join(dir, ".agents", "skills"))) return dir;
+  const temp = `${dir}.${process.pid}.tmp`;
+  rmSync(temp, { recursive: true, force: true });
+  const seen = new Set<string>();
+  for (const { plugin } of withSkills)
+    for (const skill of plugin.skills) {
+      if (seen.has(skill.name)) continue;
+      seen.add(skill.name);
+      cpSync(join(plugin.root, "skills", skill.name), join(temp, ".agents", "skills", skill.name), {
+        recursive: true,
+      });
+    }
+  try {
+    renameSync(temp, dir);
+  } catch {
+    rmSync(temp, { recursive: true, force: true });
+  }
+  return dir;
+}
+
+/**
+ * Codex(codex-acp):技能见 `codexSkillRoot`;PreToolUse / PostToolUse / PermissionRequest 放进 `CODEX_CONFIG`
+ * 环境变量(codex-acp 转成会话级配置),连同信任哈希(`codexTrust.ts`)。规范的 allow 只能经 PermissionRequest 给。
+ */
+const codex: AgentDelivery = {
+  nativeSkills: true,
+  format: "codex",
+  async extras(input) {
+    const skillRoot = codexSkillRoot(input.stagedRoot, input.plugins);
+    let env: Record<string, string> = {};
+    const launch = input.launch();
+    if (input.toolHooks && launch !== null) {
+      const bridge = [{ hooks: [{ type: "command", command: input.bridgeCommand, timeout: 75 }] }];
+      try {
+        const config = await input.codexTrust.config(
+          launch,
+          { PreToolUse: bridge, PostToolUse: bridge, PermissionRequest: bridge },
+          input.bridgeCommand,
+        );
+        env = { ...input.hookEnv(), CODEX_CONFIG: JSON.stringify(config) };
+      } catch (error) {
+        console.warn("Codex hooks are unavailable for this session", error);
+      }
+    }
+    if (skillRoot === null && Object.keys(env).length === 0) return undefined;
+    return {
+      ...(skillRoot === null ? {} : { additionalDirectories: [skillRoot] }),
+      ...(Object.keys(env).length === 0 ? {} : { env }),
+    };
+  },
+};
+
 /** 这个 Provider 预设(实例的 base,没有就是自己的 id)怎么接插件;没写的只有 MCP、`skill` 工具和三个 zulv 事件。 */
 export function deliveryFor(preset: string): AgentDelivery | undefined {
   switch (preset) {
     case "claude":
     case "claude-acp":
       return claude;
+    case "codex":
+    case "codex-acp":
+      return codex;
     default:
       return undefined;
   }

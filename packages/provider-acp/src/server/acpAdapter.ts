@@ -1475,7 +1475,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
       pickModel,
       extras: extrasOf,
     }) {
-      const extras = ephemeral === true ? undefined : extrasOf?.();
+      const extras = ephemeral === true ? undefined : await extrasOf?.();
       const connection = new AcpConnection(withSpawnExtras(options.connect(cwd), extras));
       const sessionParams = acpSessionParams(extras);
       // 会话对象建好之前到的通知(命令列表、用量、配置)先存着,建好后交给它

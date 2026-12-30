@@ -24,6 +24,11 @@ export interface ToolHookCall {
   /** PostToolUse 才有。 */
   readonly toolResult?: unknown;
   readonly profile?: ToolProfile;
+  /**
+   * 这不是一次新的调用,是 agent 要弹权限确认前问一声(Codex 的 PermissionRequest:规范的 allow 只能从这里给)。
+   * 不再跑处理器,只看同一个调用在 PreToolUse 时有没有被放行。
+   */
+  readonly permissionOnly?: true;
 }
 
 /** 合并后给 agent 的结论。 */
