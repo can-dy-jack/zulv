@@ -12,3 +12,4 @@ export { codexFormat } from "./bridgeFormats/codex.ts";
 export { piFormat } from "./bridgeFormats/pi.ts";
 export { ompFormat } from "./bridgeFormats/omp.ts";
 export { opencodeFormat } from "./bridgeFormats/opencode.ts";
+export { kiloFormat } from "./bridgeFormats/kilo.ts";

@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   claudeFormat,
   codexFormat,
+  kiloFormat,
   ompFormat,
   opencodeFormat,
   piFormat,
@@ -20,6 +21,7 @@ const FORMATS: Record<BridgeFormatId, BridgeFormat> = {
   pi: piFormat,
   omp: ompFormat,
   opencode: opencodeFormat,
+  kilo: kiloFormat,
 };
 
 /** 工具结果可能很大(读了个大文件);超过就当作没法处理、不表态。 */

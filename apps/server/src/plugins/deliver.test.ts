@@ -8,6 +8,7 @@ describe("plugin delivery", () => {
     expect(deliveryFor("opencode-v2")?.format).toBe("opencode");
     expect(deliveryFor("custom-1", ["/usr/local/bin/qodercli", "--acp"])?.format).toBe("claude");
     expect(deliveryFor("gemini")).toBeUndefined();
+    expect(deliveryFor("my-pi", ["/opt/bin/pi"])?.format).toBe("pi");
   });
 
   it("adds skills and plugins after the user's own opencode config", () => {

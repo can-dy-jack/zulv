@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import type { SessionExtras } from "@zulv/provider-core/server/adapter";
+import { OPENCODE_V1_PLUGIN_SOURCE } from "./bridge.ts";
 import type { CodexLaunch, CodexTrust } from "./codexTrust.ts";
 import type { LoadedPlugin } from "./loader.ts";
 
@@ -19,7 +20,7 @@ import type { LoadedPlugin } from "./loader.ts";
 // 所有 agent 都走 ACP 的 mcpServers(或 pi 的扩展)。一个 agent 一段,按 Provider 预设(实例的 base)认。
 
 /** 原生格式的 id(`@zulv/plugins` 的 `bridgeFormats/`)。 */
-export type BridgeFormatId = "claude" | "codex" | "pi" | "omp" | "opencode";
+export type BridgeFormatId = "claude" | "codex" | "pi" | "omp" | "opencode" | "kilo";
 
 export interface DeliveryInput {
   /** 这个项目里开着的插件。 */
@@ -271,6 +272,23 @@ const qoder: AgentDelivery = {
   },
 };
 
+/** 命令行实例(没有预设)按程序名认是哪个 agent;认不出就用预设名。 */
+const COMMAND_PRESETS: Readonly<Record<string, string>> = {
+  "claude-agent-acp": "claude",
+  "codex-acp": "codex",
+  pi: "pi",
+  omp: "omp",
+  opencode: "opencode",
+  kilo: "kilo",
+};
+
+function presetOf(preset: string, command: ReadonlyArray<string>): string {
+  const name = (command[0]?.split(/[\\/]/).pop() ?? "")
+    .toLowerCase()
+    .replace(/\.(exe|cmd|js)$/, "");
+  return COMMAND_PRESETS[name] ?? preset;
+}
+
 /** Qoder 的 Registry 条目或命令行实例(和用量那边的 `isQoderTarget` 同一个认法)。 */
 const isQoder = (preset: string, command: ReadonlyArray<string>): boolean => {
   if (preset.toLowerCase().includes("qoder")) return true;
@@ -402,13 +420,63 @@ const opencode: AgentDelivery = {
   },
 };
 
+/**
+ * Kilo(opencode 1.x 的分支):`KILO_CONFIG_DIR` 指向 zulv 生成的配置目录(1.x 这个变量是追加一个配置目录,
+ * 不替换用户的),里面 `skills/<技能>/` 是副本、`plugin/zulv-hooks.js` 是 hook 插件。内联的 `skills.paths`
+ * 会盖掉用户自己的列表,不能用。Kilo 会往这个目录里写 `.gitignore`,所以每组插件一个可写的目录。
+ * 用户自己设了 `KILO_CONFIG_DIR` 就不接(只能有一个)。没有 allow(`permission.ask` 从不触发)。
+ */
+export const kilo: AgentDelivery = {
+  nativeSkills: true,
+  format: "kilo",
+  async extras(input) {
+    const launch = input.launch();
+    if ((launch?.env.KILO_CONFIG_DIR ?? process.env.KILO_CONFIG_DIR) !== undefined) {
+      console.warn(
+        "KILO_CONFIG_DIR is already set; zulv's plugin skills and hooks are not added to Kilo",
+      );
+      return undefined;
+    }
+    const withSkills = input.plugins.filter(({ plugin }) => plugin.skills.length > 0);
+    if (withSkills.length === 0 && !input.toolHooks) return undefined;
+    const hash = createHash("sha256")
+      .update(
+        JSON.stringify([
+          withSkills.map(({ name, hash }) => [name, hash]),
+          input.toolHooks,
+          OPENCODE_V1_PLUGIN_SOURCE,
+        ]),
+      )
+      .digest("hex")
+      .slice(0, 16);
+    const dir = join(input.stagedRoot, "kilo", hash);
+    if (!existsSync(join(dir, ".zulv-ready"))) {
+      const seen = new Set<string>();
+      for (const { plugin } of withSkills)
+        for (const skill of plugin.skills) {
+          if (seen.has(skill.name)) continue;
+          seen.add(skill.name);
+          cpSync(join(plugin.root, "skills", skill.name), join(dir, "skills", skill.name), {
+            recursive: true,
+          });
+        }
+      if (input.toolHooks) {
+        mkdirSync(join(dir, "plugin"), { recursive: true });
+        writeFileSync(join(dir, "plugin", "zulv-hooks.js"), OPENCODE_V1_PLUGIN_SOURCE);
+      }
+      writeFileSync(join(dir, ".zulv-ready"), "");
+    }
+    return { env: { ...(input.toolHooks ? input.hookEnv() : {}), KILO_CONFIG_DIR: dir } };
+  },
+};
+
 /** 这个 Provider 预设(实例的 base,没有就是自己的 id)怎么接插件;没写的只有 MCP、`skill` 工具和三个 zulv 事件。 */
 export function deliveryFor(
   preset: string,
   command: ReadonlyArray<string> = [],
 ): AgentDelivery | undefined {
   if (isQoder(preset, command)) return qoder;
-  switch (preset) {
+  switch (presetOf(preset, command)) {
     case "claude":
     case "claude-acp":
       return claude;
@@ -422,6 +490,9 @@ export function deliveryFor(
     case "opencode":
     case "opencode-v2":
       return opencode;
+    // Kilo:写好了但没实测(本机没登录,回合跑不起来),实测通过前不接;接的时候把这一行打开
+    // case "kilo":
+    //   return kilo;
     default:
       return undefined;
   }
