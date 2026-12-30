@@ -99,7 +99,9 @@ export function opencodeResult(
   if (profile === undefined || !isRecord(outcome)) return undefined;
   const failed = outcome.status === "error";
   const error = failed
-    ? String(isRecord(outcome.error) ? (outcome.error.message ?? "") : (outcome.error ?? ""))
+    ? typeof outcome.error === "string"
+      ? outcome.error
+      : (stringField(outcome.error, "message") ?? "")
     : "";
   const result = isRecord(outcome.result) ? outcome.result : {};
   const output = typeof result.output === "string" ? result.output : undefined;
