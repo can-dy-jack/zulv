@@ -3,7 +3,7 @@ import * as Schema from "effect/Schema";
 // 插件(Agent Plugins 1.0.0 / 1.1.0,见 plan/plugins/design.md)。装在服务端那台电脑上,
 // 由 zulv 按每个 agent 能接受的方式投递;安装、启用、配置都要 admin。
 
-/** 从哪里装:服务端那台电脑上的目录,或 Git 仓库(固定到装的那一刻的提交)。 */
+/** 从哪里装:服务端那台电脑上的目录、Git 仓库(固定到读取时的提交)或 npm 包(固定到解析出的版本)。 */
 export const PluginSource = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("directory"),
@@ -15,6 +15,15 @@ export const PluginSource = Schema.Union([
     /** 分支、标签或提交;不写就是远端默认分支。 */
     ref: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
     /** 插件在仓库里的子目录(相对仓库根);不写就是仓库根。 */
+    subdir: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024))),
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("npm"),
+    /** 包名,可带作用域(`@acme/plugin`)。 */
+    package: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(214)),
+    /** 版本、范围或标签;不写就是 `latest`。 */
+    version: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
+    /** 插件在包里的子目录;不写就是包根。 */
     subdir: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(1024))),
   }),
 ]);
@@ -97,8 +106,8 @@ export type PluginStatus = "ok" | "tampered" | "missing";
 
 export interface PluginInfo extends PluginContents {
   readonly origin: PluginOrigin;
-  /** Git 来源装的那个提交。 */
-  readonly commit?: string;
+  /** 固定到的版本:Git 来源是提交号,npm 来源是 `包名@版本`。 */
+  readonly revision?: string;
   readonly contentHash: string;
   /** 全局开关;项目可以单独覆盖(`projects`)。 */
   readonly enabled: boolean;
@@ -117,7 +126,7 @@ export interface PluginPreview {
   readonly previewId: string;
   readonly contents: PluginContents;
   readonly origin: PluginSource;
-  readonly commit?: string;
+  readonly revision?: string;
   readonly contentHash: string;
   /** 已经装了同名插件时:旧版本号,以及会执行的命令或连接的地址变了没有。 */
   readonly replaces: {

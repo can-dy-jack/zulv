@@ -218,8 +218,28 @@ const ORIGIN_LABEL = {
   builtin: "plugins.builtin",
   manual: "plugins.manual",
   git: "plugins.originGit",
+  npm: "plugins.originNpm",
   directory: "plugins.originDirectory",
 } as const;
+
+/** 固定到的版本怎么写:Git 是短提交号,npm 是 `包名@版本`。 */
+function RevisionText({
+  origin,
+  revision,
+}: {
+  readonly origin: PluginInfo["origin"];
+  readonly revision: string | undefined;
+}) {
+  const { t } = useTranslation();
+  if (revision === undefined) return null;
+  return (
+    <span className={styles.meta}>
+      {origin.kind === "npm"
+        ? t("plugins.install.npmResolved", { spec: revision })
+        : t("plugins.install.commit", { commit: revision.slice(0, 10) })}
+    </span>
+  );
+}
 
 interface PluginCardProps {
   readonly plugin: PluginInfo;
@@ -347,12 +367,10 @@ function PluginCard({
           {!builtin && !broken && <ProjectOverrides plugin={plugin} onChange={onProjectChange} />}
           {!builtin && (
             <div className={styles.actions}>
-              {plugin.commit !== undefined && (
-                <span className={styles.meta}>
-                  {t("plugins.install.commit", { commit: plugin.commit.slice(0, 10) })}
-                </span>
-              )}
-              {(plugin.origin.kind === "git" || plugin.origin.kind === "directory") && (
+              <RevisionText origin={plugin.origin} revision={plugin.revision} />
+              {(plugin.origin.kind === "git" ||
+                plugin.origin.kind === "npm" ||
+                plugin.origin.kind === "directory") && (
                 <Button size="xs" variant="ghost" onClick={onUpdate}>
                   <RefreshCw size={12} strokeWidth={1.75} aria-hidden />
                   {broken ? t("plugins.reinstall") : t("plugins.update")}
@@ -489,6 +507,8 @@ function InstallDialog({ preview: initial, onClose, onInstalled }: InstallDialog
   const [url, setUrl] = useState("");
   const [ref, setRef] = useState("");
   const [subdir, setSubdir] = useState("");
+  const [pkg, setPkg] = useState("");
+  const [version, setVersion] = useState("");
   const [preview, setPreview] = useState<PluginPreview | null>(initial ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -501,19 +521,26 @@ function InstallDialog({ preview: initial, onClose, onInstalled }: InstallDialog
     onClose();
   };
 
-  const source = (): PluginSource | null =>
-    kind === "directory"
-      ? path.trim() === ""
-        ? null
-        : { kind, path: path.trim() }
-      : url.trim() === ""
-        ? null
-        : {
-            kind,
-            url: url.trim(),
-            ...(ref.trim() === "" ? {} : { ref: ref.trim() }),
-            ...(subdir.trim() === "" ? {} : { subdir: subdir.trim() }),
-          };
+  const source = (): PluginSource | null => {
+    const sub = subdir.trim() === "" ? {} : { subdir: subdir.trim() };
+    switch (kind) {
+      case "directory":
+        return path.trim() === "" ? null : { kind, path: path.trim() };
+      case "git":
+        return url.trim() === ""
+          ? null
+          : { kind, url: url.trim(), ...(ref.trim() === "" ? {} : { ref: ref.trim() }), ...sub };
+      case "npm":
+        return pkg.trim() === ""
+          ? null
+          : {
+              kind,
+              package: pkg.trim(),
+              ...(version.trim() === "" ? {} : { version: version.trim() }),
+              ...sub,
+            };
+    }
+  };
 
   const read = async () => {
     const value = source();
@@ -576,6 +603,7 @@ function InstallDialog({ preview: initial, onClose, onInstalled }: InstallDialog
             options={[
               { value: "directory", label: t("plugins.install.sourceDirectory") },
               { value: "git", label: t("plugins.install.sourceGit") },
+              { value: "npm", label: t("plugins.install.sourceNpm") },
             ]}
             onChange={setKind}
           />
@@ -591,6 +619,42 @@ function InstallDialog({ preview: initial, onClose, onInstalled }: InstallDialog
                 onChange={(event) => setPath(event.target.value)}
               />
             </Field>
+          ) : kind === "npm" ? (
+            <>
+              <Field label={t("plugins.install.package")} hint={t("plugins.install.packageHint")}>
+                <input
+                  className={styles.mono}
+                  value={pkg}
+                  placeholder="@acme/zulv-plugin"
+                  autoFocus
+                  spellCheck={false}
+                  autoComplete="off"
+                  onChange={(event) => setPkg(event.target.value)}
+                />
+              </Field>
+              <div className={styles.fieldRow}>
+                <Field label={t("plugins.install.versionSpec")}>
+                  <input
+                    className={styles.mono}
+                    value={version}
+                    placeholder="latest"
+                    spellCheck={false}
+                    autoComplete="off"
+                    onChange={(event) => setVersion(event.target.value)}
+                  />
+                </Field>
+                <Field label={t("plugins.install.subdir")}>
+                  <input
+                    className={styles.mono}
+                    value={subdir}
+                    placeholder={t("plugins.install.packageRoot")}
+                    spellCheck={false}
+                    autoComplete="off"
+                    onChange={(event) => setSubdir(event.target.value)}
+                  />
+                </Field>
+              </div>
+            </>
           ) : (
             <>
               <Field label={t("plugins.install.url")} hint={t("plugins.install.urlHint")}>
@@ -666,11 +730,7 @@ function PreviewBody({ preview }: { readonly preview: PluginPreview }) {
         {contents.version !== undefined && (
           <span className={styles.meta}>{t("plugins.version", { version: contents.version })}</span>
         )}
-        {preview.commit !== undefined && (
-          <span className={styles.meta}>
-            {t("plugins.install.commit", { commit: preview.commit.slice(0, 10) })}
-          </span>
-        )}
+        <RevisionText origin={preview.origin} revision={preview.revision} />
       </div>
       {contents.description !== undefined && (
         <p className={styles.description}>{contents.description}</p>

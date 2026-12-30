@@ -19,6 +19,8 @@ export interface GitOptions {
   readonly timeoutMs?: number;
   /** 写进标准输入的内容(`git apply -` 读补丁用);不给就不接标准输入。 */
   readonly input?: string;
+  /** `command` 是 provider-core 的 `launchSpec` 拼好的一整行(Windows 的 `.cmd`),要经 shell 起。 */
+  readonly shell?: boolean;
 }
 
 export class GitError extends Error {
@@ -54,6 +56,7 @@ export function run(
 ): Promise<GitResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(command, [...args], {
+      ...(options.shell === true ? { shell: true } : {}),
       cwd,
       env: { ...process.env, GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...options.env },
       stdio: ["pipe", "pipe", "pipe"],

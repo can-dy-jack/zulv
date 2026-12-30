@@ -5,7 +5,7 @@ import type { Db } from "../persistence/db.ts";
 export interface PluginRow {
   readonly name: string;
   readonly origin: PluginOrigin;
-  readonly commit: string | null;
+  readonly revision: string | null;
   readonly contentHash: string;
   readonly enabled: boolean;
   readonly status: PluginStatus;
@@ -27,7 +27,7 @@ interface RawRow {
 const toRow = (raw: RawRow): PluginRow => ({
   name: raw.name,
   origin: JSON.parse(raw.origin) as PluginOrigin,
-  commit: raw.commit_sha,
+  revision: raw.commit_sha,
   contentHash: raw.content_hash,
   enabled: raw.enabled === 1,
   status: raw.status === "tampered" || raw.status === "missing" ? raw.status : "ok",
@@ -49,7 +49,7 @@ export function upsertPluginRow(
   input: {
     readonly name: string;
     readonly origin: PluginOrigin;
-    readonly commit: string | null;
+    readonly revision: string | null;
     readonly contentHash: string;
     readonly now: string;
   },
@@ -62,7 +62,7 @@ export function upsertPluginRow(
   ).run(
     input.name,
     JSON.stringify(input.origin),
-    input.commit,
+    input.revision,
     input.contentHash,
     input.now,
     input.now,

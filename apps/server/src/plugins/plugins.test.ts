@@ -1,4 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import {
   chmodSync,
   mkdirSync,
@@ -348,7 +351,7 @@ describe("plugins service", () => {
       ref: "v1",
       subdir: "plugins/demo",
     });
-    expect(preview.commit).toBe(first);
+    expect(preview.revision).toBe(first);
     expect(preview.origin).toEqual({
       kind: "git",
       url: `file://${repo}`,
@@ -356,10 +359,83 @@ describe("plugins service", () => {
       subdir: "plugins/demo",
     });
     const installed = plugins.install(preview.previewId);
-    expect(installed.commit).toBe(first);
+    expect(installed.revision).toBe(first);
     await expect(
       plugins.preview({ kind: "git", url: `file://${repo}`, subdir: "../.." }),
     ).rejects.toThrow();
     await expect(plugins.preview({ kind: "git", url: "ext::sh -c id" })).rejects.toThrow();
+  });
+
+  it("installs from npm through the configured registry, pinned to the resolved version", async () => {
+    // 本机起一个最小的 npm 仓库:包的元数据 + 压缩包(压缩包用 npm pack 从本地目录打)
+    const pkg = join(work, "pkg");
+    makePlugin(join(pkg, "plugin"));
+    write(join(pkg, "package.json"), JSON.stringify({ name: "@acme/zulv-demo", version: "1.4.0" }));
+    const packed = JSON.parse(
+      execFileSync("npm", ["pack", pkg, "--json", "--pack-destination", work], {
+        cwd: work,
+        encoding: "utf8",
+        env: { ...process.env, npm_config_cache: join(work, "npm-cache") },
+      }),
+    ) as Array<{ filename: string }>;
+    const tarball = readFileSync(join(work, packed[0]!.filename.split("/").pop()!));
+    const server = createServer((request, response) => {
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      if (request.url?.endsWith(".tgz")) {
+        response.writeHead(200, { "content-type": "application/octet-stream" });
+        response.end(tarball);
+        return;
+      }
+      if (decodeURIComponent(request.url ?? "") !== "/@acme/zulv-demo") {
+        response.writeHead(404).end("{}");
+        return;
+      }
+      response.writeHead(200, { "content-type": "application/json" });
+      response.end(
+        JSON.stringify({
+          name: "@acme/zulv-demo",
+          "dist-tags": { latest: "1.4.0" },
+          versions: {
+            "1.4.0": {
+              name: "@acme/zulv-demo",
+              version: "1.4.0",
+              dist: {
+                tarball: `${base}/zulv-demo-1.4.0.tgz`,
+                shasum: createHash("sha1").update(tarball).digest("hex"),
+                integrity: `sha512-${createHash("sha512").update(tarball).digest("base64")}`,
+              },
+            },
+          },
+        }),
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const saved = {
+      registry: process.env.npm_config_registry,
+      cache: process.env.npm_config_cache,
+    };
+    process.env.npm_config_registry = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    process.env.npm_config_cache = join(work, "npm-cache");
+    try {
+      const preview = await plugins.preview({
+        kind: "npm",
+        package: "@acme/zulv-demo",
+        subdir: "plugin",
+      });
+      expect(preview.contents.name).toBe("demo-tools");
+      expect(preview.revision).toBe("@acme/zulv-demo@1.4.0");
+      expect(preview.origin).toEqual({ kind: "npm", package: "@acme/zulv-demo", subdir: "plugin" });
+      expect(plugins.install(preview.previewId).revision).toBe("@acme/zulv-demo@1.4.0");
+      await expect(
+        plugins.preview({ kind: "npm", package: "@acme/zulv-demo", version: "file:../x" }),
+      ).rejects.toThrow();
+      await expect(plugins.preview({ kind: "npm", package: "Bad Name" })).rejects.toThrow();
+    } finally {
+      if (saved.registry === undefined) delete process.env.npm_config_registry;
+      else process.env.npm_config_registry = saved.registry;
+      if (saved.cache === undefined) delete process.env.npm_config_cache;
+      else process.env.npm_config_cache = saved.cache;
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });

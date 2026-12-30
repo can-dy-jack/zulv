@@ -2905,6 +2905,7 @@ export const en = {
     manual: "Added manually",
     originDirectory: "Local folder",
     originGit: "Git",
+    originNpm: "npm",
     version: "Version {{version}}",
     enabled: "Enabled",
     statusShort: { tampered: "Files changed", missing: "Copy missing" },
@@ -2968,6 +2969,13 @@ export const en = {
       title: "Add plugin",
       sourceDirectory: "Local folder",
       sourceGit: "Git repository",
+      sourceNpm: "npm package",
+      package: "Package",
+      packageHint:
+        "Downloaded with the npm config and credentials on the server's computer, without running the package's scripts or installing dependencies, pinned to the version it resolves to.",
+      versionSpec: "Version, range or tag",
+      packageRoot: "Package root",
+      npmResolved: "npm {{spec}}",
       path: "Folder",
       pathPlaceholder: "/path/to/plugin",
       pathHint:

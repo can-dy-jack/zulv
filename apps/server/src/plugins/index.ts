@@ -85,7 +85,7 @@ interface Pending {
   readonly dir: string;
   readonly plugin: LoadedPlugin;
   readonly origin: PluginSource;
-  readonly commit: string | undefined;
+  readonly revision: string | undefined;
   readonly hash: string;
   readonly expiresAt: number;
 }
@@ -252,7 +252,7 @@ export function createPlugins(options: PluginsOptions) {
     return {
       ...contents,
       origin: row.origin,
-      ...(row.commit === null ? {} : { commit: row.commit }),
+      ...(row.revision === null ? {} : { revision: row.revision }),
       contentHash: row.contentHash,
       enabled: row.enabled,
       projects: listProjectOverrides(db, row.name),
@@ -364,7 +364,7 @@ export function createPlugins(options: PluginsOptions) {
       readonly name: string;
       readonly hash: string;
       readonly origin: PluginOrigin;
-      readonly commit: string | null;
+      readonly revision: string | null;
     },
     then?: () => void,
   ): void => {
@@ -430,7 +430,7 @@ export function createPlugins(options: PluginsOptions) {
       dir,
       plugin,
       origin: fetched.origin,
-      commit: fetched.commit,
+      revision: fetched.revision,
       hash,
       expiresAt: Date.now() + PREVIEW_TTL_MS,
     };
@@ -446,7 +446,7 @@ export function createPlugins(options: PluginsOptions) {
         existing === null ? new Map() : listServerConfigs(db, name),
       ),
       origin: fetched.origin,
-      ...(fetched.commit === undefined ? {} : { commit: fetched.commit }),
+      ...(fetched.revision === undefined ? {} : { revision: fetched.revision }),
       contentHash: hash,
       replaces:
         existing === null
@@ -474,7 +474,7 @@ export function createPlugins(options: PluginsOptions) {
     /** 按记下的来源重新读一遍(更新)。 */
     previewUpdate(name: string): Promise<PluginPreview> {
       const row = requireRow(name);
-      if (row.origin.kind !== "directory" && row.origin.kind !== "git")
+      if (row.origin.kind === "manual" || row.origin.kind === "builtin")
         throw new RpcError("rejected", ref("plugin.notManual"));
       return preview(row.origin);
     },
@@ -490,7 +490,7 @@ export function createPlugins(options: PluginsOptions) {
         name,
         hash: pending.hash,
         origin: pending.origin,
-        commit: pending.commit ?? null,
+        revision: pending.revision ?? null,
       });
       return info(name);
     },
@@ -602,7 +602,7 @@ export function createPlugins(options: PluginsOptions) {
         rmSync(dir, { recursive: true, force: true });
         throw new RpcError("invalid", ref("plugin.invalid", { detail: problem }));
       }
-      commit({ dir, name, hash: hashTree(dir), origin: { kind: "manual" }, commit: null }, () => {
+      commit({ dir, name, hash: hashTree(dir), origin: { kind: "manual" }, revision: null }, () => {
         deleteServerConfigs(db, name);
         putServerConfig(db, name, input.serverName, {
           env: input.server.type === "stdio" ? input.env : [],
