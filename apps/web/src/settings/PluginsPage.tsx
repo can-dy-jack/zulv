@@ -227,7 +227,9 @@ export function PluginsPage() {
 }
 
 /** PreToolUse / PostToolUse 已经接入的 Provider(和服务端 `plugins/deliver.ts` 一致,实测过的才写)。 */
-const TOOL_HOOK_PROVIDERS = "Claude Code, Codex, pi, Qoder, omp, opencode 2";
+const TOOL_HOOK_PROVIDERS = "Claude Code, Codex, pi, Qoder, omp, opencode 2, DeepSeek";
+/** 按 agent 自己的方式加载技能的 Provider(`deliver.ts` 里 `nativeSkills` 的那些),其余的走 zulv 的 skill 工具。 */
+const NATIVE_SKILL_PROVIDERS = TOOL_HOOK_PROVIDERS;
 
 const ORIGIN_LABEL = {
   builtin: "plugins.builtin",
@@ -348,7 +350,10 @@ function PluginCard({
             </Section>
           )}
           {plugin.skills.length > 0 && (
-            <Section title={t("plugins.components.skills")} note={t("plugins.skillsPending")}>
+            <Section
+              title={t("plugins.components.skills")}
+              note={t("plugins.skillsPending", { providers: NATIVE_SKILL_PROVIDERS })}
+            >
               {plugin.skills.map((skill) => (
                 <div key={skill.name} className={styles.item}>
                   <code className={styles.itemName}>{skill.name}</code>
@@ -897,7 +902,10 @@ function PreviewBody({ preview }: { readonly preview: PluginPreview }) {
         )}
       </Section>
       {contents.skills.length > 0 && (
-        <Section title={t("plugins.components.skills")} note={t("plugins.skillsPending")}>
+        <Section
+          title={t("plugins.components.skills")}
+          note={t("plugins.skillsPending", { providers: NATIVE_SKILL_PROVIDERS })}
+        >
           {contents.skills.map((skill) => (
             <div key={skill.name} className={styles.item}>
               <code className={styles.itemName}>{skill.name}</code>

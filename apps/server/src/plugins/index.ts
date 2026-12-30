@@ -44,6 +44,7 @@ import {
   shellQuote,
   writeBridge,
   writeOpencodePlugin,
+  writeDeepseekPlugin,
   writePiHookExtension,
 } from "./bridge.ts";
 import { deliveryFor, type BridgeFormatId } from "./deliver.ts";
@@ -636,6 +637,7 @@ export function createPlugins(options: PluginsOptions) {
         bridgeCommand: `${shellQuote(execPath)} ${shellQuote(bridge)}`,
         piExtension: () => writePiHookExtension(binRoot),
         opencodePlugin: () => writeOpencodePlugin(binRoot),
+        deepseekPlugin: () => writeDeepseekPlugin(binRoot),
         version: input.version ?? null,
         stagedRoot: join(options.root, "staged"),
         launch: input.launch ?? (() => null),

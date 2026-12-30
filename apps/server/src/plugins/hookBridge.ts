@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import {
   claudeFormat,
   codexFormat,
+  deepseekFormat,
   kiloFormat,
   ompFormat,
   opencodeFormat,
@@ -22,6 +23,7 @@ const FORMATS: Record<BridgeFormatId, BridgeFormat> = {
   omp: ompFormat,
   opencode: opencodeFormat,
   kilo: kiloFormat,
+  deepseek: deepseekFormat,
 };
 
 /** 工具结果可能很大(读了个大文件);超过就当作没法处理、不表态。 */

@@ -20,7 +20,7 @@ import type { LoadedPlugin } from "./loader.ts";
 // 所有 agent 都走 ACP 的 mcpServers(或 pi 的扩展)。一个 agent 一段,按 Provider 预设(实例的 base)认。
 
 /** 原生格式的 id(`@zulv/plugins` 的 `bridgeFormats/`)。 */
-export type BridgeFormatId = "claude" | "codex" | "pi" | "omp" | "opencode" | "kilo";
+export type BridgeFormatId = "claude" | "codex" | "pi" | "omp" | "opencode" | "kilo" | "deepseek";
 
 export interface DeliveryInput {
   /** 这个项目里开着的插件。 */
@@ -38,6 +38,8 @@ export interface DeliveryInput {
   readonly piExtension: () => string;
   /** opencode 2.x 的 hook 插件目录。 */
   readonly opencodePlugin: () => string;
+  /** DeepSeek Harness 的 hook 插件文件(Cordis 插件)。 */
+  readonly deepseekPlugin: () => string;
   /** agent 自己报的版本(健康检查时记下的);不知道是 null。 */
   readonly version: string | null;
   /** 生成物的存放根目录(`<插件根>/staged`)。 */
@@ -280,6 +282,7 @@ const COMMAND_PRESETS: Readonly<Record<string, string>> = {
   omp: "omp",
   opencode: "opencode",
   kilo: "kilo",
+  "deepseek-acp": "deepseek",
 };
 
 function presetOf(preset: string, command: ReadonlyArray<string>): string {
@@ -470,6 +473,53 @@ export const kilo: AgentDelivery = {
   },
 };
 
+/** 用户自己设的 `DEEPSEEK_ACP_PLUGINS`(JSON 数组):我们的几行接在后面;不是数组就当没设(deepseek-acp 自己也不认)。 */
+export function mergeDeepseekPlugins(
+  user: string | undefined,
+  rows: ReadonlyArray<Record<string, unknown>>,
+): unknown[] {
+  let base: unknown[] = [];
+  if (user !== undefined && user.trim() !== "")
+    try {
+      const parsed = JSON.parse(user) as unknown;
+      if (Array.isArray(parsed)) base = parsed;
+    } catch {
+      // 不合法的值 deepseek-acp 只告警、不挂
+    }
+  return [...base, ...rows];
+}
+
+/**
+ * DeepSeek Harness(deepseek-acp):`DEEPSEEK_ACP_PLUGINS` 挂两种 Cordis 插件(研究记录 g6 §1)。技能是再挂一份
+ * 它自带的 `dsh-skill-filesystem`,只看各插件的 `skills/`(`includeDefaultRoots: false`,不重复列用户自己的);
+ * 工具 hooks 是 zulv 的插件(`bridge.ts` 的 `writeDeepseekPlugin`)。权限确认在工具里面(沙箱升级),
+ * allow 只是不拦。不认 `additionalDirectories`。
+ */
+const deepseek: AgentDelivery = {
+  nativeSkills: true,
+  format: "deepseek",
+  async extras(input) {
+    const skillDirs = input.plugins
+      .filter(({ plugin }) => plugin.skills.length > 0)
+      .map(({ plugin }) => join(plugin.root, "skills"));
+    const rows: Array<Record<string, unknown>> = [];
+    if (skillDirs.length > 0)
+      rows.push({
+        name: "@deepseek-ai/dsh-skill-filesystem",
+        config: { providerName: "zulv", includeDefaultRoots: false, customSkillDirs: skillDirs },
+      });
+    if (input.toolHooks) rows.push({ name: input.deepseekPlugin() });
+    if (rows.length === 0) return undefined;
+    const user = input.launch()?.env.DEEPSEEK_ACP_PLUGINS ?? process.env.DEEPSEEK_ACP_PLUGINS;
+    return {
+      env: {
+        ...(input.toolHooks ? input.hookEnv() : {}),
+        DEEPSEEK_ACP_PLUGINS: JSON.stringify(mergeDeepseekPlugins(user, rows)),
+      },
+    };
+  },
+};
+
 /** 这个 Provider 预设(实例的 base,没有就是自己的 id)怎么接插件;没写的只有 MCP、`skill` 工具和三个 zulv 事件。 */
 export function deliveryFor(
   preset: string,
@@ -490,6 +540,9 @@ export function deliveryFor(
     case "opencode":
     case "opencode-v2":
       return opencode;
+    case "deepseek":
+    case "deepseek-acp":
+      return deepseek;
     // Kilo:写好了但没实测(本机没登录,回合跑不起来),实测通过前不接;接的时候把这一行打开
     // case "kilo":
     //   return kilo;

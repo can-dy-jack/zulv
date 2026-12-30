@@ -2808,7 +2808,7 @@ export const zhTW = {
     },
     transport: { stdio: "本機指令", "streamable-http": "HTTP", sse: "SSE（舊）" },
     skillsPending:
-      "技能經 zulv 的 skill 工具交給 agent（需要 agent 接上 zulv 的 MCP 服務）；按各 agent 原生方式載入的後續版本支援。",
+      "{{providers}} 按自己的方式載入技能；其他 Provider 經 zulv 的 skill 工具拿到（需要接上 zulv 的 MCP 服務）。",
     hooksPending:
       "SessionStart、UserPromptSubmit 和 Stop 由 zulv 執行，所有 Provider 都生效；PreToolUse 和 PostToolUse 只在已接入的 Provider 上生效：{{providers}}。",
     failClosed: "Hook 失敗時拒絕",

@@ -2940,7 +2940,7 @@ export const en = {
     },
     transport: { stdio: "Local command", "streamable-http": "HTTP", sse: "SSE (legacy)" },
     skillsPending:
-      "Agents get skills through zulv's skill tool (when they are connected to zulv's MCP server); loading them the agent's own way comes in a later version.",
+      "{{providers}} load skills their own way. Other providers get them through zulv's skill tool, when they are connected to zulv's MCP server.",
     hooksPending:
       "zulv runs SessionStart, UserPromptSubmit and Stop for every provider. PreToolUse and PostToolUse run in providers zulv has connected them to: {{providers}}.",
     failClosed: "Block when a hook fails",
