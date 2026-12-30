@@ -156,14 +156,6 @@ export function startCore(options: CoreOptions) {
   const previews = createPreviewForwarder({
     ports: parsePortRange(process.env.ZULV_PREVIEW_PORTS),
   });
-  const mcp = createMcp({
-    db,
-    sink,
-    agents,
-    checkpoints,
-    browser: { hosts: browserHosts, ports, policy: () => getBrowserAgent(db) },
-  });
-  const usage = createUsage(db, models.resolvePricing);
   // 没给存放目录(测试)就用一个这次专用的临时目录(装插件时才建),也不做启动清理:
   // 共用的目录会被别的数据库的清理当成"已卸掉的插件"删掉
   const plugins = createPlugins({
@@ -171,6 +163,18 @@ export function startCore(options: CoreOptions) {
     root: options.pluginsRoot ?? join(tmpdir(), `zulv-plugins-${process.pid}-${randomUUID()}`),
   });
   if (options.pluginsRoot !== undefined) plugins.sweep();
+  const mcp = createMcp({
+    db,
+    sink,
+    agents,
+    checkpoints,
+    browser: { hosts: browserHosts, ports, policy: () => getBrowserAgent(db) },
+    skills: {
+      list: (projectId) => plugins.skillsFor(projectId),
+      read: (skill) => plugins.readSkill(skill),
+    },
+  });
+  const usage = createUsage(db, models.resolvePricing);
   const sessions = createSessions({
     db,
     agents,

@@ -2805,7 +2805,8 @@ export const zhCN = {
       issues: "加载时跳过的内容",
     },
     transport: { stdio: "本地命令", "streamable-http": "HTTP", sse: "SSE（旧）" },
-    skillsPending: "技能还没有交给 agent，后续版本支持。",
+    skillsPending:
+      "技能经 zulv 的 skill 工具交给 agent（需要 agent 接上 zulv 的 MCP 服务）；按各 agent 原生方式加载的后续版本支持。",
     hooksPending: "Hooks 还不会执行，后续版本支持。",
     configured: "已补充：{{names}}",
     declared: "插件自己设置了：{{names}}",

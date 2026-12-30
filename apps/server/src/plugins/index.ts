@@ -42,6 +42,7 @@ import { nowIso, tx, type Db } from "../persistence/db.ts";
 import { hashTree, isInside, PluginSourceError, treeSignature } from "./files.ts";
 import { encodeLaunchPlan, writeLauncher, type LaunchPlan } from "./launcher.ts";
 import { loadPlugin, type LoadedPlugin } from "./loader.ts";
+import type { SkillEntry } from "./skillTool.ts";
 import { fetchSource } from "./sources.ts";
 import {
   deletePluginRows,
@@ -154,6 +155,14 @@ export function createPlugins(options: PluginsOptions) {
     console.warn(`plugin ${row.name}: its files changed after install; it is turned off`);
     return false;
   };
+
+  /** 这个项目里开着、副本核对过、读得出来的插件。 */
+  const activePlugins = (projectId: string | null) =>
+    listPluginRows(db).flatMap((row) => {
+      if (!effectiveEnabled(row, projectId) || !verify(row)) return [];
+      const plugin = loadStored(row);
+      return plugin === null ? [] : [{ row, plugin }];
+    });
 
   const effectiveEnabled = (row: PluginRow, projectId: string | null): boolean => {
     if (projectId !== null) {
@@ -617,11 +626,7 @@ export function createPlugins(options: PluginsOptions) {
      * 先核对副本没被改过。stdio 的经 zulv 的启动脚本起(切目录、设 PLUGIN_ROOT / PLUGIN_DATA)。
      */
     serversFor(projectId: string | null): McpServerConfig[] {
-      const active = listPluginRows(db).flatMap((row) => {
-        if (!effectiveEnabled(row, projectId) || !verify(row)) return [];
-        const plugin = loadStored(row);
-        return plugin === null || plugin.servers.length === 0 ? [] : [{ row, plugin }];
-      });
+      const active = activePlugins(projectId).filter(({ plugin }) => plugin.servers.length > 0);
       if (active.length === 0) return [];
       const names = deliveredNames(active);
       const launcher = writeLauncher(binRoot);
@@ -640,6 +645,29 @@ export function createPlugins(options: PluginsOptions) {
           }),
         );
       });
+    },
+
+    /** 这个项目里开着的插件带的技能(`skill` 工具用),按插件名、技能名排序。 */
+    skillsFor(projectId: string | null): SkillEntry[] {
+      return activePlugins(projectId).flatMap(({ row, plugin }) =>
+        [...plugin.skills]
+          .sort((a, b) => (a.name < b.name ? -1 : 1))
+          .map((skill) => ({
+            id: `${row.name}:${skill.name}`,
+            plugin: row.name,
+            name: skill.name,
+            description: skill.description,
+            dir: join(plugin.root, "skills", skill.name),
+          })),
+      );
+    },
+
+    readSkill(entry: SkillEntry): string | null {
+      try {
+        return readFileSync(join(entry.dir, "SKILL.md"), "utf8");
+      } catch {
+        return null;
+      }
     },
 
     /** 启动时清理暂存和旧版本。 */

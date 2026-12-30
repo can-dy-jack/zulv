@@ -2802,7 +2802,8 @@ export const zhTW = {
       issues: "載入時略過的內容",
     },
     transport: { stdio: "本機指令", "streamable-http": "HTTP", sse: "SSE（舊）" },
-    skillsPending: "技能還沒有交給 agent，後續版本支援。",
+    skillsPending:
+      "技能經 zulv 的 skill 工具交給 agent（需要 agent 接上 zulv 的 MCP 服務）；按各 agent 原生方式載入的後續版本支援。",
     hooksPending: "Hooks 還不會執行，後續版本支援。",
     configured: "已補充：{{names}}",
     declared: "外掛自己設定了：{{names}}",

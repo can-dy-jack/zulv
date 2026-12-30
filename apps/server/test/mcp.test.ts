@@ -6,6 +6,8 @@ import { addProject } from "../src/workspace/projects.ts";
 import { startWsServer, type WsServer } from "../src/api/ws.ts";
 import { updateServerSettings } from "../src/persistence/settings.ts";
 import { TestClient } from "./wsClient.ts";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   FAKE_AGENT,
   FAKE_PI,
@@ -457,6 +459,49 @@ describe("MCP for agents", () => {
       await core.sessions.closeThread(second.threadId);
       expect(core.mcp.agentTokenCount()).toBe(0);
     });
+  });
+});
+
+describe("MCP endpoint: plugin skills", () => {
+  it("lists the project's skills in the skill tool and returns a skill with its directory", async () => {
+    await setup(["--mcp-http"], tempDir());
+    const src = tempDir("ade-plugin-");
+    writeFileSync(
+      join(src, "plugin.json"),
+      JSON.stringify({
+        $schema: "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+        name: "acme",
+      }),
+    );
+    mkdirSync(join(src, "skills/deploy"), { recursive: true });
+    writeFileSync(
+      join(src, "skills/deploy/SKILL.md"),
+      "---\nname: deploy\ndescription: Ship the app to staging.\n---\nRun scripts/ship.sh.\n",
+    );
+    const { threadId, project } = createThread(core);
+    const token = core.mcp.serversFor(threadId, project.id)[0]!.headers[0]!.value.slice(7);
+    const list = async () =>
+      (await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, token)).json.result
+        .tools as Array<{
+        name: string;
+        description: string;
+      }>;
+    expect((await list()).some((tool) => tool.name === "skill")).toBe(false);
+
+    core.plugins.install((await core.plugins.preview({ kind: "directory", path: src })).previewId);
+    const tool = (await list()).find((item) => item.name === "skill");
+    expect(tool?.description).toContain("- deploy: Ship the app to staging.");
+    const result = await call("skill", { name: "deploy" }, token);
+    expect(result.isError).toBe(false);
+    expect(result.text).toContain("Skill: acme:deploy");
+    expect(result.text).toMatch(
+      /Base directory for this skill: .*\/store\/acme\/[0-9a-f]+\/skills\/deploy/,
+    );
+    expect(result.text).toContain("Run scripts/ship.sh.");
+    expect((await call("skill", { name: "nope" }, token)).isError).toBe(true);
+    // 在这个项目里关掉:工具也不出现了
+    core.plugins.setProject("acme", project.id, false);
+    expect((await list()).some((item) => item.name === "skill")).toBe(false);
   });
 });
 

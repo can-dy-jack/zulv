@@ -2930,7 +2930,8 @@ export const en = {
       issues: "Skipped while loading",
     },
     transport: { stdio: "Local command", "streamable-http": "HTTP", sse: "SSE (legacy)" },
-    skillsPending: "Skills are not passed to agents yet; a later version adds this.",
+    skillsPending:
+      "Agents get skills through zulv's skill tool (when they are connected to zulv's MCP server); loading them the agent's own way comes in a later version.",
     hooksPending: "Hooks do not run yet; a later version adds this.",
     configured: "Added: {{names}}",
     declared: "Set by the plugin: {{names}}",

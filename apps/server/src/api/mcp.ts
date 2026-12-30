@@ -10,6 +10,7 @@ import { getThread, loadProjection, loadShell } from "../orchestration/projectio
 import { listProjects } from "../workspace/projects.ts";
 import { CommandRejected, type Sink } from "../orchestration/sink.ts";
 import { browserTools, type BrowserToolDeps } from "../browser/browserTools.ts";
+import { skillTools, type SkillToolDeps } from "../plugins/skillTool.ts";
 import { decodeArgs, ToolContent, ToolError, type McpPrincipal, type Tool } from "./mcpTool.ts";
 
 /**
@@ -41,6 +42,8 @@ export interface McpDeps {
   };
   /** 内置浏览器(agent 控制浏览器的 `browser_*` 工具);不给就没有这些工具。 */
   readonly browser?: BrowserToolDeps;
+  /** 插件带的技能(`skill` 工具);不给就没有这个工具。 */
+  readonly skills?: SkillToolDeps;
 }
 
 export function createMcp(deps: McpDeps) {
@@ -606,6 +609,7 @@ export function createMcp(deps: McpDeps) {
   const allTools: ReadonlyArray<Tool> = [
     ...tools,
     ...(deps.browser === undefined ? [] : browserTools(deps.browser)),
+    ...(deps.skills === undefined ? [] : skillTools(deps.skills)),
   ];
   const canSee = (tool: Tool, principal: McpPrincipal) =>
     principal.scopes.has(tool.scope) && (tool.visible?.(principal) ?? true);
@@ -650,7 +654,7 @@ export function createMcp(deps: McpDeps) {
             capabilities: { tools: { listChanged: false } },
             serverInfo: { name: "zulv", version: "0.0.0" },
             instructions:
-              "zulv is a control plane for coding agents. Use these tools to look at other threads and their changes. When the browser_* tools are listed, you can also drive a built-in browser tab in the user's zulv app (open your dev server, read the page with browser_snapshot, click, type, take screenshots).",
+              "zulv is a control plane for coding agents. Use these tools to look at other threads and their changes. When the browser_* tools are listed, you can also drive a built-in browser tab in the user's zulv app (open your dev server, read the page with browser_snapshot, click, type, take screenshots). When the skill tool is listed, load a matching skill before starting a task it describes.",
           },
         };
       }
@@ -663,7 +667,8 @@ export function createMcp(deps: McpDeps) {
           result: {
             tools: visibleTools(principal).map((t) => ({
               name: t.name,
-              description: t.description,
+              description:
+                typeof t.description === "string" ? t.description : t.description(principal),
               inputSchema: t.inputSchema,
               annotations: { readOnlyHint: t.readOnly ?? t.scope === "read" },
             })),
