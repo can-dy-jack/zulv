@@ -289,4 +289,11 @@ export const OPEN_SOURCE_DEPENDENCIES: ReadonlyArray<OpenSourceDependency> = [
     url: "https://github.com/websockets/ws",
     scopes: ["server"],
   },
+  {
+    name: "yaml",
+    packages: ["yaml"],
+    license: "ISC",
+    url: "https://eemeli.org/yaml/",
+    scopes: ["server"],
+  },
 ] as const;

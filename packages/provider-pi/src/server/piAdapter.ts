@@ -565,7 +565,7 @@ export function createPiAdapter(options: PiAdapterOptions): ProviderAdapter {
       // 一次性会话不接 MCP;接回的会话每次重起进程都重新注册(注册不落盘)
       const mcp =
         ephemeral !== true && options.mcpExtension !== undefined && mcpServers !== undefined
-          ? mcpServers()
+          ? mcpServers({ stdio: true, http: true, sse: false })
           : [];
       const launch = (sessionId: string, forkFrom?: string) => {
         const base = options.spawn(cwd, sessionId, ephemeral === true, forkFrom);

@@ -131,6 +131,14 @@ export const ServerMessageKey = Schema.Literals([
   "editor.openFailed",
   "worktree.setupFailed",
   "title.generationFailed",
+  "plugin.notFound",
+  "plugin.builtin",
+  "plugin.previewExpired",
+  "plugin.invalid",
+  "plugin.sourceFailed",
+  "plugin.nameTaken",
+  "plugin.notManual",
+  "plugin.unknownServer",
 ]);
 export type ServerMessageKey = typeof ServerMessageKey.Type;
 

@@ -1,5 +1,5 @@
 import type { Scope } from "@zulv/contracts";
-import type { McpServerConfig } from "@zulv/provider-core/server/adapter";
+import type { RemoteMcpServerConfig } from "@zulv/provider-core/server/adapter";
 import * as Schema from "effect/Schema";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -727,12 +727,13 @@ export function createMcp(deps: McpDeps) {
     },
 
     /** 给某个线程的 agent 会话签发令牌和 MCP 配置;服务器还没起来就没有。 */
-    serversFor(threadId: string, projectId: string): McpServerConfig[] {
+    serversFor(threadId: string, projectId: string): RemoteMcpServerConfig[] {
       if (baseUrl === null) return [];
       const token = randomBytes(32).toString("hex");
       agentTokens.set(token, { threadId, projectId });
       return [
         {
+          type: "http",
           name: "zulv",
           url: `${baseUrl}/mcp`,
           headers: [{ name: "Authorization", value: `Bearer ${token}` }],

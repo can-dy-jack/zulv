@@ -24,9 +24,10 @@ let core: Core;
 let server: WsServer;
 let owner: string;
 
-async function setup(agentArgs: string[] = ["--mcp-http"]) {
+async function setup(agentArgs: string[] = ["--mcp-http"], pluginsRoot?: string) {
   core = startCore({
     dbPath: ":memory:",
+    ...(pluginsRoot === undefined ? {} : { pluginsRoot }),
     agents: singleAgent(fakeAgentAdapter(process.execPath, [FAKE_AGENT, ...agentArgs])),
   });
   owner = loadOrCreateToken(core.db);
@@ -346,6 +347,30 @@ describe("MCP for agents", () => {
     await setup();
     const { threadId } = createThread(core);
     expect(await ask(threadId, "mcp-send")).toContain('lacks the \\"write\\" scope');
+  });
+
+  it("passes plugin MCP servers after zulv's, by the transports the agent takes", async () => {
+    await setup(["--mcp-http"], tempDir());
+    core.plugins.saveManual({
+      serverName: "local-tool",
+      server: { type: "stdio", command: process.execPath, args: ["-e", "0"] },
+      env: [],
+      headers: [],
+    });
+    core.plugins.saveManual({
+      serverName: "events",
+      server: { type: "sse", url: "https://events.example.com/sse" },
+      env: [],
+      headers: [],
+    });
+    const { threadId, project, cwd } = createThread(core);
+    // 没声明 SSE:SSE 的不传
+    expect(await ask(threadId, "mcp-list")).toContain("MCP>zulv:http,local_tool:stdio<MCP");
+    // 在这个项目里关掉:下一个会话起不再带
+    core.plugins.setProject("mcp.local-tool", project.id, false);
+    const next = createThread(core, cwd);
+    expect(next.project.id).toBe(project.id);
+    expect(await ask(next.threadId, "mcp-list")).toContain("MCP>zulv:http<MCP");
   });
 
   it("passes nothing to an agent that does not declare HTTP MCP support", async () => {

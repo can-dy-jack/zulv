@@ -7,7 +7,10 @@ import type { McpServerConfig } from "@zulv/provider-core/server/adapter";
 // (`pi.registerMcpServer`)。zulv 不碰用户的 mcp.json:起 pi 时用 `-e` 带上这个扩展,
 // 服务列表(含令牌)走环境变量,扩展读完就删掉,之后 bash 工具起的子进程看不到令牌。
 
-/** 传服务列表的环境变量:`[{ name, url, headers: { 名字: 值 } }]` 的 JSON。 */
+/**
+ * 传服务列表的环境变量:`[{ name, url, headers: { 名字: 值 } } | { name, command, args, env: { 名字: 值 } }]`
+ * 的 JSON(HTTP 和 stdio;pi 不支持 SSE,`piMcpEnv` 已去掉)。
+ */
 export const PI_MCP_ENV = "ZULV_PI_MCP";
 
 // 纯 JS、不 import 任何东西:pi 用自己的加载器读它,不依赖 zulv 的包。
@@ -24,11 +27,12 @@ export default function (pi) {
     return;
   }
   for (const server of Array.isArray(servers) ? servers : []) {
-    pi.registerMcpServer(server.name, {
-      url: server.url,
-      headers: server.headers,
-      exposure: "direct",
-    });
+    pi.registerMcpServer(
+      server.name,
+      typeof server.command === "string"
+        ? { command: server.command, args: server.args, env: server.env, exposure: "direct" }
+        : { url: server.url, headers: server.headers, exposure: "direct" },
+    );
   }
 }
 `;
@@ -48,12 +52,31 @@ export function writePiMcpExtension(dir: string): string {
   return file;
 }
 
-/** 环境变量里的服务列表。 */
+/**
+ * pi 会对 `env` 和 `headers` 的值做插值(`$VAR`、`${VAR}`,开头的 `!` 当命令执行),规范不允许,
+ * 所以把 `$` 写成 `$$`、开头的 `!` 写成 `$!`,让它原样还原成字面值。
+ */
+export const escapePiValue = (value: string): string =>
+  value.replace(/\$/g, "$$$$").replace(/^!/, "$$!");
+
+const piEntries = (entries: ReadonlyArray<{ readonly name: string; readonly value: string }>) =>
+  Object.fromEntries(entries.map((entry) => [entry.name, escapePiValue(entry.value)]));
+
+/** 环境变量里的服务列表。pi 没有 SSE 传输(会拒绝),这类服务直接去掉。 */
 export const piMcpEnv = (servers: ReadonlyArray<McpServerConfig>): string =>
   JSON.stringify(
-    servers.map((server) => ({
-      name: server.name,
-      url: server.url,
-      headers: Object.fromEntries(server.headers.map((header) => [header.name, header.value])),
-    })),
+    servers.flatMap((server): object[] =>
+      server.type === "stdio"
+        ? [
+            {
+              name: server.name,
+              command: server.command,
+              args: server.args,
+              env: piEntries(server.env),
+            },
+          ]
+        : server.type === "http"
+          ? [{ name: server.name, url: server.url, headers: piEntries(server.headers) }]
+          : [],
+    ),
   );

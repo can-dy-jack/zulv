@@ -14,6 +14,7 @@ import { createInterface } from "node:readline";
 //   showcase  演示时间线:思考、几次工具调用(读文件/搜索/跑命令/改文件)、中间一句话,再流式输出一段带标题/列表/代码/表格的 Markdown
 //   mcp-tools / mcp-threads / mcp-send  通过收到的 mcpServers 调用 ADE 的 MCP(列工具 / list_threads / send_message),把结果当作回复
 //   mcp-call <工具名> <JSON 参数>       调用任意一个 MCP 工具(手动测内置浏览器之类),图片内容只回报大小
+//   mcp-list  回报收到的 mcpServers 的名字和传输方式(stdio 没有 type)
 // 模型:session/new 的响应里带 category 为 model 的配置项(fake-fast 默认、fake-smart),回复前缀里带当前模型(非默认时);
 //   session/set_config_option 切换,收到不认识的值报错;--legacy-models 改用旧的 `models` 状态加 session/set_model;--no-models 什么都不声明。
 //   --late-models 模拟 kiro-cli 3.14 模型列表还没拉到时:session/new 的响应只有别的配置项,50ms 后才用 config_option_update
@@ -923,6 +924,14 @@ async function prompt(id: number, sessionId: string, text: string, images = 0) {
       (_m, data: string) => `"data":"<${data.length} base64 chars>"`,
     );
     message(sessionId, `MCP>${result}<MCP`);
+    return finish(id, "end_turn");
+  }
+
+  if (lower.includes("mcp-list")) {
+    const list = (mcpServers as Array<{ name?: string; type?: string }>).map(
+      (server) => `${server.name}:${server.type ?? "stdio"}`,
+    );
+    message(sessionId, `MCP>${list.join(",")}<MCP`);
     return finish(id, "end_turn");
   }
 

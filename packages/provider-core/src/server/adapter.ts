@@ -528,12 +528,34 @@ export interface ContextBreakdownInfo {
   readonly model?: string;
 }
 
-/** 让 agent 反向调用的 MCP 服务(HTTP)。provider 不支持就忽略。 */
-export interface McpServerConfig {
-  readonly name: string;
-  readonly url: string;
-  readonly headers: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+/**
+ * 让 agent 接上的 MCP 服务:zulv 自己的(HTTP)和插件带的(stdio / HTTP / SSE)。
+ * agent 不支持的传输方式由适配器过滤掉,不硬塞(有的 agent 收到不认识的会让整个建会话失败)。
+ */
+export type McpServerConfig =
+  | {
+      readonly type: "http" | "sse";
+      readonly name: string;
+      readonly url: string;
+      readonly headers: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+    }
+  | {
+      readonly type: "stdio";
+      readonly name: string;
+      /** 可执行文件(绝对路径);ACP 的 stdio 没有工作目录,需要的由 zulv 的启动脚本切换。 */
+      readonly command: string;
+      readonly args: ReadonlyArray<string>;
+      readonly env: ReadonlyArray<{ readonly name: string; readonly value: string }>;
+    };
+
+/** 这个 agent 收哪些 MCP 传输方式。 */
+export interface McpTransports {
+  readonly stdio: boolean;
+  readonly http: boolean;
+  readonly sse: boolean;
 }
+
+export type RemoteMcpServerConfig = Extract<McpServerConfig, { readonly type: "http" | "sse" }>;
 
 export type Modality = "text" | "image" | "audio" | "video" | "pdf";
 
@@ -638,10 +660,10 @@ export interface OpenSessionInput {
   /** 一开始就进入计划模式;agent 没有计划模式就忽略。 */
   readonly planMode?: boolean;
   /**
-   * 要接给 agent 的 MCP 服务。是个函数:每次调用都会签发新的令牌,所以适配器只在
-   * agent 声明支持、确实要传的时候才调用它,不白白签发用不上的凭据。
+   * 要接给 agent 的 MCP 服务。是个函数:每次调用都会签发新的令牌,所以适配器只在确实要传的时候才调用它,
+   * 并告诉它这个 agent 收哪些传输方式,调用方据此不白白签发用不上的凭据(agent 不收 HTTP 就不签 zulv 的令牌)。
    */
-  readonly mcpServers?: () => ReadonlyArray<McpServerConfig>;
+  readonly mcpServers?: (transports: McpTransports) => ReadonlyArray<McpServerConfig>;
   readonly threadId: string;
   readonly cwd: string;
   /**

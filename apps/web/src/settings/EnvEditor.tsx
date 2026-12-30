@@ -8,11 +8,24 @@ interface EnvEditorProps {
   readonly rows: ReadonlyArray<EnvRow>;
   readonly onChange: (rows: ReadonlyArray<EnvRow>) => void;
   readonly disabled?: boolean;
+  /** 不是环境变量时(请求头)换掉名字一栏的文案。 */
+  readonly labels?: {
+    readonly name: string;
+    readonly namePlaceholder: string;
+    readonly remove: string;
+    readonly add: string;
+  };
 }
 
 /** 环境变量编辑器:一行一个名字/值,值默认遮住(常常是密钥);空名字的行保存时丢掉。 */
-export function EnvEditor({ rows, onChange, disabled = false }: EnvEditorProps) {
+export function EnvEditor({ rows, onChange, disabled = false, labels }: EnvEditorProps) {
   const { t } = useTranslation();
+  const text = labels ?? {
+    name: t("agents.env.name"),
+    namePlaceholder: t("agents.env.namePlaceholder"),
+    remove: t("agents.env.remove"),
+    add: t("agents.env.add"),
+  };
   const update = (key: number, patch: Partial<Pick<EnvRow, "name" | "value">>) =>
     onChange(rows.map((row) => (row.key === key ? { ...row, ...patch } : row)));
   return (
@@ -21,8 +34,8 @@ export function EnvEditor({ rows, onChange, disabled = false }: EnvEditorProps) 
         <div key={row.key} className={styles.row} data-env-row>
           <input
             className={styles.name}
-            aria-label={t("agents.env.name")}
-            placeholder={t("agents.env.namePlaceholder")}
+            aria-label={text.name}
+            placeholder={text.namePlaceholder}
             value={row.name}
             disabled={disabled}
             spellCheck={false}
@@ -44,8 +57,8 @@ export function EnvEditor({ rows, onChange, disabled = false }: EnvEditorProps) 
             variant="ghost"
             icon
             disabled={disabled}
-            aria-label={t("agents.env.remove")}
-            title={t("agents.env.remove")}
+            aria-label={text.remove}
+            title={text.remove}
             onClick={() => onChange(rows.filter((candidate) => candidate.key !== row.key))}
           >
             <X size={12} strokeWidth={1.75} aria-hidden />
@@ -60,7 +73,7 @@ export function EnvEditor({ rows, onChange, disabled = false }: EnvEditorProps) 
           onClick={() => onChange([...rows, newEnvRow()])}
         >
           <Plus size={12} strokeWidth={1.75} aria-hidden />
-          {t("agents.env.add")}
+          {text.add}
         </Button>
       </div>
     </div>

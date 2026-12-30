@@ -92,10 +92,16 @@ import {
   parseKiroTurnCredits,
 } from "./acpKiro.ts";
 import { parseQoderSessionCredits } from "./acpQoder.ts";
+import { acpMcpServers, acpMcpTransports, type AcpMcpCapabilities } from "./acpMcp.ts";
 
 export interface AcpAdapterOptions {
   /** 返回要 spawn 的命令(或现成的流,测试回放用);cwd 是线程的工作目录。 */
   readonly connect: (cwd: string) => AcpSpawnOptions | AcpConnectionStreams;
+  /**
+   * `false`:这个 agent 收到 SSE 的 MCP 服务会让整个 `session/new` 失败(Codex、opencode 2、DeepSeek),
+   * 不管它声明了什么都不传 SSE。不传就看 agent 声明的 `mcpCapabilities.sse`。
+   */
+  readonly mcpSse?: boolean;
   /** 要不要向 agent 声明接收"下一步建议"(开会话时读一次);不传就是不要。一次性会话不会声明。 */
   readonly promptSuggestions?: () => boolean;
   /**
@@ -383,7 +389,7 @@ interface InitializeResult {
     readonly auth?: { readonly status?: unknown } | null;
     readonly loadSession?: boolean;
     readonly promptCapabilities?: { readonly image?: boolean };
-    readonly mcpCapabilities?: { readonly http?: boolean };
+    readonly mcpCapabilities?: AcpMcpCapabilities;
     readonly sessionCapabilities?: {
       readonly resume?: unknown;
       readonly delete?: unknown;
@@ -1459,16 +1465,16 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
           subagents: ephemeral !== true && options.subagents === true,
           terminalOutput: options.terminalOutput === true,
         });
-        // agent 声明支持 HTTP 的 MCP 才传;否则忽略(不能假装它能用)。一次性会话不接 MCP
+        // agent 声明支持的传输方式才传(stdio 是基线);一次性会话不接 MCP
+        const mcpOptions = options.mcpSse === false ? { sse: false } : {};
+        const capabilities = init?.agentCapabilities?.mcpCapabilities;
         const mcp =
-          ephemeral !== true &&
-          init?.agentCapabilities?.mcpCapabilities?.http === true &&
-          mcpServers !== undefined
-            ? mcpServers().map((server) => ({
-                type: "http",
-                ...server,
-                headers: [...server.headers],
-              }))
+          ephemeral !== true && mcpServers !== undefined
+            ? acpMcpServers(
+                mcpServers(acpMcpTransports(capabilities, mcpOptions)),
+                capabilities,
+                mcpOptions,
+              )
             : [];
         // 要分支的:做不到就开新会话,不能接回原会话(它还带着要丢掉的回合)
         const reopened =

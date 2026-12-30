@@ -11,6 +11,7 @@ import {
   Languages,
   MessagesSquare,
   Palette,
+  Puzzle,
   Scale,
   Search,
   Smartphone,
@@ -41,6 +42,9 @@ import styles from "./SettingsDialog.module.css";
 
 // 提供商管理包含安装、登录和模型配置等界面,进入这一页时才加载。
 const AgentsPage = lazy(() => import("./AgentsPage.tsx").then((m) => ({ default: m.AgentsPage })));
+const PluginsPage = lazy(() =>
+  import("./PluginsPage.tsx").then((m) => ({ default: m.PluginsPage })),
+);
 
 interface PageDef {
   readonly id: PageId;
@@ -101,6 +105,12 @@ const GROUPS: ReadonlyArray<GroupDef> = [
         adminOnly: true,
         fill: true,
         render: () => <AgentsPage />,
+      },
+      {
+        id: "plugins",
+        icon: <Puzzle size={16} strokeWidth={1.75} aria-hidden />,
+        adminOnly: true,
+        render: () => <PluginsPage />,
       },
       {
         id: "threads",

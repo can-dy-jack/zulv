@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,6 +43,7 @@ import {
 import { getProject } from "./workspace/projects.ts";
 import { getThread, listActiveRuns, listSteeringRuns } from "./orchestration/projection.ts";
 import { createMcp } from "./api/mcp.ts";
+import { createPlugins } from "./plugins/index.ts";
 import { createSink } from "./orchestration/sink.ts";
 import type { TitleGenerator } from "./threads/threadTitle.ts";
 import { createTerminals, type TerminalsOptions } from "./workspace/terminals.ts";
@@ -71,6 +73,8 @@ export interface CoreOptions {
   readonly scratchRoot?: string;
   /** 附件(图片和文件)本体的存放目录;文件类附件的绝对路径会写进 prompt 给 agent 读。 */
   readonly attachmentsRoot?: string;
+  /** 插件的存放根目录(副本、数据、启动脚本)。 */
+  readonly pluginsRoot?: string;
   readonly terminals?: TerminalsOptions;
   /** "在编辑器中打开":测试里替换掉真正的探测和启动。 */
   readonly editors?: EditorsOptions;
@@ -160,11 +164,19 @@ export function startCore(options: CoreOptions) {
     browser: { hosts: browserHosts, ports, policy: () => getBrowserAgent(db) },
   });
   const usage = createUsage(db, models.resolvePricing);
+  // 没给存放目录(测试)就用一个这次专用的临时目录(装插件时才建),也不做启动清理:
+  // 共用的目录会被别的数据库的清理当成"已卸掉的插件"删掉
+  const plugins = createPlugins({
+    db,
+    root: options.pluginsRoot ?? join(tmpdir(), `zulv-plugins-${process.pid}-${randomUUID()}`),
+  });
+  if (options.pluginsRoot !== undefined) plugins.sweep();
   const sessions = createSessions({
     db,
     agents,
     ingestor,
     mcp,
+    plugins,
     usage,
     ...(options.interruptWatchdogMs === undefined
       ? {}
@@ -367,6 +379,7 @@ export function startCore(options: CoreOptions) {
     fetchAgentModels,
     listSlashCommands,
     mcp,
+    plugins,
     terminals,
     ports,
     agentProcesses,
@@ -391,6 +404,7 @@ export function startCore(options: CoreOptions) {
       ports.close();
       previews.closeAll();
       agentAuth.closeAll();
+      plugins.close();
       await sessions.closeAll();
       await worker.stop();
       ingestor.dispose();

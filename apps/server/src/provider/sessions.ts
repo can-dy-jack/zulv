@@ -21,6 +21,7 @@ import { normalizeSlashCommands, saveSlashCommands } from "./slashCommands.ts";
 import type { SlashCommand } from "@zulv/contracts";
 import type {
   McpServerConfig,
+  McpTransports,
   ProviderSession,
   SlashCommandInfo,
 } from "@zulv/provider-core/server/adapter";
@@ -54,6 +55,10 @@ export interface SessionsOptions {
     serversFor(threadId: string, projectId: string): McpServerConfig[];
     revokeThread(threadId: string): void;
   };
+  /** 插件带的 MCP 服务(按项目的启用范围);不传就没有。每开一个会话读一次,改动从下个会话起生效。 */
+  readonly plugins?: {
+    serversFor(projectId: string | null): McpServerConfig[];
+  };
   readonly agents: AgentResolver;
   readonly ingestor: Ingestor;
   /** 用量统计:agent 上报一个回合的 token 时交给它记;不传就不记(测试)。 */
@@ -78,6 +83,7 @@ export interface SessionsOptions {
 export function createSessions({
   db,
   mcp,
+  plugins,
   agents,
   ingestor,
   usage,
@@ -91,6 +97,16 @@ export function createSessions({
   const watchdogs = new Map<string, ReturnType<typeof setTimeout>>();
   /** 活着的会话是用哪个 agent 开的:线程中途换了 agent,下一回合要丢掉旧会话。 */
   const agentOfSession = new WeakMap<ProviderSession, string>();
+  /** 插件的服务出错(读不了存放区之类)不能挡住开会话:只记日志,这次不带插件。 */
+  const pluginServers = (projectId: string | null): McpServerConfig[] => {
+    if (plugins === undefined) return [];
+    try {
+      return plugins.serversFor(projectId);
+    } catch (error) {
+      console.warn("could not prepare plugin MCP servers", error);
+      return [];
+    }
+  };
   const threadAgentId = (threadId: string): string =>
     getThread(db, threadId)?.agentId ?? agents.defaultId();
 
@@ -132,9 +148,17 @@ export function createSessions({
         // 分支到新对话:记的是源线程的会话,要复制而不是接回
         ...(stored === null || branch?.from !== undefined ? {} : { resume: stored }),
         ...(branch === null ? {} : { branch }),
-        ...(projectId === undefined || mcp === undefined
+        ...(mcp === undefined && plugins === undefined
           ? {}
-          : { mcpServers: () => mcp.serversFor(threadId, projectId) }),
+          : {
+              // zulv 自己的是 HTTP:agent 不收 HTTP 就不签令牌
+              mcpServers: (transports: McpTransports) => [
+                ...(projectId === undefined || mcp === undefined || !transports.http
+                  ? []
+                  : mcp.serversFor(threadId, projectId)),
+                ...pluginServers(projectId ?? null).filter((server) => transports[server.type]),
+              ],
+            }),
       });
     } catch (error) {
       mcp?.revokeThread(threadId);
