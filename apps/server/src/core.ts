@@ -215,7 +215,7 @@ export function startCore(options: CoreOptions) {
         const thread = threadId === undefined ? null : getThread(db, threadId);
         const def =
           thread === null ? undefined : agents.get(thread.agentId ?? agents.defaultId())?.agent;
-        if (def !== undefined && plugins.nativeSkills(def.base ?? def.id)) return [];
+        if (def !== undefined && plugins.nativeSkills(def.base ?? def.id, def.command)) return [];
         return plugins.skillsFor(projectId);
       },
       read: (skill) => plugins.readSkill(skill),
@@ -238,6 +238,7 @@ export function startCore(options: CoreOptions) {
               projectId,
               agentId,
               preset: def.base ?? def.id,
+              command: def.command,
               toolHooks: hookEvents.hasToolHooks(projectId),
               launch: () => agents.launchSpec(agentId),
             });

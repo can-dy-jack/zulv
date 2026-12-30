@@ -584,8 +584,8 @@ export function createPlugins(options: PluginsOptions) {
     },
 
     /** 这个 Provider 预设的技能是不是按它自己的方式加载(这时不给它 `skill` 工具)。 */
-    nativeSkills(preset: string): boolean {
-      return deliveryFor(preset)?.nativeSkills === true;
+    nativeSkills(preset: string, command: ReadonlyArray<string> = []): boolean {
+      return deliveryFor(preset, command)?.nativeSkills === true;
     },
 
     /**
@@ -597,11 +597,13 @@ export function createPlugins(options: PluginsOptions) {
       readonly projectId: string | null;
       readonly agentId: string;
       readonly preset: string;
+      /** 启动命令(认 Qoder 的命令行实例用)。 */
+      readonly command?: ReadonlyArray<string>;
       readonly toolHooks: boolean;
       /** 这个 agent 的启动命令(Codex 问信任哈希用);不给就没有 Codex 的 hooks。 */
       readonly launch?: () => CodexLaunch | null;
     }): Promise<SessionExtras | undefined> {
-      const delivery = deliveryFor(input.preset);
+      const delivery = deliveryFor(input.preset, input.command ?? []);
       if (delivery === undefined) return undefined;
       const active = activePlugins(input.projectId);
       if (active.length === 0) return undefined;

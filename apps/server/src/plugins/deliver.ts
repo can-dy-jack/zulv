@@ -195,6 +195,83 @@ const codex: AgentDelivery = {
   },
 };
 
+/** Qoder 的插件壳:`.qoder-plugin/plugin.json`,`skills` 链到副本(研究记录 g3 §2D:`--plugin-dir` 认这个布局)。 */
+function qoderShim(
+  stagedRoot: string,
+  name: string,
+  hash: string,
+  write: (temp: string) => void,
+): string {
+  const dir = join(stagedRoot, "qoder", `${name}-${hash.slice(0, 12)}`);
+  if (existsSync(join(dir, ".qoder-plugin", "plugin.json"))) return dir;
+  const temp = `${dir}.${process.pid}.tmp`;
+  rmSync(temp, { recursive: true, force: true });
+  mkdirSync(join(temp, ".qoder-plugin"), { recursive: true });
+  write(temp);
+  try {
+    renameSync(temp, dir);
+  } catch {
+    rmSync(temp, { recursive: true, force: true });
+  }
+  return dir;
+}
+
+/**
+ * Qoder CLI(和国内版 qoderclicn):hooks 协议和工具名都和 Claude 一样(研究记录 g3 §2C),桥接用 Claude 的格式。
+ * 每个有技能的插件一个壳(技能名带插件名的命名空间),工具 hooks 放在一个只有 `hooks/hooks.json` 的壳里;
+ * 每个壳一个 `--plugin-dir`。插件和 `--plugin-dir` 带的 hook 不要求信任工作区。
+ */
+const qoder: AgentDelivery = {
+  nativeSkills: true,
+  format: "claude",
+  async extras(input) {
+    const dirs = input.plugins
+      .filter(({ plugin }) => plugin.skills.length > 0)
+      .map(({ name, hash, plugin }) =>
+        qoderShim(input.stagedRoot, name, hash, (temp) => {
+          writeFileSync(
+            join(temp, ".qoder-plugin", "plugin.json"),
+            `${JSON.stringify({ name: claudePluginName(name), version: plugin.manifest.version ?? "0.0.0" }, null, 2)}\n`,
+          );
+          symlinkSync(
+            join(plugin.root, "skills"),
+            join(temp, "skills"),
+            process.platform === "win32" ? "junction" : "dir",
+          );
+        }),
+      );
+    if (input.toolHooks) {
+      const bridge = [{ hooks: [{ type: "command", command: input.bridgeCommand, timeout: 75 }] }];
+      const hooks = {
+        hooks: { PreToolUse: bridge, PostToolUse: bridge, PostToolUseFailure: bridge },
+      };
+      const hash = createHash("sha256").update(JSON.stringify(hooks)).digest("hex");
+      dirs.push(
+        qoderShim(input.stagedRoot, "zulv-hooks", hash, (temp) => {
+          writeFileSync(
+            join(temp, ".qoder-plugin", "plugin.json"),
+            `${JSON.stringify({ name: "zulv-hooks", version: "1.0.0" }, null, 2)}\n`,
+          );
+          mkdirSync(join(temp, "hooks"));
+          writeFileSync(join(temp, "hooks", "hooks.json"), `${JSON.stringify(hooks, null, 2)}\n`);
+        }),
+      );
+    }
+    if (dirs.length === 0) return undefined;
+    return {
+      args: dirs.flatMap((dir) => ["--plugin-dir", dir]),
+      ...(input.toolHooks ? { env: input.hookEnv() } : {}),
+    };
+  },
+};
+
+/** Qoder 的 Registry 条目或命令行实例(和用量那边的 `isQoderTarget` 同一个认法)。 */
+const isQoder = (preset: string, command: ReadonlyArray<string>): boolean => {
+  if (preset.toLowerCase().includes("qoder")) return true;
+  const first = command[0]?.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+  return /^qodercli(cn)?(\.exe|\.js)?$/.test(first);
+};
+
 /**
  * pi:每个技能一个 `--skill <副本里的技能目录>`;工具 hooks 用 zulv 的扩展(`-e`,`tool_call` 拦、`tool_result`
  * 在结果后面接上下文)。pi 没有权限确认,allow 不用做什么。
@@ -213,7 +290,11 @@ const pi: AgentDelivery = {
 };
 
 /** 这个 Provider 预设(实例的 base,没有就是自己的 id)怎么接插件;没写的只有 MCP、`skill` 工具和三个 zulv 事件。 */
-export function deliveryFor(preset: string): AgentDelivery | undefined {
+export function deliveryFor(
+  preset: string,
+  command: ReadonlyArray<string> = [],
+): AgentDelivery | undefined {
+  if (isQoder(preset, command)) return qoder;
   switch (preset) {
     case "claude":
     case "claude-acp":

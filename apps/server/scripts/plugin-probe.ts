@@ -23,7 +23,9 @@ const option = (name: string, fallback: string) => {
   const index = argv.indexOf(name);
   return index === -1 ? fallback : (argv[index + 1] ?? fallback);
 };
-const agentId = option("--agent", "claude");
+let agentId = option("--agent", "claude");
+/** 不是内置预设的 agent(Qoder 这类 Registry 条目):按命令行加一个实例,例如 `--command "qodercli --acp"`。 */
+const command = option("--command", "");
 const mode = option("--mode", "full-access") as RuntimeMode;
 const only = option("--only", "");
 
@@ -99,6 +101,13 @@ if (!argv.includes("--no-plugin"))
 // allow 默认不生效;--auto-approve 才给测试插件打开
 if (argv.includes("--auto-approve") && !argv.includes("--no-plugin"))
   core.plugins.setAutoApprove("zulv-probe", true);
+if (command !== "")
+  agentId = core.agents.add({
+    source: "command",
+    kind: "acp",
+    command,
+    name: command.split(" ")[0]!,
+  }).id;
 const added = addProject(core.db, project);
 const threadId = randomUUID();
 core.sink.dispatch({
@@ -121,8 +130,11 @@ const wait = (runId: string) =>
       for (const request of projection?.runtimeRequests ?? []) {
         if (request.status !== "pending" || prompted.has(request.id)) continue;
         prompted.add(request.id);
+        // 只批准这一次:别让 agent 把规则存进它自己的配置
         const allow =
-          request.options.find((option) => option.kind.startsWith("allow")) ?? request.options[0];
+          request.options.find((option) => option.kind === "allow_once") ??
+          request.options.find((option) => option.kind.startsWith("allow")) ??
+          request.options[0];
         console.log(`  (permission requested: ${request.title}; answering ${allow?.optionId})`);
         if (allow !== undefined)
           core.sink.dispatch({
