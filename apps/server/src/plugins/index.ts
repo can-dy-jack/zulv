@@ -38,7 +38,13 @@ import {
 } from "@zulv/plugins";
 import type { HookInvocation } from "./runner.ts";
 import type { McpServerConfig, SessionExtras } from "@zulv/provider-core/server/adapter";
-import { HOOK_TOKEN_ENV, HOOK_URL_ENV, shellQuote, writeBridge } from "./bridge.ts";
+import {
+  HOOK_TOKEN_ENV,
+  HOOK_URL_ENV,
+  shellQuote,
+  writeBridge,
+  writePiHookExtension,
+} from "./bridge.ts";
 import { deliveryFor, type BridgeFormatId } from "./deliver.ts";
 import { createCodexTrust, type CodexLaunch } from "./codexTrust.ts";
 import { launchSpec } from "@zulv/provider-core/server/launch";
@@ -623,6 +629,7 @@ export function createPlugins(options: PluginsOptions) {
           };
         },
         bridgeCommand: `${shellQuote(execPath)} ${shellQuote(bridge)}`,
+        piExtension: () => writePiHookExtension(binRoot),
         stagedRoot: join(options.root, "staged"),
         launch: input.launch ?? (() => null),
         codexTrust,

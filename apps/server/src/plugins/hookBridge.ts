@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { claudeFormat, codexFormat, type BridgeFormat } from "@zulv/plugins";
+import { claudeFormat, codexFormat, piFormat, type BridgeFormat } from "@zulv/plugins";
 import type { BridgeFormatId } from "./deliver.ts";
 import type { HookEvents, HookTarget } from "./hookEvents.ts";
 import type { HookSession } from "./index.ts";
@@ -7,7 +7,11 @@ import type { HookSession } from "./index.ts";
 // 回环接口 POST /plugin-hooks:agent 里的桥接把原生的 hook 输入交过来,zulv 跑处理器、回原生输出。
 // 只认本会话签发的令牌(会话关闭即作废);浏览器发来的(带 Origin)一律拒绝,免得网页借 DNS rebinding 调它。
 
-const FORMATS: Record<BridgeFormatId, BridgeFormat> = { claude: claudeFormat, codex: codexFormat };
+const FORMATS: Record<BridgeFormatId, BridgeFormat> = {
+  claude: claudeFormat,
+  codex: codexFormat,
+  pi: piFormat,
+};
 
 /** 工具结果可能很大(读了个大文件);超过就当作没法处理、不表态。 */
 const MAX_BODY_BYTES = 16 * 1024 * 1024;

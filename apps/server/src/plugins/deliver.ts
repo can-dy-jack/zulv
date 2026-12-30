@@ -17,7 +17,7 @@ import type { LoadedPlugin } from "./loader.ts";
 // 所有 agent 都走 ACP 的 mcpServers(或 pi 的扩展)。一个 agent 一段,按 Provider 预设(实例的 base)认。
 
 /** 原生格式的 id(`@zulv/plugins` 的 `bridgeFormats/`)。 */
-export type BridgeFormatId = "claude" | "codex";
+export type BridgeFormatId = "claude" | "codex" | "pi";
 
 export interface DeliveryInput {
   /** 这个项目里开着的插件。 */
@@ -31,6 +31,8 @@ export interface DeliveryInput {
   readonly hookEnv: () => Readonly<Record<string, string>>;
   /** 起桥接的命令行(一行 shell:Node 加脚本路径)。 */
   readonly bridgeCommand: string;
+  /** pi 的 hook 扩展文件(`-e` 加载)。 */
+  readonly piExtension: () => string;
   /** 生成物的存放根目录(`<插件根>/staged`)。 */
   readonly stagedRoot: string;
   /** 这个 agent 的启动命令(Codex 要用同一个 codex-acp 问信任哈希)。 */
@@ -193,6 +195,23 @@ const codex: AgentDelivery = {
   },
 };
 
+/**
+ * pi:每个技能一个 `--skill <副本里的技能目录>`;工具 hooks 用 zulv 的扩展(`-e`,`tool_call` 拦、`tool_result`
+ * 在结果后面接上下文)。pi 没有权限确认,allow 不用做什么。
+ */
+const pi: AgentDelivery = {
+  nativeSkills: true,
+  format: "pi",
+  async extras(input) {
+    const skills = input.plugins.flatMap(({ plugin }) =>
+      plugin.skills.flatMap((skill) => ["--skill", join(plugin.root, "skills", skill.name)]),
+    );
+    const args = [...skills, ...(input.toolHooks ? ["-e", input.piExtension()] : [])];
+    if (args.length === 0) return undefined;
+    return { args, ...(input.toolHooks ? { env: input.hookEnv() } : {}) };
+  },
+};
+
 /** 这个 Provider 预设(实例的 base,没有就是自己的 id)怎么接插件;没写的只有 MCP、`skill` 工具和三个 zulv 事件。 */
 export function deliveryFor(preset: string): AgentDelivery | undefined {
   switch (preset) {
@@ -202,6 +221,8 @@ export function deliveryFor(preset: string): AgentDelivery | undefined {
     case "codex":
     case "codex-acp":
       return codex;
+    case "pi":
+      return pi;
     default:
       return undefined;
   }
