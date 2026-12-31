@@ -373,14 +373,20 @@ export function createIngestor({
     });
   }
 
-  /** 记下(null:去掉)回合在追的目标,见 `Run.goal`。 */
-  function setRunGoal(threadId: string, runId: string, goal: Run["goal"] | null): void {
+  /** 改回合上的目标(见 `Run.goal`);用户取消过的不再动。 */
+  function updateRunGoal(
+    threadId: string,
+    runId: string,
+    change: (goal: Run["goal"]) => Run["goal"],
+  ): void {
     sink.writeIfRunActive(threadId, runId, (run) => {
-      const { goal: current, ...rest } = run;
-      if (goal == null && current === undefined) return null;
+      if (run.goal?.dropped === true) return null;
+      const goal = change(run.goal);
+      if (goal === undefined || JSON.stringify(goal) === JSON.stringify(run.goal)) return null;
       const at = nowIso();
-      const payload = goal == null ? rest : { ...rest, goal };
-      return { events: [{ type: "run.updated", threadId, occurredAt: at, payload }] };
+      return {
+        events: [{ type: "run.updated", threadId, occurredAt: at, payload: { ...run, goal } }],
+      };
     });
   }
 
@@ -1192,27 +1198,30 @@ export function createIngestor({
           return;
         }
         case "goal.updated": {
-          setRunGoal(
-            threadId,
-            event.runId,
-            event.objective === null ? null : { objective: event.objective, status: "active" },
+          const { objective } = event;
+          // 不追了也留着记录、标成取消:直接去掉的话,更早一个暂停的目标会重新冒出来
+          updateRunGoal(threadId, event.runId, (goal) =>
+            objective !== null
+              ? // `/goal resume` 时适配器不知道原文,留着记过的
+                { objective: objective || (goal?.objective ?? "") }
+              : goal === undefined
+                ? undefined
+                : { ...goal, dropped: true },
           );
           return;
         }
         case "goal.stopped": {
           settleText(state, "");
-          setRunGoal(
-            threadId,
-            event.runId,
-            event.ok && event.action === "pause"
-              ? { objective: event.objective, status: "paused" }
-              : null,
-          );
+          const dropped = getRun(db, event.runId)?.goal?.dropped === true;
+          if (event.ok && event.action === "pause")
+            updateRunGoal(
+              threadId,
+              event.runId,
+              (goal) => goal && { ...goal, resume: "/goal resume" },
+            );
           const message = !event.ok
             ? ref("run.goalStopFailed")
-            : event.action === "pause"
-              ? ref("run.goalPaused")
-              : ref("run.goalCleared", { objective: event.objective });
+            : ref(dropped ? "run.goalCleared" : "run.goalPaused");
           upsert(state, `goal:${state.nextOrdinal}`, {
             type: "notice",
             status: "completed",

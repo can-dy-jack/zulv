@@ -999,7 +999,8 @@ export const en = {
     active: "Working on goal",
     paused: "Goal paused",
     resume: "Resume",
-    clear: "Clear",
+    pause: "Pause",
+    cancel: "Cancel",
   },
   rewind: {
     regenerateTitle: "Regenerate the reply",
@@ -2259,9 +2260,8 @@ export const en = {
         "This provider has no plan mode, so plan mode was turned off for this conversation.",
       agentInitiated:
         "The provider kept working on its own (for example a goal or a background task).",
-      goalPaused: "The goal was paused. Send /goal resume to continue it.",
-      goalCleared:
-        "The goal was cleared, otherwise it would continue after your next message. To pick it up again, send:\n/goal {{objective}}",
+      goalPaused: "The goal is paused. Resume or cancel it above the message box.",
+      goalCleared: "The goal was cancelled.",
       goalStopFailed:
         "The goal could not be stopped, so the provider may continue it after your next message. Send /goal clear to remove it.",
       ultracodeFailed:

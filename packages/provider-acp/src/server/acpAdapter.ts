@@ -1477,6 +1477,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
   return {
     id: "acp",
     capabilities: {
+      ...(options.goalStop === undefined ? {} : { goals: true }),
       approvals: true,
       ...(options.branching === undefined || options.branching === false
         ? {}
@@ -2066,7 +2067,8 @@ class AcpSession implements ProviderSession {
       return this.finishTurn("failed", "The provider does not accept images.");
     this.autonomous = autonomousOnPromptStart(this.autonomous);
     if (this.goalStop !== undefined) this.goal = goalOnPrompt(this.goalStop, this.goal, input.text);
-    if (this.goal?.live === true) this.announceGoal(input.runId);
+    // 不在追目标也要报:上层按消息文字先记过目标,这里纠正(例如带着交接历史发出去的 `/goal` 不会被当命令)
+    if (this.goalStop !== undefined) this.announceGoal(input.runId);
     const runId = input.runId;
     const sequence = ++this.promptSequence;
     this.connection

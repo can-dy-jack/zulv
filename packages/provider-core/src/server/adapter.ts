@@ -64,6 +64,8 @@ export interface PlanEntryInfo {
 export interface ProviderCapabilities {
   /** 会向用户请求权限(`request.opened`)。为 false 时工具调用由 provider 直接执行,界面不能承诺"可拒绝"。 */
   readonly approvals: boolean;
+  /** 认 `/goal`,停止回合时能顺带停掉目标。 */
+  readonly goals?: boolean;
   /** 计划模式:适配器事先就知道(pi 没有)时写;ACP 要开了会话才知道,不写。 */
   readonly planMode?: PlanModeSupport;
   /**

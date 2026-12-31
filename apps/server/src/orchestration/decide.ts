@@ -62,6 +62,8 @@ export interface DecideContext {
   readonly attachmentError?: string | undefined;
   /** 线程当前的模型(agent 自己上报)确定不接受图片。 */
   readonly imagesBlocked?: boolean | undefined;
+  /** 线程当前的 agent 支持目标模式:`/goal` 消息的 run 一建就记下目标。 */
+  readonly goalSupported?: boolean | undefined;
   /** 线程的第一条消息之后自动起标题(服务端装了标题生成器才开;测试默认不开,免得碰外部命令)。 */
   readonly autoTitle?: boolean | undefined;
   /**
@@ -437,6 +439,31 @@ function runUpdated(run: Run, now: string): DomainEvent {
  * 立刻开始一条消息的 run:run.created + 用户消息条目 + provider-turn.start;线程的第一条消息还会自动起标题。
  * `message.dispatch` 和 `thread.rewind`(在截断后的状态上)共用。收纳的线程由调用方先取回。
  */
+/** `/goal` 后面这些词是结束目标,不是目标原文。 */
+const GOAL_ENDS: ReadonlySet<string> = new Set([
+  "clear",
+  "pause",
+  "stop",
+  "off",
+  "reset",
+  "none",
+  "cancel",
+]);
+
+/**
+ * 按消息文字先记下的目标:agent 会话建好要几秒,目标栏不能等它。适配器开回合时按 agent 的认法纠正。
+ * `/goal resume` 沿用上一次的原文。
+ */
+function goalFields(state: ThreadProjection, text: string): Pick<Run, "goal"> {
+  const argument = /^\/goal(?:\s+([\s\S]*))?$/.exec(text.trim())?.[1]?.trim() ?? "";
+  if (argument === "") return {};
+  const word = argument.toLowerCase();
+  if (GOAL_ENDS.has(word)) return { goal: { objective: "", dropped: true } };
+  if (word !== "resume") return { goal: { objective: argument } };
+  const last = state.runs.findLast((run) => run.goal !== undefined);
+  return { goal: { objective: last?.goal?.objective ?? "" } };
+}
+
 function startMessageRun(
   state: ThreadProjection,
   input: {
@@ -448,6 +475,7 @@ function startMessageRun(
     readonly now: string;
     readonly autoTitle: boolean;
     readonly rewind?: Run["rewind"];
+    readonly goalSupported?: boolean | undefined;
   },
 ): { events: DomainEvent[]; effects: EffectRequest[] } {
   const { now } = input;
@@ -462,6 +490,7 @@ function startMessageRun(
     completedAt: null,
     error: null,
     ...(input.rewind === undefined ? {} : { rewind: input.rewind }),
+    ...(input.goalSupported === true ? goalFields(state, input.text) : {}),
   };
   const item: TurnItem = {
     id: input.itemId,
@@ -654,6 +683,7 @@ export function decide(
           error: null,
           queuedText: command.text,
           ...(attachments.length === 0 ? {} : { queuedAttachments: attachments }),
+          ...(ctx.goalSupported === true ? goalFields(state, command.text) : {}),
         };
         // 要插话、当前回合也接得住:排着队的同时试着送进去,送不进去就照常排队
         const steer = command.steer === true && steerTarget(state) !== undefined;
@@ -679,6 +709,7 @@ export function decide(
         attachments,
         now: ctx.now,
         autoTitle: ctx.autoTitle === true,
+        goalSupported: ctx.goalSupported,
       });
       return { ok: true, events: [...unsettle, ...started.events], effects: started.effects };
     }
@@ -752,6 +783,7 @@ export function decide(
         // 原样重发第一条消息不必重新起标题;编辑过才起
         autoTitle: ctx.autoTitle === true && edited,
         rewind: edited ? "edit" : "regenerate",
+        goalSupported: ctx.goalSupported,
       });
       const usedAgentIds = usedAgentsFromRuns(truncated.runs);
       return {
@@ -1287,9 +1319,18 @@ export function decide(
       };
     }
 
+    case "run.dropGoal":
     case "run.interrupt": {
       if (state === null) return reject("Unknown thread.");
-      const run = state.runs.find((r) => r.id === command.runId);
+      const found = state.runs.find((r) => r.id === command.runId);
+      // 取消目标:先在 run 上记下,之后停止的部分和 run.interrupt 一样
+      const dropping = command.type === "run.dropGoal";
+      if (dropping && (found?.goal === undefined || found.status === "queued"))
+        return { ok: true, events: [], effects: [] };
+      const run =
+        dropping && found?.goal !== undefined
+          ? { ...found, goal: { ...found.goal, dropped: true as const } }
+          : found;
       // 排队中:取消它,不会开始
       if (run?.status === "queued") {
         if (run.steering === true) return reject(BEING_DELIVERED);
@@ -1302,7 +1343,11 @@ export function decide(
       }
       // 幂等:没什么可停的
       if (run === undefined || !isActiveRunStatus(run.status) || run.stopRequested)
-        return { ok: true, events: [], effects: [] };
+        return {
+          ok: true,
+          events: dropping && run !== undefined ? [runUpdated(run, ctx.now)] : [],
+          effects: [],
+        };
       // 还没送到 provider:直接结束,并取消那条副作用;队列里的下一条接着开始
       if (run.status === "starting") {
         const next = promoteNextQueued(state, run.id, ctx.now);
@@ -1354,7 +1399,7 @@ export function decide(
       const attachments = original.filter((a) => keep.has(a.id));
       if (run.queuedText === command.text && sameAttachments(original, attachments))
         return { ok: true, events: [], effects: [] };
-      const { queuedAttachments: _attachments, ...rest } = run;
+      const { queuedAttachments: _attachments, goal: _goal, ...rest } = run;
       return {
         ok: true,
         effects: [],
@@ -1362,6 +1407,7 @@ export function decide(
           runUpdated(
             {
               ...rest,
+              ...(ctx.goalSupported === true ? goalFields(state, command.text) : {}),
               queuedText: command.text,
               ...(attachments.length === 0 ? {} : { queuedAttachments: attachments }),
             },

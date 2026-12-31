@@ -1155,15 +1155,32 @@ export function ThreadView({
                     {goal !== null && (
                       <GoalBar
                         goal={goal}
-                        disabled={!canWrite || agentMissing || agentOff || busy}
-                        onCommand={(text) =>
+                        disabled={!canWrite || agentMissing || agentOff}
+                        busy={busy}
+                        onPause={() =>
+                          void thread.send({
+                            type: "run.interrupt",
+                            commandId: newId(),
+                            threadId,
+                            runId: goal.runId,
+                          })
+                        }
+                        onResume={() =>
                           void thread.send({
                             type: "message.dispatch",
                             commandId: newId(),
                             threadId,
                             runId: newId(),
                             itemId: newId(),
-                            text,
+                            text: goal.resume,
+                          })
+                        }
+                        onCancel={() =>
+                          void thread.send({
+                            type: "run.dropGoal",
+                            commandId: newId(),
+                            threadId,
+                            runId: goal.runId,
                           })
                         }
                       />

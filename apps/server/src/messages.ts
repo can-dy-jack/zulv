@@ -35,9 +35,8 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     `The provider did not switch Ultracode; continuing with its own setting: ${p.detail ?? ""}`,
   "run.agentInitiated": () =>
     "The provider kept working on its own (for example a goal or a background task).",
-  "run.goalPaused": () => "The goal was paused. Send /goal resume to continue it.",
-  "run.goalCleared": (p) =>
-    `The goal was cleared, otherwise it would continue after your next message. To pick it up again, send:\n/goal ${p.objective ?? ""}`,
+  "run.goalPaused": () => "The goal is paused. Resume or cancel it above the message box.",
+  "run.goalCleared": () => "The goal was cancelled.",
   "run.goalStopFailed": () =>
     "The goal could not be stopped, so the provider may continue it after your next message. Send /goal clear to remove it.",
   "run.outputLimit": () => "The reply hit the model's output length limit and was cut off.",

@@ -135,6 +135,9 @@ export function createSink(
     if (hasEffects) bus.notifyEffects();
   };
 
+  const supportsGoal = (resolver: NonNullable<typeof agents>, agentId: string | undefined) =>
+    resolver.get(agentId ?? resolver.defaultId())?.adapter.capabilities.goals === true;
+
   function dispatch(
     command: Command,
     verified: { readonly reusedWorktree?: ThreadWorktree } = {},
@@ -163,6 +166,9 @@ export function createSink(
           ? {}
           : { reusedWorktree: verified.reusedWorktree }),
         autoTitle: options.autoTitle === true,
+        ...(agents !== undefined && supportsGoal(agents, state?.thread.agentId)
+          ? { goalSupported: true }
+          : {}),
         ...attachmentContext(command, state),
         ...(command.type === "thread.fork"
           ? {

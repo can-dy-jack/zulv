@@ -1,6 +1,7 @@
 import type { ThreadProjection } from "@zulv/contracts";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 import { startCore, type Core } from "../src/core.ts";
+import { loadProjection } from "../src/orchestration/projection.ts";
 import {
   FAKE_AGENT,
   createThread,
@@ -65,15 +66,13 @@ const replies = (p: ThreadProjection) =>
     .join("");
 
 describe("stopping a run that pursues a goal", () => {
-  it("claude: clears the goal and keeps the agent's own reply out of the conversation", async () => {
+  it("claude: pauses the goal by clearing it on the agent and keeps the agent's own reply out of the conversation", async () => {
     const core = start("--goal=claude");
     const projection = await sendAndStop(core, `/goal ${OBJECTIVE}`);
     expect(projection.runs.map((run) => run.status)).toEqual(["interrupted"]);
-    expect(notices(projection)).toEqual([
-      { key: "run.goalCleared", params: { objective: OBJECTIVE } },
-    ]);
+    expect(notices(projection)).toEqual([{ key: "run.goalPaused" }]);
     expect(replies(projection)).not.toContain("Goal clear");
-    expect(projection.runs[0]!.goal).toBeUndefined();
+    expect(projection.runs[0]!.goal).toEqual({ objective: OBJECTIVE });
   });
 
   it("codex: pauses the goal when an autonomous continuation is stopped", async () => {
@@ -82,15 +81,47 @@ describe("stopping a run that pursues a goal", () => {
     expect(projection.runs.at(-1)!.status).toBe("interrupted");
     expect(notices(projection)).toEqual([{ key: "run.goalPaused" }]);
     expect(replies(projection)).not.toContain("Goal pause");
-    expect(projection.runs.at(-1)!.goal).toEqual({ objective: "slow", status: "paused" });
+    expect(projection.runs.at(-1)!.goal).toEqual({ objective: "slow", resume: "/goal resume" });
   });
 
-  it("records the goal on the run that pursues it", async () => {
+  it("records the goal as soon as the run is created", () => {
     const core = start("--goal=claude");
     const { threadId } = createThread(core);
     core.sink.dispatch(messageCommand(threadId, `/goal ${OBJECTIVE}`));
-    const running = await waitForProjection(core, threadId, (p) => p.runs[0]?.goal !== undefined);
-    expect(running.runs[0]!.goal).toEqual({ objective: OBJECTIVE, status: "active" });
+    expect(loadProjection(core.db, threadId)!.runs[0]).toMatchObject({
+      status: "starting",
+      goal: { objective: OBJECTIVE },
+    });
+  });
+
+  it("drops the goal when the user cancels it, while running", async () => {
+    const core = start("--goal=claude");
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, `/goal ${OBJECTIVE}`));
+    const running = await waitForProjection(core, threadId, (p) =>
+      p.turnItems.some((item) => item.type === "assistant_message"),
+    );
+    core.sink.dispatch({
+      type: "run.dropGoal",
+      commandId: id("cmd"),
+      threadId,
+      runId: running.runs[0]!.id,
+    });
+    const projection = await waitForProjection(core, threadId, settled, 10_000);
+    expect(projection.runs[0]!.status).toBe("interrupted");
+    expect(projection.runs[0]!.goal).toEqual({ objective: OBJECTIVE, dropped: true });
+    expect(notices(projection)).toEqual([{ key: "run.goalCleared" }]);
+  });
+
+  it("codex: resuming keeps the objective", async () => {
+    const core = start("--autonomous", "--goal=codex");
+    const stopped = await sendAndStop(core, "/goal slow", (run) => run.origin === "agent");
+    const threadId = stopped.thread.id;
+    core.sink.dispatch(messageCommand(threadId, "/goal resume"));
+    const running = await waitForProjection(core, threadId, (p) =>
+      p.runs.some((run) => run.ordinal === 3 && run.status === "running"),
+    );
+    expect(running.runs[2]!.goal).toEqual({ objective: "slow" });
   });
 
   it("codex: keeps a steered /goal queued so that it runs as a command", async () => {

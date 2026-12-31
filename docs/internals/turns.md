@@ -81,12 +81,14 @@
 
 ## 目标模式(`/goal`)
 
-`/goal` 作为 agent 命令发出去,续轮按上一节接住;zulv 只额外做一件事:停止在追目标的回合时顺带停掉目标。下面是 claude-agent-acp 0.120.1(Claude Code 2.1.355,第三方模型)和 codex-acp 2.18.0(codex 0.180.0)在 2026-12-31 的实测,脚本是 [`goal-probe.ts`](../../apps/server/scripts/goal-probe.ts)。
+`/goal` 作为 agent 命令发出去,续轮按上一节接住。下面的实测是 claude-agent-acp 0.120.1(Claude Code 2.1.355,第三方模型)和 codex-acp 2.18.0(codex 0.180.0),2026-12-31,脚本是 [`goal-probe.ts`](../../apps/server/scripts/goal-probe.ts)。
 
-- **停止不结束目标。** 两家在 `session/cancel` 后都不再自己续,但下一条普通消息跑完就接着追目标。所以停止时还要调 `_session/goal`(Claude `clear`,Codex `pause`;先取消再调,实测之后的消息不再续),并在时间线写明,见 [`acpGoal.ts`](../../packages/provider-acp/src/server/acpGoal.ts)。
-- **目标记在 run 上(`Run.goal`),不记在线程上。** 输入框上方的目标栏只看正在跑或最后一个回合:换 Provider、回退、分支都不用另外清理。代价是 Codex 暂停后发过别的消息,栏就不再显示,只剩时间线里的提示。进行中要停下用停止按钮;暂停时的"继续" / "清除"发的就是 `/goal` 命令。
+- **agent 那边停止不结束目标。** 两家在 `session/cancel` 后都不再自己续,但下一条普通消息跑完就接着追目标。所以停止时还要调 `_session/goal`(Claude `clear`,Codex `pause`;先取消再调,实测之后的消息不再续),见 [`acpGoal.ts`](../../packages/provider-acp/src/server/acpGoal.ts)。
+- **对用户,停止是暂停,只有用户取消或目标完成才算结束。** Claude 没有暂停,停止时清掉它那边的目标,"继续"是把原文重新设一遍。Codex 原生暂停;取消时只丢掉 zulv 的记录,它那边留着的暂停目标不会自己续。
+- **目标记在 run 上(`Run.goal`),不记在线程上。** 目标栏看最近一个记过目标的回合:在跑是进行中,正常完成就消失,停止或失败是暂停。回退、分支不用另外清理。取消和"不追了"都是打标记而不删字段,否则更早一个暂停的目标会重新冒出来。
+- **run 一建就按消息文字记下目标,再由适配器纠正。** 会话建好要几秒,目标栏不能等它。带着交接历史发出去的 `/goal`(刚换过 Provider)不以斜杠开头,agent 不会当命令执行,适配器据此撤掉。
 - **目标消息不能带图片,也不插话给 Codex。** codex-acp 解析命令只取第一段文字(源码核对),图片会静默丢掉,所以输入框的目标开关开着时拦住图片。插话里的 `/goal` 它当普通文字,适配器不接,留在队列里。
-- **有没有在追目标是推断的。** agent 不向 zulv 报状态,只能从发过的 `/goal` 和回合起止推断,且只记在内存里:服务端重启或会话重开后,agent 自己恢复的目标认不出来,停止时不会清。目标完成后 Codex 再收到 `pause` 会把它改成暂停;没有目标时 `pause` 报错。
+- **有没有在追目标是推断的。** agent 不向 zulv 报状态,适配器只能从发过的 `/goal` 和回合起止推断,且只记在内存里:服务端重启后 agent 自己恢复的目标认不出来,停止时不会处理。Codex 目标完成后再收到 `pause` 会把它改成暂停,目标栏可能因此把已完成的目标显示成暂停;没有目标时 `pause` 报错。
 - **`_session/goal` 不声明任何能力就能调。** `clear` 实测当场停住。动作两家是 `set` / `clear`,Codex 另有 `pause` / `resume`(暂停和继续只在声明了 AIR 的会话上测过)。Codex 的 `set` / `resume` 要等续出的第一轮结束才返回。
 - **插话发 `/goal clear`:Claude 生效,Codex 当普通文字交给模型,目标照旧。**
 - **目标状态只发给声明了 `_meta.jetbrains.air` 的客户端,别为了它声明。** 它同时换掉工具调用的格式:Claude 的 `tool_call` 不再带 `rawInput`、更新里没有 `toolResponse`;Codex 的终端输出格式和提问选项也不同(后者是源码核对)。Claude 声明了也只在设置和清除时发快照,目标达成后不发 null。

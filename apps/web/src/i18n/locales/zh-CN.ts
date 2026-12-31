@@ -976,7 +976,8 @@ export const zhCN = {
     active: "目标进行中",
     paused: "目标已暂停",
     resume: "继续",
-    clear: "清除",
+    pause: "暂停",
+    cancel: "取消",
   },
   rewind: {
     regenerateTitle: "重新生成回复",
@@ -2153,9 +2154,8 @@ export const zhCN = {
       planModeFailed: "提供商没能切换计划模式：{{detail}}",
       planModeUnsupported: "这个提供商没有计划模式，已为这个对话关闭计划模式。",
       agentInitiated: "提供商自行继续工作（例如目标或后台任务）。",
-      goalPaused: "目标已暂停。发送 /goal resume 继续。",
-      goalCleared:
-        "目标已清除，否则下一条消息后它会接着执行。要继续时重新发送：\n/goal {{objective}}",
+      goalPaused: "目标已暂停，可在输入框上方继续或取消。",
+      goalCleared: "目标已取消。",
       goalStopFailed: "没能停下目标，下一条消息后提供商可能接着执行它。可以发送 /goal clear 清除。",
       ultracodeFailed: "提供商没能切换 Ultracode，继续使用它自己的设置：{{detail}}",
       outputLimit: "回答写到了模型的输出长度上限，后面被截断了。",

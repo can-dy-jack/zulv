@@ -972,7 +972,8 @@ export const zhTW = {
     active: "目標進行中",
     paused: "目標已暫停",
     resume: "繼續",
-    clear: "清除",
+    pause: "暫停",
+    cancel: "取消",
   },
   rewind: {
     regenerateTitle: "重新產生回覆",
@@ -2151,9 +2152,8 @@ export const zhTW = {
       planModeFailed: "供應商沒能切換計畫模式：{{detail}}",
       planModeUnsupported: "這個供應商沒有計畫模式，已為這個對話關閉計畫模式。",
       agentInitiated: "供應商自行繼續工作（例如目標或背景任務）。",
-      goalPaused: "目標已暫停。傳送 /goal resume 繼續。",
-      goalCleared:
-        "目標已清除，否則下一則訊息後它會接著執行。要繼續時重新傳送：\n/goal {{objective}}",
+      goalPaused: "目標已暫停，可在輸入框上方繼續或取消。",
+      goalCleared: "目標已取消。",
       goalStopFailed: "沒能停下目標，下一則訊息後供應商可能接著執行它。可以傳送 /goal clear 清除。",
       ultracodeFailed: "供應商沒能切換 Ultracode，繼續使用它自己的設定：{{detail}}",
       outputLimit: "回答寫到了模型的輸出長度上限，後面被截斷了。",

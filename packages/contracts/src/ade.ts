@@ -358,11 +358,16 @@ export const Run = Schema.Struct({
   /** 这个 run 是在计划模式里开始的(会话确实切进去了;回合中途再开关不改它)。时间线据此给那条消息打标签。 */
   planMode: Schema.optionalKey(Schema.Literal(true)),
   /**
-   * 这个回合在追的目标(`/goal`);`paused`:停止时暂停了,可以继续。agent 不报目标状态,是适配器推断的。
-   * `objective` 不知道时是空串。
+   * 这个回合在追的目标(`/goal`)。agent 不报目标状态:回合在跑就是进行中,正常完成就是结束了,停止或失败是
+   * 暂停,等用户继续或取消。`objective` 不知道时是空串;`resume` 是接着做要发的命令(agent 能原生暂停时才有,
+   * 没有就重新设目标);`dropped` 是用户取消了。
    */
   goal: Schema.optionalKey(
-    Schema.Struct({ objective: Schema.String, status: Schema.Literals(["active", "paused"]) }),
+    Schema.Struct({
+      objective: Schema.String,
+      resume: Schema.optionalKey(Schema.String),
+      dropped: Schema.optionalKey(Schema.Literal(true)),
+    }),
   ),
   /** 回退(thread.rewind)后重新开始的 run:编辑过的消息,或原样重发(重新生成、重试)。 */
   rewind: Schema.optionalKey(Schema.Literals(["edit", "regenerate"])),
@@ -912,6 +917,13 @@ export const Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("run.interrupt"),
+    commandId: Id,
+    threadId: Id,
+    runId: Id,
+  }),
+  /** 取消这个 run 上的目标;它还在跑就一并停止。 */
+  Schema.Struct({
+    type: Schema.Literal("run.dropGoal"),
     commandId: Id,
     threadId: Id,
     runId: Id,
