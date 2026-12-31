@@ -295,6 +295,10 @@ const IN_TURN_NOTICE_KEYS: ReadonlySet<string> = new Set([
   "run.goalPaused",
   "run.goalCleared",
   "run.goalStopFailed",
+  "run.goalStarted",
+  "run.goalResumed",
+  "run.goalPausedNamed",
+  "run.goalClearedNamed",
 ]);
 const isInTurnNotice = (item: TurnItem): boolean =>
   IN_TURN_NOTICE_KEYS.has(item.message?.key ?? "");

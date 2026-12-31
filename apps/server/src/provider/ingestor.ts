@@ -20,6 +20,7 @@ import { messageText, ref } from "../messages.ts";
 import { isProvisionalTitle, sanitizeTitle } from "../threads/threadTitle.ts";
 import {
   autoCompactionAfter,
+  goalNotice,
   promoteNextQueued,
   startContinuation,
   refineTitleAfterFirstRun,
@@ -371,6 +372,42 @@ export function createIngestor({
       message,
       tool: null,
     });
+  }
+
+  /**
+   * "开始目标" / "继续目标"的提示。上一个记过目标的回合是同一个目标、停在半路,就是继续。
+   * `announced` 为空串(codex 的 `/goal resume`)时用发消息时记下的原文。
+   */
+  function addGoalStarted(
+    state: RunState,
+    threadId: string,
+    runId: string,
+    announced: string,
+  ): void {
+    const runs = loadProjection(db, threadId)?.runs ?? [];
+    const run = runs.find((entry) => entry.id === runId);
+    if (run === undefined || run.goal?.dropped === true) return;
+    const objective = announced || (run.goal?.objective ?? "");
+    if (objective === "") return;
+    const before = runs.findLast(
+      (entry) =>
+        entry.ordinal < run.ordinal && entry.status !== "cancelled" && entry.goal !== undefined,
+    );
+    // 比发消息时记下的原文:适配器拿到的可能还接着附件说明
+    const resumed =
+      before?.goal?.dropped !== true &&
+      before !== undefined &&
+      before.status !== "completed" &&
+      before.goal?.objective === (run.goal?.objective ?? objective);
+    const message = goalNotice(resumed ? "resumed" : "started", run.goal?.objective || objective);
+    upsert(state, `goal-start:${state.nextOrdinal}`, {
+      type: "notice",
+      status: "completed",
+      text: messageText(message),
+      message,
+      tool: null,
+    });
+    flush(state, true);
   }
 
   /** 改回合上的目标(见 `Run.goal`);用户取消过的不再动。 */
@@ -1199,6 +1236,8 @@ export function createIngestor({
         }
         case "goal.updated": {
           const { objective } = event;
+          if (event.started === true && objective !== null)
+            addGoalStarted(state, threadId, event.runId, objective);
           // 不追了也留着记录、标成取消:直接去掉的话,更早一个暂停的目标会重新冒出来
           updateRunGoal(threadId, event.runId, (goal) =>
             objective !== null
@@ -1212,7 +1251,7 @@ export function createIngestor({
         }
         case "goal.stopped": {
           settleText(state, "");
-          const dropped = getRun(db, event.runId)?.goal?.dropped === true;
+          const goal = getRun(db, event.runId)?.goal;
           if (event.ok && event.action === "pause")
             updateRunGoal(
               threadId,
@@ -1221,7 +1260,10 @@ export function createIngestor({
             );
           const message = !event.ok
             ? ref("run.goalStopFailed")
-            : ref(dropped ? "run.goalCleared" : "run.goalPaused");
+            : goalNotice(
+                goal?.dropped === true ? "cancelled" : "paused",
+                goal?.objective ?? event.objective,
+              );
           upsert(state, `goal:${state.nextOrdinal}`, {
             type: "notice",
             status: "completed",

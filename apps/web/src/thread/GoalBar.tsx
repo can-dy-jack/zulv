@@ -1,4 +1,4 @@
-import { Target } from "lucide-react";
+import { CirclePause, Target } from "lucide-react";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import styles from "./GoalBar.module.css";
@@ -25,9 +25,13 @@ export function GoalBar({
   const { t } = useTranslation();
   return (
     <div className={styles.root}>
-      <Target size={14} strokeWidth={1.75} aria-hidden />
+      {goal.paused ? (
+        <CirclePause size={14} strokeWidth={1.75} aria-hidden />
+      ) : (
+        <Target size={14} strokeWidth={1.75} aria-hidden />
+      )}
       <span className={styles.status}>{t(goal.paused ? "goal.paused" : "goal.active")}</span>
-      <span className={styles.objective} title={goal.objective}>
+      <span className={`${styles.objective} selectable`} title={goal.objective}>
         {goal.objective}
       </span>
       {goal.paused ? (

@@ -37,6 +37,10 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
     "The provider kept working on its own (for example a goal or a background task).",
   "run.goalPaused": () => "The goal is paused. Resume or cancel it above the message box.",
   "run.goalCleared": () => "The goal was cancelled.",
+  "run.goalStarted": (p) => `Goal started: ${p.objective ?? ""}`,
+  "run.goalResumed": (p) => `Goal resumed: ${p.objective ?? ""}`,
+  "run.goalPausedNamed": (p) => `Goal paused: ${p.objective ?? ""}`,
+  "run.goalClearedNamed": (p) => `Goal cancelled: ${p.objective ?? ""}`,
   "run.goalStopFailed": () =>
     "The goal could not be stopped, so the provider may continue it after your next message. Send /goal clear to remove it.",
   "run.outputLimit": () => "The reply hit the model's output length limit and was cut off.",

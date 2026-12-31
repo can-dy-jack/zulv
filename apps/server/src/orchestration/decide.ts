@@ -1,5 +1,6 @@
 import { join, relative } from "node:path";
 import {
+  type MessageRef,
   DEFAULT_RUNTIME_MODE,
   MAX_ATTACHMENTS,
   MAX_IMAGES,
@@ -32,6 +33,7 @@ import {
   type TurnItem,
   isCompactRun,
 } from "@zulv/contracts";
+import { messageText, ref } from "../messages.ts";
 import { clipGraphemes, seedTitle } from "../threads/threadTitle.ts";
 
 export type Decision =
@@ -462,6 +464,51 @@ function goalFields(state: ThreadProjection, text: string): Pick<Run, "goal"> {
   if (word !== "resume") return { goal: { objective: argument } };
   const last = state.runs.findLast((run) => run.goal !== undefined);
   return { goal: { objective: last?.goal?.objective ?? "" } };
+}
+
+/** 时间线上关于目标的提示,带原文全文(要能复制);不知道原文时用不带名字的说法。 */
+export function goalNotice(
+  event: "started" | "resumed" | "paused" | "cancelled",
+  objective: string,
+): MessageRef {
+  const text = objective.trim();
+  const params = { objective: text };
+  if (event === "started") return ref("run.goalStarted", params);
+  if (event === "resumed") return ref("run.goalResumed", params);
+  if (event === "paused")
+    return text === "" ? ref("run.goalPaused") : ref("run.goalPausedNamed", params);
+  return text === "" ? ref("run.goalCleared") : ref("run.goalClearedNamed", params);
+}
+
+/**
+ * 不经过 agent 就停掉或取消了目标(暂停着取消,或回合还没开始):提示接在时间线末尾,挂在最后一个开始过的
+ * 回合上。
+ */
+function goalNoticeItem(
+  state: ThreadProjection,
+  commandId: string,
+  event: "paused" | "cancelled",
+  objective: string,
+  now: string,
+): TurnItem | null {
+  const last = state.turnItems.reduce<TurnItem | undefined>(
+    (found, item) => (found === undefined || item.ordinal > found.ordinal ? item : found),
+    undefined,
+  );
+  if (last === undefined) return null;
+  const message = goalNotice(event, objective);
+  return {
+    id: `goal:${commandId}`,
+    threadId: state.thread.id,
+    runId: last.runId,
+    ordinal: last.ordinal + 1,
+    type: "notice",
+    status: "completed",
+    text: messageText(message),
+    message,
+    tool: null,
+    updatedAt: now,
+  };
 }
 
 function startMessageRun(
@@ -1325,8 +1372,38 @@ export function decide(
       const found = state.runs.find((r) => r.id === command.runId);
       // 取消目标:先在 run 上记下,之后停止的部分和 run.interrupt 一样
       const dropping = command.type === "run.dropGoal";
-      if (dropping && (found?.goal === undefined || found.status === "queued"))
+      if (
+        dropping &&
+        (found?.goal === undefined || found.goal.dropped === true || found.status === "queued")
+      )
         return { ok: true, events: [], effects: [] };
+      // 跑着的回合由 agent 那边停下时报(见 ingestor 的 goal.stopped);停着的、还没开始的这里写
+      const goal = found?.goal;
+      const stopsHere =
+        goal !== undefined &&
+        goal.dropped !== true &&
+        found !== undefined &&
+        (found.status === "starting" || (dropping && !isActiveRunStatus(found.status)));
+      const notice = stopsHere
+        ? goalNoticeItem(
+            state,
+            command.commandId,
+            dropping ? "cancelled" : "paused",
+            goal.objective,
+            ctx.now,
+          )
+        : null;
+      const noticeEvents: DomainEvent[] =
+        notice === null
+          ? []
+          : [
+              {
+                type: "turn-item.updated",
+                threadId: notice.threadId,
+                occurredAt: ctx.now,
+                payload: notice,
+              },
+            ];
       const run =
         dropping && found?.goal !== undefined
           ? { ...found, goal: { ...found.goal, dropped: true as const } }
@@ -1345,12 +1422,12 @@ export function decide(
       if (run === undefined || !isActiveRunStatus(run.status) || run.stopRequested)
         return {
           ok: true,
-          events: dropping && run !== undefined ? [runUpdated(run, ctx.now)] : [],
+          events: dropping && run !== undefined ? [runUpdated(run, ctx.now), ...noticeEvents] : [],
           effects: [],
         };
       // 还没送到 provider:直接结束,并取消那条副作用;队列里的下一条接着开始
       if (run.status === "starting") {
-        const next = promoteNextQueued(state, run.id, ctx.now);
+        const next = promoteNextQueued(state, run.id, ctx.now, (notice?.ordinal ?? 0) + 1);
         // 还没开始的压缩:它的条目也一并收尾
         const item = isCompactRun(run)
           ? state.turnItems.find((entry) => entry.id === run.userItemId)
@@ -1371,6 +1448,7 @@ export function decide(
                   },
                 ]),
             runUpdated({ ...run, status: "interrupted", completedAt: ctx.now }, ctx.now),
+            ...noticeEvents,
             ...(next?.events ?? []),
           ],
         };

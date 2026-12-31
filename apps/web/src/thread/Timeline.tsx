@@ -13,6 +13,7 @@ import {
 import { useAgents } from "../agents/agents.ts";
 import { ProviderIcon } from "../icons/ProviderIcon.tsx";
 import { AttachmentThumbs } from "../composer/AttachmentThumbs.tsx";
+import { GoalNotice, isGoalNotice } from "./GoalNotice.tsx";
 import { formatCredits } from "./usageView.ts";
 import {
   ArrowDown,
@@ -1066,7 +1067,7 @@ const PlainItem = memo(function PlainItem({ item }: { readonly item: TurnItem })
     case "compaction":
       return <CompactionRow item={item} />;
     default:
-      return <Notice text={itemText(item)} />;
+      return isGoalNotice(item) ? <GoalNotice item={item} /> : <Notice text={itemText(item)} />;
   }
 });
 

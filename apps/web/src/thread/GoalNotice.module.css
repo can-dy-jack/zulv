@@ -1,0 +1,39 @@
+/* 和别的时间线提示一样夹在两条细线中间;目标原文可能很长,换行显示、超过几行在里面滚动 */
+.root {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  line-height: calc(var(--font-size-xs) + 10px);
+}
+
+.root::before,
+.root::after {
+  content: "";
+  flex: 1;
+  min-width: var(--space-4);
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+.body {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+/* 和第一行文字对齐 */
+.icon {
+  flex-shrink: 0;
+  margin-top: calc((var(--font-size-xs) + 10px - 13px) / 2);
+}
+
+.text {
+  min-width: 0;
+  max-height: calc((var(--font-size-xs) + 10px) * 5);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

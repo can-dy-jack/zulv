@@ -2066,9 +2066,10 @@ class AcpSession implements ProviderSession {
     if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
       return this.finishTurn("failed", "The provider does not accept images.");
     this.autonomous = autonomousOnPromptStart(this.autonomous);
+    const goalBefore = this.goal;
     if (this.goalStop !== undefined) this.goal = goalOnPrompt(this.goalStop, this.goal, input.text);
     // 不在追目标也要报:上层按消息文字先记过目标,这里纠正(例如带着交接历史发出去的 `/goal` 不会被当命令)
-    if (this.goalStop !== undefined) this.announceGoal(input.runId);
+    if (this.goalStop !== undefined) this.announceGoal(input.runId, goalBefore);
     const runId = input.runId;
     const sequence = ++this.promptSequence;
     this.connection
@@ -2154,7 +2155,7 @@ class AcpSession implements ProviderSession {
     this.resetTurn(runId);
     this.goal = goalOnAutonomousTurn(this.goal);
     this.emit({ type: "turn.started", runId, origin: "agent" });
-    if (this.goal?.live === true) this.announceGoal(runId);
+    if (this.goal?.live === true) this.announceGoal(runId, this.goal);
     this.flushPreamble(runId);
   }
 
@@ -2498,7 +2499,7 @@ class AcpSession implements ProviderSession {
     if (this.goalStop === "claude") {
       const before = this.goal;
       this.goal = goalOnPrompt(this.goalStop, this.goal, input.text);
-      if (this.goal !== before) this.announceGoal(input.runId);
+      if (this.goal !== before) this.announceGoal(input.runId, before);
     }
     // 之后的回复是在回应插话:另起一段,不接在插话前那段文字后面
     if (this.runId === input.runId) this.lastChunk = null;
@@ -3000,9 +3001,16 @@ class AcpSession implements ProviderSession {
     });
   }
 
-  private announceGoal(runId: string): void {
+  /** `before`:这次之前的目标;换了一个并且在追,就是用户刚设下或接回的。 */
+  private announceGoal(runId: string, before: Goal | null): void {
     const objective = this.goal?.live === true ? this.goal.objective : null;
-    this.emit({ type: "goal.updated", runId, objective });
+    const started = objective !== null && this.goal !== before;
+    this.emit({
+      type: "goal.updated",
+      runId,
+      objective,
+      ...(started ? { started: true as const } : {}),
+    });
   }
 
   private async stopGoal(runId: string, action: "pause" | "clear"): Promise<void> {

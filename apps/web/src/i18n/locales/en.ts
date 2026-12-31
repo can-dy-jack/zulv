@@ -2262,6 +2262,10 @@ export const en = {
         "The provider kept working on its own (for example a goal or a background task).",
       goalPaused: "The goal is paused. Resume or cancel it above the message box.",
       goalCleared: "The goal was cancelled.",
+      goalStarted: "Goal started: {{objective}}",
+      goalResumed: "Goal resumed: {{objective}}",
+      goalPausedNamed: "Goal paused: {{objective}}",
+      goalClearedNamed: "Goal cancelled: {{objective}}",
       goalStopFailed:
         "The goal could not be stopped, so the provider may continue it after your next message. Send /goal clear to remove it.",
       ultracodeFailed:

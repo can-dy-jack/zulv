@@ -280,6 +280,8 @@ export type AdapterEvent =
       readonly type: "goal.updated";
       readonly runId: string;
       readonly objective: string | null;
+      /** 这次是用户的 `/goal` 设下或接回了目标;agent 续跑同一个目标不带。 */
+      readonly started?: true;
     }
   | {
       /** 用户停止了一个在追目标的回合,适配器顺带让 agent 暂停或清除目标(发在 `turn.terminal` 之前)。 */

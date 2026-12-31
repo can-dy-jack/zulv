@@ -57,6 +57,9 @@ async function sendAndStop(
 /** 假 agent 每 20ms 回显一个词:词多就停得着。 */
 const OBJECTIVE = Array.from({ length: 200 }, () => "keep").join(" ");
 
+const started = (objective: string) => ({ key: "run.goalStarted", params: { objective } });
+const paused = (objective: string) => ({ key: "run.goalPausedNamed", params: { objective } });
+
 const notices = (p: ThreadProjection) =>
   p.turnItems.flatMap((item) => (item.message?.key.startsWith("run.goal") ? [item.message] : []));
 const replies = (p: ThreadProjection) =>
@@ -70,7 +73,7 @@ describe("stopping a run that pursues a goal", () => {
     const core = start("--goal=claude");
     const projection = await sendAndStop(core, `/goal ${OBJECTIVE}`);
     expect(projection.runs.map((run) => run.status)).toEqual(["interrupted"]);
-    expect(notices(projection)).toEqual([{ key: "run.goalPaused" }]);
+    expect(notices(projection)).toEqual([started(OBJECTIVE), paused(OBJECTIVE)]);
     expect(replies(projection)).not.toContain("Goal clear");
     expect(projection.runs[0]!.goal).toEqual({ objective: OBJECTIVE });
   });
@@ -79,7 +82,8 @@ describe("stopping a run that pursues a goal", () => {
     const core = start("--autonomous", "--goal=codex");
     const projection = await sendAndStop(core, "/goal slow", (run) => run.origin === "agent");
     expect(projection.runs.at(-1)!.status).toBe("interrupted");
-    expect(notices(projection)).toEqual([{ key: "run.goalPaused" }]);
+    // 续跑的回合不再报一次"开始"
+    expect(notices(projection)).toEqual([started("slow"), paused("slow")]);
     expect(replies(projection)).not.toContain("Goal pause");
     expect(projection.runs.at(-1)!.goal).toEqual({ objective: "slow", resume: "/goal resume" });
   });
@@ -110,7 +114,10 @@ describe("stopping a run that pursues a goal", () => {
     const projection = await waitForProjection(core, threadId, settled, 10_000);
     expect(projection.runs[0]!.status).toBe("interrupted");
     expect(projection.runs[0]!.goal).toEqual({ objective: OBJECTIVE, dropped: true });
-    expect(notices(projection)).toEqual([{ key: "run.goalCleared" }]);
+    expect(notices(projection)).toEqual([
+      started(OBJECTIVE),
+      { key: "run.goalClearedNamed", params: { objective: OBJECTIVE } },
+    ]);
   });
 
   it("codex: resuming keeps the objective", async () => {
@@ -119,9 +126,31 @@ describe("stopping a run that pursues a goal", () => {
     const threadId = stopped.thread.id;
     core.sink.dispatch(messageCommand(threadId, "/goal resume"));
     const running = await waitForProjection(core, threadId, (p) =>
-      p.runs.some((run) => run.ordinal === 3 && run.status === "running"),
+      notices(p).some((notice) => notice.key === "run.goalResumed"),
     );
     expect(running.runs[2]!.goal).toEqual({ objective: "slow" });
+    expect(notices(running).at(-1)).toEqual({
+      key: "run.goalResumed",
+      params: { objective: "slow" },
+    });
+  });
+
+  it("says which goal was cancelled when a paused one is dropped", async () => {
+    const core = start("--goal=claude");
+    const stopped = await sendAndStop(core, `/goal ${OBJECTIVE}`);
+    const threadId = stopped.thread.id;
+    core.sink.dispatch({
+      type: "run.dropGoal",
+      commandId: id("cmd"),
+      threadId,
+      runId: stopped.runs[0]!.id,
+    });
+    const projection = loadProjection(core.db, threadId)!;
+    expect(notices(projection).at(-1)).toEqual({
+      key: "run.goalClearedNamed",
+      params: { objective: OBJECTIVE },
+    });
+    expect(projection.turnItems.at(-1)!.message?.key).toBe("run.goalClearedNamed");
   });
 
   it("codex: keeps a steered /goal queued so that it runs as a command", async () => {
@@ -146,7 +175,7 @@ describe("stopping a run that pursues a goal", () => {
     const core = start("--goal=claude", "--goal-fail");
     const projection = await sendAndStop(core, `/goal ${OBJECTIVE}`);
     expect(projection.runs.map((run) => run.status)).toEqual(["interrupted"]);
-    expect(notices(projection)).toEqual([{ key: "run.goalStopFailed" }]);
+    expect(notices(projection)).toEqual([started(OBJECTIVE), { key: "run.goalStopFailed" }]);
   });
 
   it("leaves the goal alone when the stopped turn is an ordinary one", async () => {
