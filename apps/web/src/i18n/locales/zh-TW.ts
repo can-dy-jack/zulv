@@ -903,6 +903,7 @@ export const zhTW = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    cite: "加入對話",
     turnCredits: "這一輪用掉 {{credits}}（供應商回報）",
     steered: "回合中插話",
     thinking: "思考中",

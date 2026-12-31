@@ -490,7 +490,7 @@ const AssistantRow = memo(function AssistantRow({
     <div className={`${styles.assistant} selectable`} data-status={item.status}>
       {images.length > 0 && <AttachmentThumbs attachments={images} size="large" />}
       {text !== "" && (
-        <div data-find-text data-find-item={item.id}>
+        <div data-find-text data-find-item={item.id} data-citable>
           <RichText text={text} streaming={streaming} streamingId={item.id} />
         </div>
       )}

@@ -906,6 +906,7 @@ export const zhCN = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    cite: "添加到对话",
     turnCredits: "这一轮用掉 {{credits}}（提供商报告）",
     steered: "回合中插话",
     thinking: "思考中",

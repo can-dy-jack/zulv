@@ -88,6 +88,7 @@ import {
   type EditedMessage,
   type TimelineRewind,
 } from "./Timeline.tsx";
+import { SelectionQuote } from "./SelectionQuote.tsx";
 import { RewindBar } from "./RewindBar.tsx";
 import { useRewindSession } from "./rewindSession.ts";
 import { copyAttachment } from "../composer/attachments.ts";
@@ -1148,6 +1149,7 @@ export function ThreadView({
                         )}
                       </FadeIn>
                     ))}
+                    {canWrite && !agentMissing && !agentOff && <SelectionQuote />}
                     <Composer
                       draftKey={threadDraftKey(threadId)}
                       activeRun={activeRun}

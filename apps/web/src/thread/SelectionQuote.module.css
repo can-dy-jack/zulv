@@ -1,0 +1,15 @@
+/* 浮在选区上方(放不下时在下方);left / top 是按钮锚点 */
+.root {
+  composes: surface from "../ui/Popover.module.css";
+  position: fixed;
+  z-index: 40;
+  padding: 2px;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+  transform: translate(-50%, -100%);
+  -webkit-app-region: no-drag;
+}
+
+.root[data-below] {
+  transform: translate(-50%, 0);
+}

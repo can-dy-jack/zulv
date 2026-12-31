@@ -930,6 +930,7 @@ export const en = {
     tooMany: "{{max}}+",
   },
   timeline: {
+    cite: "Add to chat",
     turnCredits: "This turn used {{credits}} (reported by the provider)",
     steered: "Sent during the turn",
     thinking: "Thinking",
