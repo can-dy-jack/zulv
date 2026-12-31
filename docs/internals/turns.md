@@ -70,7 +70,7 @@
 
 `session/prompt` 返回后,有的 agent 会自己再开回合(Codex 的 `/goal` 续轮、后台任务、子 agent 跑完后的续轮)。这些回合没有 prompt 也没有 `stopReason`。不接住的话,更新因为不属于任何 run 被丢掉,审批被自动取消,界面却显示已完成。
 
-- **自发回合是 `origin: "agent"` 的 run,复用普通回合的一切。** 用户这时发消息照常排队,停止照常走 `session/cancel`(实测 Codex 会停住 goal、不再续),审批卡照常出。它没有用户消息,时间线靠开头那条提示定位,所以不能从它回退。
+- **自发回合是 `origin: "agent"` 的 run,复用普通回合的一切。** 用户这时发消息照常排队,停止照常走 `session/cancel`(它只停当前回合,不结束 goal,见下面的"目标模式"),审批卡照常出。它没有用户消息,时间线靠开头那条提示定位,所以不能从它回退。
 - **线程里已有活跃或排队的 run 时不开。** 这时说不清输出属于谁,宁可当过期丢掉。排队的消息开始前会先把还没收尾的自发回合结束。
 - **只认明确的信号,ACP v1 没有标准的。** v2 才有 `state_update`,zulv 握手是 `protocolVersion: 1`。状态机在 [`acpAutonomous.ts`](../../packages/provider-acp/src/server/acpAutonomous.ts)(有测试),端到端见 [`agentInitiated.test.ts`](../../apps/server/test/agentInitiated.test.ts)。
 - **Codex**(codex-acp 2.2.2、2.13.0、2.16.1 都有):`session_info_update` 的 `_meta.codex.threadStatus.type` 报 `active` / `idle`。实测顺序是 `idle` → prompt 响应 → `active`,但响应和 `active` 谁先到不保证;回合之间的 `idle` 和下一个 `active` 常在同一毫秒到,所以 `idle` 之后要等一小段时间没有 `active` 才收尾,相邻的自发回合合成一个 run。codex-acp 对没跑过任何 prompt 的会话(重启后接回、goal 自动续跑)里的审批直接拒绝。
@@ -78,6 +78,19 @@
 - **opencode**(2.5.1 实测):连忙闲信号都没有。父回合返回时还有子 agent 或后台 shell 在跑,它在后台继续转发输出,子 agent 跑完后自己再跑一轮,只推思考、工具和回复,不发开始结束,也不报用量。对它开 `quietTurns`:开过回合以后,回合外到的新输出(不是上个回合见过的消息的尾巴,也不在回放、探测、本地命令里)开一个自发回合,安静一段时间且没有在跑的工具、没有等回答的请求才收尾。判早了只是拆成两个自发回合,不丢内容。这种回合的 token 记不到。
 - **Mistral Vibe**(vibe-acp 3.2.3,源码核对 + 实测):loop(`_loops/create`)和 goal(模型工具 `create_goal`)续的回合没有任何开始结束信号,源码注释原文是 "ACP clients cannot see turns the agent starts (loops, goals)",同样开 `quietTurns`。resume 只推 `usage_update` 和命令列表、不回放历史,所以不会误开回合。断线重连后再 attach 的 snapshot reconcile 没实测,是已知风险。
 - **已知边界。** 用户消息刚开始、`startTurn` 还没发出的瞬间恰好来了 `active`,自发回合的内容会记到那条用户消息的 run 上。
+
+## 目标模式(`/goal`)
+
+`/goal` 作为 agent 命令发出去,续轮按上一节接住;zulv 只额外做一件事:停止在追目标的回合时顺带停掉目标。下面是 claude-agent-acp 0.120.1(Claude Code 2.1.355,第三方模型)和 codex-acp 2.18.0(codex 0.180.0)在 2026-12-31 的实测,脚本是 [`goal-probe.ts`](../../apps/server/scripts/goal-probe.ts)。
+
+- **停止不结束目标。** 两家在 `session/cancel` 后都不再自己续,但下一条普通消息跑完就接着追目标。所以停止时还要调 `_session/goal`(Claude `clear`,Codex `pause`;先取消再调,实测之后的消息不再续),并在时间线写明,见 [`acpGoal.ts`](../../packages/provider-acp/src/server/acpGoal.ts)。
+- **目标记在 run 上(`Run.goal`),不记在线程上。** 输入框上方的目标栏只看正在跑或最后一个回合:换 Provider、回退、分支都不用另外清理。代价是 Codex 暂停后发过别的消息,栏就不再显示,只剩时间线里的提示。进行中要停下用停止按钮;暂停时的"继续" / "清除"发的就是 `/goal` 命令。
+- **目标消息不能带图片,也不插话给 Codex。** codex-acp 解析命令只取第一段文字(源码核对),图片会静默丢掉,所以输入框的目标开关开着时拦住图片。插话里的 `/goal` 它当普通文字,适配器不接,留在队列里。
+- **有没有在追目标是推断的。** agent 不向 zulv 报状态,只能从发过的 `/goal` 和回合起止推断,且只记在内存里:服务端重启或会话重开后,agent 自己恢复的目标认不出来,停止时不会清。目标完成后 Codex 再收到 `pause` 会把它改成暂停;没有目标时 `pause` 报错。
+- **`_session/goal` 不声明任何能力就能调。** `clear` 实测当场停住。动作两家是 `set` / `clear`,Codex 另有 `pause` / `resume`(暂停和继续只在声明了 AIR 的会话上测过)。Codex 的 `set` / `resume` 要等续出的第一轮结束才返回。
+- **插话发 `/goal clear`:Claude 生效,Codex 当普通文字交给模型,目标照旧。**
+- **目标状态只发给声明了 `_meta.jetbrains.air` 的客户端,别为了它声明。** 它同时换掉工具调用的格式:Claude 的 `tool_call` 不再带 `rawInput`、更新里没有 `toolResponse`;Codex 的终端输出格式和提问选项也不同(后者是源码核对)。Claude 声明了也只在设置和清除时发快照,目标达成后不发 null。
+- **Codex 续轮的 token 记不到。** 只有 `/goal` 那条 prompt 的响应带用量。Claude 整个目标是一个 prompt,用量在响应里。
 
 ## 回复文本的推送
 

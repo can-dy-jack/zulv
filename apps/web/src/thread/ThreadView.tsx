@@ -88,6 +88,8 @@ import {
   type EditedMessage,
   type TimelineRewind,
 } from "./Timeline.tsx";
+import { GoalBar } from "./GoalBar.tsx";
+import { currentGoal } from "./runGoal.ts";
 import { SelectionQuote } from "./SelectionQuote.tsx";
 import { RewindBar } from "./RewindBar.tsx";
 import { useRewindSession } from "./rewindSession.ts";
@@ -809,6 +811,7 @@ export function ThreadView({
       void thread.send({ type: "thread.setModel", commandId: newId(), threadId, modelId });
   };
   const forkedFrom = projection.thread.forkedFrom;
+  const goal = currentGoal(projection.runs, currentAgentId);
 
   // 标题菜单里的线程操作:收纳、复制、删除
   const busy = activeRun !== undefined || queuedRuns.length > 0;
@@ -1149,6 +1152,22 @@ export function ThreadView({
                         )}
                       </FadeIn>
                     ))}
+                    {goal !== null && (
+                      <GoalBar
+                        goal={goal}
+                        disabled={!canWrite || agentMissing || agentOff || busy}
+                        onCommand={(text) =>
+                          void thread.send({
+                            type: "message.dispatch",
+                            commandId: newId(),
+                            threadId,
+                            runId: newId(),
+                            itemId: newId(),
+                            text,
+                          })
+                        }
+                      />
+                    )}
                     {canWrite && !agentMissing && !agentOff && <SelectionQuote />}
                     <Composer
                       draftKey={threadDraftKey(threadId)}
@@ -1309,6 +1328,10 @@ export function ThreadView({
                         plan: !planUnsupported,
                       }}
                       plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
+                      goal={{
+                        available: agent?.capabilities.goal === true,
+                        asksApproval: approvals && currentRuntimeMode !== "full-access",
+                      }}
                       rewinding={
                         rewinding === null || rewind === null
                           ? null

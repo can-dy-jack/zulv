@@ -36,6 +36,14 @@ import {
   freshAutonomous,
   type AutonomousState,
 } from "./acpAutonomous.ts";
+import {
+  goalOnAutonomousTurn,
+  goalOnCompleted,
+  goalOnPrompt,
+  goalStopAction,
+  type Goal,
+  type GoalStop,
+} from "./acpGoal.ts";
 import { acpSlashCommands, type AcpAvailableCommand } from "./acpCommands.ts";
 import { createDroidUsageTracker, type DroidUsageTracker } from "./acpDroidUsage.ts";
 import {
@@ -141,6 +149,10 @@ export interface AcpAdapterOptions {
    * 没有等回答的请求就收尾(见 `startsQuietTurn`)。这种回合的 token 记不到。
    */
   readonly quietTurns?: boolean;
+  /**
+   * 停止回合时顺带停掉目标(`_session/goal`)。核对过 claude-agent-acp 0.120.1 和 codex-acp 2.18.0,见 `acpGoal.ts`。
+   */
+  readonly goalStop?: GoalStop;
   /**
    * 声明 `plan`(核对过 codex-acp):待办清单改发 `plan_update`(`type: "items"`),计划模式写的 Markdown 计划
    * 随写随发 `plan_update`(`type: "markdown"`,每次是完整的当前内容),清单清空发 `plan_removed`。
@@ -759,6 +771,8 @@ const vibeCardError = (update: SessionUpdate): string | undefined => {
   return undefined;
 };
 const INSPECT_TIMEOUT_MS = 15_000;
+/** 停目标实测都在一秒内返回;要短于停止回合的看门狗。 */
+const GOAL_STOP_TIMEOUT_MS = 5000;
 
 /** JSON-RPC 错误里 `data._meta`(`AcpRequestError` 带着原样的 `data`);别的错误没有。 */
 const errorMeta = (error: unknown): unknown =>
@@ -1580,6 +1594,7 @@ export function createAcpAdapter(options: AcpAdapterOptions): ProviderAdapter {
             reopened === null || branch?.from !== undefined,
           );
         session.quietTurns = ephemeral !== true && options.quietTurns === true;
+        session.goalStop = ephemeral !== true ? options.goalStop : undefined;
         session.vibeCompaction = ephemeral !== true && options.vibeCompaction === true;
         session.kiroAutopilot = ephemeral !== true && options.kiroAutopilot === true;
         session.modePersistsGlobally = ephemeral !== true && options.modePersistsGlobally === true;
@@ -1847,6 +1862,11 @@ class AcpSession implements ProviderSession {
   droidUsage: DroidUsageTracker | null = null;
   /** 见 `AcpAdapterOptions.quietTurns`。 */
   quietTurns = false;
+  /** 见 `AcpAdapterOptions.goalStop`。 */
+  goalStop: GoalStop | undefined;
+  private goal: Goal | null = null;
+  /** 正在调 `_session/goal`:回合的收尾等它,期间 agent 回的说明文字不进对话。 */
+  private stoppingGoal = false;
   /** 见 `AcpAdapterOptions.vibeCompaction`。 */
   vibeCompaction = false;
   /** 见 `AcpAdapterOptions.kiroAutopilot`。 */
@@ -2045,6 +2065,8 @@ class AcpSession implements ProviderSession {
     if ((input.images?.length ?? 0) > 0 && !this.acceptsImages)
       return this.finishTurn("failed", "The provider does not accept images.");
     this.autonomous = autonomousOnPromptStart(this.autonomous);
+    if (this.goalStop !== undefined) this.goal = goalOnPrompt(this.goalStop, this.goal, input.text);
+    if (this.goal?.live === true) this.announceGoal(input.runId);
     const runId = input.runId;
     const sequence = ++this.promptSequence;
     this.connection
@@ -2128,7 +2150,9 @@ class AcpSession implements ProviderSession {
     }
     const runId = randomUUID();
     this.resetTurn(runId);
+    this.goal = goalOnAutonomousTurn(this.goal);
     this.emit({ type: "turn.started", runId, origin: "agent" });
+    if (this.goal?.live === true) this.announceGoal(runId);
     this.flushPreamble(runId);
   }
 
@@ -2417,7 +2441,9 @@ class AcpSession implements ProviderSession {
       this.stopRequested ||
       this.probe !== null ||
       this.closedFired ||
-      (images.length > 0 && !this.acceptsImages)
+      (images.length > 0 && !this.acceptsImages) ||
+      // codex 把插话里的 `/goal` 当普通文字:不接,留在队列里按命令发
+      (this.goalStop === "codex" && /^\/goal(\s|$)/.test(input.text))
     )
       return false;
     const prompt = [
@@ -2466,6 +2492,12 @@ class AcpSession implements ProviderSession {
       return false;
     }
     if (result?.outcome !== "injected") return false;
+    // claude 把插话里的 `/goal` 当命令执行,codex 只当普通文字
+    if (this.goalStop === "claude") {
+      const before = this.goal;
+      this.goal = goalOnPrompt(this.goalStop, this.goal, input.text);
+      if (this.goal !== before) this.announceGoal(input.runId);
+    }
     // 之后的回复是在回应插话:另起一段,不接在插话前那段文字后面
     if (this.runId === input.runId) this.lastChunk = null;
     this.emit({ type: "turn.steered", runId: input.runId, steerId: input.steerId });
@@ -2913,7 +2945,16 @@ class AcpSession implements ProviderSession {
       this.autoIdleTimer = null;
     }
     const runId = this.runId;
-    if (runId === null) return;
+    if (runId === null || this.stoppingGoal) return;
+    if (this.goalStop !== undefined) {
+      const action = this.stopRequested ? goalStopAction(this.goalStop, this.goal) : null;
+      if (action !== null) {
+        void this.stopGoal(runId, action).then(() => this.finishTurn(status, error, limit));
+        return;
+      }
+      if (status === "completed" && !this.stopRequested && limit === undefined)
+        this.goal = goalOnCompleted(this.goalStop, this.goal);
+    }
     // 没有输出的回合:报过两个游标才知道第一个是 prompt 之前的(另一个是对话末尾的)
     if (this.anchorCandidates.length >= 2) this.settleAnchor(runId);
     // 重试没等到结束通知回合就结束了:按回合的结局收尾
@@ -2955,6 +2996,35 @@ class AcpSession implements ProviderSession {
       error: status === "failed" && this.stopRequested ? null : error,
       ...(limit === undefined ? {} : { limit }),
     });
+  }
+
+  private announceGoal(runId: string): void {
+    const objective = this.goal?.live === true ? this.goal.objective : null;
+    this.emit({ type: "goal.updated", runId, objective });
+  }
+
+  private async stopGoal(runId: string, action: "pause" | "clear"): Promise<void> {
+    const objective = this.goal?.objective ?? "";
+    this.goal = null;
+    this.stoppingGoal = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let ok = true;
+    try {
+      await Promise.race([
+        this.connection.request("_session/goal", { sessionId: this.sessionId, action }),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), GOAL_STOP_TIMEOUT_MS);
+          timer.unref?.();
+        }),
+      ]);
+    } catch (error) {
+      ok = false;
+      console.warn("could not stop the agent's goal", error);
+    } finally {
+      clearTimeout(timer);
+      this.stoppingGoal = false;
+    }
+    this.emit({ type: "goal.stopped", runId, action, objective, ok });
   }
 
   /** 收尾正在进行的那轮重试;没有就什么都不做。`attempt` / `error` 不给就用这轮记下的。 */
@@ -3250,6 +3320,8 @@ class AcpSession implements ProviderSession {
         return;
       }
     }
+    // 停目标时 agent 回的一句英文说明由 `goal.stopped` 代替
+    if (this.stoppingGoal) return;
     // 子 agent 自己的文字和思考(Claude 的流式块带 `_meta.claudeCode.parentToolUseId`):它的结论会作为派出它的
     // 工具调用的输出回来,不混进主回复(Claude Code 自己的界面也不显示)
     if (

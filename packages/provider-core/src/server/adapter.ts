@@ -274,6 +274,22 @@ export type AdapterEvent =
       readonly origin: "agent";
     }
   | {
+      /** 这个回合在追目标(原文不知道时是空串);null:不追了。停止时的变化走 `goal.stopped`。 */
+      readonly type: "goal.updated";
+      readonly runId: string;
+      readonly objective: string | null;
+    }
+  | {
+      /** 用户停止了一个在追目标的回合,适配器顺带让 agent 暂停或清除目标(发在 `turn.terminal` 之前)。 */
+      readonly type: "goal.stopped";
+      readonly runId: string;
+      readonly action: "pause" | "clear";
+      /** 目标原文,不知道时是空串。 */
+      readonly objective: string;
+      /** false:没停住,下一条消息后 agent 可能接着追目标。 */
+      readonly ok: boolean;
+    }
+  | {
       /**
        * 一个回合(`startTurn` 发出的那次 prompt)消耗的 token。只在 agent 真的上报了才发,不上报 ≠ 0。
        * 各项互不重叠:`input` 不含缓存部分,`reasoning` 是 `output` 的子集(只用于展示)。

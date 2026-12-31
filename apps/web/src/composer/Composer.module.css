@@ -144,8 +144,8 @@
   overflow: hidden;
 }
 
-/* 计划模式开着时的标签:图标是关闭按钮,悬停或聚焦时变成 × */
-.planChip {
+/* 计划、目标开着时的标签:图标是关闭按钮,悬停或聚焦时变成 × */
+.modeChip {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
@@ -159,7 +159,7 @@
   user-select: none;
 }
 
-.planChipClose {
+.modeChipClose {
   display: grid;
   flex: none;
   place-items: center;
@@ -169,48 +169,58 @@
   color: var(--text-2);
 }
 
-.planChipIcon,
-.planChipX {
+.modeChipIcon,
+.modeChipX {
   grid-area: 1 / 1;
   transition: opacity var(--duration-fast) var(--ease);
 }
 
-.planChipX {
+.modeChipX {
   opacity: 0;
 }
 
-.planChipClose:not(:disabled):hover,
-.planChipClose:focus-visible {
+.modeChipClose:not(:disabled):hover,
+.modeChipClose:focus-visible {
   background: var(--bg-hover);
   color: var(--text-1);
 }
 
-.planChipClose:focus-visible {
+.modeChipClose:focus-visible {
   outline: none;
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-.planChipClose:not(:disabled):hover .planChipIcon,
-.planChipClose:focus-visible .planChipIcon {
+.modeChipClose:not(:disabled):hover .modeChipIcon,
+.modeChipClose:focus-visible .modeChipIcon {
   opacity: 0;
 }
 
-.planChipClose:not(:disabled):hover .planChipX,
-.planChipClose:focus-visible .planChipX {
+.modeChipClose:not(:disabled):hover .modeChipX,
+.modeChipClose:focus-visible .modeChipX {
   opacity: 1;
 }
 
-.planChipLabel {
+.modeChipLabel {
+  white-space: nowrap;
+}
+
+.modeHint {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 /* 底栏放不下时只留图标(悬停仍有说明) */
 @container composer-bar (max-width: 400px) {
-  .planChip {
+  .modeChip {
     padding-right: 3px;
   }
 
-  .planChipLabel {
+  .modeChipLabel,
+  .modeHint {
     display: none;
   }
 }

@@ -48,6 +48,8 @@ import { createInterface } from "node:readline";
 // Ultracode:--ultracode 时模拟 Claude Code:fake-smart 多一档 xhigh,公布 /effort 命令(参数提示里写着 ultracode),
 //   收到 `/effort ultracode on|off` 就开关(回一句话,不算回合内容),开着时回复前缀里带 `<ultracode>`;
 //   改强度或换模型会把它关掉。
+// 目标:`_session/goal` 照 claude-agent-acp 0.120.1 先回一句 "Goal <action>" 再返回;--goal-fail 时报错。
+//   `--goal=claude|codex` 只给适配器配置用(见 helpers.ts)。
 // 回合用量:--turn-usage 时每个 prompt 的响应里带 codex-acp 形状的 `usage`(603 输入、72448 缓存读、492 输出、324 思考)
 //   和 `_meta.quota.model_usage`(模型名 fake-model)。
 //   --turn-usage-opencode / --turn-usage-grok 模拟 opencode / grok 实测的形状(口径见 acpAdapter 的 turnUsage)。
@@ -1430,6 +1432,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         ? { outcome: "injected" }
         : { outcome: "promptRequired", reason: "noRunningTurn" },
     });
+  } else if (request.method === "_session/goal") {
+    if (process.argv.includes("--goal-fail"))
+      send({ jsonrpc: "2.0", id: request.id, error: { code: -32603, message: "no goal exists" } });
+    else {
+      message(String(request.params?.sessionId), `Goal ${String(request.params?.action)}`);
+      send({ jsonrpc: "2.0", id: request.id, result: {} });
+    }
   } else if (request.method === "session/cancel") {
     cancelled = true;
   } else if (request.id !== undefined && pending.has(request.id)) {

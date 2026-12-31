@@ -850,7 +850,13 @@ export function decide(
         events: [
           { type: "thread.created", ...at, payload: thread },
           ...copied.map((run, index) => {
-            const { queuedText: _text, queuedAttachments: _attachments, ...rest } = run;
+            // 目标在源线程的 agent 会话里,分支出来的线程不带
+            const {
+              queuedText: _text,
+              queuedAttachments: _attachments,
+              goal: _goal,
+              ...rest
+            } = run;
             return {
               type: "run.created" as const,
               ...at,

@@ -17,11 +17,14 @@ export interface StoredDraft {
   readonly at: number;
   /** 草稿里收起的长粘贴(占位符对应的原文),见 `pastedText.ts`。 */
   readonly pastes?: ReadonlyArray<Paste>;
+  /** 这份草稿要作为目标发出。 */
+  readonly goal?: true;
 }
 
 export interface LoadedDraft {
   readonly text: string;
   readonly pastes: ReadonlyArray<Paste>;
+  readonly goal: boolean;
 }
 
 /** 读回来的东西不可信(旧版本、手改过):逐项校验,认不出的丢掉。纯函数,方便测试。 */
@@ -30,13 +33,14 @@ export function parseDrafts(value: unknown): Record<string, StoredDraft> {
   const drafts: Record<string, StoredDraft> = {};
   for (const [key, entry] of Object.entries(value)) {
     if (typeof entry !== "object" || entry === null) continue;
-    const { text, at, pastes } = entry as { text?: unknown; at?: unknown; pastes?: unknown };
+    const { text, at, pastes, goal } = entry as Record<string, unknown>;
     if (typeof text !== "string" || text === "") continue;
     const live = livePastes(text, parsePastes(pastes));
     drafts[key] = {
       text,
       at: typeof at === "number" ? at : 0,
       ...(live.length > 0 ? { pastes: live } : {}),
+      ...(goal === true ? { goal } : {}),
     };
   }
   return drafts;
@@ -49,13 +53,20 @@ export function withDraft(
   text: string,
   at: number,
   pastes: ReadonlyArray<Paste> = [],
+  goal = false,
 ): Record<string, StoredDraft> {
   const next = { ...drafts };
   const live = livePastes(text, pastes);
   const tooBig =
     live.reduce((sum, paste) => sum + paste.text.length, 0) > MAX_PERSISTED_PASTE_CHARS;
   if (text.trim() === "" || tooBig) delete next[key];
-  else next[key] = { text, at, ...(live.length > 0 ? { pastes: live } : {}) };
+  else
+    next[key] = {
+      text,
+      at,
+      ...(live.length > 0 ? { pastes: live } : {}),
+      ...(goal ? { goal } : {}),
+    };
   return Object.fromEntries(
     Object.entries(next)
       .sort(([, a], [, b]) => b.at - a.at)
@@ -73,20 +84,26 @@ function readAll(): Record<string, StoredDraft> {
 
 export function loadDraft(key: string): LoadedDraft {
   const stored = readAll()[key];
-  return { text: stored?.text ?? "", pastes: stored?.pastes ?? [] };
+  return { text: stored?.text ?? "", pastes: stored?.pastes ?? [], goal: stored?.goal === true };
 }
 
-export function saveDraft(key: string, text: string, pastes: ReadonlyArray<Paste> = []): void {
+export function saveDraft(
+  key: string,
+  text: string,
+  pastes: ReadonlyArray<Paste> = [],
+  goal = false,
+): void {
   const before = readAll();
   const live = livePastes(text, pastes);
   const same =
     before[key]?.text === text &&
+    (before[key]?.goal === true) === goal &&
     JSON.stringify(before[key]?.pastes ?? []) === JSON.stringify(live);
   if (same || (before[key] === undefined && text.trim() === "")) return;
   try {
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify(withDraft(before, key, text, Date.now(), pastes)),
+      JSON.stringify(withDraft(before, key, text, Date.now(), pastes, goal)),
     );
   } catch {
     // 存不下就算了:只是少了"刷新后草稿还在"
@@ -94,18 +111,23 @@ export function saveDraft(key: string, text: string, pastes: ReadonlyArray<Paste
 }
 
 /** 输入框里调用:草稿变了稍等一下就存;换草稿、卸载(切线程)和关页面时立刻存。 */
-export function usePersistedDraft(key: string, draft: string, pastes: ReadonlyArray<Paste>): void {
+export function usePersistedDraft(
+  key: string,
+  draft: string,
+  pastes: ReadonlyArray<Paste>,
+  goal: boolean,
+): void {
   // 在 effect 里更新:换 `key` 时下面的清理先跑,拿到的还是旧草稿那一份
-  const latest = useRef({ key, draft, pastes });
+  const latest = useRef({ key, draft, pastes, goal });
   useEffect(() => {
-    latest.current = { key, draft, pastes };
-    const timer = setTimeout(() => saveDraft(key, draft, pastes), SAVE_DELAY_MS);
+    latest.current = { key, draft, pastes, goal };
+    const timer = setTimeout(() => saveDraft(key, draft, pastes, goal), SAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [key, draft, pastes]);
+  }, [key, draft, pastes, goal]);
   useEffect(() => {
     const flush = () => {
-      const { key: current, draft: text, pastes: held } = latest.current;
-      saveDraft(current, text, held);
+      const { key: current, draft: text, pastes: held, goal: on } = latest.current;
+      saveDraft(current, text, held, on);
     };
     window.addEventListener("pagehide", flush);
     return () => {

@@ -32,6 +32,7 @@ import {
   Square,
   TriangleAlert,
   X,
+  Target,
 } from "lucide-react";
 import ArrowUp from "kubai-icons-react/line/icons/arrow-up";
 import AtSign from "kubai-icons-react/line/icons/at-sign";
@@ -83,6 +84,8 @@ import { useWorkspaceFiles } from "./useWorkspaceFiles.ts";
 import styles from "./Composer.module.css";
 import { Button } from "../ui/Button.tsx";
 import { Menu, type MenuItem } from "../ui/Menu.tsx";
+import { goalMessage } from "./goalCommand.ts";
+import { ModeChip } from "./ModeChip.tsx";
 import { IconSwap } from "../ui/Motion.tsx";
 import { useThreadViewPrefs } from "../thread/threadViewPrefs.ts";
 import { PandaMascot } from "./mascot/PandaMascot.tsx";
@@ -164,6 +167,11 @@ interface ComposerProps {
   readonly suggestion?: string | undefined;
   /** 输入框为空时按 ↑ 召回发过的消息(从旧到新),按键时才取。不传就没有。 */
   readonly history?: () => ReadonlyArray<PromptHistoryEntry>;
+  /**
+   * 目标模式:"+" 菜单里选了之后,下一条消息作为目标发出(补上 `/goal `),发完就关。`available`:这个
+   * Provider 支持;`asksApproval`:当前权限模式下可能停下等审批,标签旁提醒一句。
+   */
+  readonly goal?: { readonly available: boolean; readonly asksApproval: boolean };
   readonly plan?: {
     readonly on: boolean;
     /** 这个 Provider 确定没有计划模式:菜单项置灰。 */
@@ -202,6 +210,7 @@ export function Composer({
   attachments: attachGate,
   menus,
   plan,
+  goal: goalGate,
   rewinding = null,
   suggestion,
   history,
@@ -237,7 +246,10 @@ export function Composer({
       ...current,
       pastes: typeof next === "function" ? next(current.pastes) : next,
     }));
-  usePersistedDraft(content.slot, draft, pastes);
+  // 目标开关跟着草稿走:切走再回来,写好的目标不会被当成普通消息发出去
+  const goalOn = content.goal && goalGate?.available === true && plan?.on !== true;
+  const setGoal = (goal: boolean) => setContent((current) => ({ ...current, goal }));
+  usePersistedDraft(content.slot, draft, pastes, content.goal);
   const composerTrigger = useComposerTrigger();
   // 翻到的那条历史消息;草稿还和它一字不差才算"正在翻",改了字就自然退出
   const recalled = useRef<(PromptHistoryEntry & { readonly slot: string }) | null>(null);
@@ -368,12 +380,15 @@ export function Composer({
   const attachBlocked = attachGate?.blocked;
   const imagesBlocked = attachGate?.imagesBlocked;
   const imagesPending = images.some((image) => image.status !== "ready");
+  // codex 解析命令时只看文字,图片会被静默丢掉
+  const goalImages = goalOn && images.some((image) => image.image);
   // 按展开后的整条算:收起的长粘贴也在内
   const tooLong = useMemo(
     () => isMessageTooLong(expandPastes(draft, pastes).trim()),
     [draft, pastes],
   );
   const sendBlocked =
+    goalImages ||
     tooLong ||
     sendBlockedReason !== undefined ||
     (images.length > 0 && attachBlocked !== undefined) ||
@@ -412,6 +427,22 @@ export function Composer({
             onSelect: () => insertTrigger("slash"),
           },
         ]),
+    ...(goalGate?.available !== true
+      ? []
+      : [
+          {
+            label: t("goal.mode"),
+            icon: <Target size={14} strokeWidth={1.75} aria-hidden />,
+            description: t("goal.description"),
+            checked: goalOn,
+            onSelect: () => {
+              // 计划模式只做计划,和要一直做到完成的目标不能同时开
+              if (!goalOn && plan?.on === true) plan.onChange(false);
+              setGoal(!goalOn);
+              pendingCaret.current = draft.length;
+            },
+          },
+        ]),
     ...(plan === undefined
       ? []
       : [
@@ -423,7 +454,10 @@ export function Composer({
               plan.unsupported && !plan.on ? t("plan.unsupported") : t("plan.description"),
             disabled: plan.unsupported && !plan.on,
             checked: plan.on,
-            onSelect: () => plan.onChange(!plan.on),
+            onSelect: () => {
+              if (!plan.on) setGoal(false);
+              plan.onChange(!plan.on);
+            },
           },
         ]),
   ];
@@ -432,7 +466,8 @@ export function Composer({
   const mac = isMacPlatform();
   const sendHint = sendKeyLabel(sendKey, mac, draft);
   // 回合接得住插话:默认的方式按偏好,另一种用 ⌘⇧↵
-  const steerable = activeRun?.steerable === true && !activeRun.stopRequested;
+  // 目标只排队:codex 把插话里的 `/goal` 当普通文字
+  const steerable = !goalOn && activeRun?.steerable === true && !activeRun.stopRequested;
   const steerByDefault = shouldSteer({
     busy: activeRun !== undefined,
     steerable,
@@ -477,8 +512,17 @@ export function Composer({
     );
   }
 
-  function send(text: string, steer: boolean) {
-    if (text === "" || sendBlocked) return;
+  /** 目标开着时补上 `/goal `;发出的是目标就把开关关掉。 */
+  function asGoal(text: string): string {
+    if (!goalOn) return text;
+    const message = goalMessage(text);
+    if (message.isGoal) setGoal(false);
+    return message.text;
+  }
+
+  function send(input: string, steer: boolean) {
+    if (input === "" || sendBlocked) return;
+    const text = asGoal(input);
     const attachments = images.flatMap((image) =>
       image.attachment === undefined ? [] : [image.attachment],
     );
@@ -496,7 +540,7 @@ export function Composer({
     const text = expandPastes(draft, pastes).trim();
     if (rewinding?.onSendInNewThread == null || text === "" || sendBlocked) return;
     rewinding.onSendInNewThread(
-      text,
+      asGoal(text),
       images.flatMap((image) => (image.attachment === undefined ? [] : [image.attachment])),
     );
   }
@@ -737,7 +781,7 @@ export function Composer({
     event.preventDefault();
     const text = next === "end" ? "" : next.text;
     recalled.current = next === "end" ? null : { ...next, slot };
-    setContent({ slot, text, pastes: [] });
+    setContent((current) => ({ ...current, text, pastes: [] }));
     // 只收起不重新判断:召回的 `/xxx`、`@xxx` 弹出抽屉的话,下一次 ↑ 就被它截走了
     composerTrigger.close();
     requestAnimationFrame(() => {
@@ -1105,13 +1149,15 @@ export function Composer({
                   ? disabledReason
                   : shownSuggestion !== null
                     ? shownSuggestion
-                    : plan?.on === true
-                      ? t("composer.placeholderPlan")
-                      : (busyPlaceholder ??
-                        // 有 `/` 和 `@` 时在占位文字里提一句,不然用户不知道有
-                        (menus === undefined
-                          ? t("composer.placeholder")
-                          : t("composer.placeholderWithMenus")))
+                    : goalOn
+                      ? t("goal.placeholder")
+                      : plan?.on === true
+                        ? t("composer.placeholderPlan")
+                        : (busyPlaceholder ??
+                          // 有 `/` 和 `@` 时在占位文字里提一句,不然用户不知道有
+                          (menus === undefined
+                            ? t("composer.placeholder")
+                            : t("composer.placeholderWithMenus")))
               }
               aria-label={t("composer.label")}
               data-composer
@@ -1187,26 +1233,45 @@ export function Composer({
                 />
               )}
               {plan?.on === true && (
-                <span className={styles.planChip} data-plan-chip>
-                  {/* 图标本身就是关闭按钮:悬停或键盘聚焦时变成 × */}
-                  <button
-                    type="button"
-                    className={styles.planChipClose}
-                    disabled={disabled}
-                    aria-label={t("plan.turnOff")}
-                    title={t("plan.turnOff")}
-                    onClick={() => plan.onChange(false)}
-                  >
+                <ModeChip
+                  name="plan"
+                  icon={
                     <ListChecks
                       size={14}
                       strokeWidth={1.75}
-                      className={styles.planChipIcon}
+                      className={styles.modeChipIcon}
                       trigger="none"
                     />
-                    <X size={14} strokeWidth={2} className={styles.planChipX} aria-hidden />
-                  </button>
-                  <span className={styles.planChipLabel}>{t("plan.mode")}</span>
-                </span>
+                  }
+                  label={t("plan.mode")}
+                  closeLabel={t("plan.turnOff")}
+                  disabled={disabled}
+                  onClose={() => plan.onChange(false)}
+                />
+              )}
+              {goalOn && (
+                <>
+                  <ModeChip
+                    name="goal"
+                    icon={
+                      <Target
+                        size={14}
+                        strokeWidth={1.75}
+                        className={styles.modeChipIcon}
+                        aria-hidden
+                      />
+                    }
+                    label={t("goal.mode")}
+                    closeLabel={t("goal.off")}
+                    disabled={disabled}
+                    onClose={() => setGoal(false)}
+                  />
+                  {goalGate.asksApproval && (
+                    <span className={styles.modeHint} title={t("goal.approvalHint")}>
+                      {t("goal.approvalHint")}
+                    </span>
+                  )}
+                </>
               )}
               {leading}
             </span>{" "}
@@ -1250,7 +1315,12 @@ export function Composer({
                     ? activeRun.stopRequested
                       ? t("composer.stopping")
                       : t("composer.stop")
-                    : (sendBlockedReason ?? (tooLong ? t("composer.tooLong") : sendTitle))
+                    : (sendBlockedReason ??
+                      (goalImages
+                        ? t("goal.noImages")
+                        : tooLong
+                          ? t("composer.tooLong")
+                          : sendTitle))
                 }
                 onClick={showStop ? () => onStop(activeRun) : undefined}
               >

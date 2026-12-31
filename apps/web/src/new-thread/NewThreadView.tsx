@@ -348,6 +348,11 @@ export function NewThreadView({
             }}
             menus={{ agentId, projectId, plan: !planUnsupported }}
             plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
+            goal={{
+              available:
+                agents?.agents.find((agent) => agent.id === agentId)?.capabilities.goal === true,
+              asksApproval: approvals && runtimeMode !== "full-access",
+            }}
             onSend={send}
             onStop={noop}
             onRetry={() => attempt.current !== null && void run(attempt.current)}

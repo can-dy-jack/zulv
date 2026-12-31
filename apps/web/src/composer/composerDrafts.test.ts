@@ -68,3 +68,12 @@ describe("rewindDraftKey", () => {
     expect(rewindDraftKey("thread:a", "1")).not.toBe("thread:a");
   });
 });
+
+describe("goal flag", () => {
+  it("is kept with the draft text and dropped with it", () => {
+    const stored = withDraft({}, "k", "ship it", 1, [], true);
+    expect(parseDrafts(JSON.parse(JSON.stringify(stored)))["k"]?.goal).toBe(true);
+    expect(withDraft(stored, "k", "ship it", 2)["k"]?.goal).toBeUndefined();
+    expect(withDraft(stored, "k", "", 2, [], true)["k"]).toBeUndefined();
+  });
+});

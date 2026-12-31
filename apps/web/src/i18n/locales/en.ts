@@ -989,6 +989,18 @@ export const en = {
       empty: "(No content)",
     },
   },
+  goal: {
+    mode: "Goal",
+    description: "Keep working until a condition is met",
+    off: "Turn off goal",
+    placeholder: "Describe what counts as done",
+    approvalHint: "Stops and waits when approval is needed",
+    noImages: "A goal cannot include images",
+    active: "Working on goal",
+    paused: "Goal paused",
+    resume: "Resume",
+    clear: "Clear",
+  },
   rewind: {
     regenerateTitle: "Regenerate the reply",
     retryTitle: "Retry this turn",
@@ -2247,6 +2259,11 @@ export const en = {
         "This provider has no plan mode, so plan mode was turned off for this conversation.",
       agentInitiated:
         "The provider kept working on its own (for example a goal or a background task).",
+      goalPaused: "The goal was paused. Send /goal resume to continue it.",
+      goalCleared:
+        "The goal was cleared, otherwise it would continue after your next message. To pick it up again, send:\n/goal {{objective}}",
+      goalStopFailed:
+        "The goal could not be stopped, so the provider may continue it after your next message. Send /goal clear to remove it.",
       ultracodeFailed:
         "The provider did not switch Ultracode; continuing with its own setting: {{detail}}",
       outputLimit: "The reply hit the model's output length limit and was cut off.",

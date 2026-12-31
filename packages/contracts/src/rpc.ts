@@ -1977,6 +1977,8 @@ export const ProviderCapabilities = Schema.Struct({
   approvals: Schema.Boolean,
   /** 计划模式:native = agent 有原生的计划模式;none = 没有(开关置灰)。用过之后才知道,没有这个字段 = 还不知道。 */
   planMode: Schema.optionalKey(Schema.Literals(["native", "none"])),
+  /** 支持目标模式(`/goal`),并且停止时能顺带停掉目标;没有这个字段 = 不提供入口。 */
+  goal: Schema.optionalKey(Schema.Boolean),
   /** agent 是否声明了 smart-approve 原生模式(分类器审批,如 Mistral Vibe);界面据此决定提供不提供这一档。用过之后才知道。 */
   smartApprove: Schema.optionalKey(Schema.Boolean),
   /** 能在 agent 自己的终端界面里接着这个对话(`continueInTerminal`)。 */

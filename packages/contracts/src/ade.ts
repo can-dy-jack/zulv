@@ -107,6 +107,9 @@ export const ServerMessageKey = Schema.Literals([
   "run.retryFailedUncapped",
   "run.retryCancelled",
   "run.agentNotice",
+  "run.goalPaused",
+  "run.goalCleared",
+  "run.goalStopFailed",
   "session.resumed",
   "session.fresh",
   "session.handoff",
@@ -354,6 +357,13 @@ export const Run = Schema.Struct({
   thinkingLevel: Schema.optionalKey(Id),
   /** 这个 run 是在计划模式里开始的(会话确实切进去了;回合中途再开关不改它)。时间线据此给那条消息打标签。 */
   planMode: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * 这个回合在追的目标(`/goal`);`paused`:停止时暂停了,可以继续。agent 不报目标状态,是适配器推断的。
+   * `objective` 不知道时是空串。
+   */
+  goal: Schema.optionalKey(
+    Schema.Struct({ objective: Schema.String, status: Schema.Literals(["active", "paused"]) }),
+  ),
   /** 回退(thread.rewind)后重新开始的 run:编辑过的消息,或原样重发(重新生成、重试)。 */
   rewind: Schema.optionalKey(Schema.Literals(["edit", "regenerate"])),
   /**

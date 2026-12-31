@@ -191,6 +191,8 @@ export const fakeAgentAdapter = (command = process.execPath, args: string[] = [F
     ...(args.includes("--context-markdown") ? { contextInspect: "claude-markdown" as const } : {}),
     ...(args.some((arg) => arg.startsWith("--cursors=")) ? { branching: true } : {}),
     ...(args.includes("--mode-persists") ? { modePersistsGlobally: true } : {}),
+    ...(args.includes("--goal=claude") ? { goalStop: "claude" as const } : {}),
+    ...(args.includes("--goal=codex") ? { goalStop: "codex" as const } : {}),
     ...(args.includes("--kiro-credits") ? { kiroCredits: true } : {}),
     ...(args.includes("--qoder-credits")
       ? { qoderCredits: true, turnUsage: "by-model" as const }

@@ -373,6 +373,17 @@ export function createIngestor({
     });
   }
 
+  /** 记下(null:去掉)回合在追的目标,见 `Run.goal`。 */
+  function setRunGoal(threadId: string, runId: string, goal: Run["goal"] | null): void {
+    sink.writeIfRunActive(threadId, runId, (run) => {
+      const { goal: current, ...rest } = run;
+      if (goal == null && current === undefined) return null;
+      const at = nowIso();
+      const payload = goal == null ? rest : { ...rest, goal };
+      return { events: [{ type: "run.updated", threadId, occurredAt: at, payload }] };
+    });
+  }
+
   function finish(
     threadId: string,
     runId: string,
@@ -1178,6 +1189,38 @@ export function createIngestor({
               ],
             };
           });
+          return;
+        }
+        case "goal.updated": {
+          setRunGoal(
+            threadId,
+            event.runId,
+            event.objective === null ? null : { objective: event.objective, status: "active" },
+          );
+          return;
+        }
+        case "goal.stopped": {
+          settleText(state, "");
+          setRunGoal(
+            threadId,
+            event.runId,
+            event.ok && event.action === "pause"
+              ? { objective: event.objective, status: "paused" }
+              : null,
+          );
+          const message = !event.ok
+            ? ref("run.goalStopFailed")
+            : event.action === "pause"
+              ? ref("run.goalPaused")
+              : ref("run.goalCleared", { objective: event.objective });
+          upsert(state, `goal:${state.nextOrdinal}`, {
+            type: "notice",
+            status: "completed",
+            text: messageText(message),
+            message,
+            tool: null,
+          });
+          flush(state, true);
           return;
         }
         case "notice.added": {

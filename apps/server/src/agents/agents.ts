@@ -1486,6 +1486,15 @@ export function createAgentRegistry({
   };
 
   /**
+   * 停止回合时要顺带停掉目标的 agent(claude-agent-acp 0.120.1、codex-acp 2.18.0 实测,见 `acpGoal.ts`)。
+   */
+  const goalStopOf = (agent: AgentDef): "claude" | "codex" | undefined => {
+    const id = agent.base ?? agent.id;
+    if (id === "claude" || id === "claude-acp") return "claude";
+    return codexBased(agent) ? "codex" : undefined;
+  };
+
+  /**
    * fx(Vercel Labs):原生权限模式切换会写穿它自己的全局配置(0.0.20 实测 probe:改 mode 配置项会改写
    * ~/.fx/settings.json 的 permission_mode,终端里直接用 fx 也跟着变)。打开后切成功记下待提示,
    * 回合开始时写成时间线提示(见 executors 的 consumeGlobalModeSwitch)。
@@ -1607,6 +1616,7 @@ export function createAgentRegistry({
               : { contextInspect: contextInspectOf(agent)! }),
             ...(branchingOf(agent) === undefined ? {} : { branching: branchingOf(agent)! }),
             ...(codexBased(agent) ? { planUpdates: true, subagents: true } : {}),
+            ...(goalStopOf(agent) === undefined ? {} : { goalStop: goalStopOf(agent)! }),
             ...(opencodeBased(agent) || vibeBased(agent) ? { quietTurns: true } : {}),
             ...(vibeBased(agent) ? { vibeCompaction: true } : {}),
             ...(deepseekBased(agent) ? { terminalOutput: true } : {}),
@@ -1738,6 +1748,7 @@ export function createAgentRegistry({
       approvals,
       ...(known === undefined ? {} : { planMode: known }),
       ...(supportsTerminalResume(agent) ? { terminalResume: true } : {}),
+      ...(goalStopOf(agent) === undefined ? {} : { goal: true }),
       ...(reportsUsage(agent) ? { usageReporting: true } : {}),
       ...(smartApprove === undefined ? {} : { smartApprove }),
     };
