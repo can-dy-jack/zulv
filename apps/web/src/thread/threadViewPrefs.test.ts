@@ -18,7 +18,7 @@ const memoryStorage = () => {
 };
 
 describe("parseThreadViewPreference", () => {
-  it("默认都开启", () => {
+  it("默认值:熊猫关闭,其余开启", () => {
     expect(DEFAULT_THREAD_VIEW_PREFERENCE).toEqual({
       outline: true,
       outlineSide: "left",
@@ -29,7 +29,7 @@ describe("parseThreadViewPreference", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
-      mascot: true,
+      mascot: false,
       mascotSpot: { kind: "composer", ratio: null },
     });
     expect(parseThreadViewPreference(null)).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
@@ -49,7 +49,7 @@ describe("parseThreadViewPreference", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
-      mascot: true,
+      mascot: false,
       mascotSpot: { kind: "composer", ratio: null },
     });
     expect(parseThreadViewPreference({ scrollToBottom: false })).toEqual({
@@ -62,7 +62,7 @@ describe("parseThreadViewPreference", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
-      mascot: true,
+      mascot: false,
       mascotSpot: { kind: "composer", ratio: null },
     });
     expect(parseThreadViewPreference({ usage: false })).toEqual({
@@ -75,12 +75,12 @@ describe("parseThreadViewPreference", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
-      mascot: true,
+      mascot: false,
       mascotSpot: { kind: "composer", ratio: null },
     });
     expect(parseThreadViewPreference({ usage: "no" }).usage).toBe(true);
-    expect(parseThreadViewPreference({ mascot: false }).mascot).toBe(false);
-    expect(parseThreadViewPreference({ mascot: "no" }).mascot).toBe(true);
+    expect(parseThreadViewPreference({ mascot: true }).mascot).toBe(true);
+    expect(parseThreadViewPreference({ mascot: "yes" }).mascot).toBe(false);
     expect(parseThreadViewPreference({ details: false, detailsExpanded: false })).toMatchObject({
       details: false,
       detailsExpanded: false,
@@ -98,7 +98,7 @@ describe("parseThreadViewPreference", () => {
 });
 
 describe("threadViewPrefsController", () => {
-  it("默认开启并记住改动", () => {
+  it("从默认值起,记住改动", () => {
     const { map, storage } = memoryStorage();
     const controller = createThreadViewPrefsController({ storage });
     expect(controller.store.getState()).toEqual(DEFAULT_THREAD_VIEW_PREFERENCE);
@@ -114,7 +114,7 @@ describe("threadViewPrefsController", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
-      mascot: true,
+      mascot: false,
       mascotSpot: { kind: "composer", ratio: null },
     });
     expect(JSON.parse(map.get(THREAD_VIEW_PREFERENCE_KEY) ?? "")).toEqual({
@@ -127,7 +127,7 @@ describe("threadViewPrefsController", () => {
       detailsLayout: "float",
       usageCollapsed: [],
       planCollapsed: false,
-      mascot: true,
+      mascot: false,
       mascotSpot: { kind: "composer", ratio: null },
     });
 
@@ -151,6 +151,7 @@ describe("threadViewPrefsController", () => {
     controller.setPlanCollapsed(true);
     expect(createThreadViewPrefsController({ storage }).store.getState().planCollapsed).toBe(true);
     controller.setPlanCollapsed(false);
+    controller.setMascot(true);
     controller.setMascotSpot({ kind: "new-thread" });
     expect(createThreadViewPrefsController({ storage }).store.getState().mascotSpot).toEqual({
       kind: "new-thread",

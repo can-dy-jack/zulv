@@ -33,7 +33,7 @@ export interface ThreadViewPreference {
   readonly usageCollapsed: ReadonlyArray<UsageBlock>;
   /** "待办"计划列表收起了,默认展开。 */
   readonly planCollapsed: boolean;
-  /** 输入框右上角的可拖拽熊猫吉祥物,默认开启。 */
+  /** 输入框右上角的可拖拽熊猫吉祥物,默认关闭。 */
   readonly mascot: boolean;
   /** 熊猫被拖到哪儿待着了;藏起来时回默认位置。 */
   readonly mascotSpot: MascotSpot;
@@ -51,13 +51,13 @@ export const DEFAULT_THREAD_VIEW_PREFERENCE: ThreadViewPreference = {
   detailsLayout: "float",
   usageCollapsed: [],
   planCollapsed: false,
-  mascot: true,
+  mascot: false,
   mascotSpot: { kind: "composer", ratio: null },
 };
 
 const pick = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
 
-/** 解析存过的偏好;坏数据、缺字段都回退默认(都默认开启)。 */
+/** 解析存过的偏好;坏数据、缺字段都回退默认。 */
 export function parseThreadViewPreference(value: unknown): ThreadViewPreference {
   if (typeof value !== "object" || value === null) return DEFAULT_THREAD_VIEW_PREFERENCE;
   const raw = value as {
