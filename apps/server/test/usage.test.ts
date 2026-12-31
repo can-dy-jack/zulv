@@ -263,6 +263,22 @@ describe("usage statistics (fake ACP agent)", () => {
     expect(core.usage.summary(range()).coverage).toEqual({ first: null, last: null });
   });
 
+  it("leaves out the credits recorded for Factory Droid earlier", () => {
+    const core = start([]);
+    core.db
+      .prepare(
+        `INSERT INTO run_credits (run_id, unit, thread_id, agent_id, provider, amount, recorded_at)
+         VALUES ('r', 'credit', 't', 'droid', 'factory-droid', 3060, 10)`,
+      )
+      .run();
+
+    const summary = core.usage.summary(range());
+    expect(summary.credits).toMatchObject({ available: false, credits: 0 });
+    expect(summary.uncounted).toEqual([]);
+    expect(core.usage.summary({ ...range(), source: "credits" }).totals.turns).toBe(0);
+    expect(core.usage.creditRates().rates.map((rate) => rate.provider)).toEqual(["kiro", "qoder"]);
+  });
+
   it("lists agents that ran turns but have no token records", async () => {
     const core = start([]);
     const { threadId } = createThread(core);

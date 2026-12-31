@@ -13,6 +13,7 @@ import {
 import type { Db } from "../persistence/db.ts";
 import { getProjectRecord } from "../workspace/projects.ts";
 import { creditPricingResolver, creditTotalsOf, readCreditUsage } from "./credits.ts";
+import { SHOWN_CREDITS } from "./creditRates.ts";
 
 export interface UsageRow {
   run_id: string;
@@ -142,7 +143,7 @@ function uncountedAgents(db: Db, { from, to }: UsageSummaryParams) {
     );
   const ran = agentsIn("run_metrics", " AND status = 'completed' AND run_kind = 'message'");
   const counted = agentsIn("usage_records");
-  const credits = agentsIn("run_credits");
+  const credits = agentsIn("run_credits", ` AND ${SHOWN_CREDITS}`);
   return [...new Set([...ran, ...credits])]
     .filter((agentId) => !counted.has(agentId))
     .sort()

@@ -7,17 +7,12 @@ import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
 // `~/.factory/sessions/<按目录分的子目录>/<会话>.settings.json`(1.42.0 实测):
 // `inclusiveTokenUsage` 是含子 agent 的累计,`tokenUsage` 只有主会话;`byModel` 按实际模型拆分,
 // `inputTokens` 不含缓存,`thinkingTokens` 是 `outputTokens` 的子集(按模型倍率反推点数对得上),
-// `factoryCredits` 是 Factory Standard Credits。`session/prompt` 的响应到达时已经写好;
+// 文件里的 `factoryCredits` 不读:它只是 token 按模型倍率折算的数,量级和 Kiro 这类的点数差几个数量级。`session/prompt` 的响应到达时已经写好;
 // `session/fork` 出来的会话从 0 算起;终端里接着聊的回合也累计在同一个文件里。
 
 type TurnTokens = Extract<AdapterEvent, { type: "turn.usage" }>["parts"][number]["tokens"];
 
-export interface DroidModelUsage {
-  readonly tokens: TurnTokens;
-  readonly credits: number;
-}
-
-export type DroidUsage = ReadonlyMap<string, DroidModelUsage>;
+export type DroidUsage = ReadonlyMap<string, TurnTokens>;
 
 /** droid 放会话记录的目录;`FACTORY_HOME_OVERRIDE` 是 `.factory` 的上一级。 */
 export function droidSessionsDir(env: Readonly<Record<string, string | undefined>>): string {
@@ -51,17 +46,14 @@ const record = (value: unknown): Record<string, unknown> | null =>
 const count = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
 
-const modelUsage = (entry: Record<string, unknown>): DroidModelUsage => {
+const modelUsage = (entry: Record<string, unknown>): TurnTokens => {
   const output = count(entry["outputTokens"]);
   return {
-    tokens: {
-      input: count(entry["inputTokens"]),
-      cacheRead: count(entry["cacheReadTokens"]),
-      cacheWrite: count(entry["cacheCreationTokens"]),
-      output,
-      reasoning: Math.min(count(entry["thinkingTokens"]), output),
-    },
-    credits: count(entry["factoryCredits"]),
+    input: count(entry["inputTokens"]),
+    cacheRead: count(entry["cacheReadTokens"]),
+    cacheWrite: count(entry["cacheCreationTokens"]),
+    output,
+    reasoning: Math.min(count(entry["thinkingTokens"]), output),
   };
 };
 
@@ -75,7 +67,7 @@ export function parseDroidUsage(data: unknown): DroidUsage | null {
     const model = typeof settings?.["model"] === "string" ? settings["model"] : "";
     return new Map([[model, modelUsage(usage)]]);
   }
-  const rows = new Map<string, DroidModelUsage>();
+  const rows = new Map<string, TurnTokens>();
   for (const [model, value] of byModel) {
     const entry = record(value);
     if (entry !== null) rows.set(model, modelUsage(entry));
@@ -83,12 +75,12 @@ export function parseDroidUsage(data: unknown): DroidUsage | null {
   return rows;
 }
 
-/** `after` 比 `before` 多出来的部分;没花 token 也没花点数的模型不列。 */
+/** `after` 比 `before` 多出来的部分;没花 token 的模型不列。 */
 export function droidUsageDelta(before: DroidUsage, after: DroidUsage): DroidUsage {
-  const delta = new Map<string, DroidModelUsage>();
+  const delta = new Map<string, TurnTokens>();
   for (const [model, now] of after) {
     const then = before.get(model);
-    const less = (key: keyof TurnTokens) => Math.max(0, now.tokens[key] - (then?.tokens[key] ?? 0));
+    const less = (key: keyof TurnTokens) => Math.max(0, now[key] - (then?.[key] ?? 0));
     const tokens: TurnTokens = {
       input: less("input"),
       cacheRead: less("cacheRead"),
@@ -96,9 +88,7 @@ export function droidUsageDelta(before: DroidUsage, after: DroidUsage): DroidUsa
       output: less("output"),
       reasoning: less("reasoning"),
     };
-    const credits = Math.max(0, now.credits - (then?.credits ?? 0));
-    if (credits > 0 || Object.values(tokens).some((value) => value > 0))
-      delta.set(model, { tokens, credits });
+    if (Object.values(tokens).some((value) => value > 0)) delta.set(model, tokens);
   }
   return delta;
 }

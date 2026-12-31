@@ -3,7 +3,7 @@ import type { AdapterEvent } from "@zulv/provider-core/server/adapter";
 import { usageModelKey, type ModelPricing, type UsageRecord } from "@zulv/usage";
 import type { Db } from "../persistence/db.ts";
 import { getRun, getThread } from "../orchestration/projection.ts";
-import { creditPrice, creditPricing } from "./creditRates.ts";
+import { creditPrice, creditPricing, SHOWN_CREDITS } from "./creditRates.ts";
 
 export type TurnCreditsEvent = Extract<AdapterEvent, { type: "turn.credits" }>;
 
@@ -145,7 +145,9 @@ export function readCreditUsage(
   const projects = only(params.projectIds);
   const models = only(params.modelIds);
   const rows = db
-    .prepare("SELECT * FROM run_credits WHERE recorded_at >= ? AND recorded_at <= ?")
+    .prepare(
+      `SELECT * FROM run_credits WHERE recorded_at >= ? AND recorded_at <= ? AND ${SHOWN_CREDITS}`,
+    )
     .all(params.from, params.to) as unknown as StoredCreditRow[];
   const records = rows
     .map((row): UsageRecord => ({
@@ -174,16 +176,18 @@ export function readCreditUsage(
   const distinct = (sql: string) =>
     db.prepare(sql).all() as unknown as Array<Record<string, string | null>>;
   const span = db
-    .prepare("SELECT MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM run_credits")
+    .prepare(
+      `SELECT MIN(recorded_at) AS first, MAX(recorded_at) AS last FROM run_credits WHERE ${SHOWN_CREDITS}`,
+    )
     .get() as unknown as { first: number | null; last: number | null };
   return {
     records,
-    agents: distinct("SELECT DISTINCT agent_id AS value FROM run_credits")
+    agents: distinct(`SELECT DISTINCT agent_id AS value FROM run_credits WHERE ${SHOWN_CREDITS}`)
       .map((row) => row["value"])
       .filter((id): id is string => typeof id === "string"),
     models: [
       ...new Set(
-        distinct("SELECT DISTINCT provider, model_id FROM run_credits").map(
+        distinct(`SELECT DISTINCT provider, model_id FROM run_credits WHERE ${SHOWN_CREDITS}`).map(
           (row) =>
             usageModelKey({
               modelId: creditModelKey(row["provider"] ?? "", row["model_id"] ?? ""),
@@ -191,9 +195,9 @@ export function readCreditUsage(
         ),
       ),
     ].sort(),
-    projectIds: distinct("SELECT DISTINCT project_id AS value FROM run_credits").map(
-      (row) => row["value"] ?? null,
-    ),
+    projectIds: distinct(
+      `SELECT DISTINCT project_id AS value FROM run_credits WHERE ${SHOWN_CREDITS}`,
+    ).map((row) => row["value"] ?? null),
     coverage: { first: span.first, last: span.last },
   };
 }
@@ -212,11 +216,12 @@ export function creditPricingResolver(db: Db): (model: string) => ModelPricing |
 }
 
 /**
- * 主页面要的:同样的时间、Agent、项目筛选下点数那部分的合计和折算金额。同时报了 token 的回合(droid)
+ * 主页面要的:同样的时间、Agent、项目筛选下点数那部分的合计和折算金额。同时记到 token 的回合
  * 主页面已经按 token 算过钱,这里不再算一遍。
  */
 export function creditTotalsOf(db: Db, params: UsageSummaryParams): UsageCreditTotals {
-  const available = db.prepare("SELECT 1 FROM run_credits LIMIT 1").get() !== undefined;
+  const available =
+    db.prepare(`SELECT 1 FROM run_credits WHERE ${SHOWN_CREDITS} LIMIT 1`).get() !== undefined;
   if (!available) return { available, credits: 0, costUsd: 0, turns: 0 };
   // 模型筛选是 token 那边的模型,和点数的 `<provider>/<模型>` 对不上:选了模型就按选中的过滤(通常一条也不剩)
   const { records } = readCreditUsage(db, params);
@@ -260,7 +265,7 @@ export function threadCreditsOf(
   const rows = (
     db
       .prepare(
-        "SELECT run_id, unit, unit_plural, amount FROM run_credits WHERE thread_id = ? ORDER BY recorded_at",
+        `SELECT run_id, unit, unit_plural, amount FROM run_credits WHERE thread_id = ? AND ${SHOWN_CREDITS} ORDER BY recorded_at`,
       )
       .all(threadId) as unknown as CreditRow[]
   ).filter((row) => alive.has(row.run_id));

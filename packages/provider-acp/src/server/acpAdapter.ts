@@ -118,7 +118,7 @@ export interface AcpAdapterOptions {
   readonly turnUsage?: "total" | "by-model" | "separate-reasoning" | "grok" | "cached-input";
   /**
    * Factory Droid 在协议上不报用量,从它自己的会话记录里读(见 `acpDroidUsage.ts`):给出 droid 放会话记录的
-   * 目录,回合收尾时把新增部分发成按模型的 `turn.usage` 和 `turn.credits`。
+   * 目录,回合收尾时把新增部分发成按模型的 `turn.usage`。
    */
   readonly droidSessionsDir?: string;
   /**
@@ -2239,20 +2239,12 @@ class AcpSession implements ProviderSession {
   private reportDroidUsage(runId: string): void {
     const delta = this.droidUsage?.take();
     if (delta === undefined || delta === null || delta.size === 0) return;
-    const rows = [...delta];
     this.emit({
       type: "turn.usage",
       runId,
       byModel: true,
-      parts: rows.map(([model, { tokens }]) => ({ tokens, ...(model === "" ? {} : { model }) })),
+      parts: [...delta].map(([model, tokens]) => ({ tokens, ...(model === "" ? {} : { model }) })),
     });
-    const credits = rows.reduce((sum, [, row]) => sum + row.credits, 0);
-    if (credits > 0)
-      this.emit({
-        type: "turn.credits",
-        runId,
-        credits: [{ amount: credits, unit: "credit", unitPlural: "credits" }],
-      });
   }
 
   /** Qoder 的会话累计 credits(见 `AcpAdapterOptions.qoderCredits`);没开或读不出就不发。 */

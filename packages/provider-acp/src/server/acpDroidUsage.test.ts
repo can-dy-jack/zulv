@@ -10,7 +10,7 @@ import {
 } from "./acpDroidUsage.ts";
 
 // 1.42.0 实测:子 agent 的用量只记在父会话的 inclusiveTokenUsage 里;tokenUsage 是主会话的累计,
-// byModel 按实际用的模型拆分,思考是输出的子集,factoryCredits 是点数。
+// byModel 按实际用的模型拆分,思考是输出的子集;factoryCredits 不读。
 
 const MAIN = {
   inputTokens: 599,
@@ -52,16 +52,12 @@ describe("parseDroidUsage", () => {
     const usage = parseDroidUsage(settings())!;
     expect([...usage.keys()]).toEqual(["claude-haiku-4-5-20251001", "claude-haiku-5-5"]);
     expect(usage.get("claude-haiku-4-5-20251001")).toEqual({
-      tokens: {
-        input: 599,
-        cacheRead: 68983,
-        cacheWrite: 2665,
-        output: 740,
-        reasoning: 389,
-      },
-      credits: 5814,
+      input: 599,
+      cacheRead: 68983,
+      cacheWrite: 2665,
+      output: 740,
+      reasoning: 389,
     });
-    expect(usage.get("claude-haiku-5-5")!.credits).toBe(1330);
   });
 
   it("falls back to tokenUsage under the session's model when byModel is missing", () => {
@@ -70,7 +66,7 @@ describe("parseDroidUsage", () => {
       tokenUsage: { ...CHILD, byModel: {} },
     })!;
     expect([...usage.keys()]).toEqual(["claude-haiku-5-5"]);
-    expect(usage.get("claude-haiku-5-5")!.tokens.output).toBe(210);
+    expect(usage.get("claude-haiku-5-5")!.output).toBe(210);
     expect(parseDroidUsage({ model: "x" })).toBeNull();
     expect(parseDroidUsage("junk")).toBeNull();
   });
@@ -87,23 +83,22 @@ describe("droidUsageDelta", () => {
     const delta = droidUsageDelta(before, after);
     expect([...delta.keys()]).toEqual(["claude-haiku-5-5"]);
     expect(delta.get("claude-haiku-5-5")).toEqual({
-      tokens: { input: 6, cacheRead: 17130, cacheWrite: 17378, output: 210, reasoning: 0 },
-      credits: 1330,
+      input: 6,
+      cacheRead: 17130,
+      cacheWrite: 17378,
+      output: 210,
+      reasoning: 0,
     });
   });
 
   it("drops models that spent nothing and never goes negative", () => {
     const before = new Map([
-      [
-        "a",
-        { tokens: { input: 10, cacheRead: 0, cacheWrite: 0, output: 5, reasoning: 0 }, credits: 2 },
-      ],
+      ["a", { input: 10, cacheRead: 0, cacheWrite: 0, output: 5, reasoning: 0 }],
+      ["b", { input: 1, cacheRead: 0, cacheWrite: 0, output: 1, reasoning: 0 }],
     ]);
     const after = new Map([
-      [
-        "a",
-        { tokens: { input: 4, cacheRead: 0, cacheWrite: 0, output: 5, reasoning: 0 }, credits: 3 },
-      ],
+      ["a", { input: 4, cacheRead: 0, cacheWrite: 0, output: 8, reasoning: 0 }],
+      ["b", { input: 1, cacheRead: 0, cacheWrite: 0, output: 1, reasoning: 0 }],
     ]);
     expect([...droidUsageDelta(before, after).keys()]).toEqual(["a"]);
     expect(droidUsageDelta(before, before).size).toBe(0);
@@ -144,7 +139,7 @@ describe("findDroidSettings and the tracker", () => {
     grown.inclusiveTokenUsage.byModel["claude-haiku-4-5-20251001"]!.inputTokens = 694;
     writeFileSync(join(root, "old.settings.json"), JSON.stringify(grown));
     const delta = resumed.take()!;
-    expect(delta.get("claude-haiku-4-5-20251001")!.tokens.input).toBe(95);
+    expect(delta.get("claude-haiku-4-5-20251001")!.input).toBe(95);
 
     // 接回的会话打开时还没有记录:第一次读到只记起点,不算历史
     writeFileSync(join(root, "late.settings.json"), "");

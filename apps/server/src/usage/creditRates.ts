@@ -1,6 +1,6 @@
 import type { CreditRate, CreditRateList } from "@zulv/contracts";
 import type { ModelPricing } from "@zulv/usage";
-import { isFactoryTarget, isQoderTarget } from "@zulv/usage/server";
+import { isQoderTarget } from "@zulv/usage/server";
 import type { Db } from "../persistence/db.ts";
 
 /**
@@ -15,8 +15,7 @@ export const DEFAULT_CREDIT_PRICES: Readonly<Record<string, number>> = { kiro: 0
 
 /**
  * 点数记在哪个 provider 名下(按它查每点价格):一般是预设 / Registry 的 id(`base`,几个实例共用);
- * Qoder 不管是 Registry 装的还是用户自己填的命令,国际版都归到 `qoder`,国内版(qoderclicn)归到 `qoder-cn`;
- * droid 不管怎么装的都归到 `factory-droid`。Factory 没有公开的每点美元价,不给默认价。
+ * Qoder 不管是 Registry 装的还是用户自己填的命令,国际版都归到 `qoder`,国内版(qoderclicn)归到 `qoder-cn`。
  */
 export function creditProviderOf(agent: {
   readonly id: string;
@@ -24,11 +23,16 @@ export function creditProviderOf(agent: {
   readonly command: ReadonlyArray<string>;
 }): string {
   const target = { agentId: agent.id, provider: agent.base, command: agent.command };
-  if (isFactoryTarget(target)) return "factory-droid";
   if (!isQoderTarget(target)) return agent.base;
   const text = `${agent.base} ${agent.command.join(" ")}`.toLowerCase();
   return /qoderclicn|qodercn|qoder-cn/.test(text) ? "qoder-cn" : "qoder";
 }
+
+/**
+ * 读 `run_credits` 时都带上的条件:Factory Droid 的 credits 是 token 按模型倍率折算的数,量级和别家差几个数量级,
+ * 加在一起没有意义。现在不再记,以前记下的行留在库里、不展示(它的 token 照常统计)。
+ */
+export const SHOWN_CREDITS = "provider <> 'factory-droid'";
 
 const KEY = "credit_rates";
 /** 一点最多折多少美元(防止填错一个数量级把统计弄得没法看)。 */
@@ -71,7 +75,9 @@ export function creditPricing(usdPerCredit: number): ModelPricing {
 export function listCreditRates(db: Db): CreditRateList {
   const custom = readCustom(db);
   const seen = (
-    db.prepare("SELECT DISTINCT provider FROM run_credits").all() as unknown as Array<{
+    db
+      .prepare(`SELECT DISTINCT provider FROM run_credits WHERE ${SHOWN_CREDITS}`)
+      .all() as unknown as Array<{
       provider: string;
     }>
   ).map((row) => row.provider);
