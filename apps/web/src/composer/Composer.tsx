@@ -12,6 +12,7 @@ import {
   shouldCollapse,
   type Paste,
 } from "./pastedText.ts";
+import { isMessageTooLong } from "./messageLimit.ts";
 import { appendToDraft, useComposerInsert } from "./composerInsert.ts";
 import {
   isCompactRun,
@@ -41,6 +42,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   type ClipboardEvent,
   type DragEvent,
   useRef,
@@ -366,7 +368,13 @@ export function Composer({
   const attachBlocked = attachGate?.blocked;
   const imagesBlocked = attachGate?.imagesBlocked;
   const imagesPending = images.some((image) => image.status !== "ready");
+  // 按展开后的整条算:收起的长粘贴也在内
+  const tooLong = useMemo(
+    () => isMessageTooLong(expandPastes(draft, pastes).trim()),
+    [draft, pastes],
+  );
   const sendBlocked =
+    tooLong ||
     sendBlockedReason !== undefined ||
     (images.length > 0 && attachBlocked !== undefined) ||
     (imagesBlocked !== undefined && images.some((image) => image.image)) ||
@@ -826,6 +834,12 @@ export function Composer({
           <span className={styles.errorText}>{imageError}</span>
         </div>
       )}
+      {tooLong && (
+        <div className={styles.error} role="alert" data-too-long>
+          <CircleAlert size={14} strokeWidth={1.75} className={styles.errorIcon} aria-hidden />
+          <span className={styles.errorText}>{t("composer.tooLong")}</span>
+        </div>
+      )}
       <div className={styles.boxWrap} data-mascot-ledge>
         {showMascot && mascotSpot.kind === "composer" && (
           <PandaMascot
@@ -837,7 +851,8 @@ export function Composer({
               unconfirmed.length > 0 ||
               commandError !== null ||
               queueNotice !== null ||
-              imageError !== null
+              imageError !== null ||
+              tooLong
             }
             typing={typing}
           />
@@ -1235,7 +1250,7 @@ export function Composer({
                     ? activeRun.stopRequested
                       ? t("composer.stopping")
                       : t("composer.stop")
-                    : (sendBlockedReason ?? sendTitle)
+                    : (sendBlockedReason ?? (tooLong ? t("composer.tooLong") : sendTitle))
                 }
                 onClick={showStop ? () => onStop(activeRun) : undefined}
               >

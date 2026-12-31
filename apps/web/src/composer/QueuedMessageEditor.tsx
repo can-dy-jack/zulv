@@ -5,6 +5,7 @@ import { isMacPlatform } from "../commands/shortcuts.ts";
 import { useTranslation } from "../i18n/index.ts";
 import { Button } from "../ui/Button.tsx";
 import { AttachmentThumbs } from "./AttachmentThumbs.tsx";
+import { isMessageTooLong } from "./messageLimit.ts";
 import { isSendKeyEvent, sendKeyLabel, useSendKey } from "./sendKey.ts";
 import styles from "./QueuedMessageEditor.module.css";
 
@@ -37,6 +38,7 @@ export function QueuedMessageEditor({
   const sendKey = useSendKey();
   const mac = isMacPlatform();
   const empty = value.text.trim() === "";
+  const tooLong = isMessageTooLong(value.text.trim());
 
   useLayoutEffect(() => {
     const element = textarea.current;
@@ -60,7 +62,7 @@ export function QueuedMessageEditor({
       onCancel();
     } else if (isSendKeyEvent(event.nativeEvent, sendKey, mac, value.text)) {
       event.preventDefault();
-      if (!empty) onSave();
+      if (!empty && !tooLong) onSave();
     }
   }
 
@@ -102,6 +104,11 @@ export function QueuedMessageEditor({
           onChange={(event) => onChange({ ...value, text: event.target.value })}
           onKeyDown={onKeyDown}
         />
+        {tooLong && (
+          <span className={styles.error} role="alert">
+            {t("composer.tooLong")}
+          </span>
+        )}
         <div className={styles.actions}>
           <Button size="xs" variant="ghost" onClick={onCancel}>
             {t("common.cancel")}
@@ -109,7 +116,7 @@ export function QueuedMessageEditor({
           <Button
             size="xs"
             variant="primary"
-            disabled={empty}
+            disabled={empty || tooLong}
             title={`${t("composer.saveQueued")} (${sendKeyLabel(sendKey, mac, value.text)})`}
             onClick={onSave}
           >

@@ -1028,6 +1028,7 @@ export const en = {
     cancelQueued: "Cancel queued message",
     editQueued: "Edit queued message",
     saveQueued: "Save",
+    tooLong: "The text is too long. Save it as a .txt file and drag it in.",
     queuedLeftWhileEditing:
       "This message started or was cancelled while you were editing it. Your changes were moved to the message box.",
     placeholder: "Type a message…",

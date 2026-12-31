@@ -998,6 +998,7 @@ export const zhTW = {
     cancelQueued: "取消排隊",
     editQueued: "編輯排隊訊息",
     saveQueued: "儲存",
+    tooLong: "文字過長，請存成 txt 檔案再拖進來。",
     queuedLeftWhileEditing: "這則訊息在你編輯時已經開始或被取消了，改過的內容已放回輸入框。",
     placeholder: "輸入訊息…",
     placeholderWithMenus: "輸入訊息，@ 引用檔案，/ 使用命令",

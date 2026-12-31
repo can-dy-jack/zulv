@@ -1002,6 +1002,7 @@ export const zhCN = {
     cancelQueued: "取消排队",
     editQueued: "编辑排队消息",
     saveQueued: "保存",
+    tooLong: "文本过长，请存成 txt 文件再拖进来。",
     queuedLeftWhileEditing: "这条消息在你编辑时已经开始或被取消了，改过的内容已放回输入框。",
     placeholder: "输入消息…",
     placeholderWithMenus: "输入消息，@ 引用文件，/ 使用命令",
