@@ -245,6 +245,15 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   listWorktrees: "read",
   // 要遍历每个 worktree 目录算大小,较慢但不改任何东西
   getWorktreeUsage: "read",
+  // 暴露服务端的目录结构、会删东西:只有 admin
+  getStorageReport: "admin",
+  cleanupStorage: "admin",
+  getOldToolDetails: "admin",
+  clearToolDetails: "admin",
+  // 备份里是全部对话内容,恢复会换掉整个库
+  exportBackup: "admin",
+  stageRestore: "admin",
+  cancelRestore: "admin",
   getUsageSummary: "read",
   getUsagePatterns: "read",
   getPromptWords: "read",
@@ -852,6 +861,43 @@ export async function startWsServer(options: WsServerOptions) {
             frame.id,
             await worktreeUsage(core.db, core.worktreeRoot),
           );
+        case "getStorageReport":
+        case "cleanupStorage":
+        case "getOldToolDetails":
+        case "clearToolDetails":
+        case "exportBackup":
+        case "stageRestore":
+        case "cancelRestore": {
+          const storage = core.storage;
+          if (storage === null)
+            throw new RpcError("rejected", "Storage analysis is not available on this server.");
+          switch (frame.method) {
+            case "getStorageReport":
+              return reply<"getStorageReport">(frame.id, await storage.report());
+            case "cleanupStorage":
+              return reply<"cleanupStorage">(frame.id, await storage.cleanup(frame.params.action));
+            case "getOldToolDetails":
+              return reply<"getOldToolDetails">(
+                frame.id,
+                storage.oldToolDetails(frame.params.days),
+              );
+            case "clearToolDetails":
+              return reply<"clearToolDetails">(
+                frame.id,
+                await storage.clearToolDetails(frame.params.days),
+              );
+            case "exportBackup":
+              return reply<"exportBackup">(
+                frame.id,
+                await storage.exportBackup(frame.params.directory),
+              );
+            case "stageRestore":
+              return reply<"stageRestore">(frame.id, await storage.stageRestore(frame.params.path));
+            default:
+              storage.cancelRestore();
+              return reply<"cancelRestore">(frame.id, {});
+          }
+        }
         case "cleanupWorktrees":
           return reply<"cleanupWorktrees">(
             frame.id,

@@ -1,5 +1,13 @@
 import * as Schema from "effect/Schema";
 import {
+  StorageCleanupAction,
+  ToolDetailAge,
+  type BackupResult,
+  type OldToolDetails,
+  type RestoreSummary,
+  type StorageReport,
+} from "./storage.ts";
+import {
   Attachment,
   type CheckpointFile,
   type RestorePreview,
@@ -1354,6 +1362,39 @@ export const ClientFrame = Schema.Union([
   }),
   /** 每个 worktree 目录占的磁盘(字节,读不出来为 null);要遍历目录,所以和列表分开取。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getWorktreeUsage") }),
+  /** zulv 在服务端那台电脑上占的磁盘,按类别细分;要遍历目录,较慢。 */
+  Schema.Struct({ id: Id, method: Schema.Literal("getStorageReport") }),
+  /** 清理一类可以放心删的数据,返回实际腾出的字节数。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("cleanupStorage"),
+    params: Schema.Struct({ action: StorageCleanupAction }),
+  }),
+  /** 收纳超过 `days` 天的对话里有多少工具调用详情可清。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getOldToolDetails"),
+    params: Schema.Struct({ days: ToolDetailAge }),
+  }),
+  /** 清掉这些详情(命令输出、diff),对话正文保留;不可恢复。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("clearToolDetails"),
+    params: Schema.Struct({ days: ToolDetailAge }),
+  }),
+  /** 把数据库(剔除密钥)和附件打包写到服务端那台电脑的某个目录。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("exportBackup"),
+    params: Schema.Struct({ directory: Schema.String }),
+  }),
+  /** 读入并核对一个备份,下次启动服务端时换上。 */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("stageRestore"),
+    params: Schema.Struct({ path: Schema.String }),
+  }),
+  Schema.Struct({ id: Id, method: Schema.Literal("cancelRestore") }),
   /** 用量与支出统计(token、估算金额);筛选不给就是全选。 */
   Schema.Struct({ id: Id, method: Schema.Literal("getUsageSummary"), params: UsageSummaryParams }),
   Schema.Struct({ id: Id, method: Schema.Literal("getUsagePatterns"), params: UsageSummaryParams }),
@@ -2500,6 +2541,13 @@ export interface RpcResults {
     readonly path: string;
     readonly bytes: number | null;
   }>;
+  readonly getStorageReport: StorageReport;
+  readonly cleanupStorage: { readonly freedBytes: number };
+  readonly getOldToolDetails: OldToolDetails;
+  readonly clearToolDetails: OldToolDetails;
+  readonly exportBackup: BackupResult;
+  readonly stageRestore: RestoreSummary;
+  readonly cancelRestore: Record<string, never>;
   readonly cleanupWorktrees: {
     readonly removed: ReadonlyArray<{
       readonly path: string;

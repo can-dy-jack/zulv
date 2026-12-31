@@ -197,8 +197,8 @@ export async function directoryBytes(
   return total;
 }
 
-/** 一个目录占的磁盘(字节):macOS / Linux 问 `du`,Windows 自己数;读不出来(超时、没有这个命令)就是 null。 */
-async function diskUsage(path: string): Promise<number | null> {
+/** 一个目录(或文件)占的磁盘(字节):macOS / Linux 问 `du`,Windows 自己数;读不出来(超时、没有这个命令)就是 null。 */
+export async function diskUsage(path: string): Promise<number | null> {
   if (process.platform === "win32") return directoryBytes(path);
   const kilobytes = await execFileAsync("du", ["-sk", path], {
     timeout: USAGE_TIMEOUT_MS,

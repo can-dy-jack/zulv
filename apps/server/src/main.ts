@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadOrCreateToken } from "./api/auth.ts";
 import { startCore } from "./core.ts";
+import { applyPendingRestore } from "./storage/backup.ts";
+import { requestClearCaches } from "./storage/desktopCaches.ts";
 import { caffeinateHold, windowsAwakeHold } from "./workspace/keepAwake.ts";
 import { parseNetworkConfig } from "./api/network.ts";
 import { allowedOriginsFor } from "./api/origin.ts";
@@ -32,6 +34,7 @@ const SELF_ENV = [
   "ZULV_WEB_DIST",
   "ZULV_EXIT_WITH_PARENT",
   "ZULV_CHANNEL",
+  "ZULV_DESKTOP_DATA_DIR",
 ] as const;
 const self: Partial<Record<(typeof SELF_ENV)[number], string>> = {};
 for (const key of SELF_ENV) {
@@ -45,8 +48,9 @@ mkdirSync(home, { recursive: true });
 
 // 控制台输出同时抄进文件日志,崩溃和未捕获的异常也记下来:打包后的桌面版没有终端,出问题只能看这个文件。
 // 桌面壳把 ZULV_LOG_DIR 指到系统日志目录,和它自己的日志放一起。
+const logDir = self.ZULV_LOG_DIR ?? join(home, "logs");
 const log = createFileLog({
-  dir: self.ZULV_LOG_DIR ?? join(home, "logs"),
+  dir: logDir,
   name: "server.log",
 });
 teeConsole(log);
@@ -90,6 +94,16 @@ const demoAgent =
 let clientCount = (): number => 0;
 const modelsCache = join(home, "cache", "models.json.gz");
 const models = loadModelBook({ cachePath: modelsCache });
+// 设置里导入的备份在打开数据库之前换上
+const restored = applyPendingRestore({
+  home,
+  dbPath: join(home, "zulv.sqlite"),
+  attachmentsRoot: join(home, "attachments"),
+});
+if (restored.status === "applied")
+  console.log(`restored a backup; the previous database is ${restored.previous ?? "(none)"}`);
+else if (restored.status === "failed")
+  console.error(`could not restore the backup, keeping the current data: ${restored.error}`);
 const core = startCore({
   dbPath: join(home, "zulv.sqlite"),
   models,
@@ -97,6 +111,21 @@ const core = startCore({
   scratchRoot: join(home, "scratch"),
   attachmentsRoot: join(home, "attachments"),
   pluginsRoot: join(home, "plugins"),
+  storage: {
+    home,
+    logDir,
+    profilesDir: join(home, "profiles"),
+    sessionsDir: join(home, "pi-sessions"),
+    // 桌面壳拉起时:它的 userData 也算进占用,清缓存经 IPC 请壳去做
+    ...(self.ZULV_DESKTOP_DATA_DIR === undefined || process.send === undefined
+      ? {}
+      : {
+          desktop: {
+            userDataDir: self.ZULV_DESKTOP_DATA_DIR,
+            clearCaches: () => requestClearCaches(process),
+          },
+        }),
+  },
   agents: (db) =>
     createAgentRegistry({
       db,

@@ -961,6 +961,7 @@ export const en = {
       others_other: "Performed {{count}} other actions",
     },
     toolDetail: {
+      cleared: "Details were cleared in Storage",
       empty: "No output",
       truncated: "Too long; part of it was omitted",
       diffSkipped: "Change too large to show a diff",
@@ -1629,6 +1630,7 @@ export const en = {
       language: "Language & time",
       notifications: "Notifications",
       browser: "Browser",
+      storage: "Storage",
       devices: "Devices & pairing",
       agents: "Providers",
       projects: "Projects",
@@ -1837,6 +1839,120 @@ export const en = {
     pickerDescription:
       "Preview how the selected style looks inside the compact frosted-glass model picker column.",
     pickerMockSearch: "Search models…",
+  },
+  storage: {
+    total: "Using {{size}}",
+    cleanable: "{{size}} can be cleaned up now",
+    calculating: "Calculating…",
+    refresh: "Recalculate",
+    breakdown: "Breakdown",
+    details: "Details",
+    unknown: "Unreadable",
+    stale: "Removable",
+    manage: "Manage in {{page}}",
+    confirm: "Confirm",
+    cleaning: "Cleaning…",
+    freed: "Freed {{size}}",
+    action: {
+      database: "Compact, reclaim {{size}}",
+      databaseBackups: "Delete {{size}}",
+      tools: "Clean up {{size}}",
+      logs: "Clean up {{size}}",
+      caches: "Clean up {{size}}",
+    },
+    toolDetails: {
+      section: "Old conversations",
+      title: "Clear tool call details",
+      description:
+        "Delete command output and diffs from settled conversations. The conversation text stays. This cannot be undone. Age counts from when the conversation was settled.",
+      age: "Minimum age",
+      olderThan: "Settled over {{days}} days ago",
+      found: "Conversations: {{threads}}, about {{size}}",
+      none: "Nothing matches",
+      clear: "Clear details",
+      confirm: "Confirm, cannot be undone",
+      done: "Cleared details. Conversations: {{threads}}, about {{size}}",
+    },
+    backup: {
+      section: "Backup",
+      exportTitle: "Export backup",
+      exportDescription:
+        "Conversations, prompt library, usage records, settings and attachments, written to a directory on the server computer. Access tokens, provider environment variables and plugin secrets are left out. Secrets typed into conversations or custom command arguments stay in. Agent session records, account sign-ins and plugin programs are not included.",
+      directory: "Export to directory",
+      export: "Export",
+      exporting: "Exporting…",
+      exported: "Exported {{size}}: {{path}}",
+      restoreTitle: "Import backup",
+      restoreDescription:
+        "Replaces current conversations and settings after a restart. The current database is renamed and kept, and this computer's access token and saved secrets carry over. Import only backups you exported yourself: a backup can contain commands that will run.",
+      file: "Backup file path",
+      filePlaceholder: "zulv-backup-….tar.gz on the server computer",
+      restore: "Import",
+      confirm: "Confirm replacing current data",
+      reading: "Reading…",
+      pending:
+        "Read the backup from {{time}} (conversations: {{threads}}). Quit and reopen zulv (or restart the server) to apply it. Anything added before then will not carry over.",
+      cancel: "Cancel import",
+    },
+    category: {
+      tools: {
+        title: "Provider programs",
+        description:
+          "Agents zulv installed for you. Cleanup removes only unused versions and leftover installs.",
+      },
+      caches: {
+        title: "Caches",
+        description: "Built-in browser and app window caches. Sign-ins and site data are kept.",
+      },
+      browserData: {
+        title: "Built-in browser site data",
+        description:
+          "Cookies and site storage. To clear it, use “Clear built-in browser data” in the app menu.",
+      },
+      database: {
+        title: "Conversation database",
+        description:
+          "Conversations, tool call details, usage records and settings. Compacting reclaims free space and deletes no records.",
+      },
+      databaseBackups: {
+        title: "Old database copies",
+        description:
+          "Files named zulv.sqlite.bak* in the data directory. zulv does not read them; the database from before a backup import is here too. Deletion cannot be undone.",
+      },
+      worktrees: {
+        title: "Worktrees",
+        description: "Separate working directories for conversations.",
+      },
+      profiles: {
+        title: "Account directories",
+        description:
+          "Sign-in, configuration and sessions of extra accounts. Removed with their provider.",
+      },
+      attachments: {
+        title: "Attachments",
+        description: "Images and files sent with messages. Deleted with the conversation.",
+      },
+      sessions: { title: "Agent session records", description: "Needed to resume conversations." },
+      scratch: {
+        title: "Files from no-project conversations",
+        description: "Working directory of “No project” conversations.",
+      },
+      plugins: { title: "Plugins", description: "Installed plugins and their data." },
+      logs: { title: "Logs", description: "Cleanup removes only rotated old logs." },
+      other: {
+        title: "Other",
+        description: "Model catalog cache, window state and other small files.",
+      },
+    },
+    part: {
+      toolDetails: "Tool call details",
+      conversations: "Conversation content",
+      events: "Event records",
+      other: "Other data",
+      free: "Free space",
+      browser: "Built-in browser",
+      window: "App window",
+    },
   },
   openSource: {
     searchPlaceholder: "Filter by project, package, or license…",
@@ -2161,6 +2277,12 @@ export const en = {
       planExited: "The provider left plan mode and is carrying out the plan.",
       planExitedMode:
         'The provider left plan mode and is carrying out the plan; the permission mode is now "{{mode}}".',
+    },
+    storage: {
+      busy: "A conversation is running. Stop it before compacting the database.",
+      badDirectory: "Not an existing directory on the server: {{path}}",
+      invalidBackup: "This is not a usable zulv backup: {{detail}}",
+      backupFailed: "Could not write the backup: {{detail}}",
     },
     project: {
       missing: "The project no longer exists.",

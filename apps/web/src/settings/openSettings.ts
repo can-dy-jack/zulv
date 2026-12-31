@@ -4,6 +4,7 @@ export type SettingsPageId =
   | "language"
   | "notifications"
   | "browser"
+  | "storage"
   | "devices"
   | "agents"
   | "plugins"

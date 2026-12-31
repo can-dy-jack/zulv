@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isCompactRun, type AgentModelState, type SlashCommand } from "@zulv/contracts";
 import { createAttachmentStore } from "./threads/attachments.ts";
+import { createStorage, type StorageOptions } from "./storage/storage.ts";
 import { createAgentAuth } from "./agents/agentAuth.ts";
 import { createAgentQuotas } from "./agents/agentQuotas.ts";
 import { createAgentVersions } from "./agents/agentVersions.ts";
@@ -98,6 +99,11 @@ export interface CoreOptions {
   readonly titleAgentGraceMs?: number;
   /** 后台检查 Provider 状态(会 spawn 进程)。不传就不检查,测试默认不碰外部命令。 */
   readonly agentHealth?: Omit<AgentHealthOptions, "agents">;
+  /** 存储占用分析和清理要知道的目录;不传就没有这个功能(测试默认不扫磁盘)。 */
+  readonly storage?: Pick<StorageOptions, "home" | "logDir" | "desktop"> & {
+    readonly profilesDir: string;
+    readonly sessionsDir: string;
+  };
   /** 有回合在跑时阻止电脑闲置睡眠用的手段(macOS 是 `caffeinateHold`)。不传就不管,测试默认不碰外部命令。 */
   readonly keepAwake?: KeepAwakeHold;
 }
@@ -431,9 +437,30 @@ export function startCore(options: CoreOptions) {
     return probing;
   }
 
+  const storage =
+    options.storage === undefined
+      ? null
+      : createStorage({
+          db,
+          dbPath: options.dbPath,
+          home: options.storage.home,
+          logDir: options.storage.logDir,
+          ...(options.storage.desktop === undefined ? {} : { desktop: options.storage.desktop }),
+          dirs: {
+            worktrees: worktreeRoot,
+            profiles: options.storage.profilesDir,
+            attachments: options.attachmentsRoot ?? join(options.storage.home, "attachments"),
+            sessions: options.storage.sessionsDir,
+            scratch: scratchRoot,
+            plugins: options.pluginsRoot ?? join(options.storage.home, "plugins"),
+          },
+          toolInstalls: () => agents.toolInstalls(),
+        });
+
   let closed = false;
   return {
     db,
+    storage,
     bus,
     sink,
     attachments,

@@ -158,6 +158,8 @@ async function launchServer(): Promise<ServerHandle> {
       ELECTRON_RUN_AS_NODE: "1",
       // 桌面版用自己的数据目录,不和命令行启动的服务端抢同一个数据库
       ZULV_HOME: process.env.ZULV_HOME ?? join(app.getPath("userData"), "data"),
+      // 设置 → 存储空间要把窗口和内置浏览器占的地方也算上
+      ZULV_DESKTOP_DATA_DIR: app.getPath("userData"),
       // 固定端口:网页的 localStorage 按来源隔离,端口变了设置就丢(见 port.ts)
       ZULV_PORT: String(port),
       // 服务端据此告诉网页自己是哪个渠道(dev 渠道的网页会换标题、图标并显示 DEV 角标)
@@ -168,6 +170,7 @@ async function launchServer(): Promise<ServerHandle> {
     },
     // 直接写 stdout:服务端自己已经写了 server.log,别再经 console 抄进 desktop.log 里重复一份
     onLog: (line) => process.stdout.write(`[server] ${line}\n`),
+    clearCaches,
   }).catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     const hint = portInUseHint(message, port);
@@ -223,6 +226,20 @@ function installMenu(): void {
       }),
     ),
   );
+}
+
+/** 设置 → 存储空间里的"清理缓存":只清缓存,内置浏览器的 Cookie 和网站数据保留。 */
+async function clearCaches(): Promise<void> {
+  const browserSession = session.fromPartition(BROWSER_PARTITION);
+  await Promise.all([
+    browserSession.clearCache(),
+    browserSession.clearCodeCaches({}),
+    browserSession.clearStorageData({
+      storages: ["serviceworkers", "cachestorage", "shadercache"],
+    }),
+    session.defaultSession.clearCache(),
+    session.defaultSession.clearCodeCaches({}),
+  ]);
 }
 
 /** 菜单"清除内置浏览器数据…":先确认,再清掉内置浏览器分区里的 Cookie、存储和缓存。 */

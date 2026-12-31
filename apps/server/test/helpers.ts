@@ -135,6 +135,7 @@ export const singleAgent =
       cancelInstall: () => {
         throw new Error("Not supported in tests.");
       },
+      toolInstalls: () => ({ dir: "", used: new Map(), busy: () => false }),
       removeInstall: () => {
         throw new Error("Not supported in tests.");
       },

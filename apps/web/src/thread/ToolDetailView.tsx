@@ -106,6 +106,8 @@ export function ToolDetailView({ item }: { readonly item: TurnItem }) {
   if (state.kind === "loading") return <div className={styles.status}>{t("common.loading")}</div>;
   if (state.kind === "error") return <div className={styles.error}>{state.message}</div>;
   const detail = state.detail;
+  if (detail?.cleared === true)
+    return <div className={styles.status}>{t("timeline.toolDetail.cleared")}</div>;
   if (detail === null || (detail.input === undefined && detail.blocks.length === 0))
     return <div className={styles.status}>{t("timeline.toolDetail.empty")}</div>;
   const command = item.tool?.kind === "execute";

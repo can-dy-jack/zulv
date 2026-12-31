@@ -119,6 +119,10 @@ export const ServerMessageKey = Schema.Literals([
   "project.iconInvalid",
   "project.busy",
   "project.notRemovable",
+  "storage.busy",
+  "storage.badDirectory",
+  "storage.invalidBackup",
+  "storage.backupFailed",
   "git.busy",
   "git.busyRestore",
   "directory.notFound",
@@ -474,6 +478,8 @@ export type ToolDetailBlock = typeof ToolDetailBlock.Type;
 export const ToolDetail = Schema.Struct({
   input: Schema.optionalKey(Schema.String),
   blocks: Schema.Array(ToolDetailBlock),
+  /** 用户在存储空间里清掉了旧对话的详情(和"本来就没有输出"分开说)。 */
+  cleared: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ToolDetail = typeof ToolDetail.Type;
 

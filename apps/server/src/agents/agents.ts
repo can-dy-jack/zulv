@@ -230,6 +230,18 @@ export interface LaunchSpec {
   readonly key: string;
 }
 
+export interface ToolInstalls {
+  /** `<dir>/<安装键>/<版本>/`。 */
+  readonly dir: string;
+  /** 还有 Provider 指着的安装键;`versions` 是装好且在用的版本,空的表示这个键下什么都别动。 */
+  readonly used: ReadonlyMap<
+    string,
+    { readonly name: string; readonly versions: ReadonlySet<string> }
+  >;
+  /** 正在安装或升级。 */
+  busy(key: string): boolean;
+}
+
 export interface AgentRegistry extends AgentResolver {
   list(): AgentList;
   /** 可用于查询余量/额度的已启用 agent 目标。 */
@@ -295,6 +307,8 @@ export interface AgentRegistry extends AgentResolver {
   cancelInstall(agentId: string): AgentInfo;
   /** 删掉 zulv 装的那份(不碰用户自己装的)。 */
   removeInstall(agentId: string): AgentInfo;
+  /** zulv 装 agent 的目录,和其中各安装键现在用着什么(存储清理用)。 */
+  toolInstalls(): ToolInstalls;
   /** 把 zulv 管理的 Provider 手动升级到最新版本(npm 的 latest 或 ACP Registry 最新版);已是最新时不重装。 */
   upgrade(agentId: string): Promise<{
     readonly info: AgentInfo;
@@ -2520,6 +2534,31 @@ export function createAgentRegistry({
         info = (await check(agent, false, false)).info;
       }
       return info;
+    },
+    toolInstalls() {
+      const used = new Map<string, { name: string; versions: Set<string> }>();
+      const entry = (key: string, name: string) => {
+        const found = used.get(key) ?? { name, versions: new Set<string>() };
+        used.set(key, found);
+        return found;
+      };
+      for (const agent of all()) {
+        if (agent.install === undefined) continue;
+        const key = installKeyOf(agent);
+        const { versions } = entry(key, agent.name);
+        if (installer.managedCommand(key, agent.install) !== null)
+          versions.add(agent.install.version);
+      }
+      // 快照读不出来的 Registry 实例不在 all() 里,它的目录也别当成没人要的
+      const rows = db
+        .prepare("SELECT name, base FROM agents WHERE source = 'registry' AND base IS NOT NULL")
+        .all() as { name: string; base: string }[];
+      for (const row of rows) entry(registryInstallKey(row.base), row.name);
+      return {
+        dir: toolsDir,
+        used,
+        busy: (key) => installer.installing(key) || upgrades.has(key),
+      };
     },
     cancelInstall(agentId) {
       const agent = all().find((candidate) => candidate.id === agentId);

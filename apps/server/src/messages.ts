@@ -69,6 +69,10 @@ const ENGLISH: Record<ServerMessageKey, Format> = {
   "session.planExitedMode": (p) =>
     `The provider left plan mode and is carrying out the plan; the permission mode is now "${p.mode ?? ""}".`,
   "project.missing": () => "The project no longer exists.",
+  "storage.busy": () => "A conversation is running. Stop it before compacting the database.",
+  "storage.badDirectory": (p) => `Not an existing directory on the server: ${p.path ?? ""}`,
+  "storage.invalidBackup": (p) => `This is not a usable zulv backup: ${p.detail ?? ""}`,
+  "storage.backupFailed": (p) => `Could not write the backup: ${p.detail ?? ""}`,
   "project.busy": () =>
     "Some threads in this project are still running or have queued messages; stop them first.",
   "project.notRemovable": () => '"No project" cannot be removed.',

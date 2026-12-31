@@ -1,4 +1,5 @@
 import { messages } from "./i18n.ts";
+import { isClearCachesRequest, type ClearCachesReply } from "@zulv/shared/desktopIpc";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 
 export interface ServerHandle {
@@ -27,6 +28,8 @@ export interface StartServerOptions {
   readonly readyTimeoutMs?: number;
   readonly killAfterMs?: number;
   readonly onLog?: (line: string) => void;
+  /** 服务端经 IPC 请壳清缓存(见 `@zulv/shared/desktopIpc`)。 */
+  readonly clearCaches?: () => Promise<void>;
   /** 测试注入;默认 `process.platform`。 */
   readonly platform?: NodeJS.Platform;
 }
@@ -76,6 +79,23 @@ export function startServer(options: StartServerOptions): Promise<ServerHandle> 
   );
   let hasExited = false;
   void exited.then(() => (hasExited = true));
+  child.on("message", (message) => {
+    const { clearCaches } = options;
+    if (clearCaches === undefined || !isClearCachesRequest(message)) return;
+    const reply = (error?: string) => {
+      const answer: ClearCachesReply = {
+        type: "zulv:clear-caches:done",
+        id: message.id,
+        ...(error === undefined ? {} : { error }),
+      };
+      // 服务端已经退出了就算了
+      if (child.connected) child.send(answer, () => {});
+    };
+    clearCaches().then(
+      () => reply(),
+      (error: unknown) => reply(error instanceof Error ? error.message : String(error)),
+    );
+  });
   // 服务端退出时通道跟着断,别让 EPIPE 之类变成未处理的错误
   child.on("error", () => {});
 
