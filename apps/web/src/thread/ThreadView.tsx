@@ -39,6 +39,7 @@ import { agentOfThread, useAgents } from "../agents/agents.ts";
 import { ApprovalCard } from "./ApprovalCard.tsx";
 import { QuestionCard } from "./QuestionCard.tsx";
 import { Composer } from "../composer/Composer.tsx";
+import { cutRunIds, promptHistory } from "../composer/promptHistory.ts";
 import { threadDraftKey } from "../composer/composerDrafts.ts";
 import { useDeleteThread } from "./DeleteThread.tsx";
 import emptyStyles from "../new-thread/EmptyState.module.css";
@@ -1156,6 +1157,12 @@ export function ThreadView({
                           ? projection.thread.promptSuggestion
                           : undefined
                       }
+                      history={() => {
+                        // 太长的早期消息先在后台加载,翻到那里时就能召回
+                        const cut = cutRunIds(state.olderRuns);
+                        if (cut.length > 0) void thread.loadRuns(cut.slice(-10)).catch(() => {});
+                        return promptHistory(state.olderRuns, projection.turnItems, queuedRuns);
+                      }}
                       queuedRuns={queuedRuns}
                       onCancelQueued={(run) =>
                         void thread.send({

@@ -74,6 +74,7 @@ import {
 } from "./composerTrigger.ts";
 import { mentionItems, mentionText } from "./fileMentions.ts";
 import { buildSlashItems } from "./slashCommands.ts";
+import { stepPromptHistory, type PromptHistoryEntry } from "./promptHistory.ts";
 import { useComposerTrigger } from "./useComposerTrigger.ts";
 import { useSlashCommands } from "./useSlashCommands.ts";
 import { useWorkspaceFiles } from "./useWorkspaceFiles.ts";
@@ -159,6 +160,8 @@ interface ComposerProps {
   readonly rewinding?: ComposerRewinding | null;
   /** agent 预测的下一条消息:输入框为空时当作占位文字,Tab 或 → 填进输入框(不发送)。 */
   readonly suggestion?: string | undefined;
+  /** 输入框为空时按 ↑ 召回发过的消息(从旧到新),按键时才取。不传就没有。 */
+  readonly history?: () => ReadonlyArray<PromptHistoryEntry>;
   readonly plan?: {
     readonly on: boolean;
     /** 这个 Provider 确定没有计划模式:菜单项置灰。 */
@@ -199,6 +202,7 @@ export function Composer({
   plan,
   rewinding = null,
   suggestion,
+  history,
   mascot,
 }: ComposerProps) {
   const { t } = useTranslation();
@@ -233,6 +237,8 @@ export function Composer({
     }));
   usePersistedDraft(content.slot, draft, pastes);
   const composerTrigger = useComposerTrigger();
+  // 翻到的那条历史消息;草稿还和它一字不差才算"正在翻",改了字就自然退出
+  const recalled = useRef<(PromptHistoryEntry & { readonly slot: string }) | null>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const images = useComposerFiles(slot);
@@ -695,8 +701,46 @@ export function Composer({
       ? suggestion
       : null;
 
+  /**
+   * ↑↓ 翻发过的消息:空框按 ↑ 进入;翻的时候光标要在全文末尾或开头,挪到中间就照常移动光标。
+   * 处理了返回 true。
+   */
+  function onHistoryKey(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (history === undefined || (event.key !== "ArrowUp" && event.key !== "ArrowDown"))
+      return false;
+    if (event.nativeEvent.isComposing || event.shiftKey || event.altKey) return false;
+    if (event.metaKey || event.ctrlKey) return false;
+    const current = recalled.current;
+    const browsing = current?.slot === slot && current.text === draft;
+    if (!browsing && draft !== "") return false;
+    const element = event.currentTarget;
+    const { selectionStart, selectionEnd } = element;
+    if (
+      selectionStart !== selectionEnd ||
+      (selectionStart !== 0 && selectionStart !== draft.length)
+    )
+      return false;
+    const next = stepPromptHistory(
+      history(),
+      browsing ? current.id : null,
+      event.key === "ArrowUp" ? "older" : "newer",
+    );
+    if (next === null) return false;
+    event.preventDefault();
+    const text = next === "end" ? "" : next.text;
+    recalled.current = next === "end" ? null : { ...next, slot };
+    setContent({ slot, text, pastes: [] });
+    // 只收起不重新判断:召回的 `/xxx`、`@xxx` 弹出抽屉的话,下一次 ↑ 就被它截走了
+    composerTrigger.close();
+    requestAnimationFrame(() => {
+      element.setSelectionRange(text.length, text.length);
+      element.scrollTop = element.scrollHeight;
+    });
+    return true;
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (onMenuKey(event) || onTokenKey(event)) return;
+    if (onMenuKey(event) || onTokenKey(event) || onHistoryKey(event)) return;
     if (
       shownSuggestion !== null &&
       (event.key === "Tab" || event.key === "ArrowRight") &&
