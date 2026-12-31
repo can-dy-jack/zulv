@@ -16,11 +16,15 @@ const keyOf = (target: SlashTarget) =>
 const cache = new Map<string, ReadonlyArray<SlashCommand>>();
 const inflight = new Map<string, Promise<void>>();
 
-/** agent 的 `/` 命令。`active`(列表开着)时去取一次;`loading` 是第一次还没取到。 */
+/** agent 的 `/` 命令。`active`(要用到列表)时去取一次;`loading` 是第一次还没取到,`known` 是取到过。 */
 export function useSlashCommands(
   target: SlashTarget | null,
   active: boolean,
-): { readonly commands: ReadonlyArray<SlashCommand>; readonly loading: boolean } {
+): {
+  readonly commands: ReadonlyArray<SlashCommand>;
+  readonly loading: boolean;
+  readonly known: boolean;
+} {
   const key = target === null ? null : keyOf(target);
   const [, refresh] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -52,6 +56,7 @@ export function useSlashCommands(
   const cached = key === null ? undefined : cache.get(key);
   return {
     commands: cached ?? [],
+    known: cached !== undefined,
     loading: key !== null && cached === undefined && inflight.has(key),
   };
 }

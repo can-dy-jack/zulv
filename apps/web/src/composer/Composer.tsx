@@ -168,10 +168,10 @@ interface ComposerProps {
   /** 输入框为空时按 ↑ 召回发过的消息(从旧到新),按键时才取。不传就没有。 */
   readonly history?: () => ReadonlyArray<PromptHistoryEntry>;
   /**
-   * 目标模式:"+" 菜单里选了之后,下一条消息作为目标发出(补上 `/goal `),发完就关。`available`:这个
-   * Provider 支持;`asksApproval`:当前权限模式下可能停下等审批,标签旁提醒一句。
+   * 目标模式:agent 的命令列表(和 `/` 菜单同一份)里有 `goal` 时,"+" 菜单多一项"目标"。选了之后下一条消息
+   * 作为目标发出(补上 `/goal `),发完就关。`asksApproval`:当前权限模式下可能停下等审批,标签旁提醒一句。
    */
-  readonly goal?: { readonly available: boolean; readonly asksApproval: boolean };
+  readonly goal?: { readonly asksApproval: boolean };
   readonly plan?: {
     readonly on: boolean;
     /** 这个 Provider 确定没有计划模式:菜单项置灰。 */
@@ -246,9 +246,6 @@ export function Composer({
       ...current,
       pastes: typeof next === "function" ? next(current.pastes) : next,
     }));
-  // 目标开关跟着草稿走:切走再回来,写好的目标不会被当成普通消息发出去
-  const goalOn = content.goal && goalGate?.available === true && plan?.on !== true;
-  const setGoal = (goal: boolean) => setContent((current) => ({ ...current, goal }));
   usePersistedDraft(content.slot, draft, pastes, content.goal);
   const composerTrigger = useComposerTrigger();
   // 翻到的那条历史消息;草稿还和它一字不差才算"正在翻",改了字就自然退出
@@ -293,6 +290,8 @@ export function Composer({
   // 消息开头(agent 只认开头的),所以只在开头时才去取 agent 的命令;`@` 搜工作目录里的文件和文件夹
   const menuId = useId();
   const trigger = menus === undefined || disabled ? null : composerTrigger.trigger;
+  const [addOpen, setAddOpen] = useState(false);
+  // "+" 菜单开着、或草稿要当目标发时也要列表;不提前读,读它可能要开一个临时会话
   const agentSlash = useSlashCommands(
     menus?.agentId == null
       ? null
@@ -301,8 +300,14 @@ export function Composer({
           projectId: menus.projectId,
           ...(menus.threadId === undefined ? {} : { threadId: menus.threadId }),
         },
-    trigger?.kind === "slash" && trigger.rangeStart === 0,
+    (trigger?.kind === "slash" && trigger.rangeStart === 0) ||
+      (goalGate !== undefined && !disabled && (addOpen || content.goal)),
   );
+  const listsGoal = agentSlash.commands.some((command) => command.name === "goal");
+  // 目标开关跟着草稿走:切走再回来,写好的目标不会被当成普通消息发出去。列表还没读到时信开关
+  const goalOn =
+    content.goal && goalGate !== undefined && plan?.on !== true && (listsGoal || !agentSlash.known);
+  const setGoal = (goal: boolean) => setContent((current) => ({ ...current, goal }));
   const files = useWorkspaceFiles(
     menus === undefined
       ? null
@@ -427,22 +432,6 @@ export function Composer({
             onSelect: () => insertTrigger("slash"),
           },
         ]),
-    ...(goalGate?.available !== true
-      ? []
-      : [
-          {
-            label: t("goal.mode"),
-            icon: <Target size={14} strokeWidth={1.75} aria-hidden />,
-            description: t("goal.description"),
-            checked: goalOn,
-            onSelect: () => {
-              // 计划模式只做计划,和要一直做到完成的目标不能同时开
-              if (!goalOn && plan?.on === true) plan.onChange(false);
-              setGoal(!goalOn);
-              pendingCaret.current = draft.length;
-            },
-          },
-        ]),
     ...(plan === undefined
       ? []
       : [
@@ -457,6 +446,23 @@ export function Composer({
             onSelect: () => {
               if (!plan.on) setGoal(false);
               plan.onChange(!plan.on);
+            },
+          },
+        ]),
+    // 放最后:命令列表读到得晚,插在中间会把别的项顶下去
+    ...(goalGate === undefined || !listsGoal
+      ? []
+      : [
+          {
+            label: t("goal.mode"),
+            icon: <Target size={14} strokeWidth={1.75} aria-hidden />,
+            description: t("goal.description"),
+            checked: goalOn,
+            onSelect: () => {
+              // 计划模式只做计划,和要一直做到完成的目标不能同时开
+              if (!goalOn && plan?.on === true) plan.onChange(false);
+              setGoal(!goalOn);
+              pendingCaret.current = draft.length;
             },
           },
         ]),
@@ -1210,6 +1216,7 @@ export function Composer({
                   align="start"
                   disabled={disabled}
                   items={addItems}
+                  onOpenChange={setAddOpen}
                   onCloseAutoFocus={(event) => {
                     if (pendingCaret.current === null) return;
                     event.preventDefault();

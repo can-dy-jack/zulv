@@ -1748,7 +1748,6 @@ export function createAgentRegistry({
       approvals,
       ...(known === undefined ? {} : { planMode: known }),
       ...(supportsTerminalResume(agent) ? { terminalResume: true } : {}),
-      ...(goalStopOf(agent) === undefined ? {} : { goal: true }),
       ...(reportsUsage(agent) ? { usageReporting: true } : {}),
       ...(smartApprove === undefined ? {} : { smartApprove }),
     };

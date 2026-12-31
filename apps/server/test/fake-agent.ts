@@ -49,7 +49,7 @@ import { createInterface } from "node:readline";
 //   收到 `/effort ultracode on|off` 就开关(回一句话,不算回合内容),开着时回复前缀里带 `<ultracode>`;
 //   改强度或换模型会把它关掉。
 // 目标:`_session/goal` 照 claude-agent-acp 0.120.1 先回一句 "Goal <action>" 再返回;--goal-fail 时报错。
-//   `--goal=claude|codex` 只给适配器配置用(见 helpers.ts)。
+//   `--goal=claude|codex` 只给适配器配置用(见 helpers.ts);--goal-command 在命令列表里报 `goal`。
 // 回合用量:--turn-usage 时每个 prompt 的响应里带 codex-acp 形状的 `usage`(603 输入、72448 缓存读、492 输出、324 思考)
 //   和 `_meta.quota.model_usage`(模型名 fake-model)。
 //   --turn-usage-opencode / --turn-usage-grok 模拟 opencode / grok 实测的形状(口径见 acpAdapter 的 turnUsage)。
@@ -613,6 +613,9 @@ const announceCommands = (sessionId: string) =>
     availableCommands: [
       ...(compactFlag
         ? [{ name: "compact", description: "Compact", input: { hint: "instructions" } }]
+        : []),
+      ...(process.argv.includes("--goal-command")
+        ? [{ name: "goal", description: "Set a goal", input: { hint: "<condition>" } }]
         : []),
       ...(process.argv.includes("--commands")
         ? [

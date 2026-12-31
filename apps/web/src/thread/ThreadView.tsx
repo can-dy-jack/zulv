@@ -1346,7 +1346,6 @@ export function ThreadView({
                       }}
                       plan={{ on: planOn, unsupported: planUnsupported, onChange: setPlanMode }}
                       goal={{
-                        available: agent?.capabilities.goal === true,
                         asksApproval: approvals && currentRuntimeMode !== "full-access",
                       }}
                       rewinding={
