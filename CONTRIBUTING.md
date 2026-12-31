@@ -39,10 +39,10 @@ packages/
   provider-core/    adapter 接口
   provider-acp/     通用 ACP 适配器
   provider-pi/      pi 适配器
-docs/               架构与实现文档
+docs/internals/     各区域的设计决定、约束和坑
 ```
 
-分层规则(依赖只向下)与演进路线见 [docs/monorepo-architecture.md](docs/monorepo-architecture.md)。
+分层和代码组织见 [docs/internals/architecture.md](docs/internals/architecture.md)。
 
 ## 提交前检查
 
@@ -55,9 +55,9 @@ vp run test       # 各包测试
 
 ## 约定
 
-[AGENTS.md](AGENTS.md) 记录了 Vite+ 的用法,以及 `apps/web` 的主题、组件、快捷键、路由等约定。主要几条:
+[AGENTS.md](AGENTS.md) 记录 Vite+ 的用法、全仓库的原则,以及"改哪块先读哪篇"的索引;各区域的设计决定、约束和踩过的坑在 [docs/internals/](docs/internals/)。主要几条:
 
 - 颜色、圆角只用语义 token(如 `var(--bg-panel)`),不写 hex。
 - 新组件用 CSS Modules;Dialog、Menu 等交互原语封装在 `src/ui/`,业务代码不直接 import Radix。
-- 快捷键只在 `src/commands/shortcuts.ts` 的 `SHORTCUTS` 表里登记,新增快捷键不要用 alt 组合。
+- 快捷键只在 `packages/shared/src/shortcuts.ts` 的 `SHORTCUTS` 表里登记,新增快捷键不要用 alt 组合。
 - 路由用 TanStack Router,走 browser history 的 path,不用 hash。

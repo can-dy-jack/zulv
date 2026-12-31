@@ -39,10 +39,10 @@ packages/
   provider-core/    Adapter interface
   provider-acp/     Generic ACP adapter
   provider-pi/      pi adapter
-docs/               Architecture and implementation docs
+docs/internals/     Design decisions, constraints and traps per area
 ```
 
-Layering rules (dependencies only point downward) and the roadmap are in [docs/monorepo-architecture.md](docs/monorepo-architecture.md) (in Chinese).
+Layering and code organization are in [docs/internals/architecture.md](docs/internals/architecture.md) (in Chinese).
 
 ## Before you submit
 
@@ -55,9 +55,9 @@ vp run test       # tests in each package
 
 ## Conventions
 
-[AGENTS.md](AGENTS.md) (in Chinese) documents how to use Vite+ and the conventions for `apps/web` (theming, components, shortcuts, routing). The main ones:
+[AGENTS.md](AGENTS.md) (in Chinese) covers how to use Vite+, the repo-wide principles, and an index of which doc to read before changing each area. Design decisions, constraints and known traps for each area live in [docs/internals/](docs/internals/). The main ones:
 
 - Use semantic tokens only for colors and radii (e.g. `var(--bg-panel)`); no hex values.
 - New components use CSS Modules; interaction primitives such as Dialog and Menu are wrapped in `src/ui/`, and app code does not import Radix directly.
-- Register shortcuts only in the `SHORTCUTS` table in `src/commands/shortcuts.ts`; do not use alt combinations for new shortcuts.
+- Register shortcuts only in the `SHORTCUTS` table in `packages/shared/src/shortcuts.ts`; do not use alt combinations for new shortcuts.
 - Routing uses TanStack Router with browser-history paths, not hashes.

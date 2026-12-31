@@ -33,7 +33,7 @@ import { resolveOnPath } from "@zulv/provider-core/server/launch";
 //       在临时目录的 npm 前缀里装旧版本,再用 zulv 的 npm 升级,检查版本和入口(会联网)。
 //   vpx apps/server/scripts/upgrade-probe.ts <provider> [<包>] --home <沙箱 HOME> --entry <入口>
 //       官方安装器那条路:先自己在沙箱 HOME 里用官方安装器装一个旧版本(各工具怎么装旧版见
-//       AGENTS.md"一键升级"一条),再用这个跑 zulv 会跑的升级命令。环境只留 HOME、PATH 等几项,
+//       docs/internals/providers.md 的"一键升级"一节),再用这个跑 zulv 会跑的升级命令。环境只留 HOME、PATH 等几项,
 //       前后给沙箱 HOME 拍快照比较。`--path <目录>` 把这些目录排在入口前面(模拟服务端 PATH 上先命中
 //       另一份),需要 node / npm 的(pi)也用它带上。
 //
