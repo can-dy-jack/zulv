@@ -257,6 +257,16 @@ export const zhTW = {
     },
   },
   tokensPage: {
+    uncounted: {
+      title: "未計入 Token",
+      credits: "按 Credits 統計",
+      silent: "未回報用量",
+      unsupported: "暫不支援",
+      creditsHint: "這個 agent 只回報 credits,請到 Credits 計費頁面查看",
+      silentHint: "這段時間它沒有回報用量,可能是版本較舊",
+      unsupportedHint: "zulv 還拿不到這個 agent 完整的回合用量",
+      note: "僅統計經 zulv 執行的對話",
+    },
     back: "返回",
     title: "用量統計",
     filters: "篩選",

@@ -61,6 +61,8 @@ export function UsageMultiFilter({ icon, ...props }: Props & { readonly icon: Re
 interface ChoicesProps extends Props {
   readonly inline?: boolean;
   readonly onPickOnly?: () => void;
+  /** 跟着选项一起滚动、排在最后的一块。 */
+  readonly footer?: ReactNode;
 }
 
 export function UsageChoices({
@@ -70,6 +72,7 @@ export function UsageChoices({
   onChange,
   inline,
   onPickOnly,
+  footer,
 }: ChoicesProps) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
@@ -108,42 +111,45 @@ export function UsageChoices({
           {t("tokensPage.clear")}
         </Button>
       </div>
-      <div className={styles.list} role="group" aria-label={title}>
-        {!matches.length && (
-          <span className={styles.none}>
-            {t(options.length ? "tokensPage.noMatch" : "tokensPage.noData")}
-          </span>
-        )}
-        {matches.map(({ value, label, icon }) => (
-          <div className={styles.item} key={value}>
-            <button
-              type="button"
-              role="checkbox"
-              aria-checked={isSelected(selection, value)}
-              onClick={() => onChange(toggleSelection(selection, values, value))}
-            >
-              <span className={styles.check}>
-                {isSelected(selection, value) && <Check size={13} />}
-              </span>
-              {icon}
-              <span className={styles.label} title={label}>
-                {label}
-              </span>
-            </button>
-            <Button
-              variant="ghost"
-              size="xs"
-              className={styles.only}
-              aria-label={`${t("tokensPage.onlyThis")}: ${label}`}
-              onClick={() => {
-                onChange(only(values, value));
-                onPickOnly?.();
-              }}
-            >
-              {t("tokensPage.onlyThis")}
-            </Button>
-          </div>
-        ))}
+      <div className={styles.list}>
+        <div role="group" aria-label={title}>
+          {!matches.length && (
+            <span className={styles.none}>
+              {t(options.length ? "tokensPage.noMatch" : "tokensPage.noData")}
+            </span>
+          )}
+          {matches.map(({ value, label, icon }) => (
+            <div className={styles.item} key={value}>
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={isSelected(selection, value)}
+                onClick={() => onChange(toggleSelection(selection, values, value))}
+              >
+                <span className={styles.check}>
+                  {isSelected(selection, value) && <Check size={13} />}
+                </span>
+                {icon}
+                <span className={styles.label} title={label}>
+                  {label}
+                </span>
+              </button>
+              <Button
+                variant="ghost"
+                size="xs"
+                className={styles.only}
+                aria-label={`${t("tokensPage.onlyThis")}: ${label}`}
+                onClick={() => {
+                  onChange(only(values, value));
+                  onPickOnly?.();
+                }}
+              >
+                {t("tokensPage.onlyThis")}
+              </Button>
+            </div>
+          ))}
+        </div>
+        {footer}
       </div>
     </div>
   );

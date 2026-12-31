@@ -1940,6 +1940,8 @@ export const ProviderCapabilities = Schema.Struct({
   smartApprove: Schema.optionalKey(Schema.Boolean),
   /** 能在 agent 自己的终端界面里接着这个对话(`continueInTerminal`)。 */
   terminalResume: Schema.optionalKey(Schema.Boolean),
+  /** zulv 能采到它的回合用量(token 或点数)。 */
+  usageReporting: Schema.optionalKey(Schema.Boolean),
 });
 export type ProviderCapabilities = typeof ProviderCapabilities.Type;
 

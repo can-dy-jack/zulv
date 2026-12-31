@@ -260,6 +260,16 @@ export const zhCN = {
     },
   },
   tokensPage: {
+    uncounted: {
+      title: "未计入 Token",
+      credits: "按 Credits 统计",
+      silent: "未上报用量",
+      unsupported: "暂不支持",
+      creditsHint: "这个 agent 只报 credits,在 Credits 计费页面里查看",
+      silentHint: "这段时间它没有上报用量,可能是版本较旧",
+      unsupportedHint: "zulv 还拿不到这个 agent 完整的回合用量",
+      note: "仅统计经 zulv 运行的对话",
+    },
     back: "返回",
     title: "用量统计",
     filters: "筛选",

@@ -6,6 +6,7 @@ import { useTranslation } from "../i18n/index.ts";
 import { useHistoryNav } from "../layout/historyNav.ts";
 import { Button } from "../ui/Button.tsx";
 import { Dialog } from "../ui/Dialog.tsx";
+import { UncountedAgents, type UncountedAgent } from "./UncountedAgents.tsx";
 import { UsageChoices, UsageMultiFilter, type UsageOption } from "./UsageMultiFilter.tsx";
 import { UsageSummary } from "./UsageSummary.tsx";
 import { UsageTimeFilter } from "./UsageTimeFilter.tsx";
@@ -24,6 +25,9 @@ interface Props {
   readonly tzOffsetMinutes: number;
   readonly earliest: number | null;
   readonly options: Record<Dimension, ReadonlyArray<UsageOption>>;
+  /** 这段时间跑过、但没有计入 token 的 agent。 */
+  readonly uncounted: ReadonlyArray<UncountedAgent>;
+  readonly onCredits: () => void;
   readonly filters: Record<Dimension, Selection>;
   readonly onSelect: (id: Dimension, selection: Selection) => void;
   readonly filtered: boolean;
@@ -55,6 +59,8 @@ export function UsageSidebar({
   tzOffsetMinutes,
   earliest,
   options,
+  uncounted,
+  onCredits,
   filters,
   onSelect,
   filtered,
@@ -97,6 +103,7 @@ export function UsageSidebar({
           options={options.agent}
           selection={filters.agent}
           onChange={(next) => onSelect("agent", next)}
+          footer={<UncountedAgents agents={uncounted} onCredits={onCredits} />}
         />
       </div>
       <div className={styles.bottom}>

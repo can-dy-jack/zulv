@@ -263,6 +263,16 @@ export const en = {
     },
   },
   tokensPage: {
+    uncounted: {
+      title: "Not in token totals",
+      credits: "Counted in credits",
+      silent: "No usage reported",
+      unsupported: "Not supported yet",
+      creditsHint: "This agent only reports credits; see the credits page",
+      silentHint: "It reported no usage in this period, possibly because its version is old",
+      unsupportedHint: "zulv can't get complete per-turn usage from this agent yet",
+      note: "Only conversations run through zulv are counted",
+    },
     back: "Back",
     title: "Usage stats",
     filters: "Filters",

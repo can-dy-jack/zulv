@@ -125,6 +125,30 @@ const projectFilters = (db: Db, projectIds: ReadonlyArray<string | null>) =>
     };
   });
 
+/**
+ * 范围内跑完过回合(或记到过点数)、但一条 token 记录都没有的 agent。回合取自 `run_metrics`(不随对话删除);
+ * 压缩回合和没跑完的不算,它们本来就可能没有用量。
+ */
+function uncountedAgents(db: Db, { from, to }: UsageSummaryParams) {
+  const agentsIn = (table: string, where = "") =>
+    new Set(
+      (
+        db
+          .prepare(
+            `SELECT DISTINCT agent_id FROM ${table} WHERE recorded_at >= ? AND recorded_at <= ?${where}`,
+          )
+          .all(from, to) as unknown as Array<{ agent_id: string }>
+      ).map((row) => row.agent_id),
+    );
+  const ran = agentsIn("run_metrics", " AND status = 'completed' AND run_kind = 'message'");
+  const counted = agentsIn("usage_records");
+  const credits = agentsIn("run_credits");
+  return [...new Set([...ran, ...credits])]
+    .filter((agentId) => !counted.has(agentId))
+    .sort()
+    .map((agentId) => ({ agentId, credits: credits.has(agentId) }));
+}
+
 /** 点数那一类的金额按每点价格算,不用模型价目表。 */
 const pricingFor = (
   db: Db,
@@ -167,7 +191,9 @@ export function summarizeStoredUsage(
         modelKeyOf,
       }),
     },
-    ...(params.source === "credits" ? {} : { credits: creditTotalsOf(db, params) }),
+    ...(params.source === "credits"
+      ? {}
+      : { credits: creditTotalsOf(db, params), uncounted: uncountedAgents(db, params) }),
   };
 }
 
@@ -190,5 +216,6 @@ export function storedUsagePatterns(
     }),
     filters,
     coverage,
+    ...(params.source === "credits" ? {} : { uncounted: uncountedAgents(db, params) }),
   };
 }

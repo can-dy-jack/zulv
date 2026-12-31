@@ -183,6 +183,28 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
   const switching = data !== null && "days" in data !== patterns;
   const hasData = data !== null && !switching && data.totals.turns > 0;
   const summary = data && "series" in data ? data : null;
+  const uncounted = useMemo(() => {
+    const agents = new Map(agentList?.agents.map((agent) => [agent.id, agent]));
+    // 已经删掉的实例不知道支不支持,不列
+    return (data?.uncounted ?? []).flatMap(({ agentId, credits }) => {
+      const agent = agents.get(agentId);
+      if (agent === undefined) return [];
+      const reason = credits
+        ? ("credits" as const)
+        : agent.capabilities.usageReporting
+          ? ("silent" as const)
+          : ("unsupported" as const);
+      return [
+        {
+          id: agentId,
+          label: agent.name,
+          icon: <MarkIcon mark={{ kind: "agent", agent }} />,
+          reason,
+        },
+      ];
+    });
+  }, [agentList, data]);
+  const openCredits = () => void navigate({ to: "/tokens/credits", state: { fromUsage: true } });
   // 点数页的入口:库里有过点数记录才出;看规律(只有日历的结果)时沿用上一次知道的
   const [creditsAvailable, setCreditsAvailable] = useState(false);
   const knownAvailable = summary?.credits?.available;
@@ -216,6 +238,8 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
       tzOffsetMinutes={tzOffsetMinutes}
       earliest={first}
       options={options}
+      uncounted={uncounted}
+      onCredits={openCredits}
       filters={filters}
       onSelect={select}
       filtered={filtered}
@@ -238,12 +262,7 @@ export function TokensPage({ source = "tokens" }: { readonly source?: UsageSourc
             type="button"
             className={entryStyles.entry}
             data-credits-entry
-            onClick={() =>
-              void navigate({
-                to: "/tokens/credits",
-                state: { fromUsage: true },
-              })
-            }
+            onClick={openCredits}
           >
             <Coins size={16} aria-hidden />
             <span className={entryStyles.text}>

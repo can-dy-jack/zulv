@@ -77,6 +77,7 @@ describe("usage statistics (fake ACP agent)", () => {
       { id: project.id, name: project.name, removed: false },
     ]);
     expect(summary.coverage.first).not.toBeNull();
+    expect(summary.uncounted).toEqual([]);
     // 范围从第一条记录起算,from 是 0 也不会把横轴拉到 1970 年
     expect(summary.series.buckets.length).toBeLessThanOrEqual(24);
     expect(summary.series.cells).toMatchObject([
@@ -260,6 +261,21 @@ describe("usage statistics (fake ACP agent)", () => {
     await waitForProjection(core, threadId, idle);
     expect(rows(core)).toEqual([]);
     expect(core.usage.summary(range()).coverage).toEqual({ first: null, last: null });
+  });
+
+  it("lists agents that ran turns but have no token records", async () => {
+    const core = start([]);
+    const { threadId } = createThread(core);
+    core.sink.dispatch(messageCommand(threadId, "hello"));
+    await waitForProjection(core, threadId, idle);
+
+    const uncounted = [{ agentId: "acp", credits: false }];
+    expect(core.usage.summary(range()).uncounted).toEqual(uncounted);
+    expect(core.usage.patterns(range()).uncounted).toEqual(uncounted);
+    // 只看时间范围,不受筛选影响;点数那一类不给
+    expect(core.usage.summary({ ...range(), agentIds: ["nobody"] }).uncounted).toEqual(uncounted);
+    expect(core.usage.summary({ ...range(), to: 1 }).uncounted).toEqual([]);
+    expect(core.usage.summary({ ...range(), source: "credits" }).uncounted).toBeUndefined();
   });
 
   it("keeps the records after the thread is deleted", async () => {
@@ -529,6 +545,7 @@ describe("turn credits (fake ACP agent, Kiro shape)", () => {
 
     // 用量页的点数那一类:点数在 `input` 里,模型是 `<provider>/<模型>`;这个 provider 没有官方价,先是未定价
     const creditRange = { ...range(), source: "credits" as const };
+    expect(core.usage.summary(range()).uncounted).toEqual([{ agentId: "acp", credits: true }]);
     const before = core.usage.summary(creditRange);
     expect(before.totals.turns).toBe(2);
     expect(before.totals.input).toBeCloseTo(0.2);

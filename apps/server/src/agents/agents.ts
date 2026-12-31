@@ -1413,6 +1413,13 @@ export function createAgentRegistry({
     return undefined;
   };
 
+  /** zulv 能采到回合用量:ACP 里核对过 token 口径的、pi,以及只给点数(Kiro)或读会话文件(Droid)的。 */
+  const reportsUsage = (agent: AgentDef): boolean =>
+    agent.kind === "pi" ||
+    turnUsageMode(agent) !== undefined ||
+    kiroBased(agent) ||
+    droidBased(agent);
+
   /** 能报上下文构成的 agent:本地命令 `/context`,Claude 回 Markdown、omp 回纯文字(格式都核对过 2026-12)。 */
   const contextInspectOf = (agent: AgentDef): "claude-markdown" | "omp-text" | undefined => {
     const id = agent.base ?? agent.id;
@@ -1717,6 +1724,7 @@ export function createAgentRegistry({
       approvals,
       ...(known === undefined ? {} : { planMode: known }),
       ...(supportsTerminalResume(agent) ? { terminalResume: true } : {}),
+      ...(reportsUsage(agent) ? { usageReporting: true } : {}),
       ...(smartApprove === undefined ? {} : { smartApprove }),
     };
   };

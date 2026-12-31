@@ -94,6 +94,14 @@ export const UsageSummaryParams = Schema.Struct({
 });
 export type UsageSummaryParams = typeof UsageSummaryParams.Type;
 
+/** 范围内经 zulv 跑完过回合、但没有 token 记录的 agent。原因由客户端按 `capabilities.usageReporting` 区分。 */
+export const UsageUncountedAgent = Schema.Struct({
+  agentId: Schema.String,
+  /** 这段时间记到了点数(在按 Credits 计费的页面里统计)。 */
+  credits: Schema.Boolean,
+});
+export type UsageUncountedAgent = typeof UsageUncountedAgent.Type;
+
 const UsageContext = Schema.Struct({
   totals: UsageTotals,
   /** 筛选项:库里出现过的全部取值(不受当前筛选和时间范围影响,筛选条才稳定)。 */
@@ -114,6 +122,8 @@ const UsageContext = Schema.Struct({
     first: Schema.NullOr(Schema.Number),
     last: Schema.NullOr(Schema.Number),
   }),
+  /** 只看时间范围,不受筛选影响;只在 `source` 为 `tokens` 时给。 */
+  uncounted: Schema.optionalKey(Schema.Array(UsageUncountedAgent)),
 });
 /** 同样的筛选下按点数计费那部分折算的金额(只在 `source` 为 `tokens` 时给,主页面的总金额据此决定加不加)。 */
 export const UsageCreditTotals = Schema.Struct({
