@@ -567,6 +567,9 @@ export const QuotaWindowId = Schema.Literals([
   "claudeWeekly",
   "claudeModelWeekly",
   "claudeExtraUsage",
+  "ompPassFiveHour",
+  "ompPassWeekly",
+  "ompPassMedia",
 ]);
 export type QuotaWindowId = typeof QuotaWindowId.Type;
 

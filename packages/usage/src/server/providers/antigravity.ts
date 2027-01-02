@@ -58,6 +58,9 @@ const WINDOW_ORDER: Readonly<Record<QuotaWindowId, number>> = {
   claudeWeekly: 40,
   claudeModelWeekly: 41,
   claudeExtraUsage: 42,
+  ompPassFiveHour: 43,
+  ompPassWeekly: 44,
+  ompPassMedia: 45,
 };
 
 function baseNameLower(filePath: string): string {

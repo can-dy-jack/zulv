@@ -17,6 +17,7 @@ export * from "./providers/kiro.ts";
 export * from "./providers/kilo.ts";
 export * from "./providers/kimi.ts";
 export * from "./providers/minimax.ts";
+export * from "./providers/omp.ts";
 export * from "./providers/opencode.ts";
 export * from "./providers/qoder.ts";
 export * from "./providers/radius.ts";

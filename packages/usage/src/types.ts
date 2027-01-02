@@ -42,7 +42,10 @@ export type QuotaWindowId =
   | "claudeFiveHour"
   | "claudeWeekly"
   | "claudeModelWeekly"
-  | "claudeExtraUsage";
+  | "claudeExtraUsage"
+  | "ompPassFiveHour"
+  | "ompPassWeekly"
+  | "ompPassMedia";
 
 /** opencode Console 月度预算的口径。 */
 export interface QuotaBudgetInfo {
