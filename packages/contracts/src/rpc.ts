@@ -1552,6 +1552,15 @@ export const ClientFrame = Schema.Union([
     method: Schema.Literal("openPreview"),
     params: Schema.Struct({ threadId: Schema.String, url: Schema.String }),
   }),
+  /**
+   * 对话里外链的摘要卡片:服务端不带凭据抓公网网页,取标题、描述和封面图(见服务端 browser/linkPreview.ts)。
+   * 抓不到时结果是 null。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("getLinkPreview"),
+    params: Schema.Struct({ url: Schema.String }),
+  }),
   /** 宿主回复一条浏览器命令:成功带 `result`(JSON),失败带 `error`(英文,原样给 agent 看)。 */
   Schema.Struct({
     id: Id,
@@ -2420,6 +2429,14 @@ export const AgentPackageUpgradeResult = Schema.Struct({
   version: Schema.NullOr(Schema.String),
 });
 export type AgentPackageUpgradeResult = typeof AgentPackageUpgradeResult.Type;
+/** 网页的摘要;各字段页面没给就没有。 */
+export interface LinkPreview {
+  readonly title?: string;
+  readonly description?: string;
+  readonly siteName?: string;
+  /** 封面图,公网 https 地址。 */
+  readonly image?: string;
+}
 
 export interface RpcResults {
   readonly hello: ServerInfo;
@@ -2584,6 +2601,7 @@ export interface RpcResults {
     /** 目标的来源(`http://localhost:5173`),地址栏显示用。 */
     readonly target: string;
   };
+  readonly getLinkPreview: LinkPreview | null;
   readonly createPairing: PairingInfo;
   readonly listAuthSessions: ReadonlyArray<AuthSessionInfo>;
   readonly revokeAuthSession: Record<string, never>;

@@ -1504,6 +1504,7 @@ export const zhTW = {
     stop: "停止載入",
     address: "網址",
     addressPlaceholder: "輸入網址或搜尋，例如 localhost:5173",
+    openInternal: "在內建瀏覽器中開啟",
     openExternal: "在系統瀏覽器中開啟",
     devTools: "開發者工具",
     remoteOnly: "網頁版只能預覽 zulv 伺服端本機的位址（localhost）",

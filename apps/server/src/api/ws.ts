@@ -20,6 +20,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { serveMcp } from "./mcp.ts";
 import { serveHookBridge } from "../plugins/hookBridge.ts";
 import { createAuth, createThrottle, type Identity, type Throttle } from "./auth.ts";
+import { fetchLinkPreview } from "../browser/linkPreview.ts";
 import { PreviewError } from "../browser/forward.ts";
 import type { Core } from "../core.ts";
 import { listDirectory } from "../workspace/directories.ts";
@@ -290,6 +291,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   respondBrowserCommand: "write",
   // 开一个转发端口,能访问服务端本机回环地址上的服务(只限回环,见 browser/forward.ts)
   openPreview: "write",
+  // 让服务端向任意公网地址发请求(见 browser/linkPreview.ts)
+  getLinkPreview: "write",
   addProject: "admin",
   // 会暴露服务端的目录结构,和 addProject 同级
   listDirectory: "admin",
@@ -1413,6 +1416,8 @@ export async function startWsServer(options: WsServerOptions) {
             throw error;
           }
         }
+        case "getLinkPreview":
+          return reply<"getLinkPreview">(frame.id, await fetchLinkPreview(frame.params.url));
         case "listAgents":
           return reply<"listAgents">(frame.id, core.agents.list());
         case "checkAgents": {

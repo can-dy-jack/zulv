@@ -6,18 +6,12 @@ import {
   publicHostForLink,
 } from "./linkFavicon.ts";
 import styles from "./MarkdownLink.module.css";
-import { Tooltip } from "../../ui/Tooltip.tsx";
+import { LinkCard } from "./LinkCard.tsx";
 import { useBrowserLinkOpener } from "../../browser/browserLinks.ts";
 
 type AnchorProps = Omit<ComponentProps<"a">, "href" | "target" | "rel"> & {
   readonly href: string | undefined;
 };
-
-const bare = (value: string) => value.replace(/^[a-z][a-z\d+.-]*:\/\//i, "").replace(/\/$/, "");
-
-/** 链接文字本身就是地址(自动链接、`[https://x](https://x)`)时,悬停提示只会重复一遍。 */
-const showsAddress = (children: unknown, href: string) =>
-  typeof children === "string" && bare(children.trim()) === bare(href);
 
 const loadedFaviconHosts = new Set<string>();
 const failedFaviconHosts = new Set<string>();
@@ -134,26 +128,8 @@ function ExternalLinkContent({
   );
 }
 
-/** 悬停提示里的地址:域名单独加重(URL.host 对国际化域名给的是 punycode,能识破仿冒),其余弱化。 */
-function Address({ href }: { readonly href: string }) {
-  try {
-    const url = new URL(href);
-    if (url.host === "") return <>{href}</>;
-    const rest = `${url.pathname === "/" ? "" : url.pathname}${url.search}${url.hash}`;
-    return (
-      <>
-        <span className={styles.dim}>{url.protocol}//</span>
-        <span className={styles.host}>{url.host}</span>
-        <span className={styles.dim}>{rest}</span>
-      </>
-    );
-  } catch {
-    return <>{href}</>;
-  }
-}
-
 /**
- * Markdown 里的外部链接:新标签打开,公网域名在文字前带 favicon,文字后带外链图标,悬停显示真实地址(防止"文字和地址对不上")。
+ * Markdown 里的外部链接:新标签打开,公网域名在文字前带 favicon,文字后带外链图标,悬停弹出卡片(LinkCard):真实地址(防止"文字和地址对不上")、复制按钮和网页摘要。
  * 线程页的桌面版里,本机/局域网地址在内置浏览器打开(见 browser/browserLinks.ts,⌘ 点击反过来)。
  */
 export function ExternalAnchor({ href, children, className, onClick, ...props }: AnchorProps) {
@@ -176,12 +152,6 @@ export function ExternalAnchor({ href, children, className, onClick, ...props }:
       <ExternalLink className="md-external" size="1em" strokeWidth={2} aria-hidden />
     </a>
   );
-  if (typeof href !== "string" || href === "" || showsAddress(children, href)) return anchor;
-  return (
-    <Tooltip trigger={anchor} side="top" align="start">
-      <span className={styles.address}>
-        <Address href={href} />
-      </span>
-    </Tooltip>
-  );
+  if (typeof href !== "string" || href === "") return anchor;
+  return <LinkCard href={href} trigger={anchor} />;
 }

@@ -13,6 +13,12 @@
   transform-origin: var(--radix-hover-card-content-transform-origin);
 }
 
+/* 摘要抓到后卡片会长高:高度不跟着可用空间缩,放不下时才会翻到链接另一侧 */
+.content.card {
+  width: 360px;
+  max-height: 420px;
+}
+
 .content[data-state="open"] {
   animation: hover-card-in var(--duration-fast) var(--ease-out-strong);
 }

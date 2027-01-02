@@ -1557,6 +1557,7 @@ export const en = {
     stop: "Stop Loading",
     address: "Address",
     addressPlaceholder: "Enter an address or search, e.g. localhost:5173",
+    openInternal: "Open in Built-in Browser",
     openExternal: "Open in System Browser",
     devTools: "Developer Tools",
     remoteOnly: "The web version can only preview addresses on the zulv server itself (localhost)",

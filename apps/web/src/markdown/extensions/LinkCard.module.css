@@ -1,0 +1,75 @@
+.addressRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* 很长的地址只露几行,复制按钮给完整的 */
+.address {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.host {
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.dim {
+  color: var(--text-2);
+}
+
+.loading,
+.preview {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.loading {
+  color: var(--text-3);
+}
+
+.image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.91;
+  margin-bottom: 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg-inset);
+  object-fit: cover;
+}
+
+.siteName {
+  color: var(--text-3);
+  font-size: var(--font-size-xs);
+}
+
+.title,
+.description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+}
+
+.title {
+  color: var(--text-1);
+  font-weight: 600;
+  -webkit-line-clamp: 2;
+}
+
+.description {
+  color: var(--text-2);
+  -webkit-line-clamp: 3;
+}

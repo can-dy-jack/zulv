@@ -124,10 +124,9 @@ describe("Markdown", () => {
     expect(html).toMatch(/<a [^>]*><img [^>]*data-link-icon/);
   });
 
-  it("renders links whose text differs from the address with a tooltip trigger", () => {
+  it("gives every external link a hover card, including ones showing their own address", () => {
     const html = render("[docs](https://example.com/a?b=1) and <https://example.com>");
-    expect(html).toContain('data-state="closed"');
-    expect(html.match(/data-state="closed"/g)).toHaveLength(1);
+    expect(html.match(/data-state="closed"/g)).toHaveLength(2);
   });
 
   it("keeps footnote anchors as in-page links instead of opening a tab", () => {

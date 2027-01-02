@@ -10,10 +10,21 @@ interface HoverCardProps {
   /** 预览内容;只在打开时才挂载。 */
   readonly children: ReactNode;
   readonly side?: "top" | "right" | "bottom" | "left";
+  readonly align?: "start" | "center" | "end";
+  /** `card`:固定宽度、更高,放带图的摘要。 */
+  readonly variant?: "card";
 }
 
 /** 悬停(或键盘聚焦)触发器时弹出的预览卡片,比 Tooltip 能放富文本。内容带 no-drag:它可能盖在标题栏拖拽区上。 */
-export function HoverCard({ open, onOpenChange, trigger, children, side = "top" }: HoverCardProps) {
+export function HoverCard({
+  open,
+  onOpenChange,
+  trigger,
+  children,
+  side = "top",
+  align = "center",
+  variant,
+}: HoverCardProps) {
   return (
     <HoverCardPrimitive.Root
       open={open}
@@ -24,8 +35,9 @@ export function HoverCard({ open, onOpenChange, trigger, children, side = "top" 
       <HoverCardPrimitive.Trigger asChild>{trigger}</HoverCardPrimitive.Trigger>
       <HoverCardPrimitive.Portal>
         <HoverCardPrimitive.Content
-          className={`${styles.content} no-drag`}
+          className={`${styles.content} ${variant === "card" ? styles.card : ""} no-drag`}
           side={side}
+          align={align}
           sideOffset={6}
           collisionPadding={8}
         >

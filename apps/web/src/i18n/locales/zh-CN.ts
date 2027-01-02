@@ -1506,6 +1506,7 @@ export const zhCN = {
     stop: "停止加载",
     address: "地址",
     addressPlaceholder: "输入网址或搜索，例如 localhost:5173",
+    openInternal: "在内置浏览器中打开",
     openExternal: "在系统浏览器中打开",
     devTools: "开发者工具",
     remoteOnly: "网页版只能预览 zulv 服务端本机的地址（localhost）",
