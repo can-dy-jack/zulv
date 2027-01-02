@@ -19,4 +19,5 @@ export * from "./providers/kimi.ts";
 export * from "./providers/minimax.ts";
 export * from "./providers/opencode.ts";
 export * from "./providers/qoder.ts";
+export * from "./providers/radius.ts";
 export * from "./providers/vibe.ts";
