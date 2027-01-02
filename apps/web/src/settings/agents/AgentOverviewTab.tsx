@@ -8,6 +8,7 @@ import { errorText } from "../../i18n/messages.ts";
 import { Button } from "../../ui/Button.tsx";
 import { profileEquals, validateProfile } from "../addProvider.ts";
 import { AgentAuthSection } from "../AgentAuthSection.tsx";
+import { ImportAccountsDialog } from "../ImportAccountsDialog.tsx";
 import { InstallRow } from "../InstallRow.tsx";
 import { ProfileEditor } from "../ProfileEditor.tsx";
 import { SettingsRow } from "../primitives.tsx";
@@ -98,6 +99,27 @@ function ProfileSection({ agent }: { readonly agent: AgentInfo }) {
   );
 }
 
+function ImportSection({ agent }: { readonly agent: AgentInfo }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  if (agent.isolation?.canImportAccounts !== true) return null;
+  return (
+    <SettingsRow
+      title={t("agents.import.title")}
+      description={t("agents.import.hint")}
+      control={
+        <Button size="sm" disabled={!agent.installed} onClick={() => setOpen(true)}>
+          {t("agents.import.open")}
+        </Button>
+      }
+    >
+      {open && (
+        <ImportAccountsDialog base={agent.base ?? agent.id} onClose={() => setOpen(false)} />
+      )}
+    </SettingsRow>
+  );
+}
+
 interface AgentOverviewTabProps {
   readonly agent: AgentInfo;
   readonly checking: boolean;
@@ -173,6 +195,7 @@ export function AgentOverviewTab({ agent, checking, onRefresh }: AgentOverviewTa
         <InstallRow agent={agent} />
         <AgentAuthSection agent={agent} />
         <ProfileSection agent={agent} />
+        <ImportSection agent={agent} />
       </div>
     </div>
   );

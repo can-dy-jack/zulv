@@ -1,5 +1,6 @@
 import { createStore } from "@zulv/client-runtime/store";
 import type {
+  AgentAccountImport,
   AcpRegistryAgent,
   AgentAuthResponse,
   AgentAuthState,
@@ -152,6 +153,17 @@ export async function addAgent(params: {
   const added = await connection.request("addAgent", params);
   await refreshAgents();
   return added;
+}
+
+/** 从账号 JSON 建实例;成功与否都刷新列表(失败的会在服务端删掉)。 */
+export async function importAgentAccounts(params: {
+  base: string;
+  json: string;
+  shareConfig?: boolean;
+}): Promise<AgentAccountImport> {
+  const result = await connection.request("importAgentAccounts", params);
+  await refreshAgents();
+  return result;
 }
 
 export const getAgentEnv = (agentId: string): Promise<AgentEnv> =>

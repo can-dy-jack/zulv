@@ -2579,6 +2579,32 @@ export const zhTW = {
         pathAbsolute: "路徑必須是絕對路徑，或以 ~/ 開頭。",
       },
     },
+    import: {
+      title: "匯入帳號",
+      hint: "從帳號 JSON 新增實例，一個帳號一個獨立目錄。",
+      open: "匯入 JSON",
+      description:
+        "貼上或選擇帳號 JSON，支援單一物件和陣列。目前只支援 Google、GitHub 社交登入（需要 refreshToken）。",
+      shareConfig: "共享預設帳號的技能、規則和 MCP 設定",
+      warning:
+        "JSON 等同於登入密碼。購買來的帳號可能違反服務條款，賣家也可能仍能存取帳號裡的資料。",
+      chooseFile: "選擇檔案",
+      submit: "匯入",
+      importing: "匯入中…",
+      account: "第 {{index}} 個帳號",
+      problem: {
+        json: "這不是有效的 JSON。",
+        empty: "裡面沒有帳號。",
+        tooMany: "內容太多了，一次最多匯入 50 個帳號。",
+        notInstalled: "請先安裝 Kiro CLI。",
+      },
+      status: {
+        imported: "已匯入",
+        duplicate: "已經有這個帳號，略過",
+        unsupported: "暫不支援這種帳號",
+        failed: "登入失敗",
+      },
+    },
     icon: {
       title: "更換圖示",
       upload: "上傳圖片…",

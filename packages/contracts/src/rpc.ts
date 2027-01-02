@@ -207,8 +207,25 @@ export const AgentIsolationInfo = Schema.Struct({
   envVar: Schema.optionalKey(Schema.String),
   /** 系统默认配置目录展示(如 `~/.claude`、`~/.codex`)。 */
   defaultDir: Schema.optionalKey(Schema.String),
+  /** 能从账号 JSON 直接建实例(`importAgentAccounts`)。 */
+  canImportAccounts: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentIsolationInfo = typeof AgentIsolationInfo.Type;
+
+/** 批量导入账号的结果。`problem` 是整份 JSON 就不能用;其余按 JSON 里的顺序一条一个。 */
+export const AgentAccountImport = Schema.Struct({
+  problem: Schema.optionalKey(Schema.Literals(["json", "empty", "tooMany", "notInstalled"])),
+  accounts: Schema.Array(
+    Schema.Struct({
+      status: Schema.Literals(["imported", "duplicate", "unsupported", "failed"]),
+      agentId: Schema.optionalKey(Schema.String),
+      email: Schema.optionalKey(Schema.String),
+      /** 失败原因,CLI 的原话。 */
+      detail: Schema.optionalKey(Schema.String),
+    }),
+  ),
+});
+export type AgentAccountImport = typeof AgentAccountImport.Type;
 
 /** 安装进度:下载时有已收到的字节和(服务端给了才有的)总大小;npm 装包只有阶段。 */
 export const AgentInstallProgress = Schema.Struct({
@@ -1728,6 +1745,19 @@ export const ClientFrame = Schema.Union([
       color: Schema.optionalKey(Schema.String),
     }),
   }),
+  /**
+   * 从账号 JSON 建预设 `base` 的实例,一个账号一个,各用托管的账号目录;只对
+   * `isolation.canImportAccounts` 的开放。JSON 里是登录凭据,写进账号目录,zulv 不另存。
+   */
+  Schema.Struct({
+    id: Id,
+    method: Schema.Literal("importAgentAccounts"),
+    params: Schema.Struct({
+      base: Schema.String,
+      json: Schema.String,
+      shareConfig: Schema.optionalKey(Schema.Boolean),
+    }),
+  }),
   /** 某个 Provider 的登录状态和可用的登录方式(会按需 spawn 它来读 authMethods)。 */
   Schema.Struct({
     id: Id,
@@ -2632,6 +2662,7 @@ export interface RpcResults {
   readonly prepareAcpRegistryAgent: AcpRegistryPrepareResult;
   readonly getAcpRegistryInstallProgress: AgentInstallProgress | null;
   readonly addAgent: AgentInfo;
+  readonly importAgentAccounts: AgentAccountImport;
   readonly saveAgent: AgentInfo;
   readonly getAgentEnv: AgentEnv;
   readonly setAgentEnv: AgentInfo;

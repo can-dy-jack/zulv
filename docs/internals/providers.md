@@ -20,9 +20,18 @@
 
 - **共享配置只软链白名单。** 只把明确列出的偏好、技能、规则从默认目录链过去,绝不链凭据、SQLite、锁文件和会话目录。给新 Provider 写隔离规格要逐项核对它目录里哪些是凭据和状态。
 - **opencode 用 XDG 分开。** `auth.json` 和 `opencode.db` 在数据目录,共享配置时只换 `XDG_DATA_HOME` / `XDG_STATE_HOME`。**Copilot** 要连 `GH_CONFIG_DIR` 一起换,账号和额度探测用 gh 的登录态。
+- **Kiro 只能换 `HOME`**(kiro-cli 3.14.0、macOS 实测,2027-01):`KIRO_HOME`、`KIRO_DATA_DIR` 都分不开登录。所以账号目录是一个影子主目录([`homeMirror.ts`](../../apps/server/src/agents/homeMirror.ts)):真主目录的条目软链过去,agent 跑的命令才找得到 git、SSH 和工具配置,只有 Kiro 的配置目录和数据目录不链。删账号目录只能用不跟随软链的删法。Linux、Windows 没核对,不开。
 - **macOS Keychain 跟着目录走。** Claude 按配置目录路径的哈希、Codex 按 `CODEX_HOME` 的哈希区分条目,换目录就够了。没有隔离规格的 Provider 不假装能隔离,界面直说改用环境变量。
 - **启动环境只有一个出口。** `agents.ts` 的 `launchEnv` 叠加 Registry 固定值 < 隔离目录变量 < 用户的环境变量;会话、登录、健康检查、账号和额度探测、在终端中继续都从它(或 `launchSpec`)拿。新加一个起 agent 进程的地方也必须走它,否则会悄悄用上默认账号。一键升级是例外,见下文。
 - **环境变量的值不下发。** `listAgents` 只给变量名,值只能经 admin 的 `getAgentEnv` 读。
+
+## 从账号 JSON 导入(Kiro)
+
+[`kiroAccounts.ts`](../../apps/server/src/agents/kiroAccounts.ts) 把 refreshToken 写进账号目录里 kiro-cli 自己的库,令牌交换由 kiro-cli 做,zulv 不调 Kiro 的认证接口。kiro-cli 3.14.0 实测(2027-01,只核对过社交登录):
+
+- access token 过期就会用 refreshToken 换新,查额度(不花点数)即可触发;两次交换 refreshToken 都没换。
+- 令牌里缺 `profile_arn` 时换不了,kiro-cli 直接删掉登录。
+- Builder ID / 企业登录的 JSON 带 client 注册信息,存法不同,没核对,不收。
 
 ## 健康检查与后台探测
 

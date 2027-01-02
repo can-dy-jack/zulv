@@ -1,16 +1,8 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readlinkSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  unlinkSync,
-} from "node:fs";
+import { existsSync, mkdirSync, rmSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AgentEnv, AgentIsolationInfo, AgentProfile, AgentProfileView } from "@zulv/contracts";
+import { linkIfAbsent, mirrorHome, readSymlinkTarget } from "./homeMirror.ts";
 
 /**
  * Provider 账号配置目录隔离引擎:
@@ -45,7 +37,51 @@ interface CopilotIsolationSpec {
   readonly defaultDir: string;
 }
 
-export type IsolationSpec = DirIsolationSpec | XdgIsolationSpec | CopilotIsolationSpec;
+/** 凭据位置只认 `HOME` 的 CLI:整个主目录换成影子目录(见 `homeMirror.ts`)。只在 macOS 上核对过。 */
+interface HomeIsolationSpec {
+  readonly kind: "home";
+  readonly envVar: "HOME";
+  readonly defaultSubpath: ReadonlyArray<string>;
+  readonly defaultDir: string;
+  /** 不链的路径(相对主目录):配置目录和存凭据、状态的数据目录。 */
+  readonly configDir: ReadonlyArray<string>;
+  readonly dataDir: ReadonlyArray<string>;
+  /** 数据目录里可以各账号共用的程序文件。 */
+  readonly sharedData: ReadonlyArray<string>;
+  /** `shareConfig: true` 时从默认配置目录软链共享的文件/目录。 */
+  readonly sharedEntries: ReadonlyArray<string>;
+}
+
+export type IsolationSpec =
+  | DirIsolationSpec
+  | XdgIsolationSpec
+  | CopilotIsolationSpec
+  | HomeIsolationSpec;
+
+/** Kiro 的账号数据目录(相对主目录)。 */
+export const KIRO_DATA_PATH = ["Library", "Application Support", "kiro-cli"] as const;
+
+// kiro-cli 3.14.0 实测:`KIRO_HOME`、`KIRO_DATA_DIR` 都分不开登录,只有 `HOME` 可以
+const KIRO_ISOLATION: HomeIsolationSpec = {
+  kind: "home",
+  envVar: "HOME",
+  defaultSubpath: [".kiro"],
+  defaultDir: "~/.kiro",
+  configDir: [".kiro"],
+  dataDir: KIRO_DATA_PATH,
+  // 解包出来的运行时,几百 MB
+  sharedData: ["runtime"],
+  // sessions/、identities/、memories/、logs/ 等留在独立目录里;`settings/cli.json` 里有 CLI 会回写的状态,不链
+  sharedEntries: [
+    "steering",
+    "skills",
+    "agents",
+    "hooks",
+    "powers",
+    "settings/mcp.json",
+    "settings/permissions.yaml",
+  ],
+};
 
 const VIBE_ISOLATION: IsolationSpec = {
   kind: "dir",
@@ -118,6 +154,7 @@ const ISOLATION_SPECS: Readonly<Record<string, IsolationSpec>> = {
     defaultSubpath: [".copilot"],
     defaultDir: "~/.copilot",
   },
+  kiro: KIRO_ISOLATION,
 };
 
 const SAFE_AGENT_ID = /^[a-zA-Z][a-zA-Z0-9_-]{0,63}$/;
@@ -126,14 +163,18 @@ const WINDOWS_DRIVE = /^[A-Za-z]:[\\/]/;
 
 export const DEFAULT_PROFILE: AgentProfile = { mode: "default" };
 
-export function isolationSpecOf(providerKey: string | null | undefined): IsolationSpec | undefined {
-  return providerKey === undefined || providerKey === null
-    ? undefined
-    : ISOLATION_SPECS[providerKey];
+export function isolationSpecOf(
+  providerKey: string | null | undefined,
+  platform: NodeJS.Platform = process.platform,
+): IsolationSpec | undefined {
+  if (providerKey === undefined || providerKey === null) return undefined;
+  const spec = ISOLATION_SPECS[providerKey];
+  return spec?.kind === "home" && platform !== "darwin" ? undefined : spec;
 }
 
 const canShareConfigOf = (spec: IsolationSpec): boolean =>
-  spec.kind === "xdg" || (spec.kind === "dir" && spec.sharedEntries.length > 0);
+  spec.kind === "xdg" ||
+  ((spec.kind === "dir" || spec.kind === "home") && spec.sharedEntries.length > 0);
 
 /** 供契约与前端展示的隔离能力描述。 */
 export function isolationInfoOf(providerKey: string | null | undefined): AgentIsolationInfo {
@@ -144,6 +185,7 @@ export function isolationInfoOf(providerKey: string | null | undefined): AgentIs
     canShareConfig: canShareConfigOf(spec),
     envVar: spec.envVar,
     defaultDir: spec.defaultDir,
+    ...(spec.kind === "home" ? { canImportAccounts: true } : {}),
   };
 }
 
@@ -270,17 +312,6 @@ function isWithin(target: string, root: string): boolean {
   );
 }
 
-function readSymlinkTarget(linkPath: string): string | null {
-  try {
-    const stat = lstatSync(linkPath);
-    if (!stat.isSymbolicLink()) return null;
-    const raw = readlinkSync(linkPath);
-    return resolve(dirname(linkPath), raw);
-  } catch {
-    return null;
-  }
-}
-
 function syncOverlayEntries(
   profileDir: string,
   sourceDir: string,
@@ -347,6 +378,49 @@ function syncOverlayEntries(
   }
 }
 
+// `KIRO_HOME` 也写上:服务端继承到的那个会让各账号共用会话
+const homeEnvOf = (spec: HomeIsolationSpec, dir: string): AgentEnv => ({
+  HOME: dir,
+  KIRO_HOME: join(dir, ...spec.configDir),
+});
+
+/** `path` 在主目录里面时按段给出相对路径,否则 null。 */
+function segmentsUnder(home: string, path: string): string[] | null {
+  const rel = relative(resolve(home), resolve(path));
+  return rel === "" || rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)
+    ? null
+    : rel.split(sep);
+}
+
+function materializeHome(
+  spec: HomeIsolationSpec,
+  dir: string,
+  home: string,
+  profilesDir: string,
+  shareConfig: boolean,
+): void {
+  // 指到主目录本身或它的上级:就是默认账号,不能往里面铺软链
+  if (isWithin(home, dir)) return;
+  // zulv 的数据目录和这个账号目录自己也不链,免得软链绕成环
+  const dataRoot = segmentsUnder(home, dirname(profilesDir)) ?? segmentsUnder(home, profilesDir);
+  const own = segmentsUnder(home, dir);
+  mirrorHome(
+    home,
+    dir,
+    [spec.configDir, spec.dataDir, dataRoot, own].filter((path) => path !== null),
+  );
+  const dataDir = join(dir, ...spec.dataDir);
+  mkdirSync(dataDir, { recursive: true });
+  for (const entry of spec.sharedData) {
+    const source = join(home, ...spec.dataDir, entry);
+    if (existsSync(source)) linkIfAbsent(source, join(dataDir, entry));
+  }
+  const configDir = join(dir, ...spec.configDir);
+  for (const entry of spec.sharedEntries)
+    mkdirSync(dirname(join(configDir, entry)), { recursive: true });
+  syncOverlayEntries(configDir, join(home, ...spec.configDir), spec.sharedEntries, shareConfig);
+}
+
 /**
  * 纯计算该 profile 对应的环境变量(不碰磁盘,供 `listAgents` / 缓存键等高频只读路径使用)。
  */
@@ -361,6 +435,8 @@ export function profileEnvOf(
   if (dir === null) return {};
 
   if (spec.kind === "dir") return { [spec.envVar]: dir };
+
+  if (spec.kind === "home") return homeEnvOf(spec, dir);
 
   if (spec.kind === "xdg") {
     const dataDir = join(dir, "data");
@@ -407,6 +483,11 @@ export function materializeProfile(
       syncOverlayEntries(dir, sourceDir, spec.sharedEntries, profile.shareConfig === true);
     }
     return { [spec.envVar]: dir };
+  }
+
+  if (spec.kind === "home") {
+    materializeHome(spec, dir, home, context.profilesDir, profile.shareConfig === true);
+    return homeEnvOf(spec, dir);
   }
 
   if (spec.kind === "xdg") {

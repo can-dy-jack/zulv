@@ -314,6 +314,8 @@ export const REQUIRED_SCOPE: Record<Method, Scope | null> = {
   prepareAcpRegistryAgent: "admin",
   getAcpRegistryInstallProgress: "admin",
   addAgent: "admin",
+  // 写登录凭据、建实例并起 CLI
+  importAgentAccounts: "admin",
   saveAgent: "admin",
   // 环境变量里常有密钥
   getAgentEnv: "admin",
@@ -1667,6 +1669,15 @@ export async function startWsServer(options: WsServerOptions) {
               error instanceof Error ? error.message : "Invalid agent.",
             );
           }
+        }
+        case "importAgentAccounts": {
+          if (frame.params.base !== "kiro")
+            throw new RpcError("invalid", "This provider does not support account import.");
+          const result = await core.kiroAccounts.import(frame.params);
+          for (const account of result.accounts)
+            if (account.agentId !== undefined && account.status === "imported")
+              void core.agents.refresh(account.agentId, { deep: true }).catch(() => {});
+          return reply<"importAgentAccounts">(frame.id, result);
         }
         case "getAgentEnv": {
           try {

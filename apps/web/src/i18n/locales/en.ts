@@ -2713,6 +2713,32 @@ export const en = {
         pathAbsolute: "Path must be absolute or start with ~/.",
       },
     },
+    import: {
+      title: "Import accounts",
+      hint: "Add instances from account JSON, each with its own directory.",
+      open: "Import JSON",
+      description:
+        "Paste or choose account JSON, a single object or an array. Only Google and GitHub sign-ins (with a refreshToken) are supported for now.",
+      shareConfig: "Share skills, rules, and MCP settings from the default account",
+      warning:
+        "This JSON works like a password. Bought accounts may break the terms of service, and the seller may still be able to access their data.",
+      chooseFile: "Choose file",
+      submit: "Import",
+      importing: "Importing…",
+      account: "Account {{index}}",
+      problem: {
+        json: "This is not valid JSON.",
+        empty: "No accounts found.",
+        tooMany: "Too much content; import at most 50 accounts at a time.",
+        notInstalled: "Install Kiro CLI first.",
+      },
+      status: {
+        imported: "Imported",
+        duplicate: "Already added; skipped",
+        unsupported: "This account type is not supported yet",
+        failed: "Sign-in failed",
+      },
+    },
     icon: {
       title: "Change icon",
       upload: "Upload image…",

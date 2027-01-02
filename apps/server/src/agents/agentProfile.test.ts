@@ -73,7 +73,7 @@ describe("isolationInfoOf", () => {
       envVar: "QODERCN_CONFIG_DIR",
       defaultDir: "~/.qoder-cn",
     });
-    expect(isolationInfoOf("kiro")).toEqual({ supported: false, canShareConfig: false });
+    expect(isolationInfoOf("hermes")).toEqual({ supported: false, canShareConfig: false });
     expect(isolationInfoOf(undefined)).toEqual({ supported: false, canShareConfig: false });
   });
 });
@@ -102,7 +102,7 @@ describe("normalizeProfile & parseProfile", () => {
     ).toThrow(/default built-in/i);
     // 不支持隔离的 provider 拒绝非 default
     expect(() =>
-      normalizeProfile({ mode: "managed" }, { providerKey: "kiro", builtin: false }),
+      normalizeProfile({ mode: "managed" }, { providerKey: "hermes", builtin: false }),
     ).toThrow(/does not support/i);
     // custom 路径校验
     expect(() =>

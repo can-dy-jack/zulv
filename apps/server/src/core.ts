@@ -7,6 +7,7 @@ import { createAttachmentStore } from "./threads/attachments.ts";
 import { createStorage, type StorageOptions } from "./storage/storage.ts";
 import { createAgentAuth } from "./agents/agentAuth.ts";
 import { createAgentQuotas } from "./agents/agentQuotas.ts";
+import { createKiroAccounts } from "./agents/kiroAccounts.ts";
 import { createAgentVersions } from "./agents/agentVersions.ts";
 import { saveFetchedModels } from "./agents/agentModels.ts";
 import { modelForContext } from "./agents/contextVariants.ts";
@@ -362,6 +363,7 @@ export function startCore(options: CoreOptions) {
 
   const agentAuth = createAgentAuth({ agents });
   const quotas = createAgentQuotas({ agents });
+  const kiroAccounts = createKiroAccounts({ agents });
   const agentVersions = createAgentVersions({ agents });
 
   const modelFetches = new Map<string, Promise<AgentModelState>>();
@@ -469,6 +471,7 @@ export function startCore(options: CoreOptions) {
     agents,
     agentAuth,
     quotas,
+    kiroAccounts,
     usage,
     contextInspector,
     agentVersions,

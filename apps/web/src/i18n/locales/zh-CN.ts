@@ -2581,6 +2581,32 @@ export const zhCN = {
         pathAbsolute: "路径必须是绝对路径，或以 ~/ 开头。",
       },
     },
+    import: {
+      title: "导入账号",
+      hint: "从账号 JSON 添加实例，一个账号一个独立目录。",
+      open: "导入 JSON",
+      description:
+        "粘贴或选择账号 JSON，支持单个对象和数组。目前只支持 Google、GitHub 社交登录（需要 refreshToken）。",
+      shareConfig: "共享默认账号的技能、规则和 MCP 配置",
+      warning:
+        "JSON 等同于登录密码。购买来的账号可能违反服务条款，卖家也可能仍能访问账号里的数据。",
+      chooseFile: "选择文件",
+      submit: "导入",
+      importing: "导入中…",
+      account: "第 {{index}} 个账号",
+      problem: {
+        json: "这不是有效的 JSON。",
+        empty: "里面没有账号。",
+        tooMany: "内容太多了，一次最多导入 50 个账号。",
+        notInstalled: "先安装 Kiro CLI。",
+      },
+      status: {
+        imported: "已导入",
+        duplicate: "已经有这个账号，跳过",
+        unsupported: "暂不支持这种账号",
+        failed: "登录失败",
+      },
+    },
     icon: {
       title: "更换图标",
       upload: "上传图片…",
